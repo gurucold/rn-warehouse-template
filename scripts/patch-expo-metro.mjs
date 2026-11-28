@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
 
 // Reviewed @expo/cli releases and the SHA-256 of their unpatched runServer-fork.js.
+// 58.1.22 (with expo 58.1.0): runServer-fork.js byte-identical to 58.1.21's (same SHA-256). The other
+// changes (export/serve adapter, serverArtifacts, metroOptions, telemetry, env) leave the server `host`
+// and every listen call unchanged.
 // 58.1.21 (with expo 58.0.26): runServer-fork.js byte-identical to 58.1.20's (same SHA-256). Its other
 // changes touch only free-port probing (utils/port.js now test-binds the port on the wildcard, 0.0.0.0,
 // 127.0.0.1 and the LAN address, or only on 127.0.0.1 with --localhost, and closes each probe at once;
@@ -15,7 +18,7 @@ import { isMain } from './is-main.mjs';
 // (optional chaining `a?.b` / `cb?.(err)` instead of the down-levelled `a == null ? void 0 : a.b`
 // form, and a trailing newline). The `httpServer.listen(config.server.port, host, ()=>{` line the
 // adapter rewrites is unchanged and occurs once, so the USB loopback adapter applies as before.
-const reviewedVersions = new Set(['58.1.20', '58.1.21']);
+const reviewedVersions = new Set(['58.1.20', '58.1.21', '58.1.22']);
 const reviewedHash = '97c33e706e8faf610c36be206c54d443db24dd44b20bdcbd93c458b9da3f3c5e';
 const oldBinding = 'httpServer.listen(config.server.port, host, ()=>{';
 const usbBinding = "httpServer.listen(config.server.port, process.env.WAREHOUSE_USB_METRO === '1' ? '127.0.0.1' : host, ()=>{";
