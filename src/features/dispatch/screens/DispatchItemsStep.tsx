@@ -115,6 +115,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     const quantityInputRef = useRef<TextInputRef>(null);
     const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const savingLine = useRef(false);
+    const editRequestRef = useRef(0);
     const stripSlotRef = useRef<KeyboardStripSlotHandle>(null);
     const [quantityFocused, setQuantityFocused] = useState(false);
     useEffect(
@@ -132,6 +133,10 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // The line being added or changed (the open panel), when there is one
     const [currentItem, setCurrentItem] = useState<ItemFormData>(emptyItem);
     const [panelOpen, setPanelOpen] = useState(false);
+    // Tracks live-stock load cycles (`lotStock`) vs per-edit `getGRNDetailByNumber` / `handleGoodsPick` reads, so
+    // an older cached `stockOf` never overwrites fresher stock while a later `stockOf` refresh updates the panel.
+    const [stockEpoch, setStockEpoch] = useState(0);
+    const [detailStockSync, setDetailStockSync] = useState<{ uniqueId: string; lotId: string; epoch: number } | null>(null);
 
     // Quantity text that is not a whole number ("12.5", "-5"): shown as typed until it is corrected.
     const [rejectedQuantityText, setRejectedQuantityText] = useState<string | null>(null);
@@ -182,9 +187,11 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     };
 
     const resetEditState = () => {
+        editRequestRef.current++;
         setEditingItemId(null);
         setPanelOpen(false);
         setCurrentItem(emptyItem());
+        setDetailStockSync(null);
         setValidationErrors({});
         // With the item, so the new form is never drawn with the text of the one it replaces.
         setRejectedQuantityText(null);
@@ -207,6 +214,8 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         // The bags the saved dispatch held on this lot count towards its stock limit (the server gives them back on a
         // save). They are the ones the dispatch held when it was read, per lot, and they do not move with a line.
         const heldBagsOfLot = heldBags[lot.id] ?? 0;
+        editRequestRef.current++;
+        setDetailStockSync({ uniqueId: currentItem.unique_id, lotId: lot.id, epoch: stockEpoch });
         setCurrentItem((prev) => ({
             ...prev,
             grns_id: grn.id,
@@ -368,8 +377,11 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // A tap on a line opens its quantity to change it.
     const handleEditItem = async (item: DispatchItemData) => {
         if (refuseInvoicedLine(item)) return;
+        const requestId = ++editRequestRef.current;
+        const liveStock = !isCreateMode ? lotStock.stockOf(item.grnItems_id) : undefined;
         setEditingItemId(item.unique_id);
         setPanelOpen(true);
+        setDetailStockSync(null);
         setRejectedQuantityText(null);
         setValidationErrors({});
         setCurrentItem({
@@ -383,7 +395,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
             grnItems_item_id: item.grnItems_item_id,
             grnItems_item_name: item.grnItems_item_name,
             grnItems_quantity: item.grnItems_quantity,
-            grnItems_stock: item.grnItems_stock,
+            grnItems_stock: liveStock ?? item.grnItems_stock,
             grnItems_package_mark: item.grnItems_package_mark,
             grnItems_packaging: item.grnItems_packaging,
             grnItems_rack: item.grnItems_rack,
@@ -398,11 +410,24 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         focusQuantitySoon();
 
         try {
-            // Now the GRN's customer is known, so saving this line checks it.
+            // Now the GRN's customer and current lot stock are known, so editing and saving check fresh stock.
             const result = await getGRNDetailByNumber(item.grns_gr_no, true);
+            if (requestId !== editRequestRef.current) return;
             if (result.success && result.data) {
                 const customerId = result.data.grn.customer_id;
-                setCurrentItem((prev) => (prev.unique_id === item.unique_id ? { ...prev, grns_customer_id: customerId } : prev));
+                const lot = result.data.items.find((entry) => entry.id === item.grnItems_id);
+                if (lot !== undefined) {
+                    setDetailStockSync({ uniqueId: item.unique_id, lotId: item.grnItems_id, epoch: stockEpoch });
+                }
+                setCurrentItem((prev) =>
+                    prev.unique_id === item.unique_id
+                        ? {
+                              ...prev,
+                              grns_customer_id: customerId,
+                              ...(prev.grnItems_id === item.grnItems_id && lot !== undefined ? { grnItems_stock: lot.stock } : {}),
+                          }
+                        : prev
+                );
             }
         } catch {
             // The save checks the customer on the server in any case.
@@ -495,6 +520,35 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         onRemove: handleDeleteItem,
         disabled: stepsLocked,
     });
+    const [prevStockStatus, setPrevStockStatus] = useState(lotStock.status);
+    const [prevStockOf, setPrevStockOf] = useState(() => lotStock.stockOf);
+    let currentStockEpoch = stockEpoch;
+    if (lotStock.status !== prevStockStatus) {
+        setPrevStockStatus(lotStock.status);
+        if (lotStock.status === 'loading') {
+            currentStockEpoch = stockEpoch + 1;
+            setStockEpoch(currentStockEpoch);
+        }
+    }
+    if (lotStock.stockOf !== prevStockOf) {
+        setPrevStockOf(() => lotStock.stockOf);
+        if (!isCreateMode && panelOpen && currentItem.grnItems_id) {
+            const live = lotStock.stockOf(currentItem.grnItems_id);
+            const syncedForCurrent =
+                detailStockSync !== null &&
+                detailStockSync.uniqueId === currentItem.unique_id &&
+                detailStockSync.lotId === currentItem.grnItems_id;
+            if (live !== undefined && (!syncedForCurrent || currentStockEpoch > detailStockSync.epoch)) {
+                setCurrentItem((prev) =>
+                    prev.unique_id === currentItem.unique_id &&
+                    prev.grnItems_id === currentItem.grnItems_id &&
+                    prev.grnItems_stock !== live
+                        ? { ...prev, grnItems_stock: live }
+                        : prev
+                );
+            }
+        }
+    }
     const lines = savedItems;
     // Back from a GRN opened over the form (the GRN number link on a line): in an edit the stock is read again, since the
     // GRN may have been changed. The form itself stays as it was; this screen stays mounted under the GRN.
