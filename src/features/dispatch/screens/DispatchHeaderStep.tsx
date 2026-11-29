@@ -171,6 +171,24 @@ const makeStyles = (t: ThemeTokens) => ({
         borderColor: t.border.button,
         backgroundColor: t.surface.card,
     },
+    stripNext: {
+        flexDirection: 'row' as const,
+        minHeight: touchTarget,
+        minWidth: touchTarget,
+        paddingHorizontal: space.lg,
+        borderRadius: radius.button,
+        backgroundColor: t.brand.fill,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+    },
+    stripNextPressed: {
+        backgroundColor: t.brand.fillPressed,
+    },
+    stripNextText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.onFill,
+    },
     chipPressed: {
         backgroundColor: t.surface.cardPressed,
     },
@@ -351,16 +369,35 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         updateHeaderField('note', text);
     };
 
-    // A tap on a recent vehicle fills the field and goes on when the step is complete.
+    // A tap on a recent vehicle only fills the field; "Next" on the strip goes on.
     const chooseVehicle = (registration: string) => {
         updateHeaderField('registration', normalizeVehicle(registration));
-        if (header.customer_id && header.supervisor_id) goNext();
     };
 
-    // The keyboard strip: this customer's recent vehicles while the vehicle field has the cursor (none: no strip).
+    // The keyboard strip while the vehicle field has the cursor: this customer's recent vehicles scroll to the left of a
+    // primary "Next" fixed at its right end, shown when the vehicle holds a value and the other required fields are
+    // filled; it does what the bottom bar's Next does. No recent vehicles: the strip is just "Next", or none.
+    const showStripNext = header.registration.trim() !== '' && !!header.customer_id && !!header.supervisor_id;
     const stripContent =
-        vehicleFocused && vehicles.length > 0 ? (
-            <KeyboardStrip caption={tr('dispatch.form.recentVehicles')} testID="dispatch-vehicle-strip">
+        vehicleFocused && (vehicles.length > 0 || showStripNext) ? (
+            <KeyboardStrip
+                caption={vehicles.length > 0 ? tr('dispatch.form.recentVehicles') : undefined}
+                testID="dispatch-vehicle-strip"
+                trailing={
+                    showStripNext ? (
+                        <Pressable
+                            style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
+                            onPress={goNext}
+                            accessibilityRole="button"
+                            accessibilityLabel={tr('common.next')}
+                            testID="dispatch-vehicle-strip-next"
+                        >
+                            <Text style={styles.stripNextText}>{tr('common.next')}</Text>
+                            <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
+                        </Pressable>
+                    ) : undefined
+                }
+            >
                 {vehicles.map((registration) => (
                     <Pressable
                         key={registration}
