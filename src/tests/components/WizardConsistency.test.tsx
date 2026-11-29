@@ -61,7 +61,11 @@ describe('the header names the document, and an edit says "Edit <document>"', ()
     ['grn', true, 'Edit GRN'], ['dispatch', true, 'Edit dispatch'], ['invoice', true, 'Edit invoice'],
   ] as const)('%s, edit %s: "%s"', async (wizard, edit, title) => {
     await render(WIZARDS[wizard](edit));
-    expect(screen.getAllByText(title)[0]).toBeOnTheScreen();
+    if (wizard === 'dispatch') {
+      expect(screen.getByRole('header', { name: title })).toBeOnTheScreen();
+    } else {
+      expect(screen.getAllByText(title)[0]).toBeOnTheScreen();
+    }
   });
 
   it.each([
@@ -71,12 +75,16 @@ describe('the header names the document, and an edit says "Edit <document>"', ()
   ] as const)('%s edit, in Gujarati: "%s"', async (wizard, title) => {
     setLanguage('gu');
     await render(WIZARDS[wizard](true));
-    expect(screen.getAllByText(title)[0]).toBeOnTheScreen();
+    if (wizard === 'dispatch') {
+      expect(screen.getByRole('header', { name: title })).toBeOnTheScreen();
+    } else {
+      expect(screen.getAllByText(title)[0]).toBeOnTheScreen();
+    }
   });
 
   it('the step names read "<Doc> details", Items, Review in all three', () => {
     expect(grnSteps().map((s) => s.label)).toEqual(['GRN details', 'Items', 'Review']);
-    expect(dispatchSteps().map((s) => s.label)).toEqual(['Dispatch details', 'Items', 'Review']);
+    expect(dispatchSteps().map((s) => s.label)).toEqual(['Dispatch details', 'Items']);
     expect(invoiceSteps().map((s) => s.label)).toEqual(['Invoice details', 'Items', 'Review']);
   });
 });

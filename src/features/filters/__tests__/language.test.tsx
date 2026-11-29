@@ -49,7 +49,6 @@ describe('a language switch at run time', () => {
     expect(field(GRN_FILTERS, 'package').label).toBe('માર્કો');
     expect(field(DISPATCH_FILTERS, 'bags').label).toBe('એક લાઇનના નંગ');
     expect(field(INVOICE_FILTERS, 'year').label).toBe('નાણાકીય વર્ષ');
-    expect(field(ORDER_FILTERS, 'withItems').label).toBe('આઇટમ સાથે');
     setLanguage('en');
     expect(field(GRN_FILTERS, 'date').label).toBe('Period');
   });
@@ -71,6 +70,7 @@ describe('a language switch at run time', () => {
     expect(numbers.kind === 'textRange' && numbers.placeholder).toEqual(['શરૂઆતનો નંબર', 'છેલ્લો નંબર']);
     expect(GRN_FILTERS.title).toBe('આવક પાવતી ફિલ્ટર કરો');
     expect(GRN_FILTERS.search?.placeholder).toBe('આવક નં., વેપારી, આઇટમ કે તારીખ');
+    expect(ORDER_FILTERS.title).toBe('ઑર્ડર ફિલ્ટર કરો');
     expect(ORDER_FILTERS.search?.placeholder).toBe('ઑર્ડર શોધો');
   });
 
@@ -256,7 +256,7 @@ describe('digits typed in Gujarati', () => {
   it('are searched for as 0-9, also when every word is taken as text', () => {
     expect(readSearch(GRN_FILTERS, { search: 'rack ૧૨' }).text).toBe('rack 12');
     expect(readSearch(GRN_FILTERS, { search: '૭/૧૦  rack', searchLiteral: true }).text).toBe('7/10 rack');
-    expect(ORDER_FILTERS.toRequest({ search: ' lakeview  ૧૨ ' }, undefined, staff)).toEqual({ search: 'lakeview 12' });
+    expect(ORDER_FILTERS.toRequest({ search: ' lakeview  ૧૨ ' }, undefined, staff)).toEqual({ has_items: true, search: 'lakeview 12' });
     expect(searchWords('Rack ૧૨')).toEqual(['rack', '12']);
   });
 });

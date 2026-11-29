@@ -98,7 +98,10 @@ jest.mock('@/hooks/useColdStartDeepLink', () => ({ useColdStartDeepLink: jest.fn
 jest.mock('@/hooks/useUnfinishedSaveCheck', () => ({ useUnfinishedSaveCheck: jest.fn() }));
 jest.mock('@/i18n/useProfileLanguage', () => ({ useProfileLanguage: jest.fn() }));
 jest.mock('@/hooks/usePhoneCopyStatus', () => ({
-  useCopySession: () => false, useCopyFeatureOn: () => false, useEraseCopyForRole: jest.fn(),
+  useCopySession: () => false,
+  useCopyFeatureOn: () => false,
+  useEraseCopyForRole: jest.fn(),
+  usePhoneCopyStatus: () => jest.requireActual('@/features/phone-copy/syncStore').getSyncSnapshot(),
 }));
 jest.mock('@/components/OfflineStatusBar', () => ({ OfflineStatusBar: () => null }));
 jest.mock('@/features/phone-copy/components/PhoneCopyLifecycle', () => ({ PhoneCopyLifecycle: () => null }));
