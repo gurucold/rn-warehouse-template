@@ -10,6 +10,7 @@ import { act, fireEvent, render, screen, userEvent, within } from '@testing-libr
 import { KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { setLanguage } from '@/i18n';
+import { space } from '@/theme/tokens';
 import { HorizontalItemForm, type ItemFormData } from '../HorizontalItemForm';
 
 const mockRpc = jest.fn();
@@ -165,6 +166,32 @@ describe('WH-442: GRN step 2 keyboard strip', () => {
     await user().press(screen.getByRole('radio', { name: 'Chamber C4' }));
     expect(focusedLabels()).toContain('Mark');
     expect(scrollTo).toHaveBeenCalled();
+  });
+
+  it('scrolls the Floor / Chamber row to the chosen chip when it lays out, and again only when its x changes (WH-451)', async () => {
+    const scrollTo = ScrollView.prototype.scrollTo as unknown as jest.Mock;
+    const layoutAt = (name: string, x: number) =>
+      fireEvent(screen.getByRole('radio', { name }), 'layout', { nativeEvent: { layout: { x, y: 0, width: 60, height: 44 } } });
+    await render(<Harness initial={emptyLine({ rack: '20B/F1/C4' })} />);
+    await screen.findByRole('button', { name: 'Floor, F1' });
+    await fireEvent(screen.getByLabelText('Rack'), 'focus', {});
+
+    // Only the chosen chip reports; its x is where the row is scrolled to, less the row's margin.
+    scrollTo.mockClear();
+    await layoutAt('Floor F1', 200);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ x: 200 - space.lg, animated: false });
+
+    // The same x again does nothing; a new x scrolls again.
+    await layoutAt('Floor F1', 200);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await layoutAt('Floor F1', 330);
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 330 - space.lg, animated: false });
+
+    // A chip that is not chosen has no layout handler, so it never moves the row.
+    scrollTo.mockClear();
+    await layoutAt('Floor F2', 500);
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 
   it('tapping a chosen chip clears it and keeps the strip on that part', async () => {

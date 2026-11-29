@@ -100,7 +100,7 @@ jest.mock('expo-router', () => {
     useNavigation: () => ({
       addListener: (_type: string, cb: (event: { data?: { closing?: boolean } }) => void) => {
         mockTransitionListeners.push(cb);
-        return () => {};
+        return () => { mockTransitionListeners = mockTransitionListeners.filter((listener) => listener !== cb); };
       },
     }),
   };
@@ -221,6 +221,29 @@ describe('Step 1 (DispatchHeaderStep)', () => {
     await render(<DispatchHeaderStep mode="edit" />);
     expect(mockTransitionListeners).toHaveLength(0);
     expect(mockOpenSheet).not.toHaveBeenCalled();
+  });
+
+  it('opens the customer sheet once; a rerender, a later customer pick or a fresh transition does not open it again (WH-451)', async () => {
+    await render(<DispatchHeaderStep mode="create" />);
+    await act(async () => { mockTransitionListeners.forEach((cb) => cb({ data: { closing: false } })); });
+    expect(mockOpenSheet).toHaveBeenCalledTimes(1);
+
+    // A rerender (the mocked navigation object is new on every render), then a customer chosen, then another transition.
+    await screen.rerender(<DispatchHeaderStep mode="create" />);
+    (mockForm.header as Record<string, unknown>).customer_id = 'c1';
+    (mockForm.header as Record<string, unknown>).customer_name = 'Fictional Traders';
+    await screen.rerender(<DispatchHeaderStep mode="create" />);
+    await act(async () => { mockTransitionListeners.forEach((cb) => cb({ data: { closing: false } })); });
+    expect(mockOpenSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('a customer chosen before the step has opened does not cancel the sheet that the empty step decided on (WH-451)', async () => {
+    await render(<DispatchHeaderStep mode="create" />);
+    (mockForm.header as Record<string, unknown>).customer_id = 'c1';
+    await screen.rerender(<DispatchHeaderStep mode="create" />);
+    expect(mockOpenSheet).not.toHaveBeenCalled();
+    await act(async () => { mockTransitionListeners.forEach((cb) => cb({ data: { closing: false } })); });
+    expect(mockOpenSheet).toHaveBeenCalledTimes(1);
   });
 
   it('vehicle strip omits "—", chip tap fills field without advancing, shows Next on strip and hides bottom bar', async () => {
