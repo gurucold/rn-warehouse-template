@@ -136,6 +136,11 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // Tracks live-stock load cycles (`lotStock`) vs per-edit `getGRNDetailByNumber` / `handleGoodsPick` reads, so
     // an older cached `stockOf` never overwrites fresher stock while a later `stockOf` refresh updates the panel.
     const [stockEpoch, setStockEpoch] = useState(0);
+    // The latest epoch for an edit read that resolves later (its closure holds the epoch of its own render).
+    const stockEpochRef = useRef(stockEpoch);
+    useEffect(() => {
+        stockEpochRef.current = stockEpoch;
+    });
     const [detailStockSync, setDetailStockSync] = useState<{ uniqueId: string; lotId: string; epoch: number } | null>(null);
 
     // Quantity text that is not a whole number ("12.5", "-5"): shown as typed until it is corrected.
@@ -409,15 +414,18 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         scrollViewRef.current?.scrollToPosition(0, 0, true);
         focusQuantitySoon();
 
+        const startedEpoch = stockEpochRef.current;
         try {
             // Now the GRN's customer and current lot stock are known, so editing and saving check fresh stock.
             const result = await getGRNDetailByNumber(item.grns_gr_no, true);
             if (requestId !== editRequestRef.current) return;
             if (result.success && result.data) {
                 const customerId = result.data.grn.customer_id;
-                const lot = result.data.items.find((entry) => entry.id === item.grnItems_id);
+                const found = result.data.items.find((entry) => entry.id === item.grnItems_id);
+                // A live stock read started since this one began: its figure is newer than this answer and stays.
+                const lot = stockEpochRef.current > startedEpoch ? undefined : found;
                 if (lot !== undefined) {
-                    setDetailStockSync({ uniqueId: item.unique_id, lotId: item.grnItems_id, epoch: stockEpoch });
+                    setDetailStockSync({ uniqueId: item.unique_id, lotId: item.grnItems_id, epoch: stockEpochRef.current });
                 }
                 setCurrentItem((prev) =>
                     prev.unique_id === item.unique_id
