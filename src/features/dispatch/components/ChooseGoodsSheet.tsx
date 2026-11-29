@@ -24,6 +24,7 @@ import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeabl
 import { useRouter, type Href } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
+import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
@@ -338,7 +339,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const mark = lot.package_mark?.trim();
     // First line: item, how much was received with its unit, the mark.
     const received = formatPackages(lot.quantity, lot.packaging);
-    const first = [lot.item_name, received, mark].filter(Boolean).join(' · ');
+    const first = [lot.item_name, received].join(' · ');
     const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
     const second = [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · ');
     return (
@@ -352,7 +353,14 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           .filter(Boolean)
           .join(', ')}
       >
-        <MatchText text={first} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />
+        <View style={styles.lotFirstLine}>
+          <MatchText text={first} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />
+          <LotFacts
+            mark={mark}
+            textStyle={styles.lotTitle}
+            renderValue={(_kind, text) => <MatchText text={text} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />}
+          />
+        </View>
         <Text style={styles.secondary} numberOfLines={1}>{second}</Text>
       </Pressable>
     );
@@ -566,6 +574,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   lotChosen: { backgroundColor: t.surface.selected, borderLeftWidth: 4, borderLeftColor: t.brand.tint },
   lotTitle: { ...typography.body, color: t.text.primary },
+  lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
   bold: { fontWeight: fontWeight.bold },
   disabled: { opacity: t.interaction.disabledOpacity },
   viewAction: { backgroundColor: t.brand.fill, justifyContent: 'center' as const, alignItems: 'center' as const, width: 80, gap: space.xs },

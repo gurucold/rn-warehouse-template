@@ -12,6 +12,7 @@ import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import type { RefObject } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, Platform, Vibration, Keyboard, AccessibilityInfo } from 'react-native';
+import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { StockReadError, useDispatchLinesTable } from '@/features/dispatch/components/DispatchLinesTable';
 import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -42,7 +43,7 @@ import { isOtherCustomersStock } from '@/features/dispatch/utils/lotOwnership';
 import { readDispatchQuantityInput } from '@/features/dispatch/utils/dispatchQuantityInput';
 import { showAlert } from '@/utils/alert';
 import { invoicedLineText } from '@/features/dispatch/components/ItemsSummaryBottomSheet';
-import { formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatNumber, formatWeightEach, formatWeightPlain } from '@/utils/formatters';
 import { formatPackages, packNoun, packNounCapital } from '@/utils/packagingWord';
 import { localizeDigits, t as tr, formatIdentifier } from '@/i18n';
 import type { TextInputRef } from '@/types/nativeRefs';
@@ -478,13 +479,6 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     const quantityHasError = !!validationErrors.disp_quantity || exceedsMax;
     // The weight of one bag of the lot ("50 kg each"); null when the lot has none.
     const lotWeightEach = formatWeightEach(currentItem.grnItems_weight);
-    const lotParts = [
-        { label: tr('common.packageMark'), value: currentItem.grnItems_package_mark },
-        { label: tr('common.rack'), value: currentItem.grnItems_rack },
-        { label: tr('common.weight'), value: lotWeightEach },
-    ].filter((part): part is { label: string; value: string } => !!part.value);
-    const lotDetailsLine = lotParts.map((part) => part.value).join(' · ');
-    const lotDetailsSpoken = lotParts.map((part) => `${part.label} ${part.value}`).join(', ');
     const packaging = currentItem.grnItems_packaging;
 
     // The lines as a table, newest first (Item | GRN/Received | Qty), and the total row pinned above the bottom bar
@@ -554,13 +548,15 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                 </Pressable>
             </View>
 
-            {/* The lot's details on one line (mark · rack · weight), above the quantity; a part the lot does not have is left out */}
-            {lotDetailsLine ? (
-                <View style={styles.lotLine} accessible accessibilityLabel={lotDetailsSpoken} testID="dispatch-items-lot-details">
-                    <Icon name="tag-outline" size={iconSize.sm} color={t.icon.secondary} />
-                    <Text style={styles.lotLineText}>{lotDetailsLine}</Text>
-                </View>
-            ) : null}
+            {/* The lot's mark, rack and weight, each with its icon, above the quantity; a part the lot does not have is left out */}
+            <LotFacts
+                mark={currentItem.grnItems_package_mark}
+                rack={currentItem.grnItems_rack}
+                weight={formatWeightPlain(currentItem.grnItems_weight)}
+                spokenWeight={lotWeightEach}
+                textStyle={styles.lotLineText}
+                testID="dispatch-items-lot-details"
+            />
 
             {/* The label, the stock said once, and "All". The group ends at the error under the row: the block the wizard bar keeps above itself. */}
             <View nativeID={FIELD_BLOCK_ID}>
@@ -1045,12 +1041,7 @@ const makeStyles = (t: ThemeTokens) => ({
         ...typography.subhead,
         color: t.status.informative.text,
     },
-    // The lot's details on one line, under the goods (wraps rather than being cut)
-    lotLine: {
-        flexDirection: 'row' as const,
-        alignItems: 'flex-start' as const,
-        gap: space.xs,
-    },
+    // The lot's mark, rack and weight under the goods (wraps rather than being cut)
     lotLineText: {
         ...typography.footnote,
         color: t.text.secondary,
