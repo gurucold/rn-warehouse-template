@@ -24,7 +24,7 @@ import WizardBottomBar from '@/components/WizardBottomBar';
 import { useKeyboardShown } from '@/hooks/useKeyboardShown';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useDispatchForm } from '@/hooks/useDispatchForm';
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
@@ -477,6 +477,13 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     const quantityHasError = !!validationErrors.disp_quantity || exceedsMax;
     // The weight of one bag of the lot ("50 kg each"); null when the lot has none.
     const lotWeightEach = formatWeightEach(currentItem.grnItems_weight);
+    const lotParts = [
+        { label: tr('common.packageMark'), value: currentItem.grnItems_package_mark },
+        { label: tr('common.rack'), value: currentItem.grnItems_rack },
+        { label: tr('common.weight'), value: lotWeightEach },
+    ].filter((part): part is { label: string; value: string } => !!part.value);
+    const lotDetailsLine = lotParts.map((part) => part.value).join(' · ');
+    const lotDetailsSpoken = lotParts.map((part) => `${part.label} ${part.value}`).join(', ');
     const packaging = currentItem.grnItems_packaging;
 
     // The lines, newest first, and what they add up to
@@ -542,6 +549,14 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
                 </Pressable>
             </View>
+
+            {/* The lot's details on one line (mark · rack · weight), above the quantity; a part the lot does not have is left out */}
+            {lotDetailsLine ? (
+                <View style={styles.lotLine} accessible accessibilityLabel={lotDetailsSpoken} testID="dispatch-items-lot-details">
+                    <Icon name="tag-outline" size={iconSize.sm} color={t.icon.secondary} />
+                    <Text style={styles.lotLineText}>{lotDetailsLine}</Text>
+                </View>
+            ) : null}
 
             {/* The label, the stock said once, and "All". The group ends at the error under the row: the block the wizard bar keeps above itself. */}
             <View nativeID={FIELD_BLOCK_ID}>
@@ -611,34 +626,6 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                         </Text>
                     </View>
                 ) : null}
-            </View>
-
-            {/* Lot details, without the stock (it is said beside the quantity) */}
-            <View style={styles.lotDetailsCard}>
-                <Text style={styles.lotDetailsTitle} accessibilityRole="header">{tr('dispatch.items.lotDetails')}</Text>
-                <View style={styles.lotDetailsGrid}>
-                    {!!currentItem.grnItems_package_mark && (
-                        <View style={styles.detailItem}>
-                            <Icon name="label-outline" size={iconSize.sm} color={t.icon.secondary} />
-                            <Text style={styles.detailLabel}>{tr('common.packageMark')}</Text>
-                            <Text style={styles.detailValue}>{currentItem.grnItems_package_mark}</Text>
-                        </View>
-                    )}
-                    {!!currentItem.grnItems_rack && (
-                        <View style={styles.detailItem}>
-                            <Icon name="view-grid-outline" size={iconSize.sm} color={t.icon.secondary} />
-                            <Text style={styles.detailLabel}>{tr('common.rack')}</Text>
-                            <Text style={styles.detailValue}>{currentItem.grnItems_rack}</Text>
-                        </View>
-                    )}
-                    {lotWeightEach !== null && (
-                        <View style={styles.detailItem}>
-                            <Icon name="weight" size={iconSize.sm} color={t.icon.secondary} />
-                            <Text style={styles.detailLabel}>{tr('common.weight')}</Text>
-                            <Text style={styles.detailValue}>{lotWeightEach}</Text>
-                        </View>
-                    )}
-                </View>
             </View>
         </View>
     ) : null;
@@ -773,6 +760,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     // itself (useRevealFocusedField): no automatic scroll, no keyboard room.
                     enableAutomaticScroll={false}
                 >
+                    {panelOpen ? null : (
                     <Pressable
                         style={({ pressed }) => [styles.addItemButton, pressed && styles.addItemPressed, stepsLocked && styles.disabled]}
                         onPress={openAddItem}
@@ -785,6 +773,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                         <Icon name="plus" size={iconSize.md} color={t.brand.tint} />
                         <Text style={styles.addItemText}>{tr('components.wizard.addItem')}</Text>
                     </Pressable>
+                    )}
 
                     {panel}
 
@@ -932,8 +921,8 @@ const makeStyles = (t: ThemeTokens) => ({
     panel: {
         backgroundColor: t.surface.card,
         borderRadius: radius.card,
-        padding: space.lg,
-        gap: space.md,
+        padding: space.md,
+        gap: space.sm,
         ...t.shadow[2],
     },
     goodsRow: {
@@ -1094,36 +1083,15 @@ const makeStyles = (t: ThemeTokens) => ({
         ...typography.subhead,
         color: t.status.informative.text,
     },
-    lotDetailsCard: {
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: t.border.divider,
-        paddingTop: space.md,
-    },
-    lotDetailsTitle: {
-        ...typography.footnote,
-        fontWeight: fontWeight.semibold,
-        textTransform: 'uppercase' as const,
-        letterSpacing: trackedText(0.5),
-        color: t.text.secondary,
-        marginBottom: space.md,
-    },
-    lotDetailsGrid: {
-        gap: space.sm,
-    },
-    detailItem: {
+    // The lot's details on one line, under the goods (wraps rather than being cut)
+    lotLine: {
         flexDirection: 'row' as const,
-        alignItems: 'center' as const,
-        gap: space.sm,
+        alignItems: 'flex-start' as const,
+        gap: space.xs,
     },
-    detailLabel: {
-        ...typography.subhead,
+    lotLineText: {
+        ...typography.footnote,
         color: t.text.secondary,
-        minWidth: 100,
-    },
-    detailValue: {
-        ...typography.subhead,
-        fontWeight: fontWeight.semibold,
-        color: t.text.primary,
         flex: 1,
         fontVariant: ['tabular-nums' as const],
     },
