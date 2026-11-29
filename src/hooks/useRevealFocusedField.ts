@@ -39,7 +39,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { PixelRatio, TextInput } from 'react-native';
-import { useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
+import { useBelowCopyBar } from '@/hooks/useBelowCopyBar';
 import { motion, space, typography } from '@/theme/tokens';
 import type { ViewRef } from '@/types/nativeRefs';
 
@@ -427,7 +427,7 @@ export function useRevealFocusedField(
 
   // The phone copy's status bar came or went (WH-438): the screen moved under the focused field, so it is revealed
   // again, now and once the bar's own animation has ended.
-  const barShown = useCopyBarShown();
+  const barShown = useBelowCopyBar();
   const barWas = useRef(barShown);
   useEffect(() => {
     if (barWas.current === barShown) return undefined;
