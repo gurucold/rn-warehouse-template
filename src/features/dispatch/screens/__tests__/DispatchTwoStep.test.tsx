@@ -447,3 +447,77 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
     expect(mockForm.updateFormItem).not.toHaveBeenCalled();
   });
 });
+
+describe('Dispatch Edit: a slow line read against a live stock read (WH-452)', () => {
+  const GRN_UUID = '11111111-2222-4333-8444-555555555555';
+  const ITEM_UUID = '33333333-4444-4555-8666-777777777777';
+  const LOT_UUID = '44444444-5555-4666-8777-888888888888';
+  const CUST_UUID = '22222222-3333-4444-8555-666666666666';
+  const sampleGrn: GRNDetailHeader = { id: GRN_UUID, gr_no: 'A0298', date: '2026-10-01', customer_id: CUST_UUID, customer_name: 'Fictional Traders' };
+  const sampleLot: GRNDetailItem = { id: LOT_UUID, item_id: ITEM_UUID, item_name: 'Apple', quantity: 50, stock: 20, package_mark: 'G/4', packaging: 'boxes', rack: 'F2', weight: 14 };
+  const savedLine: DispatchItemData = {
+    unique_id: 'u1',
+    grns_id: GRN_UUID,
+    grns_gr_no: 'A0298',
+    grns_date: '2026-10-01',
+    grns_customer_name: 'Fictional Traders',
+    grns_customer_id: CUST_UUID,
+    grnItems_id: LOT_UUID,
+    grnItems_item_id: ITEM_UUID,
+    grnItems_item_name: 'Apple',
+    grnItems_quantity: 50,
+    grnItems_stock: 10,
+    grnItems_package_mark: 'G/4',
+    grnItems_packaging: 'boxes',
+    grnItems_rack: 'F2',
+    grnItems_weight: 14,
+    disp_quantity: 5,
+  };
+  const answer = (stock: number) => ({ success: true, data: { grn: sampleGrn, items: [{ ...sampleLot, stock }] } });
+
+  /** Opens the saved line for Edit while its own detail read is held back; the screen's first read says 40. */
+  const openEditWithSlowRead = async () => {
+    jest.mocked(getGRNDetailByNumber).mockResolvedValue(answer(40) as never);
+    resetForm({
+      isCreateMode: false,
+      header: { ...(mockForm.header as object), customer_id: CUST_UUID, customer_name: 'Fictional Traders' },
+      items: [savedLine],
+      heldBags: { [LOT_UUID]: 5 },
+    });
+    const user = userEvent.setup({ delay: 0 });
+    await render(<DispatchItemsStep mode="edit" />);
+    await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
+    const focusStock = () =>
+      jest.mocked(useFocusEffect).mock.calls.map(([cb]) => cb).find((cb) => String(cb).includes('retryStockRef')) as () => void;
+    await act(async () => { focusStock()(); }); // first focus only marks the screen as focused once
+
+    let resolveSlow!: (value: unknown) => void;
+    jest.mocked(getGRNDetailByNumber).mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }) as never);
+    await user.press(screen.getByTestId('dispatch-items-line-u1'));
+    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    expect(await screen.findByText('45 in stock')).toBeOnTheScreen(); // the live figure 40 plus the 5 bags held
+    return { focusStock, resolveSlow: (value: unknown) => resolveSlow(value) };
+  };
+
+  it('a live read that started and finished before the slow answer keeps its figure', async () => {
+    const { focusStock, resolveSlow } = await openEditWithSlowRead();
+    jest.mocked(getGRNDetailByNumber).mockResolvedValueOnce(answer(12) as never);
+    await act(async () => { focusStock()(); });
+    expect(await screen.findByText('17 in stock')).toBeOnTheScreen();
+
+    await act(async () => { resolveSlow(answer(33)); });
+
+    expect(screen.getByText('17 in stock')).toBeOnTheScreen();
+    expect(screen.queryByText('38 in stock')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dispatch all 17' })).toBeOnTheScreen();
+  });
+
+  it('with no live read since, the slow answer sets the figure as before', async () => {
+    const { resolveSlow } = await openEditWithSlowRead();
+
+    await act(async () => { resolveSlow(answer(33)); });
+
+    expect(await screen.findByText('38 in stock')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dispatch all 38' })).toBeOnTheScreen();
+  });
+});
