@@ -18,7 +18,7 @@
  * at the facility that is open only, and both steps of the dialog say so.
  */
 import { AccessibilityInfo } from 'react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useIsFocused } from 'expo-router';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import type { IconName } from '@/types/icon.types';
@@ -40,7 +40,7 @@ import { showToast } from '@/utils/toast';
 import type { ConfirmDialogProps } from '@/components/ConfirmDialog';
 import type { ConfirmInputDialogProps } from '@/components/ConfirmInputDialog';
 
-type Dispatch = (action: any) => any;
+type Dispatch = Parameters<typeof signOutEverywhere>[0];
 
 export type AccountMode = 'legacy' | 'central' | 'centralSignedOut';
 export type AccountActionId = 'signOut' | 'leaveFacility' | 'signOutPhone';
@@ -125,6 +125,72 @@ function reportLeave(outcome: 'left' | 'busy' | 'failed' | 'reported', facility:
   return outcome === 'left';
 }
 
+/**
+ * Shared current-device sign-out path for Account actions and Signed-in devices ("This device"):
+ * runs the exact `central`, `centralSignedOut`, or `legacy` cleanup and guards against double-confirm.
+ */
+export function useCurrentDeviceSignOut(): {
+  mode: AccountMode;
+  facilityName: string;
+  signOutCurrentDevice: (options?: {
+    action?: AccountActionId;
+    beforeFinish?: () => void;
+    onStateChange?: (busy: boolean) => void;
+  }) => Promise<void>;
+} {
+  const dispatch = useAppDispatch();
+  const central = useCentralState();
+  const centralLogin = isCentralLoginConfigured();
+  const mode: AccountMode = !centralLogin ? 'legacy' : central.status === 'signedIn' ? 'central' : 'centralSignedOut';
+  const server = centralLogin ? getActiveOperatorServer() : null;
+  const facilityName = server ? server.companyName || server.displayName || server.origin : '';
+  // Set at once, before the next draw: a second tap on the confirm button can arrive before `busy` is drawn.
+  const running = useRef(false);
+
+  const signOutCurrentDevice = useCallback(
+    async (options?: {
+      action?: AccountActionId;
+      beforeFinish?: () => void;
+      onStateChange?: (busy: boolean) => void;
+    }): Promise<void> => {
+      if (running.current) return;
+      running.current = true;
+      options?.onStateChange?.(true);
+      const action = options?.action;
+      try {
+        if (action === 'signOutPhone' || (action === undefined && mode === 'central')) {
+          await signOutPhoneWithMessages(dispatch);
+          options?.beforeFinish?.();
+        } else if (action === 'leaveFacility' || mode !== 'legacy') {
+          // Leaving the facility: the route guard shows My facilities, or the
+          // association's sign-in when that has ended. No screen is pushed here.
+          const facility = facilityName || currentFacilityLabel();
+          const outcome = await whileLeaving(() => leaveFacility(dispatch));
+          options?.beforeFinish?.();
+          // Sign out (no central sign-in) says "Signed out"; leaving the facility says "Left <facility>".
+          reportLeave(outcome, facility, action === 'leaveFacility' ? undefined : t('central.leave.signedOutTitle'));
+        } else {
+          try {
+            const outcome = (await dispatch(logout()).unwrap()) as { localCleared?: boolean } | undefined;
+            if (outcome?.localCleared === false) showAlert(t('auth.signOut.couldNotTitle'), t('auth.signOut.notCleared'));
+            options?.beforeFinish?.();
+            router.replace('/login');
+          } catch {
+            showAlert(t('auth.signOut.couldNotTitle'), t('common.checkConnection'));
+            options?.beforeFinish?.();
+          }
+        }
+      } finally {
+        running.current = false;
+        options?.onStateChange?.(false);
+      }
+    },
+    [dispatch, facilityName, mode]
+  );
+
+  return { mode, facilityName, signOutCurrentDevice };
+}
+
 export function useAccountActions(): {
   mode: AccountMode;
   facilityName: string;
@@ -135,11 +201,8 @@ export function useAccountActions(): {
 } {
   const dispatch = useAppDispatch();
   const userProfile = useAppSelector(state => state.auth.userProfile);
-  const central = useCentralState();
   const centralLogin = isCentralLoginConfigured();
-  const mode: AccountMode = !centralLogin ? 'legacy' : central.status === 'signedIn' ? 'central' : 'centralSignedOut';
-  const server = centralLogin ? getActiveOperatorServer() : null;
-  const facilityName = server ? server.companyName || server.displayName || server.origin : '';
+  const { mode, facilityName, signOutCurrentDevice } = useCurrentDeviceSignOut();
 
   const offline = useIsOffline();
   // Read so the rows redraw when unsent work appears or is sent (the gate itself reads the store).
@@ -148,8 +211,10 @@ export function useAccountActions(): {
   // Whether Settings is still the screen on show: an answer that arrives later opens no dialog elsewhere.
   const focused = useIsFocused();
   const focusedRef = useRef(focused);
-  focusedRef.current = focused;
   const mounted = useRef(true);
+  useEffect(() => {
+    focusedRef.current = focused;
+  }, [focused]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -159,8 +224,6 @@ export function useAccountActions(): {
 
   const [pending, setPending] = useState<AccountActionId | null>(null);
   const [busy, setBusy] = useState(false);
-  // Set at once, before the next draw: a second tap on the confirm button can arrive before `busy` is drawn.
-  const running = useRef(false);
 
   const signOutAction: AccountAction = {
     id: 'signOut',
@@ -206,38 +269,12 @@ export function useAccountActions(): {
   };
   const close = () => setPending(null);
 
-  const run = async (id: AccountActionId) => {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    try {
-      if (id === 'signOutPhone') {
-        await signOutPhoneWithMessages(dispatch);
-        close();
-      } else if (id === 'leaveFacility' || mode !== 'legacy') {
-        // Leaving the facility: the route guard shows My facilities, or the
-        // association's sign-in when that has ended. No screen is pushed here.
-        const facility = facilityName || currentFacilityLabel();
-        const outcome = await whileLeaving(() => leaveFacility(dispatch));
-        close();
-        // Sign out (no central sign-in) says "Signed out"; leaving the facility says "Left <facility>".
-        reportLeave(outcome, facility, id === 'leaveFacility' ? undefined : t('central.leave.signedOutTitle'));
-      } else {
-        try {
-          const outcome = await dispatch(logout()).unwrap();
-          if (outcome?.localCleared === false) showAlert(t('auth.signOut.couldNotTitle'), t('auth.signOut.notCleared'));
-          close();
-          router.replace('/login');
-        } catch {
-          showAlert(t('auth.signOut.couldNotTitle'), t('common.checkConnection'));
-          close();
-        }
-      }
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  };
+  const run = (id: AccountActionId) =>
+    signOutCurrentDevice({
+      action: id,
+      beforeFinish: close,
+      onStateChange: setBusy,
+    });
 
   const dialogText = (id: AccountActionId | null): Pick<ConfirmDialogProps, 'title' | 'message' | 'confirmText' | 'variant' | 'icon'> => {
     if (id === 'leaveFacility')
@@ -289,7 +326,8 @@ export function useAccountActions(): {
   // As `running`: a second tap on Delete account before the next draw sends nothing.
   const deleting = useRef(false);
   // The account's number, the last ten digits (the profile may hold it in either field).
-  const accountPhone = (userProfile?.mobile || userProfile?.phoneNumber || '').replace(/\D/g, '').slice(-10);
+  const rawAccountPhone = [userProfile?.mobile, userProfile?.phoneNumber].find(Boolean) ?? '';
+  const accountPhone = rawAccountPhone.replace(/\D/g, '').slice(-10);
   // Without a number the final step could never match, so deletion is not offered.
   const deletionAvailable = accountPhone !== '';
   // With central login only the account at the open facility is deleted.

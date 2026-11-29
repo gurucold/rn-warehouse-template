@@ -83,6 +83,8 @@ export const INTRODUCED_BY_MIGRATION = {
   sessionDeviceName: 248,
   /** `get_recent_vehicles`: the customer's last five different vehicle registrations from their own dispatches (WH-444; topic "recent vehicles of a customer"; 250 is a placeholder, the number is written at assembly). */
   recentVehicles: 250,
+  /** `list_own_sessions`: every person can see and sign out their own signed-in phones (WH-432; topic "own sessions list"; 251 is a placeholder, the number is written at assembly). */
+  ownSessions: 251,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

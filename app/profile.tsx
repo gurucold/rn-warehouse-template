@@ -38,6 +38,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ConfirmInputDialog } from '@/components/ConfirmInputDialog';
 import { SettingsRow, SettingsSection } from '@/features/settings/components/SettingsList';
 import { getActiveOperatorServer } from '@/config/operatorServer';
+import { backendHasFeature } from '@/config/backendFeatures';
 import { useCopySpaceText } from '@/hooks/usePhoneCopyStatus';
 import { useAccountActions } from '@/features/account/useAccountActions';
 
@@ -182,8 +183,16 @@ const UserProfileScreen: React.FC = () => {
           />
         </SettingsSection>
 
-        {/* Account: the actions of useAccountActions for the sign-in in use, then deleting the account (WH-431) */}
+        {/* Account: Signed-in devices (WH-432), then the actions of useAccountActions, then deleting the account (WH-431) */}
         <SettingsSection title={tr('settings.account.title')} footer={copySpace} testID="settings-section-account">
+          {Boolean(userProfile?.id) && backendHasFeature('ownSessions') ? (
+            <SettingsRow
+              testID="profile-signed-in-devices"
+              icon="cellphone"
+              label={tr('users.devices.title')}
+              onPress={() => router.push('/signed-in-devices')}
+            />
+          ) : null}
           {account.mode === 'legacy' ? (
             <SettingsRow
               icon="server"

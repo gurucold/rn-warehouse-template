@@ -8,7 +8,7 @@
  */
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { getSessionGeneration } from '@/config/sessionLifecycle';
-import { isMissingFunction, noteRpcSupport } from '@/config/facilityRpcSupport';
+import { isMissingFunction, noteRpcSupport, type SupportedRpc } from '@/config/facilityRpcSupport';
 import type { UserSession } from '@/features/users/sessionDevices';
 import { t } from '@/i18n';
 import { AppError } from '@/utils/appError';
@@ -56,7 +56,7 @@ function readSession(raw: unknown): UserSession | null {
 
 /** The reason of a refusal in the app's words; the server's sentence is never shown. */
 function refusalMessage(code: string | undefined, sentence: string | undefined, fallback: string): string {
-  switch (code) {
+  switch (code ?? '') {
     case 'PERMISSION_DENIED':
     case '42501':
       return t('users.devices.notAllowed');
@@ -67,15 +67,21 @@ function refusalMessage(code: string | undefined, sentence: string | undefined, 
   }
 }
 
-export async function listUserSessions(userId: string): Promise<ListSessionsResult> {
+async function fetchSessionList(
+  feature: Extract<SupportedRpc, 'userSessions' | 'ownSessions'>,
+  callRpc: (client: Awaited<ReturnType<typeof getAuthenticatedClient>>) => PromiseLike<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>
+): Promise<ListSessionsResult> {
   const generation = getSessionGeneration();
   try {
     const client = await getAuthenticatedClient();
-    const { data, error } = await client.rpc('list_user_sessions', { p_user_id: userId });
+    const { data, error } = await callRpc(client);
     if (generation !== getSessionGeneration()) throw new AppError('SESSION_CHANGED', t('errors.auth.sessionChanged'));
     if (error) {
       if (isMissingFunction(error)) {
-        noteRpcSupport('userSessions', false);
+        noteRpcSupport(feature, false);
         return { success: false, unsupported: true, message: t('users.devices.unsupported') };
       }
       return { success: false, code: error.code, message: refusalMessage(error.code, error.message, t('users.devices.loadFailed')) };
@@ -85,9 +91,9 @@ export async function listUserSessions(userId: string): Promise<ListSessionsResu
       const code = text((data as Record<string, unknown> | null)?.error) ?? refusal.code;
       return { success: false, code: code ?? undefined, message: refusalMessage(code ?? undefined, refusal.text, t('users.devices.loadFailed')) };
     }
-    const list = data?.data?.sessions;
+    const list = (data as { data?: { sessions?: unknown } } | null)?.data?.sessions;
     if (!Array.isArray(list)) return { success: false, message: t('users.devices.loadFailed') };
-    noteRpcSupport('userSessions', true);
+    noteRpcSupport(feature, true);
     return { success: true, sessions: list.map(readSession).filter((s): s is UserSession => s !== null) };
   } catch (error) {
     log.error('Listing sessions failed');
@@ -95,11 +101,24 @@ export async function listUserSessions(userId: string): Promise<ListSessionsResu
   }
 }
 
+export async function listUserSessions(userId: string): Promise<ListSessionsResult> {
+  return fetchSessionList('userSessions', client => client.rpc('list_user_sessions', { p_user_id: userId }));
+}
+
+export async function listOwnSessions(): Promise<ListSessionsResult> {
+  return fetchSessionList('ownSessions', client => client.rpc('list_own_sessions'));
+}
+
 export async function revokeSession(sessionId: string): Promise<RevokeSessionResult> {
   const generation = getSessionGeneration();
   try {
     const client = await getAuthenticatedClient();
-    const { data, error, status } = await client.rpc('revoke_session', { p_session_id: sessionId });
+    const { data: rawData, error, status } = (await client.rpc('revoke_session', { p_session_id: sessionId })) as {
+      data: unknown;
+      error: { code?: string; message?: string } | null;
+      status?: number;
+    };
+    const data = rawData && typeof rawData === 'object' ? (rawData as Record<string, unknown>) : null;
     // A person who signed out of this phone meanwhile: the answer says nothing about the session on screen.
     if (generation !== getSessionGeneration()) throw new AppError('SESSION_CHANGED', t('errors.auth.sessionChanged'));
     if (error) {

@@ -1,20 +1,22 @@
 /**
- * SignedInDevicesSection: the devices a person is signed in on (backend migration 140), on the administrator's user page.
- * Each row names the device (app and system from the user agent), the masked address and when it was last used, tags
- * the device making this request, and offers "Sign out this device" behind a question.
+ * SignedInDevicesSection: the devices a person is signed in on (backend migration 140 on Users, WH-432 for own devices).
+ * Each row names the device (WH-411 `device_name`, or app and system from the user agent), the masked address and when
+ * it was last used, tags the device making this request, and offers "Sign out this device" behind a question.
  *
- * Hidden for a backend without the function (PGRST202). Signing out the device in hand signs out here as well, without
- * asking the server again (it already ended the session). A sign out the server answered with "done" but did not do
- * (a session the caller may not revoke) is told as "Not signed out", never as a success: the list is read again after
- * every sign out and decides.
+ * Signing out another device revokes its session and reads the list again to decide whether it is gone. Signing out
+ * "This device" checks unsent work first (`refuseIfUnsent('signOut')`) and runs the shared current-device sign-out path.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { SectionHeader, StatusTag } from '@/components/ui';
+import { ScreenNeedsConnection } from '@/features/phone-copy/components/ScreenNeedsConnection';
+import { useCurrentDeviceSignOut } from '@/features/account/useAccountActions';
+import { refuseIfUnsent } from '@/features/unsent/refuseAccountAction';
 import { fontWeight, space, touchTarget, typography, radius, type ThemeTokens } from '@/theme/tokens';
 import { revokeOutcome, sessionDisplayName, type UserSession } from '@/features/users/sessionDevices';
-import { listUserSessions, revokeSession } from '@/services/session-devices-service';
+import { listOwnSessions, listUserSessions, revokeSession } from '@/services/session-devices-service';
 import { useAppDispatch } from '@/store/hooks';
 import { logout } from '@/store/slices/authSlice';
 import { showAlert } from '@/utils/alert';
@@ -23,12 +25,13 @@ import { formatRelativeTime } from '@/utils/formatters';
 import { t as tr } from '@/i18n';
 
 const makeStyles = (t: ThemeTokens) => ({
+  offlineContainer: { flex: 1 },
   card: { backgroundColor: t.surface.card, borderRadius: radius.card, overflow: 'hidden' as const },
   row: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     gap: space.xs,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
   rowLast: { borderBottomWidth: 0 },
@@ -48,47 +51,111 @@ const makeStyles = (t: ThemeTokens) => ({
 });
 
 interface SignedInDevicesSectionProps {
-  /** `user_profiles.id` of the person whose devices are shown. */
-  userId: string;
+  /** `user_profiles.id` of the person whose devices are shown (required when `mode !== 'own'`). */
+  userId?: string;
+  /** `'user'` lists `userId`'s devices; `'own'` lists the signed-in caller's own devices via `list_own_sessions`. */
+  mode?: 'user' | 'own';
+  /** Draws the section header above the card (`false` on `/signed-in-devices`, which already has a screen header). */
+  showHeader?: boolean;
+  /** When set, refused (`42501` / `PERMISSION_DENIED`) and unsupported (`PGRST202`) show a Back button calling this. */
+  onBack?: () => void;
   /** Reports that the backend has no such function, so the page can leave the section out. */
   onUnsupported?: () => void;
 }
 
-export function SignedInDevicesSection({ userId, onUnsupported }: SignedInDevicesSectionProps) {
+export function SignedInDevicesSection(props: SignedInDevicesSectionProps) {
+  if (props.mode === 'own') {
+    return <OwnSignedInDevicesSection {...props} />;
+  }
+  return <SignedInDevicesContent {...props} offline={false} />;
+}
+
+function OwnSignedInDevicesSection(props: SignedInDevicesSectionProps) {
+  const offline = useIsOffline();
+  return <SignedInDevicesContent {...props} offline={offline} />;
+}
+
+function SignedInDevicesContent({
+  userId,
+  mode = 'user',
+  showHeader = true,
+  onBack,
+  onUnsupported,
+  offline,
+}: SignedInDevicesSectionProps & { offline: boolean }) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const dispatch = useAppDispatch();
+  const { signOutCurrentDevice } = useCurrentDeviceSignOut();
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed' | 'hidden'>('loading');
+  const [failureKind, setFailureKind] = useState<'unsupported' | 'refused' | 'generic' | null>(null);
+  const [settledFor, setSettledFor] = useState<string | null>(null);
   const [sessions, setSessions] = useState<UserSession[]>([]);
   const [failure, setFailure] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  // The person whose list is on screen: an answer for another person (the page opened on someone else) is dropped.
-  const currentUser = useRef(userId);
-  currentUser.current = userId;
+
+  const requestKey = mode === 'own' ? 'own' : `user:${userId ?? ''}`;
+  const hasOnBack = Boolean(onBack);
+  // Refs updated in an effect (never during render, CG-18) so late responses for an earlier target are dropped.
+  const currentRequestRef = useRef(requestKey);
+  const onUnsupportedRef = useRef(onUnsupported);
+  const loadedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    currentRequestRef.current = requestKey;
+    onUnsupportedRef.current = onUnsupported;
+  });
 
   const load = useCallback(async (): Promise<UserSession[] | null> => {
-    const result = await listUserSessions(userId);
-    if (currentUser.current !== userId) return null;
+    const key = requestKey;
+    const result =
+      mode === 'own'
+        ? await listOwnSessions()
+        : userId
+          ? await listUserSessions(userId)
+          : { success: false as const, message: tr('users.devices.loadFailed') };
+    if (currentRequestRef.current !== key) return null;
     if (result.success) {
+      loadedKeyRef.current = key;
       setSessions(result.sessions);
+      setFailureKind(null);
       setPhase('ready');
+      setSettledFor(key);
       return result.sessions;
     }
     if (result.unsupported) {
-      setPhase('hidden');
-      onUnsupported?.();
+      loadedKeyRef.current = key;
+      if (hasOnBack) {
+        setFailure(result.message);
+        setFailureKind('unsupported');
+        setPhase('failed');
+        setSettledFor(key);
+      } else {
+        setPhase('hidden');
+        setSettledFor(key);
+        onUnsupportedRef.current?.();
+      }
+      return null;
+    }
+    if (result.code === '42501' || result.code === 'PERMISSION_DENIED') {
+      setFailure(result.message);
+      setFailureKind('refused');
+      setPhase('failed');
+      setSettledFor(key);
       return null;
     }
     setFailure(result.message);
+    setFailureKind('generic');
     setPhase('failed');
+    setSettledFor(key);
     return null;
-  }, [userId, onUnsupported]);
+  }, [hasOnBack, mode, requestKey, userId]);
 
   useEffect(() => {
-    setPhase('loading');
-    setSessions([]);
+    if (offline || loadedKeyRef.current === requestKey) return;
     void load();
-  }, [load]);
+  }, [load, offline, requestKey]);
+
+  const effectivePhase = settledFor === requestKey ? phase : 'loading';
 
   const signOutDevice = useCallback(
     async (session: UserSession) => {
@@ -98,8 +165,17 @@ export function SignedInDevicesSection({ userId, onUnsupported }: SignedInDevice
         // No answer came: the server may have signed the device out, so the list decides, as after an answer of "done".
         if (!result.success && !result.lostAnswer) {
           if (result.unsupported) {
-            setPhase('hidden');
-            onUnsupported?.();
+            loadedKeyRef.current = currentRequestRef.current;
+            if (hasOnBack) {
+              setFailure(result.message);
+              setFailureKind('unsupported');
+              setPhase('failed');
+              setSettledFor(currentRequestRef.current);
+            } else {
+              setPhase('hidden');
+              setSettledFor(currentRequestRef.current);
+              onUnsupportedRef.current?.();
+            }
             return;
           }
           // The session is gone already: the list says so.
@@ -118,13 +194,6 @@ export function SignedInDevicesSection({ userId, onUnsupported }: SignedInDevice
         const lost = !result.success;
         const after = await load();
         const outcome = after ? revokeOutcome(false, after, session.id) : 'revoked';
-        // This phone's own session, answer lost: the person chose to be signed out here. Unless the list shows it is still
-        // there, it is cleared here too. A list that reads back without it proves the session is gone: local only.
-        // A list that cannot be read (refused or network) proves nothing, so the sign out also asks the server once.
-        if (lost && session.is_current && outcome !== 'notSignedOut') {
-          await dispatch(after ? logout({ localOnly: true }) : logout());
-          return;
-        }
         if (outcome === 'notSignedOut') {
           // After a lost answer the failure is the network's, not a refusal: no talk of permission.
           showAlert(tr('users.devices.notSignedOutTitle'), tr(lost ? 'users.devices.notSignedOutLost' : 'users.devices.notSignedOut'));
@@ -138,38 +207,93 @@ export function SignedInDevicesSection({ userId, onUnsupported }: SignedInDevice
         setBusyId(null);
       }
     },
-    [dispatch, load, onUnsupported]
+    [dispatch, hasOnBack, load]
   );
 
   const confirmSignOut = useCallback(
     (session: UserSession) => {
+      if (busyId !== null) return;
+      if (session.is_current) {
+        if (refuseIfUnsent('signOut')) return;
+        showAlert(
+          tr('users.devices.confirmTitle'),
+          tr('users.devices.confirmCurrent'),
+          [
+            { text: tr('common.cancel'), style: 'cancel' },
+            {
+              text: tr('users.devices.confirm'),
+              style: 'destructive',
+              onPress: () => {
+                void signOutCurrentDevice({
+                  onStateChange: busy => setBusyId(busy ? session.id : null),
+                });
+              },
+            },
+          ]
+        );
+        return;
+      }
       showAlert(
         tr('users.devices.confirmTitle'),
-        tr(session.is_current ? 'users.devices.confirmCurrent' : 'users.devices.confirmMessage'),
+        tr('users.devices.confirmMessage'),
         [
           { text: tr('common.cancel'), style: 'cancel' },
           { text: tr('users.devices.confirm'), style: 'destructive', onPress: () => void signOutDevice(session) },
         ]
       );
     },
-    [signOutDevice]
+    [busyId, signOutCurrentDevice, signOutDevice]
   );
 
-  if (phase === 'hidden') return null;
+  if (effectivePhase === 'hidden') return null;
+
+  if (offline && effectivePhase !== 'ready') {
+    return (
+      <View style={styles.offlineContainer} testID="signed-in-devices">
+        {showHeader ? <SectionHeader title={tr('users.devices.title')} /> : null}
+        <ScreenNeedsConnection testID="signed-in-devices-offline" />
+      </View>
+    );
+  }
+
+  const showBack = Boolean(onBack) && (failureKind === 'refused' || failureKind === 'unsupported');
 
   return (
     <View testID="signed-in-devices">
-      <SectionHeader title={tr('users.devices.title')} />
-      {phase === 'loading' ? (
+      {showHeader ? <SectionHeader title={tr('users.devices.title')} /> : null}
+      {effectivePhase === 'loading' ? (
         <View style={styles.card} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={t.brand.tint} style={{ margin: space.lg }} />
         </View>
-      ) : phase === 'failed' ? (
+      ) : effectivePhase === 'failed' ? (
         <View style={styles.card} accessibilityLiveRegion="polite">
           <Text style={styles.message}>{failure}</Text>
-          <Pressable style={styles.retry} onPress={() => { setPhase('loading'); void load(); }} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
-            <Text style={styles.retryText}>{tr('common.retry')}</Text>
-          </Pressable>
+          {showBack ? (
+            <Pressable
+              style={styles.retry}
+              onPress={onBack}
+              accessibilityRole="button"
+              accessibilityLabel={tr('common.back')}
+              testID="signed-in-devices-back"
+            >
+              <Text style={styles.retryText}>{tr('common.back')}</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              style={styles.retry}
+              onPress={() => {
+                setSettledFor(null);
+                setPhase('loading');
+                setFailureKind(null);
+                void load();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={tr('common.retry')}
+              testID="signed-in-devices-retry"
+            >
+              <Text style={styles.retryText}>{tr('common.retry')}</Text>
+            </Pressable>
+          )}
         </View>
       ) : sessions.length === 0 ? (
         <View style={styles.card}>
