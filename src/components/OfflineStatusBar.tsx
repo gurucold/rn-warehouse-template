@@ -21,7 +21,8 @@ import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { usePhoneCopyStatus } from '@/hooks/usePhoneCopyStatus';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { syncNow } from '@/features/phone-copy/syncEngine';
-import { deriveOpeningBar, deriveUnsentLine, joinSentences, line2OpensUnsent, type BarMode, type StatusBarContent } from '@/features/phone-copy/statusBarState';
+import { frozenBarContentEqual, resolveBarContent, type FrozenBarContent } from '@/features/phone-copy/barContent';
+import { deriveOpeningBar, joinSentences, type BarMode, type StatusBarContent } from '@/features/phone-copy/statusBarState';
 import { useCopyBarView } from '@/features/phone-copy/useCopyBarView';
 import { useUnsentSummary } from '@/features/unsent/unsentStore';
 import { useSendingUnsent } from '@/features/unsent/useUnsentOnlyBar';
@@ -146,27 +147,31 @@ export function OfflineStatusBar({
   }, [progress, target, contentHeight]);
 
   const opening =
-    model.openFailed || (model.awaitingOpen && model.gate.openSlow)
+    !unsentOnly && (model.openFailed || (model.awaitingOpen && model.gate.openSlow))
       ? deriveOpeningBar({ failed: model.openFailed, retrying: snapshot.openRetrying === true })
       : null;
-  const onlyLine = unsentOnly ? deriveUnsentLine(unsent, offline, { sending }) : mode === 'line2' ? model.view.line2 : null;
-  const view: StatusBarContent = onlyLine
-    ? {
-        tone: onlyLine.key === 'unsentUnreadable' ? 'critical' : 'neutral',
-        icon: onlyLine.key === 'unsentUnreadable' ? 'clock-alert-outline' : offline ? 'cloud-off-outline' : 'sync',
-        line1: [],
-        line2: onlyLine,
-        action: null,
-        actionDisabled: false,
-      }
-    : (opening ?? model.view);
+  const liveContent = resolveBarContent({
+    mode,
+    unsentOnly,
+    view: model.view,
+    opening,
+    unsent,
+    offline,
+    sending,
+  });
+  const [standaloneLast, setStandaloneLast] = React.useState<FrozenBarContent | null>(null);
+  if (!unsentOnly && !closing && mode !== 'none' && model.gate.lastContent === null && !frozenBarContentEqual(standaloneLast, liveContent)) {
+    setStandaloneLast(liveContent);
+  }
+
+  // While closing (and not unsent-only), freeze to the last active bar content so a stopped copy or cleared line 2 never flashes live fallback text.
+  const content = closing && !unsentOnly ? (model.gate.lastContent ?? standaloneLast ?? liveContent) : liveContent;
+  const { view, onlyLine, opensUnsent } = content;
   const critical = view.tone === 'critical';
   const colors = critical ? tokens.status.critical : tokens.status.neutral;
   const line1 = onlyLine ? '' : lineOneText(view);
   const line2 = lineTwoText(view);
   const label = line2 && line1 ? joinSentences(line1, line2) : (line2 ?? line1);
-  // Line 2 opens "Unsent items" (Design 4.1); the opening states have no line 2.
-  const opensUnsent = opening === null && line2OpensUnsent(view.line2);
 
   // Until measured the bar is invisible, so it never shows once at full height; then its height runs from the status
   // area (what the screens below pad for when the bar is away) to its own.
@@ -191,7 +196,9 @@ export function OfflineStatusBar({
         <Pressable
           testID="offline-status-bar"
           disabled={!opensUnsent}
-          onPress={() => router.push('/unsent-items')}
+          onPress={() => {
+            if (!closing) router.push('/unsent-items');
+          }}
           style={[styles.status, { backgroundColor: colors.background, paddingTop: (unsentOnly && offline ? 0 : insets.top) + space.sm }]}
           accessible
           accessibilityRole={opensUnsent ? 'button' : undefined}
@@ -238,10 +245,14 @@ export function OfflineStatusBar({
               type="tertiary"
               size="auto"
               style={styles.action}
-              disabled={view.actionDisabled}
-              accessibilityLabel={tr(model.openFailed ? 'components.offlineStatus.openRetryLabel' : 'components.offlineStatus.retryLabel')}
+              disabled={view.actionDisabled || closing}
+              accessibilityLabel={tr(
+                view.line1.some(part => part.key === 'openFailed')
+                  ? 'components.offlineStatus.openRetryLabel'
+                  : 'components.offlineStatus.retryLabel'
+              )}
               onPress={() => {
-                if (!view.actionDisabled) void syncNow('retry');
+                if (!view.actionDisabled && !closing) void syncNow('retry');
               }}
             >
               {tr('common.retry')}

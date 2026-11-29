@@ -11,11 +11,14 @@
  * and the closing animation. The state lives in copyBarGate.ts, so every reader agrees.
  */
 import { useEffect, useRef } from 'react';
+import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { useCopyFeatureOn } from '@/hooks/usePhoneCopyStatus';
+import { useUnsentSummary } from '@/features/unsent/unsentStore';
 import { useAppSelector } from '@/store/hooks';
 import { motion } from '@/theme/tokens';
+import { resolveBarContent } from './barContent';
 import { resetBarGate, updateBarGate, type BarGate } from './copyBarGate';
-import { deriveBarMode, deriveBarNeed, type BarMode, type BarNeed, type StatusBarView } from './statusBarState';
+import { deriveBarMode, deriveBarNeed, deriveOpeningBar, type BarMode, type BarNeed, type StatusBarView } from './statusBarState';
 import { useCopyBarView } from './useCopyBarView';
 
 /** How long the bar stays empty while the copy is not open (it then says it is still opening). */
@@ -40,6 +43,8 @@ export interface CopyBarModel {
   awaitingOpen: boolean;
   /** While pending: an attempt to open it failed. */
   openFailed: boolean;
+  /** A run is trying again after an open failure. */
+  openRetrying: boolean;
 }
 
 export function useCopyBarModel(): CopyBarModel {
@@ -48,39 +53,50 @@ export function useCopyBarModel(): CopyBarModel {
   const { snapshot, view, gate, pending, awaitingOpen, openFailed, openShown } = useCopyBarView();
   const need = deriveBarNeed({ customer, pending, openShown, phase: snapshot.phase, view, slowUpdate: gate.slowUpdate });
   const mode = on ? deriveBarMode(need, gate) : 'none';
-  return { on, view, need, mode, gate, pending, awaitingOpen, openFailed };
+  return { on, view, need, mode, gate, pending, awaitingOpen, openFailed, openRetrying: snapshot.openRetrying === true };
 }
 
 /** The bar is in the layout: drawn, or still closing. The screens below get a zero top inset exactly then. */
 export function useCopyBarShown(): boolean {
   const { on, mode, gate } = useCopyBarModel();
-  return on && (mode !== 'none' || gate.closing);
+  return on && (mode !== 'none' || gate.closing || gate.visible);
 }
 
 /** What the bar draws: `mode`, or while it closes what it drew (`closing`). */
 export function useCopyBarDisplay(): { mode: BarMode; closing: boolean } {
   const { on, mode, gate } = useCopyBarModel();
-  const closing = on && mode === 'none' && gate.closing;
+  const closing = on && mode === 'none' && (gate.closing || gate.visible);
   return { mode: closing ? gate.lastMode : mode, closing };
 }
 
 /** The driver: call it once, from the root. Timers are cleared when it unmounts. */
 export function useCopyBarGate(): void {
-  const { on, view, need, mode, gate, pending, awaitingOpen } = useCopyBarModel();
+  const { on, view, need, mode, gate, pending, awaitingOpen, openFailed, openRetrying } = useCopyBarModel();
+  const offline = useIsOffline();
+  const unsent = useUnsentSummary();
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousMode = useRef<BarMode>('none');
 
+  const opening =
+    openFailed || (awaitingOpen && gate.openSlow)
+      ? deriveOpeningBar({ failed: openFailed, retrying: openRetrying })
+      : null;
+  const activeContent =
+    on && mode !== 'none'
+      ? resolveBarContent({ mode, unsentOnly: false, view, opening, unsent, offline, sending: false })
+      : null;
+
   // Opening for 5 s: until then nothing is drawn.
-  const opening = on && awaitingOpen;
+  const openingQuiet = on && awaitingOpen;
   useEffect(() => {
-    if (!opening) return undefined;
+    if (!openingQuiet) return undefined;
     const timer = setTimeout(() => updateBarGate({ openSlow: true }), OPENING_QUIET_MS);
     return () => {
       clearTimeout(timer);
       updateBarGate({ openSlow: false });
     };
-  }, [opening]);
+  }, [openingQuiet]);
 
   // A routine update runs 10 s before it is drawn.
   const updating = on && !pending && view.row === 2;
@@ -94,36 +110,63 @@ export function useCopyBarGate(): void {
   }, [updating]);
 
   useEffect(() => {
-    // "Up to date" for 4 s once a shown bar has nothing left to say; any other state ends the wait.
-    if (need !== 'quiet' || !on) {
+    if (!on) {
       if (confirmTimer.current !== null) {
         clearTimeout(confirmTimer.current);
         confirmTimer.current = null;
       }
-      if (gate.confirming) updateBarGate({ confirming: false });
+      if (closeTimer.current !== null) {
+        clearTimeout(closeTimer.current);
+        closeTimer.current = null;
+      }
+      updateBarGate({ confirming: false, visible: false, closing: false, lastMode: 'none', lastContent: null });
+      previousMode.current = 'none';
+      return;
+    }
+
+    const patch: Partial<BarGate> = {};
+
+    // "Up to date" for 4 s once a shown bar has nothing left to say; any other state ends the wait.
+    if (need !== 'quiet') {
+      if (confirmTimer.current !== null) {
+        clearTimeout(confirmTimer.current);
+        confirmTimer.current = null;
+      }
+      if (gate.confirming) patch.confirming = false;
     } else if (mode === 'full' && !gate.confirming) {
-      updateBarGate({ confirming: true });
+      patch.confirming = true;
       confirmTimer.current = setTimeout(() => {
         confirmTimer.current = null;
-        updateBarGate({ confirming: false, visible: false });
+        updateBarGate({ confirming: false, visible: false, closing: true });
       }, CONFIRM_MS);
     }
-    if ((mode !== 'none') !== gate.visible) updateBarGate({ visible: mode !== 'none' });
-    // The bar goes: it stays in the layout while it closes, then the screens get their inset back.
-    if (previousMode.current !== 'none' && mode === 'none') {
-      updateBarGate({ closing: true, lastMode: previousMode.current });
-      if (closeTimer.current !== null) clearTimeout(closeTimer.current);
-      closeTimer.current = setTimeout(() => {
+
+    if (activeContent !== null) {
+      patch.visible = true;
+      patch.lastMode = mode;
+      patch.lastContent = activeContent;
+      if (gate.closing) {
+        if (closeTimer.current !== null) clearTimeout(closeTimer.current);
         closeTimer.current = null;
-        updateBarGate({ closing: false });
-      }, CLOSE_MS);
-    } else if (mode !== 'none' && gate.closing) {
-      if (closeTimer.current !== null) clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-      updateBarGate({ closing: false });
+        patch.closing = false;
+      }
+    } else {
+      if (gate.visible) patch.visible = false;
+      // The bar goes: it stays in the layout while it closes, then the screens get their inset back.
+      if (previousMode.current !== 'none') {
+        patch.closing = true;
+        patch.lastMode = previousMode.current;
+        if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+        closeTimer.current = setTimeout(() => {
+          closeTimer.current = null;
+          updateBarGate({ closing: false });
+        }, CLOSE_MS);
+      }
     }
+
+    if (Object.keys(patch).length > 0) updateBarGate(patch);
     previousMode.current = mode;
-  }, [on, need, mode, gate.confirming, gate.visible, gate.closing]);
+  }, [on, need, mode, gate.confirming, gate.visible, gate.closing, activeContent]);
 
   useEffect(
     () => () => {
