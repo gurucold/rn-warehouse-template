@@ -39,6 +39,7 @@ const mockLine = {
 const mockForm = {
   header: { gr_no: 'A0010' },
   items: [mockLine],
+  validationErrors: {},
   grnId: GRN_ID,
   tempGrnId: null,
   isCreateMode: false,
@@ -85,6 +86,8 @@ jest.mock('@/features/grn/components/ItemsSummaryBottomSheet', () => ({
 }));
 jest.mock('@/components/WizardBottomBar', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/GRNStepIndicator', () => ({ GRNStepIndicator: () => null }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => ({ id: '11111111-2222-4333-8444-555555555555' }),

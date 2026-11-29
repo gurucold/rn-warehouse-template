@@ -92,6 +92,8 @@ jest.mock('@/components/WizardBottomBar', () => ({
 }));
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() }, useLocalSearchParams: () => mockParams, useFocusEffect: jest.fn() }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 let backOptions: { enabled?: boolean; onBackPress?: () => boolean } = {};
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: (options: typeof backOptions) => { backOptions = options; } }));
 // An icon is drawn as an empty view that carries its name and size, so the test can tell which icons a heading shows.
@@ -132,7 +134,7 @@ let currentMode: 'create' | 'edit' = 'create';
 async function render(mode: 'create' | 'edit') {
   currentMode = mode;
   mockForm = {
-    header: mockHeader, items: mockItems, grnId: mode === 'edit' ? GRN_ID : null, tempGrnId: mode === 'edit' ? null : 'temp_grn_fixture',
+    header: mockHeader, items: mockItems, validationErrors: {}, grnId: mode === 'edit' ? GRN_ID : null, tempGrnId: mode === 'edit' ? null : 'temp_grn_fixture',
     isSaving: false, isCreateMode: mode === 'create', resetFormState: jest.fn(),
   };
   return renderScreen(<GrnReviewStep mode={mode} />);

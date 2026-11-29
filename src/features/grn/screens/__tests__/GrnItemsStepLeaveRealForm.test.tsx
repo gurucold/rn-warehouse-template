@@ -49,6 +49,7 @@ jest.mock('@/hooks', () => ({
     return {
       header: { gr_no: 'A0010' },
       items,
+      validationErrors: {},
       grnId: mockMode === 'edit' ? '11111111-2222-4333-8444-555555555555' : null,
       tempGrnId: null,
       isCreateMode: mockMode === 'create',
@@ -73,6 +74,7 @@ jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(),
   launchImageLibraryAsync: jest.fn(),
 }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));

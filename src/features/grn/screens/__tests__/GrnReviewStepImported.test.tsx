@@ -74,6 +74,8 @@ jest.mock('@/components/WizardBottomBar', () => ({
 }));
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() }, useLocalSearchParams: () => mockParams, useFocusEffect: jest.fn() }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 let backOptions: { enabled?: boolean; onBackPress?: () => boolean } = {};
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: (options: typeof backOptions) => { backOptions = options; } }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -110,7 +112,7 @@ const APP_HEADER = { ...mockHeader, customer_id: CUST, supervisor_id: '66666666-
 const IMPORTED_HEADER = { ...APP_HEADER, supervisor_id: undefined, sender_name: '', supervisor_name: '', gr_images: [] };
 
 async function show() {
-  mockForm = { header: mockHeader, items: mockItems, grnId: GRN_ID, tempGrnId: null, isSaving: false, isCreateMode: false, resetFormState: jest.fn() };
+  mockForm = { header: mockHeader, items: mockItems, validationErrors: {}, grnId: GRN_ID, tempGrnId: null, isSaving: false, isCreateMode: false, resetFormState: jest.fn() };
   await render(<GrnReviewStep mode="edit" />);
 }
 const SAVE_TITLE = 'Save changes to GRN A0010?';
