@@ -10,6 +10,13 @@ export const settings: Translation<typeof source> = {
   title: 'સેટિંગ',
   profileHint: 'તમારી પ્રોફાઇલ ખોલે છે',
   profileRoleAtFacility: '{{role}} · {{facility}}',
+  groups: {
+    people: 'લોકો અને માલ',
+    setup: 'કોલ્ડ સ્ટોરેજની ગોઠવણ',
+    ratesSection: 'દર અને ઇન્વૉઇસ',
+    numbersSection: 'નંબર અને ફૉર્મ',
+    legalSection: 'કાનૂની',
+  },
   features: {
     title: 'વખારનાં સાધનો',
     customersSubtitle: 'જેમનો માલ તમે સાચવો છો તે ખેડૂતો અને વેપારી',

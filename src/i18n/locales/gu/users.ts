@@ -1,6 +1,6 @@
 /** Gujarati text: users. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { users as source } from '../en/users';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const users: Translation<typeof source> = {
   offline: {
@@ -70,7 +70,8 @@ export const users: Translation<typeof source> = {
     you: 'તમે',
   },
   profile: {
-    title: 'પ્રોફાઇલ',
+    title: 'પ્રોફાઇલ અને એકાઉન્ટ',
+    sectionTitle: 'પ્રોફાઇલ',
     edit: 'નામ બદલો',
     editHint: 'બદલવા માટે નામ ખોલે છે',
     editSubtitle: 'આ કોલ્ડ સ્ટોરેજ તમારું જે નામ બતાવે છે.',

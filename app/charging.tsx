@@ -6,7 +6,8 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, Stack, useIsFocused } from 'expo-router';
+import { Stack, useIsFocused } from 'expo-router';
+import { goBackOrSettings } from '@/navigation/goBackOrSettings';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
@@ -223,7 +224,7 @@ export default function ChargingScreen() {
         <Icon name="account-lock-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={styles.stateTitle} accessibilityRole="header">{tr('charging.screen.adminsOnlyTitle')}</Text>
         <Text style={styles.stateMessage}>{tr('charging.screen.adminsOnlyMessage')}</Text>
-        <Button onPress={() => router.replace('/settings')}>{tr('charging.screen.backToSettings')}</Button>
+        <Button onPress={goBackOrSettings}>{tr('common.back')}</Button>
       </View>
     );
   }

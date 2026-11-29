@@ -1,5 +1,5 @@
 /**
- * Profile screen: the signed-in user's details and account actions, as a
+ * Profile and account screen: the signed-in user's details and every account action, as a
  * grouped list on background.grouped (style guide §14.12).
  */
 import React from 'react';
@@ -7,7 +7,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   ScrollView,
   useWindowDimensions,
 } from 'react-native';
@@ -36,6 +35,10 @@ import { t as tr } from '@/i18n';
 import { roleLabel as roleName } from '@/utils/roleLabel';
 import { AppVersionFooter } from '@/components/AppVersionFooter';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmInputDialog } from '@/components/ConfirmInputDialog';
+import { SettingsRow, SettingsSection } from '@/features/settings/components/SettingsList';
+import { getActiveOperatorServer } from '@/config/operatorServer';
+import { useCopySpaceText } from '@/hooks/usePhoneCopyStatus';
 import { useAccountActions } from '@/features/account/useAccountActions';
 
 /** Roles are categories, not statuses: staff roles informative, others neutral (as in the users list). */
@@ -49,8 +52,13 @@ const ROLE_TONE: Record<string, 'informative' | 'neutral'> = {
 const UserProfileScreen: React.FC = () => {
   const { user, userProfile } = useAppSelector((state) => state.auth);
   const insets = useSafeAreaInsets();
-  // The same account actions as Settings, with the same wording and cleanup (§14.8).
+  // The one place for account actions (§14.8, WH-431).
   const account = useAccountActions();
+  // The space the phone copy takes, under Account (WH-298), for every role that has the copy.
+  const copySpace = useCopySpaceText();
+  // The server in use, named under "Change warehouse server".
+  const activeServer = getActiveOperatorServer();
+  const serverName = [activeServer?.companyName, activeServer?.displayName].find(name => name) ?? '';
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   // At the largest text sizes the label sits above the value so neither is squeezed.
@@ -58,7 +66,7 @@ const UserProfileScreen: React.FC = () => {
 
   const handleEditProfile = () => {
     // Use userProfile.id (users table) not user.id (auth table)
-    const userId = userProfile?.id || userProfile?.auth_user_id || user?.id;
+    const userId = [userProfile?.id, userProfile?.auth_user_id, user?.id].find(id => id);
     if (userId) {
       router.push(`/user/edit/${userId}`);
     }
@@ -69,13 +77,14 @@ const UserProfileScreen: React.FC = () => {
   const avatarTone = avatarColors(userProfile?.id ?? userProfile?.name, t);
 
   const roleLabel = roleName(userProfile?.role);
-  const profileName = userProfile?.name || tr('users.fallbackName');
+  const storedName = userProfile?.name ?? '';
+  const profileName = storedName === '' ? tr('users.fallbackName') : storedName;
 
   // Profile data sections
-  const profileSections: Array<{
+  const profileSections: {
     title: string;
-    items: Array<{ label: string; value: string; icon: IconName }>;
-  }> = [
+    items: { label: string; value: string; icon: IconName }[];
+  }[] = [
     {
       title: tr('users.profile.accountInformation'),
       // Each fact once: the name and role are under the avatar.
@@ -161,59 +170,64 @@ const UserProfileScreen: React.FC = () => {
           </View>
         ))}
 
-        {/* Actions Section */}
-        <View style={styles.section}>
-          <SectionHeader title={tr('users.profile.actions')} style={styles.sectionHeader} />
-          <View style={styles.sectionContent}>
-            {/* Edit Profile */}
-            <Pressable
-              style={({ pressed }) => [
-                styles.actionRow,
-                styles.keyValueRowDivider,
-                pressed && styles.actionRowPressed,
-              ]}
-              onPress={handleEditProfile}
-              accessibilityRole="button"
-              accessibilityLabel={tr('users.profile.edit')}
-              accessibilityHint={tr('users.profile.editHint')}
-            >
-              <Icon name="pencil-outline" size={iconSize.md} color={t.brand.tint} />
-              <View style={styles.actionContent}>
-                <Text style={styles.actionLabel}>{tr('users.profile.edit')}</Text>
-                <Text style={styles.actionSubtitle}>{tr('users.profile.editSubtitle')}</Text>
-              </View>
-              <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
-            </Pressable>
+        {/* Profile: the name this facility shows */}
+        <SettingsSection title={tr('users.profile.sectionTitle')} testID="profile-section-profile">
+          <SettingsRow
+            testID="profile-change-name"
+            icon="pencil-outline"
+            label={tr('users.profile.edit')}
+            subtitle={tr('users.profile.editSubtitle')}
+            onPress={handleEditProfile}
+            last
+          />
+        </SettingsSection>
 
-            {/* Sign out, or leave this facility and sign out of this phone (useAccountActions) */}
-            {account.actions.map((action, index) => (
-              <Pressable
-                key={action.id}
-                testID={action.testID}
-                style={({ pressed }) => [
-                  styles.actionRow,
-                  index < account.actions.length - 1 && styles.keyValueRowDivider,
-                  pressed && styles.actionRowPressed,
-                ]}
-                onPress={() => account.request(action.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`${action.label}, ${action.subtitle}`}
-              >
-                <Icon name={action.icon} size={iconSize.md} color={action.destructive ? t.status.negative.text : t.brand.tint} />
-                <View style={styles.actionContent}>
-                  <Text style={[styles.actionLabel, action.destructive && styles.actionLabelNegative]}>{action.label}</Text>
-                  <Text style={styles.actionSubtitle} testID={action.subtitleTestID}>{action.subtitle}</Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        </View>
+        {/* Account: the actions of useAccountActions for the sign-in in use, then deleting the account (WH-431) */}
+        <SettingsSection title={tr('settings.account.title')} footer={copySpace} testID="settings-section-account">
+          {account.mode === 'legacy' ? (
+            <SettingsRow
+              icon="server"
+              label={tr('auth.server.change')}
+              subtitle={serverName ? tr('settings.server.rowSubtitle', { facility: serverName }) : undefined}
+              onPress={() => router.push('/operator-server')}
+            />
+          ) : null}
+          {account.actions.map((action, index) => (
+            <SettingsRow
+              key={action.id}
+              testID={action.testID}
+              icon={action.icon}
+              label={action.label}
+              subtitle={action.subtitle}
+              subtitleTestID={action.subtitleTestID}
+              onPress={() => account.request(action.id)}
+              showChevron={false}
+              destructive={action.destructive}
+              last={!account.deletion.available && index === account.actions.length - 1}
+            />
+          ))}
+          {/* Not offered to a profile without a mobile number: the final step asks for it. */}
+          {account.deletion.available ? (
+            <SettingsRow
+              testID="account-delete"
+              icon="trash-can-outline"
+              label={account.deletion.label}
+              subtitle={account.deletion.checking ? tr('common.checking') : account.deletion.subtitle}
+              onPress={account.deletion.open}
+              busy={account.deletion.checking}
+              showChevron={false}
+              destructive
+              last
+            />
+          ) : null}
+        </SettingsSection>
 
         <AppVersionFooter />
       </ScrollView>
 
       {/* Account dialog (style guide §13.9) */}
       <ConfirmDialog {...account.dialog} />
+      <ConfirmInputDialog {...account.deletion.dialog} />
     </View>
   );
 };
@@ -343,35 +357,6 @@ const makeStyles = (t: ThemeTokens) => ({
     marginLeft: 0,
     marginTop: space.xs,
     textAlign: 'left' as const,
-  },
-
-  // Action Row
-  actionRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: space.md,
-    minHeight: layout.rowMinHeight + space.lg,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: t.surface.card,
-  },
-  actionRowPressed: {
-    backgroundColor: t.surface.cardPressed,
-  },
-  actionContent: {
-    flex: 1,
-  },
-  actionLabel: {
-    ...typography.body,
-    color: t.text.primary,
-  },
-  actionLabelNegative: {
-    color: t.status.negative.text,
-  },
-  actionSubtitle: {
-    ...typography.footnote,
-    color: t.text.secondary,
-    marginTop: space.xxs,
   },
 });
 

@@ -104,7 +104,8 @@ export function SettingsSection({
   children,
   testID,
 }: {
-  title: string;
+  /** Left out for a section that needs no title (the group rows of Settings). */
+  title?: string;
   footer?: string;
   children: React.ReactNode;
   testID?: string;
@@ -112,7 +113,7 @@ export function SettingsSection({
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.section} testID={testID}>
-      <SectionHeader title={title} style={styles.sectionHeader} />
+      {title ? <SectionHeader title={title} style={styles.sectionHeader} /> : null}
       <View style={styles.sectionContent}>{children}</View>
       {footer ? <Text style={styles.sectionFooter}>{footer}</Text> : null}
     </View>
@@ -126,6 +127,7 @@ export function SettingsRow({
   label,
   subtitle,
   subtitleTestID,
+  subtitleLines,
   value,
   onPress,
   showChevron = true,
@@ -145,6 +147,8 @@ export function SettingsRow({
   subtitle?: string;
   /** testID of the subtitle's text (a refused action's reason, WH-301). */
   subtitleTestID?: string;
+  /** Cut the subtitle at this many lines with an ellipsis; the spoken label keeps the whole text. */
+  subtitleLines?: number;
   /** The current choice, shown before the chevron. */
   value?: string;
   onPress: () => void;
@@ -191,7 +195,7 @@ export function SettingsRow({
             </Text>
           ) : null}
           {subtitle ? (
-            <Text style={styles.rowSubtitle} testID={subtitleTestID}>
+            <Text style={styles.rowSubtitle} testID={subtitleTestID} numberOfLines={subtitleLines} ellipsizeMode={subtitleLines ? 'tail' : undefined}>
               {subtitle}
             </Text>
           ) : null}

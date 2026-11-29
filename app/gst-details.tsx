@@ -7,7 +7,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { router, Stack, useIsFocused } from 'expo-router';
+import { Stack, useIsFocused } from 'expo-router';
+import { goBackOrSettings } from '@/navigation/goBackOrSettings';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
@@ -169,7 +170,7 @@ export default function GstDetailsScreen() {
         <Icon name="account-lock-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={styles.stateTitle} accessibilityRole="header">{tr('gst.settings.adminsOnlyTitle')}</Text>
         <Text style={styles.stateMessage}>{tr('gst.settings.adminsOnlyMessage')}</Text>
-        <Button onPress={() => router.replace('/settings')}>{tr('gst.settings.backToSettings')}</Button>
+        <Button onPress={goBackOrSettings}>{tr('common.back')}</Button>
       </View>
     );
   }

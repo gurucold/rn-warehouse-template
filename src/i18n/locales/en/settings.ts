@@ -8,6 +8,14 @@ export const settings = {
   profileHint: 'Opens your profile',
   // The profile card with central login: role, a middle dot, the facility's name.
   profileRoleAtFacility: '{{role}} · {{facility}}',
+  // The groups of Settings and their pages (WH-431).
+  groups: {
+    people: 'People and goods',
+    setup: 'Facility set-up',
+    ratesSection: 'Rates and invoices',
+    numbersSection: 'Numbers and forms',
+    legalSection: 'Legal',
+  },
   features: {
     title: 'Warehouse tools',
     customersSubtitle: 'Farmers and traders you store goods for',
@@ -19,7 +27,7 @@ export const settings = {
     standardRateSubtitle: 'The rate new items get',
     documentNumbers: 'Document numbers',
     documentNumbersSubtitle: 'How GRN, dispatch and invoice numbers are written',
-    charging: 'Charging',
+    charging: 'Charging rules',
     chargingSubtitle: 'How storage time is counted and totals are rounded',
     rackPresets: 'Rack buttons',
     rackPresetsSubtitle: 'The Floor and Chamber buttons on the GRN item form',
