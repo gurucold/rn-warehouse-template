@@ -116,12 +116,14 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         // Set when the sheet is asked to close (or has closed); only a deliberate open() clears it. While it is set, an index of
         // 0 or more (the sheet re-snapping when the keyboard hides) neither marks the sheet open nor gives the search the cursor.
         const closing = useRef(false);
-        // Close: the search lets go of the cursor and the keyboard goes first, then the sheet closes.
+        // Close: the search lets go of the cursor and the keyboard goes first, then the sheet is force closed. `forceClose` makes the
+        // library ignore every re-evaluation that is not the user's while it runs: the keyboard hiding, or the screen resizing with it
+        // (a tab screen does), cannot snap the sheet back to a snap point and interrupt the close, so one tap is enough.
         const closeSheet = useCallback(() => {
             closing.current = true;
             searchInputRef.current?.blur();
             Keyboard.dismiss();
-            bottomSheetRef.current?.close();
+            bottomSheetRef.current?.forceClose();
         }, []);
 
         const t = useTokens();
@@ -212,7 +214,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 Keyboard.dismiss();
                 setIsOpen(false);
             } else if (closing.current) {
-                bottomSheetRef.current?.close();
+                bottomSheetRef.current?.forceClose();
             } else {
                 setIsOpen(true);
             }
