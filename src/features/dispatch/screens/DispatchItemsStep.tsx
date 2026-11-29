@@ -10,7 +10,8 @@
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import type { RefObject } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, Platform, Vibration, Keyboard } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, Platform, Vibration, Keyboard, AccessibilityInfo } from 'react-native';
+import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
@@ -108,6 +109,8 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     const quantityInputRef = useRef<TextInputRef>(null);
     const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const savingLine = useRef(false);
+    const stripSlotRef = useRef<KeyboardStripSlotHandle>(null);
+    const [quantityFocused, setQuantityFocused] = useState(false);
     useEffect(
         () => () => {
             if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -321,6 +324,12 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
             // Haptic feedback on item add/update
             Vibration.vibrate(5);
             Keyboard.dismiss();
+            AccessibilityInfo.announceForAccessibility(
+                tr(isEditing ? 'dispatch.items.lineChanged' : 'dispatch.items.lineAdded', {
+                    item: currentItem.grnItems_item_name,
+                    quantity: formatPackages(currentItem.disp_quantity, currentItem.grnItems_packaging),
+                })
+            );
             resetEditState();
         } finally {
             savingLine.current = false;
@@ -343,6 +352,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
         removeFormItem(item.unique_id);
         // Haptic feedback on item delete
         Vibration.vibrate(5);
+        AccessibilityInfo.announceForAccessibility(tr('dispatch.items.lineRemoved', { item: item.grnItems_item_name }));
     };
 
     // A tap on a line opens its quantity to change it.
@@ -570,6 +580,8 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                             returnKeyType="next"
                             submitBehavior="submit"
                             onSubmitEditing={() => void handleAddItem()}
+                            onFocus={() => setQuantityFocused(true)}
+                            onBlur={() => setQuantityFocused(false)}
                             editable={!!currentItem.grnItems_id}
                         />
                     </View>
@@ -626,12 +638,47 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
         </View>
     ) : null;
 
+    // The keyboard strip while the quantity has the cursor: one primary button at its right end does what the keyboard's
+    // "Next" does (an iPhone's number pad has no such key). Disabled while the quantity is empty.
+    const quantityEmpty = (currentItem.disp_quantity ?? 0) <= 0 && rejectedQuantityText === null;
+    const stripContent =
+        panelOpen && quantityFocused ? (
+            <KeyboardStrip
+                testID="dispatch-quantity-strip"
+                trailing={
+                    <Pressable
+                        style={({ pressed }) => [styles.stripAdd, pressed && styles.stripAddPressed, (quantityEmpty || isAddingItem) && styles.disabled]}
+                        onPress={() => void handleAddItem()}
+                        disabled={quantityEmpty || isAddingItem}
+                        accessibilityRole="button"
+                        accessibilityLabel={editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save')}
+                        accessibilityState={{ disabled: quantityEmpty || isAddingItem }}
+                        testID="dispatch-quantity-strip-add"
+                    >
+                        <Text style={styles.stripAddText}>{editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save')}</Text>
+                    </Pressable>
+                }
+            />
+        ) : null;
+    useEffect(() => {
+        stripSlotRef.current?.show(stripContent);
+    });
+    useEffect(() => () => {
+        stripSlotRef.current?.show(null);
+    }, []);
+
     const renderLine = (item: DispatchItemData, index: number) => {
         const mark = item.grnItems_package_mark?.trim();
         const rack = item.grnItems_rack?.trim();
         const first = mark ? `${item.grnItems_item_name} · ${mark}` : item.grnItems_item_name;
         const grn = tr('dispatch.grnSheet.grnNumbered', { number: formatIdentifier(item.grns_gr_no) });
         const second = rack ? `${grn} · ${rack}` : grn;
+        // A dispatch made from an order: the ask shows when this line's quantity differs from it.
+        const ask = orderLots[item.grnItems_id];
+        const orderAsk =
+            ask && ask.requested !== item.disp_quantity
+                ? tr('dispatch.items.orderAsks', { bags: formatPackages(ask.requested, item.grnItems_packaging) })
+                : null;
         const quantity = formatPackages(item.disp_quantity, item.grnItems_packaging);
         const editing = item.unique_id === editingItemId;
         return (
@@ -641,13 +688,14 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     onPress={() => void handleEditItem(item)}
                     disabled={stepsLocked}
                     accessibilityRole="button"
-                    accessibilityLabel={[item.grnItems_item_name, mark, grn, quantity].filter(Boolean).join(', ')}
+                    accessibilityLabel={[item.grnItems_item_name, mark, grn, quantity, orderAsk].filter(Boolean).join(', ')}
                     accessibilityState={{ selected: editing, disabled: stepsLocked }}
                     testID={`dispatch-items-line-${item.unique_id}`}
                 >
                     <View style={styles.lineText}>
                         <Text style={styles.linePrimary} numberOfLines={1}>{first}</Text>
                         <Text style={styles.lineSecondary} numberOfLines={1}>{second}</Text>
+                        {orderAsk ? <Text style={styles.lineSecondary} numberOfLines={1}>{orderAsk}</Text> : null}
                     </View>
                     <Text style={styles.lineQuantity} numberOfLines={1}>{quantity}</Text>
                 </Pressable>
@@ -748,7 +796,13 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                 </KeyboardAwareScrollView>
             </SwipeableFormStep>
 
-            {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. Not while a line is open: it is saved with the keyboard's Next key or given up with its X. */}
+            {panelOpen ? (
+                <Text style={styles.finishNote} accessibilityLiveRegion="polite" testID="dispatch-items-finish-open">
+                    {tr('dispatch.items.finishOpenItem')}
+                </Text>
+            ) : null}
+
+            {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. Not while a line is open: it is saved with "Add" on the keyboard strip or the keyboard's Next key, or given up with its X. */}
             <WizardBottomBar
                 currentStep={DISPATCH_STEP_NUMBERS.ITEMS}
                 totalSteps={DISPATCH_STEP_COUNT}
@@ -761,9 +815,13 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                 nextLabel={createLabel}
                 loadingLabel={createBusyLabel}
                 nextDisabled={savedItems.length === 0 || panelOpen || save.orderEmpty}
+                nextAccessibilityLabel={panelOpen ? `${createLabel}. ${tr('dispatch.items.finishOpenItem')}` : undefined}
                 isLoading={save.isBusy}
                 needsConnectionTestID={save.needsConnection ? 'dispatch-form-bottom-bar-needs-connection' : undefined}
             />
+
+            {/* Drawn over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
+            <KeyboardStripSlot ref={stripSlotRef} />
 
             <ChooseGoodsSheet
                 isVisible={showGoodsSheet}
@@ -1109,6 +1167,30 @@ const makeStyles = (t: ThemeTokens) => ({
         ...typography.body,
         color: t.text.primary,
         fontVariant: ['tabular-nums' as const],
+    },
+    finishNote: {
+        ...typography.footnote,
+        color: t.text.secondary,
+        paddingHorizontal: layout.marginCompact,
+        paddingTop: space.sm,
+        backgroundColor: t.surface.card,
+    },
+    stripAdd: {
+        minHeight: touchTarget,
+        minWidth: touchTarget,
+        paddingHorizontal: space.lg,
+        borderRadius: radius.button,
+        backgroundColor: t.brand.fill,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+    },
+    stripAddPressed: {
+        backgroundColor: t.brand.fillPressed,
+    },
+    stripAddText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.onFill,
     },
     totalText: {
         ...typography.footnote,

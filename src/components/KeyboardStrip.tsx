@@ -27,10 +27,12 @@ interface KeyboardStripProps {
   singleChoice?: boolean;
   /** Where the chosen chip starts in the row; the row opens scrolled so it is in view. */
   revealX?: number;
+  /** One fixed control at the right end, outside the scrolling chips (a primary "Add" button). */
+  trailing?: ReactNode;
   testID?: string;
 }
 
-export function KeyboardStrip({ caption, loading = false, children, singleChoice = false, revealX, testID }: KeyboardStripProps) {
+export function KeyboardStrip({ caption, loading = false, children, singleChoice = false, revealX, trailing, testID }: KeyboardStripProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const scrollRef = useRef<ScrollViewRef>(null);
@@ -40,6 +42,7 @@ export function KeyboardStrip({ caption, loading = false, children, singleChoice
   return (
     <View style={styles.strip} accessibilityRole="toolbar" testID={testID}>
       <ScrollView
+        style={styles.scroll}
         ref={scrollRef}
         accessibilityRole={singleChoice ? 'radiogroup' : undefined}
         horizontal
@@ -55,6 +58,7 @@ export function KeyboardStrip({ caption, loading = false, children, singleChoice
         )}
         {children}
       </ScrollView>
+      {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
     </View>
   );
 }
@@ -98,10 +102,19 @@ const slotStyles = StyleSheet.create({
 const makeStyles = (t: ThemeTokens) => ({
   strip: {
     alignSelf: 'stretch' as const,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
     backgroundColor: t.surface.card,
     borderTopWidth: 1,
     borderTopColor: t.border.divider,
     paddingVertical: space.sm,
+  },
+  scroll: {
+    flex: 1,
+  },
+  trailing: {
+    paddingRight: space.lg,
+    paddingLeft: space.sm,
   },
   content: {
     alignItems: 'center' as const,

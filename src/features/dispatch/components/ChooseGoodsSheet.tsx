@@ -440,19 +440,34 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             {rows.length > 0 && (
               <View style={styles.hint}>
                 <Icon name="gesture-swipe-left" size={iconSize.sm} color={t.icon.secondary} />
-                <Text style={styles.hintText}>{tr('dispatch.grnSheet.hint')}</Text>
+                <Text style={styles.hintText}>{tr('dispatch.items.goodsHint')}</Text>
               </View>
             )}
 
             {letters ? (
-              <SheetSearchField
-                style={styles.search}
-                value={text}
-                onChangeText={setText}
-                placeholder={tr('dispatch.items.searchGoods')}
-                onClear={clearSearch}
-                inputProps={{ autoFocus: true, autoCapitalize: 'none', autoCorrect: false, returnKeyType: 'search' }}
-              />
+              <View style={styles.searchRow}>
+                <SheetSearchField
+                  style={styles.searchFlex}
+                  value={text}
+                  onChangeText={setText}
+                  placeholder={tr('dispatch.items.searchGoods')}
+                  onClear={clearSearch}
+                  inputProps={{ autoFocus: true, autoCapitalize: 'none', autoCorrect: false, returnKeyType: 'search' }}
+                />
+                {/* Back to the number pad */}
+                <Pressable
+                  style={({ pressed }) => [styles.key, styles.dialpadKey, pressed && styles.keyPressed]}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setLetters(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('dispatch.items.padNumbers')}
+                  testID="choose-goods-dialpad"
+                >
+                  <Icon name="dialpad" size={iconSize.md} color={t.icon.primary} />
+                </Pressable>
+              </View>
             ) : (
               <>
                 <SheetSearchField
@@ -565,6 +580,15 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   hintText: { ...typography.footnote, flex: 1, color: t.text.secondary },
   search: { marginHorizontal: layout.marginCompact, marginVertical: space.sm },
+  searchRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    marginHorizontal: layout.marginCompact,
+    marginVertical: space.sm,
+  },
+  searchFlex: { flex: 1 },
+  dialpadKey: { flex: 0, width: touchTarget },
   pad: { paddingHorizontal: layout.marginCompact, paddingBottom: space.sm, gap: space.sm },
   padRow: { flexDirection: 'row' as const, gap: space.sm },
   key: {
