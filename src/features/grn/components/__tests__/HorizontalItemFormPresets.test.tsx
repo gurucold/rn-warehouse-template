@@ -1,6 +1,6 @@
 /** The Floor and Chamber buttons of the item form are the facility's (backend migration 131). */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { HorizontalItemForm, type ItemFormData } from '../HorizontalItemForm';
 
 // The add-item sheet in the entry form (WH-56) needs the safe area and the network state.
@@ -24,18 +24,26 @@ const item: ItemFormData = {
 
 it('shows the facility\'s buttons once they are read, and reads a rack that ends in them', async () => {
   mockPresets.mockResolvedValue({ floor: ['G1', 'G2'], chamber: ['X1'] });
+  const user = userEvent.setup({ delay: 0 });
   await render(
     <HorizontalItemForm currentItem={item} onFieldChange={jest.fn()} onImagePick={jest.fn()} onImageRemove={jest.fn()} onSaveItem={jest.fn()} isValid isEditing={false} editingItemNumber={0} savedItemsCount={0} />,
   );
-  // The buttons are read from the facility after the first paint: wait for them, then they are exactly these three, in this order.
-  expect(await screen.findByRole('radio', { name: 'Floor G1' })).toBeOnTheScreen();
-  const chips = screen.getAllByRole('radio');
-  expect(chips).toHaveLength(3);
-  expect(chips[0]).toHaveAccessibleName('Floor G1');
-  expect(chips[1]).toHaveAccessibleName('Floor G2');
-  expect(chips[2]).toHaveAccessibleName('Chamber X1');
+  // The buttons are read from the facility after the first paint: wait for the parts, then focus Rack and check each strip.
+  const floorPart = await screen.findByRole('button', { name: 'Floor, G2' });
+  const chamberPart = screen.getByRole('button', { name: 'Chamber, X1' });
+  await fireEvent(screen.getByLabelText('Rack'), 'focus', {});
+  await user.press(floorPart);
+  const floorChips = screen.getAllByRole('radio');
+  expect(floorChips).toHaveLength(2);
+  expect(floorChips[0]).toHaveAccessibleName('Floor G1');
+  expect(floorChips[1]).toHaveAccessibleName('Floor G2');
   expect(screen.getByRole('radio', { name: 'Floor G1' })).not.toBeSelected();
   expect(screen.getByRole('radio', { name: 'Floor G2' })).toBeSelected();
+
+  await user.press(chamberPart);
+  const chamberChips = screen.getAllByRole('radio');
+  expect(chamberChips).toHaveLength(1);
+  expect(chamberChips[0]).toHaveAccessibleName('Chamber X1');
   expect(screen.getByRole('radio', { name: 'Chamber X1' })).toBeSelected();
   expect(screen.getByLabelText('Rack')).toHaveDisplayValue('ROW 3');
 });

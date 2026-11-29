@@ -141,9 +141,10 @@ describe('GRN item form strip', () => {
     expect(iconsIn(overlineRow)).toEqual(['chevron-right']);
     // The row is drawn from its two ends.
     expect(overlineRow.props.style).toEqual(expect.objectContaining({ flexDirection: 'row', justifyContent: 'space-between' }));
-    // The title is a line of its own under that row: its parent is the strip itself, not the overline row.
-    expect(stripText('Item 5 · Potato').parent).toBe(strip());
-    expect(stripText('Item 5 · Potato').parent).not.toBe(overlineRow);
+    // The title is in its own row directly inside the strip, not inside the overline row.
+    const titleRow = stripText('Item 5 · Potato').parent!;
+    expect(titleRow).not.toBe(overlineRow);
+    expect(titleRow.parent).toBe(strip());
   });
 
   it('has no saved link while nothing is saved, or when the saved items cannot be opened', async () => {

@@ -62,7 +62,8 @@ it('loads an order with its items through the authenticated client', async () =>
 
 it('does not query business data when authentication fails', async () => {
   jest.mocked(getAuthenticatedClient).mockRejectedValue(new Error('Sign in required'));
-  expect(await searchItems('Potato')).toEqual([]);
+  // WH-443: searchItems rejects on auth failure so the strip says it could not search rather than "No matches".
+  await expect(searchItems('Potato')).rejects.toThrow('Sign in required');
   expect(await getVehicleSuggestions()).toEqual([]);
   expect(await searchService.searchGRNNumbers('A0001')).toEqual([]);
   expect((await getUserByIdDirect('user')).status).toBe('error');
