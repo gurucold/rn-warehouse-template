@@ -146,6 +146,11 @@ in Gujarati script; **English** = left in English letters.
 | Confirm | કન્ફર્મ કરો | Gujarati letters | Checked |
 | Settings | સેટિંગ | Gujarati letters | Checked |
 | Profile | પ્રોફાઇલ | Gujarati letters | Checked |
+| People and goods (Settings group) | લોકો અને માલ | translate | Draft (WH-431) |
+| Facility set-up (Settings group) | કોલ્ડ સ્ટોરેજની ગોઠવણ | translate | Draft (WH-431) |
+| Rates and invoices (section) | દર અને ઇન્વૉઇસ | translate | Draft (WH-431) |
+| Numbers and forms (section) | નંબર અને ફૉર્મ | Gujarati letters | Draft (WH-431) |
+| Legal (section) | કાનૂની | translate | Draft (WH-431) |
 | Language | ભાષા | translate | Checked |
 | Sign in, Sign out | લૉગિન કરો, લૉગઆઉટ કરો (no word "સેશન" in messages) | Gujarati letters | Owner's choice (wording review); લૉગઆઉટ follows from it |
 | Mobile number | મોબાઇલ નંબર | Gujarati letters | Checked |
