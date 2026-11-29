@@ -114,6 +114,7 @@ export const grn: Translation<typeof source> = {
       other: 'આઇટમ {{number}} માં ફેરફાર. સાચવેલી {{count}} આઇટમ જુઓ',
     },
     searchPlaceholder: 'આઇટમ શોધો',
+    searchFailed: 'આઇટમ શોધી શકાઈ નથી.',
     selectItemLabel: 'આઇટમ {{name}} પસંદ કરો',
     quantity: 'નંગ',
     quantityLocked: 'નંગ લૉક છે',

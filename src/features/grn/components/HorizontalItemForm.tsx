@@ -495,10 +495,23 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             <Text style={styles.chipText} maxFontSizeMultiplier={1.6}>{itemWithPackaging(item.name, item.packaging)}</Text>
                         </Pressable>
                     ))}
-                    {!itemStrip.loading && itemStrip.items.length === 0 && !itemStrip.addNew && (
+                    {!itemStrip.loading && itemStrip.failed && (
+                        <>
+                            <Text style={styles.stripMessage} accessibilityLiveRegion="polite">{tr('grn.item.searchFailed')}</Text>
+                            <Pressable
+                                style={({ pressed }) => [styles.chip, styles.stripChip, pressed && styles.chipPressed]}
+                                onPress={itemStrip.retry}
+                                accessibilityRole="button"
+                                accessibilityLabel={tr('common.retry')}
+                            >
+                                <Text style={styles.chipText} maxFontSizeMultiplier={1.6}>{tr('common.retry')}</Text>
+                            </Pressable>
+                        </>
+                    )}
+                    {!itemStrip.loading && !itemStrip.failed && itemStrip.items.length === 0 && !itemStrip.addNew && (
                         <Text style={styles.stripMessage} accessibilityLiveRegion="polite">{tr('components.autocomplete.noMatches')}</Text>
                     )}
-                    {canAddItem && !!itemStrip.addNew && (
+                    {canAddItem && !!itemStrip.addNew && !itemStrip.failed && (
                         <Pressable
                             style={({ pressed }) => [styles.chip, styles.stripChip, pressed && styles.chipPressed]}
                             onPress={itemStrip.addNew}

@@ -52,6 +52,10 @@ export interface AutocompleteStripState<T> {
   select: (item: T) => void;
   /** The footer action ("Add item"), when the field has one. */
   addNew?: () => void;
+  /** The search could not be answered (not the same as finding nothing): `items` is empty and `retry` asks again. */
+  failed?: boolean;
+  /** Runs the same search again, at once. */
+  retry?: () => void;
 }
 
 interface RemoteAutocompleteInputProps<T> {
@@ -161,6 +165,8 @@ function RemoteAutocompleteInputInner<T>({
   const [isLoading, setIsLoading] = useState(false);
   const [showList, setShowList] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+  // The last search could not be answered; a new search or a clear replaces it.
+  const [searchFailed, setSearchFailed] = useState(false);
 
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Each keystroke, selection or clear takes a new id; a fetch whose id is no
@@ -199,13 +205,9 @@ function RemoteAutocompleteInputInner<T>({
     if (value !== query) setQuery(value);
   }
 
-  // Debounced search function
-  const handleSearch = useCallback(
-    (text: string) => {
-      setQuery(text);
-      onTextChange?.(text);
-
-      // Supersede any armed or in-flight search for the previous text.
+  // Starts the search for `text` after `delay` ms, superseding any armed or in-flight one.
+  const startSearch = useCallback(
+    (text: string, delay: number) => {
       cancelPendingSearch();
       const requestId = searchRequestRef.current;
       const isCurrent = () => requestId === searchRequestRef.current;
@@ -213,6 +215,7 @@ function RemoteAutocompleteInputInner<T>({
       // If text is cleared or too short, hide list and return
       if (!text || text.length < minChars) {
         setSuggestions([]);
+        setSearchFailed(false);
         setShowList(false);
         setIsLoading(false);
         return;
@@ -220,8 +223,8 @@ function RemoteAutocompleteInputInner<T>({
 
       setShowList(true);
       setIsLoading(true);
+      setSearchFailed(false);
 
-      // Set new timeout
       searchTimeoutRef.current = setTimeout(() => {
         searchTimeoutRef.current = null;
         void (async () => {
@@ -233,13 +236,24 @@ function RemoteAutocompleteInputInner<T>({
             if (!isCurrent()) return;
             log.warn('Autocomplete search failed', loggableError(err));
             setSuggestions([]);
+            setSearchFailed(true);
           } finally {
             if (isCurrent()) setIsLoading(false);
           }
         })();
-      }, debounceMs);
+      }, delay);
     },
-    [fetchData, minChars, debounceMs, cancelPendingSearch, onTextChange]
+    [fetchData, minChars, cancelPendingSearch]
+  );
+
+  // Debounced search function
+  const handleSearch = useCallback(
+    (text: string) => {
+      setQuery(text);
+      onTextChange?.(text);
+      startSearch(text, debounceMs);
+    },
+    [startSearch, debounceMs, onTextChange]
   );
 
   const onStrip = suggestionPlacement === 'strip';
@@ -266,14 +280,16 @@ function RemoteAutocompleteInputInner<T>({
 
   // The strip's actions are read through a ref, so what the strip holds stays the same between renders and a change
   // is reported only when the choices themselves change.
-  const stripActions = useRef({ select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined });
+  const retrySearch = () => startSearch(normalizeDigits(query), 0);
+  const stripActions = useRef({ select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined, retry: retrySearch });
   useEffect(() => {
-    stripActions.current = { select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined };
+    stripActions.current = { select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined, retry: retrySearch };
   });
   const hasFooter = Boolean(footerAction);
   const stripActive = onStrip && isFocused && showList && query.length >= minChars;
   const stripSelect = useCallback((item: T) => stripActions.current.select(item), []);
   const stripAddNew = useCallback(() => stripActions.current.addNew?.(), []);
+  const stripRetry = useCallback(() => stripActions.current.retry(), []);
   useEffect(() => {
     if (!onStrip) return;
     onStripChange?.({
@@ -283,8 +299,10 @@ function RemoteAutocompleteInputInner<T>({
       query,
       select: stripSelect,
       addNew: hasFooter ? stripAddNew : undefined,
+      failed: searchFailed,
+      retry: stripRetry,
     });
-  }, [onStrip, onStripChange, stripActive, isLoading, suggestions, query, hasFooter, stripSelect, stripAddNew]);
+  }, [onStrip, onStripChange, stripActive, isLoading, suggestions, query, hasFooter, stripSelect, stripAddNew, searchFailed, stripRetry]);
   // The field goes away: the strip has nothing to show.
   useEffect(() => () => {
     onStripChange?.({ active: false, loading: false, items: [], query: '', select: () => undefined });
@@ -309,6 +327,7 @@ function RemoteAutocompleteInputInner<T>({
     setIsLoading(false);
     setQuery('');
     setSuggestions([]);
+    setSearchFailed(false);
     setShowList(false);
     onSelect(null as unknown as T);
     inputRef.current?.focus();

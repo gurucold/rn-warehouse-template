@@ -116,6 +116,7 @@ export const grn = {
       other: 'Editing item {{number}}. View {{count}} saved items',
     },
     searchPlaceholder: 'Search items',
+    searchFailed: "Couldn't search items.",
     selectItemLabel: 'Select receipt item {{name}}',
     quantity: 'Quantity',
     quantityLocked: 'Quantity locked',
