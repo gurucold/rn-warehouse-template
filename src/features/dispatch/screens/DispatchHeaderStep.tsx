@@ -284,12 +284,14 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     // fires no such event (the step was already in place). The sheet's search field takes the cursor only once the sheet
     // is open, so the keyboard never comes up over an empty step.
     const navigation = useNavigation<{ addListener: (type: 'transitionEnd', listener: (event: { data?: { closing?: boolean } }) => void) => () => void }>();
+    // Decided once, when the step first renders; a customer chosen later does not close or reopen the sheet.
+    const [opensCustomerSheet] = useState(() => isCreateMode && !header.customer_id);
+    const customerSheetOpened = useRef(false);
     useEffect(() => {
-        if (!isCreateMode || header.customer_id) return;
-        let opened = false;
+        if (!opensCustomerSheet) return;
         const openOnce = () => {
-            if (opened) return;
-            opened = true;
+            if (customerSheetOpened.current) return;
+            customerSheetOpened.current = true;
             customerBottomSheetRef.current?.open();
         };
         const unsubscribe = navigation.addListener('transitionEnd', (event) => {
@@ -300,9 +302,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
             unsubscribe();
             clearTimeout(fallback);
         };
-        // Once, when the step opens.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [opensCustomerSheet, navigation]);
     useEffect(
         () => () => {
             if (focusTimer.current) clearTimeout(focusTimer.current);
