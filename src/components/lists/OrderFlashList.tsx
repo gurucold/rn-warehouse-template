@@ -22,7 +22,7 @@ import { useOrderLiveUpdates } from '@/hooks/useOrderLiveUpdates';
  */
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { View, Text, StyleSheet, RefreshControl } from 'react-native';
+import { View, Text, RefreshControl } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { ActivityIndicator } from 'react-native-paper';
 import { router } from 'expo-router';
@@ -32,17 +32,16 @@ import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { formatCount, formatNumber, formatTime } from '@/utils/formatters';
 import { t as translate } from '@/i18n';
-import { CustomerSearchBottomSheet, CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
+import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
 import { OrderBusinessSheet } from '@/components/OrderBusinessSheet';
 
 // Types and utilities
 import {
-  FlattenedItem,
   flattenSections,
   getItemType,
   DEFAULT_LIST_CONFIG,
-  SectionData,
 } from './types';
+import type { FlattenedItem, SectionData } from './types';
 import { createOrderAction } from './createOrderAction';
 
 // Services
@@ -146,7 +145,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [refreshTimestamp, setRefreshTimestamp] = useState(Date.now());
+  const [refreshTimestamp, setRefreshTimestamp] = useState(() => Date.now());
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -226,7 +225,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
 
       // E7 Fix: Discard stale response if a newer request was made
       if (currentRequestId !== requestIdRef.current) {
-        if (__DEV__) console.log('[OrderFlashList] Discarding stale response');
+        logger.debug('Discarding stale response');
         return;
       }
 
@@ -276,7 +275,9 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   }, [buildFilters, showWithItemsOnly]);
   // The newest fetch, for a rerun queued while an older one was in flight.
   const fetchOrdersRef = useRef(fetchOrders);
-  fetchOrdersRef.current = fetchOrders;
+  useEffect(() => {
+    fetchOrdersRef.current = fetchOrders;
+  }, [fetchOrders]);
 
   // Next page, appended. Shares the in-flight guard and request id with refreshes,
   // so a refresh that starts later wins and a stale page is discarded.
@@ -359,7 +360,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       changedWhileHiddenRef.current = true;
       return;
     }
-    fetchOrders();
+    void fetchOrdersRef.current();
   }, [customerId, showWithItemsOnly, searchText]);
 
   // A real return to the screen (after a blur, e.g. back from editing an order)
@@ -392,7 +393,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // ============================================================================
 
   const handleRefresh = useCallback(() => {
-    fetchOrders(true);
+    void fetchOrders(true);
   }, [fetchOrders]);
 
   const handleOrderPress = useCallback((order: Order) => {
@@ -440,7 +441,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
 
     // Filter out dispatched orders - they remain in DB for audit trail but shouldn't show in active list
     const nonDispatchedOrders = orders.filter(order => {
-      const orderStatus = (order.status || '').toUpperCase();
+      const orderStatus = (order.status ?? '').toUpperCase();
       return orderStatus !== 'DISPATCHED';
     });
 
@@ -508,13 +509,17 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // LIST FOOTER
   // ============================================================================
 
+  const onRetryLoadMore = useCallback(() => {
+    void handleLoadMore();
+  }, [handleLoadMore]);
+
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {
       return (
         <LoadMoreErrorFooter
           message={translate('lists.order.loadMoreFailed')}
           retryLabel={translate('lists.order.retryMore')}
-          onRetry={handleLoadMore}
+          onRetry={onRetryLoadMore}
           testID="orders-load-more-error"
         />
       );
@@ -526,7 +531,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         <Text style={styles.footerLoaderText}>{translate('lists.order.loadingMore')}</Text>
       </View>
     );
-  }, [isLoadingMore, loadMoreFailed, handleLoadMore, styles, t]);
+  }, [isLoadingMore, loadMoreFailed, onRetryLoadMore, styles, t]);
 
   // ============================================================================
   // RENDER
@@ -591,7 +596,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
               />
             }
             ListFooterComponent={ListFooter}
-            onEndReached={handleLoadMore}
+            onEndReached={onRetryLoadMore}
             onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
             showsVerticalScrollIndicator={false}
           />
@@ -618,12 +623,16 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     );
   }
 
+  // Keep the bottom sheets outside the keyboard-lifted list container so opening or dismissing the
+  // search keyboard never shrinks and re-expands their BottomSheet container mid-close (WH-444).
   return (
-    <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
-      {header}
-      {content}
+    <View style={styles.container}>
+      <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
+        {header}
+        {content}
 
-      <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />
+        <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />
+      </View>
 
       {/* Customer Search Bottom Sheet */}
       <CustomerSearchBottomSheet
