@@ -28,7 +28,7 @@ import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/
 import type { ThemeTokens } from '@/theme/tokens';
 import type { GRNImageData } from '@/store/slices/grnFormSlice';
 import { searchItems } from '@/services/item-search-service';
-import { parseReceiptQuantity } from '@/features/grn/schemas/grnValidation';
+import { parseReceiptQuantity, parseReceiptWeight } from '@/features/grn/schemas/grnValidation';
 
 import { showAlert } from '@/utils/alert';
 import { buildRackValue, parseRackValue, type RackPresets } from '../rackPresets';
@@ -361,8 +361,11 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         useEffect(() => {
             requiredErrorsRef.current = () => {
                 const errors: Record<string, string> = {};
-                // A locked weight cannot be changed here, so it is not asked for.
-                if (!isWeightLocked && !(Number(currentItem.weight) > 0)) {
+                // A locked weight cannot be changed here, so it is not asked for. Only a blank or a zero weight is
+                // "required"; a negative, a decimal or text gets the schema's own message.
+                const weightText = String(currentItem.weight ?? '').trim();
+                const weightMissing = weightText === '' || parseReceiptWeight(weightText) === 0 || Number(weightText) === 0;
+                if (!isWeightLocked && weightMissing) {
                     errors.weight = tr('validation.required', { field: tr('common.weightEach') });
                 }
                 const missing: 'floor' | 'chamber' | null =
