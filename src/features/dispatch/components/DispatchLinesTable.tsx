@@ -5,7 +5,7 @@
  * A closed row has two lines. Line 1: "A0298/227 · Apple · 14 kg each" (GRN number / quantity received, the item, the weight) and the
  * quantity being dispatched with its unit at the right. Line 2: the mark and the rack, each with its icon, and, at the
  * right, what is left ("226 left"; in an edit "90 in stock" or "Checking stock"). A tap opens the row: the order's ask
- * when it differs, then "Edit" (the quantity panel) and "Remove".
+ * when it differs, then "Edit" (the quantity panel), "View GRN" and "Remove".
  *
  * `useDispatchLinesTable` gives the table and its total row apart: the total is pinned above the bottom bar by the
  * screen while the rows scroll.
@@ -47,18 +47,16 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.xs,
   },
   // Line 1: the GRN link, then the item and the weight, wrapping together
-  grnLink: {
+  grnNumber: {
     ...typography.headline,
-    color: t.brand.tint,
+    color: t.text.primary,
+    flexShrink: 0,
     fontVariant: ['tabular-nums' as const],
   },
   // Line 1 is one line: the GRN link and the weight keep their size, the item name between them shrinks
   itemLine: {
     flexDirection: 'row' as const,
     alignItems: 'baseline' as const,
-  },
-  fixedPart: {
-    flexShrink: 0,
   },
   // The card sits on the same edges as the "Add item" button and the bottom bar
   cardFlush: {
@@ -85,8 +83,15 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   detailActions: {
     flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
     gap: space.sm,
     marginTop: space.xs,
+  },
+  detailActionInner: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
   },
   detailAction: {
     minHeight: touchTarget,
@@ -227,16 +232,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
         return (
           <View style={styles.itemCell}>
             <View style={styles.itemLine}>
-              <Pressable
-                onPress={() => router.push(`/grn-details/${item.grns_id}` as Href)}
-                hitSlop={{ top: space.md, bottom: space.md, left: space.sm, right: space.sm }}
-                accessibilityRole="button"
-                accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number: grnNumber })}
-                testID={`dispatch-items-grn-link-${item.unique_id}`}
-                style={styles.fixedPart}
-              >
-                <Text style={styles.grnLink}>{`${grnNumber}/${formatNumber(item.grnItems_quantity)}`}</Text>
-              </Pressable>
+              <Text style={styles.grnNumber}>{`${grnNumber}/${formatNumber(item.grnItems_quantity)}`}</Text>
               {/* One line: only the item name shrinks, cut by an ellipsis; the GRN link and the weight never do */}
               <Text style={styles.itemName} numberOfLines={1} ellipsizeMode="tail">{` · ${item.grnItems_item_name}`}</Text>
               {weight ? <Text style={styles.itemWeight}>{` · ${weight}`}</Text> : null}
@@ -294,6 +290,18 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
             testID={`dispatch-items-edit-${item.unique_id}`}
           >
             <Text style={styles.detailActionText}>{tr('common.edit')}</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.detailAction, pressed && styles.detailActionPressed]}
+            onPress={() => router.push(`/grn-details/${item.grns_id}` as Href)}
+            accessibilityRole="button"
+            accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number: formatIdentifier(item.grns_gr_no) })}
+            testID={`dispatch-items-grn-link-${item.unique_id}`}
+          >
+            <View style={styles.detailActionInner}>
+              <Icon name="package-down" size={iconSize.sm} color={tokens.brand.tint} />
+              <Text style={styles.detailActionText}>{tr('dispatch.grnSheet.viewGrn')}</Text>
+            </View>
           </Pressable>
           <Pressable
             style={({ pressed }) => [styles.detailAction, pressed && styles.detailActionPressed, disabled && styles.detailActionOff]}
