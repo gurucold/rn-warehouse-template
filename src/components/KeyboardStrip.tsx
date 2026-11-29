@@ -8,12 +8,13 @@
  * (`useKeyboardCoverLift`, as the wizard bar is lifted), in the screen's column above its bottom bar while it is not
  * (a hardware keyboard). A form hands its row to the slot with `show`.
  */
-import React, { useImperativeHandle, useState, type ReactNode, type Ref } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
 import { space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+import type { ScrollViewRef } from '@/types/nativeRefs';
 
 interface KeyboardStripProps {
   /** A caption before the chips ("Floor"); read out as a header. */
@@ -22,15 +23,25 @@ interface KeyboardStripProps {
   loading?: boolean;
   /** The chips. */
   children?: ReactNode;
+  /** The chips are one single-choice group (the row's accessibility role becomes a radio group). */
+  singleChoice?: boolean;
+  /** Where the chosen chip starts in the row; the row opens scrolled so it is in view. */
+  revealX?: number;
   testID?: string;
 }
 
-export function KeyboardStrip({ caption, loading = false, children, testID }: KeyboardStripProps) {
+export function KeyboardStrip({ caption, loading = false, children, singleChoice = false, revealX, testID }: KeyboardStripProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const scrollRef = useRef<ScrollViewRef>(null);
+  useEffect(() => {
+    if (revealX !== undefined) scrollRef.current?.scrollTo({ x: Math.max(0, revealX - space.lg), animated: false });
+  }, [revealX]);
   return (
     <View style={styles.strip} accessibilityRole="toolbar" testID={testID}>
       <ScrollView
+        ref={scrollRef}
+        accessibilityRole={singleChoice ? 'radiogroup' : undefined}
         horizontal
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="always"

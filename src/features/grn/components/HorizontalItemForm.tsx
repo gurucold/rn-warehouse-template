@@ -301,6 +301,8 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const [itemStrip, setItemStrip] = useState<AutocompleteStripState<FoundItem>>(NO_ITEM_STRIP);
         const [rackPart, setRackPart] = useState<RackPart>('rack');
         const pendingRackPart = useRef<RackPart | null>(null);
+        // Where the chosen chip of a part sits in the strip's row (see renderChip).
+        const [chosenChipX, setChosenChipX] = useState<{ part: 'floor' | 'chamber'; x: number } | null>(null);
 
         // A field's border: the error colour while it has an error, also with
         // the cursor in it (the worker is sent there to fix it), else the focus
@@ -412,9 +414,14 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                 </View>
             ) : null;
 
-        const renderChip = (option: string, selected: boolean, onPress: () => void, group: string) => (
+        // The chosen chip tells where it sits in the strip's row, so the strip opens with it in view.
+        const renderChip = (option: string, selected: boolean, onPress: () => void, group: string, part: 'floor' | 'chamber') => (
             <Pressable
                 key={option}
+                onLayout={selected ? (e) => {
+                    const x = Math.round(e.nativeEvent.layout.x);
+                    setChosenChipX((prev) => (prev?.part === part && prev.x === x ? prev : { part, x }));
+                } : undefined}
                 style={({ pressed }) => [
                     styles.chip,
                     styles.stripChip,
@@ -472,14 +479,18 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         } else if (!blockedNotice && focusedField === 'rack' && stripPart !== null) {
             const floorPart = stripPart === 'floor';
             stripContent = (
-                <KeyboardStrip key={stripPart} caption={floorPart ? tr('grn.item.floor') : tr('common.chamber')} testID="grn-keyboard-strip">
-                    <View style={styles.chipLine} accessibilityRole="radiogroup">
-                        {floorPart
-                            ? rackPresets.floor.map((floor) =>
-                                renderChip(floor, selectedFloor === floor, () => handleFloorSelect(floor), tr('grn.item.floor')))
-                            : rackPresets.chamber.map((chamber) =>
-                                renderChip(chamber, selectedChamber === chamber, () => handleChamberSelect(chamber), tr('common.chamber')))}
-                    </View>
+                <KeyboardStrip
+                    key={stripPart}
+                    caption={floorPart ? tr('grn.item.floor') : tr('common.chamber')}
+                    singleChoice
+                    revealX={chosenChipX?.part === stripPart ? chosenChipX.x : undefined}
+                    testID="grn-keyboard-strip"
+                >
+                    {floorPart
+                        ? rackPresets.floor.map((floor) =>
+                            renderChip(floor, selectedFloor === floor, () => handleFloorSelect(floor), tr('grn.item.floor'), 'floor'))
+                        : rackPresets.chamber.map((chamber) =>
+                            renderChip(chamber, selectedChamber === chamber, () => handleChamberSelect(chamber), tr('common.chamber'), 'chamber'))}
                 </KeyboardStrip>
             );
         }

@@ -37,6 +37,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
 import WizardBottomBar from '@/components/WizardBottomBar';
+import { useKeyboardShown } from '@/hooks/useKeyboardShown';
 import { KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { belowDispatchedMessage } from '@/features/grn/offline-edit/belowDispatched';
@@ -197,6 +198,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const formRef = useRef<HorizontalItemFormRef>(null);
   // Where the form's keyboard strip is drawn: on the keyboard's top edge (WH-442).
   const stripSlotRef = useRef<KeyboardStripSlotHandle>(null);
+  const keyboardShown = useKeyboardShown();
 
   // The item as it was put into the form; `isItemDirty` compares the form with it.
   const baseline = useRef<ItemFormData>(currentItem);
@@ -1044,6 +1046,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       </View>
 
       {/* Back and Next ask about an item that was not checkmarked, as the step circles do */}
+      {/* Not shown while the keyboard is up, whichever field has the cursor (Design, WH-442): the strip never covers it
+          and it does not come and go between fields. The banner's check mark saves. */}
+      {!keyboardShown && (
       <WizardBottomBar
         currentStep={STEP_NUMBERS.ITEMS}
         totalSteps={GRN_STEP_COUNT}
@@ -1059,6 +1064,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         isLoading={isNavigating}
         loadingLabel={tr('grn.itemsStep.openingReview')}
       />
+      )}
 
       <ItemsSummaryBottomSheet
         isVisible={showItemsSummarySheet}
