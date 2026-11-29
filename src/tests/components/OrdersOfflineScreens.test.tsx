@@ -135,6 +135,7 @@ describe('WH-381: the Orders list', () => {
     expect(screen.queryByTestId('orders-create', hidden)).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: t('lists.order.create') })).not.toBeOnTheScreen();
     expect(screen.queryByTestId('orders-new-needs-connection', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
     expect(screen.queryByTestId('mock-filtered-list-header', hidden)).not.toBeOnTheScreen();
     expect(screen.queryByTestId('orders-last-updated', hidden)).not.toBeOnTheScreen();
     expect(screen.queryByTestId('orders-stale-strip', hidden)).not.toBeOnTheScreen();
@@ -152,6 +153,7 @@ describe('WH-381: the Orders list', () => {
     expect(await screen.findByTestId('orders-needs-connection')).toHaveTextContent(NEEDS_EN);
     expect(screen.queryByTestId('order-row-order-fictional-1', hidden)).not.toBeOnTheScreen();
     expect(screen.queryByTestId('orders-create', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
     expect(screen.queryByTestId('orders-stale-strip', hidden)).not.toBeOnTheScreen();
     expect(screen.queryByTestId('orders-last-updated', hidden)).not.toBeOnTheScreen();
 
@@ -168,6 +170,7 @@ describe('WH-381: the Orders list', () => {
     await render(<OrderFlashList />);
     expect(await screen.findByTestId('orders-needs-connection')).toHaveTextContent(NEEDS_GU);
     expect(screen.queryByTestId('orders-new-needs-connection', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
   });
 
   it('online: the "+" is there and no needs-connection state', async () => {
@@ -178,13 +181,66 @@ describe('WH-381: the Orders list', () => {
   });
 });
 
-describe('WH-381: order items panel and order line online (no dispatch deduction footnotes)', () => {
+describe('WH-381 + WH-439: the Orders list for a customer account', () => {
+  it('cold-start offline: whole-screen ScreenNeedsConnection, no rows, no "+", no search/filters, no removed footnotes, no server call', async () => {
+    mockRole = 'customer';
+    mockConn.offline = true;
+    await render(<OrderFlashList />);
+    expect(await screen.findByTestId('orders-needs-connection')).toHaveTextContent(NEEDS_EN);
+    expect(screen.queryByTestId('order-row-order-fictional-1', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('orders-create', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('orders-new-needs-connection', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('mock-filtered-list-header', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeOnTheScreen();
+    expect(getOrdersList).not.toHaveBeenCalled();
+  });
+
+  it('visited online then connection drops: zero kept rows and clears automatically on reconnect', async () => {
+    mockRole = 'customer';
+    await render(<OrderFlashList />);
+    expect(await screen.findByTestId('order-row-order-fictional-1')).toBeOnTheScreen();
+    expect(screen.queryByTestId('orders-needs-connection', hidden)).not.toBeOnTheScreen();
+
+    await setOffline(true);
+    expect(await screen.findByTestId('orders-needs-connection')).toHaveTextContent(NEEDS_EN);
+    expect(screen.queryByTestId('order-row-order-fictional-1', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
+
+    getOrdersList.mockClear();
+    await setOffline(false);
+    expect(await screen.findByTestId('order-row-order-fictional-1')).toBeOnTheScreen();
+    expect(screen.queryByTestId('orders-needs-connection', hidden)).not.toBeOnTheScreen();
+    expect(getOrdersList).toHaveBeenCalled();
+  });
+
+  it('Gujarati offline: ScreenNeedsConnection wording, no removed footnote', async () => {
+    mockRole = 'customer';
+    setLanguage('gu');
+    mockConn.offline = true;
+    await render(<OrderFlashList />);
+    expect(await screen.findByTestId('orders-needs-connection')).toHaveTextContent(NEEDS_GU);
+    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
+  });
+});
+
+describe('WH-381: order items panel and order line (offline and online, no dispatch deduction footnotes)', () => {
   it('order items panel online: Create dispatch is enabled and has no deduction footnotes', async () => {
     mockOverlay.lessUnsent['lot-1'] = 2;
     await render(<OrderItemsPanel order={order} />);
     await screen.findByText('Fictional Onions');
     expect(screen.getByTestId(`queue-card-dispatch-${order.id}`)).toBeEnabled();
     expect(screen.queryByText(t('findGoods.lessNotSent', { count: 2 }), hidden)).not.toBeOnTheScreen();
+  });
+
+  it('order items panel offline: Create dispatch is disabled with needs-connection label and no removed footnote', async () => {
+    mockConn.offline = true;
+    await render(<OrderItemsPanel order={order} />);
+    await screen.findByText('Fictional Onions');
+    const dispatchBtn = screen.getByTestId(`queue-card-dispatch-${order.id}`);
+    expect(dispatchBtn).toBeDisabled();
+    expect(dispatchBtn).toHaveAccessibleName(/needs a connection/i);
+    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
   });
 
   it('order line online: controls are enabled and no unsent/held/others dispatch deduction footnotes render', async () => {
