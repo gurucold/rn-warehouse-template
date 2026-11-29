@@ -12,6 +12,7 @@ import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import type { RefObject } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, Platform, Vibration, Keyboard, AccessibilityInfo } from 'react-native';
+import { useDispatchLinesTable } from '@/features/dispatch/components/DispatchLinesTable';
 import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -41,8 +42,8 @@ import { isOtherCustomersStock } from '@/features/dispatch/utils/lotOwnership';
 import { readDispatchQuantityInput } from '@/features/dispatch/utils/dispatchQuantityInput';
 import { showAlert } from '@/utils/alert';
 import { invoicedLineText } from '@/features/dispatch/components/ItemsSummaryBottomSheet';
-import { formatCount, formatNumber, formatWeightEach } from '@/utils/formatters';
-import { formatPackages, packNoun, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatPackages, packNoun, packNounCapital } from '@/utils/packagingWord';
 import { localizeDigits, t as tr, formatIdentifier } from '@/i18n';
 import type { TextInputRef } from '@/types/nativeRefs';
 
@@ -486,13 +487,14 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     const lotDetailsSpoken = lotParts.map((part) => `${part.label} ${part.value}`).join(', ');
     const packaging = currentItem.grnItems_packaging;
 
-    // The lines, newest first, and what they add up to
-    const lines = useMemo(() => [...savedItems].reverse(), [savedItems]);
-    const totalUnits = useMemo(() => savedItems.reduce((sum, item) => sum + item.disp_quantity, 0), [savedItems]);
-    const totalText = tr('dispatch.items.total', {
-        items: formatCount(savedItems.length, 'item'),
-        units: formatPackages(totalUnits, sharedPackaging(savedItems.map((item) => item.grnItems_packaging))),
+    // The lines as a table, newest first (Item | GRN/Received | Qty), and the total row pinned above the bottom bar
+    const { dataTable: linesTable, total: linesTotal } = useDispatchLinesTable({
+        items: savedItems,
+        isCreateMode,
+        orderLots,
+        onRowPress: (item) => void handleEditItem(item),
     });
+    const lines = savedItems;
 
     const renderError = (message?: string) =>
         message ? (
@@ -540,6 +542,23 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     </Text>
                     <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
                 </Pressable>
+                {/* A saved line is removed from its open panel, beside the close ✕ */}
+                {editingItemId !== null ? (
+                    <Pressable
+                        style={({ pressed }) => [styles.iconButton, pressed && styles.rowPressed]}
+                        onPress={() => {
+                            const saved = savedItems.find((line) => line.unique_id === editingItemId);
+                            if (saved) handleDeleteItem(saved);
+                        }}
+                        disabled={stepsLocked}
+                        accessibilityRole="button"
+                        accessibilityLabel={tr('dispatch.items.removeLine', { item: currentItem.grnItems_item_name })}
+                        accessibilityState={{ disabled: stepsLocked }}
+                        testID="dispatch-items-remove-line"
+                    >
+                        <Icon name="trash-can-outline" size={iconSize.lg} color={t.icon.primary} />
+                    </Pressable>
+                ) : null}
                 <Pressable
                     style={({ pressed }) => [styles.iconButton, pressed && styles.rowPressed]}
                     onPress={editingItemId === null ? handleClearCurrentItem : handleCancelEdit}
@@ -659,52 +678,6 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
         stripSlotRef.current?.show(null);
     }, []);
 
-    const renderLine = (item: DispatchItemData, index: number) => {
-        const mark = item.grnItems_package_mark?.trim();
-        const rack = item.grnItems_rack?.trim();
-        const first = mark ? `${item.grnItems_item_name} · ${mark}` : item.grnItems_item_name;
-        const grn = tr('dispatch.grnSheet.grnNumbered', { number: formatIdentifier(item.grns_gr_no) });
-        const second = rack ? `${grn} · ${rack}` : grn;
-        // A dispatch made from an order: the ask shows when this line's quantity differs from it.
-        const ask = orderLots[item.grnItems_id];
-        const orderAsk =
-            ask && ask.requested !== item.disp_quantity
-                ? tr('dispatch.items.orderAsks', { bags: formatPackages(ask.requested, item.grnItems_packaging) })
-                : null;
-        const quantity = formatPackages(item.disp_quantity, item.grnItems_packaging);
-        const editing = item.unique_id === editingItemId;
-        return (
-            <View key={item.unique_id} style={[styles.lineRow, index > 0 && styles.lineDivider, editing && styles.lineEditing]}>
-                <Pressable
-                    style={({ pressed }) => [styles.lineBody, pressed && styles.rowPressed]}
-                    onPress={() => void handleEditItem(item)}
-                    disabled={stepsLocked}
-                    accessibilityRole="button"
-                    accessibilityLabel={[item.grnItems_item_name, mark, grn, quantity, orderAsk].filter(Boolean).join(', ')}
-                    accessibilityState={{ selected: editing, disabled: stepsLocked }}
-                    testID={`dispatch-items-line-${item.unique_id}`}
-                >
-                    <View style={styles.lineText}>
-                        <Text style={styles.linePrimary} numberOfLines={1}>{first}</Text>
-                        <Text style={styles.lineSecondary} numberOfLines={1}>{second}</Text>
-                        {orderAsk ? <Text style={styles.lineSecondary} numberOfLines={1}>{orderAsk}</Text> : null}
-                    </View>
-                    <Text style={styles.lineQuantity} numberOfLines={1}>{quantity}</Text>
-                </Pressable>
-                <Pressable
-                    style={({ pressed }) => [styles.iconButton, pressed && styles.rowPressed]}
-                    onPress={() => handleDeleteItem(item)}
-                    disabled={stepsLocked}
-                    accessibilityRole="button"
-                    accessibilityLabel={tr('dispatch.items.removeLine', { item: item.grnItems_item_name })}
-                    accessibilityState={{ disabled: stepsLocked }}
-                >
-                    <Icon name="close" size={iconSize.md} color={t.icon.secondary} />
-                </Pressable>
-            </View>
-        );
-    };
-
     const createLabel = isCreateMode ? tr('dispatch.review.createDispatch') : tr('dispatch.review.saveChanges');
     const createBusyLabel = isReloading ? tr('dispatch.form.loading') : isCreateMode ? tr('dispatch.review.creating') : tr('dispatch.review.savingChanges');
 
@@ -778,10 +751,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     {panel}
 
                     {lines.length > 0 ? (
-                        <>
-                            <View style={styles.linesCard} testID="dispatch-items-lines">{lines.map(renderLine)}</View>
-                            <Text style={styles.totalText} testID="dispatch-items-total">{totalText}</Text>
-                        </>
+                        linesTable
                     ) : !panelOpen ? (
                         <Text style={styles.emptyText}>{tr('dispatch.items.empty')}</Text>
                     ) : null}
@@ -793,6 +763,9 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     {tr('dispatch.items.finishOpenItem')}
                 </Text>
             ) : null}
+
+            {/* The total of the lines, pinned above the bottom bar while the rows scroll; hidden with the bar while the keyboard is up */}
+            {lines.length > 0 && !keyboardShown ? linesTotal : null}
 
             {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. Not while a line is open: it is saved with "Add" on the keyboard strip or the keyboard's Next key, or given up with its X. */}
             {keyboardShown ? null : (
