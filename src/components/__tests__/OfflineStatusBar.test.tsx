@@ -27,6 +27,13 @@ jest.mock('@/hooks/usePhoneCopyStatus', () => ({
   usePhoneCopyStatus: () => mockSnapshot,
   useCopyFeatureOn: () => true,
 }));
+let mockUnsent: { count: number; sendBy: number; limitReached: boolean } | undefined;
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
+jest.mock('@/features/unsent/unsentStore', () => {
+  const actual = jest.requireActual('@/features/unsent/unsentStore');
+  return { ...actual, useUnsentSummary: () => (mockUnsent === undefined ? actual.useUnsentSummary() : mockUnsent) };
+});
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => mockOffline }));
 jest.mock('@/features/phone-copy/syncEngine', () => ({
   syncNow: jest.fn(async () => 'done'),
@@ -216,5 +223,36 @@ describe('OfflineStatusBar: Try again (T45)', () => {
     expect(button).toBeDisabled();
     await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(button);
     expect(syncNow).not.toHaveBeenCalled();
+  });
+});
+
+// WH-449: while the bar closes it is announced disabled and a press does nothing.
+describe('OfflineStatusBar: closing (WH-449)', () => {
+  const unsentOne = { count: 1, sendBy: Date.parse('2026-11-25T09:00:00Z'), limitReached: false };
+  const bar = () => screen.getByTestId('offline-status-bar');
+
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockUnsent = unsentOne;
+  });
+  afterEach(() => { mockUnsent = undefined; });
+
+  it('when not closing and it opens Unsent items, it is enabled and a press opens them', async () => {
+    mockSnapshot = snapshot();
+    await render(<OfflineStatusBar unsentOnly />);
+    expect(bar()).toBeEnabled();
+    expect(bar().props.accessibilityState).toEqual({ disabled: false });
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(bar());
+    expect(mockPush).toHaveBeenCalledWith('/unsent-items');
+  });
+
+  it('while closing it is announced disabled and a press does nothing', async () => {
+    mockSnapshot = snapshot();
+    await render(<OfflineStatusBar unsentOnly />);
+    await screen.rerender(<OfflineStatusBar unsentOnly closing />);
+    expect(bar()).toBeDisabled();
+    expect(bar().props.accessibilityState).toEqual({ disabled: true });
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(bar());
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });
