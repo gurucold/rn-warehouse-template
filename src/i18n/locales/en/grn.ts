@@ -129,6 +129,8 @@ export const grn = {
     floorPart: 'Floor, {{value}}',
     chamberPart: 'Chamber, {{value}}',
     partNotChosen: 'not chosen',
+    floorRequired: 'Choose a floor',
+    chamberRequired: 'Choose a chamber',
     partHint: 'Shows the choices above the keyboard',
     mark: 'Mark',
     addMarkPhoto: 'Add mark photo',

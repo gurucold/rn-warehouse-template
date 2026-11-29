@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SheetFrame } from '@/features/filters/components/SheetFrame';
-import { RackChamberPicker } from '@/features/grn/components/item-form/RackChamberPicker';
+import { RackChamberPicker, parseRackValue } from '@/features/grn/components/item-form/RackChamberPicker';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui';
@@ -96,14 +96,22 @@ export function QuickChangeSheet({ target, saving, refusal, onClearRefusal, onSa
     const nextMark = normaliseLotValue(mark);
     const tooLongRack = nextRack !== null && Array.from(nextRack).length > RACK_MAX;
     const tooLongMark = nextMark !== null && Array.from(nextMark).length > MARK_MAX;
-    setRackError(tooLongRack ? tr('grn.validation.rackMax') : null);
-    setMarkError(tooLongMark ? tr('grn.validation.packageMarkMax') : null);
-    if (tooLongMark) {
+    // WH-446: a Mark, Floor or Chamber the line already has cannot be emptied; a line that never had one can still save.
+    const before = parseRackValue(target.shown.rack ?? '');
+    const after = parseRackValue(nextRack ?? '');
+    const emptiedMark = normaliseLotValue(target.shown.package_mark) !== null && nextMark === null;
+    const emptiedPart =
+      before.floor !== '' && after.floor === '' ? 'grn.item.floorRequired'
+      : before.chamber !== '' && after.chamber === '' ? 'grn.item.chamberRequired'
+      : null;
+    setRackError(tooLongRack ? tr('grn.validation.rackMax') : emptiedPart ? tr(emptiedPart) : null);
+    setMarkError(tooLongMark ? tr('grn.validation.packageMarkMax') : emptiedMark ? tr('validation.required', { field: tr('grn.item.mark') }) : null);
+    if (tooLongMark || emptiedMark) {
       // The error grows the content: keep Mark and its error in view, even after a drag.
       revealMarkRef.current = true;
       scrollRef.current?.scrollToEnd({ animated: true });
     }
-    if (tooLongRack || tooLongMark) return;
+    if (tooLongRack || tooLongMark || emptiedPart || emptiedMark) return;
     onSave({ ...(rackChanged ? { rack: nextRack } : {}), ...(markChanged ? { package_mark: nextMark } : {}) });
   };
 

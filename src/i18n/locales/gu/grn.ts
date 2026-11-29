@@ -132,6 +132,8 @@ export const grn: Translation<typeof source> = {
     floorPart: 'માળ, {{value}}',
     chamberPart: 'ચેમ્બર, {{value}}',
     partNotChosen: 'પસંદ નથી',
+    floorRequired: 'માળ પસંદ કરો',
+    chamberRequired: 'ચેમ્બર પસંદ કરો',
     partHint: 'કીબોર્ડ ઉપર વિકલ્પો બતાવે છે',
     mark: 'માર્કો',
     addMarkPhoto: 'માર્કાનો ફોટો ઉમેરો',

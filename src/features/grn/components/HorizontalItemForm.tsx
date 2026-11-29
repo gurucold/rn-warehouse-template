@@ -159,6 +159,12 @@ export interface HorizontalItemFormRef {
      * has the cursor is not let go of first, so the keyboard never closes).
      */
     startNextLine: () => void;
+    /**
+     * What a line must hold besides what the schema checks (WH-446): a weight above 0, a Floor and a Chamber where the
+     * facility has those buttons, a Mark. The texts by field; `rack` carries the Floor or Chamber text and `rack_part`
+     * says which. It also sends the strip to the missing part, for the cursor that follows.
+     */
+    requiredErrors: () => Record<string, string>;
 }
 
 interface HorizontalItemFormProps {
@@ -248,6 +254,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const rackInputRef = useRef<TextInputRef>(null);
         const packageMarkInputRef = useRef<TextInputRef>(null);
         const itemInputRef = useRef<RemoteAutocompleteInputHandle>(null);
+        const requiredErrorsRef = useRef<() => Record<string, string>>(() => ({}));
 
         // Scroll to keep focused field visible
         const scrollToField = useCallback((offset: number) => {
@@ -274,6 +281,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                 scrollRef.current?.scrollTo({ x: 0, animated: true });
                 itemInputRef.current?.focus();
             },
+            requiredErrors: () => requiredErrorsRef.current(),
         }), [scrollToField, offsetOf]);
 
         // Focus chain for keyboard navigation
@@ -348,6 +356,27 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         // strip stays. A facility with no Chamber buttons has no Chamber part to move to.
         const hasFloor = rackPresets.floor.length > 0;
         const hasChamber = rackPresets.chamber.length > 0;
+        // The handle reads this one: it is set below, where the rack parts are known.
+        useEffect(() => {
+            requiredErrorsRef.current = () => {
+                const errors: Record<string, string> = {};
+                // A locked weight cannot be changed here, so it is not asked for.
+                if (!isWeightLocked && !(Number(currentItem.weight) > 0)) {
+                    errors.weight = tr('validation.required', { field: tr('common.weightEach') });
+                }
+                const missing: 'floor' | 'chamber' | null =
+                    hasFloor && !selectedFloor ? 'floor' : hasChamber && !selectedChamber ? 'chamber' : null;
+                if (missing) {
+                    errors.rack = tr(missing === 'floor' ? 'grn.item.floorRequired' : 'grn.item.chamberRequired');
+                    errors.rack_part = missing;
+                    pendingRackPart.current = missing;
+                }
+                if (!currentItem.package_mark?.trim()) {
+                    errors.package_mark = tr('validation.required', { field: tr('grn.item.mark') });
+                }
+                return errors;
+            };
+        });
         const handleFloorSelect = useCallback((floor: string) => {
             const taken = floor === selectedFloor;
             changeRack(rackText, taken ? '' : floor, selectedChamber);
@@ -548,6 +577,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                         styles.input,
                         styles.rackPart,
                         active && styles.inputFocused,
+                        !!currentItem.errors.rack && currentItem.errors.rack_part === part && styles.inputError,
                         pressed && styles.chipPressed,
                     ]}
                     onPress={() => showRackPart(part)}
@@ -799,7 +829,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     {/* Field 3: Weight of one bag, box or crate */}
                     <View style={[styles.fieldContainer, { width: widthOf('weight', fontScale) }]}>
                         <View style={styles.labelRow}>
-                            <Text style={styles.label}>{tr('common.weightEach')}</Text>
+                            <Text style={styles.label}>{tr('common.weightEach')}<Text style={styles.required}> *</Text></Text>
                             {isWeightLocked && (
                                 <Icon
                                     name="lock-outline"
@@ -857,7 +887,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     <View style={[styles.fieldContainer, { minWidth: widthOf('rack', fontScale) }]} onLayout={(e) => setRackWidth(Math.round(e.nativeEvent.layout.width))}>
                         <View style={styles.labelRow}>
                             <Icon name="view-grid-outline" size={iconSize.sm} color={t.icon.secondary} />
-                            <Text style={styles.label}>{tr('common.rack')}</Text>
+                            <Text style={styles.label}>{tr('common.rack')}<Text style={styles.required}> *</Text></Text>
                             {/* The rack as it will be saved */}
                             {!!currentItem.rack?.trim() && (
                                 <Text style={styles.rackPreviewInline} numberOfLines={1}>{currentItem.rack}</Text>
@@ -871,7 +901,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 style={[
                                     styles.input,
                                     styles.rackInput,
-                                    borderOf('rack', currentItem.errors.rack, rackPart !== 'rack' && stripPart === rackPart),
+                                    borderOf('rack', currentItem.errors.rack_part ? undefined : currentItem.errors.rack, rackPart !== 'rack' && stripPart === rackPart),
                                 ]}
                                 // A rack is stored with 0-9: a digit typed as ૦-૯ is stored as 0-9 (owner decision D15); a stored rack is shown as it is.
                                 {...identifierInput(rackText, handleRackTextChange)}
@@ -903,7 +933,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     <View style={[styles.fieldContainer, { width: widthOf('package_mark', fontScale) }]}>
                         <View style={styles.labelRow}>
                             <Icon name="tag-outline" size={iconSize.sm} color={t.icon.secondary} />
-                            <Text style={styles.label}>{tr('grn.item.mark')}</Text>
+                            <Text style={styles.label}>{tr('grn.item.mark')}<Text style={styles.required}> *</Text></Text>
                             <Pressable
                                 onPress={() => {
                                     if (imageCount >= 2) {

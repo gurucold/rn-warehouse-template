@@ -418,7 +418,10 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       }
 
       // A saved line with a weight above the limit stays as it is: only a changed weight must come within it.
-      const errors = await validateItem(item, editingId !== null && item.weight === baseline.current.weight);
+      // The schema's errors, and what a line must hold besides (a Mark, a Floor and a Chamber, a weight above 0).
+      const schemaErrors = await validateItem(item, editingId !== null && item.weight === baseline.current.weight);
+      const requiredErrors = formRef.current?.requiredErrors() ?? {};
+      const errors = schemaErrors || Object.keys(requiredErrors).length > 0 ? { ...schemaErrors, ...requiredErrors } : null;
       if (errors) {
         // Only the errors are written: the typed values, the item being corrected and the baseline stay.
         setCurrentItem((prev) => ({ ...prev, errors }));
