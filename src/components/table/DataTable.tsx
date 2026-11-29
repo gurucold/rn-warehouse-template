@@ -21,6 +21,7 @@ import {
   FlatList,
   LayoutAnimation,
   Pressable,
+  ScrollView,
   View,
   type AccessibilityProps,
   type FlatListProps,
@@ -72,7 +73,16 @@ export interface DataTableProps<TData extends RowData> {
   /** No heading row (nested only): a two-column list of label and amount whose labels need no heading (the Invoices list card). */
   hideHeader?: boolean;
   flatListProps?: Partial<FlatListProps<AppRow<TData>>>;
+  /**
+   * `list="map"` only: the rows scroll inside the card (its own scroll area, `nestedScrollEnabled`) while the header stays
+   * above them and the footer below. The card then takes the height its parent leaves (give it `flexShrink: 1` through
+   * `style`); with few rows it is only as tall as its rows. Default: the rows are part of the page.
+   */
+  bodyScroll?: boolean;
 }
+
+/** The rows' own scroll area in a card with `bodyScroll`: as tall as its rows, and no taller than the card leaves. */
+const BODY_SCROLL = { flexGrow: 0, flexShrink: 1 } as const;
 
 const makeStyles = (th: ThemeTokens) => ({
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
@@ -147,6 +157,7 @@ export function DataTable<TData extends RowData>({
   headerOneLine,
   hideHeader,
   flatListProps,
+  bodyScroll = false,
 }: DataTableProps<TData>) {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
@@ -300,7 +311,13 @@ export function DataTable<TData extends RowData>({
       <View style={[styles.card, style]} testID={testID}>
         {above}
         {header}
-        {rows.map(renderRow)}
+        {bodyScroll ? (
+          <ScrollView nestedScrollEnabled showsVerticalScrollIndicator style={BODY_SCROLL}>
+            {rows.map(renderRow)}
+          </ScrollView>
+        ) : (
+          rows.map(renderRow)
+        )}
         {footer}
       </View>
     );

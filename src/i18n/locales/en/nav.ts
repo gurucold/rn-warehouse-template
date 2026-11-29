@@ -46,7 +46,6 @@ export const nav = {
     title: 'Reports',
     subtitleStaff: 'View operations and customer reports',
     subtitleCustomer: 'View your inventory reports',
-    profileAndSettings: 'Profile and settings',
     cardLabel: '{{title}}. {{description}}',
     // The titles are the report screens' own (`reports.titles`).
     descriptions: {

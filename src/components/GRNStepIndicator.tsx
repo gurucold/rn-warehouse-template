@@ -9,6 +9,7 @@ import {
   GenericStepIndicatorHeader,
   type GenericStepIndicatorHeaderProps,
 } from './GenericStepIndicatorHeader';
+import { StepHeaderIdLine, type StepHeaderIdLineProps } from '@/components/StepHeaderIdLine';
 import { t as tr } from '@/i18n';
 
 export interface GRNStepIndicatorProps {
@@ -21,6 +22,8 @@ export interface GRNStepIndicatorProps {
   /** First step of a new GRN: what the Android Back key does (see GenericStepIndicatorHeader). */
   backOnFirstStep?: GenericStepIndicatorHeaderProps['backOnFirstStep'];
   grnNo?: string;
+  /** The number and the date as the header's two buttons (WH-447); when given it replaces `grnNo`. */
+  idLine?: StepHeaderIdLineProps;
   isEditMode?: boolean;
   /** A save is running: the close button and the step circles do nothing (see GenericStepIndicatorHeader). */
   disabled?: boolean;
@@ -37,6 +40,7 @@ export const GRNStepIndicator: React.FC<GRNStepIndicatorProps> = ({
   onStepPress,
   backOnFirstStep,
   grnNo,
+  idLine,
   isEditMode = false,
   disabled = false,
   leaveWarning,
@@ -51,6 +55,8 @@ export const GRNStepIndicator: React.FC<GRNStepIndicatorProps> = ({
       mode={isEditMode ? 'edit' : 'create'}
       entityName={isEditMode ? tr('grn.steps.editTitle') : tr('common.grn')}
       entityId={grnNo}
+      entityIdSlot={idLine ? <StepHeaderIdLine {...idLine} /> : undefined}
+      entityIcon={idLine ? 'package-down' : undefined}
       cancelTitle={isEditMode ? tr('grn.form.discardChangesTitle') : tr('grn.form.discardTitle')}
       cancelMessage={
         cancelMessage ??

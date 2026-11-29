@@ -10,13 +10,26 @@
  * @module list-items/MemoizedOrderItem
  */
 
-import React from 'react';
+import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { formatCount, formatNumber, formatRelativeTime, formatSpokenDate } from '@/utils/formatters';
+import { animateExpand } from '@/utils/layoutMotion';
+import { OrderItemsPanel } from './OrderItemsPanel';
+import {
+  formatCount,
+  formatLoadedAt,
+  formatNumber,
+  formatRelativeTime,
+  formatSpokenDate,
+  formatSpokenDateTime,
+  formatTime,
+} from '@/utils/formatters';
+import { backendHasFeature } from '@/config/backendFeatures';
 import { t as translate, formatIdentifier } from '@/i18n';
 import { StatusTag, type StatusKind, Avatar } from '@/components/ui';
-import type { Order } from '@/types/order.types';
+import type { Order as BaseOrder } from '@/types/order.types';
+import type { OrderWaitingFields } from '@/types/orderWaiting.types';
 import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
@@ -24,6 +37,7 @@ import {
   layout,
   radius,
   space,
+  touchTarget,
   typography,
   type ThemeTokens,
 } from '@/theme/tokens';
@@ -32,6 +46,9 @@ import {
 // TYPES
 // ============================================================================
 
+/** The order row, with the waiting time and short count of a server that has them (WH-440). */
+type Order = BaseOrder & OrderWaitingFields;
+
 export interface MemoizedOrderItemProps {
   /** Order data to render */
   order: Order;
@@ -39,6 +56,15 @@ export interface MemoizedOrderItemProps {
   onPress: (order: Order) => void;
   /** Lower-cased search words to show in bold (see `searchWords`). */
   words?: string[];
+  /**
+   * Warehouse roles: gives the card its "Show items" row, which opens the order's items, "Edit" and "Generate dispatch"
+   * under it (WH-439). Without it (a customer account) the card is the plain one.
+   */
+  onToggleExpand?: (orderId: string) => void;
+  /** Whether the items are open; read only with `onToggleExpand`. */
+  expanded?: boolean;
+  /** Warehouse list: the short count of the items just loaded under the card, to keep the card's line true (WH-440). */
+  onShortItems?: (orderId: string, count: number) => void;
 }
 
 // ============================================================================
@@ -65,19 +91,27 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
   order,
   onPress,
   words,
+  onToggleExpand,
+  expanded = false,
+  onShortItems,
 }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
+  const reduceMotion = useReducedMotion();
+  const toggle = useCallback(() => {
+    animateExpand(reduceMotion);
+    onToggleExpand?.(order.id);
+  }, [reduceMotion, onToggleExpand, order.id]);
   // Calculate totals - handle both legacy and new field names
   const itemCount = order.item_count ?? order.total_items ?? order.items?.length ?? 0;
   const totalQty = order.quantity_sum ?? order.total_quantity ?? 0;
   const hasItems = itemCount > 0;
 
-  const customerName = order.customer?.name || translate('common.unknown');
+  const customerName = order.customer?.name ?? translate('common.unknown');
   const matched = hiddenMatches(order, words);
 
   // Check if order is dispatched
-  const isDispatched = (order.status || '').toUpperCase() === 'DISPATCHED';
+  const isDispatched = (order.status ?? '').toUpperCase() === 'DISPATCHED';
 
   // Status per style guide §3.5: dispatched orders are positive, open ones neutral.
   const statusConfig: { kind: StatusKind; label: string } = isDispatched
@@ -99,9 +133,37 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
   // Build footnote: "Mumbai · 2h ago" or just "2h ago"
   const timeText = order.updated_at ? formatRelativeTime(order.updated_at) : translate('lists.order.recently');
   const spokenTimeText = order.updated_at ? formatRelativeTime(order.updated_at, formatSpokenDate) : timeText;
-  const footnote = order.customer?.city
-    ? `${order.customer.city} · ${timeText}`
-    : timeText;
+  // Warehouse roles on a server with the feature (WH-440): "Mumbai · Waiting since 10:42 am", then the stock line.
+  // A value the server does not give leaves its part out; there is no placeholder.
+  const waitingCard = Boolean(onToggleExpand) && backendHasFeature('ordersWaitingStock');
+  const waitingAt = waitingCard && order.waiting_since ? new Date(order.waiting_since) : null;
+  const waitingValid = waitingAt !== null && !isNaN(waitingAt.getTime());
+  const waitingText = waitingAt && waitingValid
+    ? translate('lists.order.waitingSince', { time: formatLoadedAt(waitingAt.getTime()) })
+    : null;
+  const spokenWaitingText = waitingAt && waitingValid
+    ? translate('lists.order.waitingSince', {
+        time: waitingAt.toDateString() === new Date().toDateString() ? formatTime(waitingAt) : formatSpokenDateTime(waitingAt),
+      })
+    : null;
+  const shortItems = waitingCard && typeof order.short_items === 'number' && order.short_items >= 0 ? order.short_items : null;
+  const isShort = shortItems !== null && shortItems > 0;
+  const stockText = shortItems === null
+    ? null
+    : isShort
+      ? translate('lists.order.itemsShort', { count: shortItems })
+      : translate('lists.order.allInStock');
+  const spokenStockText = shortItems === null
+    ? null
+    : isShort
+      ? translate('lists.order.itemsShortSpoken', { count: shortItems })
+      : translate('lists.order.allInStock');
+  const city = order.customer?.city;
+  const footnote = waitingCard
+    ? [city, waitingText].filter(Boolean).join(' · ')
+    : city
+      ? `${city} · ${timeText}`
+      : timeText;
 
   // Accessibility
   // Backend migration 82 adds customer.active to each row; an older backend has no field, so no tag.
@@ -117,15 +179,17 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
     summary,
     showTag ? statusConfig.label : null,
     order.customer?.city ? translate('lists.order.location', { city: order.customer.city }) : null,
-    spokenTimeText,
+    waitingCard ? spokenWaitingText : spokenTimeText,
+    spokenStockText,
     deactivated ? translate('lists.order.accessibilityDeactivated') : null,
     matched.length > 0 ? translate('lists.card.matched', { matches: matched.join(', ') }) : null,
   ].filter(Boolean).join(', ');
 
   return (
+    <View style={styles.card}>
     <Pressable
       onPress={() => onPress(order)}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [pressed && styles.cardPressed]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityDescription}
       accessibilityHint={translate('lists.order.openHint')}
@@ -146,9 +210,21 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
           </Text>
 
           {/* Footnote */}
-          <Text style={styles.footnote} numberOfLines={1}>
-            {footnote}
-          </Text>
+          {footnote ? (
+            <Text style={styles.footnote} numberOfLines={1}>
+              {footnote}
+            </Text>
+          ) : null}
+
+          {/* Warehouse roles: whether every pending item is in stock now (WH-440) */}
+          {stockText ? (
+            <View style={styles.stockRow} testID="order-card-stock">
+              {isShort ? <Icon name="alert" size={iconSize.sm} color={t.status.critical.text} /> : null}
+              <Text style={isShort ? styles.stockShort : styles.footnote} numberOfLines={1}>
+                {stockText}
+              </Text>
+            </View>
+          ) : null}
 
           {/* A deactivated customer is said in the text column (it is about the customer, not the order) */}
           {deactivated ? (
@@ -189,6 +265,35 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
         </View>
       )}
     </Pressable>
+
+    {/* Warehouse roles: the items of the order open under the card (WH-439), drawn like the GRN card's toggle */}
+    {onToggleExpand && hasItems ? (
+      <Pressable
+        onPress={toggle}
+        style={({ pressed }) => [styles.expandButton, pressed && styles.cardPressed]}
+        accessibilityRole="button"
+        accessibilityLabel={
+          expanded
+            ? translate('lists.order.hideItemsOf', { customer: customerName })
+            : translate('lists.order.showItemsOf', { customer: customerName, items: formatCount(itemCount, 'item') })
+        }
+        accessibilityState={{ expanded }}
+        testID={`order-card-toggle-${order.id}`}
+      >
+        <Text style={styles.expandButtonText}>
+          {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
+        </Text>
+        <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={t.brand.tint} />
+      </Pressable>
+    ) : null}
+    {onToggleExpand && hasItems && expanded ? (
+      <OrderItemsPanel
+        key={`${order.id}|${order.updated_at ?? ''}|${itemCount}|${totalQty}`}
+        order={order}
+        onShortItems={waitingCard ? onShortItems : undefined}
+      />
+    ) : null}
+    </View>
   );
 };
 
@@ -201,7 +306,7 @@ const areEqual = (
   const prevOrder = prevProps.order;
   const nextOrder = nextProps.order;
 
-  const result = (
+  return (
     prevOrder.id === nextOrder.id &&
     prevOrder.customer_id === nextOrder.customer_id &&
     prevOrder.customer?.name === nextOrder.customer?.name &&
@@ -211,17 +316,16 @@ const areEqual = (
     (prevOrder.quantity_sum ?? prevOrder.total_quantity) === (nextOrder.quantity_sum ?? nextOrder.total_quantity) &&
     prevOrder.status === nextOrder.status &&
     prevOrder.updated_at === nextOrder.updated_at &&
+    prevOrder.waiting_since === nextOrder.waiting_since &&
+    prevOrder.short_items === nextOrder.short_items &&
     prevOrder.updated_by_display_name === nextOrder.updated_by_display_name &&
     prevOrder.note === nextOrder.note &&
     prevProps.onPress === nextProps.onPress &&
+    prevProps.onToggleExpand === nextProps.onToggleExpand &&
+    prevProps.expanded === nextProps.expanded &&
+    prevProps.onShortItems === nextProps.onShortItems &&
     prevProps.words === nextProps.words
   );
-
-  if (__DEV__ && !result) {
-    console.log('[MemoizedOrderItem] re-rendering:', nextOrder.customer?.name);
-  }
-
-  return result;
 };
 
 /**
@@ -293,6 +397,17 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.text.secondary,
   },
 
+  stockRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+  },
+  stockShort: {
+    ...typography.footnote,
+    color: t.status.critical.text,
+    flexShrink: 1,
+  },
+
   tagRow: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
@@ -326,6 +441,25 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.sm,
+  },
+
+  // The card's own foot: the same row as the GRN card's "Show details" (§14.1)
+  expandButton: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    paddingVertical: space.md,
+    paddingHorizontal: space.lg,
+    borderTopWidth: 1,
+    borderTopColor: t.border.separator,
+    gap: space.sm,
+    minHeight: touchTarget,
+    backgroundColor: t.background.base,
+  },
+  expandButtonText: {
+    ...typography.callout,
+    color: t.brand.tint,
+    flexShrink: 1,
   },
 
   // Description/Note - bottom section inside the card

@@ -5,7 +5,7 @@
  *
  * Real: all tested screens, ReportScaffold, useReportQuery, useNeedsConnection, syncStore, syncEngine.isCopyOffline,
  * CustomerAgeStrip, ScreenNeedsConnection, NeedsConnectionLine, GRNTabNavigator, GRNItemsTab, GRNDispatchesTab,
- * GRNInvoicesTab, PaymentsTab, DispatchReviewStep, InvoiceReviewStep, real services, real Redux slices, real i18n.
+ * GRNInvoicesTab, PaymentsTab, DispatchItemsStep, InvoiceReviewStep, real services, real Redux slices, real i18n.
  * Faked at the edge: Supabase network client (rpc/from/storage), NetInfo / useNetworkStatus, expo-router, native UI
  * modules (FlashList, Reanimated, GestureHandler, SafeArea, Paper, Haptics, ImagePicker, Toast/Alert).
  *
@@ -41,7 +41,7 @@ import CustomerActivityScreen from '../../../app/reports/customer-activity';
 import DispatchFormLayout from '../../../app/dispatch-form/_layout';
 import InvoiceFormLayout from '../../../app/invoice-form/_layout';
 import { DispatchHeaderStep } from '@/features/dispatch/screens/DispatchHeaderStep';
-import { DispatchReviewStep } from '@/features/dispatch/screens/DispatchReviewStep';
+import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { InvoiceDetailsStep } from '@/features/invoice/screens/InvoiceDetailsStep';
 import { InvoiceReviewStep } from '@/features/invoice/screens/InvoiceReviewStep';
 import { ReportScaffold } from '@/components/reports/ReportScaffold';
@@ -745,12 +745,11 @@ describe('WH-381 Section 4.1: cold-start offline with copy unopened [WH-328 case
     }
   );
 
-  it('Orders tab -> Queue switch (warehouse role) on cold-start offline shows order-queue-needs-connection with switch preserved', async () => {
+  it('Orders tab (warehouse role, WH-439 unified list) on cold-start offline shows orders-needs-connection with no Queue switch', async () => {
     coldStartOffline('supervisor');
     await render(<OrdersTab />);
     await expectCleanNeedsConnection('orders-needs-connection');
-    await userEvent.press(screen.getByText('Queue'));
-    await expectCleanNeedsConnection('order-queue-needs-connection');
+    expect(screen.queryByText('Queue')).not.toBeOnTheScreen();
     expect(mockRpcCalls).toEqual([]);
   });
 
@@ -978,7 +977,7 @@ describe('WH-381 Section 4.1 & 4.2: Dispatch and Invoice forms offline (Design P
         images: [],
       })
     );
-    await render(<DispatchReviewStep mode="create" />);
+    await render(<DispatchItemsStep mode="create" />);
     const submitOnline = await screen.findByRole('button', { name: /Create dispatch/i });
     expect(submitOnline).toBeEnabled();
     expect(screen.queryByTestId('dispatch-form-bottom-bar-needs-connection')).not.toBeOnTheScreen();

@@ -113,6 +113,14 @@ export const formatWeightEach = (
   return words().each.replace('{w}', formatWeight(kg, decimals));
 };
 
+/** The weight of one package as shown in a table row or a details line: "14 kg", without "each" (the spoken label keeps "each"). */
+export const formatWeightPlain = (weight: number | null | undefined, decimals = 2): string | null => {
+  if (weight === null || weight === undefined) return null;
+  const kg = Number(weight);
+  if (!Number.isFinite(kg) || Number(kg.toFixed(decimals)) <= 0) return null;
+  return formatWeight(kg, decimals);
+};
+
 /**
  * Format quantity with optional unit
  *

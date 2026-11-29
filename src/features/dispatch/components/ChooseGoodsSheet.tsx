@@ -1,0 +1,641 @@
+/**
+ * Choose goods (WH-444, product/design/dispatch-entry.md 2.4): one full-screen sheet that replaces the GRN, Item and
+ * Lot pickers of the Dispatch form.
+ *
+ * The list is the dispatch customer's GRNs with stock, each a closed header row ("GRN A0298 · 16/11/26", what it holds and
+ * how much is left). A tap on a header opens it to its lots; a tap on a lot chooses GRN, item and lot together. The search
+ * field sits above a small pad (digits and the GRN prefixes narrow by GRN number; "abc" brings the phone's keyboard to
+ * type an item or a mark, which shows only the matching lots under their headers, all open, the match in bold).
+ */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Keyboard,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { useRouter, type Href } from 'expo-router';
+import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { SheetSearchField } from '@/components/common/SheetSearchField';
+import { LotFacts } from '@/features/dispatch/components/LotFacts';
+import { useWindowInsets } from '@/hooks/useBelowCopyBar';
+import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
+import type { ThemeTokens } from '@/theme/tokens';
+import {
+  getCustomerGRNsWithStock,
+  getGRNDetailByNumber,
+  getGRNPrefixesWithStock,
+  searchGRNNumbers,
+  type GRNPrefixWithStock,
+} from '../services/grnDetailService';
+import type { GRNAutocompleteItem, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
+import { formatDate, formatNumber, formatSpokenDate } from '@/utils/formatters';
+import { formatPackages } from '@/utils/packagingWord';
+import { formatIdentifier, t as tr } from '@/i18n';
+
+/** How many of the customer's GRNs are listed before anything is typed. */
+const LISTED_GRNS = 50;
+/** GRNs whose lots are read at the same time. */
+const READ_AT_ONCE = 4;
+const DIGITS_FIRST = ['1', '2', '3', '4', '5'];
+const DIGITS_SECOND = ['6', '7', '8', '9', '0'];
+
+/** The lots of one GRN, or that they could not be read. */
+type GrnLots = { status: 'loaded'; grn: GRNDetailHeader; lots: GRNDetailItem[] } | { status: 'failed' };
+
+type Row =
+  | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean }
+  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem };
+
+export interface ChooseGoodsSheetProps {
+  isVisible: boolean;
+  onClose: () => void;
+  /** A lot was chosen: the GRN it belongs to, and the lot. */
+  onSelect: (grn: GRNDetailHeader, lot: GRNDetailItem) => void;
+  /** The dispatch's customer: only this customer's GRNs are listed. */
+  customerId?: string;
+  /** The lot of the line being changed: marked as chosen. */
+  currentLotId?: string;
+  /** Lots already on the dispatch (the line being changed excluded): shown as "Already added" and not chosen again. */
+  addedLotIds: string[];
+  /** Lots listed although their stock is 0 (an edit holds bags on them). */
+  keepLotIds: string[];
+}
+
+const stockText = (lots: GRNDetailItem[]): string => {
+  const total = lots.reduce((sum, lot) => sum + lot.stock, 0);
+  const names = new Set(lots.map((lot) => lot.item_id || lot.item_name));
+  return names.size === 1 ? formatPackages(total, lots[0]?.packaging) : formatNumber(total);
+};
+
+const holdsText = (lots: GRNDetailItem[]): string => {
+  const names = [...new Set(lots.map((lot) => lot.item_name))];
+  return tr('dispatch.items.grnHolds', { items: names.join(', '), stock: stockText(lots) });
+};
+
+/** The text with the part that matches `query` in bold. */
+function MatchText({ text, query, style, boldStyle }: { text: string; query: string; style: object; boldStyle: object }) {
+  const needle = query.trim().toLowerCase();
+  const at = needle ? text.toLowerCase().indexOf(needle) : -1;
+  if (at < 0) return <Text style={style} numberOfLines={1}>{text}</Text>;
+  return (
+    <Text style={style} numberOfLines={1}>
+      {text.slice(0, at)}
+      <Text style={boldStyle}>{text.slice(at, at + needle.length)}</Text>
+      {text.slice(at + needle.length)}
+    </Text>
+  );
+}
+
+export function ChooseGoodsSheet(props: ChooseGoodsSheetProps) {
+  return (
+    <Modal visible={props.isVisible} animationType="slide" onRequestClose={props.onClose} statusBarTranslucent navigationBarTranslucent>
+      {props.isVisible ? <GoodsPicker {...props} /> : null}
+    </Modal>
+  );
+}
+
+function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds, keepLotIds }: ChooseGoodsSheetProps) {
+  const insets = useWindowInsets();
+  const router = useRouter();
+  const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
+
+  const [entries, setEntries] = useState<GRNAutocompleteItem[]>([]);
+  const [lotsOf, setLotsOf] = useState<Record<string, GrnLots>>({});
+  const [loading, setLoading] = useState(!!customerId);
+  const [failed, setFailed] = useState(false);
+  const [prefixes, setPrefixes] = useState<GRNPrefixWithStock[]>([]);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // What the pad typed (digits and a tapped prefix) and what the phone's keyboard typed.
+  const [query, setQuery] = useState('');
+  const [anchor, setAnchor] = useState('');
+  const [letters, setLetters] = useState(false);
+  const [text, setText] = useState('');
+  const [defaults, setDefaults] = useState<GRNAutocompleteItem[]>([]);
+  const request = useRef(0);
+  const keepLots = useRef(keepLotIds);
+  useEffect(() => {
+    keepLots.current = keepLotIds;
+  }, [keepLotIds]);
+
+  /** Reads the lots of the GRNs not read yet, a few at a time; each answer fills its rows when it arrives. */
+  const readLots = useCallback(async (list: GRNAutocompleteItem[], run: number) => {
+    const queue = [...list];
+    const worker = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const entry = next;
+        const read = await getGRNDetailByNumber(entry.gr_no, true);
+        if (run !== request.current) return;
+        const value: GrnLots =
+          read.success && read.data
+            ? {
+                status: 'loaded',
+                grn: read.data.grn,
+                lots: read.data.items.filter((lot) => lot.stock > 0 || keepLots.current.includes(lot.id)),
+              }
+            : { status: 'failed' };
+        setLotsOf((prev) => ({ ...prev, [entry.gr_no]: value }));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, queue.length) }, worker));
+  }, []);
+
+  /** Reads the customer's GRNs with stock and the prefix keys; the answer of the run that is still the latest is used. */
+  const read = useCallback(async (run: number) => {
+    if (!customerId) return;
+    try {
+      const [grns, prefixList] = await Promise.all([
+        getCustomerGRNsWithStock(customerId, LISTED_GRNS, 0),
+        getGRNPrefixesWithStock(customerId).catch((): GRNPrefixWithStock[] => []),
+      ]);
+      if (run !== request.current) return;
+      const list = grns.map((grn) => ({ id: grn.grnId, gr_no: grn.grNo, date: grn.grnDate, customer_name: grn.customerName }));
+      setDefaults(list);
+      setEntries(list);
+      setPrefixes(prefixList);
+      setLoading(false);
+      void readLots(list, run);
+    } catch {
+      if (run !== request.current) return;
+      setFailed(true);
+      setLoading(false);
+    }
+  }, [customerId, readLots]);
+
+  // "Try again" after a failed read.
+  const load = useCallback(() => {
+    setFailed(false);
+    setLoading(true);
+    void read(++request.current);
+  }, [read]);
+
+  const stopReading = useCallback(() => {
+    request.current++;
+  }, []);
+
+  // The picker is mounted when the sheet opens, so it starts fresh (closed GRNs, nothing typed, loading) and reads now.
+  useEffect(() => {
+    void read(++request.current);
+    return stopReading;
+  }, [read, stopReading]);
+
+  // The phone's keyboard going away brings the pad back, and clears the text filter so it never filters invisibly.
+  useEffect(() => {
+    if (!letters) return undefined;
+    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+      setText('');
+      setLetters(false);
+    });
+    return () => subscription.remove();
+  }, [letters]);
+
+  /** The pad narrows by GRN number: the customer's GRNs whose number matches, read from the server as the old pad did. */
+  const search = useCallback(
+    async (nextQuery: string, nextAnchor: string) => {
+      setQuery(nextQuery);
+      setAnchor(nextAnchor);
+      if (!nextQuery) {
+        request.current++;
+        setEntries(defaults);
+        setLoading(false);
+        setFailed(false);
+        return;
+      }
+      if (!customerId) return;
+      const run = ++request.current;
+      setLoading(true);
+      setFailed(false);
+      try {
+        const found = await searchGRNNumbers(nextQuery, customerId, nextAnchor ? { startsWith: nextAnchor } : undefined);
+        if (run !== request.current) return;
+        setEntries(found);
+        setLoading(false);
+        void readLots(found.filter((entry) => !lotsOf[entry.gr_no]), run);
+      } catch {
+        if (run !== request.current) return;
+        setEntries([]);
+        setFailed(true);
+        setLoading(false);
+      }
+    },
+    [customerId, defaults, lotsOf, readLots]
+  );
+
+  const typeKey = (key: string) => {
+    void search(query + key, anchor && (query + key).startsWith(anchor) ? anchor : '');
+  };
+  const tapPrefix = (prefix: string) => void search(prefix, prefix);
+  const backspace = () => {
+    const next = query.slice(0, -1);
+    void search(next, anchor && next.startsWith(anchor) ? anchor : '');
+  };
+  const clearSearch = () => {
+    setText('');
+    void search('', '');
+  };
+
+  // A GRN that is the only match opens by itself (until the person closes it).
+  const onlyMatch = query && entries.length === 1 ? entries[0].id : null;
+
+  const needle = text.trim().toLowerCase();
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = [];
+    for (const entry of entries) {
+      const read = lotsOf[entry.gr_no];
+      if (read?.status === 'loaded' && read.lots.length === 0) continue;
+      if (needle) {
+        if (read?.status !== 'loaded') continue;
+        const matching = read.lots.filter(
+          (lot) => lot.item_name.toLowerCase().includes(needle) || (lot.package_mark ?? '').toLowerCase().includes(needle)
+        );
+        if (matching.length === 0) continue;
+        out.push({ kind: 'grn', key: entry.id, entry, open: true });
+        for (const lot of matching) out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot });
+        continue;
+      }
+      const isOpen = open[entry.id] ?? onlyMatch === entry.id;
+      out.push({ kind: 'grn', key: entry.id, entry, open: isOpen });
+      if (isOpen && read?.status === 'loaded') {
+        for (const lot of read.lots) out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot });
+      }
+    }
+    return out;
+  }, [entries, lotsOf, open, needle, onlyMatch]);
+
+  const toggle = (entry: GRNAutocompleteItem) => {
+    const read = lotsOf[entry.gr_no];
+    // A GRN with one lot is chosen by a tap on its header.
+    if (read?.status === 'loaded' && read.lots.length === 1 && !addedLotIds.includes(read.lots[0].id)) {
+      onSelect(read.grn, read.lots[0]);
+      return;
+    }
+    setOpen((prev) => ({ ...prev, [entry.id]: !(prev[entry.id] ?? onlyMatch === entry.id) }));
+    if (!read || read.status === 'failed') void readLots([entry], request.current);
+  };
+
+  const viewGrn = (entry: GRNAutocompleteItem) => {
+    onClose();
+    router.push(`/grn-details/${entry.id}` as Href);
+  };
+
+  const renderRow = ({ item }: { item: Row }) => {
+    if (item.kind === 'grn') {
+      const read = lotsOf[item.entry.gr_no];
+      const number = formatIdentifier(item.entry.gr_no);
+      const holds = read?.status === 'loaded' ? holdsText(read.lots) : null;
+      const title = tr('dispatch.grnSheet.grnNumbered', { number });
+      return (
+        <ReanimatedSwipeable
+          renderRightActions={() => (
+            <Pressable
+              style={({ pressed }) => [styles.viewAction, pressed && styles.viewActionPressed]}
+              onPress={() => viewGrn(item.entry)}
+              accessibilityRole="button"
+              accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number })}
+            >
+              <Icon name="eye-outline" size={iconSize.lg} color={t.brand.onFill} />
+              <Text style={styles.viewText}>{tr('common.view')}</Text>
+            </Pressable>
+          )}
+          overshootRight={false}
+          friction={2}
+          rightThreshold={40}
+        >
+          <Pressable
+            onPress={() => toggle(item.entry)}
+            style={({ pressed }) => [styles.grnRow, pressed && styles.rowPressed]}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: item.open }}
+            accessibilityLabel={[`${title}, ${formatSpokenDate(item.entry.date)}`, holds].filter(Boolean).join(', ')}
+            accessibilityActions={[{ name: 'viewGRN', label: tr('dispatch.grnSheet.viewGrn') }]}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'viewGRN') viewGrn(item.entry);
+            }}
+          >
+            <View style={styles.rowText}>
+              <Text style={styles.grnTitle} numberOfLines={1}>{`${title} · ${formatDate(item.entry.date)}`}</Text>
+              {holds ? (
+                <Text style={styles.secondary} numberOfLines={2}>{holds}</Text>
+              ) : read?.status === 'failed' ? (
+                <Text style={styles.secondary}>{tr('dispatch.grnSheet.loadFailed')}</Text>
+              ) : (
+                <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
+              )}
+            </View>
+            <Icon name={item.open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={t.icon.secondary} />
+          </Pressable>
+        </ReanimatedSwipeable>
+      );
+    }
+    const { lot, grn } = item;
+    const added = addedLotIds.includes(lot.id);
+    const chosen = lot.id === currentLotId;
+    const mark = lot.package_mark?.trim();
+    // First line: item, how much was received with its unit, the mark.
+    const received = formatPackages(lot.quantity, lot.packaging);
+    const first = [lot.item_name, received].join(' · ');
+    const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
+    const second = [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · ');
+    return (
+      <Pressable
+        onPress={() => onSelect(grn, lot)}
+        disabled={added}
+        style={({ pressed }) => [styles.lotRow, chosen && styles.lotChosen, pressed && styles.rowPressed, added && styles.disabled]}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: added, selected: chosen }}
+        accessibilityLabel={[lot.item_name, tr('dispatch.items.lotReceived', { quantity: received }), mark, lot.rack?.trim() ? tr('grn.item.rackWithValue', { rack: lot.rack.trim() }) : null, added ? tr('dispatch.lotSheet.alreadyAdded') : left]
+          .filter(Boolean)
+          .join(', ')}
+      >
+        <View style={styles.lotFirstLine}>
+          <MatchText text={first} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />
+          <LotFacts
+            mark={mark}
+            textStyle={styles.lotTitle}
+            renderValue={(_kind, text) => <MatchText text={text} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />}
+          />
+        </View>
+        <Text style={styles.secondary} numberOfLines={1}>{second}</Text>
+      </Pressable>
+    );
+  };
+
+  const pad = (keys: string[]) => (
+    <View style={styles.padRow}>
+      {keys.map((key) => (
+        <Pressable
+          key={key}
+          style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+          onPress={() => typeKey(key)}
+          accessibilityRole="button"
+          accessibilityLabel={tr('dispatch.grnSheet.enterDigit', { digit: key })}
+        >
+          <Text style={styles.keyText}>{key}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+
+  const empty = loading ? (
+    <View style={styles.emptyBox}>
+      <ActivityIndicator size="large" color={t.brand.tint} />
+      <Text style={styles.emptySub}>{query ? tr('dispatch.grnSheet.searching') : tr('dispatch.grnSheet.loading')}</Text>
+    </View>
+  ) : failed ? (
+    <View style={styles.emptyBox}>
+      <Icon name="alert-circle-outline" size={iconSize.hero} color={t.status.negative.text} />
+      <Text style={styles.emptyTitle}>{tr('dispatch.grnSheet.loadFailed')}</Text>
+      <Pressable
+        onPress={() => void (query ? search(query, anchor) : load())}
+        style={({ pressed }) => [styles.retry, pressed && styles.keyPressed]}
+        accessibilityRole="button"
+        accessibilityLabel={tr('common.retry')}
+      >
+        <Text style={styles.retryText}>{tr('common.retry')}</Text>
+      </Pressable>
+    </View>
+  ) : !customerId ? (
+    <View style={styles.emptyBox}>
+      <Icon name="account-outline" size={iconSize.hero} color={t.icon.secondary} />
+      <Text style={styles.emptyTitle}>{tr('dispatch.grnSheet.noCustomerTitle')}</Text>
+      <Text style={styles.emptySub}>{tr('dispatch.grnSheet.noCustomerMessage')}</Text>
+    </View>
+  ) : query || needle ? (
+    <View style={styles.emptyBox}>
+      <Icon name="magnify" size={iconSize.hero} color={t.icon.secondary} />
+      <Text style={styles.emptyTitle}>{tr('dispatch.grnSheet.noMatchTitle')}</Text>
+      <Text style={styles.emptySub}>{tr('dispatch.grnSheet.noMatchMessage')}</Text>
+    </View>
+  ) : (
+    <View style={styles.emptyBox}>
+      <Icon name="package-variant-closed" size={iconSize.hero} color={t.icon.secondary} />
+      <Text style={styles.emptyTitle}>{tr('dispatch.grnSheet.noStockTitle')}</Text>
+      <Text style={styles.emptySub}>{tr('dispatch.grnSheet.noStockMessage')}</Text>
+    </View>
+  );
+
+  return (
+    <>
+      <GestureHandlerRootView style={styles.root}>
+        <KeyboardAvoidingView style={styles.root} behavior="padding" keyboardVerticalOffset={-insets.bottom}>
+          <View style={[styles.sheet, { paddingTop: insets.top, paddingBottom: insets.bottom }]} accessibilityViewIsModal>
+            <View style={styles.header}>
+              <Text style={styles.headerTitle} accessibilityRole="header">{tr('dispatch.items.chooseGoods')}</Text>
+              <Pressable
+                onPress={onClose}
+                style={({ pressed }) => [styles.close, pressed && styles.keyPressed]}
+                accessibilityRole="button"
+                accessibilityLabel={tr('common.close')}
+              >
+                <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
+              </Pressable>
+            </View>
+
+            <FlatList
+              data={rows}
+              renderItem={renderRow}
+              keyExtractor={(row) => row.key}
+              ListEmptyComponent={empty}
+              style={styles.list}
+              contentContainerStyle={styles.listContent}
+              keyboardShouldPersistTaps="handled"
+            />
+
+            {rows.length > 0 && (
+              <View style={styles.hint}>
+                <Icon name="gesture-swipe-left" size={iconSize.sm} color={t.icon.secondary} />
+                <Text style={styles.hintText}>{tr('dispatch.items.goodsHint')}</Text>
+              </View>
+            )}
+
+            {letters ? (
+              <View style={styles.searchRow}>
+                <SheetSearchField
+                  style={styles.searchFlex}
+                  value={text}
+                  onChangeText={setText}
+                  placeholder={tr('dispatch.items.searchGoods')}
+                  onClear={clearSearch}
+                  inputProps={{ autoFocus: true, autoCapitalize: 'none', autoCorrect: false, returnKeyType: 'search' }}
+                />
+                {/* Back to the number pad */}
+                <Pressable
+                  style={({ pressed }) => [styles.key, styles.dialpadKey, pressed && styles.keyPressed]}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setText('');
+                    setLetters(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('dispatch.items.padNumbers')}
+                  testID="choose-goods-dialpad"
+                >
+                  <Icon name="dialpad" size={iconSize.md} color={t.icon.primary} />
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <SheetSearchField
+                  style={styles.search}
+                  value={query}
+                  placeholder={tr('dispatch.items.searchGoods')}
+                  displayLabel={query ? tr('dispatch.grnSheet.searchLabel', { query }) : tr('dispatch.grnSheet.searchEmptyLabel')}
+                  onClear={clearSearch}
+                />
+                <View style={styles.pad}>
+                  {pad(DIGITS_FIRST)}
+                  {pad(DIGITS_SECOND)}
+                  <View style={styles.padRow}>
+                    {prefixes.map((item) => (
+                      <Pressable
+                        key={item.prefix}
+                        style={({ pressed }) => [styles.key, styles.prefixKey, pressed && styles.keyPressed]}
+                        onPress={() => tapPrefix(item.prefix)}
+                        accessibilityRole="button"
+                        accessibilityLabel={tr('dispatch.grnSheet.usePrefix', { prefix: item.prefix, count: item.grnCount })}
+                      >
+                        <Text style={[styles.keyText, styles.prefixText]} numberOfLines={1}>{item.prefix}</Text>
+                      </Pressable>
+                    ))}
+                    <Pressable
+                      style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+                      onPress={() => {
+                        if (query) void search('', '');
+                        setLetters(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('dispatch.items.padLetters')}
+                      testID="choose-goods-abc"
+                    >
+                      <Text style={styles.keyText}>abc</Text>
+                    </Pressable>
+                    <Pressable
+                      style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+                      onPress={backspace}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('dispatch.grnSheet.deleteLast')}
+                    >
+                      <Icon name="backspace-outline" size={iconSize.md} color={t.icon.primary} />
+                    </Pressable>
+                  </View>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
+    </>
+  );
+}
+
+const makeStyles = (t: ThemeTokens) => ({
+  root: { flex: 1 },
+  sheet: { flex: 1, backgroundColor: t.surface.sheet },
+  header: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    paddingLeft: layout.marginCompact,
+    paddingRight: space.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.border.divider,
+  },
+  headerTitle: { ...typography.headline, flex: 1, color: t.text.primary },
+  close: { width: touchTarget, height: touchTarget, alignItems: 'center' as const, justifyContent: 'center' as const, borderRadius: radius.pill },
+  list: { flex: 1 },
+  listContent: { flexGrow: 1 },
+  grnRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    minHeight: touchTarget + space.lg,
+    paddingHorizontal: layout.marginCompact,
+    paddingVertical: space.sm,
+    gap: space.sm,
+    backgroundColor: t.surface.sheet,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.border.divider,
+  },
+  rowText: { flex: 1, gap: space.xxs },
+  rowSpinner: { alignSelf: 'flex-start' as const },
+  rowPressed: { backgroundColor: t.surface.cardPressed },
+  grnTitle: { ...typography.headline, color: t.text.primary, fontVariant: ['tabular-nums' as const] },
+  secondary: { ...typography.subhead, color: t.text.secondary },
+  lotRow: {
+    minHeight: touchTarget,
+    justifyContent: 'center' as const,
+    gap: space.xxs,
+    paddingLeft: layout.marginCompact + space.lg,
+    paddingRight: layout.marginCompact,
+    paddingVertical: space.sm,
+    backgroundColor: t.surface.card,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.border.divider,
+  },
+  lotChosen: { backgroundColor: t.surface.selected, borderLeftWidth: 4, borderLeftColor: t.brand.tint },
+  lotTitle: { ...typography.body, color: t.text.primary },
+  lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
+  bold: { fontWeight: fontWeight.bold },
+  disabled: { opacity: t.interaction.disabledOpacity },
+  viewAction: { backgroundColor: t.brand.fill, justifyContent: 'center' as const, alignItems: 'center' as const, width: 80, gap: space.xs },
+  viewActionPressed: { backgroundColor: t.brand.fillPressed },
+  viewText: { ...typography.caption1, fontWeight: fontWeight.semibold, color: t.brand.onFill },
+  hint: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.s6,
+    paddingHorizontal: layout.marginCompact,
+    paddingVertical: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: t.border.divider,
+  },
+  hintText: { ...typography.footnote, flex: 1, color: t.text.secondary },
+  search: { marginHorizontal: layout.marginCompact, marginVertical: space.sm },
+  searchRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    marginHorizontal: layout.marginCompact,
+    marginVertical: space.sm,
+  },
+  searchFlex: { flex: 1 },
+  dialpadKey: { flex: 0, width: touchTarget },
+  pad: { paddingHorizontal: layout.marginCompact, paddingBottom: space.sm, gap: space.sm },
+  padRow: { flexDirection: 'row' as const, gap: space.sm },
+  key: {
+    flex: 1,
+    minWidth: touchTarget,
+    minHeight: touchTarget,
+    borderRadius: radius.button,
+    borderWidth: 1,
+    borderColor: t.border.button,
+    backgroundColor: t.surface.card,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  keyPressed: { backgroundColor: t.brand.subtle },
+  keyText: { ...typography.callout, fontWeight: fontWeight.semibold, color: t.text.primary },
+  prefixKey: { backgroundColor: t.brand.subtle, borderColor: t.brand.subtle },
+  prefixText: { color: t.brand.tint },
+  emptyBox: { flex: 1, alignItems: 'center' as const, justifyContent: 'center' as const, padding: space.huge, gap: space.sm },
+  emptyTitle: { ...typography.title3, color: t.text.primary, textAlign: 'center' as const },
+  emptySub: { ...typography.subhead, color: t.text.secondary, textAlign: 'center' as const },
+  retry: {
+    minHeight: touchTarget,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.button,
+    borderWidth: 1,
+    borderColor: t.border.button,
+    justifyContent: 'center' as const,
+  },
+  retryText: { ...typography.callout, color: t.brand.tint },
+});
+
+export default ChooseGoodsSheet;

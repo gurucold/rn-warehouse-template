@@ -69,7 +69,9 @@ export const users = {
     you: 'You',
   },
   profile: {
-    title: 'Profile',
+    title: 'Profile and account',
+    // The first section of the Profile and account screen (WH-431).
+    sectionTitle: 'Profile',
     edit: 'Change name',
     editHint: 'Opens the name to change',
     editSubtitle: 'The name this facility shows for you.',

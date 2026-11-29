@@ -1,12 +1,11 @@
 /**
- * The silent refresh of the order lists asks for at most 200 rows (the server holds a page to 200, backend migration 135)
+ * The silent refresh of the order list asks for at most 200 rows (the server holds a page to 200, backend migration 135)
  * and keeps the rows beyond them, merged by id, instead of the list shrinking to 200.
  */
 import React from 'react';
 import { AppState } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import OrderFlashList from '@/components/lists/OrderFlashList';
-import SupervisorOrderQueueList from '@/components/lists/SupervisorOrderQueueList';
 import { OrderService } from '@/services/order-service';
 import type { Order } from '@/types/order.types';
 import { resetScreenFocus } from './focusHarness';
@@ -39,7 +38,6 @@ jest.mock('@/components/RecentDispatchesSection', () => ({ __esModule: true, def
 jest.mock('@/components/CustomerOrderSummary', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ItemCatalogBrowser', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/RecentDispatchedOrdersSection', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/list-items/CustomerOrderGroupCard', () => ({ CustomerOrderGroupCard: 'CustomerOrderGroupCard' }));
 jest.mock('@/components/list-items', () => ({ MemoizedOrderItem: () => null }));
 jest.mock('@/components/skeletons', () => ({ ListSkeleton: () => null }));
 jest.mock('@/components/list/ListEmptyState', () => ({ ListEmptyState: () => null }));
@@ -52,7 +50,7 @@ jest.mock('react-native-paper', () => Object.fromEntries(
 ));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' }, ORDER_QUEUE_FILTERS: { listKey: 'order-queue' } }));
+jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' } }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   FilteredListHeader: () => null,
   filteredEmptyProps: () => ({}),
@@ -104,7 +102,6 @@ afterEach(() => {
 
 describe.each([
   ['orders list', () => <OrderFlashList />],
-  ['order queue', () => <SupervisorOrderQueueList />],
 ])('%s', (_name, element) => {
   it('refreshes 300 shown rows with a request for 200, and keeps the other 100', async () => {
     service.getOrdersList

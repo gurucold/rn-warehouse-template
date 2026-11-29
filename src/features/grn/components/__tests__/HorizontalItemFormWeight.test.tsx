@@ -110,7 +110,8 @@ describe('GRN item form weight field', () => {
     await renderForm();
     const weight = input('Weight each, in kilograms');
 
-    expect(fieldTexts(weight)).toEqual(['Weight each', 'kg']);
+    expect(within(ancestorWith(weight, 'width')).getByText('Weight each *')).toBeOnTheScreen();
+    expect(within(ancestorWith(weight, 'width')).getByText('kg')).toBeOnTheScreen();
     expect(weight).toHaveDisplayValue('50');
     expect(weight).toHaveProp('placeholder', '0');
     // No field of the row is still called plain "Weight".
@@ -215,7 +216,8 @@ describe('GRN item form weight field', () => {
     await renderForm();
     const weight = input('દરેકનું વજન, કિલોમાં');
 
-    expect(fieldTexts(weight)).toEqual(['દરેકનું વજન', 'કિલો']);
+    expect(within(ancestorWith(weight, 'width')).getByText('દરેકનું વજન *')).toBeOnTheScreen();
+    expect(within(ancestorWith(weight, 'width')).getByText('કિલો')).toBeOnTheScreen();
     expect(weight).toHaveDisplayValue('૫૦');
   });
 });

@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, useIsFocused } from 'expo-router';
+import { goBackOrSettings } from '@/navigation/goBackOrSettings';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
@@ -303,7 +304,7 @@ export default function EnrollmentReviewScreen() {
         <Icon name="account-lock-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={styles.stateTitle} accessibilityRole="header">{tr('auth.review.adminsOnlyTitle')}</Text>
         <Text style={styles.stateMessage}>{tr('auth.review.adminsOnlyMessage')}</Text>
-        <Button onPress={() => router.replace('/settings')}>{tr('auth.review.backToSettings')}</Button>
+        <Button onPress={goBackOrSettings}>{tr('common.back')}</Button>
       </View>
     );
   }

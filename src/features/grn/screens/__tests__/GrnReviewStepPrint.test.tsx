@@ -54,6 +54,8 @@ jest.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: 'ConfirmDialog' 
 jest.mock('@/components/DocumentSuccessDialog', () => ({ DocumentSuccessDialog: 'DocumentSuccessDialog' }));
 jest.mock('@/components/WizardBottomBar', () => ({ __esModule: true, default: 'WizardBottomBar' }));
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useRouter: () => ({ back: jest.fn() }), useFocusEffect: jest.fn(), useLocalSearchParams: () => ({}) }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-paper', () => ({ Snackbar: 'Snackbar' }));
 jest.mock('@/hooks/useHaptics', () => ({ triggerSuccess: jest.fn(), triggerError: jest.fn(), triggerWarning: jest.fn() }));
@@ -87,6 +89,7 @@ async function render(mode: 'create' | 'edit', items = LINES) {
   mockForm = {
     header: mockHeader,
     items,
+    validationErrors: {},
     grnId: mode === 'edit' ? GRN_ID : null,
     tempGrnId: mode === 'edit' ? null : 'temp_grn_fixture',
     isSaving: false,

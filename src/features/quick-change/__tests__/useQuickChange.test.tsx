@@ -429,3 +429,57 @@ describe('WH-302 design fix: scrollable body, fixed footer, and Mark scroll-to-e
     expect(scrollToEnd).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('WH-446: existing Mark, Floor or Chamber cannot be emptied', () => {
+  it('refuses emptying an existing Mark, keeps the sheet open and queues nothing', async () => {
+    mockOfflineCopy = true;
+    await openSheet({ ...TARGET, shown: { rack: '20B/F1/C4', package_mark: 'M1' } });
+    await userEvent.clear(screen.getByTestId('quick-change-mark'));
+    await userEvent.press(screen.getByTestId('quick-change-save'));
+    await settle();
+    expect(screen.getByTestId('quick-change-mark-error')).toHaveTextContent(t('validation.required', { field: t('grn.item.mark') }));
+    expect(screen.getByTestId('quick-change-sheet')).toBeOnTheScreen();
+    expect(await items()).toEqual([]);
+  });
+
+  it('refuses emptying an existing Floor, keeps the sheet open and queues nothing', async () => {
+    mockOfflineCopy = true;
+    await openSheet({ ...TARGET, shown: { rack: '20B/F1', package_mark: 'M1' } });
+    await userEvent.clear(screen.getByLabelText('Rack'));
+    await userEvent.press(screen.getByTestId('quick-change-save'));
+    await settle();
+    expect(screen.getByTestId('quick-change-rack-error')).toHaveTextContent(t('grn.item.floorRequired'));
+    expect(screen.getByTestId('quick-change-sheet')).toBeOnTheScreen();
+    expect(await items()).toEqual([]);
+  });
+
+  it('refuses emptying an existing Chamber, keeps the sheet open and queues nothing', async () => {
+    mockOfflineCopy = true;
+    await openSheet({ ...TARGET, shown: { rack: '20B/C4', package_mark: 'M1' } });
+    await userEvent.clear(screen.getByLabelText('Rack'));
+    await userEvent.press(screen.getByTestId('quick-change-save'));
+    await settle();
+    expect(screen.getByTestId('quick-change-rack-error')).toHaveTextContent(t('grn.item.chamberRequired'));
+    expect(screen.getByTestId('quick-change-sheet')).toBeOnTheScreen();
+    expect(await items()).toEqual([]);
+  });
+
+  it('still saves a line that never had a Mark, Floor or Chamber', async () => {
+    mockOfflineCopy = true;
+    await openSheet({ ...TARGET, shown: { rack: '20B', package_mark: null } });
+    await typeRack('21B');
+    await userEvent.press(screen.getByTestId('quick-change-save'));
+    await settle();
+    expect(screen.queryByTestId('quick-change-sheet')).not.toBeOnTheScreen();
+    expect(JSON.parse((await items())[0].body).changes).toEqual({ rack: { to: '21B', from: '20B' } });
+
+    await rawRun('DELETE FROM items');
+    await initUnsent();
+    await openSheet({ ...TARGET, shown: { rack: null, package_mark: null } });
+    await userEvent.type(screen.getByTestId('quick-change-mark'), 'M2');
+    await userEvent.press(screen.getByTestId('quick-change-save'));
+    await settle();
+    expect(screen.queryByTestId('quick-change-sheet')).not.toBeOnTheScreen();
+    expect(JSON.parse((await items())[0].body).changes).toEqual({ package_mark: { to: 'M2', from: null } });
+  });
+});

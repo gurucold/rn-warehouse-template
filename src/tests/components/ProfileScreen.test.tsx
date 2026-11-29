@@ -22,7 +22,10 @@ jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn(), re
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => false }));
-jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => null }));
+jest.mock('@/config/operatorServer', () => ({
+  getActiveOperatorServer: () => null,
+  onOperatorServerChange: () => () => undefined,
+}));
 jest.mock('@/store/operatorSwitch', () => ({ leaveFacility: jest.fn() }));
 jest.mock('@/store/centralSignOut', () => ({ deleteFacilityAccount: jest.fn(), signOutEverywhere: jest.fn(), whileLeaving: (work: () => Promise<unknown>) => work() }));
 jest.mock('@/store/slices/authSlice', () => ({

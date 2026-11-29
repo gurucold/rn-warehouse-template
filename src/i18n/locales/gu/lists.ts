@@ -1,6 +1,6 @@
 /** Gujarati text: lists. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { lists as source } from '../en/lists';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const lists: Translation<typeof source> = {
   loadingContent: 'વિગતો લોડ થઈ રહી છે',
@@ -134,6 +134,10 @@ export const lists: Translation<typeof source> = {
     summary: '{{items}} · {{units}}',
     noItemsYet: 'હજુ કોઈ આઇટમ નથી',
     recently: 'તાજેતરમાં',
+    waitingSince: '{{time}}થી બાકી',
+    allInStock: 'બધું સ્ટોકમાં છે',
+    itemsShort: { one: '{{count}} આઇટમ ઓછી', other: '{{count}} આઇટમ ઓછી' },
+    itemsShortSpoken: { one: '{{count}} આઇટમનો સ્ટોક ઓછો', other: '{{count}} આઇટમનો સ્ટોક ઓછો' },
     orderFor: '{{customer}}નો ઑર્ડર',
     location: 'સ્થળ: {{city}}',
     openHint: 'ઑર્ડરની વિગતો જોવા બે વાર ટૅપ કરો',
@@ -155,6 +159,11 @@ export const lists: Translation<typeof source> = {
     retryRefresh: 'ઑર્ડર ફરી લોડ કરો',
     emptyTitle: 'હજુ કોઈ ઑર્ડર નથી',
     emptySubtitle: 'વેપારી આઇટમ ઉમેરે ત્યારે ઑર્ડર અહીં દેખાશે.',
+    showItems: 'આઇટમ બતાવો',
+    hideItems: 'આઇટમ છુપાવો',
+    showItemsOf: '{{customer}}ના ઑર્ડરની આઇટમ બતાવો, {{items}}',
+    hideItemsOf: '{{customer}}ના ઑર્ડરની આઇટમ છુપાવો',
+    countLabel: '{{orders}} ખુલ્લા',
   },
   queue: {
     title: 'ઑર્ડરની કતાર',

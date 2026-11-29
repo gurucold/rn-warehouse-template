@@ -9,7 +9,7 @@ import { BRANDS, getTokens, radius, space, touchTarget, type Mode } from '@/them
 import { ChoiceChips } from '../components/ChoiceChips';
 import { FilterBar } from '../components/FilterBar';
 import { CHIP_HEIGHT, CHIP_INSET } from '../components/FilterBarChip';
-import { FILTER_CONFIGS } from '../configs';
+import { FILTER_CONFIGS, type CountableFilterList } from '../configs';
 import { countActiveFilters, currentSort, hasAnyFilter, visibleFields } from '../filterModel';
 import type { FilterContext, FilterValues, SortState } from '../types';
 import type { useListFilters } from '../useListFilters';
@@ -286,15 +286,21 @@ describe('FilterBar wording', () => {
   });
 
   it('names a switch that is on without repeating its label', async () => {
-    const orders = FILTER_CONFIGS['order-list'];
+    const withToggle: CountableFilterList = {
+      listKey: 'toggle-test',
+      title: 'Filter test',
+      noun: ['order', 'orders'],
+      fields: [{ key: 'withItems', kind: 'toggle', label: 'With items', icon: 'package-variant' }],
+      fastFilters: ['withItems'],
+    };
     const filters = {
       ...makeFilters({ withItems: true }),
-      fields: visibleFields(orders, staff),
+      fields: visibleFields(withToggle, staff),
       sort: undefined,
       activeCount: 1,
       hasAny: true,
     } as unknown as Filters;
-    await render(<FilterBar config={orders} filters={filters} />);
+    await render(<FilterBar config={withToggle} filters={filters} />);
     const labels = screen.getAllByRole('button').map(node => node.props.accessibilityLabel as string);
     expect(labels).toEqual(['With items, on. Turn off', 'Remove filter With items', 'Clear all filters and the search']);
   });

@@ -1,5 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
-import { heldIdOfRoute } from '@/features/holding/heldForm';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { normalizeVehicle } from '@/utils/vehicleNumber';
 import {
   View,
@@ -9,10 +8,8 @@ import {
   Switch,
   LayoutAnimation,
   Keyboard,
-  ActivityIndicator,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { DatePickerModal } from 'react-native-paper-dates';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { FIELD_BLOCK_ID, useRevealScrollRef } from '@/hooks/useRevealFocusedField';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -23,34 +20,27 @@ import { useAppSelector } from '@/store/hooks';
 import {
   selectGRNFormItems,
   selectGRNFormChanged,
-  selectGRNInvoice,
-  selectGRNFirstDispatchDate,
-  selectGRNLoadedDate,
   selectGRNGrNoTyped,
   selectGRNDateChosen,
 } from '@/store/slices/grnFormSlice';
 import { useGRNForm } from '@/hooks';
-import { CustomerSearchBottomSheet, CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
+import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
 import { SupervisorBottomSheet } from '@/features/grn/components/SupervisorBottomSheet';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
+import { GrnNumberDateDialogs, useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
 import WizardBottomBar from '@/components/WizardBottomBar';
-import { formatDate, formatNumber, formatSpokenDate, toCalendarDay, toLocalISODate } from '@/utils/formatters';
+import { formatNumber } from '@/utils/formatters';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
-import { GhostTextInput, GhostTextInputRef } from '@/components/GhostTextInput';
+import { GhostTextInput, type GhostTextInputRef } from '@/components/GhostTextInput';
 import { getTopVehicleSuggestion } from '@/services/vehicle-suggestion-service';
 
-import { showAlert } from '@/utils/alert';
 import { StatusTag } from '@/components/ui';
-import { numberBoxNote, numberBoxPlaceholder } from '@/features/numbering/numberingModel';
-import { getLanguage, normalizeDigits, t as tr } from '@/i18n';
-import { DOCUMENT_NUMBER_MAX_LENGTH } from '@/constants/documentNumber';
-type GrnHeaderStepProps = {
+import { normalizeDigits, t as tr } from '@/i18n';
+interface GrnHeaderStepProps {
   mode: 'create' | 'edit';
-};
+}
 
-import { useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
-import { useFormNumberMode, useNumberModeHelp } from '@/features/unsent/formNumberMode';
 
 export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   const styles = useThemedStyles(makeStyles);
@@ -60,6 +50,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   // Use consolidated form hook - the GRN number check lives in the hook
+  const openDatePickerRef = useRef<() => void>(() => undefined);
   const {
     header,
     isGeneratingNumber,
@@ -72,34 +63,32 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     handleGrNoChange,
     navigateToStep,
     resetFormState,
-  } = useGRNForm({ mode, grnIdParam: id });
+  } = useGRNForm({
+    mode,
+    grnIdParam: id,
+    // A date error named by the "Next" alert: after "OK" the date picker opens (WH-447).
+    onCheckAlertClosed: (errors) => {
+      if (errors.date) openDatePickerRef.current();
+    },
+  });
 
-  // The server gives the number at send (WH-161): the box is read-only and says so, with its helper line.
-  const numberMode = useFormNumberMode('grn');
-  const unsentEditState = useUnsentGrnEditState(typeof id === 'string' ? id : '');
-  // A held GRN being corrected (WH-304) is edited like an unsent one: no GRN of this id is on the server.
-  const editingUnsent = !isCreateMode && (unsentEditState !== 'not-new' || heldIdOfRoute(typeof id === 'string' ? id : null) !== null);
-  const canEditNumber = isCreateMode || (editingUnsent && numberMode === 'typed');
-  const numberPending = (isCreateMode || editingUnsent) && numberMode === 'pending';
-  const modeHelp = useNumberModeHelp('grn');
+  // The number and the date are the header's two buttons (WH-447); the dialog opens by itself when a number is asked for.
+  const numberDate = useGrnNumberDate({
+    form: { header, validationErrors, isCreateMode, isGeneratingNumber, numberHint, numberReason, updateHeaderField, handleGrNoChange },
+    id: typeof id === 'string' ? id : undefined,
+    autoOpen: true,
+  });
+  useEffect(() => {
+    openDatePickerRef.current = numberDate.openDatePicker;
+  });
 
   // Items still needed for dispatched check
   const items = useAppSelector(selectGRNFormItems);
   const { userProfile } = useAppSelector((state) => state.auth);
   // An edited GRN: the form differs from the GRN as it was loaded (always false for a new GRN).
   const editChanged = useAppSelector(selectGRNFormChanged);
-  // Edit only (get_grn_edit_state, backend migration 121). The date of a GRN that is on an invoice is locked (D23), and
-  // a GRN is not dated after its first dispatch (D3). Both are null on a server that does not have the function.
-  const editInvoice = useAppSelector(selectGRNInvoice);
-  const firstDispatchDate = useAppSelector(selectGRNFirstDispatchDate);
-  // The date the GRN was opened with: kept pickable when it is already after the first dispatch (older data).
-  const loadedDate = useAppSelector(selectGRNLoadedDate);
-  const dateLocked = !isCreateMode && editInvoice !== null;
-  // Why the box is empty, when the facility's numbering offered no number (typed by hand, or the series is used up).
-  const numberNote = (isCreateMode || editingUnsent ? modeHelp : null) ?? (isCreateMode && !isGeneratingNumber && !header.gr_no && !validationErrors.gr_no ? numberBoxNote('grn', numberReason) : null);
 
   // Local UI state (not form data)
-  const [showDatePicker, setShowDatePicker] = useState(false);
   const [showSupervisorBottomSheet, setShowSupervisorBottomSheet] = useState(false);
   const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -147,23 +136,6 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     resetFormState();
     // Always navigate to GRN list directly, not back one step
     router.replace('/grn');
-  };
-
-  // Date picker handlers
-  const handleDateConfirm = (params: { date: Date | undefined }) => {
-    setShowDatePicker(false);
-    if (params.date) {
-      // The day, not the instant: local midnight in India is the day before in UTC.
-      updateHeaderField('date', toLocalISODate(params.date));
-    }
-  };
-
-  const handleDateDismiss = () => {
-    setShowDatePicker(false);
-  };
-
-  const openDatePicker = () => {
-    setShowDatePicker(true);
   };
 
   // Selection handlers
@@ -278,7 +250,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             : { hasData: editChanged, enabled: editChanged, exitRoute: '/(tabs)/grn' }
         }
         onStepPress={handleStepIndicatorPress}
-        grnNo={header.gr_no || undefined}
+        idLine={numberDate.idLine}
         isEditMode={!isCreateMode}
       />
 
@@ -309,100 +281,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
         <Text style={styles.sectionHeaderText} accessibilityRole="header">
           {tr('grn.header.basicInformation')}
         </Text>
-
         <View style={styles.formSection}>
-          <View style={styles.compactRow}>
-            <View style={[styles.formField, styles.grNumberField]}>
-              {renderLabel(tr('common.grnNumber'), true)}
-              {/* The box and the lines under it, the block the wizard bar keeps above itself: in a row beside the date this field can be stretched, so not the field's own View. */}
-              <View nativeID={FIELD_BLOCK_ID}>
-                {numberPending ? (
-                  <View
-                    style={[styles.input, styles.rowInput, styles.inputReadOnly]}
-                    testID="grn-header-number-pending"
-                    accessible
-                    accessibilityLabel={`${tr('common.grnNumber')}, ${tr('offline.offlineNew.numberPending')}`}
-                  >
-                    <Icon name="lock-outline" size={iconSize.md} color={t.icon.secondary} />
-                    <Text style={[styles.grNoTextInput, { color: t.text.secondary }]}>{tr('offline.offlineNew.numberPending')}</Text>
-                  </View>
-                ) : isCreateMode && isGeneratingNumber ? (
-                  <View
-                    style={[styles.input, styles.loadingInputContainer]}
-                    accessibilityLabel={tr('grn.header.gettingNumber')}
-                    accessibilityState={{ busy: true }}
-                  >
-                    <ActivityIndicator size="small" color={t.brand.tint} />
-                  </View>
-                ) : (
-                  <View
-                    style={[
-                      styles.input,
-                      styles.rowInput,
-                      !canEditNumber && styles.inputReadOnly,
-                      canEditNumber && focusedField === 'gr_no' && styles.inputFocused,
-                      validationErrors.gr_no ? styles.inputError : null,
-                    ]}
-                  >
-                    <Icon name={canEditNumber ? 'package-down' : 'lock-outline'} size={iconSize.md} color={t.icon.secondary} />
-                    <TextInput
-                      style={styles.grNoTextInput}
-                      accessibilityLabel={tr('common.grnNumber')}
-                      accessibilityHint={canEditNumber ? undefined : tr('grn.refusal.numberLocked')}
-                      value={header.gr_no}
-                      // The number of a saved GRN is read-only (owner decision D6): a wrong one is corrected by deleting the GRN and entering it again.
-                      editable={canEditNumber}
-                      onChangeText={(text) => {
-                        if (!canEditNumber) return;
-                        handleGrNoChange(normalizeDigits(text).toUpperCase());
-                      }}
-                      placeholder={numberBoxPlaceholder(numberHint, numberReason, tr('grn.header.numberPlaceholder'))}
-                      placeholderTextColor={t.text.placeholder}
-                      maxLength={DOCUMENT_NUMBER_MAX_LENGTH}
-                      // A long number at a large text size wraps instead of scrolling; Enter still just leaves the box.
-                      multiline
-                      submitBehavior="blurAndSubmit"
-                      autoCapitalize="characters"
-                      onFocus={() => setFocusedField('gr_no')}
-                      onBlur={() => setFocusedField(null)}
-                    />
-                  </View>
-                )}
-                {renderError(validationErrors.gr_no)}
-                {numberNote ? (
-                  <Text style={styles.lockHint} accessibilityLiveRegion="polite" testID="grn-header-number-note">
-                    {numberNote}
-                  </Text>
-                ) : null}
-                {!isCreateMode && !editingUnsent ? <Text style={styles.lockHint}>{tr('grn.refusal.numberLocked')}</Text> : null}
-              </View>
-            </View>
-
-            <View style={[styles.formField, styles.dateField]}>
-              {renderLabel(tr('common.date'), true)}
-              <Pressable
-                style={({ pressed }) => [
-                  styles.input,
-                  styles.rowInput,
-                  dateLocked && styles.inputReadOnly,
-                  pressed && !dateLocked && styles.inputPressed,
-                  validationErrors.date ? styles.inputError : null,
-                ]}
-                onPress={openDatePicker}
-                disabled={dateLocked}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: dateLocked }}
-                accessibilityLabel={tr('grn.header.dateLabel', { date: formatSpokenDate(header.date || new Date()) })}
-                accessibilityHint={dateLocked ? tr('grn.refusal.dateInvoiced') : tr('grn.header.dateHint')}
-              >
-                <Icon name={dateLocked ? 'lock-outline' : 'calendar-outline'} size={iconSize.md} color={t.icon.secondary} />
-                <Text style={styles.valueText}>{formatHeaderDate(header.date)}</Text>
-              </Pressable>
-              {renderError(validationErrors.date)}
-              {dateLocked ? <Text style={styles.lockHint}>{tr('grn.refusal.dateInvoiced')}</Text> : null}
-            </View>
-          </View>
-
           {renderPickerField(
             tr('grn.header.sender'),
             header.sender_name,
@@ -553,17 +432,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
         scrollRef={scrollRef}
       />
 
-      <DatePickerModal
-        locale={getLanguage()}
-        mode="single"
-        visible={showDatePicker}
-        onDismiss={handleDateDismiss}
-        date={header.date ? new Date(header.date) : new Date()}
-        onConfirm={handleDateConfirm}
-        onChange={handleDateConfirm}
-        validRange={{ endDate: latestPickableDate(isCreateMode ? null : firstDispatchDate, isCreateMode ? null : loadedDate) }}
-        label={tr('grn.header.selectDate')}
-      />
+      <GrnNumberDateDialogs control={numberDate} />
 
       <CustomerSearchBottomSheet
         ref={senderBottomSheetRef}
@@ -589,32 +458,6 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
       />
     </View>
   );
-}
-
-/** The end of a calendar day ("YYYY-MM-DD"), or null when it is not one. */
-function endOfDay(value: string | null): Date | null {
-  const [year, month, day] = (value ?? '').split('-').map(Number);
-  return year && month && day ? new Date(year, month - 1, day, 23, 59, 59) : null;
-}
-
-/**
- * The latest day the date picker offers: today, or for an edited GRN the day of its first dispatch when that is
- * earlier (a GRN is not dated after its first dispatch, owner decision D3). A date the GRN was opened with that is
- * already later than that day (older data) stays inside the range, so the picker still shows it; the check of the
- * form still refuses the days in between.
- */
-function latestPickableDate(firstDispatchDate: string | null, loadedDate: string | null): Date {
-  const today = new Date();
-  const firstDispatch = endOfDay(firstDispatchDate);
-  if (!firstDispatch) return today;
-  const stored = endOfDay(loadedDate ? toCalendarDay(loadedDate) : null);
-  const limit = stored && stored > firstDispatch ? stored : firstDispatch;
-  return limit < today ? limit : today;
-}
-
-/** "09/10/26" (§12.3); today when no date is set yet. */
-function formatHeaderDate(value: string | undefined): string {
-  return formatDate(value || new Date());
 }
 
 const makeStyles = (t: ThemeTokens) => ({

@@ -1,4 +1,5 @@
-import React, { useRef, useCallback, useImperativeHandle, forwardRef, useState } from 'react';
+import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
+import React, { useRef, useCallback, useEffect, useImperativeHandle, forwardRef, useState, type ReactNode, type RefObject } from 'react';
 import { itemWithPackaging } from '@/utils/packagingWord';
 import { AddItemSheet } from './AddItemSheet';
 import {
@@ -10,15 +11,22 @@ import {
   Pressable,
   Keyboard,
   Platform,
+  AccessibilityInfo,
   useWindowDimensions,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { LanImage } from '@/components/LanImage';
-import { RemoteAutocompleteInput, type RemoteAutocompleteInputHandle } from '@/components/RemoteAutocompleteInput';
+import { KeyboardStrip, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
+import { useKeyboardShown } from '@/hooks/useKeyboardShown';
+import {
+  RemoteAutocompleteInput,
+  type AutocompleteStripState,
+  type RemoteAutocompleteInputHandle,
+} from '@/components/RemoteAutocompleteInput';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
+import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { GRNImageData } from '@/store/slices/grnFormSlice';
+import type { GRNImageData } from '@/store/slices/grnFormSlice';
 import { searchItems } from '@/services/item-search-service';
 import { parseReceiptQuantity } from '@/features/grn/schemas/grnValidation';
 
@@ -57,8 +65,29 @@ const MAX_FONT_SCALE = 2;
 const widthOf = (field: ItemFormFieldName, fontScale: number): number =>
     field === 'weight' ? Math.round(FIELD_WIDTHS.weight * Math.min(Math.max(fontScale, 1), MAX_FONT_SCALE)) : FIELD_WIDTHS[field];
 
-/** The gap under the Rack input and under the Floor line: the owner's own value (18 dp, the usual 8 plus 10), not a spacing token. */
-const RACK_CHIP_GAP = 18;
+/** The Rack input's least width on the Rack line (room for the placeholder), before the Floor and Chamber parts. */
+const RACK_INPUT_MIN_WIDTH = 132;
+/** Vertical padding of a form box. With the 1 wide border it makes a box as high as the Item box (RemoteAutocompleteInput: 1 + 8 here and there). */
+const FIELD_PAD_Y = space.sm + 1;
+
+/** An item the search found, as the strip and the form use it. */
+interface FoundItem {
+    id: string;
+    name: string;
+    packaging?: string;
+}
+
+/** Which part of the Rack line has its choices on the strip. The cursor is in the Rack input in every case. */
+type RackPart = 'rack' | 'floor' | 'chamber';
+
+/** The strip has nothing to show until the search is asked. */
+const NO_ITEM_STRIP: AutocompleteStripState<FoundItem> = {
+    active: false,
+    loading: false,
+    items: [],
+    query: '',
+    select: () => undefined,
+};
 
 /** The gap after every field (`fieldContainer.marginRight`). */
 const FIELD_GAP = space.md;
@@ -126,6 +155,17 @@ export interface HorizontalItemFormRef {
     resetScroll: () => void;
     /** Scrolls the row to a field, as when it takes focus, so the error under it is in view. */
     revealField: (field: ItemFormFieldName) => void;
+    /**
+     * The line was saved: the form is empty and the cursor goes to Item at once, with the keyboard up (a field that
+     * has the cursor is not let go of first, so the keyboard never closes).
+     */
+    startNextLine: () => void;
+    /**
+     * What a line must hold besides what the schema checks (WH-446): a weight above 0, a Floor and a Chamber where the
+     * facility has those buttons, a Mark. The texts by field; `rack` carries the Floor or Chamber text and `rack_part`
+     * says which. It also sends the strip to the missing part, for the cursor that follows.
+     */
+    requiredErrors: () => Record<string, string>;
 }
 
 interface HorizontalItemFormProps {
@@ -135,6 +175,8 @@ interface HorizontalItemFormProps {
     onImagePick: () => void;
     onImageRemove: (imageId: string) => void;
     onSaveItem: () => void;
+    /** Saves the line and opens step 3: the strip's "Review" while Mark holds a value. */
+    onReviewItem?: () => void;
     onViewAll?: () => void;
     isQtyLocked?: boolean;
     onQtyLockedPress?: () => void;
@@ -161,6 +203,11 @@ interface HorizontalItemFormProps {
     isEditing: boolean;
     editingItemNumber: number;
     savedItemsCount: number;
+    /**
+     * Where the keyboard strip is drawn (the screen's `KeyboardStripSlot`, over the keyboard's top edge). Without it
+     * the strip is drawn at the bottom of the form.
+     */
+    stripSlot?: RefObject<KeyboardStripSlotHandle | null>;
 }
 
 export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalItemFormProps>(
@@ -171,6 +218,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             onImagePick,
             onImageRemove,
             onSaveItem,
+            onReviewItem,
             onViewAll,
             isQtyLocked,
             onQtyLockedPress,
@@ -184,6 +232,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             isEditing,
             editingItemNumber,
             savedItemsCount,
+            stripSlot,
         } = props;
 
         const styles = useThemedStyles(makeStyles);
@@ -206,6 +255,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const rackInputRef = useRef<TextInputRef>(null);
         const packageMarkInputRef = useRef<TextInputRef>(null);
         const itemInputRef = useRef<RemoteAutocompleteInputHandle>(null);
+        const requiredErrorsRef = useRef<() => Record<string, string>>(() => ({}));
 
         // Scroll to keep focused field visible
         const scrollToField = useCallback((offset: number) => {
@@ -228,6 +278,11 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             revealField: (field) => {
                 scrollToField(offsetOf(field));
             },
+            startNextLine: () => {
+                scrollRef.current?.scrollTo({ x: 0, animated: true });
+                itemInputRef.current?.focus();
+            },
+            requiredErrors: () => requiredErrorsRef.current(),
         }), [scrollToField, offsetOf]);
 
         // Focus chain for keyboard navigation
@@ -251,12 +306,24 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
 
         // Fiori: Track focused field for blue border
         const [focusedField, setFocusedField] = useState<string | null>(null);
+        const keyboardShown = useKeyboardShown();
+
+        // The keyboard strip (WH-442): the item suggestions while Item has the cursor, the Floor or Chamber buttons while
+        // Rack has it. `rackPart` is the part of the Rack line whose choices are on the strip; the cursor stays in the
+        // Rack input whichever it is. A tap on a part sets `pendingRackPart` first, because focusing the input
+        // (when the cursor was elsewhere) arrives in Rack and would otherwise show Floor.
+        const [itemStrip, setItemStrip] = useState<AutocompleteStripState<FoundItem>>(NO_ITEM_STRIP);
+        const [rackPart, setRackPart] = useState<RackPart>('rack');
+        const pendingRackPart = useRef<RackPart | null>(null);
+        // Where the chosen chip of a part sits in the strip's row (see renderChip).
+        const [chosenChipX, setChosenChipX] = useState<{ part: 'floor' | 'chamber'; x: number } | null>(null);
 
         // A field's border: the error colour while it has an error, also with
         // the cursor in it (the worker is sent there to fix it), else the focus
         // colour while it has the cursor.
-        const borderOf = (field: ItemFormFieldName, error: string | undefined) =>
-            error ? styles.inputError : focusedField === field ? styles.inputFocused : null;
+        // `partHasFocus`: the Floor or Chamber part has the focus border instead (the cursor is still in the field).
+        const borderOf = (field: ItemFormFieldName, error: string | undefined, partHasFocus = false) =>
+            error ? styles.inputError : focusedField === field && !partHasFocus ? styles.inputFocused : null;
 
         // The text field and the chips are kept here while the line is in the
         // form. They are read from the rack only when a line is put into the
@@ -286,13 +353,64 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         }, [changeRack, selectedFloor, selectedChamber]);
 
         // A chip is chosen by a tap and taken off again by a second tap. The text is not touched.
+        // A floor that is chosen moves the strip on to Chamber (announced once); a second tap on it takes it off and the
+        // strip stays. A facility with no Chamber buttons has no Chamber part to move to.
+        const hasFloor = rackPresets.floor.length > 0;
+        const hasChamber = rackPresets.chamber.length > 0;
+        // The handle reads this one: it is set below, where the rack parts are known.
+        useEffect(() => {
+            requiredErrorsRef.current = () => {
+                const errors: Record<string, string> = {};
+                // A locked weight cannot be changed here, so it is not asked for.
+                if (!isWeightLocked && !(Number(currentItem.weight) > 0)) {
+                    errors.weight = tr('validation.required', { field: tr('common.weightEach') });
+                }
+                const missing: 'floor' | 'chamber' | null =
+                    hasFloor && !selectedFloor ? 'floor' : hasChamber && !selectedChamber ? 'chamber' : null;
+                if (missing) {
+                    errors.rack = tr(missing === 'floor' ? 'grn.item.floorRequired' : 'grn.item.chamberRequired');
+                    errors.rack_part = missing;
+                    pendingRackPart.current = missing;
+                }
+                if (!currentItem.package_mark?.trim()) {
+                    errors.package_mark = tr('validation.required', { field: tr('grn.item.mark') });
+                }
+                return errors;
+            };
+        });
         const handleFloorSelect = useCallback((floor: string) => {
-            changeRack(rackText, floor === selectedFloor ? '' : floor, selectedChamber);
-        }, [changeRack, rackText, selectedFloor, selectedChamber]);
+            const taken = floor === selectedFloor;
+            changeRack(rackText, taken ? '' : floor, selectedChamber);
+            if (!taken && hasChamber) {
+                setRackPart('chamber');
+                AccessibilityInfo.announceForAccessibility(tr('common.chamber'));
+            }
+        }, [changeRack, rackText, selectedFloor, selectedChamber, hasChamber]);
 
+        // A chamber that is chosen moves the cursor to Mark; a second tap on it takes it off and the strip stays.
         const handleChamberSelect = useCallback((chamber: string) => {
-            changeRack(rackText, selectedFloor, chamber === selectedChamber ? '' : chamber);
-        }, [changeRack, rackText, selectedFloor, selectedChamber]);
+            const taken = chamber === selectedChamber;
+            changeRack(rackText, selectedFloor, taken ? '' : chamber);
+            if (!taken) {
+                packageMarkInputRef.current?.focus();
+                scrollToField(offsetOf('package_mark'));
+            }
+        }, [changeRack, rackText, selectedFloor, selectedChamber, scrollToField, offsetOf]);
+
+        // A tap on the Floor or Chamber part shows its choices; the cursor is in the Rack input.
+        const showRackPart = useCallback((part: RackPart) => {
+            setRackPart(part);
+            if (rackInputRef.current?.isFocused()) return;
+            pendingRackPart.current = part;
+            rackInputRef.current?.focus();
+        }, []);
+
+        // The part whose choices are on the strip while the cursor is in Rack: Floor, or Chamber where there is no Floor.
+        const stripPart: 'floor' | 'chamber' | null =
+            rackPart === 'chamber' && hasChamber ? 'chamber'
+                : hasFloor ? 'floor'
+                    : hasChamber ? 'chamber'
+                        : null;
 
         const imageCount = currentItem.trl_images?.length || 0;
         const canViewAll = savedItemsCount > 0 && !!onViewAll;
@@ -331,11 +449,17 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                 </View>
             ) : null;
 
-        const renderChip = (option: string, selected: boolean, onPress: () => void, group: string) => (
+        // The chosen chip tells where it sits in the strip's row, so the strip opens with it in view.
+        const renderChip = (option: string, selected: boolean, onPress: () => void, group: string, part: 'floor' | 'chamber') => (
             <Pressable
                 key={option}
+                onLayout={selected ? (e) => {
+                    const x = Math.round(e.nativeEvent.layout.x);
+                    setChosenChipX((prev) => (prev?.part === part && prev.x === x ? prev : { part, x }));
+                } : undefined}
                 style={({ pressed }) => [
                     styles.chip,
+                    styles.stripChip,
                     selected && styles.chipSelected,
                     pressed && !selected && styles.chipPressed,
                 ]}
@@ -354,6 +478,138 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             </Pressable>
         );
 
+        // What the keyboard strip shows (Design 2.2): the matching items while Item has the cursor and something is
+        // typed, the Floor or Chamber buttons while Rack has it, else nothing. A locked field has no strip.
+        let stripContent: ReactNode = null;
+        if (!blockedNotice && itemStrip.active && !isItemLocked) {
+            stripContent = (
+                <KeyboardStrip loading={itemStrip.loading} testID="grn-keyboard-strip">
+                    {itemStrip.items.map((item) => (
+                        <Pressable
+                            key={item.id}
+                            style={({ pressed }) => [styles.chip, styles.stripChip, pressed && styles.chipPressed]}
+                            onPress={() => itemStrip.select(item)}
+                            accessibilityRole="button"
+                            accessibilityLabel={tr('grn.item.selectItemLabel', { name: itemWithPackaging(item.name, item.packaging) })}
+                        >
+                            <Text style={styles.chipText} maxFontSizeMultiplier={1.6}>{itemWithPackaging(item.name, item.packaging)}</Text>
+                        </Pressable>
+                    ))}
+                    {!itemStrip.loading && itemStrip.failed && (
+                        <>
+                            <Text style={styles.stripMessage} accessibilityLiveRegion="polite">{tr('grn.item.searchFailed')}</Text>
+                            <Pressable
+                                style={({ pressed }) => [styles.chip, styles.stripChip, pressed && styles.chipPressed]}
+                                onPress={itemStrip.retry}
+                                accessibilityRole="button"
+                                accessibilityLabel={tr('common.retry')}
+                            >
+                                <Text style={styles.chipText} maxFontSizeMultiplier={1.6}>{tr('common.retry')}</Text>
+                            </Pressable>
+                        </>
+                    )}
+                    {!itemStrip.loading && !itemStrip.failed && itemStrip.items.length === 0 && (
+                        <Text style={styles.stripMessage} accessibilityLiveRegion="polite">{tr('components.autocomplete.noMatches')}</Text>
+                    )}
+                    {canAddItem && !!itemStrip.addNew && !itemStrip.failed && (
+                        <Pressable
+                            style={({ pressed }) => [styles.chip, styles.stripChip, pressed && styles.chipPressed]}
+                            onPress={itemStrip.addNew}
+                            accessibilityRole="button"
+                            accessibilityLabel={tr('items.list.addItem')}
+                        >
+                            <Icon name="plus" size={iconSize.sm} color={t.brand.tint} style={styles.chipCheckmark} />
+                            <Text style={[styles.chipText, styles.addItemText]} maxFontSizeMultiplier={1.6}>{tr('items.list.addItem')}</Text>
+                        </Pressable>
+                    )}
+                </KeyboardStrip>
+            );
+        } else if (!blockedNotice && focusedField === 'rack' && stripPart !== null) {
+            const floorPart = stripPart === 'floor';
+            stripContent = (
+                <KeyboardStrip
+                    key={stripPart}
+                    caption={floorPart ? tr('grn.item.floor') : tr('common.chamber')}
+                    singleChoice
+                    revealX={chosenChipX?.part === stripPart ? chosenChipX.x : undefined}
+                    testID="grn-keyboard-strip"
+                >
+                    {floorPart
+                        ? rackPresets.floor.map((floor) =>
+                            renderChip(floor, selectedFloor === floor, () => handleFloorSelect(floor), tr('grn.item.floor'), 'floor'))
+                        : rackPresets.chamber.map((chamber) =>
+                            renderChip(chamber, selectedChamber === chamber, () => handleChamberSelect(chamber), tr('common.chamber'), 'chamber'))}
+                </KeyboardStrip>
+            );
+        } else if (!blockedNotice && focusedField === 'package_mark' && !!currentItem.package_mark?.trim()) {
+            // Mark holds a value: the two ways on, the bottom bar's actions brought above the keyboard (Design 2.2).
+            stripContent = (
+                <KeyboardStrip
+                    testID="grn-keyboard-strip"
+                    trailing={
+                        <View style={styles.markActions}>
+                            <Pressable
+                                style={({ pressed }) => [styles.markAction, styles.markActionSecondary, pressed && styles.chipPressed]}
+                                onPress={onSaveItem}
+                                accessibilityRole="button"
+                                accessibilityLabel={tr('components.wizard.addItem')}
+                                testID="grn-strip-add-item"
+                            >
+                                <Icon name="plus" size={iconSize.sm} color={t.brand.tint} />
+                                <Text style={styles.markActionSecondaryText} maxFontSizeMultiplier={1.6}>{tr('components.wizard.addItem')}</Text>
+                            </Pressable>
+                            <Pressable
+                                style={({ pressed }) => [styles.markAction, styles.markActionPrimary, pressed && styles.markActionPrimaryPressed]}
+                                onPress={onReviewItem}
+                                accessibilityRole="button"
+                                accessibilityLabel={tr('components.wizard.review')}
+                                testID="grn-strip-review"
+                            >
+                                <Text style={styles.markActionPrimaryText} maxFontSizeMultiplier={1.6}>{tr('components.wizard.review')}</Text>
+                                <Icon name="chevron-right" size={iconSize.sm} color={t.brand.onFill} />
+                            </Pressable>
+                        </View>
+                    }
+                />
+            );
+        }
+        // The screen's slot draws it over the keyboard's top edge; without a slot it is drawn at the bottom of the form.
+        useEffect(() => {
+            stripSlot?.current?.show(stripContent);
+        });
+        useEffect(() => () => {
+            stripSlot?.current?.show(null);
+        }, [stripSlot]);
+
+        // One part of the Rack line: a button drawn as an input that shows its name, or its chosen value.
+        const renderRackPart = (part: 'floor' | 'chamber', value: string) => {
+            const active = focusedField === 'rack' && stripPart === part && rackPart === part;
+            const name = part === 'floor' ? tr('grn.item.floor') : tr('common.chamber');
+            return (
+                <Pressable
+                    style={({ pressed }) => [
+                        styles.input,
+                        styles.rackPart,
+                        active && styles.inputFocused,
+                        !!currentItem.errors.rack && currentItem.errors.rack_part === part && styles.inputError,
+                        pressed && styles.chipPressed,
+                    ]}
+                    onPress={() => showRackPart(part)}
+                    hitSlop={{ top: 2, bottom: 2 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr(part === 'floor' ? 'grn.item.floorPart' : 'grn.item.chamberPart', {
+                        value: value || tr('grn.item.partNotChosen'),
+                    })}
+                    accessibilityHint={tr('grn.item.partHint')}
+                    accessibilityState={{ expanded: active }}
+                >
+                    <Text style={value ? styles.rackPartValue : styles.rackPartName} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+                        {value || name}
+                    </Text>
+                </Pressable>
+            );
+        };
+
         return (
             <View style={styles.container}>
                 {/* Hero header: the item being added or edited (surface.card, guide 13.8) */}
@@ -365,24 +621,35 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                         accessibilityRole={canViewAll ? 'button' : 'header'}
                         accessibilityLabel={stripLabel}
                     >
-                        {/* Line 1: new or correction, and the way to the saved items */}
-                        <View style={styles.heroOverlineRow}>
-                            <Text style={styles.heroOverline}>{isEditing ? tr('grn.item.editingItem') : tr('grn.item.newItem')}</Text>
-                            {canViewAll && (
+                        {/* With the keyboard up the banner is one line (Design 2.5): the title, then the way to the saved items. */}
+                        {!keyboardShown && (
+                            /* Line 1: new or correction, and the way to the saved items */
+                            <View style={styles.heroOverlineRow}>
+                                <Text style={styles.heroOverline}>{isEditing ? tr('grn.item.editingItem') : tr('grn.item.newItem')}</Text>
+                                {canViewAll && (
+                                    <View style={styles.viewAll}>
+                                        <Text style={styles.viewAllText}>{tr('grn.item.savedCount', { count: savedItemsCount })}</Text>
+                                        <Icon name="chevron-right" size={iconSize.sm} color={t.brand.tint} />
+                                    </View>
+                                )}
+                            </View>
+                        )}
+                        {/* Line 2: the line's number and, once chosen, its item. A long name wraps, then ends in an ellipsis. */}
+                        <View style={styles.heroTitleRow}>
+                            <Text style={[styles.heroTitle, styles.heroTitleText]} numberOfLines={keyboardShown ? 1 : 3} ellipsizeMode="tail">
+                                {itemName
+                                    ? tr('grn.item.itemNumberWithName', { number: itemNumber, name: itemName })
+                                    : tr('grn.item.itemNumber', { number: itemNumber })}
+                            </Text>
+                            {keyboardShown && canViewAll && (
                                 <View style={styles.viewAll}>
                                     <Text style={styles.viewAllText}>{tr('grn.item.savedCount', { count: savedItemsCount })}</Text>
                                     <Icon name="chevron-right" size={iconSize.sm} color={t.brand.tint} />
                                 </View>
                             )}
                         </View>
-                        {/* Line 2: the line's number and, once chosen, its item. A long name wraps, then ends in an ellipsis. */}
-                        <Text style={styles.heroTitle} numberOfLines={3} ellipsizeMode="tail">
-                            {itemName
-                                ? tr('grn.item.itemNumberWithName', { number: itemNumber, name: itemName })
-                                : tr('grn.item.itemNumber', { number: itemNumber })}
-                        </Text>
-                        {/* Line 3: how many of what, as typed so far. A value is never cut short. */}
-                        {!!quantityLine && <Text style={styles.heroQuantity}>{quantityLine}</Text>}
+                        {/* Line 3: how many of what, as typed so far. A value is never cut short. Hidden with the keyboard up. */}
+                        {!keyboardShown && !!quantityLine && <Text style={styles.heroQuantity}>{quantityLine}</Text>}
                     </Pressable>
                     <Pressable
                         style={({ pressed }) => [
@@ -455,7 +722,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 </Text>
                             </Pressable>
                         ) : (
-                        <RemoteAutocompleteInput<{ id: string; name: string; packaging?: string }>
+                        <RemoteAutocompleteInput<FoundItem>
                             ref={itemInputRef}
                             value={currentItem.item_name}
                             placeholder={tr('grn.item.searchPlaceholder')}
@@ -469,13 +736,14 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 }
                                 onFieldChange('item_name', text);
                             }}
-                            suggestionPlacement="inline"
+                            suggestionPlacement="strip"
+                            onStripChange={setItemStrip}
                             getItemAccessibilityLabel={(item) => tr('grn.item.selectItemLabel', { name: itemWithPackaging(item.name, item.packaging) })}
                             onSelect={(item) => {
                                 if (item) {
                                     onFieldChange('item_table_id', item.id);
                                     onFieldChange('item_name', item.name);
-                                    onFieldChange('packaging', item.packaging || '');
+                                    onFieldChange('packaging', item.packaging ?? '');
                                     // Focus Qty
                                     setTimeout(() => {
                                         qtyInputRef.current?.focus();
@@ -541,9 +809,10 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholder={formatNumber(0)}
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
+                                {...NO_SUGGESTIONS}
                                 returnKeyType="next"
                                 onSubmitEditing={() => focusNext('qty')}
-                                blurOnSubmit={false}
+                                submitBehavior="submit"
                                 onFocus={() => {
                                     if (isQtyLocked) {
                                         onQtyLockedPress?.();
@@ -575,7 +844,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     {/* Field 3: Weight of one bag, box or crate */}
                     <View style={[styles.fieldContainer, { width: widthOf('weight', fontScale) }]}>
                         <View style={styles.labelRow}>
-                            <Text style={styles.label}>{tr('common.weightEach')}</Text>
+                            <Text style={styles.label}>{tr('common.weightEach')}<Text style={styles.required}> *</Text></Text>
                             {isWeightLocked && (
                                 <Icon
                                     name="lock-outline"
@@ -604,9 +873,10 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholder={formatNumber(0)}
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
+                                {...NO_SUGGESTIONS}
                                 returnKeyType="next"
                                 onSubmitEditing={() => focusNext('weight')}
-                                blurOnSubmit={false}
+                                submitBehavior="submit"
                                 onFocus={() => {
                                     setFocusedField('weight');
                                     scrollToField(offsetOf('weight'));
@@ -633,50 +903,43 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     <View style={[styles.fieldContainer, { minWidth: widthOf('rack', fontScale) }]} onLayout={(e) => setRackWidth(Math.round(e.nativeEvent.layout.width))}>
                         <View style={styles.labelRow}>
                             <Icon name="view-grid-outline" size={iconSize.sm} color={t.icon.secondary} />
-                            <Text style={styles.label}>{tr('common.rack')}</Text>
+                            <Text style={styles.label}>{tr('common.rack')}<Text style={styles.required}> *</Text></Text>
                             {/* The rack as it will be saved */}
                             {!!currentItem.rack?.trim() && (
                                 <Text style={styles.rackPreviewInline} numberOfLines={1}>{currentItem.rack}</Text>
                             )}
                         </View>
-                        <TextInput
-                            ref={rackInputRef}
-                            accessibilityLabel={tr('common.rack')}
-                            style={[styles.input, borderOf('rack', currentItem.errors.rack)]}
-                            // A rack is stored with 0-9: a digit typed as ૦-૯ is stored as 0-9 (owner decision D15); a stored rack is shown as it is.
-                            {...identifierInput(rackText, handleRackTextChange)}
-                            placeholder={tr('grn.form.forExample', { example: '20B-20C' })}
-                            placeholderTextColor={t.text.placeholder}
-                            returnKeyType="next"
-                            onSubmitEditing={() => focusNext('rack')}
-                            blurOnSubmit={false}
-                            onFocus={() => {
-                                setFocusedField('rack');
-                                scrollToField(offsetOf('rack'));
-                            }}
-                            onBlur={() => setFocusedField(null)}
-                            autoCapitalize="characters"
-                        />
-
-                        {/* Floor buttons on one line, Chamber buttons on a second, in the Rack column under its input. Neither line
-                            wraps. The column is as wide as its longest line (at least `FIELD_WIDTHS.rack`), so the input spans it. */}
-                        <View style={styles.chipsRow}>
-                            <View style={styles.chipGroup}>
-                                <Text style={styles.chipLabel} accessibilityRole="header">{tr('grn.item.floor')}</Text>
-                                <View style={styles.chipLine} accessibilityRole="radiogroup">
-                                    {rackPresets.floor.map((floor) =>
-                                        renderChip(floor, selectedFloor === floor, () => handleFloorSelect(floor), tr('grn.item.floor'))
-                                    )}
-                                </View>
-                            </View>
-                            <View style={styles.chipGroup}>
-                                <Text style={styles.chipLabel} accessibilityRole="header">{tr('common.chamber')}</Text>
-                                <View style={styles.chipLine} accessibilityRole="radiogroup">
-                                    {rackPresets.chamber.map((chamber) =>
-                                        renderChip(chamber, selectedChamber === chamber, () => handleChamberSelect(chamber), tr('common.chamber'))
-                                    )}
-                                </View>
-                            </View>
+                        {/* One line of three parts: the Rack input, Floor, Chamber. Their choices are on the keyboard strip. */}
+                        <View style={styles.rackLine}>
+                            <TextInput
+                                ref={rackInputRef}
+                                accessibilityLabel={tr('common.rack')}
+                                style={[
+                                    styles.input,
+                                    styles.rackInput,
+                                    borderOf('rack', currentItem.errors.rack_part ? undefined : currentItem.errors.rack, rackPart !== 'rack' && stripPart === rackPart),
+                                ]}
+                                // A rack is stored with 0-9: a digit typed as ૦-૯ is stored as 0-9 (owner decision D15); a stored rack is shown as it is.
+                                {...identifierInput(rackText, handleRackTextChange)}
+                                placeholder={tr('grn.form.forExample', { example: '20B-20C' })}
+                                placeholderTextColor={t.text.placeholder}
+                                returnKeyType="next"
+                                onSubmitEditing={() => focusNext('rack')}
+                                submitBehavior="submit"
+                                onFocus={() => {
+                                    setFocusedField('rack');
+                                    // Arriving in Rack shows Floor, unless a tap on a part brought the cursor here.
+                                    setRackPart(pendingRackPart.current ?? 'rack');
+                                    pendingRackPart.current = null;
+                                    scrollToField(offsetOf('rack'));
+                                }}
+                                // A tap on the input shows Floor again, also when it already has the cursor.
+                                onPressIn={() => setRackPart('rack')}
+                                onBlur={() => setFocusedField(null)}
+                                autoCapitalize="characters"
+                            />
+                            {hasFloor && renderRackPart('floor', selectedFloor)}
+                            {hasChamber && renderRackPart('chamber', selectedChamber)}
                         </View>
 
                         {renderError(currentItem.errors.rack)}
@@ -686,7 +949,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     <View style={[styles.fieldContainer, { width: widthOf('package_mark', fontScale) }]}>
                         <View style={styles.labelRow}>
                             <Icon name="tag-outline" size={iconSize.sm} color={t.icon.secondary} />
-                            <Text style={styles.label}>{tr('grn.item.mark')}</Text>
+                            <Text style={styles.label}>{tr('grn.item.mark')}<Text style={styles.required}> *</Text></Text>
                             <Pressable
                                 onPress={() => {
                                     if (imageCount >= 2) {
@@ -712,7 +975,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             placeholderTextColor={t.text.placeholder}
                             returnKeyType="done"
                             onSubmitEditing={() => focusNext('package_mark')}
-                            blurOnSubmit={false}
+                            submitBehavior="submit"
                             onFocus={() => {
                                 setFocusedField('package_mark');
                                 scrollToField(offsetOf('package_mark'));
@@ -788,6 +1051,9 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                 </View>
                 </>
                 )}
+
+                {/* No slot from the screen: the strip sits at the bottom of the form. */}
+                {!stripSlot && stripContent}
 
                 <AddItemSheet
                     visible={addItemOpen}
@@ -910,7 +1176,10 @@ const makeStyles = (t: ThemeTokens) => ({
         borderColor: t.border.field,
         borderRadius: radius.field,
         paddingHorizontal: space.md,
-        minHeight: 44,
+        // One height for every box in the row: line height + this padding + a border that is 2 wide in total whatever
+        // the state (the focus and error styles take their extra border width from the padding), never below touchTarget.
+        paddingVertical: FIELD_PAD_Y,
+        minHeight: touchTarget,
         color: t.text.primary,
         ...Platform.select({
             android: {
@@ -926,16 +1195,19 @@ const makeStyles = (t: ThemeTokens) => ({
         borderColor: t.border.fieldFocus,
         borderWidth: 2,
         paddingHorizontal: space.md - 1,
+        paddingVertical: FIELD_PAD_Y - 1,
     },
     inputError: {
         borderColor: t.status.negative.border,
         borderWidth: 2,
         paddingHorizontal: space.md - 1,
+        paddingVertical: FIELD_PAD_Y - 1,
     },
     inputReadOnly: {
         backgroundColor: t.surface.fieldReadOnly,
         borderWidth: 0,
         paddingHorizontal: space.md + 1,
+        paddingVertical: FIELD_PAD_Y + 1,
     },
     suffixField: {
         flexDirection: 'row' as const,
@@ -944,7 +1216,6 @@ const makeStyles = (t: ThemeTokens) => ({
     // The item of a locked line: a read-only field in the width of the picker it replaces.
     lockedItem: {
         justifyContent: 'center' as const,
-        paddingVertical: space.sm,
     },
     lockedItemPressed: {
         backgroundColor: t.surface.cardPressed,
@@ -977,7 +1248,6 @@ const makeStyles = (t: ThemeTokens) => ({
     suffixInput: {
         ...typography.body,
         flex: 1,
-        minHeight: 40,
         padding: 0,
         color: t.text.primary,
         ...Platform.select({
@@ -1095,23 +1365,47 @@ const makeStyles = (t: ThemeTokens) => ({
         flexDirection: 'row' as const,
         alignItems: 'flex-start' as const,
     },
-    chipsRow: {
-        flexDirection: 'column' as const,
-        alignItems: 'flex-start' as const,
-        rowGap: RACK_CHIP_GAP,
-        marginTop: RACK_CHIP_GAP,
+    // The Rack line: the input, then the Floor and Chamber parts (Design 2.1).
+    rackLine: {
+        flexDirection: 'row' as const,
+        alignItems: 'stretch' as const,
+        columnGap: space.sm,
     },
-    chipGroup: {
+    rackInput: {
+        minWidth: RACK_INPUT_MIN_WIDTH,
+    },
+    rackPart: {
+        minWidth: touchTarget,
+        alignSelf: 'stretch' as const,
+        justifyContent: 'center' as const,
+    },
+    rackPartName: {
+        ...typography.body,
+        color: t.text.placeholder,
+    },
+    rackPartValue: {
+        ...typography.body,
+        color: t.text.primary,
+    },
+    heroTitleRow: {
         flexDirection: 'row' as const,
         alignItems: 'center' as const,
         columnGap: space.sm,
     },
-    chipLabel: {
-        ...typography.caption1,
-        fontWeight: fontWeight.semibold,
-        textTransform: 'uppercase' as const,
-        letterSpacing: trackedText(0.5),
+    heroTitleText: {
+        flexShrink: 1,
+        flexGrow: 1,
+    },
+    // A chip on the keyboard strip is at least `touchTarget` high (STYLE_GUIDE 5.2).
+    stripChip: {
+        minHeight: touchTarget,
+    },
+    stripMessage: {
+        ...typography.footnote,
         color: t.text.secondary,
+    },
+    addItemText: {
+        color: t.brand.tint,
     },
     chipLine: {
         flexDirection: 'row' as const,
@@ -1148,6 +1442,41 @@ const makeStyles = (t: ThemeTokens) => ({
     chipTextSelected: {
         color: t.brand.tint,
         fontWeight: fontWeight.semibold,
+    },
+    markActions: {
+        flexDirection: 'row' as const,
+        alignItems: 'center' as const,
+        columnGap: space.sm,
+    },
+    markAction: {
+        flexDirection: 'row' as const,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+        columnGap: space.xs,
+        minHeight: touchTarget,
+        paddingHorizontal: space.md,
+        borderRadius: radius.button,
+    },
+    markActionSecondary: {
+        borderWidth: 1,
+        borderColor: t.border.button,
+        backgroundColor: t.surface.card,
+    },
+    markActionSecondaryText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.tint,
+    },
+    markActionPrimary: {
+        backgroundColor: t.brand.fill,
+    },
+    markActionPrimaryPressed: {
+        backgroundColor: t.brand.fillPressed,
+    },
+    markActionPrimaryText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.onFill,
     },
     rackPreviewInline: {
         ...typography.footnote,

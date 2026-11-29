@@ -1,3 +1,7 @@
+/**
+ * WH-439: One Orders list for every role. Warehouse roles see no Orders | Queue switch;
+ * customer accounts keep their plain list; ListErrorBoundary guards the list and recovers on Try again.
+ */
 import React from 'react';
 import { render, screen, userEvent } from '@testing-library/react-native';
 
@@ -20,13 +24,10 @@ jest.mock('expo-router', () => ({
 jest.mock('@/components/lists', () => {
   const { View } = jest.requireActual('react-native');
   return {
-    OrderFlashList: ({ subHeader }: { subHeader?: React.ReactNode }) => {
+    OrderFlashList: () => {
       if (mockListThrows) throw new Error('Fictional drawing failure');
-      return <View testID="orders-list">{subHeader}</View>;
+      return <View testID="orders-list" />;
     },
-    SupervisorOrderQueueList: ({ subHeader }: { subHeader?: React.ReactNode }) => (
-      <View testID="queue-list">{subHeader}</View>
-    ),
   };
 });
 
@@ -36,25 +37,17 @@ import OrdersTab from '../../../app/(tabs)/index';
 const everything = { includeHiddenElements: true } as const;
 const here = (testID: string) => expect(screen.getByTestId(testID)).toBeOnTheScreen();
 const gone = (testID: string) => expect(screen.queryAllByTestId(testID, everything)).toHaveLength(0);
-const segment = (label: string) => screen.getByLabelText(label);
 
-describe('Orders tab view switch', () => {
+describe('Orders tab unified list', () => {
   afterEach(() => {
     mockCanManageOrders = true;
   });
 
-  it('lets warehouse roles switch between Orders and Queue, keeping the switch in both', async () => {
-    const user = userEvent.setup({ delay: 0 });
+  it('shows warehouse roles one Orders list with no Orders | Queue switch', async () => {
     await render(<OrdersTab />);
     here('orders-list');
-    gone('queue-list');
-
-    await user.press(segment('Queue'));
-    here('queue-list');
-    gone('orders-list');
-
-    await user.press(segment('Orders'));
-    here('orders-list');
+    expect(screen.queryAllByLabelText('Queue', everything)).toHaveLength(0);
+    expect(screen.queryAllByLabelText('Orders', everything)).toHaveLength(0);
   });
 
   it('shows customers the orders list with no switch', async () => {
@@ -62,32 +55,30 @@ describe('Orders tab view switch', () => {
     await render(<OrdersTab />);
     here('orders-list');
     expect(screen.queryAllByLabelText('Queue', everything)).toHaveLength(0);
+    expect(screen.queryAllByLabelText('Orders', everything)).toHaveLength(0);
   });
 });
 
-// The tab's lists sit in ListErrorBoundary like GRN and Dispatch (owner, 2026-10-17). The view switch stays above the
-// error, and switching view clears it.
+// The tab's list sits in ListErrorBoundary like GRN and Dispatch (owner, 2026-10-17).
 describe('Orders tab crash guard', () => {
   afterEach(() => {
     mockListThrows = false;
     jest.restoreAllMocks();
   });
 
-  it('shows "Couldn\'t show the orders" under a working switch, and switching back draws the list again', async () => {
+  it('shows "Couldn\'t show the orders" when the list throws, and Try again draws it again', async () => {
     const user = userEvent.setup({ delay: 0 });
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     mockListThrows = true;
     await render(<OrdersTab />);
     gone('orders-list');
     expect(screen.getAllByText("Couldn't show the orders. Try again.")[0]).toBeOnTheScreen();
-    expect(screen.getAllByLabelText('Try loading the orders again')[0]).toBeOnTheScreen();
-
-    await user.press(segment('Queue'));
-    here('queue-list');
-    expect(screen.queryAllByText("Couldn't show the orders. Try again.", everything)).toHaveLength(0);
+    const retry = screen.getAllByLabelText('Try loading the orders again')[0];
+    expect(retry).toBeOnTheScreen();
 
     mockListThrows = false;
-    await user.press(segment('Orders'));
+    await user.press(retry);
     here('orders-list');
+    expect(screen.queryAllByText("Couldn't show the orders. Try again.", everything)).toHaveLength(0);
   });
 });

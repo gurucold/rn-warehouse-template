@@ -88,7 +88,7 @@ describe.each(THEMES)('order components in %s %s', (brand, mode) => {
     const icons = iconsNamed('check-circle');
     expect(icons).toHaveLength(1);
     expect(icons[0].props.color).toBe(t.status.positive.text);
-    expect(screen.getByRole('button')).toHaveStyle({ backgroundColor: t.surface.card });
+    expect(screen.getByRole('button').parent).toHaveStyle({ backgroundColor: t.surface.card });
   });
 
   it('summary bar names its numbers and sits on a card surface', async () => {

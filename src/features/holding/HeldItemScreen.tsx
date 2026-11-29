@@ -160,6 +160,16 @@ function recordLines(row: Pick<HeldListRow, 'kind' | 'reasonData'>, body: unknow
   return [];
 }
 
+/** Pairs each line with a unique React key built from its text and the count of earlier repeats of that text. */
+function keyedLines(lines: readonly string[]): { key: string; text: string }[] {
+  const seen = new Map<string, number>();
+  return lines.map(text => {
+    const repeats = seen.get(text) ?? 0;
+    seen.set(text, repeats + 1);
+    return { key: `${repeats}:${text}`, text };
+  });
+}
+
 /** "Now on the server: Rack D-4", several fields joined by ", " (Design 7.10); a field the server holds no value for is left out. */
 function currentLine(current: readonly HeldCurrent[]): string | null {
   const shown = current.flatMap(entry => {
@@ -265,9 +275,9 @@ function OwnHeldItem() {
           <Hero row={row} styles={styles} />
           <ItemReason row={row} styles={styles} follower={false} />
           <View testID="held-item-record" style={styles.record}>
-            {recordLines(row, isFields(raw) ? raw.body : null).map((line, index) => (
-              <Text key={`${index}:${line}`}style={styles.recordLine}>
-                {line}
+            {keyedLines(recordLines(row, isFields(raw) ? raw.body : null)).map(({ key, text }) => (
+              <Text key={key} style={styles.recordLine}>
+                {text}
               </Text>
             ))}
           </View>
@@ -457,9 +467,9 @@ function ManagerHeldItem() {
           <Hero row={item} styles={styles} />
           <ItemReason row={item} styles={styles} follower={waiting} />
           <View testID="held-item-record" style={styles.record}>
-            {recordLines(item, item.acceptedBody ?? item.body).map((line, index) => (
-              <Text key={`${index}:${line}`}style={styles.recordLine}>
-                {line}
+            {keyedLines(recordLines(item, item.acceptedBody ?? item.body)).map(({ key, text }) => (
+              <Text key={key} style={styles.recordLine}>
+                {text}
               </Text>
             ))}
           </View>

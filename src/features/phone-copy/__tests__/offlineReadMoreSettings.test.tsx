@@ -16,6 +16,7 @@ import { act, render, screen, userEvent } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
 import SettingsScreen from '../../../../app/settings';
+import SettingsGroupScreen from '../../../../app/settings-group/[group]';
 import RackPresetsScreen from '../../../../app/rack-presets';
 import * as engine from '@/features/phone-copy/syncEngine';
 import * as copyDb from '@/features/phone-copy/copyDb';
@@ -77,10 +78,11 @@ jest.mock('@/hooks/useNetworkStatus', () => {
   return { useIsOffline: useOffline, useNetworkStatus: () => ({ isConnected: !useOffline(), type: 'wifi' }) };
 });
 jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({}),
-  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
+  useLocalSearchParams: () => ({ group: 'people' }),
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), canGoBack: () => true },
   useRouter: () => ({ replace: jest.fn(), back: jest.fn(), push: jest.fn() }),
   useIsFocused: () => true,
+  Redirect: () => null,
   Stack: { Screen: (props: object) => { const { StackScreenMock } = require('@/tests/helpers/stackScreenMock'); return <StackScreenMock {...props} />; } },
   useFocusEffect: require('@/tests/components/focusHarness').useFocusEffect,
 }));
@@ -158,12 +160,21 @@ describe('S5: Settings, the count of people waiting for approval', () => {
   it('reachable: the Enrollment review row shows the count', async () => {
     await load({ expectDone: true });
     await render(<SettingsScreen />);
+    expect(await screen.findByTestId('settings-group-people')).toHaveAccessibleName(/3/);
+    await screen.unmount();
+    await render(<SettingsGroupScreen />);
     expect(await screen.findByTestId('settings-feature-enrollmentReview')).toHaveAccessibleName(/3/);
   });
 
   it('goes away when the connection is lost: hidden, never shown stale', async () => {
     await load({ expectDone: true });
     await render(<SettingsScreen />);
+    expect(await screen.findByTestId('settings-group-people')).toHaveAccessibleName(/3/);
+    await connection(true);
+    expect(screen.getByTestId('settings-group-people')).not.toHaveAccessibleName(/3/);
+    await screen.unmount();
+    await connection(false);
+    await render(<SettingsGroupScreen />);
     expect(await screen.findByTestId('settings-feature-enrollmentReview')).toHaveAccessibleName(/3/);
     await connection(true);
     expect(screen.getByTestId('settings-feature-enrollmentReview')).not.toHaveAccessibleName(/3/);
@@ -173,14 +184,23 @@ describe('S5: Settings, the count of people waiting for approval', () => {
     await load({ expectDone: true });
     await connection(true);
     await render(<SettingsScreen />);
+    expect(await screen.findByTestId('settings-group-people')).not.toHaveAccessibleName(/3/);
+    await screen.unmount();
+    await render(<SettingsGroupScreen />);
     expect(await screen.findByTestId('settings-feature-enrollmentReview')).not.toHaveAccessibleName(/3/);
-    expect(screen.getByTestId('settings-feature-customers')).toHaveAccessibleName('Customers, Farmers and traders you store goods for');
+    expect(screen.getByTestId('settings-feature-customers')).toHaveAccessibleName('Customers');
   });
 
   it('an older server, offline: today\'s row (the count is kept as it was read)', async () => {
     env.feed.format = 2;
     await load({ expectDone: true });
     await render(<SettingsScreen />);
+    expect(await screen.findByTestId('settings-group-people')).toHaveAccessibleName(/3/);
+    await connection(true);
+    expect(screen.getByTestId('settings-group-people')).toHaveAccessibleName(/3/);
+    await screen.unmount();
+    await connection(false);
+    await render(<SettingsGroupScreen />);
     expect(await screen.findByTestId('settings-feature-enrollmentReview')).toHaveAccessibleName(/3/);
     await connection(true);
     expect(screen.getByTestId('settings-feature-enrollmentReview')).toHaveAccessibleName(/3/);

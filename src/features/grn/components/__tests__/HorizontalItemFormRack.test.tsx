@@ -7,7 +7,7 @@
  * is what is saved.
  */
 import React from 'react';
-import { fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { normalizeDigits } from '@/i18n';
 import { HorizontalItemForm, type ItemFormData } from '../HorizontalItemForm';
 
@@ -68,15 +68,29 @@ async function renderForm(initial: ItemFormData) {
 }
 
 const rackInput = () => screen.getByLabelText('Rack');
+const partButton = (part: 'Floor' | 'Chamber') => screen.getByRole('button', { name: new RegExp(`^${part}, `) });
 const chip = (label: string) => screen.getByRole('radio', { name: label });
-const selectedChips = () => screen.queryAllByRole('radio', { selected: true }).map((node) => node.props.accessibilityLabel as string);
+/** Chosen Floor and Chamber read from the Rack line's two parts (only one part's chips sit on the strip at a time). */
+const selectedChips = () =>
+  (['Floor', 'Chamber'] as const)
+    .map((part) => {
+      const label = partButton(part).props.accessibilityLabel as string;
+      const value = label.slice(`${part}, `.length);
+      return value === 'not chosen' ? null : `${part} ${value}`;
+    })
+    .filter((x): x is string => x !== null);
 /** The value shown next to the "Rack" label: the rack as it will be saved. */
 const preview = () =>
-  screen
+  within(screen.getByText(/^Rack/).parent!)
     .queryAllByText(/[\s\S]*/)
     .filter((node) => node.props.numberOfLines === 1)
     .map((node) => ([] as unknown[]).concat(node.props.children).join(''));
-const tap = (user: ReturnType<typeof userEvent.setup>, label: string) => user.press(chip(label));
+const tap = async (user: ReturnType<typeof userEvent.setup>, label: string) => {
+  await fireEvent(rackInput(), 'focus', {});
+  const part = label.startsWith('Floor ') ? 'Floor' : 'Chamber';
+  await user.press(partButton(part));
+  await user.press(chip(label));
+};
 /** Sets the whole text of the field, as a paste or autofill does. */
 const type = (text: string) => fireEvent.changeText(rackInput(), text);
 /** Types `text` one key at a time, each key added to what the field shows, as a keyboard does. */

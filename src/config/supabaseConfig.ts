@@ -38,6 +38,7 @@ import { parseSessionEnd, SESSION_ENDS_AT_KEY, storeSessionEnd } from './session
 import { awaitRoleRecheck, isRoleRecheckPending, WRITE_HOLD_LIMIT_MS } from './roleRecheck';
 import { isOfflineLimitPassed, isStoredTime, type ConfirmationTimes } from './offlineLimit';
 import { forgetLanKey, LAN_KEY_STORE_KEY, parseLanKey, storeLanKey } from './lanKey';
+import { httpOrigin } from './bootstrapValidation';
 
 const authLogger = createLogger('Auth');
 
@@ -66,6 +67,19 @@ let __cachedAuthToken: string | undefined;
 let operatorSwitching = false;
 const activeRequests = new Set<{ controller: AbortController; mutation: boolean }>();
 let activeMutationOperations = 0;
+
+function normalizeFacilityUrl(value: string): string {
+  try {
+    return httpOrigin(value);
+  } catch {
+    return value;
+  }
+}
+
+function sameFacilityUrl(current: string | undefined, expected: string | undefined): boolean {
+  if (current === undefined || expected === undefined) return current === expected;
+  return normalizeFacilityUrl(current) === normalizeFacilityUrl(expected);
+}
 
 // Hold the switch gate across a workflow with local work between several
 // requests, such as register -> image conversion -> Storage upload -> confirm.
@@ -98,6 +112,8 @@ type GatedFetchOptions = {
    * reconciles a late response (refreshSession revokes obsolete tokens).
    */
   honorSwitch: boolean;
+  /** When set, refuse to send or accept a response if the active facility URL changed. */
+  expectedFacilityUrl?: string;
   /** Set on the one repeat of a read after the gateway's "upgrading" answer; there is no second wait. */
   afterUpgradeWait?: boolean;
   /** Set on the one repeat of a read after a 429 (too many requests); there is no second wait. */
@@ -257,7 +273,7 @@ export function rateLimitWaitSeconds(response: Response): number {
 async function gatedFetch(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
-  { generation, mutation, honorSwitch, afterUpgradeWait, afterRateLimitWait }: GatedFetchOptions
+  { generation, mutation, honorSwitch, expectedFacilityUrl, afterUpgradeWait, afterRateLimitWait }: GatedFetchOptions
 ): Promise<Response> {
   // While the person's role is unconfirmed no write leaves the phone until it has been read again (WH-346,
   // ./roleRecheck.ts). Every write to the facility passes here, and none is sent after its wait was given up
@@ -267,7 +283,10 @@ async function gatedFetch(
   // A verified identity is the common case; keep it synchronous so a server
   // switch sees this request registered before the first await.
   if (!operatorResumeGate.isVerified()) await awaitIdentityGate(generation);
-  const invalidated = () => (honorSwitch && operatorSwitching) || generation !== getSessionGeneration();
+  const invalidated = () =>
+    (honorSwitch && operatorSwitching) ||
+    generation !== getSessionGeneration() ||
+    (expectedFacilityUrl !== undefined && !sameFacilityUrl(__currentConfig?.url, expectedFacilityUrl));
   if (invalidated()) throw new Error('Session changed');
   // Whether the "server is being updated" banner was already up when this request started: an earlier request has waited
   // for this upgrade, so this one does not wait again (each new screen would show a 30 s spinner for the same answer).
@@ -352,7 +371,7 @@ async function gatedFetch(
     await waitForRetry(Math.min(upgrade.retryAfter, REQUEST_TIME_LIMIT_MS.read / 1000), init?.signal);
     // The caller's own limit (a sign-in check's 15 s) can end the wait: its error still says "being updated".
     if (init?.signal?.aborted) throw Object.assign(abortedRead(), { code: UPGRADING_CODE });
-    return gatedFetch(input, init, { generation, mutation, honorSwitch, afterUpgradeWait: true, afterRateLimitWait });
+    return gatedFetch(input, init, { generation, mutation, honorSwitch, expectedFacilityUrl, afterUpgradeWait: true, afterRateLimitWait });
   }
   // "Too many requests": a read waits the server's Retry-After (never longer than a read's own limit) and goes out once
   // more; a write never does, the person decides. Whatever the repeat is answered stands.
@@ -361,7 +380,7 @@ async function gatedFetch(
     release();
     await waitForRetry(Math.min(rateLimitWaitSeconds(response), REQUEST_TIME_LIMIT_MS.read / 1000), init?.signal);
     if (init?.signal?.aborted) throw abortedRead();
-    return gatedFetch(input, init, { generation, mutation, honorSwitch, afterUpgradeWait, afterRateLimitWait: true });
+    return gatedFetch(input, init, { generation, mutation, honorSwitch, expectedFacilityUrl, afterUpgradeWait, afterRateLimitWait: true });
   }
   if (honorSwitch && invalidated()) {
     release();
@@ -676,12 +695,17 @@ async function boundedAuthRPC(
   name: string,
   args: Record<string, unknown>,
   generation = getSessionGeneration(),
-  timeoutMs = AUTH_RPC_TIMEOUT_MS
+  timeoutMs = AUTH_RPC_TIMEOUT_MS,
+  expectedFacilityUrl?: string
 ) {
+  if (expectedFacilityUrl !== undefined && !sameFacilityUrl(__currentConfig?.url, expectedFacilityUrl))
+    throw new AppError('SESSION_CHANGED', t('errors.auth.sessionChanged'));
   // The anonymous client's fetch is gated as well; waiting here first keeps the
   // refresh credential out of the request until identity verification passes.
   if (!operatorResumeGate.isVerified()) await awaitIdentityGate(generation);
   else if (generation !== getSessionGeneration())
+    throw new AppError('SESSION_CHANGED', t('errors.auth.sessionChanged'));
+  if (expectedFacilityUrl !== undefined && !sameFacilityUrl(__currentConfig?.url, expectedFacilityUrl))
     throw new AppError('SESSION_CHANGED', t('errors.auth.sessionChanged'));
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -761,9 +785,12 @@ async function operatorFunctionPost(
   path: string,
   body: Record<string, unknown>,
   gate: { mutation: boolean; honorSwitch: boolean },
-  generation = getSessionGeneration()
+  generation = getSessionGeneration(),
+  expectedFacilityUrl?: string
 ): Promise<{ response: Response; result: OperatorEnvelope & { code?: unknown } }> {
   const { url, anonKey } = getCurrentConfig();
+  if (expectedFacilityUrl !== undefined && !sameFacilityUrl(url, expectedFacilityUrl))
+    throw new AppError('SESSION_CHANGED', t('errors.auth.sessionChanged'));
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
@@ -778,7 +805,7 @@ async function operatorFunctionPost(
       },
       body: JSON.stringify(body),
     };
-    const response = await gatedFetch(request, options, { generation, ...gate });
+    const response = await gatedFetch(request, options, { generation, ...gate, expectedFacilityUrl });
     // A refusal whose body is not JSON (a rate-limit or maintenance page, a gateway that is down) is still a refusal:
     // the callers read its status. A 2xx that is not JSON stays an error.
     let result: OperatorEnvelope & { code?: unknown };
@@ -796,13 +823,20 @@ async function operatorFunctionPost(
 
 async function operatorOtpRequest(
   action: 'request' | 'verify' | 'status' | 'signout',
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  options?: { generation?: number; expectedFacilityUrl?: string }
 ): Promise<OperatorEnvelope> {
   // Enrollment signout is part of a server switch, so it may run during one.
-  const { response, result } = await operatorFunctionPost(`operator-otp/${action}`, body, {
-    mutation: action !== 'status',
-    honorSwitch: action !== 'signout',
-  });
+  const { response, result } = await operatorFunctionPost(
+    `operator-otp/${action}`,
+    body,
+    {
+      mutation: action !== 'status',
+      honorSwitch: action !== 'signout',
+    },
+    options?.generation ?? getSessionGeneration(),
+    options?.expectedFacilityUrl
+  );
   if (!response.ok || result.success !== true) {
     // A facility on its local network only has no SMS sign-in (WH-146): people come in by a pairing code.
     if (response.status === 403 && result.code === 'local_only') return { success: false, error: t('errors.auth.localOnly') };
@@ -847,9 +881,18 @@ export const signOutPendingEnrollment = async () => {
 };
 
 // Request a one-time code from the operator authentication edge function.
-export const signInWithPhone = async (phone: string) => {
+export const signInWithPhone = async (phone: string, expectedFacilityUrl?: string) => {
   const generation = getSessionGeneration();
+  const targetFacilityUrl = expectedFacilityUrl ?? __currentConfig?.url;
   try {
+    if (!__currentConfig) {
+      return {
+        success: false,
+        error: expectedFacilityUrl ? t('errors.auth.sessionChanged') : t('errors.auth.otpSendFailed'),
+      };
+    }
+    if (!sameFacilityUrl(__currentConfig.url, targetFacilityUrl))
+      return { success: false, error: t('errors.auth.sessionChanged') };
     // Format phone number for backend (ensure 12 digits with country code 91)
     let formattedPhone = phone.replace(/^\+/, ''); // Remove + if present
 
@@ -882,13 +925,20 @@ export const signInWithPhone = async (phone: string) => {
       };
     }
 
-    const responseData = await operatorOtpRequest('request', { phone_number: formattedPhone });
+    if (generation !== getSessionGeneration() || operatorSwitching || !sameFacilityUrl(__currentConfig?.url, targetFacilityUrl))
+      return { success: false, error: t('errors.auth.sessionChanged') };
+
+    const responseData = await operatorOtpRequest(
+      'request',
+      { phone_number: formattedPhone },
+      { generation, expectedFacilityUrl: targetFacilityUrl }
+    );
     const isSuccess = responseData.success === true;
 
     if (isSuccess) {
       // Record successful OTP request for rate limiting
       await recordOTPRequest(formattedPhone);
-      if (generation !== getSessionGeneration() || operatorSwitching)
+      if (generation !== getSessionGeneration() || operatorSwitching || !sameFacilityUrl(__currentConfig?.url, targetFacilityUrl))
         return { success: false, error: t('errors.auth.sessionChanged') };
 
       return { success: true, data: responseData };
@@ -911,6 +961,8 @@ export const signInWithPhone = async (phone: string) => {
       return { success: false, error: errorMsg };
     }
   } catch (error) {
+    if (isGateSignal(error) || getAppErrorCode(error) === 'SESSION_CHANGED')
+      return { success: false, error: t('errors.auth.sessionChanged') };
     authLogger.error('Send OTP exception:');
     return { success: false, error: t('errors.auth.otpSendFailed') };
   }
@@ -1036,11 +1088,12 @@ export function deviceExpiry(
  * too, not only forgotten by this device.
  */
 async function startNewSession(): Promise<number> {
+  const facilityUrl = __currentConfig?.url;
   const previous = serializeCredentials(readStoredToken);
   const generation = advanceSessionGeneration();
   await serializeCredentials(clearStoredTokensAndAnnounce);
   const replaced = (await previous).refreshToken;
-  if (replaced) void revokeSession(replaced);
+  if (replaced) void revokeSession(replaced, facilityUrl);
   return generation;
 }
 
@@ -1097,6 +1150,10 @@ export function sessionIdOf(accessToken: string): string | null {
   }
 }
 
+const isStaleSignIn = (generation: number, expectedFacilityUrl?: string): boolean =>
+  generation !== getSessionGeneration() ||
+  (expectedFacilityUrl !== undefined && !sameFacilityUrl(__currentConfig?.url, expectedFacilityUrl));
+
 /**
  * What a facility's successful sign-in answer leads to, whichever way the
  * person proved who they are (the facility's SMS code in `operator-otp/verify`,
@@ -1104,7 +1161,13 @@ export function sessionIdOf(accessToken: string): string | null {
  * `action: "pending"` keeps the enrollment token for the waiting screen;
  * `action: "login"` stores the session and caches the profile.
  */
-async function completeOperatorSignIn(data: Record<string, unknown>, generation: number): Promise<AuthResult> {
+async function completeOperatorSignIn(
+  data: Record<string, unknown>,
+  generation: number,
+  expectedFacilityUrl?: string
+): Promise<AuthResult> {
+  if (isStaleSignIn(generation, expectedFacilityUrl))
+    return { success: false, error: t('errors.auth.sessionChanged') };
   if (data.action === 'pending') {
     const enrollmentToken = data.enrollment_token;
     if (typeof enrollmentToken !== 'string' || !enrollmentToken)
@@ -1112,9 +1175,9 @@ async function completeOperatorSignIn(data: Record<string, unknown>, generation:
     // Written in the credential queue and checked again afterwards, like storeTokens: a switch
     // that began meanwhile must not leave this facility's enrollment token under the next one.
     const kept = await serializeCredentials(async () => {
-      if (generation !== getSessionGeneration()) return false;
+      if (isStaleSignIn(generation, expectedFacilityUrl)) return false;
       await SecureStore.setItemAsync(SECURE_KEYS.ENROLLMENT_TOKEN, enrollmentToken);
-      if (generation === getSessionGeneration()) return true;
+      if (!isStaleSignIn(generation, expectedFacilityUrl)) return true;
       await clearPendingEnrollment().catch(() => {});
       return false;
     });
@@ -1161,16 +1224,34 @@ async function completeOperatorSignIn(data: Record<string, unknown>, generation:
   // Expiry on the device clock
   const expiresAt = deviceExpiry(validation, session);
 
+  const discardStaleSession = async (): Promise<AuthResult> => {
+    if (generation === getSessionGeneration()) {
+      try {
+        await clearStoredTokens();
+      } catch {
+        // Best-effort cleanup after a switch; the facility has already moved on.
+      }
+    }
+    return { success: false, error: t('errors.auth.sessionChanged') };
+  };
+
+  if (isStaleSignIn(generation, expectedFacilityUrl))
+    return { success: false, error: t('errors.auth.sessionChanged') };
+
   // Store the JWT tokens
   await storeTokens(accessTokenStr, refreshTokenStr, expiresAt, generation);
   lastIssued = { token: accessTokenStr, at: Date.now() };
+  if (isStaleSignIn(generation, expectedFacilityUrl)) return discardStaleSession();
   // The warehouse network key of this session (WH-133). A sign-in without one, or one that cannot be kept, still
   // signs in: the phone then uses only the internet until `get-config` brings the key.
   await keepLanKeyOfSignIn(session as { lan_key_id?: unknown; lan_key?: unknown }, accessTokenStr, generation);
+  if (isStaleSignIn(generation, expectedFacilityUrl)) return discardStaleSession();
   await clearPendingEnrollment();
 
   // Clear cached authenticated client so it picks up the new token
   clearAuthenticatedClientCache();
+
+  if (isStaleSignIn(generation, expectedFacilityUrl)) return discardStaleSession();
 
   // Fetch customer assignments and cache profile with them
   let userProfileWithCustomers = user;
@@ -1190,11 +1271,11 @@ async function completeOperatorSignIn(data: Record<string, unknown>, generation:
     } catch (err) {
       authLogger.warn('Failed to fetch customer assignments:');
     }
+    if (isStaleSignIn(generation, expectedFacilityUrl)) return discardStaleSession();
     await cacheUserProfile(userProfileWithCustomers, generation);
   }
 
-  if (generation !== getSessionGeneration())
-    return { success: false, error: t('errors.auth.sessionChanged') };
+  if (isStaleSignIn(generation, expectedFacilityUrl)) return discardStaleSession();
   return {
     success: true,
     data: {
@@ -1229,25 +1310,48 @@ async function completeOperatorSignIn(data: Record<string, unknown>, generation:
 export const verifyOTP = async (
   phone: string,
   token: string,
-  userName?: string
+  userName?: string,
+  expectedFacilityUrl?: string
 ): Promise<AuthResult> => {
+  // Capture the target facility synchronously before any await so a switch during the device-name read
+  // or session start can never send the phone number and code to a newly opened facility.
+  const targetFacilityUrl = expectedFacilityUrl ?? __currentConfig?.url;
+  if (!__currentConfig) {
+    return {
+      success: false,
+      error: expectedFacilityUrl ? t('errors.auth.sessionChanged') : t('errors.auth.otpVerificationFailed'),
+    };
+  }
+  if (!sameFacilityUrl(__currentConfig.url, targetFacilityUrl)) {
+    return { success: false, error: t('errors.auth.sessionChanged') };
+  }
   // Read the device name before the session starts: nothing may wait between taking the generation and the post,
   // so the number and code go only to the facility this sign-in began at.
   const deviceName = await deviceNameField();
+  if (operatorSwitching || !sameFacilityUrl(__currentConfig?.url, targetFacilityUrl)) {
+    return { success: false, error: t('errors.auth.sessionChanged') };
+  }
   const generation = await startNewSession();
+  if (operatorSwitching || !sameFacilityUrl(__currentConfig?.url, targetFacilityUrl) || generation !== getSessionGeneration()) {
+    return { success: false, error: t('errors.auth.sessionChanged') };
+  }
   try {
     const formattedPhone = formatPhoneNumber(phone);
 
-    const rpcResponse = await operatorOtpRequest('verify', {
-      phone_number: formattedPhone,
-      otp_code: token,
-      ...(userName ? { name: userName } : {}),
-      ...deviceName,
-    });
+    const rpcResponse = await operatorOtpRequest(
+      'verify',
+      {
+        phone_number: formattedPhone,
+        otp_code: token,
+        ...(userName ? { name: userName } : {}),
+        ...deviceName,
+      },
+      { generation, expectedFacilityUrl: targetFacilityUrl }
+    );
 
-    if (generation !== getSessionGeneration()) {
+    if (generation !== getSessionGeneration() || !sameFacilityUrl(__currentConfig?.url, targetFacilityUrl)) {
       const refresh = (rpcResponse.data?.session as { refresh_token?: unknown } | undefined)?.refresh_token;
-      if (typeof refresh === 'string') await revokeSession(refresh);
+      if (typeof refresh === 'string') await revokeSession(refresh, targetFacilityUrl);
       return { success: false, error: t('errors.auth.sessionChanged') };
     }
     const isSuccess = rpcResponse?.success === true;
@@ -1261,8 +1365,11 @@ export const verifyOTP = async (
       return { success: false, error: errorMsg };
     }
 
-    return await completeOperatorSignIn(rpcResponse.data, generation);
+    return await completeOperatorSignIn(rpcResponse.data, generation, targetFacilityUrl);
   } catch (error) {
+    if (isGateSignal(error) || getAppErrorCode(error) === 'SESSION_CHANGED') {
+      return { success: false, error: t('errors.auth.sessionChanged') };
+    }
     authLogger.error('OTP verification exception:');
     return { success: false, error: t('errors.auth.otpVerificationFailed') };
   }
@@ -1319,17 +1426,19 @@ export const exchangeCentralIdentity = async (
   identityToken: string,
   options?: { otpCode?: string }
 ): Promise<CentralExchangeResult> => {
+  const targetFacilityUrl = __currentConfig?.url;
   const generation = await startNewSession();
   try {
     const { response, result } = await operatorFunctionPost(
       'central-exchange',
       { identity_token: identityToken, ...(options?.otpCode ? { otp_code: options.otpCode } : {}), ...(await deviceNameField()) },
       { mutation: true, honorSwitch: true },
-      generation
+      generation,
+      targetFacilityUrl
     );
-    if (generation !== getSessionGeneration()) {
+    if (isStaleSignIn(generation, targetFacilityUrl)) {
       const refresh = (result?.data?.session as { refresh_token?: unknown } | undefined)?.refresh_token;
-      if (typeof refresh === 'string') await revokeSession(refresh);
+      if (typeof refresh === 'string') await revokeSession(refresh, targetFacilityUrl);
       return { success: false, code: 'session_changed' };
     }
     if (!response.ok || result?.success !== true || !result.data) {
@@ -1340,9 +1449,9 @@ export const exchangeCentralIdentity = async (
       return { success: false, code, ...(retryAfterSeconds ? { retryAfterSeconds } : {}) };
     }
     // A session that could not be stored is not a lost connection.
-    const completed = await completeOperatorSignIn(result.data, generation).catch(() => null);
+    const completed = await completeOperatorSignIn(result.data, generation, targetFacilityUrl).catch(() => null);
     if (completed?.success) return completed;
-    return { success: false, code: generation !== getSessionGeneration() ? 'session_changed' : 'failed' };
+    return { success: false, code: isStaleSignIn(generation, targetFacilityUrl) ? 'session_changed' : 'failed' };
   } catch (error) {
     if (isGateSignal(error) || getAppErrorCode(error) === 'SESSION_CHANGED') return { success: false, code: 'session_changed' };
     return { success: false, code: 'network' };
@@ -1378,17 +1487,19 @@ const BREAK_GLASS_NAMED: readonly BreakGlassFailure[] = ['code_used', 'code_expi
  * A session whose end cannot be stored is not kept: it would not end.
  */
 export const breakGlassSignIn = async (phone: string, code: string): Promise<BreakGlassResult> => {
+  const targetFacilityUrl = __currentConfig?.url;
   const generation = await startNewSession();
   try {
     const { response, result } = await operatorFunctionPost(
       'operator-otp/break-glass',
       { phone_number: formatPhoneNumber(phone), code, ...(await deviceNameField()) },
       { mutation: true, honorSwitch: true },
-      generation
+      generation,
+      targetFacilityUrl
     );
-    if (generation !== getSessionGeneration()) {
+    if (isStaleSignIn(generation, targetFacilityUrl)) {
       const refresh = (result?.data?.session as { refresh_token?: unknown } | undefined)?.refresh_token;
-      if (typeof refresh === 'string') await revokeSession(refresh);
+      if (typeof refresh === 'string') await revokeSession(refresh, targetFacilityUrl);
       return { success: false, reason: 'session_changed' };
     }
     if (!response.ok || result?.success !== true || !result.data) {
@@ -1405,7 +1516,7 @@ export const breakGlassSignIn = async (phone: string, code: string): Promise<Bre
     // A code session without an end is not one the facility made: nothing here would sign it out.
     if (result.data.action !== 'login' || endsAt === null) {
       const refresh = (result.data.session as { refresh_token?: unknown } | undefined)?.refresh_token;
-      if (typeof refresh === 'string') void revokeSession(refresh);
+      if (typeof refresh === 'string') void revokeSession(refresh, targetFacilityUrl);
       return { success: false, reason: 'failed' };
     }
     // The end is written before the tokens, so a session that is stored always has its end. If it cannot be written
@@ -1414,18 +1525,18 @@ export const breakGlassSignIn = async (phone: string, code: string): Promise<Bre
     try {
       await storeSessionEnd(endsAt);
     } catch {
-      if (typeof refreshToken === 'string') await revokeSession(refreshToken);
+      if (typeof refreshToken === 'string') await revokeSession(refreshToken, targetFacilityUrl);
       return { success: false, reason: 'failed' };
     }
-    const completed = await completeOperatorSignIn(result.data, generation).catch(() => null);
+    const completed = await completeOperatorSignIn(result.data, generation, targetFacilityUrl).catch(() => null);
     if (!completed?.success) {
       // The tokens may already be stored (a later step failed). Remove them, and the stored end with them, and end the
       // session on the server, so a sign-in that was reported as failed leaves no session behind.
       if (generation === getSessionGeneration()) {
         await clearStoredTokens().catch(() => {});
-        if (typeof refreshToken === 'string') await revokeSession(refreshToken);
+        if (typeof refreshToken === 'string') await revokeSession(refreshToken, targetFacilityUrl);
       }
-      return { success: false, reason: generation !== getSessionGeneration() ? 'session_changed' : 'failed' };
+      return { success: false, reason: isStaleSignIn(generation, targetFacilityUrl) ? 'session_changed' : 'failed' };
     }
     return completed as AuthSuccessResult;
   } catch (error) {
@@ -1472,6 +1583,7 @@ export const pairedSignIn = async (session: Record<string, unknown>): Promise<Pa
 
 // Sign out helper - clear stored tokens and Supabase session
 export const signOut = async (options?: { localOnly?: boolean }) => {
+  const facilityUrl = __currentConfig?.url;
   // Queue the read before invalidating pending work; preserve the credential for
   // server revocation while local cleanup proceeds independently of the network.
   // Discovery of a replacement at the same URL must never disclose the old
@@ -1489,7 +1601,7 @@ export const signOut = async (options?: { localOnly?: boolean }) => {
   });
   const stored = await storedPromise;
   const cleared = await cleanup;
-  if (stored?.refreshToken) await revokeSession(stored.refreshToken);
+  if (stored?.refreshToken) await revokeSession(stored.refreshToken, facilityUrl);
   // `success` says whether this phone really removed the session from its secure storage.
   return { success: cleared };
 };
@@ -1523,9 +1635,16 @@ async function clearEndedSession(): Promise<boolean> {
   return cleared;
 }
 
-async function revokeSession(refreshToken: string) {
+async function revokeSession(refreshToken: string, expectedFacilityUrl?: string) {
   try {
-    await boundedAuthRPC('logout_session', { p_refresh_token: refreshToken });
+    if (expectedFacilityUrl !== undefined && !sameFacilityUrl(__currentConfig?.url, expectedFacilityUrl)) return;
+    await boundedAuthRPC(
+      'logout_session',
+      { p_refresh_token: refreshToken },
+      getSessionGeneration(),
+      AUTH_RPC_TIMEOUT_MS,
+      expectedFacilityUrl
+    );
   } catch {
     authLogger.warn(
       'Server logout unavailable; local credentials cleared.'
@@ -1678,6 +1797,7 @@ export const refreshCustomJWT = (): Promise<RefreshedSession | null> => {
 const refreshSession = async (
   generation: number
 ): Promise<RefreshedSession | null> => {
+  const facilityUrl = __currentConfig?.url;
   try {
     // Get stored refresh token from SecureStore
     let { refreshToken } = await getStoredToken();
@@ -1700,7 +1820,8 @@ const refreshSession = async (
           generation,
           // The repeat gets a short limit: the server answers it from what it
           // stored, and a start of the app must not wait twice as long.
-          repeated ? REFRESH_REPEAT_TIMEOUT_MS : AUTH_RPC_TIMEOUT_MS
+          repeated ? REFRESH_REPEAT_TIMEOUT_MS : AUTH_RPC_TIMEOUT_MS,
+          facilityUrl
         );
       } catch (error) {
         if (getAppErrorCode(error) !== 'TIMEOUT' || generation !== getSessionGeneration()) throw error;
@@ -1722,7 +1843,7 @@ const refreshSession = async (
 
       if (generation !== getSessionGeneration()) {
         if (responseData?.success && responseData.refresh_token)
-          await revokeSession(String(responseData.refresh_token));
+          await revokeSession(String(responseData.refresh_token), facilityUrl);
         return null;
       }
       if (error && isGatewayKeyRejection(error)) {

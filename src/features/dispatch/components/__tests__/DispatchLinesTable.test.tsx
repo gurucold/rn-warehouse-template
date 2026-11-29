@@ -1,0 +1,190 @@
+/**
+ * DispatchLinesTable (WH-444, design section 9 points 10-19; migrated from DispatchReviewStepTable + DispatchReviewStepRows):
+ * Two columns (Item, Qty) with total as the table's own footer row inside the card (`bodyScroll`).
+ * Closed row: 2 lines max — plain bold "A101/100 · Item · 50 kg" (not a hyperlink) + mark & rack (no "N left"), Qty
+ * number only. Tapping anywhere expands the row: full name, qty with unit, order's ask when it differs, Edit,
+ * View GRN (between Edit and Remove, spoken "View GRN A101", pushes /grn-details/<id>), Remove.
+ */
+import React from 'react';
+import { StyleSheet } from 'react-native';
+import { render, screen, userEvent, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { useDispatchLinesTable } from '@/features/dispatch/components/DispatchLinesTable';
+import { setLanguage } from '@/i18n';
+import type { DispatchItemData, OrderLotAsk } from '@/types/dispatch.types';
+import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
+
+jest.mock('@/store/hooks', () => ({
+  useAppDispatch: () => jest.fn(),
+  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+}));
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
+
+let lastOnEdit = jest.fn();
+let lastOnRemove = jest.fn();
+
+function Harness({
+  items,
+  isCreateMode = true,
+  orderLots = {},
+}: {
+  items: DispatchItemData[];
+  isCreateMode?: boolean;
+  orderLots?: Record<string, OrderLotAsk>;
+}) {
+  const { dataTable } = useDispatchLinesTable({
+    items,
+    isCreateMode,
+    orderLots,
+    onEdit: lastOnEdit,
+    onRemove: lastOnRemove,
+  });
+  return dataTable;
+}
+
+type El = ReturnType<typeof screen.getByText>;
+const hidden = { includeHiddenElements: true };
+const show = async (
+  items: DispatchItemData[],
+  opts: { isCreateMode?: boolean; orderLots?: Record<string, OrderLotAsk> } = {},
+) => {
+  await render(<Harness items={items} isCreateMode={opts.isCreateMode} orderLots={opts.orderLots} />);
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  lastOnEdit = jest.fn();
+  lastOnRemove = jest.fn();
+});
+afterEach(() => {
+  setLanguage('en');
+});
+
+const textOf = (element: El): string => [element.props.children].flat().join('').replace(/\u00A0/g, ' ');
+const textsIn = (element: El): string[] => within(element).queryAllByText(/./, hidden).map(textOf);
+const byId = (id: string) => screen.getByTestId(id, hidden);
+const table = () => byId('dispatch-items-table');
+const row = (id: string) => byId(`dispatch-items-line-${id}`);
+const headings = () => {
+  const all = textsIn(table());
+  const firstRowText = all.find((text) => text.startsWith('A'));
+  return firstRowText ? all.slice(0, all.indexOf(firstRowText)) : all;
+};
+
+const columnWidth = (node: El): number | undefined => {
+  for (let n: El | null = node; n; n = n.parent) {
+    const width = (StyleSheet.flatten(n.props.style) as { width?: unknown } | undefined)?.width;
+    if (typeof width === 'number') return width;
+  }
+  return undefined;
+};
+const textNode = (line: El, text: string) =>
+  within(line).queryAllByText(/./, hidden).filter((n) => textOf(n) === text)[0];
+
+const ordinary = () => [
+  reviewLine(1, { grn: 'A101', received: 100, quantity: 5 }) as DispatchItemData,
+  reviewLine(2, { grn: 'A102', received: 80, quantity: 7 }) as DispatchItemData,
+];
+
+describe('two-column layout and total footer', () => {
+  it('shows two columns (Item, Qty), plain bold GRN/received, truncated item name, plain weight, mark & rack, and numbers-only Qty', async () => {
+    await show(ordinary());
+
+    expect(headings()).toEqual(['Item', 'Qty']);
+    // Newest first: u2 before u1
+    expect(textsIn(row('u1'))).toEqual(['A101/100', ' · Fictional item 1', ' · 50 kg', 'M1', 'R1', '5']);
+    expect(textsIn(row('u2'))).toEqual(['A102/80', ' · Fictional item 2', ' · 50 kg', 'M2', 'R2', '7']);
+
+    const itemName = textNode(row('u1'), ' · Fictional item 1');
+    expect(itemName).toHaveProp('numberOfLines', 1);
+    expect(itemName).toHaveProp('ellipsizeMode', 'tail');
+
+    // GRN number is plain text, NOT a hyperlink button inside the closed row
+    expect(within(row('u1')).queryAllByRole('button')).toHaveLength(0);
+    // No "N left" on the closed row
+    expect(screen.queryByText(/left/)).not.toBeOnTheScreen();
+
+    // Qty column width is shared across header, rows, and total
+    const rowQtyWidth = columnWidth(textNode(row('u1'), '5'));
+    const totalQtyWidth = columnWidth(textNode(byId('dispatch-items-total'), '12'));
+    expect(rowQtyWidth).toBeGreaterThanOrEqual(64);
+    expect(totalQtyWidth).toBe(rowQtyWidth);
+  });
+
+  it('sums every line and counts lines and GRNs in the table footer row', async () => {
+    await show([...ordinary(), reviewLine(3, { grn: 'A101', received: 100, quantity: 9999 }) as DispatchItemData]);
+
+    const total = screen.getByLabelText('Total: 3 item lines from 2 GRNs, 10,011 bags dispatched', hidden);
+    expect(total).toBe(byId('dispatch-items-total'));
+    expect(textsIn(total)).toEqual(['Total', '3 item lines · 2 GRNs', '10,011']);
+  });
+});
+
+describe('spoken label and omitted empty values', () => {
+  it('each line is one element for a screen reader without stock count', async () => {
+    await show([reviewLine(1, { grn: 'A101', quantity: 5, stock: 40, mark: 'PM', weight: 50, received: 100, rack: 'R3' }) as DispatchItemData]);
+
+    expect(row('u1')).toHaveAccessibleName(
+      'GRN A101, Received 100 bags, Fictional item 1, Package mark PM, Rack R3, 50 kg each, 5 bags'
+    );
+  });
+
+  it('a line without a rack omits rack from the row and spoken label', async () => {
+    await show([reviewLine(1, { rack: '', received: 1677 }) as DispatchItemData]);
+
+    expect(textsIn(row('u1'))).not.toContain('—');
+    expect(row('u1')).toHaveAccessibleName(
+      'GRN A101, Received 1,677 bags, Fictional item 1, Package mark M1, 50 kg each, 5 bags'
+    );
+  });
+});
+
+describe('expanding a row and View GRN (point 19)', () => {
+  it('tapping anywhere on a closed row expands it to show full name, qty with unit, Edit, View GRN, and Remove', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    await show([reviewLine(1, { grn: 'A0298', received: 227, quantity: 4, name: 'Long Apple Name' }) as DispatchItemData]);
+
+    expect(screen.queryByTestId('dispatch-items-details-u1')).not.toBeOnTheScreen();
+
+    await user.press(row('u1'));
+
+    const details = screen.getByTestId('dispatch-items-details-u1');
+    expect(details).toBeOnTheScreen();
+    expect(within(details).getByText('Long Apple Name')).toBeOnTheScreen();
+    expect(within(details).getByText('4 bags')).toBeOnTheScreen();
+
+    const buttons = within(details).getAllByRole('button');
+    expect(buttons.map((b) => b.props.accessibilityLabel)).toEqual(['Edit', 'View GRN A0298', 'Remove']);
+
+    await user.press(screen.getByTestId('dispatch-items-grn-link-u1'));
+    expect(router.push).toHaveBeenCalledWith('/grn-details/g1');
+
+    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    expect(lastOnEdit).toHaveBeenCalledWith(expect.objectContaining({ unique_id: 'u1' }));
+
+    await user.press(screen.getByTestId('dispatch-items-remove-u1'));
+    expect(lastOnRemove).toHaveBeenCalledWith(expect.objectContaining({ unique_id: 'u1' }));
+  });
+
+  it('shows the order ask inside the open row only when it differs from the dispatched quantity', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const items = [
+      reviewLine(1, { quantity: 5 }) as DispatchItemData,
+      reviewLine(2, { quantity: 7 }) as DispatchItemData,
+    ];
+    await show(items, {
+      orderLots: {
+        l1: { requested: 10, defaultQuantity: 5 },
+        l2: { requested: 7, defaultQuantity: 7 },
+      },
+    });
+
+    await user.press(row('u1'));
+    expect(within(screen.getByTestId('dispatch-items-details-u1')).getByText('Order asks for 10 bags')).toBeOnTheScreen();
+
+    await user.press(row('u2'));
+    expect(within(screen.getByTestId('dispatch-items-details-u2')).queryByText(/Order asks/)).not.toBeOnTheScreen();
+  });
+});

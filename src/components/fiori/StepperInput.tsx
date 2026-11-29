@@ -11,6 +11,7 @@
  * `orientation="inline"` is the same two squares side by side at a fixed size (`INLINE_PAIR_WIDTH` wide, one touch
  * target tall), + then −, for a pair that sits right after a short field instead of filling a column.
  */
+import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useState, useRef } from 'react';
 import {
   View,
@@ -162,6 +163,7 @@ export const StepperInput: React.FC<StepperInputProps> = ({
                 onChangeText={handleInputChange}
                 onBlur={handleInputBlur}
                 keyboardType="decimal-pad"
+                {...NO_SUGGESTIONS}
                 selectTextOnFocus
                 returnKeyType="done"
                 onSubmitEditing={handleInputBlur}
@@ -260,6 +262,7 @@ export const StepperInput: React.FC<StepperInputProps> = ({
               onChangeText={handleInputChange}
               onBlur={handleInputBlur}
               keyboardType="decimal-pad"
+              {...NO_SUGGESTIONS}
               selectTextOnFocus
               returnKeyType="done"
               onSubmitEditing={handleInputBlur}

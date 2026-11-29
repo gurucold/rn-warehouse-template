@@ -35,6 +35,7 @@ jest.mock('@/store/hooks', () => ({
 }));
 jest.mock('expo-router', () => ({ router: { replace: jest.fn() }, useLocalSearchParams: () => ({}) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('@react-native-community/netinfo', () => require('@react-native-community/netinfo/jest/netinfo-mock'));
 jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
 jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'ScrollView' }));
 jest.mock('@/components/CustomerSearchBottomSheet', () => ({
@@ -61,29 +62,21 @@ const showOptional = async () => {
 beforeEach(() => { setLanguage('en'); reset(); });
 
 describe('GRN step 1 field blocks', () => {
-  it('GRN number: the block holds the box, its error and the number note, and no other field', async () => {
+  it('has no GRN number or Date fields on step 1 (moved to the header, WH-447)', async () => {
     reset({ numberReason: 'TYPE_IT', validationErrors: { gr_no: 'GRN number is required' } });
     await mount();
-    const block = blockOf(input('GRN number'));
-    expect(block).not.toBeNull();
-    expect(inputsIn(block!)).toBe(1);
-    expect(wordsIn(block!)).toContain('GRN number is required');
-  });
+    expect(screen.queryByPlaceholderText('GRN####')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Type the GRN number.')).not.toBeOnTheScreen();
+    expect(screen.queryByText(/^Date/)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /Select date/i })).not.toBeOnTheScreen();
+    // Step 1 starts at Basic Information -> Sender / Customer; Vehicle registration is in its own block.
+    expect(screen.getByText('Sender *')).toBeOnTheScreen();
+    expect(screen.getByText('Customer *')).toBeOnTheScreen();
 
-  it('GRN number: the number note is inside the block', async () => {
-    reset({ numberReason: 'TYPE_IT' });
-    await mount();
-    const block = blockOf(input('GRN number'))!;
-    expect(block).not.toBeNull();
-    expect(wordsIn(block).join(' ')).toContain('Type the GRN number.');
-  });
-
-  it('GRN number: the "number locked" line of a saved GRN is inside the block', async () => {
+    await screen.unmount();
     reset({ isCreateMode: false, header: { gr_no: 'GRN0001', date: '2026-09-30T00:00:00Z', registration: '', note: '', leon: false } });
     await mount();
-    const block = blockOf(input('GRN number'))!;
-    expect(block).not.toBeNull();
-    expect(wordsIn(block)).toContain(tr('grn.refusal.numberLocked'));
+    expect(screen.queryByText(tr('grn.refusal.numberLocked'))).not.toBeOnTheScreen();
   });
 
   it('Vehicle registration: the input has a marked block of its own, apart from the other fields', async () => {
@@ -103,11 +96,11 @@ describe('GRN step 1 field blocks', () => {
     expect(wordsIn(block!).join(' ')).toMatch(/3\/280/);
   });
 
-  it('the three blocks are three different views', async () => {
+  it('the two step-1 blocks are two different views', async () => {
     await mount();
     await showOptional();
-    const blocks = [input('GRN number'), input('Vehicle registration box'), input(tr('common.notes'))].map(blockOf);
+    const blocks = [input('Vehicle registration box'), input(tr('common.notes'))].map(blockOf);
     expect(blocks.every((b) => b !== null)).toBe(true);
-    expect(new Set(blocks).size).toBe(3);
+    expect(new Set(blocks).size).toBe(2);
   });
 });

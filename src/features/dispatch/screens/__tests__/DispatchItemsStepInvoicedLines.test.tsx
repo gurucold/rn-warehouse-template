@@ -34,6 +34,8 @@ const PLAIN = line('line-2', 'lot-2');
 const mockForm = {
   header: { disp_no: 'DD0001', customer_id: CUSTOMER, customer_name: 'Example Traders' },
   items: [] as DispatchItemData[],
+  images: [],
+  validationErrors: {},
   heldBags: {} as Record<string, number>,
   isCreateMode: false,
   addFormItems: jest.fn(),
@@ -45,7 +47,8 @@ const mockForm = {
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
 jest.mock('@/hooks/useDispatchForm', () => ({ useDispatchForm: () => mockForm }));
 jest.mock('expo-router', () => {
@@ -57,29 +60,26 @@ jest.mock('expo-router', () => {
     useFocusEffect: (callback: () => void | (() => void)) => require('react').useEffect(callback, [callback]),
   };
 });
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
-jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
+jest.mock('react-native-keyboard-aware-scroll-view', () => {
+  const ReactMock = require('react');
+  return {
+    KeyboardAwareScrollView: ReactMock.forwardRef((props: { children?: unknown }, ref: unknown) => {
+      ReactMock.useImperativeHandle(ref, () => ({ scrollToPosition: jest.fn() }));
+      return ReactMock.createElement('KeyboardAwareScrollView', null, props.children);
+    }),
+  };
+});
 jest.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: 'ConfirmDialog' }));
 jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: 'SwipeableFormStep' }));
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: 'DispatchStepIndicator', dispatchSteps: () => [] }));
-jest.mock('@/features/dispatch/components', () => ({
-  GRNAutocompleteBottomSheet: 'GRNAutocompleteBottomSheet',
-  GRNItemBottomSheet: 'GRNItemBottomSheet',
-  LotBottomSheet: 'LotBottomSheet',
-  // A stand-in with one button per saved line, each calling the step's own onEditItem with that line.
-  ItemsSummaryBottomSheet: ({ items, onEditItem }: { items: DispatchItemData[]; onEditItem: (item: DispatchItemData) => void }) => {
-    const { createElement } = jest.requireActual('react');
-    const { Pressable, Text } = jest.requireActual('react-native');
-    return items.map((item) =>
-      createElement(
-        Pressable,
-        { key: item.unique_id, accessibilityRole: 'button', accessibilityLabel: `Edit ${item.unique_id}`, onPress: () => onEditItem(item) },
-        createElement(Text, null, item.unique_id),
-      ),
-    );
-  },
-}));
+jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({ ChooseGoodsSheet: () => null }));
 jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 
@@ -95,18 +95,23 @@ beforeEach(async () => {
     },
   } as unknown as Awaited<ReturnType<typeof getGRNDetailByNumber>>);
   await render(<DispatchItemsStep mode="edit" />);
+  jest.mocked(getGRNDetailByNumber).mockClear();
 });
 afterEach(() => jest.restoreAllMocks());
 
 it('a line on an invoice is read only: opening it says "This line can\'t be changed" and why, and loads nothing', async () => {
-  await userEvent.setup({ delay: 0 }).press(screen.getByRole('button', { name: 'Edit line-1' }));
+  const user = userEvent.setup({ delay: 0 });
+  await user.press(screen.getByTestId('dispatch-items-line-line-1'));
+  await user.press(screen.getByTestId('dispatch-items-edit-line-1'));
 
   expect(showAlert).toHaveBeenCalledWith("This line can't be changed", 'On invoice INV7. Delete or edit the invoice first.');
   expect(getGRNDetailByNumber).not.toHaveBeenCalled();
 });
 
 it('the other line of the same dispatch opens for editing', async () => {
-  await userEvent.setup({ delay: 0 }).press(screen.getByRole('button', { name: 'Edit line-2' }));
+  const user = userEvent.setup({ delay: 0 });
+  await user.press(screen.getByTestId('dispatch-items-line-line-2'));
+  await user.press(screen.getByTestId('dispatch-items-edit-line-2'));
 
   expect(showAlert).not.toHaveBeenCalled();
   expect(getGRNDetailByNumber).toHaveBeenCalledWith('G0311', true);

@@ -11,12 +11,15 @@ import { DispatchItemsStep } from '../DispatchItemsStep';
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
 jest.mock('@/hooks/useDispatchForm', () => ({
   useDispatchForm: () => ({
     header: { disp_no: 'DD0001', customer_id: 'c1', customer_name: 'Example Traders' },
     items: [],
+    images: [],
+    validationErrors: {},
     isCreateMode: true,
     addFormItems: jest.fn(),
     updateFormItem: jest.fn(),
@@ -30,30 +33,41 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({}),
   useFocusEffect: jest.fn(),
 }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
 jest.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: 'ConfirmDialog' }));
 jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: 'SwipeableFormStep' }));
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: () => null, dispatchSteps: () => [] }));
-jest.mock('@/features/dispatch/components', () => ({
-  GRNAutocompleteBottomSheet: () => null,
-  GRNItemBottomSheet: () => null,
-  LotBottomSheet: () => null,
-  ItemsSummaryBottomSheet: () => null,
+let mockSelectGoods: ((grn: unknown, lot: unknown) => void) | undefined;
+jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({
+  ChooseGoodsSheet: (props: { onSelect: typeof mockSelectGoods }) => {
+    mockSelectGoods = props.onSelect;
+    return null;
+  },
 }));
 jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 
 const bags = () => screen.getByLabelText('Bags to dispatch');
-// With no lot chosen the field is `editable={false}`, which userEvent and fireEvent honour (they would type nothing);
-// the field's own change handler is called, as the old test did.
 const type = async (text: string) => {
   await act(async () => { bags().props.onChangeText(text); });
 };
 
 beforeEach(async () => {
+  mockSelectGoods = undefined;
   await render(<DispatchItemsStep mode="create" />);
+  await act(async () => {
+    mockSelectGoods!(
+      { id: 'grn-1', gr_no: 'G0001', date: '2026-10-01', customer_id: 'c1', customer_name: 'Example Traders' },
+      { id: 'lot-1', item_id: 'i1', item_name: 'Example Potatoes', quantity: 50, stock: 30, package_mark: 'M1', packaging: 'bags', rack: 'R1', weight: 50 },
+    );
+  });
 });
 
 it('keeps "12.5" in the field as typed and says a whole number is needed; it does not become 12', async () => {

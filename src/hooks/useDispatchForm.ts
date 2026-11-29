@@ -865,9 +865,6 @@ export function useDispatchForm({
       case 2:
         router.replace(`${baseRoute}/step2`);
         break;
-      case 3:
-        router.replace(`${baseRoute}/step3`);
-        break;
     }
 
     return true;

@@ -1,6 +1,6 @@
 /** Gujarati text: grn. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { grn as source } from '../en/grn';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const grn: Translation<typeof source> = {
   offline: {
@@ -63,6 +63,9 @@ export const grn: Translation<typeof source> = {
     gettingNumber: 'આગળનો આવક પાવતી નંબર લાવી રહ્યા છીએ',
     numberPlaceholder: 'GRN####',
     dateLabel: 'તારીખ, {{date}}',
+    numberButton: 'આવક પાવતી નંબર {{number}}. બદલો',
+    dateButton: 'આવક પાવતીની તારીખ {{date}}. બદલો',
+    enterNumber: 'આવક પાવતી નંબર લખો',
     dateHint: 'તારીખ પસંદ કરવાનું કૅલેન્ડર ખોલે છે',
     selectDate: 'તારીખ પસંદ કરો',
     sender: 'મોકલનાર',
@@ -111,6 +114,7 @@ export const grn: Translation<typeof source> = {
       other: 'આઇટમ {{number}} માં ફેરફાર. સાચવેલી {{count}} આઇટમ જુઓ',
     },
     searchPlaceholder: 'આઇટમ શોધો',
+    searchFailed: 'આઇટમ શોધી શકાઈ નથી.',
     selectItemLabel: 'આઇટમ {{name}} પસંદ કરો',
     quantity: 'નંગ',
     quantityLocked: 'નંગ લૉક છે',
@@ -129,6 +133,12 @@ export const grn: Translation<typeof source> = {
     weightInputLabel: 'દરેકનું વજન, કિલોમાં',
     weightUnit: 'કિલો',
     floor: 'માળ',
+    floorPart: 'માળ, {{value}}',
+    chamberPart: 'ચેમ્બર, {{value}}',
+    partNotChosen: 'પસંદ કરેલ નથી',
+    floorRequired: 'માળ પસંદ કરો',
+    chamberRequired: 'ચેમ્બર પસંદ કરો',
+    partHint: 'કીબોર્ડ ઉપર વિકલ્પો બતાવે છે',
     mark: 'માર્કો',
     addMarkPhoto: 'માર્કાનો ફોટો ઉમેરો',
     removeMarkPhoto: 'માર્કાનો ફોટો {{position}} કાઢી નાખો',

@@ -13,6 +13,7 @@ const reset = (over: Record<string, unknown> = {}) => {
   Object.keys(mockForm).forEach((key) => delete mockForm[key]);
   Object.assign(mockForm, {
     header: { ...require('@/types/dispatch.types').createEmptyDispatchHeader(), disp_no: 'D/26-27/0001', disp_date: '2026-10-28', note: 'abc' },
+    images: [],
     validationErrors: {},
     isGeneratingNumber: false,
     isCreateMode: true,
@@ -27,7 +28,12 @@ const reset = (over: Record<string, unknown> = {}) => {
   }, over);
 };
 jest.mock('@/hooks/useDispatchForm', () => ({ useDispatchForm: () => mockForm }));
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() }, useLocalSearchParams: () => ({}), useFocusEffect: jest.fn() }));
+jest.mock('expo-router', () => ({
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: jest.fn(),
+  useNavigation: () => ({ addListener: jest.fn(() => () => {}) }),
+}));
 jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
 jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -36,15 +42,15 @@ jest.mock('@/features/grn/components/SupervisorBottomSheet', () => ({ Supervisor
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: () => null, dispatchSteps: () => [] }));
 jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@/components/WizardBottomBar', () => ({ __esModule: true, default: () => null }));
-// The vehicle box as a plain text input, so the focused input and its ancestors can be read.
-jest.mock('@/components/GhostTextInput', () => ({
-  GhostTextInput: (props: { accessibilityLabel: string; value: string }) =>
-    require('react').createElement(require('react-native').TextInput, { accessibilityLabel: props.accessibilityLabel, value: props.value }),
-}));
 jest.mock('@/services/vehicle-suggestion-service', () => ({ getTopVehicleSuggestion: jest.fn() }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1' } } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
@@ -53,13 +59,12 @@ const input = (label: string) => screen.getByLabelText(label);
 beforeEach(() => reset());
 
 describe('Dispatch step 1 field blocks', () => {
-  it('Dispatch number: the block holds the box and its error, and no other field', async () => {
+  it('Dispatch number: a refused number opens the header dialog with the box and its error (not a step-1 field block)', async () => {
     reset({ validationErrors: { disp_no: 'Dispatch number is required' } });
     await mount();
-    const block = blockOf(input('Dispatch number'));
-    expect(block).not.toBeNull();
-    expect(inputsIn(block!)).toBe(1);
-    expect(wordsIn(block!)).toContain('Dispatch number is required');
+    expect(input('Dispatch number')).toBeOnTheScreen();
+    expect(blockOf(input('Dispatch number'))).toBeNull();
+    expect(screen.getByText('Dispatch number is required')).toBeOnTheScreen();
   });
 
   it('Vehicle registration: the block holds the box and its error, and no other field', async () => {
@@ -73,7 +78,6 @@ describe('Dispatch step 1 field blocks', () => {
 
   it('Notes: the block holds the field and its count', async () => {
     await mount();
-    await userEvent.press(screen.getByRole('button', { name: tr('dispatch.form.showOptional') }));
     const block = blockOf(input(tr('common.notes')));
     expect(block).not.toBeNull();
     expect(inputsIn(block!)).toBe(1);

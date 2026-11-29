@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
-  Keyboard,
   Vibration,
   Platform,
 } from 'react-native';
@@ -36,7 +35,10 @@ import { useGRNForm } from '@/hooks';
 import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
+import { GrnNumberDateDialogs, useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
 import WizardBottomBar from '@/components/WizardBottomBar';
+import { useKeyboardShown } from '@/hooks/useKeyboardShown';
+import { KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { belowDispatchedMessage } from '@/features/grn/offline-edit/belowDispatched';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
@@ -167,6 +169,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   // Use consolidated form hook for shared logic
+  const form = useGRNForm({ mode, grnIdParam: id });
   const {
     header,
     items,
@@ -174,7 +177,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     tempGrnId,
     isCreateMode,
     resetFormState,
-  } = useGRNForm({ mode, grnIdParam: id });
+  } = form;
+  // The number and the date are the header's two buttons (WH-447).
+  const numberDate = useGrnNumberDate({ form, id: typeof id === 'string' ? id : undefined });
 
   const dispatch = useAppDispatch();
   // Edit only (get_grn_edit_state, backend migration 121): the GRN's live invoice, and per saved line what locks it
@@ -194,6 +199,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const recentLineId = useRef<string | null>(null);
   const hasSyncedFromRedux = useRef(false);
   const formRef = useRef<HorizontalItemFormRef>(null);
+  // Where the form's keyboard strip is drawn: on the keyboard's top edge (WH-442).
+  const stripSlotRef = useRef<KeyboardStripSlotHandle>(null);
+  const keyboardShown = useKeyboardShown();
 
   // The item as it was put into the form; `isItemDirty` compares the form with it.
   const baseline = useRef<ItemFormData>(currentItem);
@@ -414,7 +422,10 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       }
 
       // A saved line with a weight above the limit stays as it is: only a changed weight must come within it.
-      const errors = await validateItem(item, editingId !== null && item.weight === baseline.current.weight);
+      // The schema's errors, and what a line must hold besides (a Mark, a Floor and a Chamber, a weight above 0).
+      const schemaErrors = await validateItem(item, editingId !== null && item.weight === baseline.current.weight);
+      const requiredErrors = formRef.current?.requiredErrors() ?? {};
+      const errors = schemaErrors || Object.keys(requiredErrors).length > 0 ? { ...schemaErrors, ...requiredErrors } : null;
       if (errors) {
         // Only the errors are written: the typed values, the item being corrected and the baseline stay.
         setCurrentItem((prev) => ({ ...prev, errors }));
@@ -485,6 +496,28 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     } finally {
       committing.current = false;
     }
+  };
+
+  /**
+   * The check mark, Done on Mark and Add item: saves the line and, when it was saved, puts the cursor in Item for the
+   * next line with the keyboard still up (WH-442). A refused save leaves the cursor where the alert sends it.
+   */
+  const saveAndContinue = async (): Promise<void> => {
+    const saved = await commitOpenItem();
+    if (saved) formRef.current?.startNextLine();
+  };
+
+  /** The strip's "Review" while Mark holds a value: saves the line, then opens step 3. A refused save stays on the step. */
+  const saveAndReview = async (): Promise<void> => {
+    const now = latest.current;
+    if (now.isNavigating) return;
+    // A line nothing was entered in is not checked: Review opens with the saved lines (none: its own message).
+    if (!isItemDirty(now.currentItem, baseline.current)) {
+      continueTo({ to: 'review' }, now.savedItems);
+      return;
+    }
+    const lines = await commitOpenItem();
+    if (lines) continueTo({ to: 'review' }, lines);
   };
 
   /**
@@ -998,9 +1031,10 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         // job (the step before), so it is not given to the header.
         backOnFirstStep={isCreateMode ? undefined : { hasData: editChanged || isItemDirty(currentItem, baseline.current), enabled: false, exitRoute: '/(tabs)/grn' }}
         onStepPress={handleStepIndicatorPress}
-        grnNo={header.gr_no || undefined}
+        idLine={numberDate.idLine}
         isEditMode={!isCreateMode}
       />
+      <GrnNumberDateDialogs control={numberDate} />
 
       <View style={styles.formContent}>
         <HorizontalItemForm
@@ -1009,7 +1043,10 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           onFieldChange={updateFormField}
           onImagePick={handleCameraIconPress}
           onImageRemove={handleImageRemove}
-          onSaveItem={commitOpenItem}
+          stripSlot={stripSlotRef}
+          // After a save the cursor is in Item for the next line and the keyboard stays up (WH-442).
+          onSaveItem={() => { void saveAndContinue(); }}
+          onReviewItem={() => { void saveAndReview(); }}
           isQtyLocked={!isCreateMode && currentItemHasDispatches}
           onQtyLockedPress={handleQtyLockedPress}
           isItemLocked={itemLocked}
@@ -1022,14 +1059,15 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           isEditing={!!editingItemId}
           editingItemNumber={editingItemNumber}
           savedItemsCount={savedItems.length}
-          onViewAll={() => {
-            Keyboard.dismiss();
-            setTimeout(() => setShowItemsSummarySheet(true), 100);
-          }}
+          // The keyboard stays up on this step: nothing here closes it (Design 2.6).
+          onViewAll={() => setShowItemsSummarySheet(true)}
         />
       </View>
 
       {/* Back and Next ask about an item that was not checkmarked, as the step circles do */}
+      {/* Not shown while the keyboard is up, whichever field has the cursor (Design, WH-442): the strip never covers it
+          and it does not come and go between fields. The banner's check mark saves. */}
+      {!keyboardShown && (
       <WizardBottomBar
         currentStep={STEP_NUMBERS.ITEMS}
         totalSteps={GRN_STEP_COUNT}
@@ -1038,13 +1076,14 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         onNext={() => requestExit({ to: 'review' })}
         // Add item runs the check mark's check; while a saved item is corrected the same button is Save changes. It
         // stays pressable when the line is incomplete: the tap shows what is missing (owner decision D7).
-        onAdd={newLineNotice ? undefined : () => { void commitOpenItem(); }}
+        onAdd={newLineNotice ? undefined : () => { void saveAndContinue(); }}
         addLabel={editingItemId ? tr('components.wizard.saveChanges') : undefined}
         addDisabled={isNavigating}
         addTestID="grn-items-add"
         isLoading={isNavigating}
         loadingLabel={tr('grn.itemsStep.openingReview')}
       />
+      )}
 
       <ItemsSummaryBottomSheet
         isVisible={showItemsSummarySheet}
@@ -1057,6 +1096,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         lineLocks={lineLocks}
         removeBlockedReasons={removeBlockedReasons}
       />
+
+      {/* Drawn last, so it is over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
+      <KeyboardStripSlot ref={stripSlotRef} />
     </View>
   );
 }

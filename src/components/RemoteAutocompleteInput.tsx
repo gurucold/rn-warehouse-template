@@ -19,16 +19,19 @@ import {
   Pressable,
   ActivityIndicator,
   StyleSheet,
-  ViewStyle,
   Platform,
   Keyboard,
-  StyleProp,
+  type ViewStyle,
+  type StyleProp,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { normalizeDigits, t as tr } from '@/i18n';
 import type { TextInputRef } from '@/types/nativeRefs';
+import { createLogger, loggableError } from '@/utils/logger';
+
+const log = createLogger('autocomplete');
 
 const DROPDOWN_MAX_HEIGHT = 200;
 const CLEAR_HIT_SLOP = (touchTarget - iconSize.md) / 2;
@@ -36,6 +39,24 @@ const CLEAR_HIT_SLOP = (touchTarget - iconSize.md) / 2;
 // ============================================================================
 // TYPES
 // ============================================================================
+
+/** What the keyboard strip needs to draw the suggestions and to act on a tap. */
+export interface AutocompleteStripState<T> {
+  /** The field has the cursor and something is typed: the strip has a row to show. */
+  active: boolean;
+  loading: boolean;
+  items: T[];
+  /** The text as typed. */
+  query: string;
+  /** Chooses a suggestion (the keyboard stays up). */
+  select: (item: T) => void;
+  /** The footer action ("Add item"), when the field has one. */
+  addNew?: () => void;
+  /** The search could not be answered (not the same as finding nothing): `items` is empty and `retry` asks again. */
+  failed?: boolean;
+  /** Runs the same search again, at once. */
+  retry?: () => void;
+}
 
 interface RemoteAutocompleteInputProps<T> {
   /** The display value (text in input) */
@@ -65,8 +86,13 @@ interface RemoteAutocompleteInputProps<T> {
   containerStyle?: StyleProp<ViewStyle>;
   /** Custom input style */
   inputStyle?: StyleProp<ViewStyle>;
-  /** Place suggestions in normal layout inside a clipping scroll container. */
-  suggestionPlacement?: 'overlay' | 'inline';
+  /**
+   * Where the suggestions go: `overlay` (a list under the field), `inline` (the same, in normal layout), or `strip`
+   * (nothing is drawn here; the suggestions go to `onStripChange` for the keyboard strip, STYLE_GUIDE §5.2).
+   */
+  suggestionPlacement?: 'overlay' | 'inline' | 'strip';
+  /** With `strip`: the choices as they now stand, whenever they change. `active` is false when the strip has nothing to show. */
+  onStripChange?: (state: AutocompleteStripState<T>) => void;
   /** Custom dropdown list style */
   listStyle?: StyleProp<ViewStyle>;
   /** Debounce delay in milliseconds */
@@ -121,6 +147,7 @@ function RemoteAutocompleteInputInner<T>({
   inputStyle,
   listStyle,
   suggestionPlacement = 'overlay',
+  onStripChange,
   debounceMs = 400,
   minChars = 1,
   readOnly = false,
@@ -138,6 +165,8 @@ function RemoteAutocompleteInputInner<T>({
   const [isLoading, setIsLoading] = useState(false);
   const [showList, setShowList] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+  // The last search could not be answered; a new search or a clear replaces it.
+  const [searchFailed, setSearchFailed] = useState(false);
 
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Each keystroke, selection or clear takes a new id; a fetch whose id is no
@@ -170,19 +199,15 @@ function RemoteAutocompleteInputInner<T>({
   const hasValue = query.length > 0;
 
   // Sync internal query state when prop value changes
-  useEffect(() => {
-    if (value !== query) {
-      setQuery(value);
-    }
-  }, [value]);
+  const [syncedValue, setSyncedValue] = useState(value);
+  if (value !== syncedValue) {
+    setSyncedValue(value);
+    if (value !== query) setQuery(value);
+  }
 
-  // Debounced search function
-  const handleSearch = useCallback(
-    (text: string) => {
-      setQuery(text);
-      onTextChange?.(text);
-
-      // Supersede any armed or in-flight search for the previous text.
+  // Starts the search for `text` after `delay` ms, superseding any armed or in-flight one.
+  const startSearch = useCallback(
+    (text: string, delay: number) => {
       cancelPendingSearch();
       const requestId = searchRequestRef.current;
       const isCurrent = () => requestId === searchRequestRef.current;
@@ -190,6 +215,7 @@ function RemoteAutocompleteInputInner<T>({
       // If text is cleared or too short, hide list and return
       if (!text || text.length < minChars) {
         setSuggestions([]);
+        setSearchFailed(false);
         setShowList(false);
         setIsLoading(false);
         return;
@@ -197,25 +223,40 @@ function RemoteAutocompleteInputInner<T>({
 
       setShowList(true);
       setIsLoading(true);
+      setSearchFailed(false);
 
-      // Set new timeout
-      searchTimeoutRef.current = setTimeout(async () => {
+      searchTimeoutRef.current = setTimeout(() => {
         searchTimeoutRef.current = null;
-        try {
-          const results = await fetchData(normalizeDigits(text));
-          if (!isCurrent()) return;
-          setSuggestions(results);
-        } catch (err) {
-          if (!isCurrent()) return;
-          console.error('Autocomplete search failed:', err);
-          setSuggestions([]);
-        } finally {
-          if (isCurrent()) setIsLoading(false);
-        }
-      }, debounceMs);
+        void (async () => {
+          try {
+            const results = await fetchData(normalizeDigits(text));
+            if (!isCurrent()) return;
+            setSuggestions(results);
+          } catch (err) {
+            if (!isCurrent()) return;
+            log.warn('Autocomplete search failed', loggableError(err));
+            setSuggestions([]);
+            setSearchFailed(true);
+          } finally {
+            if (isCurrent()) setIsLoading(false);
+          }
+        })();
+      }, delay);
     },
-    [fetchData, minChars, debounceMs, cancelPendingSearch, onTextChange]
+    [fetchData, minChars, cancelPendingSearch]
   );
+
+  // Debounced search function
+  const handleSearch = useCallback(
+    (text: string) => {
+      setQuery(text);
+      onTextChange?.(text);
+      startSearch(text, debounceMs);
+    },
+    [startSearch, debounceMs, onTextChange]
+  );
+
+  const onStrip = suggestionPlacement === 'strip';
 
   const handleSelectItem = (item: T) => {
     cancelPendingSearch();
@@ -223,7 +264,8 @@ function RemoteAutocompleteInputInner<T>({
     onSelect(item);
     setSuggestions([]);
     setShowList(false);
-    Keyboard.dismiss();
+    // The strip is for entering line after line: the keyboard stays up (WH-442).
+    if (!onStrip) Keyboard.dismiss();
   };
 
   const pressFooterAction = () => {
@@ -231,9 +273,42 @@ function RemoteAutocompleteInputInner<T>({
     cancelPendingSearch();
     setIsLoading(false);
     setShowList(false);
-    Keyboard.dismiss();
+    // On the strip the keyboard stays up (WH-442); the sheet that opens returns the cursor to the field.
+    if (!onStrip) Keyboard.dismiss();
     footerAction.onPress(query);
   };
+
+  // The strip's actions are read through a ref, so what the strip holds stays the same between renders and a change
+  // is reported only when the choices themselves change.
+  const retrySearch = () => startSearch(normalizeDigits(query), 0);
+  const stripActions = useRef({ select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined, retry: retrySearch });
+  useEffect(() => {
+    stripActions.current = { select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined, retry: retrySearch };
+  });
+  const hasFooter = Boolean(footerAction);
+  const stripActive = onStrip && isFocused && showList && query.length >= minChars;
+  const stripSelect = useCallback((item: T) => stripActions.current.select(item), []);
+  const stripAddNew = useCallback(() => stripActions.current.addNew?.(), []);
+  const stripRetry = useCallback(() => stripActions.current.retry(), []);
+  useEffect(() => {
+    if (!onStrip) return;
+    onStripChange?.({
+      active: stripActive,
+      loading: isLoading,
+      items: suggestions,
+      query,
+      select: stripSelect,
+      addNew: hasFooter ? stripAddNew : undefined,
+      failed: searchFailed,
+      retry: stripRetry,
+    });
+  }, [onStrip, onStripChange, stripActive, isLoading, suggestions, query, hasFooter, stripSelect, stripAddNew, searchFailed, stripRetry]);
+  // The field goes away: the strip has nothing to show.
+  useEffect(() => () => {
+    onStripChange?.({ active: false, loading: false, items: [], query: '', select: () => undefined });
+    // Only when the field goes away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const footerRow = footerAction ? (
     <Pressable
@@ -252,6 +327,7 @@ function RemoteAutocompleteInputInner<T>({
     setIsLoading(false);
     setQuery('');
     setSuggestions([]);
+    setSearchFailed(false);
     setShowList(false);
     onSelect(null as unknown as T);
     inputRef.current?.focus();
@@ -385,7 +461,7 @@ function RemoteAutocompleteInputInner<T>({
       )}
 
       {/* Floating Suggestions List */}
-      {showList && suggestions.length > 0 && (
+      {!onStrip && showList && suggestions.length > 0 && (
         <View style={[styles.dropdownContainer, suggestionPlacement === 'inline' && styles.dropdownInline, listStyle]}>
           <FlatList
             data={suggestions}
@@ -414,7 +490,7 @@ function RemoteAutocompleteInputInner<T>({
       )}
 
       {/* Empty State */}
-      {showList && !isLoading && suggestions.length === 0 && query.length >= minChars && (
+      {!onStrip && showList && !isLoading && suggestions.length === 0 && query.length >= minChars && (
         <View
           style={[styles.dropdownContainer, suggestionPlacement === 'inline' && styles.dropdownInline, listStyle, styles.emptyState]}
           accessibilityLiveRegion="polite"
@@ -465,6 +541,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRadius: radius.field,
     minHeight: touchTarget,
     paddingHorizontal: space.md,
+    // The focus, error and read-only styles trade border width against this padding: the height never changes.
+    paddingVertical: 1,
     backgroundColor: t.surface.field,
     borderWidth: 1,
     borderColor: t.border.field,
@@ -473,16 +551,19 @@ const makeStyles = (t: ThemeTokens) => ({
     borderWidth: 2,
     borderColor: t.border.fieldFocus,
     paddingHorizontal: space.md - 1,
+    paddingVertical: 0,
   },
   fieldError: {
     borderWidth: 2,
     borderColor: t.status.negative.border,
     paddingHorizontal: space.md - 1,
+    paddingVertical: 0,
   },
   fieldReadOnly: {
     borderWidth: 0,
     backgroundColor: t.surface.fieldReadOnly,
     paddingHorizontal: space.md + 1,
+    paddingVertical: 2,
   },
   input: {
     ...typography.body,

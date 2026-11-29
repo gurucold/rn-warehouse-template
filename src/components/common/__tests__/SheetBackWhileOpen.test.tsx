@@ -14,7 +14,7 @@ import { SearchableBottomSheet } from '../SearchableBottomSheet';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '../../CustomerSearchBottomSheet';
 
 const mockModal = { present: jest.fn(), dismiss: jest.fn() };
-const mockSheet = { expand: jest.fn(), close: jest.fn() };
+const mockSheet = { expand: jest.fn(), close: jest.fn(), forceClose: jest.fn() };
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
@@ -56,7 +56,7 @@ jest.mock('@gorhom/bottom-sheet', () => {
     }),
     BottomSheetView: 'BottomSheetView',
     BottomSheetBackdrop: 'BottomSheetBackdrop',
-    BottomSheetTextInput: 'BottomSheetTextInput',
+    BottomSheetTextInput: require('react-native').TextInput,
     BottomSheetFlatList: 'BottomSheetFlatList',
   };
 });
@@ -135,7 +135,7 @@ describe('CustomerSearchBottomSheet (sender and customer pickers)', () => {
     await reportIndex(0);
     expect(back.count()).toBe(2);
     expect(back.press()).toBe(true);
-    expect(mockSheet.close).toHaveBeenCalledTimes(1);
+    expect(mockSheet.forceClose).toHaveBeenCalledTimes(1);
     expect(formBack).not.toHaveBeenCalled();
 
     await reportIndex(-1);

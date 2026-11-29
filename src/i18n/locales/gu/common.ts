@@ -24,6 +24,7 @@ export const common: Translation<typeof source> = {
   // Gujarati draft for the owner's wording review (2026-10-21): the button that opens a record named in an alert.
   open: 'ખોલો',
   ok: 'ઓકે',
+  locked: 'લૉક છે',
   yes: 'હા',
   no: 'ના',
   retry: 'ફરી પ્રયાસ કરો',

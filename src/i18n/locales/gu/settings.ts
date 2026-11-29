@@ -5,11 +5,20 @@ import type { Translation } from '@/i18n/types';
 export const settings: Translation<typeof source> = {
   copySpace: {
     // The phone copy's space, as a note under Account (WH-298; offline-capture.md 1.4).
+    // Said first in the footer while the copy is loaded and usable offline (WH-438; offline-capture.md 1.9).
+    ready: 'ઑફલાઇન કામ માટે તૈયાર.',
     footer: 'આ ફોનમાં માહિતી: {{size}}. ફોનમાં {{free}} ખાલી.',
   },
   title: 'સેટિંગ',
   profileHint: 'તમારી પ્રોફાઇલ ખોલે છે',
   profileRoleAtFacility: '{{role}} · {{facility}}',
+  groups: {
+    people: 'લોકો અને માલ',
+    setup: 'કોલ્ડ સ્ટોરેજની ગોઠવણ',
+    ratesSection: 'દર અને ઇન્વૉઇસ',
+    numbersSection: 'નંબર અને ફૉર્મ',
+    legalSection: 'કાનૂની',
+  },
   features: {
     title: 'વખારનાં સાધનો',
     customersSubtitle: 'જેમનો માલ તમે સાચવો છો તે ખેડૂતો અને વેપારી',

@@ -20,6 +20,7 @@ export const common = {
   close: 'Close',
   open: 'Open',
   ok: 'OK',
+  locked: 'locked',
   yes: 'Yes',
   no: 'No',
   retry: 'Try again',

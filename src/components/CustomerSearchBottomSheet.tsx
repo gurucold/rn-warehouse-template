@@ -22,6 +22,7 @@ import {
   Platform,
   ActivityIndicator,
   BackHandler,
+  Keyboard,
 } from 'react-native';
 import type { TextInputProps } from 'react-native';
 import BottomSheet, { BottomSheetBackdrop, BottomSheetBackdropProps, BottomSheetTextInput, BottomSheetFlatList } from '@gorhom/bottom-sheet';
@@ -97,7 +98,7 @@ export interface CustomerSearchBottomSheetRef {
 export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef, CustomerSearchBottomSheetProps>(
     ({ onSelect, title = tr('customers.search.title'), includeInactive = false }, ref) => {
         const bottomSheetRef = useRef<BottomSheet>(null);
-        const searchInputRef = useRef<any>(null);
+        const searchInputRef = useRef<{ focus: () => void; blur: () => void } | null>(null);
         const insets = useSafeAreaInsets();
         const snapPoints = useMemo(() => ['70%', '90%'], []);
 
@@ -112,6 +113,18 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         // Only the newest search may set results or a failure.
         const latestSearch = useRef(0);
         const [isOpen, setIsOpen] = useState(false);
+        // Set when the sheet is asked to close (or has closed); only a deliberate open() clears it. While it is set, an index of
+        // 0 or more (the sheet re-snapping when the keyboard hides) neither marks the sheet open nor gives the search the cursor.
+        const closing = useRef(false);
+        // Close: the search lets go of the cursor and the keyboard goes first, then the sheet is force closed. `forceClose` makes the
+        // library ignore every re-evaluation that is not the user's while it runs: the keyboard hiding, or the screen resizing with it
+        // (a tab screen does), cannot snap the sheet back to a snap point and interrupt the close, so one tap is enough.
+        const closeSheet = useCallback(() => {
+            closing.current = true;
+            searchInputRef.current?.blur();
+            Keyboard.dismiss();
+            bottomSheetRef.current?.forceClose();
+        }, []);
 
         const t = useTokens();
         const styles = useThemedStyles(makeStyles);
@@ -126,14 +139,11 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 setSearchResults([]);
                 setSearchFailed(false);
                 loadRecentCustomers();
+                closing.current = false;
                 bottomSheetRef.current?.expand();
-                // Auto-focus search input after sheet animation
-                setTimeout(() => {
-                    searchInputRef.current?.focus();
-                }, 100);
             },
             close: () => {
-                bottomSheetRef.current?.close();
+                closeSheet();
             },
         }), []);
 
@@ -189,21 +199,42 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             const city = 'city' in customer ? customer.city : undefined;
             const mobile = 'mobile' in customer ? customer.mobile : undefined;
             await RecentCustomersService.addRecentCustomer(customer.value, customer.label, detail, userId);
-            bottomSheetRef.current?.close();
+            closeSheet();
             setSearchQuery('');
             setSearchResults([]);
             onSelect({ id: customer.value, name: customer.label, address: detail, city, mobile });
-        }, [onSelect, userId]);
+        }, [onSelect, userId, closeSheet]);
+
+        // The sheet reports its index. Index -1 means it is closed (by Close, the backdrop, a pull down or a pick): the
+        // keyboard goes with it. An index of 0 or more after a close was asked for is the sheet re-snapping when the keyboard
+        // hides: it is closed again, not marked open, so it cannot come back on screen.
+        const handleSheetChange = useCallback((index: number) => {
+            if (index < 0) {
+                closing.current = true;
+                Keyboard.dismiss();
+                setIsOpen(false);
+            } else if (closing.current) {
+                bottomSheetRef.current?.forceClose();
+            } else {
+                setIsOpen(true);
+            }
+        }, []);
+
+        // The search field takes the cursor once the sheet is open (its index is 0 or more), never on a timer: a sheet that
+        // did not open leaves no keyboard behind.
+        useEffect(() => {
+            if (isOpen && !closing.current) searchInputRef.current?.focus();
+        }, [isOpen]);
 
         // Android back closes the sheet first (style guide §15)
         useEffect(() => {
             if (!isOpen) return;
             const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-                bottomSheetRef.current?.close();
+                closeSheet();
                 return true;
             });
             return () => subscription.remove();
-        }, [isOpen]);
+        }, [isOpen, closeSheet]);
 
         // Backdrop: the scrim token carries its own opacity
         const renderBackdrop = useCallback(
@@ -248,7 +279,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 index={-1}
                 snapPoints={snapPoints}
                 enablePanDownToClose
-                onChange={index => setIsOpen(index >= 0)}
+                onChange={handleSheetChange}
                 backdropComponent={renderBackdrop}
                 backgroundStyle={styles.sheetBackground}
                 style={styles.sheetShadow}
@@ -260,7 +291,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                     <View style={styles.header}>
                         <Text style={styles.title} accessibilityRole="header">{title}</Text>
                         <Pressable
-                            onPress={() => bottomSheetRef.current?.close()}
+                            onPress={() => closeSheet()}
                             style={({ pressed }) => [
                                 styles.closeButton,
                                 pressed && styles.closeButtonPressed,

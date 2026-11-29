@@ -1,200 +1,56 @@
 /**
  * Settings screen: a grouped list on background.grouped (style guide §14.12).
  *
- * Sections, in order: the profile card; Warehouse tools (by role and the
- * facility's capabilities); Preferences (Appearance, Language on this phone and
- * Brand, each a row with its current value that opens a sheet); Account (the actions of useAccountActions, then
- * deletion); Help and about (Help, terms, privacy); Development (development
- * builds only); the app version.
+ * Top to bottom: the profile card; the group rows (People and goods, Temperature and humidity, Facility set-up,
+ * Preferences, Help and about), each opening its own page at `/settings-group/<id>`; Development (development builds
+ * only); the app version. A group with one row for this person shows that row itself; an empty group is not shown.
+ * The account actions are on the Profile and account screen (WH-431).
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import type { IconName } from '@/types/icon.types';
 import { useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
 import { useAppSelector } from '@/store/hooks';
-import { useTheme, useThemedStyles } from '@/hooks/useTheme';
-import { LANGUAGES, getLanguage, resolveLanguage, t, type AppLanguage, type LanguagePreference, type TranslationKey } from '@/i18n';
-import { getBrandPack, localized } from '@/theme/brandPack';
-import { useAppLanguage } from '@/i18n/useAppLanguage';
+import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { t } from '@/i18n';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
-import {
-  BRANDS,
-  getTokens,
-  iconSize,
-  layout,
-  radius,
-  space,
-  touchTarget,
-  typography,
-  type Brand,
-  type ThemeTokens,
-} from '@/theme/tokens';
-import type { ThemePreference } from '@/store/slices/themeSlice';
+import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { Avatar } from '@/components/ui';
 import { AppVersionFooter } from '@/components/AppVersionFooter';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { ConfirmInputDialog } from '@/components/ConfirmInputDialog';
 import { useAccountActions } from '@/features/account/useAccountActions';
 import { SettingsRow, SettingsSection } from '@/features/settings/components/SettingsList';
-import { PreferenceSheet } from '@/features/settings/components/PreferenceSheet';
-import {
-  rememberSheetAcrossRebuild,
-  takeRememberedSheet,
-  type PreferenceSheetId,
-} from '@/features/settings/preferenceSheetMemory';
+import { takeRememberedGroup } from '@/features/settings/preferenceSheetMemory';
+import { featureRows, settingsMenu, useWaitingRequests, visibleFeatures } from '@/features/settings/settingsMenu';
 import { roleLabel as roleName } from '@/utils/roleLabel';
-import { backendHasFeature } from '@/config/backendFeatures';
-import { settingsFeatureRows, type SettingsFeature } from '@/config/roles';
-import { getActiveOperatorServer } from '@/config/operatorServer';
-import { countPendingEnrollments } from '@/services/enrollmentReviewService';
 import { useFacilityCapabilities } from '@/hooks/useCapability';
-import { useCopySpaceText } from '@/hooks/usePhoneCopyStatus';
-
-const THEME_OPTIONS: {
-  value: ThemePreference;
-  label: TranslationKey;
-  icon: IconName;
-}[] = [
-  { value: 'system', label: 'settings.appearance.system', icon: 'cellphone' },
-  { value: 'light', label: 'settings.appearance.light', icon: 'white-balance-sunny' },
-  { value: 'dark', label: 'settings.appearance.dark', icon: 'weather-night' },
-];
-
-/** A brand's name in the app's language: Orange is in the translations, a pack's brand carries its own. */
-const brandName = (brand: Brand, language: AppLanguage): string =>
-  brand === 'orange' ? t('settings.brand.orange') : localized(getBrandPack(brand)?.name, language) || brand;
 
 const SettingsScreen: React.FC = () => {
   const { userProfile } = useAppSelector(state => state.auth);
   const needsConnection = useNeedsConnectionV3();
   const capabilities = useFacilityCapabilities();
-  // The space the phone copy takes, under Account (WH-298), for every role that has the copy.
-  const copySpace = useCopySpaceText();
   const insets = useSafeAreaInsets();
-  // Sign-out, leaving the facility and deletion: the same actions as Profile (§14.8).
+  const tokens = useTokens();
+  // Only for the profile card's facility name: the account actions are on Profile and account.
   const account = useAccountActions();
-  const {
-    preference: themePreference,
-    setPreference: setThemePreference,
-    isDarkMode,
-    brand,
-    setBrand,
-    resolvedMode,
-    tokens,
-  } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { language, preference: languagePreference, setPreference: setLanguagePreference } = useAppLanguage();
-  // A language change rebuilds this screen; the sheet that made it opens again.
-  const [sheet, setSheet] = useState<PreferenceSheetId | null>(takeRememberedSheet);
-  // How many access requests wait, read each time Settings is shown (administrators only). Null: none, or not readable.
-  const [waitingRequests, setWaitingRequests] = useState<number | null>(null);
+  const focused = useIsFocused();
 
-  const languageOptions: { value: LanguagePreference; label: string; accessibilityLabel: string; icon: IconName }[] = [
-    { value: 'system', label: t('settings.language.system'), accessibilityLabel: t('settings.language.system'), icon: 'cellphone' },
-    ...LANGUAGES.map(option => ({
-      ...option,
-      accessibilityLabel: t('settings.language.optionLabel', { language: option.label }),
-      icon: 'translate' as const,
-    })),
-  ];
-  const chooseLanguage = (next: LanguagePreference) => {
-    if (resolveLanguage(next) !== language) rememberSheetAcrossRebuild('language');
-    setLanguagePreference(next);
-  };
-
-  const hasBrandChoice = BRANDS.length > 1;
-  const brandSwatches = (option: Brand) => {
-    const swatch = getTokens(option, resolvedMode);
-    return (
-      <View style={styles.brandSwatches}>
-        <View style={[styles.brandSwatch, { backgroundColor: swatch.brand.fill }]} />
-        <View style={[styles.brandSwatch, { backgroundColor: swatch.brand.secondary }]} />
-      </View>
-    );
-  };
-
-  // Feature rows by role: the same table the server uses (src/config/roles.ts). A row of a
-  // capability this facility does not have (Sensors) is not shown.
-  const FEATURE_ROWS: Record<SettingsFeature, { icon: IconName; label: string; subtitle: string; value?: string; route: string }> = {
-    customers: { icon: 'account-outline', label: t('common.customers'), subtitle: t('settings.features.customersSubtitle'), route: '/customers' },
-    enrollmentReview: {
-      icon: 'account-plus-outline',
-      label: t('auth.review.screenTitle'),
-      subtitle: t('settings.features.enrollmentReviewSubtitle'),
-      value: waitingRequests ? t('settings.features.enrollmentReviewWaiting', { count: waitingRequests }) : undefined,
-      route: '/enrollment-review',
-    },
-    items: { icon: 'cube-outline', label: t('common.items'), subtitle: t('settings.features.itemsSubtitle'), route: '/items' },
-    users: { icon: 'account-circle-outline', label: t('users.list.title'), subtitle: t('settings.features.usersSubtitle'), route: '/users' },
-    standardRate: { icon: 'tag-multiple-outline', label: t('settings.features.standardRate'), subtitle: t('settings.features.standardRateSubtitle'), route: '/standard-rate' },
-    documentNumbering: {
-      icon: 'numeric',
-      label: t('settings.features.documentNumbers'),
-      subtitle: t('settings.features.documentNumbersSubtitle'),
-      route: '/document-numbering',
-    },
-    charging: {
-      icon: 'calculator-variant-outline',
-      label: t('settings.features.charging'),
-      subtitle: t('settings.features.chargingSubtitle'),
-      route: '/charging',
-    },
-    gstDetails: {
-      icon: 'file-percent-outline',
-      label: t('gst.settings.title'),
-      subtitle: t('gst.settings.subtitle'),
-      route: '/gst-details',
-    },
-    accountantExport: {
-      icon: 'book-open-page-variant-outline',
-      label: t('settings.accountantExport.title'),
-      subtitle: t('settings.accountantExport.help'),
-      route: '/accountant-export',
-    },
-    connectionHistory: {
-      icon: 'wifi-off',
-      label: t('connectionHistory.title'),
-      subtitle: t('connectionHistory.subtitle'),
-      route: '/connection-history',
-    },
-    rackPresets: {
-      icon: 'view-grid-outline',
-      label: t('settings.features.rackPresets'),
-      subtitle: t('settings.features.rackPresetsSubtitle'),
-      route: '/rack-presets',
-    },
-    sensors: { icon: 'thermometer', label: t('settings.features.sensors'), subtitle: t('settings.features.sensorsSubtitle'), route: '/sensors' },
-  };
-  // Document numbers needs the backend's numbering calls (migration 127): on an older backend the row would open to a
-  // "could not load" screen, so it is left out until the facility has upgraded.
-  // Rack buttons (migration 131) the same way: an older backend has no such setting, so there is no row.
-  const featureRows = settingsFeatureRows(userProfile?.role, capabilities).filter(
-    feature =>
-      (feature !== 'documentNumbering' || backendHasFeature('documentNumbering')) &&
-      (feature !== 'charging' || backendHasFeature('chargingRule')) &&
-      (feature !== 'gstDetails' || backendHasFeature('gstDocuments')) &&
-      (feature !== 'accountantExport' || backendHasFeature('accountantPack')) &&
-      (feature !== 'connectionHistory' || backendHasFeature('connectionHistory')) &&
-      (feature !== 'rackPresets' || backendHasFeature('rackPresets'))
+  // After a language change rebuilt the navigation, the Preferences page that made it opens again.
+  useFocusEffect(
+    useCallback(() => {
+      if (takeRememberedGroup() === 'preferences') router.push('/settings-group/preferences');
+    }, [])
   );
-  // The count is read from the server: with no connection the row shows none (WH-348, Product PQ2).
-  const showsRequests = featureRows.includes('enrollmentReview') && !needsConnection;
-  useFocusEffect(useCallback(() => {
-    if (!showsRequests) { setWaitingRequests(null); return undefined; }
-    let current = true;
-    countPendingEnrollments()
-      .then(count => { if (current) setWaitingRequests(count > 0 ? count : null); })
-      .catch(() => { if (current) setWaitingRequests(null); });
-    return () => { current = false; };
-  }, [showsRequests]));
 
-  // The server in use, named under "Change warehouse server" (as Help names the facility).
-  const activeServer = getActiveOperatorServer();
-  const serverName = activeServer ? activeServer.companyName || activeServer.displayName : '';
+  const features = visibleFeatures(userProfile?.role, capabilities);
+  // The count is read from the server each time Settings is shown: with no connection the row shows none (WH-348, PQ2).
+  const waitingRequests = useWaitingRequests(focused && features.includes('enrollmentReview') && !needsConnection);
+  const waitingText = waitingRequests ? t('settings.features.enrollmentReviewWaiting', { count: waitingRequests }) : undefined;
+  const rows = featureRows();
+  const menu = settingsMenu(features);
 
   // With central login the card also names the facility the person is in: "Admin · North Cold Store".
   const roleLabel = roleName(userProfile?.role);
@@ -202,9 +58,8 @@ const SettingsScreen: React.FC = () => {
     account.mode !== 'legacy' && account.facilityName
       ? t('settings.profileRoleAtFacility', { role: roleLabel, facility: account.facilityName })
       : roleLabel;
-  const profileName = userProfile?.name || t('users.fallbackName');
-  const themeLabel = t(THEME_OPTIONS.find(option => option.value === themePreference)?.label ?? 'settings.appearance.system');
-  const languageLabel = languageOptions.find(option => option.value === languagePreference)?.label ?? t('settings.language.system');
+  const storedName = userProfile?.name ?? '';
+  const profileName = storedName === '' ? t('users.fallbackName') : storedName;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -240,120 +95,38 @@ const SettingsScreen: React.FC = () => {
           <Icon name="chevron-right" size={iconSize.md} color={tokens.icon.secondary} />
         </Pressable>
 
-        {/* Warehouse tools: a customer account has none */}
-        {featureRows.length > 0 && (
-          <SettingsSection title={t('settings.features.title')} testID="settings-section-tools">
-            {featureRows.map((feature, index) => (
+        {/* The groups: each opens its page; a group of one row is that row */}
+        <SettingsSection testID="settings-section-groups">
+          {menu.map((entry, index) => {
+            const last = index === menu.length - 1;
+            if (entry.kind === 'feature') {
+              const row = rows[entry.feature];
+              return (
+                <SettingsRow
+                  key={entry.feature}
+                  testID={`settings-feature-${entry.feature}`}
+                  icon={row.icon}
+                  label={row.label}
+                  value={entry.feature === 'enrollmentReview' ? waitingText : undefined}
+                  onPress={() => router.push(row.route)}
+                  last={last}
+                />
+              );
+            }
+            return (
               <SettingsRow
-                key={feature}
-                testID={`settings-feature-${feature}`}
-                icon={FEATURE_ROWS[feature].icon}
-                label={FEATURE_ROWS[feature].label}
-                subtitle={FEATURE_ROWS[feature].subtitle}
-                value={FEATURE_ROWS[feature].value}
-                onPress={() => router.push(FEATURE_ROWS[feature].route as never)}
-                last={index === featureRows.length - 1}
+                key={entry.id}
+                testID={`settings-group-${entry.id}`}
+                icon={entry.icon}
+                label={entry.label}
+                subtitle={entry.summary}
+                subtitleLines={2}
+                value={entry.id === 'people' && entry.features.includes('enrollmentReview') ? waitingText : undefined}
+                onPress={() => router.push(`/settings-group/${entry.id}`)}
+                last={last}
               />
-            ))}
-          </SettingsSection>
-        )}
-
-        {/* Preferences: each row shows its value and opens a sheet */}
-        <SettingsSection title={t('settings.preferences.title')} testID="settings-section-preferences">
-          <SettingsRow
-            testID="settings-pref-appearance"
-            icon="theme-light-dark"
-            label={t('settings.appearance.title')}
-            value={themeLabel}
-            onPress={() => setSheet('appearance')}
-          />
-          <SettingsRow
-            testID="settings-pref-language"
-            icon="translate"
-            label={t('settings.language.rowLabel')}
-            value={languageLabel}
-            onPress={() => setSheet('language')}
-            last={!hasBrandChoice}
-          />
-          {/* Only a build with a second brand (a brand pack) offers a choice of colours. */}
-          {hasBrandChoice ? (
-            <SettingsRow
-              testID="settings-pref-brand"
-              leading={brandSwatches(brand)}
-              label={t('settings.brand.title')}
-              value={brandName(brand, language)}
-              onPress={() => setSheet('brand')}
-              last
-            />
-          ) : null}
-        </SettingsSection>
-
-        {/* Account */}
-        <SettingsSection title={t('settings.account.title')} footer={copySpace} testID="settings-section-account">
-          {account.mode === 'legacy' ? (
-            <SettingsRow
-              icon="server"
-              label={t('auth.server.change')}
-              subtitle={serverName ? t('settings.server.rowSubtitle', { facility: serverName }) : undefined}
-              onPress={() => router.push('/operator-server')}
-            />
-          ) : null}
-          {account.actions.map((action, index) => (
-            <SettingsRow
-              key={action.id}
-              testID={action.testID}
-              icon={action.icon}
-              label={action.label}
-              subtitle={action.subtitle}
-              subtitleTestID={action.subtitleTestID}
-              onPress={() => account.request(action.id)}
-              showChevron={false}
-              destructive={action.destructive}
-              last={!account.deletion.available && index === account.actions.length - 1}
-            />
-          ))}
-          {/* Not offered to a profile without a mobile number: the final step asks for it. */}
-          {account.deletion.available ? (
-            <SettingsRow
-              testID="account-delete"
-              icon="trash-can-outline"
-              label={account.deletion.label}
-              subtitle={account.deletion.checking ? t('common.checking') : account.deletion.subtitle}
-              onPress={account.deletion.open}
-              busy={account.deletion.checking}
-              showChevron={false}
-              destructive
-              last
-            />
-          ) : null}
-        </SettingsSection>
-
-        {/* Help and about. The two legal pages are not translated: in Gujarati the footer says so. */}
-        <SettingsSection
-          title={t('settings.help.sectionTitle')}
-          footer={getLanguage() === 'gu' ? t('auth.legal.englishOnly') : undefined}
-          testID="settings-section-help"
-        >
-          <SettingsRow
-            testID="settings-help"
-            icon="help-circle-outline"
-            label={t('settings.help.row')}
-            subtitle={t('settings.help.rowSubtitle')}
-            onPress={() => router.push('/help')}
-          />
-          <SettingsRow
-            icon="file-document-outline"
-            label={t('settings.about.terms')}
-            subtitle={t('settings.about.termsSubtitle')}
-            onPress={() => router.push('/terms-of-service')}
-          />
-          <SettingsRow
-            icon="shield-check-outline"
-            label={t('settings.about.privacy')}
-            subtitle={t('settings.about.privacySubtitle')}
-            onPress={() => router.push('/privacy-policy')}
-            last
-          />
+            );
+          })}
         </SettingsSection>
 
         {__DEV__ && (
@@ -370,53 +143,6 @@ const SettingsScreen: React.FC = () => {
 
         <AppVersionFooter />
       </ScrollView>
-
-      <PreferenceSheet
-        visible={sheet === 'appearance'}
-        testID="settings-sheet-appearance"
-        title={t('settings.appearance.title')}
-        options={THEME_OPTIONS.map(option => ({ value: option.value, label: t(option.label), icon: option.icon }))}
-        selected={themePreference}
-        onSelect={setThemePreference}
-        onClose={() => setSheet(null)}
-        notes={[
-          themePreference === 'system'
-            ? t(isDarkMode ? 'settings.appearance.footerSystemDark' : 'settings.appearance.footerSystemLight')
-            : t(themePreference === 'dark' ? 'settings.appearance.footerDark' : 'settings.appearance.footerLight'),
-        ]}
-      />
-      <PreferenceSheet
-        visible={sheet === 'language'}
-        testID="settings-sheet-language"
-        title={t('settings.language.rowLabel')}
-        options={languageOptions}
-        selected={languagePreference}
-        onSelect={chooseLanguage}
-        onClose={() => setSheet(null)}
-        notes={[
-          t(languagePreference === 'system' ? 'settings.language.footerSystem' : 'settings.language.footerChosen'),
-          t('settings.language.deviceNote'),
-        ]}
-      />
-      <PreferenceSheet
-        visible={hasBrandChoice && sheet === 'brand'}
-        testID="settings-sheet-brand"
-        title={t('settings.brand.title')}
-        options={BRANDS.map(option => ({
-          value: option,
-          label: brandName(option, language),
-          accessibilityLabel: t('settings.brand.optionLabel', { brand: brandName(option, language) }),
-          leading: brandSwatches(option),
-        }))}
-        selected={brand}
-        onSelect={setBrand}
-        onClose={() => setSheet(null)}
-        notes={[t('settings.brand.footer')]}
-      />
-
-      {/* Account dialogs (style guide §13.9) */}
-      <ConfirmDialog {...account.dialog} />
-      <ConfirmInputDialog {...account.deletion.dialog} />
     </View>
   );
 };
@@ -484,19 +210,6 @@ const makeStyles = (t: ThemeTokens) => ({
   profileRole: {
     ...typography.subhead,
     color: t.text.secondary,
-  },
-
-  // Brand swatches, drawn from each brand's own tokens
-  brandSwatches: {
-    flexDirection: 'row' as const,
-    gap: space.xxs,
-  },
-  brandSwatch: {
-    width: iconSize.sm,
-    height: iconSize.sm,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: t.border.separator,
   },
 });
 

@@ -1,6 +1,6 @@
 import 'react-native-gesture-handler';
 import '@/theme/builtBrandPack';
-import { LogBox, Platform, type AppStateStatus } from 'react-native';
+import { LogBox, Platform, type AppStateStatus, type ImageSourcePropType } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
 import * as NavigationBar from 'expo-navigation-bar';
 import Constants from 'expo-constants';
@@ -29,7 +29,7 @@ const buildSplashBackground: string | undefined = Constants.expoConfig?.backgrou
 // Set the native root background before React renders on supported platforms.
 // Android edge-to-edge mode rejects this call.
 if (Platform.OS !== 'android' && buildSplashBackground) {
-  SystemUI.setBackgroundColorAsync(buildSplashBackground);
+  void SystemUI.setBackgroundColorAsync(buildSplashBackground);
 }
 
 import React, { useCallback, useEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
@@ -77,7 +77,7 @@ import { OfflineBanner } from '@/components/OfflineBanner';
 import { OfflineStatusBar } from '@/components/OfflineStatusBar';
 import { PhoneCopyLifecycle } from '@/features/phone-copy/components/PhoneCopyLifecycle';
 import { useCopyFeatureOn, useCopySession, useEraseCopyForRole } from '@/hooks/usePhoneCopyStatus';
-import { useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
+import { useCopyBarDisplay, useCopyBarGate, useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
 import { useUnsentOnlyBar } from '@/features/unsent/useUnsentOnlyBar';
 import { BelowCopyBarContext, WindowInsetsContext, useBelowCopyBar } from '@/hooks/useBelowCopyBar';
 import UpgradingBanner from '@/components/UpgradingBanner';
@@ -150,6 +150,7 @@ if (process.env.EXPO_PUBLIC_SENTRY_DSN) {
 
 // Global error logger
 const errorLogger = createLogger('GlobalError');
+const bootstrapLogger = createLogger('Bootstrap');
 
 // Global error handler for uncaught exceptions
 // This catches errors that occur outside of React's error boundary
@@ -174,19 +175,29 @@ if (typeof ErrorUtils !== 'undefined' && ErrorUtils) {
   });
 }
 
+interface UnhandledRejectionEvent {
+  reason?: unknown;
+  promise?: Promise<unknown>;
+}
+
+interface GlobalWithRejection {
+  onunhandledrejection?: (event: UnhandledRejectionEvent) => void;
+}
+
 // Handle unhandled promise rejections
 if (typeof globalThis !== 'undefined') {
   // React Native uses a polyfill that exposes tracking-rejection event
-  const originalRejectionHandler = (globalThis as any).onunhandledrejection;
+  const rejectionGlobal = globalThis as unknown as GlobalWithRejection;
+  const originalRejectionHandler = rejectionGlobal.onunhandledrejection;
 
-  (globalThis as any).onunhandledrejection = (event: {
-    reason: any;
-    promise: Promise<any>;
-  }) => {
+  rejectionGlobal.onunhandledrejection = (event: UnhandledRejectionEvent) => {
     const reason = event?.reason;
+    const reasonObj = reason && typeof reason === 'object' ? (reason as { message?: unknown; stack?: unknown }) : null;
+    const message = typeof reasonObj?.message === 'string' && reasonObj.message ? reasonObj.message : String(reason);
+    const stack = typeof reasonObj?.stack === 'string' ? reasonObj.stack.substring(0, 500) : undefined;
     errorLogger.error('Unhandled promise rejection:', {
-      message: reason?.message || String(reason),
-      stack: reason?.stack?.substring(0, 500),
+      message,
+      stack,
     });
 
     // Send to GlitchTip crash reporting
@@ -287,7 +298,8 @@ export const createNavigationTheme = (t: ThemeTokens) => {
 };
 
 // Generic loading artwork; replace this asset when branding the template.
-const splashImage = require('../assets/splash-icon-1024.png');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const splashImage = require('../assets/splash-icon-1024.png') as ImageSourcePropType;
 
 // Splash/loading screen. Shown before the store is rehydrated, so it matches
 // the build-time native splash rather than a user-chosen brand.
@@ -324,9 +336,10 @@ function BelowOfflineBanner({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const isOffline = useIsOffline();
   const upgrading = useUpgrading();
-  // The phone copy's status bar (WH-298) is always there while the feature is on, and pads for the status bar itself.
+  // The phone copy's status bar (WH-298) pads for the status bar itself while it is drawn.
   const copyBar = useCopyFeatureOn();
-  // A customer account's bar is drawn only in its first-load states (WH-306): the inset follows what is drawn.
+  // The bar is quiet when all is well (WH-438) and a customer account's is drawn only in its first-load states
+  // (WH-306): the inset follows what is drawn, in this one place, and stays while the bar closes.
   const copyBarShown = useCopyBarShown();
   // With the copy off, unsent work still on the phone keeps its one-line bar (WH-301).
   const unsentOnlyBar = useUnsentOnlyBar();
@@ -426,7 +439,9 @@ export function NavigationStack({ screenBackground }: { screenBackground: string
 
       {/* Other screens */}
       <Stack.Screen name="settings" options={{ headerShown: false }} />
+      <Stack.Screen name="settings-group/[group]" options={{ headerShown: false }} />
       <Stack.Screen name="profile" options={{ headerShown: false }} />
+      <Stack.Screen name="signed-in-devices" options={{ headerShown: false }} />
       <Stack.Screen name="help" options={{ headerShown: false }} />
       <Stack.Screen name="customers" options={{ headerShown: false }} />
       <Stack.Screen name="sensors" options={{ headerShown: false }} />
@@ -463,7 +478,10 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
   // bar replaces the offline banner where the facility has the feature.
   const copySession = useCopySession();
   const copyBar = useCopyFeatureOn();
+  // The one driver of the bar's timers (WH-438); every other reader only reads.
+  useCopyBarGate();
   const copyBarShown = useCopyBarShown();
+  const copyBarDisplay = useCopyBarDisplay();
   const unsentOnlyBar = useUnsentOnlyBar();
   useEraseCopyForRole();
 
@@ -543,9 +561,10 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
   useEffect(() => {
     if (Platform.OS === 'android') {
       // The style names the button colour: light buttons on a dark background, dark buttons on light.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- navigation tests mock { setStyle }
       NavigationBar.setStyle(isDarkMode ? 'light' : 'dark');
     } else {
-      SystemUI.setBackgroundColorAsync(screenBackground);
+      void SystemUI.setBackgroundColorAsync(screenBackground);
     }
   }, [screenBackground, isDarkMode]);
 
@@ -580,7 +599,7 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
             <GestureHandlerRootView style={{ flex: 1 }}>
               <ForceUpdateModal />
               {/* The phone copy's bar where the feature is on (WH-298), today's banner elsewhere. */}
-              {copyBar ? copyBarShown ? <OfflineStatusBar /> : null : <OfflineBanner />}
+              {copyBar ? copyBarShown ? <OfflineStatusBar mode={copyBarDisplay.mode} closing={copyBarDisplay.closing} /> : null : <OfflineBanner />}
               {unsentOnlyBar ? <OfflineStatusBar unsentOnly /> : null}
               {copySession ? <PhoneCopyLifecycle /> : null}
               <UpgradingBanner belowCopyBar={copyBarShown || unsentOnlyBar} />
@@ -691,73 +710,21 @@ function BootstrapApp() {
     void recordStoreUnreadableTry().then(setSignInAgainOffered);
   }, []);
 
-  useEffect(() => {
-    // Documents handed to the share sheet in an earlier run are not session
-    // data for this one; remove them before anything else starts.
-    void sweepSharedDocuments();
-    // Photo files the app wrote (camera shots, prepared copies) that no form
-    // can still use: no form survives a restart, so those older than a week go.
-    void sweepLocalPhotoFiles();
-    // A facility session left on this phone for an earlier central sign-in
-    // (src/config/staleFacilitySession.ts) is ended now, and on every return below.
-    if (isCentralLoginConfigured()) void retryStaleFacilityCleanup(store.dispatch).catch(() => undefined);
-    void bootstrapApp();
-    // Once a day, on Wi-Fi with the internet up, the phone asks the warehouse network address whether it
-    // answers, so a broken fallback shows in Help before an outage (src/config/lanCheck.ts).
-    const stopLanCheck = startDailyLanCheck();
-    // Whenever the server gave no answer and the role is unconfirmed, the open session's writes wait for it to be
-    // read again (WH-353). Installed before the verifier below, which is what marks it on a return to the front.
-    const stopRoleHold = onRoleUnconfirmed(() => store.dispatch(holdWritesUntilRoleReread()));
-    const unsubscribe = onOperatorServerChange(() => { void bootstrapApp(); });
-    const removeVerifier = operatorResumeGate.installVerifier(async current => {
-      const run = bootstrapRun.current;
-      return verifyForegroundOperator(
-        () => current() && run === bootstrapRun.current,
-        clearReplacedOperatorInstance,
-        config => initializeSupabase(config.supabaseUrl, config.anonKey),
-        closeForOfflineLimit
-      );
-    });
-    // Suspend credentialed work for a real background stay only: not for the
-    // 'inactive' blip of a system dialog, and not for a camera, picker, share
-    // or multi-request upload round trip that returns within the grace window.
-    const resume = createResumeLifecycle({
-      gate: operatorResumeGate,
-      isHandoffActive: () => isNativeHandoffActive() || hasActiveOperatorMutation(),
-      initialState: AppState.currentState as AppStateStatus,
-    });
-    const lifecycle = AppState.addEventListener('change', state => {
-      // First, so a throwing listener cannot skip it. Runs on every change to active, including
-      // inactive -> active; that only costs a fresh read of the stored session on the next request (3 to 5 SecureStore reads).
-      if (state === 'active') invalidateStoredTokenCache();
-      resume(state);
-      // A central session whose store did not answer at start is read again now, and
-      // the cleanup of an earlier sign-in's facility session is tried again.
-      if (state === 'active' && isCentralLoginConfigured()) {
-        void retryCentralRestoreIfNeeded();
-        void retryStaleFacilityCleanup(store.dispatch).catch(() => undefined);
-      }
-    });
-    return () => {
-      bootstrapRun.current += 1;
-      lifecycle.remove(); removeVerifier(); unsubscribe(); stopLanCheck(); stopRoleHold(); operatorResumeGate.suspend();
-    };
-  }, []);
-
-  const bootstrapApp = async () => {
-    const run = ++bootstrapRun.current;
-    // A retry must leave the prior error state before starting. Otherwise a
-    // successful refresh completes behind the still-mounted error screen.
+  const resetBootstrapState = useCallback(() => {
     setConfigError(null);
     setPastOfflineLimit(false);
     setStoreUnreadable(false);
     setSignInAgainOffered(false);
     setServerUpgrading(false);
-    clearAppTooOld();
-    clearBackendTooOld();
     setIsReady(false);
     setNeedsSelection(false);
     setChangingServer(false);
+  }, []);
+
+  const bootstrapApp = useCallback(async () => {
+    const run = ++bootstrapRun.current;
+    clearAppTooOld();
+    clearBackendTooOld();
     // "Online" means the selected facility's server answers (src/config/netReachability.ts). It follows the
     // selected server from here on; the server saved on the phone is read inside verifySelectedOperator,
     // so it is applied again once that has run, whatever its outcome.
@@ -797,22 +764,23 @@ function BootstrapApp() {
         return;
       }
       const discovered = result.discovery;
-      console.log('[Bootstrap] Starting app bootstrap');
+      bootstrapLogger.info('Starting app bootstrap');
 
       // STEP 1: Fetch public config (always refresh to get latest keys)
-      console.log('[Bootstrap] Fetching public config from API...');
+      bootstrapLogger.info('Fetching public config from API...');
       let publicConfig;
       try {
         // Always refresh on app start to ensure we have the latest anon key
         publicConfig = discovered.config;
-        console.log('[Bootstrap] Config received:', {
+        bootstrapLogger.info('Config received:', {
           supabaseUrl: publicConfig.supabaseUrl,
           environment: publicConfig.environment,
           version: publicConfig.version,
         });
-      } catch (error: any) {
+      } catch (error: unknown) {
         // A server that does not answer is a handled state with its own screen, not a fault.
-        (isNetworkError(error) || isAppTooOld(error) ? console.log : console.error)('[Bootstrap] Config fetch failed:', error);
+        if (isNetworkError(error) || isAppTooOld(error)) bootstrapLogger.info('Config fetch failed:', error);
+        else bootstrapLogger.error('Config fetch failed:', error);
         setConfigError(
           translate('nav.bootstrap.unreachable')
         );
@@ -821,30 +789,28 @@ function BootstrapApp() {
       }
 
       // STEP 2: Initialize Supabase with fresh keys
-      console.log(
-        '[Bootstrap] Initializing Supabase client with fresh keys...'
-      );
+      bootstrapLogger.info('Initializing Supabase client with fresh keys...');
       try {
         initializeSupabase(publicConfig.supabaseUrl, publicConfig.anonKey);
-        console.log('[Bootstrap] Supabase client initialized successfully');
-      } catch (error: any) {
-        console.error('[Bootstrap] Supabase initialization failed:', error);
+        bootstrapLogger.info('Supabase client initialized successfully');
+      } catch (error: unknown) {
+        bootstrapLogger.error('Supabase initialization failed:', error);
         setConfigError(translate('nav.bootstrap.connectFailed'));
         setIsReady(true);
         return;
       }
 
-      console.log('[Bootstrap] Bootstrap complete - app ready');
+      bootstrapLogger.info('Bootstrap complete - app ready');
 
       // DEBUG: Add minimum splash display time to see the animation
       // Remove this in production
       if (__DEV__) {
-        console.log('[Bootstrap] Waiting for splash animation...');
+        bootstrapLogger.info('Waiting for splash animation...');
         await new Promise(resolve => setTimeout(resolve, 3000)); // 3 second minimum
       }
 
       if (run === bootstrapRun.current) { setConfigError(null); setIsReady(true); }
-    } catch (error: any) {
+    } catch (error: unknown) {
       // The facility is being updated: an expected answer, shown on its own screen and not logged as an error.
       if (run === bootstrapRun.current && isUpgradingAnswer(error)) {
         setServerUpgrading(true);
@@ -853,7 +819,8 @@ function BootstrapApp() {
         return;
       }
       // An unreachable server and a too-old app each have their own screen: only the unexpected is an error.
-      (isNetworkError(error) || isAppTooOld(error) ? console.log : console.error)('[Bootstrap] Unexpected bootstrap error:', error);
+      if (isNetworkError(error) || isAppTooOld(error)) bootstrapLogger.info('Unexpected bootstrap error:', error);
+      else bootstrapLogger.error('Unexpected bootstrap error:', error);
       if (run === bootstrapRun.current && isAppTooOld(error)) {
         reportAppTooOld(error);
         setIsReady(true);
@@ -871,7 +838,67 @@ function BootstrapApp() {
         setIsReady(true);
       }
     }
-  };
+  }, []);
+
+  const retryBootstrap = useCallback(() => {
+    // A retry must leave the prior error state before starting. Otherwise a
+    // successful refresh completes behind the still-mounted error screen.
+    resetBootstrapState();
+    return bootstrapApp();
+  }, [bootstrapApp, resetBootstrapState]);
+
+  useEffect(() => {
+    // Documents handed to the share sheet in an earlier run are not session
+    // data for this one; remove them before anything else starts.
+    void sweepSharedDocuments();
+    // Photo files the app wrote (camera shots, prepared copies) that no form
+    // can still use: no form survives a restart, so those older than a week go.
+    void sweepLocalPhotoFiles();
+    // A facility session left on this phone for an earlier central sign-in
+    // (src/config/staleFacilitySession.ts) is ended now, and on every return below.
+    if (isCentralLoginConfigured()) void retryStaleFacilityCleanup(store.dispatch).catch(() => undefined);
+    void Promise.resolve().then(() => bootstrapApp());
+    // Once a day, on Wi-Fi with the internet up, the phone asks the warehouse network address whether it
+    // answers, so a broken fallback shows in Help before an outage (src/config/lanCheck.ts).
+    const stopLanCheck = startDailyLanCheck();
+    // Whenever the server gave no answer and the role is unconfirmed, the open session's writes wait for it to be
+    // read again (WH-353). Installed before the verifier below, which is what marks it on a return to the front.
+    const stopRoleHold = onRoleUnconfirmed(() => store.dispatch(holdWritesUntilRoleReread()));
+    const unsubscribe = onOperatorServerChange(() => { void retryBootstrap(); });
+    const removeVerifier = operatorResumeGate.installVerifier(async current => {
+      const run = bootstrapRun.current;
+      return verifyForegroundOperator(
+        () => current() && run === bootstrapRun.current,
+        clearReplacedOperatorInstance,
+        config => initializeSupabase(config.supabaseUrl, config.anonKey),
+        closeForOfflineLimit
+      );
+    });
+    // Suspend credentialed work for a real background stay only: not for the
+    // 'inactive' blip of a system dialog, and not for a camera, picker, share
+    // or multi-request upload round trip that returns within the grace window.
+    const resume = createResumeLifecycle({
+      gate: operatorResumeGate,
+      isHandoffActive: () => isNativeHandoffActive() || hasActiveOperatorMutation(),
+      initialState: AppState.currentState as AppStateStatus,
+    });
+    const lifecycle = AppState.addEventListener('change', state => {
+      // First, so a throwing listener cannot skip it. Runs on every change to active, including
+      // inactive -> active; that only costs a fresh read of the stored session on the next request (3 to 5 SecureStore reads).
+      if (state === 'active') invalidateStoredTokenCache();
+      resume(state);
+      // A central session whose store did not answer at start is read again now, and
+      // the cleanup of an earlier sign-in's facility session is tried again.
+      if (state === 'active' && isCentralLoginConfigured()) {
+        void retryCentralRestoreIfNeeded();
+        void retryStaleFacilityCleanup(store.dispatch).catch(() => undefined);
+      }
+    });
+    return () => {
+      bootstrapRun.current += 1;
+      lifecycle.remove(); removeVerifier(); unsubscribe(); stopLanCheck(); stopRoleHold(); operatorResumeGate.suspend();
+    };
+  }, [bootstrapApp, retryBootstrap]);
 
   if (!isReady) {
     return <SplashScreen />;
@@ -933,7 +960,7 @@ function BootstrapApp() {
     }
     if (outcome !== 'ready') return;
     await resetStoreUnreadableTries();
-    await bootstrapApp();
+    await retryBootstrap();
   };
 
   if (configError) {
@@ -948,7 +975,7 @@ function BootstrapApp() {
         offlineTooLong={pastOfflineLimit}
         storeUnreadable={storeUnreadable}
         onSignInAgain={storeUnreadable && signInAgainOffered ? signInAgain : undefined}
-        onRetry={bootstrapApp}
+        onRetry={retryBootstrap}
         toFacilities={centralLogin}
         onChangeServer={
           centralLogin
@@ -974,7 +1001,7 @@ function BootstrapApp() {
 }
 
 function RootLayout() {
-  if (__DEV__) console.log('[RootLayout] Configuring Material Design 3 theme');
+  if (__DEV__) bootstrapLogger.info('[RootLayout] Configuring Material Design 3 theme');
 
   // StatusBar translucency is set via the StatusBar component's translucent prop in ThemedContent
   // expo-status-bar's StatusBar is translucent by default on Android

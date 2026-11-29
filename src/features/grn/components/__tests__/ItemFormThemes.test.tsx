@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { BRANDS, getTokens, type Brand, type Mode } from '@/theme/tokens';
 import { SavedItemCard } from '../SavedItemCard';
 import { HorizontalItemForm, type ItemFormData } from '../HorizontalItemForm';
@@ -138,7 +138,13 @@ describe.each(THEMES)('GRN item form components in %s %s', (brand, mode) => {
     expect(used).toContain(t.brand.subtle);
     expect(used).toContain(t.surface.fieldReadOnly);
     expect(used).toContain(t.overlay.scrim);
-    const selected = screen.getAllByRole('radio', { selected: true });
-    expect(selected.length).toBeGreaterThanOrEqual(4);
+    // RackChamberPicker shows both selected chips inline; HorizontalItemForm shows each part's selected chip on the strip.
+    expect(screen.getAllByRole('radio', { selected: true }).length).toBeGreaterThanOrEqual(2);
+    await fireEvent(screen.getAllByLabelText('Rack')[0], 'focus', {});
+    const user = userEvent.setup({ delay: 0 });
+    await user.press(screen.getByRole('button', { name: 'Floor, F1' }));
+    expect(screen.getAllByRole('radio', { selected: true }).length).toBeGreaterThanOrEqual(3);
+    await user.press(screen.getByRole('button', { name: 'Chamber, C4' }));
+    expect(screen.getAllByRole('radio', { selected: true }).length).toBeGreaterThanOrEqual(3);
   });
 });

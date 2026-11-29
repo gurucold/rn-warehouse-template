@@ -86,6 +86,8 @@ jest.mock('@/components/WizardBottomBar', () => ({
     require('react').createElement(require('react-native').Pressable, { accessibilityRole: 'button', accessibilityLabel: props.nextLabel, onPress: props.onNext }),
 }));
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useRouter: () => ({ back: jest.fn() }), useFocusEffect: jest.fn(), useLocalSearchParams: () => ({}) }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // An icon is drawn as an empty view that carries its name, so the test can tell which icons a line shows.
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => ({
   __esModule: true,
@@ -119,6 +121,7 @@ async function render(mode: 'create' | 'edit', items = LINES) {
   mockForm = {
     header: mockHeader,
     items,
+    validationErrors: {},
     grnId: mode === 'edit' ? GRN_ID : null,
     tempGrnId: mode === 'edit' ? null : 'temp_grn_fixture',
     isSaving: false,

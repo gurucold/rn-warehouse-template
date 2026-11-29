@@ -78,6 +78,7 @@ import { checkGrnForm } from '@/features/grn/utils/checkGrnForm';
 import { ImagePreviewGrid } from '@/features/grn/components/ImagePreviewGrid';
 import { ImageOverlay } from '@/components/ImageOverlay';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
+import { GrnNumberDateDialogs, useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
@@ -208,6 +209,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
   // them there first, and the step scrolls to its Rates block once the GRN has loaded.
   const openedOnRates = mode === 'edit' && focus === 'rates';
 
+  const form = useGRNForm({ mode, grnIdParam: id });
   const {
     header,
     items,
@@ -216,7 +218,9 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     isSaving,
     isCreateMode,
     resetFormState,
-  } = useGRNForm({ mode, grnIdParam: id });
+  } = form;
+  // The number and the date are the header's two buttons (WH-447).
+  const numberDate = useGrnNumberDate({ form, id: typeof id === 'string' ? id : undefined });
 
   const dispatch = useAppDispatch();
   // Saved photos removed in this edit; they are deleted when the GRN is saved.
@@ -1640,11 +1644,12 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
         // job (the step before), so it is not given to the header.
         backOnFirstStep={isCreateMode ? undefined : { hasData: editChanged, enabled: false, exitRoute: '/(tabs)/grn' }}
         onStepPress={handleStepIndicatorPress}
-        grnNo={header.gr_no || undefined}
+        idLine={numberDate.idLine}
         isEditMode={!isCreateMode}
         disabled={isSubmittingState}
         leaveWarning={lostChecking ? tr('errors.lostAnswer.leaveWarning') : undefined}
       />
+      <GrnNumberDateDialogs control={numberDate} />
 
       {/* The save got no answer: the form is locked while the server is asked whether it was saved. */}
       {lostChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checking')} /> : null}

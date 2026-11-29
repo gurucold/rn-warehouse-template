@@ -1,6 +1,6 @@
 /** Gujarati text: dispatch. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { dispatch as source } from '../en/dispatch';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const dispatch: Translation<typeof source> = {
   // Wizard step names, by step id (the order of src/constants/dispatchSteps.ts)
@@ -79,6 +79,13 @@ export const dispatch: Translation<typeof source> = {
     showOptional: 'વૈકલ્પિક વિગતો બતાવો',
     hasNotes: 'નોંધ છે',
     notesPlaceholder: 'વધારાની નોંધ (૨૫૦ અક્ષર સુધી)',
+    numberButton: 'જાવક નંબર {{number}}. બદલો',
+    dateButton: 'જાવકની તારીખ {{date}}. બદલો',
+    numberDialogTitle: 'જાવક નંબર',
+    numberLockedReason: 'સચવાયેલી જાવકનો નંબર બદલાતો નથી.',
+    vehicleExample: 'દા.ત. {{example}}',
+    recentVehicles: 'તાજેતરનાં વાહન',
+    addNote: 'નોંધ ઉમેરો',
   },
   // Step 2: items, and the add-item sheet
   items: {
@@ -99,6 +106,23 @@ export const dispatch: Translation<typeof source> = {
     viewAll: 'બધી {{items}} જુઓ',
     titleAndViewAll: '{{title}}. બધી {{items}} જુઓ',
     clearItem: 'આ આઇટમ સાફ કરો',
+    chooseGoods: 'માલ પસંદ કરો',
+    searchGoods: 'આવક પાવતી નં., આઇટમ કે માર્કો',
+    grnHolds: '{{items}} · {{stock}} બાકી',
+    inStock: 'સ્ટોકમાં {{count}}',
+    all: 'બધા {{count}}',
+    allSpoken: 'બધા {{count}} જાવક કરો',
+    total: '{{items}} · {{units}}',
+    empty: 'પહેલી આઇટમ ઉમેરો.',
+    removeLine: '{{item}} કાઢો',
+    padLetters: 'આઇટમ કે માર્કો લખો',
+    padNumbers: 'નંબર પૅડ',
+    addLine: 'ઉમેરો',
+    lineAdded: '{{item}}, {{quantity}} ઉમેરાયું',
+    lineChanged: '{{item}}, {{quantity}} સચવાયું',
+    lineRemoved: '{{item}} કાઢી',
+    goodsHint: 'જથ્થા જોવા આવક પાવતી પર ટૅપ કરો. આવક પાવતી જોવા ડાબી બાજુ સ્વાઇપ કરો.',
+    finishOpenItem: 'પહેલાં ખુલ્લી આઇટમ ઉમેરો કે બંધ કરો.',
     saveItem: 'આઇટમ સાચવો',
     saveItemChanges: 'આઇટમના ફેરફાર સાચવો',
     editingBannerTitle: 'આઇટમમાં ફેરફાર',
@@ -130,6 +154,7 @@ export const dispatch: Translation<typeof source> = {
     maxPacksOriginal: '{{packs}} કે તેથી ઓછા લખો. મૂળ સ્ટોક એટલો જ છે.',
     maxPacksAvailable: '{{packs}} કે તેથી ઓછા લખો. સ્ટોકમાં એટલા જ છે.',
     lotDetails: 'જથ્થાની વિગતો',
+    lotReceived: 'આવક {{quantity}}',
     backToDetails: 'જાવકની વિગતો પર પાછા જાઓ',
     nextReview: 'આગળ, જાવક ચકાસો',
     clearItemTitle: 'આ આઇટમ સાફ કરવી છે?',

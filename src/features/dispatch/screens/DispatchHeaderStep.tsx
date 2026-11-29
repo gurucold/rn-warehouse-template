@@ -1,56 +1,51 @@
 /**
- * Dispatch Header Step - Unified Create/Edit Component
- * Collects dispatch number, date, registration, customer, supervisor, and notes
+ * Dispatch Header Step (step 1 of 2) - Unified Create/Edit Component
+ * Collects customer, vehicle registration, supervisor, photos (new dispatch) and an optional note. The number and the
+ * date are buttons in the wizard's header (WH-444, product/design/dispatch-entry.md): the number can be changed in a new
+ * dispatch only, the date in both unless the dispatch is on an invoice.
  * Uses mode prop to differentiate between create and edit flows
  *
  * Refactored to use useDispatchForm hook for consolidated form logic.
  */
 
 import { normalizeVehicle } from '@/utils/vehicleNumber';
-import React, { useState, useRef } from 'react';
-import {
-    View,
-    Text,
-    TextInput,
-    Pressable,
-    ActivityIndicator,
-    LayoutAnimation,
-} from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { DatePickerModal } from 'react-native-paper-dates';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, TextInput, Pressable } from 'react-native';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { FIELD_BLOCK_ID, useRevealScrollRef } from '@/hooks/useRevealFocusedField';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import {
-    byLanguage,
-    fontWeight,
-    iconSize,
-    layout,
-    radius,
-    space,
-    touchTarget,
-    typography,
-} from '@/theme/tokens';
+import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useDispatchForm } from '@/hooks/useDispatchForm';
-import { CustomerSearchBottomSheet, CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
+import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
 import { SupervisorBottomSheet } from '@/features/grn/components/SupervisorBottomSheet';
 import { DispatchStepIndicator, dispatchSteps } from '@/components/DispatchStepIndicator';
 import SwipeableFormStep from '@/components/SwipeableFormStep';
 import WizardBottomBar from '@/components/WizardBottomBar';
+import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { DISPATCH_STEP_COUNT, DISPATCH_STEP_NUMBERS, getDispatchCompletedSteps } from '@/constants/dispatchSteps';
-import { toLocalISODate, formatDate, formatSpokenDate, toDate } from '@/utils/formatters';
 import { useAppSelector } from '@/store/hooks';
-import { GhostTextInput } from '@/components/GhostTextInput';
-import { getTopVehicleSuggestion } from '@/services/vehicle-suggestion-service';
-import { formatIdentifier, getLanguage, localizeDigits, normalizeDigits, t as tr } from '@/i18n';
-import { DOCUMENT_NUMBER_MAX_LENGTH } from '@/constants/documentNumber';
-import { numberBoxNote, numberBoxPlaceholder } from '@/features/numbering/numberingModel';
+import { getRecentVehicles, isVehicleChip } from '@/features/dispatch/services/recentVehiclesService';
+import { DispatchPhotosSection } from '@/features/dispatch/components/DispatchPhotosSection';
+import { DispatchNumberDateDialogs, useDispatchNumberDate } from '@/features/dispatch/hooks/useDispatchNumberDate';
+import { formatIdentifier, localizeDigits, normalizeDigits, t as tr } from '@/i18n';
+import { numberBoxNote } from '@/features/numbering/numberingModel';
+import type { TextInputRef } from '@/types/nativeRefs';
 
-type DispatchHeaderStepProps = {
+interface DispatchHeaderStepProps {
     mode: 'create' | 'edit';
-};
+}
+
+/** The wait before the customer sheet opens when the step's transition fires no end event. */
+const SHEET_FALLBACK_MS = 1000;
+
+/** The vehicles read for one customer; another customer's list is never shown. */
+interface VehiclesRead {
+    customerId: string;
+    list: string[];
+}
 
 // SAP Fiori form cell styles (guide 13.2)
 const makeStyles = (t: ThemeTokens) => ({
@@ -103,34 +98,10 @@ const makeStyles = (t: ThemeTokens) => ({
         borderColor: t.status.negative.border,
         borderWidth: 2,
     },
-    // A locked field: the date and the number of a dispatch that is on an invoice (wave B D2). Read-only: no border (style guide section 10)
-    inputContainerLocked: {
-        backgroundColor: t.surface.fieldReadOnly,
-        borderWidth: 0,
-    },
-    // The number and the date, when the invoiced hint under them is drawn: the hint follows them closely, then the usual gap
-    formGroupAboveHint: {
-        marginBottom: space.sm,
-    },
     lockHint: {
         ...typography.footnote,
         color: t.text.secondary,
         marginBottom: space.lg,
-    },
-    // The note under the number box, as in the GRN wizard: it follows the box closely, the field group adds the usual gap
-    numberNote: {
-        ...typography.footnote,
-        color: t.text.secondary,
-        marginTop: space.xs,
-    },
-    loadingInputContainer: {
-        flexDirection: 'row' as const,
-        alignItems: 'center' as const,
-        justifyContent: 'center' as const,
-        padding: space.md,
-        borderRadius: radius.field,
-        minHeight: touchTarget,
-        backgroundColor: t.surface.fieldReadOnly,
     },
     inputIcon: {
         marginRight: space.sm,
@@ -160,6 +131,10 @@ const makeStyles = (t: ThemeTokens) => ({
         gap: space.xs,
         marginTop: space.xs,
     },
+    errorRowTop: {
+        marginTop: 0,
+        marginBottom: space.lg,
+    },
     errorText: {
         ...typography.footnote,
         flex: 1,
@@ -171,72 +146,74 @@ const makeStyles = (t: ThemeTokens) => ({
         textAlign: 'right' as const,
         color: t.text.secondary,
     },
-    compactRow: {
-        flexDirection: 'row' as const,
-        flexWrap: 'wrap' as const,
-        columnGap: space.md,
-    },
-    // The number box wants room for all 20 characters (style guide, text fields): on a phone too narrow
-    // for it beside the date, the date wraps to the next row and the number gets the full width.
-    halfField: {
-        flexGrow: 1,
-        flexBasis: 260,
-    },
-    // The Gujarati date ("૧૦ ઑક્ટો ૨૦૨૬") is wider than an English one.
-    dateField: {
-        flexGrow: byLanguage(1, 1.35),
-        flexBasis: 140,
-    },
-    optionalToggle: {
+    noteLink: {
         flexDirection: 'row' as const,
         alignItems: 'center' as const,
-        justifyContent: 'space-between' as const,
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-        minHeight: layout.rowMinHeight,
-        borderRadius: radius.card,
-        marginBottom: space.lg,
-        backgroundColor: t.surface.card,
-        ...t.shadow[2],
+        alignSelf: 'flex-start' as const,
+        gap: space.xs,
+        minHeight: touchTarget,
     },
-    optionalTogglePressed: {
-        backgroundColor: t.surface.cardPressed,
+    noteLinkPressed: {
+        opacity: 0.7,
     },
-    optionalToggleLeft: {
-        flexDirection: 'row' as const,
-        alignItems: 'center' as const,
-        gap: space.sm,
-    },
-    optionalToggleText: {
+    noteLinkText: {
         ...typography.callout,
+        fontWeight: fontWeight.medium,
         color: t.brand.tint,
     },
-    optionalBadge: {
-        paddingHorizontal: space.sm,
-        paddingVertical: space.xxs,
-        borderRadius: radius.field,
-        backgroundColor: t.status.neutral.background,
+    // The keyboard strip's chips (the same as the GRN form's item suggestions)
+    chip: {
+        flexDirection: 'row' as const,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+        minHeight: touchTarget,
+        minWidth: 44,
+        paddingHorizontal: space.md,
+        borderRadius: radius.pill,
+        borderWidth: 1,
+        borderColor: t.border.button,
+        backgroundColor: t.surface.card,
     },
-    optionalBadgeText: {
-        ...typography.caption1,
+    stripNext: {
+        flexDirection: 'row' as const,
+        minHeight: touchTarget,
+        minWidth: touchTarget,
+        paddingHorizontal: space.lg,
+        borderRadius: radius.button,
+        backgroundColor: t.brand.fill,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+    },
+    stripNextPressed: {
+        backgroundColor: t.brand.fillPressed,
+    },
+    stripNextText: {
+        ...typography.callout,
         fontWeight: fontWeight.semibold,
-        color: t.status.neutral.text,
+        color: t.brand.onFill,
+    },
+    chipPressed: {
+        backgroundColor: t.surface.cardPressed,
+    },
+    chipText: {
+        ...typography.caption1,
+        fontWeight: fontWeight.medium,
+        color: t.text.primary,
     },
 });
 
 type Styles = ReturnType<typeof makeStyles>;
 
 /** Field error per guide 13.2: footnote, status.negative.text, alert-circle icon. */
-function FieldError({ message, styles, color }: { message?: string; styles: Styles; color: string }) {
+function FieldError({ message, styles, color, top }: { message?: string; styles: Styles; color: string; top?: boolean }) {
     if (!message) return null;
     return (
-        <View style={styles.errorRow} accessibilityLiveRegion="polite">
+        <View style={[styles.errorRow, top && styles.errorRowTop]} accessibilityLiveRegion="polite">
             <Icon name="alert-circle" size={iconSize.sm} color={color} />
             <Text style={styles.errorText}>{message}</Text>
         </View>
     );
 }
-
 
 export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     const styles = useThemedStyles(makeStyles);
@@ -253,8 +230,8 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         isGeneratingNumber,
         dispNoTyped,
         dateChosenByUser,
-        numberHint,
         numberReason,
+        numberHint,
         isCreateMode,
         isChanged: editChanged,
         invoicedNumber,
@@ -262,6 +239,10 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         updateHeaderFields,
         handleDispNoChange,
         clearFieldValidationError,
+        addImageToForm,
+        updateImageUploadProgress,
+        updateImageUploadStatus,
+        removeImageFromForm,
         navigateToStep,
         resetFormState,
     } = useDispatchForm({
@@ -269,19 +250,83 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         dispatchIdParam: id,
     });
 
+    // The header's number and date buttons: the number's dialog and the date picker
+    const numberDate = useDispatchNumberDate({
+        header,
+        validationErrors,
+        isCreateMode,
+        isGeneratingNumber,
+        invoicedNumber,
+        numberHint,
+        numberReason,
+        updateHeaderField,
+        handleDispNoChange,
+    });
+
     // Local UI state
-    const [showDatePicker, setShowDatePicker] = useState(false);
     const [showSupervisorBottomSheet, setShowSupervisorBottomSheet] = useState(false);
-    const [showOptionalFields, setShowOptionalFields] = useState(!isCreateMode);
+    // A dispatch that has a note shows the field from the start; "Add a note" shows it with the cursor in it.
+    const [showNote, setShowNote] = useState(!isCreateMode || !!header.note);
+    const [noteOpenedByTap, setNoteOpenedByTap] = useState(false);
+    // The number dialog: open from the start when a refused number sent the person back here (it shows the error).
+    // The customer's recent vehicles for the keyboard strip; a failed read shows no strip (typing still works).
+    const [vehiclesRead, setVehiclesRead] = useState<VehiclesRead | null>(null);
+    const [vehicleFocused, setVehicleFocused] = useState(false);
 
     const customerBottomSheetRef = useRef<CustomerSearchBottomSheetRef>(null);
+    const vehicleInputRef = useRef<TextInputRef>(null);
+    const stripSlotRef = useRef<KeyboardStripSlotHandle>(null);
     const scrollRef = useRevealScrollRef<KeyboardAwareScrollView>();
+    const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    // Toggle optional fields with animation (create mode only)
-    const toggleOptionalFields = () => {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-        setShowOptionalFields(!showOptionalFields);
-    };
+    // The first thing to choose opens by itself in a new dispatch (not one made from an order, which has its customer).
+    // It opens when the step has arrived (the stack's 'transitionEnd'), once; a single fallback covers a screen that
+    // fires no such event (the step was already in place). The sheet's search field takes the cursor only once the sheet
+    // is open, so the keyboard never comes up over an empty step.
+    const navigation = useNavigation<{ addListener: (type: 'transitionEnd', listener: (event: { data?: { closing?: boolean } }) => void) => () => void }>();
+    useEffect(() => {
+        if (!isCreateMode || header.customer_id) return;
+        let opened = false;
+        const openOnce = () => {
+            if (opened) return;
+            opened = true;
+            customerBottomSheetRef.current?.open();
+        };
+        const unsubscribe = navigation.addListener('transitionEnd', (event) => {
+            if (!event.data?.closing) openOnce();
+        });
+        const fallback = setTimeout(openOnce, SHEET_FALLBACK_MS);
+        return () => {
+            unsubscribe();
+            clearTimeout(fallback);
+        };
+        // Once, when the step opens.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    useEffect(
+        () => () => {
+            if (focusTimer.current) clearTimeout(focusTimer.current);
+        },
+        []
+    );
+
+    // The recent vehicles of the customer (a backend without the list gives the one suggestion of today).
+    const customerId = header.customer_id;
+    useEffect(() => {
+        if (!customerId) return undefined;
+        let current = true;
+        getRecentVehicles(customerId)
+            .then((list) => {
+                if (current) setVehiclesRead({ customerId, list });
+            })
+            .catch(() => {
+                if (current) setVehiclesRead({ customerId, list: [] });
+            });
+        return () => {
+            current = false;
+        };
+    }, [customerId]);
+    const vehicles = vehiclesRead?.customerId === customerId ? vehiclesRead.list.filter(isVehicleChip) : [];
 
     // What the person has typed or chosen on a new dispatch, in any field. The number counts once the person typed in
     // the box (an offered number left alone does not), the date once the person picked one (today, put there by the
@@ -302,31 +347,10 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         }
     };
 
-    // Note: useEffect hooks for initialization, data loading, and dispatch number generation
-    // are now handled internally by useDispatchForm hook
-
-    const handleDateConfirm = (params: { date: Date | undefined }) => {
-        setShowDatePicker(false);
-        if (params.date) {
-            updateHeaderField('disp_date', toLocalISODate(params.date));
-        }
-    };
-
-    const handleDateDismiss = () => {
-        setShowDatePicker(false);
-    };
-
-    // Edit: a dispatch that is on an invoice keeps its date and its number until the invoice is deleted or edited (D2).
-    const dateAndNumberLocked = !isCreateMode && invoicedNumber !== null && invoicedNumber !== undefined;
-    // Why they are locked: shown under them, and the hint a screen reader gives for each of the two locked fields.
-    const lockedReason = dateAndNumberLocked ? tr('dispatch.refusal.invoiced', { invoice: formatIdentifier(invoicedNumber || '—') }) : undefined;
-    // Why the number box is empty, when the facility's numbering offered no number (typed by hand, or the series is used up).
+    // Why the date and number are locked (a dispatch on an invoice), shown at the top of the card.
+    const lockedReason = numberDate.dateAndNumberLocked ? tr('dispatch.refusal.invoiced', { invoice: formatIdentifier(invoicedNumber ?? '—') }) : undefined;
+    // Why the number is empty, when the facility's numbering offered no number (typed by hand, or the series is used up).
     const numberNote = isCreateMode && !isGeneratingNumber && !header.disp_no && !validationErrors.disp_no ? numberBoxNote('dispatch', numberReason) : null;
-
-    const openDatePicker = () => {
-        if (dateAndNumberLocked) return;
-        setShowDatePicker(true);
-    };
 
     const handleRegistrationChange = (text: string) => {
         // A vehicle number is an identifier: ૦-૯ typed on a Gujarati keypad become 0-9.
@@ -334,15 +358,22 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         updateHeaderField('registration', upperText);
     };
 
+    const goNext = () => {
+        void navigateToStep(DISPATCH_STEP_NUMBERS.ITEMS);
+    };
+
     const handleCustomerSelect = (customer: { id: string; name: string; address?: string; city?: string; mobile?: string }) => {
         updateHeaderFields({
             customer_id: customer.id,
             customer_name: customer.name,
-            customer_address: customer.address || '',
-            customer_city: customer.city || '',
-            customer_mobile: customer.mobile || '',
+            customer_address: customer.address ?? '',
+            customer_city: customer.city ?? '',
+            customer_mobile: customer.mobile ?? '',
         });
         clearFieldValidationError('customer_id');
+        // After a choice the cursor is in the vehicle field with the keyboard up, once the sheet has closed.
+        if (focusTimer.current) clearTimeout(focusTimer.current);
+        focusTimer.current = setTimeout(() => vehicleInputRef.current?.focus(), 400);
     };
 
     const handleSupervisorSelect = (supervisor: { id: string; name: string }) => {
@@ -358,24 +389,66 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         updateHeaderField('note', text);
     };
 
-    // Guide 12.3: "09/10/26"; a screen reader is given "9 Oct 2026"
-    const formatDisplayDate = (isoDate: string) => {
-        return toDate(isoDate) ? formatDate(isoDate) : '';
+    // A tap on a recent vehicle only fills the field; "Next" on the strip goes on.
+    const chooseVehicle = (registration: string) => {
+        updateHeaderField('registration', normalizeVehicle(registration));
     };
+
+    // The keyboard strip while the vehicle field has the cursor: this customer's recent vehicles scroll to the left of a
+    // primary "Next" fixed at its right end, shown when the vehicle holds a value and the other required fields are
+    // filled; it does what the bottom bar's Next does. No recent vehicles: the strip is just "Next", or none.
+    const showStripNext = header.registration.trim() !== '' && !!header.customer_id && !!header.supervisor_id;
+    const stripContent =
+        vehicleFocused && (vehicles.length > 0 || showStripNext) ? (
+            <KeyboardStrip
+                caption={vehicles.length > 0 ? tr('dispatch.form.recentVehicles') : undefined}
+                testID="dispatch-vehicle-strip"
+                trailing={
+                    showStripNext ? (
+                        <Pressable
+                            style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
+                            onPress={goNext}
+                            accessibilityRole="button"
+                            accessibilityLabel={tr('common.next')}
+                            testID="dispatch-vehicle-strip-next"
+                        >
+                            <Text style={styles.stripNextText}>{tr('common.next')}</Text>
+                            <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
+                        </Pressable>
+                    ) : undefined
+                }
+            >
+                {vehicles.map((registration) => (
+                    <Pressable
+                        key={registration}
+                        style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
+                        onPress={() => chooseVehicle(registration)}
+                        accessibilityRole="button"
+                        accessibilityLabel={registration}
+                    >
+                        <Text style={styles.chipText} maxFontSizeMultiplier={1.6}>{registration}</Text>
+                    </Pressable>
+                ))}
+            </KeyboardStrip>
+        ) : null;
+    useEffect(() => {
+        stripSlotRef.current?.show(stripContent);
+    });
+    useEffect(() => () => {
+        stripSlotRef.current?.show(null);
+    }, []);
 
     // Handle step indicator press for navigation
     const handleStepIndicatorPress = async (stepNumber: number) => {
         if (stepNumber === DISPATCH_STEP_NUMBERS.INFO) return; // Already on this step
-        if (stepNumber === DISPATCH_STEP_NUMBERS.ITEMS || stepNumber === DISPATCH_STEP_NUMBERS.REVIEW) {
-            await navigateToStep(stepNumber);
-        }
+        await navigateToStep(stepNumber);
     };
 
-    const displayDate = header.disp_date ? formatDisplayDate(header.disp_date) : '';
+    const showNumberError = !numberDate.numberDialogOpen && isCreateMode ? validationErrors.disp_no : undefined;
 
     return (
         <View style={styles.container}>
-            {/* Step Indicator with Cancel Pill */}
+            {/* Step Indicator with Cancel Pill; the number and the date are buttons under the title */}
             <DispatchStepIndicator
                 steps={dispatchSteps()}
                 currentStep={DISPATCH_STEP_NUMBERS.INFO}
@@ -393,21 +466,23 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                         ? { hasData: hasEnteredData, exitRoute: '/(tabs)/dispatch' }
                         : { hasData: editChanged, enabled: editChanged, exitRoute: '/(tabs)/dispatch' }
                 }
-                dispNo={header.disp_no}
-                onStepPress={handleStepIndicatorPress}
+                {...numberDate.indicator}
+                onStepPress={(stepNumber) => {
+                    void handleStepIndicatorPress(stepNumber);
+                }}
                 isEditMode={!isCreateMode}
             />
 
             {/* Form Content */}
             <SwipeableFormStep
-                onSwipeLeft={async () => {
-                    await navigateToStep(2);
-                }}
+                onSwipeLeft={goNext}
                 canSwipeLeft={true}
                 canSwipeRight={false}
             >
                 <KeyboardAwareScrollView
+                    // eslint-disable-next-line react-hooks/refs -- useRevealScrollRef exposes revealHandlers on the ref object; .current is never read during render
                     ref={scrollRef}
+                    // eslint-disable-next-line react-hooks/refs -- revealHandlers are event callbacks on the useRevealScrollRef object
                     {...scrollRef.revealHandlers}
                     style={styles.scrollView}
                     contentContainerStyle={styles.scrollContent}
@@ -419,88 +494,17 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                 >
                     {/* Form Section Card */}
                     <View style={styles.formSection}>
-                        {/* Compact Row: Dispatch Number & Date */}
-                        <View style={styles.compactRow}>
-                            {/* Dispatch Number */}
-                            <View style={[styles.formGroup, styles.halfField, dateAndNumberLocked && styles.formGroupAboveHint]}>
-                                <Text style={styles.label}>
-                                    {tr('common.dispatchNumber')}<Text style={styles.required}> *</Text>
-                                </Text>
-                                {/* The box, its error and its note, the block the wizard bar keeps above itself: in a row beside the date this group can be stretched, so not the group's own View. */}
-                                <View nativeID={FIELD_BLOCK_ID}>
-                                    {isCreateMode && isGeneratingNumber ? (
-                                        <View
-                                            style={styles.loadingInputContainer}
-                                            accessibilityLabel={tr('dispatch.form.generatingNumber')}
-                                            accessibilityState={{ busy: true }}
-                                        >
-                                            <ActivityIndicator size="small" color={t.brand.tint} />
-                                        </View>
-                                    ) : (
-                                        <View style={[styles.inputContainer, validationErrors.disp_no && styles.inputContainerError, dateAndNumberLocked && styles.inputContainerLocked]}>
-                                            <Icon name="truck-delivery-outline" size={iconSize.md} color={t.icon.secondary} style={styles.inputIcon} />
-                                            <TextInput
-                                                style={styles.input}
-                                                accessibilityLabel={tr('common.dispatchNumber')}
-                                                accessibilityState={{ disabled: dateAndNumberLocked }}
-                                                accessibilityHint={lockedReason}
-                                                editable={!dateAndNumberLocked}
-                                                value={header.disp_no}
-                                                onChangeText={(text) => handleDispNoChange(normalizeDigits(text).toUpperCase().replace(/\s+/g, ''))}
-                                                placeholder={numberBoxPlaceholder(numberHint, numberReason, 'I####')}
-                                                placeholderTextColor={t.text.placeholder}
-                                                autoCapitalize="characters"
-                                                maxLength={DOCUMENT_NUMBER_MAX_LENGTH}
-                                                // A long number at a large text size wraps instead of scrolling; Enter still just leaves the box.
-                                                multiline
-                                                submitBehavior="blurAndSubmit"
-                                            />
-                                        </View>
-                                    )}
-                                    <FieldError message={validationErrors.disp_no} styles={styles} color={t.status.negative.text} />
-                                    {numberNote ? (
-                                        <Text style={styles.numberNote} accessibilityLiveRegion="polite" testID="dispatch-header-number-note">
-                                            {numberNote}
-                                        </Text>
-                                    ) : null}
-                                </View>
-                            </View>
-
-                            {/* Date */}
-                            <View style={[styles.formGroup, styles.halfField, styles.dateField, dateAndNumberLocked && styles.formGroupAboveHint]}>
-                                <Text style={styles.label}>
-                                    {tr('common.date')}<Text style={styles.required}> *</Text>
-                                </Text>
-                                <Pressable
-                                    style={({ pressed }) => [
-                                        styles.inputContainer,
-                                        pressed && !dateAndNumberLocked && styles.inputContainerPressed,
-                                        validationErrors.disp_date && styles.inputContainerError,
-                                        dateAndNumberLocked && styles.inputContainerLocked,
-                                    ]}
-                                    onPress={openDatePicker}
-                                    disabled={dateAndNumberLocked}
-                                    accessibilityState={{ disabled: dateAndNumberLocked }}
-                                    accessibilityHint={lockedReason}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={displayDate ? tr('dispatch.form.dispatchDateLabel', { date: formatSpokenDate(header.disp_date) }) : tr('dispatch.form.chooseDispatchDate')}
-                                >
-                                    <Icon name="calendar-outline" size={iconSize.md} color={t.icon.secondary} style={styles.inputIcon} />
-                                    <Text
-                                        style={[styles.valueText, !header.disp_date && styles.placeholderText]}
-                                        numberOfLines={1}
-                                        adjustsFontSizeToFit
-                                        minimumFontScale={0.75}
-                                    >
-                                        {displayDate || tr('dispatch.form.chooseDate')}
-                                    </Text>
-                                </Pressable>
-                                <FieldError message={validationErrors.disp_date} styles={styles} color={t.status.negative.text} />
-                            </View>
-                        </View>
-                        {dateAndNumberLocked ? (
+                        {/* What the header's number and date cannot say themselves: a locked dispatch, a refused date or number, an empty number's reason */}
+                        {lockedReason ? (
                             <Text style={styles.lockHint} accessibilityLiveRegion="polite" testID="dispatch-header-invoiced-hint">
                                 {lockedReason}
+                            </Text>
+                        ) : null}
+                        <FieldError message={validationErrors.disp_date} styles={styles} color={t.status.negative.text} top />
+                        <FieldError message={showNumberError} styles={styles} color={t.status.negative.text} top />
+                        {numberNote ? (
+                            <Text style={styles.lockHint} accessibilityLiveRegion="polite" testID="dispatch-header-number-note">
+                                {numberNote}
                             </Text>
                         ) : null}
 
@@ -530,32 +534,41 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                             <FieldError message={validationErrors.customer_id} styles={styles} color={t.status.negative.text} />
                         </View>
 
-                        {/* Vehicle Registration - uses customer-specific suggestions. The group ends at its error: the block the wizard bar keeps above itself. */}
+                        {/* Vehicle Registration. The group ends at its error: the block the wizard bar keeps above itself. */}
                         <View style={styles.formGroup} nativeID={FIELD_BLOCK_ID}>
                             <Text style={styles.label}>
                                 {tr('dispatch.form.vehicleRegistration')}<Text style={styles.required}> *</Text>
                             </Text>
-                            <GhostTextInput
-                                accessibilityLabel={tr('dispatch.form.vehicleRegistration')}
-                                value={header.registration}
-                                onChangeText={handleRegistrationChange}
-                                getSuggestion={getTopVehicleSuggestion}
-                                suggestionContext={header.customer_id}
-                                placeholder={tr('dispatch.form.vehicleRegistration')}
-                                autoCapitalize="characters"
-                                maxLength={20}
-                                onBlur={() => {
-                                    const clean = normalizeVehicle(header.registration);
-                                    if (clean !== header.registration) updateHeaderField('registration', clean);
-                                }}
-                                icon="car"
-                                hasError={!!validationErrors.registration}
-                            />
+                            <View style={[styles.inputContainer, validationErrors.registration && styles.inputContainerError]}>
+                                <Icon name="car" size={iconSize.md} color={t.icon.secondary} style={styles.inputIcon} />
+                                <TextInput
+                                    ref={vehicleInputRef}
+                                    style={styles.input}
+                                    accessibilityLabel={tr('dispatch.form.vehicleRegistration')}
+                                    value={header.registration}
+                                    onChangeText={handleRegistrationChange}
+                                    placeholder={tr('dispatch.form.vehicleExample', { example: 'GJ01AB1234' })}
+                                    placeholderTextColor={t.text.placeholder}
+                                    autoCapitalize="characters"
+                                    autoCorrect={false}
+                                    maxLength={20}
+                                    // The keyboard's key goes on to step 2 when the step is complete (otherwise it shows the errors as Next does).
+                                    returnKeyType="next"
+                                    submitBehavior="submit"
+                                    onSubmitEditing={goNext}
+                                    onFocus={() => setVehicleFocused(true)}
+                                    onBlur={() => {
+                                        setVehicleFocused(false);
+                                        const clean = normalizeVehicle(header.registration);
+                                        if (clean !== header.registration) updateHeaderField('registration', clean);
+                                    }}
+                                />
+                            </View>
                             <FieldError message={validationErrors.registration} styles={styles} color={t.status.negative.text} />
                         </View>
 
                         {/* Supervisor */}
-                        <View style={[styles.formGroup, styles.formGroupLast]}>
+                        <View style={styles.formGroup}>
                             <Text style={styles.label}>
                                 {tr('dispatch.form.supervisor')}<Text style={styles.required}> *</Text>
                             </Text>
@@ -579,65 +592,70 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                             </Pressable>
                             <FieldError message={validationErrors.supervisor_id} styles={styles} color={t.status.negative.text} />
                         </View>
-                    </View>
-                    {isCreateMode && (
-                        <Pressable
-                            style={({ pressed }) => [styles.optionalToggle, pressed && styles.optionalTogglePressed]}
-                            onPress={toggleOptionalFields}
-                            accessibilityRole="button"
-                            accessibilityLabel={showOptionalFields ? tr('dispatch.form.hideOptional') : tr('dispatch.form.showOptional')}
-                            accessibilityState={{ expanded: showOptionalFields }}
-                        >
-                            <View style={styles.optionalToggleLeft}>
-                                <Icon
-                                    name={showOptionalFields ? 'chevron-up' : 'chevron-down'}
-                                    size={iconSize.md}
-                                    color={t.brand.tint}
-                                />
-                                <Text style={styles.optionalToggleText}>
-                                    {showOptionalFields ? tr('dispatch.form.hideOptional') : tr('dispatch.form.showOptional')}
-                                </Text>
-                            </View>
-                            {header.note && !showOptionalFields && (
-                                <View style={styles.optionalBadge}>
-                                    <Text style={styles.optionalBadgeText} maxFontSizeMultiplier={1.6}>{tr('dispatch.form.hasNotes')}</Text>
-                                </View>
-                            )}
-                        </Pressable>
-                    )}
 
-                    {/* Notes (Optional). The group ends at its count: the block the wizard bar keeps above itself. */}
-                    {showOptionalFields && (
-                        <View style={styles.formGroup} nativeID={FIELD_BLOCK_ID}>
-                            <Text style={styles.label}>{tr('common.notes')}</Text>
-                            <View style={styles.inputContainer}>
-                                <Icon name="note-text-outline" size={iconSize.md} color={t.icon.secondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={[styles.input, styles.textArea]}
-                                    accessibilityLabel={tr('common.notes')}
-                                    value={header.note}
-                                    onChangeText={handleNoteChange}
-                                    placeholder={tr('dispatch.form.notesPlaceholder')}
-                                    placeholderTextColor={t.text.placeholder}
-                                    multiline
-                                    maxLength={250}
+                        {/* Photos (new dispatch): moved here from the Review step */}
+                        {isCreateMode ? (
+                            <View style={styles.formGroup}>
+                                <DispatchPhotosSection
+                                    images={images}
+                                    addImageToForm={addImageToForm}
+                                    updateImageUploadProgress={updateImageUploadProgress}
+                                    updateImageUploadStatus={updateImageUploadStatus}
+                                    removeImageFromForm={removeImageFromForm}
                                 />
                             </View>
-                            {header.note.length > 0 && (
-                                <Text style={styles.charCount}>{localizeDigits(`${header.note.length}/250`)}</Text>
-                            )}
-                        </View>
-                    )}
+                        ) : null}
+
+                        {/* "Add a note" shows the Notes field with the cursor in it. The group ends at its count: the block the wizard bar keeps above itself. */}
+                        {showNote ? (
+                            <View style={[styles.formGroup, styles.formGroupLast]} nativeID={FIELD_BLOCK_ID}>
+                                <Text style={styles.label}>{tr('common.notes')}</Text>
+                                <View style={styles.inputContainer}>
+                                    <Icon name="note-text-outline" size={iconSize.md} color={t.icon.secondary} style={styles.inputIcon} />
+                                    <TextInput
+                                        style={[styles.input, styles.textArea]}
+                                        accessibilityLabel={tr('common.notes')}
+                                        value={header.note}
+                                        onChangeText={handleNoteChange}
+                                        placeholder={tr('dispatch.form.notesPlaceholder')}
+                                        placeholderTextColor={t.text.placeholder}
+                                        multiline
+                                        maxLength={250}
+                                        autoFocus={noteOpenedByTap}
+                                    />
+                                </View>
+                                {header.note.length > 0 && (
+                                    <Text style={styles.charCount}>{localizeDigits(`${header.note.length}/250`)}</Text>
+                                )}
+                            </View>
+                        ) : (
+                            <Pressable
+                                style={({ pressed }) => [styles.noteLink, pressed && styles.noteLinkPressed]}
+                                onPress={() => {
+                                    setNoteOpenedByTap(true);
+                                    setShowNote(true);
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel={tr('dispatch.form.addNote')}
+                            >
+                                <Icon name="plus" size={iconSize.md} color={t.brand.tint} />
+                                <Text style={styles.noteLinkText}>{tr('dispatch.form.addNote')}</Text>
+                            </Pressable>
+                        )}
+                    </View>
                 </KeyboardAwareScrollView>
             </SwipeableFormStep>
 
-            {/* Same bottom bar as every wizard step (guide §14.3); Next validates like the swipe */}
-            <WizardBottomBar
-                currentStep={1}
-                totalSteps={DISPATCH_STEP_COUNT}
-                scrollRef={scrollRef}
-                onNext={() => { void navigateToStep(2); }}
-            />
+            {/* Same bottom bar as every wizard step (guide §14.3); Next validates like the swipe. Hidden while the strip shows its own "Next": one Next at a time for a screen reader. */}
+            {vehicleFocused && showStripNext ? null : (
+                <WizardBottomBar
+                    currentStep={1}
+                    totalSteps={DISPATCH_STEP_COUNT}
+                    // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
+                    scrollRef={scrollRef}
+                    onNext={goNext}
+                />
+            )}
 
             {/* Bottom Sheets */}
             <CustomerSearchBottomSheet
@@ -658,18 +676,11 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                 }
             />
 
-            {/* Date Picker Modal - Pure JS with dark mode support */}
-            <DatePickerModal
-                locale={getLanguage()}
-                mode="single"
-                visible={showDatePicker}
-                onDismiss={handleDateDismiss}
-                date={header.disp_date ? new Date(header.disp_date) : new Date()}
-                onConfirm={handleDateConfirm}
-                onChange={handleDateConfirm}
-                validRange={{ endDate: new Date() }}
-                label={tr('dispatch.form.chooseDate')}
-            />
+            {/* The number's dialog and the date picker, opened by the header's two buttons */}
+            <DispatchNumberDateDialogs control={numberDate} />
+
+            {/* Drawn last, so it is over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
+            <KeyboardStripSlot ref={stripSlotRef} />
         </View>
     );
 }

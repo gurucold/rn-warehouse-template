@@ -98,7 +98,7 @@ describe('sections', () => {
     expect(screen.getAllByRole('header').map((node) => node.props.accessibilityLabel).filter(Boolean)).toEqual(['Stock', 'Movement', 'Financial', 'Operations']);
     // The tab header stays: large title, subtitle and the profile button.
     expect(allTexts()).toEqual(expect.arrayContaining(['Reports', 'View operations and customer reports', 'STOCK', 'MOVEMENT']));
-    expect(screen.getByRole('button', { name: 'Profile and settings' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Tools and settings' })).toBeOnTheScreen();
   });
 
   it('names the facility the reports are of under the title, its company name first and its short name otherwise', async () => {

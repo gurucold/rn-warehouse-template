@@ -180,7 +180,7 @@ export default function ReportsScreen() {
             onPress={() => router.push('/settings')}
             style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}
             accessibilityRole="button"
-            accessibilityLabel={translate('nav.reports.profileAndSettings')}
+            accessibilityLabel={translate('common.toolsAndSettings')}
           >
             <Icon name="cog-outline" size={iconSize.lg} color={t.icon.primary} />
           </Pressable>

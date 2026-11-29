@@ -86,6 +86,8 @@ jest.mock('@/components/WizardBottomBar', () => ({
     require('react').createElement(require('react-native').Pressable, { accessibilityRole: 'button', accessibilityLabel: 'Next', onPress: props.onNext }),
 }));
 jest.mock('@/components/GRNStepIndicator', () => ({ GRNStepIndicator: () => null }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => ({ id: '11111111-2222-4333-8444-555555555555' }),
@@ -104,6 +106,7 @@ function useForm(mode: 'create' | 'edit', items: ReturnType<typeof storedLine>[]
   Object.assign(mockForm, {
     header: { gr_no: 'A0010' },
     items,
+    validationErrors: {},
     grnId: mode === 'edit' ? GRN_ID : null,
     tempGrnId: null,
     isCreateMode: mode === 'create',

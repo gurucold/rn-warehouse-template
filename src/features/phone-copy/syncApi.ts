@@ -3,6 +3,7 @@
  * client so the identity gate, the warehouse network signer and the session checks apply (CG-62), and the checks of
  * every answer before it is used (CG-64; contract section 12).
  */
+import { backendHasFeature } from '@/config/backendFeatures';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { isEntityName, type EntityName } from './copySchema';
 
@@ -195,8 +196,17 @@ export async function getSyncPage(name: EntityName, after: string | null, stop: 
   return { entity: name, copy: text(data.copy, 'copy'), rows: data.rows.map(feedRow), nextAfter };
 }
 
-export async function getSyncChanges(from: string, copy: string, stop: Promise<never>): Promise<SyncChanges> {
-  const data = await call('get_sync_changes', { p_position: from, p_copy: copy, p_limit: PAGE_LIMIT }, stop);
+export async function getSyncChanges(
+  from: string,
+  copy: string,
+  stop: Promise<never>,
+  options?: { afterReload?: boolean },
+): Promise<SyncChanges> {
+  const args =
+    options?.afterReload === true && backendHasFeature('syncAfterReload')
+      ? { p_position: from, p_copy: copy, p_limit: PAGE_LIMIT, p_after_reload: true }
+      : { p_position: from, p_copy: copy, p_limit: PAGE_LIMIT };
+  const data = await call('get_sync_changes', args, stop);
   const reloadAll = reloadAllReason(data.reload_all);
   const reload = data.reload === null || data.reload === undefined ? [] : Array.isArray(data.reload) ? data.reload.map(entity) : bad('reload');
   if (!Array.isArray(data.changes)) return bad('changes');

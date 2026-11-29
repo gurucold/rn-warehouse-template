@@ -10,6 +10,7 @@ import { expectRevealWired, recordedRevealRefs } from '@/tests/helpers/revealWir
 
 const mockForm = {
   header: { ...require('@/types/dispatch.types').createEmptyDispatchHeader(), disp_no: 'I0042', disp_date: '2026-10-28' },
+  images: [],
   validationErrors: {},
   isGeneratingNumber: false,
   isCreateMode: true,
@@ -25,7 +26,12 @@ const mockForm = {
   validateCurrentStep: jest.fn(),
 };
 jest.mock('@/hooks/useDispatchForm', () => ({ useDispatchForm: () => mockForm }));
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() }, useLocalSearchParams: () => ({}), useFocusEffect: jest.fn() }));
+jest.mock('expo-router', () => ({
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: jest.fn(),
+  useNavigation: () => ({ addListener: jest.fn(() => () => {}) }),
+}));
 jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
 jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: (props: { children: React.ReactNode; onScrollBeginDrag?: () => void; onTouchStartCapture?: () => void; onTouchEndCapture?: () => void; onTouchCancelCapture?: () => void; onChangeCapture?: () => void }) => require('react').createElement('DragScroll', { onScrollBeginDrag: props.onScrollBeginDrag, onTouchStartCapture: props.onTouchStartCapture, onTouchEndCapture: props.onTouchEndCapture, onTouchCancelCapture: props.onTouchCancelCapture, onChangeCapture: props.onChangeCapture }, props.children) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -40,6 +46,10 @@ jest.mock('@/store/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1' } } }),
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('@/hooks/useRevealFocusedField', () => require('@/tests/helpers/revealWiring').recordRevealRefs());
 
 describe('Dispatch wizard, details step: the bottom bar and the keyboard', () => {

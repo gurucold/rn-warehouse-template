@@ -1810,3 +1810,156 @@ describe('WH-426: the phone\'s name is read before the sign-in session starts', 
     }
   });
 });
+
+describe('WH-430: facility code sign-in and revocation stay bound to the tapped facility', () => {
+  const FACILITY_A = 'https://facility-a.example.test';
+  const FACILITY_B = 'https://facility-b.example.test';
+  const loginSuccessAnswer = () =>
+    operatorResponse({
+      success: true,
+      data: {
+        action: 'login',
+        user: { role: 'customer' },
+        session: { access_token: jwt(), refresh_token: 'e'.repeat(64) },
+      },
+    }) as Response;
+
+  beforeEach(() => {
+    jest.mocked(checkOTPRateLimit).mockResolvedValue({ allowed: true });
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('verifyOTP refuses and never posts if the active facility switches during deviceNameField()', async () => {
+    initializeSupabase(FACILITY_A, 'anon-a');
+    const slowRead = deferred<{ device_name?: string }>();
+    const naming = jest.spyOn(sessionDeviceName, 'deviceNameField').mockImplementation(() => slowRead.promise);
+    try {
+      jest.mocked(global.fetch).mockResolvedValue(loginSuccessAnswer());
+      const pending = verifyOTP('0000000002', '123456');
+      await flush();
+      expect(global.fetch).not.toHaveBeenCalled();
+
+      initializeSupabase(FACILITY_B, 'anon-b');
+      slowRead.resolve({ device_name: 'Fictional Phone' });
+
+      expect(await pending).toEqual({
+        success: false,
+        error: t('errors.auth.sessionChanged'),
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      naming.mockRestore();
+    }
+  });
+
+  it('verifyOTP with an expectedFacilityUrl that no longer matches the active facility posts nothing', async () => {
+    initializeSupabase(FACILITY_B, 'anon-b');
+    jest.mocked(global.fetch).mockResolvedValue(loginSuccessAnswer());
+
+    const result = await verifyOTP('0000000002', '123456', undefined, FACILITY_A);
+
+    expect(result).toEqual({
+      success: false,
+      error: t('errors.auth.sessionChanged'),
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    `${FACILITY_A}/`,
+    'HTTPS://FACILITY-A.EXAMPLE.TEST:443/',
+  ])('verifyOTP accepts normalized matching facility origin %s and posts to facility A', async expectedOrigin => {
+    initializeSupabase(FACILITY_A, 'anon-a');
+    jest.mocked(global.fetch).mockResolvedValue(loginSuccessAnswer());
+    rpc.mockResolvedValue({ data: [], error: null });
+
+    const result = await verifyOTP('0000000002', '123456', undefined, expectedOrigin);
+
+    expect(result).toMatchObject({ success: true, data: { action: 'login' } });
+    const verifyPosts = jest
+      .mocked(global.fetch)
+      .mock.calls.filter(each => String(each[0]).endsWith('/functions/v1/operator-otp/verify'));
+    expect(verifyPosts).toHaveLength(1);
+    expect(String(verifyPosts[0][0])).toBe(`${FACILITY_A}/functions/v1/operator-otp/verify`);
+  });
+
+  it('signInWithPhone refuses and posts nothing when expectedFacilityUrl no longer matches the active facility', async () => {
+    initializeSupabase(FACILITY_B, 'anon-b');
+    jest.mocked(global.fetch).mockResolvedValue(operatorResponse({ success: true }) as Response);
+
+    const result = await signInWithPhone('0000000002', FACILITY_A);
+
+    expect(result).toEqual({
+      success: false,
+      error: t('errors.auth.sessionChanged'),
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('signInWithPhone refuses and posts nothing if the active facility switches while rate limit is checked', async () => {
+    const rateGate = deferred<{ allowed: boolean }>();
+    jest.mocked(checkOTPRateLimit).mockReturnValue(rateGate.promise as never);
+    initializeSupabase(FACILITY_A, 'anon-a');
+
+    const pending = signInWithPhone('0000000002', FACILITY_A);
+    await flush();
+    initializeSupabase(FACILITY_B, 'anon-b');
+    rateGate.resolve({ allowed: true });
+
+    expect(await pending).toEqual({
+      success: false,
+      error: t('errors.auth.sessionChanged'),
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('signOut does not send logout_session to a switched facility when local cleanup completes after the switch', async () => {
+    initializeSupabase(FACILITY_A, 'anon-a');
+    await storeTokens(jwt(), 'a'.repeat(64), Date.now() + 3600000);
+    const deleting = deferred<void>();
+    jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async key => {
+      if (key === 'secure_refresh_token') await deleting.promise;
+      secure.delete(key);
+    });
+
+    const signingOut = signOut();
+    const deleteStarted = () =>
+      jest.mocked(SecureStore.deleteItemAsync).mock.calls.some(([key]) => key === 'secure_refresh_token');
+    for (let i = 0; i < 20 && !deleteStarted(); i += 1) await flush();
+    expect(deleteStarted()).toBe(true);
+
+    initializeSupabase(FACILITY_B, 'anon-b');
+    deleting.resolve();
+
+    expect(await signingOut).toEqual({ success: true });
+    expect(rpc.mock.calls.filter(([name]) => name === 'logout_session')).toEqual([]);
+  });
+
+  it('a superseded token refresh does not send logout_session to a switched facility', async () => {
+    initializeSupabase(FACILITY_A, 'anon-a');
+    await storeTokens(jwt(1), 'a'.repeat(64), 1000);
+    const slow = deferred<{
+      data: { success: boolean; access_token: string; refresh_token: string };
+      error: null;
+    }>();
+    rpc.mockImplementation(name =>
+      name === 'refresh_jwt_token' ? slow.promise : Promise.resolve({ data: { success: true }, error: null })
+    );
+
+    const refreshing = refreshCustomJWT();
+    await flush();
+    await signOut({ localOnly: true });
+    initializeSupabase(FACILITY_B, 'anon-b');
+    slow.resolve({
+      data: { success: true, access_token: jwt(), refresh_token: 'b'.repeat(64) },
+      error: null,
+    });
+
+    expect(await refreshing).toBeNull();
+    expect(rpc.mock.calls.filter(([name]) => name === 'logout_session')).toEqual([]);
+  });
+});

@@ -25,7 +25,7 @@ jest.mock('@/services/recent-customers-service', () => ({
 jest.mock('@gorhom/bottom-sheet', () => {
   const ReactMock = require('react');
   const sheet = ReactMock.forwardRef((props: object, ref: unknown) => {
-    ReactMock.useImperativeHandle(ref, () => ({ expand: jest.fn(), close: jest.fn() }));
+    ReactMock.useImperativeHandle(ref, () => ({ expand: jest.fn(), close: jest.fn(), forceClose: jest.fn() }));
     return ReactMock.createElement('BottomSheet', props, (props as { children?: unknown }).children);
   });
   return {

@@ -1,11 +1,12 @@
 /**
- * Load errors on the order queue are inline, never a snackbar (style guide §13.9; owner, 2026-10-17): a failed
- * refresh with orders on screen shows a strip with the load time and "Try again"; a failed next page says so in the
- * last row; offline, the top of the list says when the queue was loaded (§14.9).
+ * Load errors on the warehouse Orders list (unified in WH-439) are inline, never a snackbar
+ * (style guide §13.9; owner, 2026-10-17): a failed refresh with orders on screen shows a strip
+ * with the load time and "Try again"; a failed next page says so in the last row; offline,
+ * the top of the list says when the orders were loaded (§14.9) without remounting Recently dispatched.
  */
 import React from 'react';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
-import SupervisorOrderQueueList from '@/components/lists/SupervisorOrderQueueList';
+import OrderFlashList from '@/components/lists/OrderFlashList';
 import { OrderService } from '@/services/order-service';
 import type { Order, OrderServiceResponse } from '@/types/order.types';
 
@@ -31,7 +32,7 @@ jest.mock('@/hooks/useOrderLiveUpdates', () => ({
   useOrderLiveUpdates: (...args: unknown[]) => { mockLive.refresh = args[0] as () => unknown; mockLive.args = args; },
 }));
 jest.mock('@/config/sessionLifecycle', () => ({ getSessionGeneration: () => 1, onSessionChange: () => () => undefined }));
-jest.mock('@/features/filters/configs', () => ({ ORDER_QUEUE_FILTERS: { listKey: 'order-queue' } }));
+jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' } }));
 const mockHeader: { loading?: boolean } = {};
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   // The header's own `actions` slot (where the order-count badge sits) is drawn; the rest of the header is not.
@@ -51,7 +52,10 @@ jest.mock('@/store/hooks', () => ({
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('@/components/skeletons', () => ({ ListSkeleton: () => null }));
 jest.mock('@/components/list/ListEmptyState', () => ({ ListEmptyState: () => null }));
-jest.mock('@/components/list-items/CustomerOrderGroupCard', () => ({ CustomerOrderGroupCard: 'CustomerOrderGroupCard' }));
+jest.mock('@/components/list-items', () => ({ MemoizedOrderItem: () => null }));
+jest.mock('@/components/CustomerSearchBottomSheet', () => ({
+  CustomerSearchBottomSheet: require('react').forwardRef(() => null),
+}));
 let mockRecentMounts = 0;
 jest.mock('@/components/RecentDispatchedOrdersSection', () => {
   const ReactActual = jest.requireActual('react');
@@ -79,7 +83,7 @@ const hosts = (type: string) => (screen.root ? [screen.root, ...screen.root.quer
 // have no role or text, so they are read from it.
 const list = () => hosts('FlashList')[0];
 const pullToRefresh = () => act(async () => { list().props.refreshControl.props.onRefresh(); });
-const strip = (all = false) => screen.queryAllByTestId('queue-stale-strip', all ? hidden : undefined);
+const strip = (all = false) => screen.queryAllByTestId('orders-stale-strip', all ? hidden : undefined);
 const startsWith = (prefix: string, all = false) => screen.queryAllByText(new RegExp(`^${prefix}`), all ? hidden : undefined);
 
 beforeEach(() => {
@@ -88,20 +92,20 @@ beforeEach(() => {
   getOrdersList.mockReset();
 });
 
-it('keeps the queue after a failed refresh in a strip with the load time and Try again, until a refresh works', async () => {
+it('keeps the orders after a failed refresh in a strip with the load time and Try again, until a refresh works', async () => {
   getOrdersList.mockResolvedValueOnce(answer(page(0, 2)));
-  await render(<SupervisorOrderQueueList />);
+  await render(<OrderFlashList />);
   expect(strip(true)).toHaveLength(0);
 
   getOrdersList.mockResolvedValueOnce(failure);
   await pullToRefresh();
-  expect(screen.getByText("Couldn't refresh the order queue.")).toBeOnTheScreen();
+  expect(screen.getByText("Couldn't refresh orders.")).toBeOnTheScreen();
   expect(screen.getByText(new RegExp(`^Showing the orders loaded at ${TIME.source}\\.$`))).toBeOnTheScreen();
   expect(list().props.data).toHaveLength(2);
   expect(hosts('Snackbar')).toHaveLength(0);
 
-  const retry = screen.getByTestId('queue-stale-strip-retry');
-  expect(retry.props.accessibilityLabel).toBe('Try loading the order queue again');
+  const retry = screen.getByTestId('orders-stale-strip-retry');
+  expect(retry.props.accessibilityLabel).toBe('Try loading the orders again');
   getOrdersList.mockResolvedValueOnce(answer(page(0, 3)));
   await user.press(retry);
   expect(strip(true)).toHaveLength(0);
@@ -110,76 +114,76 @@ it('keeps the queue after a failed refresh in a strip with the load time and Try
 
 it('says a failed next page in the last row with Try again, and appends the page when it works', async () => {
   getOrdersList.mockResolvedValueOnce(answer(page(0, 20), true));
-  await render(<SupervisorOrderQueueList />);
-  expect(screen.queryByTestId('queue-load-more-error-retry', hidden)).not.toBeOnTheScreen();
+  await render(<OrderFlashList />);
+  expect(screen.queryByTestId('orders-load-more-error-retry', hidden)).not.toBeOnTheScreen();
   expect(screen.queryAllByText('Loading more orders…', hidden)).toHaveLength(0); // the old check was no footer at all
 
   getOrdersList.mockResolvedValueOnce(failure);
   await fireEvent(list(), 'endReached');
   expect(screen.getByText("Couldn't load more orders.")).toBeOnTheScreen();
-  const retry = screen.getByTestId('queue-load-more-error-retry');
+  const retry = screen.getByTestId('orders-load-more-error-retry');
   expect(retry.props.accessibilityLabel).toBe('Try loading more orders again');
 
   getOrdersList.mockResolvedValueOnce(answer(page(20, 2)));
   await user.press(retry);
   expect(list().props.data).toHaveLength(22);
-  expect(screen.queryByTestId('queue-load-more-error-retry', hidden)).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('orders-load-more-error-retry', hidden)).not.toBeOnTheScreen();
   expect(screen.queryAllByText('Loading more orders…', hidden)).toHaveLength(0); // the old check was no footer at all
   expect(screen.queryByText("Couldn't load more orders.", hidden)).not.toBeOnTheScreen();
 });
 
-it('says when the queue was loaded at the top of the list only while offline', async () => {
+it('says when the orders were loaded at the top of the list only while offline', async () => {
   getOrdersList.mockResolvedValue(answer(page(0, 2)));
-  await render(<SupervisorOrderQueueList />);
+  await render(<OrderFlashList />);
   expect(startsWith('Last updated', true)).toHaveLength(0);
 
   mockOffline = true;
-  await screen.rerender(<SupervisorOrderQueueList />);
+  await screen.rerender(<OrderFlashList />);
   expect(within(screen.getByTestId('list-header')).getByText(new RegExp(`^Last updated ${TIME.source}$`))).toBeOnTheScreen();
 });
 
 it('keeps the recently dispatched section mounted when the offline line comes and goes', async () => {
   // A remount reloads the section, and offline that load fails: its count fell to 0 on the phone (2026-10-17).
   getOrdersList.mockResolvedValue(answer(page(0, 2)));
-  await render(<SupervisorOrderQueueList />);
+  await render(<OrderFlashList />);
   expect(mockRecentMounts).toBe(1);
   mockOffline = true;
-  await screen.rerender(<SupervisorOrderQueueList />);
+  await screen.rerender(<OrderFlashList />);
   expect(startsWith('Last updated')).not.toHaveLength(0);
   mockOffline = false;
-  await screen.rerender(<SupervisorOrderQueueList />);
+  await screen.rerender(<OrderFlashList />);
   expect(startsWith('Last updated', true)).toHaveLength(0);
   expect(mockRecentMounts).toBe(1);
 });
 
-it('offline, the line at the top shows the date as well as the time when the queue was loaded on an earlier day (WH-220)', async () => {
+it('offline, the line at the top shows the date as well as the time when the orders were loaded on an earlier day (WH-220)', async () => {
   getOrdersList.mockResolvedValue(answer(page(0, 2)));
   const real = Date.now();
   jest.useFakeTimers({ now: new Date(2026, 9, 9, 16, 5), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
   try {
-    await render(<SupervisorOrderQueueList />);
+    await render(<OrderFlashList />);
     jest.setSystemTime(real);
     mockOffline = true;
-    await screen.rerender(<SupervisorOrderQueueList />);
+    await screen.rerender(<OrderFlashList />);
     expect(within(screen.getByTestId('list-header')).getByText('Last updated 09/10/26, 4:05 pm')).toBeOnTheScreen();
   } finally {
     jest.useRealTimers();
   }
 });
 
-it('the list offers a screen-reader Refresh action that reloads the queue like a pull, and its header has no Refresh icon (WH-220)', async () => {
+it('the list offers a screen-reader Refresh action that reloads the orders like a pull, and its header has no Refresh icon (WH-220)', async () => {
   getOrdersList.mockResolvedValue(answer(page(0, 2)));
-  await render(<SupervisorOrderQueueList />);
+  await render(<OrderFlashList />);
   // The action sits on the order-count badge, which a screen reader focuses (a scroll container is not offered it).
   // No query finds an element by its actions, so the host elements that carry some are collected.
   const badge = (screen.root ? [screen.root, ...screen.root.queryAll(() => true)] : [])
     .filter(node => typeof node.type === 'string' && Array.isArray(node.props.accessibilityActions));
   expect(badge).toHaveLength(1);
   expect(badge[0].props.accessibilityActions).toEqual([{ name: 'refresh', label: 'Refresh' }]);
-  expect(badge[0].props.accessibilityLabel).toBe('2 orders in the queue');
+  expect(badge[0].props.accessibilityLabel).toBe('2 orders open');
   expect(list().props.accessibilityActions).toBeUndefined();
   expect(getOrdersList).toHaveBeenCalledTimes(1);
   await fireEvent(badge[0], 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
   expect(getOrdersList).toHaveBeenCalledTimes(2);
-  expect(screen.queryByLabelText('Refresh order queue', hidden)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText('Refresh orders', hidden)).not.toBeOnTheScreen();
 });

@@ -5,12 +5,14 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import SettingsScreen from '../../../app/settings';
+import SettingsGroupScreen from '../../../app/settings-group/[group]';
 import ProfileScreen from '../../../app/profile';
 import HelpScreen from '../../../app/help';
 import { setLanguage } from '@/i18n';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 
 let mockState: Record<string, unknown>;
+let mockGroup = 'setup';
 // The real SectionHeader, with its calls recorded: a title drawn with a local copy of its style is not one of them.
 jest.mock('@/components/ui/SectionHeader', () => {
   const actual = jest.requireActual('@/components/ui/SectionHeader');
@@ -24,11 +26,18 @@ jest.mock('@/store/hooks', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() }, useIsFocused: () => true, useFocusEffect: require('./focusHarness').useFocusEffect }));
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useIsFocused: () => true,
+  useFocusEffect: require('./focusHarness').useFocusEffect,
+  useLocalSearchParams: () => ({ group: mockGroup }),
+  Redirect: () => null,
+}));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => false }));
-jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => null }));
+jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => null, onOperatorServerChange: () => () => undefined }));
+jest.mock('@/config/backendFeatures', () => ({ backendHasFeature: () => true }));
 jest.mock('@/hooks/useCapability', () => ({
   useFacilityCapabilities: () => ({ printing: false, sensors: true, realtime: true, customerDocuments: false }),
 }));
@@ -64,13 +73,18 @@ async function titlesOf(ui: React.ReactElement): Promise<string[]> {
 }
 
 it('Settings', async () => {
-  expect(await titlesOf(<SettingsScreen />)).toEqual(
-    expect.arrayContaining(['Warehouse tools', 'Preferences', 'Account', 'Help and about'])
-  );
+  expect(await titlesOf(<SettingsScreen />)).toEqual(['Development']);
+});
+
+it('Settings groups (Facility set-up, Help and about)', async () => {
+  mockGroup = 'setup';
+  expect(await titlesOf(<SettingsGroupScreen />)).toEqual(['Rates and invoices', 'Numbers and forms']);
+  mockGroup = 'help';
+  expect(await titlesOf(<SettingsGroupScreen />)).toEqual(['Legal']);
 });
 
 it('Profile', async () => {
-  expect(await titlesOf(<ProfileScreen />)).toEqual(['Account information', 'Actions']);
+  expect(await titlesOf(<ProfileScreen />)).toEqual(['Account information', 'Profile', 'Account']);
 });
 
 it('Help, with the support block', async () => {

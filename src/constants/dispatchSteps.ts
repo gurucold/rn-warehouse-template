@@ -1,8 +1,9 @@
 /**
- * The dispatch wizard: how many steps it has and their numbers.
+ * The dispatch wizard: how many steps it has and their numbers. Two steps (WH-444): the details, then the items with
+ * the save; there is no Review step.
  * The step names are text: `dispatchSteps()` in src/components/DispatchStepIndicator.tsx.
  */
-export const DISPATCH_STEP_COUNT = 3;
+export const DISPATCH_STEP_COUNT = 2;
 
 /**
  * Step numbers for easy reference
@@ -10,7 +11,6 @@ export const DISPATCH_STEP_COUNT = 3;
 export const DISPATCH_STEP_NUMBERS = {
   INFO: 1,
   ITEMS: 2,
-  REVIEW: 3,
 } as const;
 
 /**

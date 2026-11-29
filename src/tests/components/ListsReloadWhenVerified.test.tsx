@@ -21,7 +21,6 @@ import * as SecureStore from 'expo-secure-store';
 import GRNListFiori from '@/components/GRNListFiori';
 import OrderFlashList from '@/components/lists/OrderFlashList';
 import InvoiceFlashList from '@/components/lists/InvoiceFlashList';
-import SupervisorOrderQueueList from '@/components/lists/SupervisorOrderQueueList';
 import DispatchFlashList from '@/components/lists/DispatchFlashList';
 import * as grnService from '@/services/grn-service';
 import * as invoiceService from '@/services/invoice-service';
@@ -106,6 +105,7 @@ const LISTS = [
   },
   {
     name: 'orders list', element: () => <OrderFlashList />, rpc: 'get_orders_list', errorTitle: "Couldn't load orders",
+    role: 'admin' as const,
     answer: orderAnswer,
     spy: () => jest.spyOn(OrderService, 'getOrdersList') as unknown as jest.Mock,
   },
@@ -115,7 +115,8 @@ const LISTS = [
     spy: () => jest.spyOn(invoiceService, 'getInvoicesList') as unknown as jest.Mock,
   },
   {
-    name: 'order queue', element: () => <SupervisorOrderQueueList />, rpc: 'get_orders_list', errorTitle: "Couldn't load the order queue",
+    name: 'orders list (customer)', element: () => <OrderFlashList />, rpc: 'get_orders_list', errorTitle: "Couldn't load orders",
+    role: 'customer' as const,
     answer: orderAnswer,
     spy: () => jest.spyOn(OrderService, 'getOrdersList') as unknown as jest.Mock,
   },
@@ -185,9 +186,10 @@ afterEach(async () => {
 });
 afterAll(() => { global.fetch = oldFetch; });
 
-describe.each(LISTS)('$name', ({ element, rpc, errorTitle, answer, spy }) => {
+describe.each(LISTS)('$name', ({ element, rpc, errorTitle, answer, spy, role }) => {
   let asked: jest.Mock;
   beforeEach(() => {
+    mockState.auth.userProfile.role = role ?? 'admin';
     answers = { [rpc]: answer };
     asked = spy();
   });
