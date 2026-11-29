@@ -10,9 +10,12 @@
  * @module list-items/MemoizedOrderItem
  */
 
-import React from 'react';
+import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { animateExpand } from '@/utils/layoutMotion';
+import { OrderItemsPanel } from './OrderItemsPanel';
 import { formatCount, formatNumber, formatRelativeTime, formatSpokenDate } from '@/utils/formatters';
 import { t as translate, formatIdentifier } from '@/i18n';
 import { StatusTag, type StatusKind, Avatar } from '@/components/ui';
@@ -24,6 +27,7 @@ import {
   layout,
   radius,
   space,
+  touchTarget,
   typography,
   type ThemeTokens,
 } from '@/theme/tokens';
@@ -39,6 +43,13 @@ export interface MemoizedOrderItemProps {
   onPress: (order: Order) => void;
   /** Lower-cased search words to show in bold (see `searchWords`). */
   words?: string[];
+  /**
+   * Warehouse roles: gives the card its "Show items" row, which opens the order's items, "Edit" and "Generate dispatch"
+   * under it (WH-439). Without it (a customer account) the card is the plain one.
+   */
+  onToggleExpand?: (orderId: string) => void;
+  /** Whether the items are open; read only with `onToggleExpand`. */
+  expanded?: boolean;
 }
 
 // ============================================================================
@@ -65,19 +76,26 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
   order,
   onPress,
   words,
+  onToggleExpand,
+  expanded = false,
 }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
+  const reduceMotion = useReducedMotion();
+  const toggle = useCallback(() => {
+    animateExpand(reduceMotion);
+    onToggleExpand?.(order.id);
+  }, [reduceMotion, onToggleExpand, order.id]);
   // Calculate totals - handle both legacy and new field names
   const itemCount = order.item_count ?? order.total_items ?? order.items?.length ?? 0;
   const totalQty = order.quantity_sum ?? order.total_quantity ?? 0;
   const hasItems = itemCount > 0;
 
-  const customerName = order.customer?.name || translate('common.unknown');
+  const customerName = order.customer?.name ?? translate('common.unknown');
   const matched = hiddenMatches(order, words);
 
   // Check if order is dispatched
-  const isDispatched = (order.status || '').toUpperCase() === 'DISPATCHED';
+  const isDispatched = (order.status ?? '').toUpperCase() === 'DISPATCHED';
 
   // Status per style guide §3.5: dispatched orders are positive, open ones neutral.
   const statusConfig: { kind: StatusKind; label: string } = isDispatched
@@ -123,9 +141,10 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
   ].filter(Boolean).join(', ');
 
   return (
+    <View style={styles.card}>
     <Pressable
       onPress={() => onPress(order)}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [pressed && styles.cardPressed]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityDescription}
       accessibilityHint={translate('lists.order.openHint')}
@@ -189,6 +208,34 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
         </View>
       )}
     </Pressable>
+
+    {/* Warehouse roles: the items of the order open under the card (WH-439), drawn like the GRN card's toggle */}
+    {onToggleExpand && hasItems ? (
+      <Pressable
+        onPress={toggle}
+        style={({ pressed }) => [styles.expandButton, pressed && styles.cardPressed]}
+        accessibilityRole="button"
+        accessibilityLabel={
+          expanded
+            ? translate('lists.order.hideItemsOf', { customer: customerName })
+            : translate('lists.order.showItemsOf', { customer: customerName, items: formatCount(itemCount, 'item') })
+        }
+        accessibilityState={{ expanded }}
+        testID={`order-card-toggle-${order.id}`}
+      >
+        <Text style={styles.expandButtonText}>
+          {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
+        </Text>
+        <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={t.brand.tint} />
+      </Pressable>
+    ) : null}
+    {onToggleExpand && hasItems && expanded ? (
+      <OrderItemsPanel
+        key={`${order.id}|${order.updated_at ?? ''}|${itemCount}|${totalQty}`}
+        order={order}
+      />
+    ) : null}
+    </View>
   );
 };
 
@@ -201,7 +248,7 @@ const areEqual = (
   const prevOrder = prevProps.order;
   const nextOrder = nextProps.order;
 
-  const result = (
+  return (
     prevOrder.id === nextOrder.id &&
     prevOrder.customer_id === nextOrder.customer_id &&
     prevOrder.customer?.name === nextOrder.customer?.name &&
@@ -214,14 +261,10 @@ const areEqual = (
     prevOrder.updated_by_display_name === nextOrder.updated_by_display_name &&
     prevOrder.note === nextOrder.note &&
     prevProps.onPress === nextProps.onPress &&
+    prevProps.onToggleExpand === nextProps.onToggleExpand &&
+    prevProps.expanded === nextProps.expanded &&
     prevProps.words === nextProps.words
   );
-
-  if (__DEV__ && !result) {
-    console.log('[MemoizedOrderItem] re-rendering:', nextOrder.customer?.name);
-  }
-
-  return result;
 };
 
 /**
@@ -326,6 +369,25 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.sm,
+  },
+
+  // The card's own foot: the same row as the GRN card's "Show details" (§14.1)
+  expandButton: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    paddingVertical: space.md,
+    paddingHorizontal: space.lg,
+    borderTopWidth: 1,
+    borderTopColor: t.border.separator,
+    gap: space.sm,
+    minHeight: touchTarget,
+    backgroundColor: t.background.base,
+  },
+  expandButtonText: {
+    ...typography.callout,
+    color: t.brand.tint,
+    flexShrink: 1,
   },
 
   // Description/Note - bottom section inside the card

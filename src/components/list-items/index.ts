@@ -14,5 +14,5 @@ export type { MemoizedInvoiceItemProps } from './MemoizedInvoiceItem';
 export { MemoizedOrderItem } from './MemoizedOrderItem';
 export type { MemoizedOrderItemProps } from './MemoizedOrderItem';
 
-export { CustomerOrderGroupCard } from './CustomerOrderGroupCard';
-export type { CustomerOrderGroupCardProps } from './CustomerOrderGroupCard';
+export { OrderItemsPanel } from './OrderItemsPanel';
+export type { OrderItemsPanelProps } from './OrderItemsPanel';

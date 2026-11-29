@@ -34,6 +34,7 @@ import { formatCount, formatNumber, formatTime } from '@/utils/formatters';
 import { t as translate } from '@/i18n';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
 import { OrderBusinessSheet } from '@/components/OrderBusinessSheet';
+import RecentDispatchedOrdersSection from '@/components/RecentDispatchedOrdersSection';
 
 // Types and utilities
 import {
@@ -63,7 +64,7 @@ import { useRoleBasedAccess } from '@/hooks/useRoleBasedAccess';
 
 // Theme
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { space, typography } from '@/theme/tokens';
+import { fontWeight, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
 import { Fab, FAB_CLEARANCE } from '@/components/ui/Fab';
@@ -84,8 +85,6 @@ export interface OrderFlashListProps {
   customerId?: string;
   /** Custom press handler (overrides default navigation) */
   onItemPress?: (order: Order) => void;
-  /** Rendered directly under the header in every state, e.g. a view switch. */
-  subHeader?: React.ReactNode;
 }
 
 // ============================================================================
@@ -124,7 +123,6 @@ OrderSectionHeader.displayName = 'OrderSectionHeader';
 const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   customerId,
   onItemPress,
-  subHeader,
 }) => {
   const fetchInProgressRef = useRef(false);
   const liveRefreshPendingRef = useRef(false);
@@ -137,7 +135,18 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   const t = useTokens();
 
   // Who is signed in, and the customers linked to a customer account
-  const { role, assignedCustomerIds } = useRoleBasedAccess();
+  const { role, assignedCustomerIds, canManageOrders } = useRoleBasedAccess();
+  // Administrator, supervisor and staff: each card opens its items, and "Recently dispatched" and the count badge show
+  // (WH-439). A customer account keeps the plain list.
+  const warehouse = canManageOrders;
+  // Open cards, by order id
+  const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
+  // The open orders as the server counts them (all pages), not only the cards loaded so far.
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  // "Recently dispatched" is read again on a pull to refresh, and quietly on a return to the screen (a dispatch made
+  // from an order while this list was behind another screen must show without a pull).
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [returnTrigger, setReturnTrigger] = useState(0);
   // The business chooser of a customer account that has not exactly one business
   const [businessSheetOpen, setBusinessSheetOpen] = useState(false);
 
@@ -159,9 +168,8 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // Rows received from the server so far; the next page starts here.
   const loadedCountRef = useRef(0);
 
-  // Search and the "With items" filter
+  // Search; the list always asks for orders with items
   const filters = useListFilters(ORDER_FILTERS);
-  const showWithItemsOnly = filters.request.has_items === true;
   const searchText = filters.request.search;
   const words = useMemo(() => searchWords(searchText), [searchText]);
   // The first answer has arrived: later loads keep the rows on screen.
@@ -176,12 +184,11 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // ============================================================================
 
   const buildFilters = useCallback((): OrderFilters => {
-    const params: OrderFilters = {};
+    const params: OrderFilters = { has_items: true };
     if (customerId) params.customer_id = customerId;
-    if (showWithItemsOnly) params.has_items = true;
     if (searchText) params.search = searchText;
     return params;
-  }, [customerId, showWithItemsOnly, searchText]);
+  }, [customerId, searchText]);
 
   // isSilent = true → fetch data without showing RefreshControl spinner.
   // Used by useFocusEffect to avoid contentOffset.y = -60 gap from RefreshControl.
@@ -231,14 +238,8 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
 
       if (result.success && result.data) {
         setFromPhoneCopy(Boolean(result.source));
-        // Filter for orders with items if needed (in case backend doesn't support it)
-        let filteredOrders = result.data;
-        if (showWithItemsOnly) {
-          filteredOrders = result.data.filter((order: Order) => {
-            const itemCount = order.item_count ?? order.total_items ?? 0;
-            return itemCount > 0;
-          });
-        }
+        // The server returns only orders with items; the check stays for an older server that ignores the request.
+        const filteredOrders = result.data.filter((order: Order) => (order.item_count ?? order.total_items ?? 0) > 0);
         // Beyond 200 shown rows the refresh reloads the first 200 only: the rows after them are kept, merged by id.
         loadedCountRef.current = loadedBefore > asked ? Math.max(loadedBefore, result.data.length) : result.data.length;
         setOrders((current) => mergeRefreshedOrders(current, filteredOrders, loadedBefore, asked));
@@ -246,6 +247,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         setRefreshTimestamp(Date.now());
         setLoadMoreFailed(false);
         setHasMore(result.metadata?.has_more ?? false);
+        if (typeof result.metadata?.total_count === 'number') setTotalCount(result.metadata.total_count);
       } else {
         setError(result.message || 'Failed to load orders');
       }
@@ -272,7 +274,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         setIsLoadingMore(false);
       }
     }
-  }, [buildFilters, showWithItemsOnly]);
+  }, [buildFilters]);
   // The newest fetch, for a rerun queued while an older one was in flight.
   const fetchOrdersRef = useRef(fetchOrders);
   useEffect(() => {
@@ -310,11 +312,12 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
           const seen = new Set(prev.map(order => order.id));
           const fresh = page.filter((order: Order) => {
             if (seen.has(order.id)) return false;
-            return !showWithItemsOnly || (order.item_count ?? order.total_items ?? 0) > 0;
+            return (order.item_count ?? order.total_items ?? 0) > 0;
           });
           return fresh.length > 0 ? [...prev, ...fresh] : prev;
         });
         setHasMore(result.metadata?.has_more ?? false);
+        if (typeof result.metadata?.total_count === 'number') setTotalCount(result.metadata.total_count);
       } else {
         setLoadMoreFailed(true);
       }
@@ -331,7 +334,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         void fetchOrdersRef.current(true, true);
       }
     }
-  }, [hasMore, isLoading, isLoadingMore, buildFilters, showWithItemsOnly]);
+  }, [hasMore, isLoading, isLoadingMore, buildFilters]);
 
   // E3 Fix: Cleanup on unmount to prevent state updates after unmount
   useEffect(() => {
@@ -360,8 +363,9 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       changedWhileHiddenRef.current = true;
       return;
     }
-    void fetchOrdersRef.current();
-  }, [customerId, showWithItemsOnly, searchText]);
+    void fetchOrders();
+    // fetchOrders changes only with the customer and the search, which are listed
+  }, [customerId, searchText, fetchOrders]);
 
   // A real return to the screen (after a blur, e.g. back from editing an order)
   // loads once; a revisit refreshes silently: no RefreshControl pushing content down by ~60px.
@@ -372,6 +376,9 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       screenFocusedRef.current = true;
       if (blurredRef.current) {
         blurredRef.current = false;
+        setReturnTrigger(prev => prev + 1);
+        // A return folds the open cards; only when any is open, to avoid a spurious render.
+        setExpandedOrders(prev => (prev.size > 0 ? new Set() : prev));
         // Filters applied while away load a new first page, like an inline change;
         // a revisit with the same request refreshes the loaded rows silently.
         if (changedWhileHiddenRef.current) {
@@ -394,7 +401,18 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
 
   const handleRefresh = useCallback(() => {
     void fetchOrders(true);
+    // Also read "Recently dispatched" again
+    setRefreshTrigger(prev => prev + 1);
   }, [fetchOrders]);
+
+  const handleToggleExpand = useCallback((orderId: string) => {
+    setExpandedOrders(prev => {
+      const next = new Set(prev);
+      if (next.has(orderId)) next.delete(orderId);
+      else next.add(orderId);
+      return next;
+    });
+  }, []);
 
   const handleOrderPress = useCallback((order: Order) => {
     if (onItemPress) {
@@ -436,30 +454,21 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // FLATTENED DATA (for FlashList)
   // ============================================================================
 
+  // The orders the list shows. The server also sends fulfilled (dispatched) orders, which stay in the database for
+  // the audit trail but are not listed; an order exists only while it has a line. The empty state is decided on
+  // this list, not on the rows received: a facility with only fulfilled orders shows "No orders yet".
+  const activeOrders = useMemo(
+    () => orders.filter(order => (order.status ?? '').toUpperCase() !== 'DISPATCHED' && (order.item_count ?? order.total_items ?? 0) > 0),
+    [orders]
+  );
+
   const flattenedData = useMemo((): FlattenedItem<Order>[] => {
-    if (orders.length === 0) return [];
-
-    // Filter out dispatched orders - they remain in DB for audit trail but shouldn't show in active list
-    const nonDispatchedOrders = orders.filter(order => {
-      const orderStatus = (order.status ?? '').toUpperCase();
-      return orderStatus !== 'DISPATCHED';
-    });
-
-    // An order exists only while it has a line (an order with none is never listed, and an older facility's empty
-    // ones are left out): one section, the orders with items.
-    const activeOrders = nonDispatchedOrders.filter(order => (order.item_count ?? order.total_items ?? 0) > 0);
-
-    const sections: SectionData<Order>[] = [];
-
-    if (activeOrders.length > 0) {
-      sections.push({
-        title: translate('lists.order.activeSection'),
-        data: activeOrders,
-      });
-    }
-
+    if (activeOrders.length === 0) return [];
+    // Warehouse roles: the cards alone. A customer account: one section, "Active orders".
+    if (warehouse) return activeOrders.map(order => ({ type: 'card', data: order, key: order.id }));
+    const sections: SectionData<Order>[] = [{ title: translate('lists.order.activeSection'), data: activeOrders }];
     return flattenSections(sections, (order) => order.id);
-  }, [orders]);
+  }, [activeOrders, warehouse]);
 
   // ============================================================================
   // FLASHLIST KEY EXTRACTOR (stable, not inline)
@@ -498,13 +507,21 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         order={item.data}
         onPress={handleOrderPress}
         words={words}
+        onToggleExpand={warehouse ? handleToggleExpand : undefined}
+        expanded={warehouse && expandedOrders.has(item.data.id)}
       />
     );
-  }, [handleOrderPress, words, hasMore, offlineUpdatedAt]);
+  }, [handleOrderPress, words, hasMore, offlineUpdatedAt, warehouse, handleToggleExpand, expandedOrders]);
 
-  // ============================================================================
-  // LIST FOOTER
-  // ============================================================================
+  // Warehouse roles: "Recently dispatched" above the cards. An element, not a component: the offline line comes and
+  // goes without remounting the section (a remount reloads it, and offline that load fails).
+  const listHeader = useMemo(() => (
+    <>
+      {offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="orders-last-updated" /> : null}
+      <RecentDispatchedOrdersSection refreshTrigger={refreshTrigger} quietRefreshTrigger={returnTrigger} limit={10} />
+    </>
+  ), [refreshTrigger, returnTrigger, offlineUpdatedAt]);
+
   // ============================================================================
   // LIST FOOTER
   // ============================================================================
@@ -537,8 +554,23 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // RENDER
   // ============================================================================
 
-  // The header, search field and filter chip are shown in every state, so the
-  // search or filter can always be changed or cleared.
+  // The open orders, as the server counts them (all pages): the badge beside the title (§13.5)
+  const openCount = totalCount ?? activeOrders.length;
+  const countBadge = (
+    <View
+      style={styles.countBadge}
+      accessible
+      accessibilityLabel={translate('lists.order.countLabel', { orders: formatCount(openCount, 'order') })}
+      accessibilityActions={[{ name: 'refresh', label: translate('lists.refreshAction') }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'refresh') handleRefresh();
+      }}
+    >
+      <Text style={styles.countText} maxFontSizeMultiplier={1.6}>{formatNumber(openCount)}</Text>
+    </View>
+  );
+
+  // The header and search field are shown in every state, so the search can always be changed or cleared.
   const header = (
     <FilteredListHeader
       title={translate('lists.order.title')}
@@ -546,13 +578,13 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       filters={filters}
       loading={isLoading}
       onRefresh={handleRefresh}
-    >
-      {subHeader}
-    </FilteredListHeader>
+      actions={warehouse ? countBadge : undefined}
+    />
   );
 
-  const showsSkeleton = isLoading && (!hasLoaded || orders.length === 0);
-  const showsLoadError = !showsSkeleton && orders.length === 0 && Boolean(error);
+  // The empty and error states follow the list as shown, not the rows received (WH-439).
+  const showsSkeleton = isLoading && (!hasLoaded || activeOrders.length === 0);
+  const showsLoadError = !showsSkeleton && activeOrders.length === 0 && Boolean(error);
   useReloadWhenVerified(showsLoadError, handleRefresh);
 
   let content: React.ReactNode;
@@ -560,7 +592,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
     content = <ListSkeleton count={5} metricsCount={3} />;
-  } else if (orders.length > 0) {
+  } else if (activeOrders.length > 0) {
     content = (
       <>
         {/* A refresh failed: the orders loaded before stay, with Try again (§13.9) */}
@@ -582,7 +614,8 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
             renderItem={renderItem}
             keyExtractor={keyExtractor}
             getItemType={getItemType}
-            extraData={{ handleOrderPress, words, hasMore, offlineUpdatedAt }}
+            extraData={{ handleOrderPress, words, hasMore, offlineUpdatedAt, expandedOrders, warehouse }}
+            ListHeaderComponent={warehouse ? listHeader : undefined}
             contentContainerStyle={styles.listContent}
             contentInsetAdjustmentBehavior="never"
             automaticallyAdjustContentInsets={false}
@@ -614,12 +647,16 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     );
   } else {
     content = (
-      <ListEmptyState
-        {...filteredEmptyProps(filters, 'orders')}
-        emptyIcon="clipboard-list-outline"
-        emptyTitle={translate('lists.order.emptyTitle')}
-        emptySubtitle={translate('lists.order.emptySubtitle')}
-      />
+      <>
+        {/* Recently dispatched orders stay in view when there is no open order */}
+        {warehouse ? listHeader : null}
+        <ListEmptyState
+          {...filteredEmptyProps(filters, 'orders')}
+          emptyIcon="clipboard-list-outline"
+          emptyTitle={translate('lists.order.emptyTitle')}
+          emptySubtitle={translate('lists.order.emptySubtitle')}
+        />
+      </>
     );
   }
 
@@ -676,13 +713,28 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.footnote,
     color: t.text.secondary,
   },
+  // Plain count badge: brand.fill with brand.onFill (§13.5)
+  countBadge: {
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    minWidth: 24,
+    alignItems: 'center' as const,
+    backgroundColor: t.brand.fill,
+  },
+  countText: {
+    ...typography.footnote,
+    fontWeight: fontWeight.semibold,
+    fontVariant: ['tabular-nums' as const],
+    color: t.brand.onFill,
+  },
 });
 
-/** Offline the list is only its title row, the switch and the needs-a-connection state: nothing is fetched or kept (WH-381). */
+/** Offline the list is only its title row and the needs-a-connection state: nothing is fetched or kept (WH-381). */
 const OrderFlashList: React.FC<OrderFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
   if (needsConnection) {
-    return <ListNeedsConnection title={translate('lists.order.title')} testID="orders-needs-connection" subHeader={props.subHeader} />;
+    return <ListNeedsConnection title={translate('lists.order.title')} testID="orders-needs-connection" />;
   }
   return <OrderFlashListOnline {...props} />;
 };

@@ -151,6 +151,11 @@ export const lists = {
     retryRefresh: 'Try loading the orders again',
     emptyTitle: 'No orders yet',
     emptySubtitle: 'Orders appear here when customers add items.',
+    showItems: 'Show items',
+    hideItems: 'Hide items',
+    showItemsOf: 'Show the items of the order for {{customer}}, {{items}}',
+    hideItemsOf: 'Hide the items of the order for {{customer}}',
+    countLabel: '{{orders}} open',
   },
   queue: {
     title: 'Order queue',

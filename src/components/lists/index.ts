@@ -12,4 +12,3 @@ export * from './types';
 export { default as DispatchFlashList } from './DispatchFlashList';
 export { default as InvoiceFlashList } from './InvoiceFlashList';
 export { default as OrderFlashList } from './OrderFlashList';
-export { default as SupervisorOrderQueueList } from './SupervisorOrderQueueList';
