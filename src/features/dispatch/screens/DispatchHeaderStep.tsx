@@ -283,7 +283,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     // It opens when the step has arrived (the stack's 'transitionEnd'), once; a single fallback covers a screen that
     // fires no such event (the step was already in place). The sheet's search field takes the cursor only once the sheet
     // is open, so the keyboard never comes up over an empty step.
-    const navigation = useNavigation() as unknown as { addListener: (type: 'transitionEnd', listener: (event: { data?: { closing?: boolean } }) => void) => () => void };
+    const navigation = useNavigation<{ addListener: (type: 'transitionEnd', listener: (event: { data?: { closing?: boolean } }) => void) => () => void }>();
     useEffect(() => {
         if (!isCreateMode || header.customer_id) return;
         let opened = false;
@@ -480,7 +480,9 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                 canSwipeRight={false}
             >
                 <KeyboardAwareScrollView
+                    // eslint-disable-next-line react-hooks/refs -- useRevealScrollRef exposes revealHandlers on the ref object; .current is never read during render
                     ref={scrollRef}
+                    // eslint-disable-next-line react-hooks/refs -- revealHandlers are event callbacks on the useRevealScrollRef object
                     {...scrollRef.revealHandlers}
                     style={styles.scrollView}
                     contentContainerStyle={styles.scrollContent}
@@ -545,7 +547,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                                     accessibilityLabel={tr('dispatch.form.vehicleRegistration')}
                                     value={header.registration}
                                     onChangeText={handleRegistrationChange}
-                                    placeholder={tr('dispatch.form.vehicleExample')}
+                                    placeholder={tr('dispatch.form.vehicleExample', { example: 'GJ01AB1234' })}
                                     placeholderTextColor={t.text.placeholder}
                                     autoCapitalize="characters"
                                     autoCorrect={false}
@@ -649,6 +651,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                 <WizardBottomBar
                     currentStep={1}
                     totalSteps={DISPATCH_STEP_COUNT}
+                    // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
                     scrollRef={scrollRef}
                     onNext={goNext}
                 />

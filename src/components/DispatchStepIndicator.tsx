@@ -78,7 +78,7 @@ export const DispatchStepIndicator: React.FC<DispatchStepIndicatorProps> = ({
   leaveWarning,
 }) => {
   const hasDate = !!dispDate && toDate(dispDate) !== null;
-  const number = dispNo ? formatIdentifier(dispNo) : '';
+  const number = formatIdentifier(dispNo);
 
   const idLine =
     number || hasDate ? (

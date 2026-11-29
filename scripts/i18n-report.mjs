@@ -36,6 +36,7 @@ const ALLOW = [
   { kind: /^placeholder$/, text: /^(https:\/\/warehouse\.example\.com|[a-z]+@example\.com)$/, reason: 'sample address: an address is written in Latin letters' },
   { file: /^src\/components\/PrintJobsBottomSheet\.tsx$/, kind: /^error$/, text: /^Failed to fetch \w+ jobs$/, reason: 'only written to the log; the sheet shows components.printJobs.loadFailed' },
   { file: /^src\/utils\/schemaValidator\.ts$/, kind: /^error$/, reason: 'developer diagnostics of stored-data checks; no screen shows them' },
+  { file: /^src\/features\/dispatch\/components\/ChooseGoodsSheet\.tsx$/, kind: /^text$/, text: /^abc$/, reason: 'keycap switching the GRN pad to letters; spoken label is dispatch.items.padLetters' },
 ];
 const allowedBy = entry =>
   ALLOW.find(rule => (!rule.file || rule.file.test(entry.file)) && (!rule.kind || rule.kind.test(entry.kind)) && (!rule.text || rule.text.test(entry.text)));

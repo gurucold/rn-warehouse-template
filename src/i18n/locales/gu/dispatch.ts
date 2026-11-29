@@ -1,6 +1,6 @@
 /** Gujarati text: dispatch. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { dispatch as source } from '../en/dispatch';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const dispatch: Translation<typeof source> = {
   // Wizard step names, by step id (the order of src/constants/dispatchSteps.ts)
@@ -83,7 +83,7 @@ export const dispatch: Translation<typeof source> = {
     dateButton: 'જાવકની તારીખ {{date}}. બદલો',
     numberDialogTitle: 'જાવક નંબર',
     numberLockedReason: 'સચવાયેલી જાવકનો નંબર બદલાતો નથી.',
-    vehicleExample: 'દા.ત. GJ01AB1234',
+    vehicleExample: 'દા.ત. {{example}}',
     recentVehicles: 'તાજેતરનાં વાહન',
     addNote: 'નોંધ ઉમેરો',
   },
@@ -154,7 +154,7 @@ export const dispatch: Translation<typeof source> = {
     maxPacksOriginal: '{{packs}} કે તેથી ઓછા લખો. મૂળ સ્ટોક એટલો જ છે.',
     maxPacksAvailable: '{{packs}} કે તેથી ઓછા લખો. સ્ટોકમાં એટલા જ છે.',
     lotDetails: 'જથ્થાની વિગતો',
-    lotReceived: '{{quantity}} આવક',
+    lotReceived: 'આવક {{quantity}}',
     backToDetails: 'જાવકની વિગતો પર પાછા જાઓ',
     nextReview: 'આગળ, જાવક ચકાસો',
     clearItemTitle: 'આ આઇટમ સાફ કરવી છે?',
