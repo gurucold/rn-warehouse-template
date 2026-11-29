@@ -508,7 +508,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             </Pressable>
                         </>
                     )}
-                    {!itemStrip.loading && !itemStrip.failed && itemStrip.items.length === 0 && !itemStrip.addNew && (
+                    {!itemStrip.loading && !itemStrip.failed && itemStrip.items.length === 0 && (
                         <Text style={styles.stripMessage} accessibilityLiveRegion="polite">{tr('components.autocomplete.noMatches')}</Text>
                     )}
                     {canAddItem && !!itemStrip.addNew && !itemStrip.failed && (
