@@ -745,12 +745,11 @@ describe('WH-381 Section 4.1: cold-start offline with copy unopened [WH-328 case
     }
   );
 
-  it('Orders tab -> Queue switch (warehouse role) on cold-start offline shows order-queue-needs-connection with switch preserved', async () => {
+  it('Orders tab (warehouse role, WH-439 unified list) on cold-start offline shows orders-needs-connection with no Queue switch', async () => {
     coldStartOffline('supervisor');
     await render(<OrdersTab />);
     await expectCleanNeedsConnection('orders-needs-connection');
-    await userEvent.press(screen.getByText('Queue'));
-    await expectCleanNeedsConnection('order-queue-needs-connection');
+    expect(screen.queryByText('Queue')).not.toBeOnTheScreen();
     expect(mockRpcCalls).toEqual([]);
   });
 
