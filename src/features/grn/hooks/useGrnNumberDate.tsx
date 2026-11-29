@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import { NumberDateDialogs } from '@/components/NumberDateDialogs';
 import type { StepHeaderIdLineProps } from '@/components/StepHeaderIdLine';
 import { checkGrnExists } from '@/features/grn/services/grnFormService';
+import { step1Schema } from '@/features/grn/schemas/grnValidation';
 import { heldIdOfRoute } from '@/features/holding/heldForm';
 import { numberBoxNote, numberBoxPlaceholder } from '@/features/numbering/numberingModel';
 import { getFormNumberMode, typedNumberUsed, useFormNumberMode, useNumberModeHelp } from '@/features/unsent/formNumberMode';
@@ -19,6 +20,7 @@ import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
 import { useAppSelector } from '@/store/hooks';
 import { selectGRNFirstDispatchDate, selectGRNInvoice, selectGRNLoadedDate } from '@/store/slices/grnFormSlice';
 import { documentNumberState } from '@/utils/documentNumberCheck';
+import { showAlert } from '@/utils/alert';
 import { formatDate, formatSpokenDate, toCalendarDay, toLocalISODate } from '@/utils/formatters';
 
 /** The parts of the form the two buttons need. */
@@ -125,6 +127,13 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
     const number = normalizeDigits(numberDraft).toUpperCase().replace(/\s+/g, '');
     setNumberChecking(true);
     try {
+      // The format today's step 1 checks, so a refused number stays in the dialog with the error.
+      try {
+        await step1Schema.validateAt('gr_no', { gr_no: number });
+      } catch (error) {
+        setNumberDialogError(error instanceof Error ? error.message : tr('grn.validation.numberMax'));
+        return;
+      }
       if (number.length >= 5) {
         let taken: string | null = null;
         if (getFormNumberMode('grn') !== 'online') {
@@ -162,9 +171,11 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
 
   const date = header.date || toLocalISODate(new Date());
   const number = header.gr_no ? formatIdentifier(header.gr_no) : '';
+  // A saved GRN's number may not be changed: shown with a lock, a tap says why (design section 8).
+  const numberLocked = !isCreateMode && !editingUnsent;
 
   // The number's button, by state (design: grn-header-number-date.md 2.1).
-  let numberPart: Pick<StepHeaderIdLineProps, 'numberText' | 'onNumberPress' | 'numberLabel' | 'numberIcon' | 'numberLoadingLabel'>;
+  let numberPart: Pick<StepHeaderIdLineProps, 'numberText' | 'onNumberPress' | 'numberLabel' | 'numberIcon' | 'numberLoadingLabel' | 'numberLocked' | 'numberHint'>;
   if (numberPending) {
     numberPart = { numberText: tr('offline.offlineNew.numberPending') };
   } else if (isCreateMode && isGeneratingNumber) {
@@ -176,18 +187,39 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   } else {
     numberPart = canEditNumber
       ? { numberText: number, onNumberPress: openNumberDialog, numberLabel: tr('grn.header.numberButton', { number }) }
-      : { numberText: number };
+      : numberLocked
+        ? {
+            numberText: number,
+            numberLocked: true,
+            numberLabel: `${tr('common.grnNumber')} ${number}, ${tr('offline.unsent.refusedTags.locked')}`,
+            numberHint: tr('grn.refusal.numberLocked'),
+            onNumberPress: () => showAlert(tr('common.grnNumber'), tr('grn.refusal.numberLocked'), [{ text: tr('common.ok') }]),
+          }
+        : { numberText: number };
   }
 
   return {
     numberDialogOpen,
+    /** Opens the date picker (not for a locked date). */
+    openDatePicker: () => {
+      if (!dateLocked) setShowDatePicker(true);
+    },
     /** What to pass as `idLine` on `GRNStepIndicator`: the number and the date as buttons. */
     idLine: {
       ...numberPart,
       numberTestID: 'grn-header-number',
+      ...(dateLocked
+        ? {
+            dateLocked: true,
+            dateHint: tr('grn.refusal.dateInvoiced'),
+            dateLabel: `${tr('grn.header.dateLabel', { date: formatSpokenDate(date) })}, ${tr('offline.unsent.refusedTags.locked')}`,
+            onDatePress: () => showAlert(tr('common.date'), tr('grn.refusal.dateInvoiced'), [{ text: tr('common.ok') }]),
+          }
+        : {
+            dateLabel: tr('grn.header.dateButton', { date: formatSpokenDate(date) }),
+            onDatePress: () => setShowDatePicker(true),
+          }),
       dateText: formatDate(date),
-      onDatePress: dateLocked ? undefined : () => setShowDatePicker(true),
-      dateLabel: tr('grn.header.dateButton', { date: formatSpokenDate(date) }),
       dateTestID: 'grn-header-date',
     } satisfies StepHeaderIdLineProps,
     dialogs: {

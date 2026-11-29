@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { normalizeVehicle } from '@/utils/vehicleNumber';
 import {
   View,
@@ -50,6 +50,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   // Use consolidated form hook - the GRN number check lives in the hook
+  const openDatePickerRef = useRef<() => void>(() => undefined);
   const {
     header,
     isGeneratingNumber,
@@ -62,13 +63,23 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     handleGrNoChange,
     navigateToStep,
     resetFormState,
-  } = useGRNForm({ mode, grnIdParam: id });
+  } = useGRNForm({
+    mode,
+    grnIdParam: id,
+    // A date error named by the "Next" alert: after "OK" the date picker opens (WH-447).
+    onCheckAlertClosed: (errors) => {
+      if (errors.date) openDatePickerRef.current();
+    },
+  });
 
   // The number and the date are the header's two buttons (WH-447); the dialog opens by itself when a number is asked for.
   const numberDate = useGrnNumberDate({
     form: { header, validationErrors, isCreateMode, isGeneratingNumber, numberHint, numberReason, updateHeaderField, handleGrNoChange },
     id: typeof id === 'string' ? id : undefined,
     autoOpen: true,
+  });
+  useEffect(() => {
+    openDatePickerRef.current = numberDate.openDatePicker;
   });
 
   // Items still needed for dispatched check

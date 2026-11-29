@@ -56,6 +56,7 @@ export const GRNStepIndicator: React.FC<GRNStepIndicatorProps> = ({
       entityName={isEditMode ? tr('grn.steps.editTitle') : tr('common.grn')}
       entityId={grnNo}
       entityIdSlot={idLine ? <StepHeaderIdLine {...idLine} /> : undefined}
+      entityIcon={idLine ? 'package-down' : undefined}
       cancelTitle={isEditMode ? tr('grn.form.discardChangesTitle') : tr('grn.form.discardTitle')}
       cancelMessage={
         cancelMessage ??

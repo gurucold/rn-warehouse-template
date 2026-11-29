@@ -19,6 +19,10 @@ export interface StepHeaderIdLineProps {
   /** What a screen reader says for the number button. */
   numberLabel?: string;
   numberTestID?: string;
+  /** The number may not be changed: drawn plain with a lock icon, still a button (its tap says why). */
+  numberLocked?: boolean;
+  /** What a screen reader adds after the label (the reason a locked part is locked). */
+  numberHint?: string;
   /** An icon after the number's text (a button that asks for a number). */
   numberIcon?: React.ComponentProps<typeof Icon>['name'];
   /** The number is being fetched: a spinner with this spoken label replaces the number. */
@@ -29,6 +33,8 @@ export interface StepHeaderIdLineProps {
   onDatePress?: () => void;
   dateLabel?: string;
   dateTestID?: string;
+  dateLocked?: boolean;
+  dateHint?: string;
 }
 
 const makeStyles = (tokens: ThemeTokens) => ({
@@ -74,12 +80,16 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
   onNumberPress,
   numberLabel,
   numberTestID,
+  numberLocked = false,
+  numberHint,
   numberIcon,
   numberLoadingLabel,
   dateText,
   onDatePress,
   dateLabel,
   dateTestID,
+  dateLocked = false,
+  dateHint,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -105,9 +115,11 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         style={styles.button}
         accessibilityRole="button"
         accessibilityLabel={numberLabel}
+        accessibilityHint={numberHint}
         testID={numberTestID}
       >
-        <Text style={styles.buttonText}>{numberText}</Text>
+        {numberLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
+        <Text style={numberLocked ? styles.plainText : styles.buttonText}>{numberText}</Text>
         {numberIcon ? <Icon name={numberIcon} size={iconSize.sm} color={t.brand.tint} /> : null}
       </Pressable>
     ) : (
@@ -124,9 +136,11 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         style={styles.button}
         accessibilityRole="button"
         accessibilityLabel={dateLabel}
+        accessibilityHint={dateHint}
         testID={dateTestID}
       >
-        <Text style={styles.buttonText}>{dateText}</Text>
+        {dateLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
+        <Text style={dateLocked ? styles.plainText : styles.buttonText}>{dateText}</Text>
       </Pressable>
     ) : (
       <Text style={styles.plainText} testID={dateTestID}>

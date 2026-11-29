@@ -113,6 +113,8 @@ export type GRNFormMode = 'create' | 'edit';
 export interface UseGRNFormOptions {
   mode: GRNFormMode;
   grnIdParam?: string;
+  /** The person tapped "OK" on the alert that names what must be fixed on a step (WH-447: a date error opens the date picker). */
+  onCheckAlertClosed?: (errors: Record<string, string>) => void;
 }
 
 export interface UseGRNFormReturn {
@@ -169,7 +171,7 @@ export interface UseGRNFormReturn {
  * - GrnItemsStep.tsx
  * - GrnReviewStep.tsx
  */
-export function useGRNForm({ mode, grnIdParam }: UseGRNFormOptions): UseGRNFormReturn {
+export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormOptions): UseGRNFormReturn {
   const dispatch = useAppDispatch();
   const { userProfile } = useAppSelector((state) => state.auth);
   const grnFormState = useAppSelector((state) => state.grnForm);
@@ -563,13 +565,15 @@ export function useGRNForm({ mode, grnIdParam }: UseGRNFormOptions): UseGRNFormR
     for (let step = currentStep; step < targetStep; step++) {
       const validation = await validateCurrentStep(step);
       if (!validation.isValid) {
-        showAlert(t('errors.grn.form.checkDetailsTitle'), describeValidationErrors(validation.errors));
+        showAlert(t('errors.grn.form.checkDetailsTitle'), describeValidationErrors(validation.errors), [
+          { text: t('common.ok'), onPress: () => onCheckAlertClosed?.(validation.errors) },
+        ]);
         return false;
       }
     }
 
     return true;
-  }, [validateCurrentStep]);
+  }, [validateCurrentStep, onCheckAlertClosed]);
 
   /**
    * Navigate to a specific step
