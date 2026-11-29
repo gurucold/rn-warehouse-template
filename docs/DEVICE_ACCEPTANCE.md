@@ -378,10 +378,10 @@ Unit tests that cover what a phone cannot show here: the typed refusal in both w
 ## Document numbers (WS-8)
 
 Needs Dev on backend migration 127 or later (and, for step 10, Dev before it). Not run: for the owner's phone checks.
-Use a GRN, a dispatch and an invoice that exist only for these steps; put the rule back afterwards (Settings > Warehouse tools >
-Document numbers > the row > the scheme and fields as they were).
+Use a GRN, a dispatch and an invoice that exist only for these steps; put the rule back afterwards (Settings > Facility set-up >
+Numbers and forms > Document numbers > the row > the scheme and fields as they were).
 
-1.  Setup: sign in at Dev as an administrator. Action: Reports tab, Profile and settings, Settings. Expected: under "Warehouse tools" a row
+1.  Setup: sign in at Dev as an administrator. Action: Reports tab, Tools and settings, Facility set-up, Numbers and forms. Expected: a row
     "Document numbers" with "How GRN, dispatch and invoice numbers are written". Evidence: a screenshot. A broken app would show no row.
 2.  Setup: sign in as a supervisor, then as a staff member. Action: open Settings. Expected: no "Document numbers" row for either.
 3.  Action: as the administrator, open "Document numbers". Expected: three rows, GRN, Dispatch and Invoice, each with its rule in words
