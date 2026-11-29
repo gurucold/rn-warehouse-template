@@ -85,6 +85,13 @@ export interface GenericStepIndicatorHeaderProps {
   entityName?: string;
   /** Optional entity ID displayed below entity name (e.g., "Z0813") */
   entityId?: string;
+  /**
+   * Drawn in place of `entityId`: the line under the name, for a form whose number and date are buttons (the Dispatch
+   * form, WH-444). The caller makes each button at least `touchTarget` high.
+   */
+  entityIdSlot?: React.ReactNode;
+  /** A second quiet line under the name ("Muhaib Fruit Company · GJ01AB1234"), one line with an ellipsis. */
+  contextLine?: string;
   /** Title for cancel confirmation alert */
   cancelTitle?: string;
   /** Message for cancel confirmation alert */
@@ -162,6 +169,8 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   mode = 'create',
   entityName: entityNameProp,
   entityId,
+  entityIdSlot,
+  contextLine,
   cancelTitle,
   discardText,
   cancelMessage: cancelMessageProp,
@@ -234,7 +243,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
     // The server is being asked what became of a request (leaveWarning): the person waits, or leaves anyway.
     const waiting = disabled && !!leaveWarning;
     showAlert(
-      cancelTitle || defaultDiscardTitle,
+      cancelTitle ?? defaultDiscardTitle,
       waiting ? leaveWarning : cancelMessage,
       [
         {
@@ -252,9 +261,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   };
 
   // Animation values for each step
-  const scaleAnims = useRef(
-    steps.map(() => new Animated.Value(1))
-  ).current;
+  const [scaleAnims] = useState(() => steps.map(() => new Animated.Value(1)));
 
   useEffect(() => {
     // Single pulse on the current step
@@ -369,9 +376,15 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
             <Text style={styles.entityName} numberOfLines={TITLE_LINES} accessibilityRole="header">
               {entityName}
             </Text>
-            {entityId && (
-              <Text style={styles.entityIdText} numberOfLines={1}>
-                {entityId}
+            {entityIdSlot ??
+              (entityId && (
+                <Text style={styles.entityIdText} numberOfLines={1}>
+                  {entityId}
+                </Text>
+              ))}
+            {!!contextLine && (
+              <Text style={styles.entityIdText} numberOfLines={1} ellipsizeMode="tail">
+                {contextLine}
               </Text>
             )}
           </View>

@@ -77,6 +77,13 @@ export const dispatch = {
     showOptional: 'Show optional fields',
     hasNotes: 'Has notes',
     notesPlaceholder: 'Additional notes (up to 250 characters)',
+    // The number and date buttons of the header (WH-444): spoken labels, the dialog title and the vehicle field's example and strip
+    numberButton: 'Dispatch number {{number}}. Change',
+    dateButton: 'Dispatch date {{date}}. Change',
+    numberDialogTitle: 'Dispatch number',
+    vehicleExample: 'For example GJ01AB1234',
+    recentVehicles: 'Recent vehicles',
+    addNote: 'Add a note',
   },
   // Step 2: items, and the add-item sheet
   items: {
@@ -98,6 +105,17 @@ export const dispatch = {
     viewAll: 'View all {{items}}',
     titleAndViewAll: '{{title}}. View all {{items}}',
     clearItem: 'Clear this item',
+    // Choose goods and the lines list (WH-444)
+    chooseGoods: 'Choose goods',
+    searchGoods: 'GRN no., item or mark',
+    grnHolds: '{{items}} · {{stock}} left',
+    inStock: '{{count}} in stock',
+    all: 'All {{count}}',
+    allSpoken: 'Dispatch all {{count}}',
+    total: '{{items}} · {{units}}',
+    empty: 'Add the first item.',
+    removeLine: 'Remove {{item}}',
+    padLetters: 'Type an item or a mark',
     saveItem: 'Save item',
     saveItemChanges: 'Save item changes',
     editingBannerTitle: 'Editing item',
