@@ -63,6 +63,11 @@ const makeStyles = (t: ThemeTokens) => ({
   // The card sits on the same edges as the "Add item" button and the bottom bar
   cardFlush: {
     marginHorizontal: 0,
+    marginTop: 0,
+    marginBottom: 0,
+    // The card takes the height its parent leaves: the rows scroll inside it, the header above and the total below stay
+    flexShrink: 1,
+    minHeight: 0,
   },
   itemName: {
     ...typography.headline,
@@ -351,6 +356,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       table={tanstack}
       variant="card"
       style={styles.cardFlush}
+      bodyScroll
       rowStyle={styles.lineRow}
       headerOneLine={false}
       testID="dispatch-items-table"

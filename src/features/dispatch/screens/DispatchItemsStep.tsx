@@ -719,11 +719,12 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                 canSwipeLeft={false}
                 canSwipeRight={!stepsLocked}
             >
+                <View style={styles.stepColumn}>
                 <KeyboardAwareScrollView
                     ref={scrollViewRef}
                     {...scrollViewRef.revealHandlers}
-                    style={styles.scrollView}
-                    contentContainerStyle={styles.scrollContent}
+                    style={styles.upperScroll}
+                    contentContainerStyle={styles.upperContent}
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
                     enableOnAndroid={true}
@@ -747,13 +748,12 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     )}
 
                     {panel}
-
-                    {lines.length > 0 ? (
-                        linesTable
-                    ) : !panelOpen ? (
-                        <Text style={styles.emptyText}>{tr('dispatch.items.empty')}</Text>
-                    ) : null}
+                    {lines.length === 0 && !panelOpen ? <Text style={styles.emptyText}>{tr('dispatch.items.empty')}</Text> : null}
                 </KeyboardAwareScrollView>
+
+                {/* The lines: a card that takes the height left under the panel; its rows scroll inside it and the total stays at its bottom edge */}
+                {lines.length > 0 ? <View style={styles.tableArea}>{linesTable}</View> : null}
+                </View>
             </SwipeableFormStep>
 
             {panelOpen && !keyboardShown ? (
@@ -850,13 +850,25 @@ const makeStyles = (t: ThemeTokens) => ({
         flex: 1,
         backgroundColor: t.background.base,
     },
-    scrollView: {
+    // The step is a column: the upper part (Add item, the open panel) keeps its size, the table card takes what is left
+    stepColumn: {
         flex: 1,
     },
-    scrollContent: {
+    upperScroll: {
+        flexGrow: 0,
+        flexShrink: 1,
+    },
+    upperContent: {
         padding: layout.marginCompact,
-        paddingBottom: space.huge,
+        paddingBottom: space.sm,
         gap: space.lg,
+    },
+    // The card shrinks first (before the panel), down to nothing
+    tableArea: {
+        flexShrink: 1000,
+        minHeight: 0,
+        paddingHorizontal: layout.marginCompact,
+        paddingBottom: space.lg,
     },
     orderEmptyStrip: {
         marginHorizontal: space.lg,
