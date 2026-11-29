@@ -160,11 +160,7 @@ function RemoteAutocompleteInputInner<T>({
 }: RemoteAutocompleteInputProps<T>, ref: ForwardedRef<RemoteAutocompleteInputHandle>) {
   const placeholder = placeholderProp ?? tr('components.autocomplete.placeholder');
   const emptyText = emptyTextProp ?? tr('components.autocomplete.noMatches');
-  // What the person typed, with the `value` prop it was typed over. When the prop changes, the typed text no longer
-  // applies and the field shows the new prop (derived while rendering, no state set in render or in an effect).
-  const [typed, setTyped] = useState<{ text: string; over: string } | null>(null);
-  const query = typed !== null && typed.over === value ? typed.text : value;
-  const setQuery = useCallback((text: string) => setTyped({ text, over: value }), [value]);
+  const [query, setQuery] = useState(value);
   const [suggestions, setSuggestions] = useState<T[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [showList, setShowList] = useState(false);
@@ -201,6 +197,13 @@ function RemoteAutocompleteInputInner<T>({
   const isDisabled = editable === false && !readOnly;
   const isReadOnly = readOnly;
   const hasValue = query.length > 0;
+
+  // Sync internal query state when prop value changes
+  const [syncedValue, setSyncedValue] = useState(value);
+  if (value !== syncedValue) {
+    setSyncedValue(value);
+    if (value !== query) setQuery(value);
+  }
 
   // Starts the search for `text` after `delay` ms, superseding any armed or in-flight one.
   const startSearch = useCallback(
@@ -250,7 +253,7 @@ function RemoteAutocompleteInputInner<T>({
       onTextChange?.(text);
       startSearch(text, debounceMs);
     },
-    [startSearch, debounceMs, onTextChange, setQuery]
+    [startSearch, debounceMs, onTextChange]
   );
 
   const onStrip = suggestionPlacement === 'strip';
