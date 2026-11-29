@@ -81,6 +81,8 @@ export const INTRODUCED_BY_MIGRATION = {
   heldDeviceName: 246,
   /** `device_name` in the sign-in bodies, `set_session_device_name` and `device_name` in `list_user_sessions`: the phone's own name on its session (WH-411; topic "session device name"; 248 is a placeholder, the number is written at assembly). */
   sessionDeviceName: 248,
+  /** `waiting_since` and `short_items` on each row of `get_orders_list`, live stock, and warehouse roles sorted longest-waiting first (WH-440; topic "orders list waiting and live stock"; 249 is a placeholder, the number is written at assembly). */
+  ordersWaitingStock: 249,
   /** `get_recent_vehicles`: the customer's last five different vehicle registrations from their own dispatches (WH-444; topic "recent vehicles of a customer"; 250 is a placeholder, the number is written at assembly). */
   recentVehicles: 250,
   /** `list_own_sessions`: every person can see and sign out their own signed-in phones (WH-432; topic "own sessions list"; 251 is a placeholder, the number is written at assembly). */

@@ -16,10 +16,20 @@ import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { animateExpand } from '@/utils/layoutMotion';
 import { OrderItemsPanel } from './OrderItemsPanel';
-import { formatCount, formatNumber, formatRelativeTime, formatSpokenDate } from '@/utils/formatters';
+import {
+  formatCount,
+  formatLoadedAt,
+  formatNumber,
+  formatRelativeTime,
+  formatSpokenDate,
+  formatSpokenDateTime,
+  formatTime,
+} from '@/utils/formatters';
+import { backendHasFeature } from '@/config/backendFeatures';
 import { t as translate, formatIdentifier } from '@/i18n';
 import { StatusTag, type StatusKind, Avatar } from '@/components/ui';
-import type { Order } from '@/types/order.types';
+import type { Order as BaseOrder } from '@/types/order.types';
+import type { OrderWaitingFields } from '@/types/orderWaiting.types';
 import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
@@ -35,6 +45,9 @@ import {
 // ============================================================================
 // TYPES
 // ============================================================================
+
+/** The order row, with the waiting time and short count of a server that has them (WH-440). */
+type Order = BaseOrder & OrderWaitingFields;
 
 export interface MemoizedOrderItemProps {
   /** Order data to render */
@@ -117,9 +130,37 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
   // Build footnote: "Mumbai · 2h ago" or just "2h ago"
   const timeText = order.updated_at ? formatRelativeTime(order.updated_at) : translate('lists.order.recently');
   const spokenTimeText = order.updated_at ? formatRelativeTime(order.updated_at, formatSpokenDate) : timeText;
-  const footnote = order.customer?.city
-    ? `${order.customer.city} · ${timeText}`
-    : timeText;
+  // Warehouse roles on a server with the feature (WH-440): "Mumbai · Waiting since 10:42 am", then the stock line.
+  // A value the server does not give leaves its part out; there is no placeholder.
+  const waitingCard = Boolean(onToggleExpand) && backendHasFeature('ordersWaitingStock');
+  const waitingAt = waitingCard && order.waiting_since ? new Date(order.waiting_since) : null;
+  const waitingValid = waitingAt !== null && !isNaN(waitingAt.getTime());
+  const waitingText = waitingAt && waitingValid
+    ? translate('lists.order.waitingSince', { time: formatLoadedAt(waitingAt.getTime()) })
+    : null;
+  const spokenWaitingText = waitingAt && waitingValid
+    ? translate('lists.order.waitingSince', {
+        time: waitingAt.toDateString() === new Date().toDateString() ? formatTime(waitingAt) : formatSpokenDateTime(waitingAt),
+      })
+    : null;
+  const shortItems = waitingCard && typeof order.short_items === 'number' && order.short_items >= 0 ? order.short_items : null;
+  const isShort = shortItems !== null && shortItems > 0;
+  const stockText = shortItems === null
+    ? null
+    : isShort
+      ? translate('lists.order.itemsShort', { count: shortItems })
+      : translate('lists.order.allInStock');
+  const spokenStockText = shortItems === null
+    ? null
+    : isShort
+      ? translate('lists.order.itemsShortSpoken', { count: shortItems })
+      : translate('lists.order.allInStock');
+  const city = order.customer?.city;
+  const footnote = waitingCard
+    ? [city, waitingText].filter(Boolean).join(' · ')
+    : city
+      ? `${city} · ${timeText}`
+      : timeText;
 
   // Accessibility
   // Backend migration 82 adds customer.active to each row; an older backend has no field, so no tag.
@@ -135,7 +176,8 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
     summary,
     showTag ? statusConfig.label : null,
     order.customer?.city ? translate('lists.order.location', { city: order.customer.city }) : null,
-    spokenTimeText,
+    waitingCard ? spokenWaitingText : spokenTimeText,
+    spokenStockText,
     deactivated ? translate('lists.order.accessibilityDeactivated') : null,
     matched.length > 0 ? translate('lists.card.matched', { matches: matched.join(', ') }) : null,
   ].filter(Boolean).join(', ');
@@ -165,9 +207,21 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
           </Text>
 
           {/* Footnote */}
-          <Text style={styles.footnote} numberOfLines={1}>
-            {footnote}
-          </Text>
+          {footnote ? (
+            <Text style={styles.footnote} numberOfLines={1}>
+              {footnote}
+            </Text>
+          ) : null}
+
+          {/* Warehouse roles: whether every pending item is in stock now (WH-440) */}
+          {stockText ? (
+            <View style={styles.stockRow} testID="order-card-stock">
+              {isShort ? <Icon name="alert" size={iconSize.sm} color={t.status.critical.text} /> : null}
+              <Text style={isShort ? styles.stockShort : styles.footnote} numberOfLines={1}>
+                {stockText}
+              </Text>
+            </View>
+          ) : null}
 
           {/* A deactivated customer is said in the text column (it is about the customer, not the order) */}
           {deactivated ? (
@@ -258,6 +312,8 @@ const areEqual = (
     (prevOrder.quantity_sum ?? prevOrder.total_quantity) === (nextOrder.quantity_sum ?? nextOrder.total_quantity) &&
     prevOrder.status === nextOrder.status &&
     prevOrder.updated_at === nextOrder.updated_at &&
+    prevOrder.waiting_since === nextOrder.waiting_since &&
+    prevOrder.short_items === nextOrder.short_items &&
     prevOrder.updated_by_display_name === nextOrder.updated_by_display_name &&
     prevOrder.note === nextOrder.note &&
     prevProps.onPress === nextProps.onPress &&
@@ -334,6 +390,17 @@ const makeStyles = (t: ThemeTokens) => ({
   footnote: {
     ...typography.footnote,
     color: t.text.secondary,
+  },
+
+  stockRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+  },
+  stockShort: {
+    ...typography.footnote,
+    color: t.status.critical.text,
+    flexShrink: 1,
   },
 
   tagRow: {
