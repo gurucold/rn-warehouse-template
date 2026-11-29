@@ -299,10 +299,14 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
             if (currentItemIsOtherCustomers()) return;
 
             const validation = await validateSingleItem(currentItem);
+            const hasRejectedQuantity = rejectedQuantityText !== null;
+            const errors = hasRejectedQuantity
+                ? { ...validation.errors, disp_quantity: tr('dispatch.validation.quantityWhole') }
+                : validation.errors;
 
-            if (!validation.isValid) {
-                setValidationErrors(validation.errors);
-                focusFirstMissingField(validation.errors);
+            if (!validation.isValid || hasRejectedQuantity) {
+                setValidationErrors(errors);
+                focusFirstMissingField(errors);
                 return;
             }
 
@@ -437,6 +441,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
         !!currentItem.grns_gr_no &&
         !!currentItem.grnItems_item_id &&
         !!currentItem.grnItems_id &&
+        rejectedQuantityText === null &&
         (currentItem.disp_quantity ?? 0) > 0 &&
         (currentItem.disp_quantity ?? 0) <= maxAllowedQty;
 
@@ -475,7 +480,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     };
 
     const stepsLocked = isCheckingAnswer || isReloading;
-    const exceedsMax = (currentItem.disp_quantity ?? 0) > maxAllowedQty;
+    const exceedsMax = rejectedQuantityText === null && (currentItem.disp_quantity ?? 0) > maxAllowedQty;
     const quantityHasError = !!validationErrors.disp_quantity || exceedsMax;
     // The weight of one bag of the lot ("50 kg each"); null when the lot has none.
     const lotWeightEach = formatWeightEach(currentItem.grnItems_weight);
