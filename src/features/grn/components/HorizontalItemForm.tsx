@@ -66,6 +66,8 @@ const widthOf = (field: ItemFormFieldName, fontScale: number): number =>
 
 /** The Rack input's least width on the Rack line (room for the placeholder), before the Floor and Chamber parts. */
 const RACK_INPUT_MIN_WIDTH = 132;
+/** Vertical padding of a form box. With the 1 wide border it makes a box as high as the Item box (RemoteAutocompleteInput: 1 + 8 here and there). */
+const FIELD_PAD_Y = space.sm + 1;
 
 /** An item the search found, as the strip and the form use it. */
 interface FoundItem {
@@ -1094,7 +1096,10 @@ const makeStyles = (t: ThemeTokens) => ({
         borderColor: t.border.field,
         borderRadius: radius.field,
         paddingHorizontal: space.md,
-        minHeight: 44,
+        // One height for every box in the row: line height + this padding + a border that is 2 wide in total whatever
+        // the state (the focus and error styles take their extra border width from the padding), never below touchTarget.
+        paddingVertical: FIELD_PAD_Y,
+        minHeight: touchTarget,
         color: t.text.primary,
         ...Platform.select({
             android: {
@@ -1110,16 +1115,19 @@ const makeStyles = (t: ThemeTokens) => ({
         borderColor: t.border.fieldFocus,
         borderWidth: 2,
         paddingHorizontal: space.md - 1,
+        paddingVertical: FIELD_PAD_Y - 1,
     },
     inputError: {
         borderColor: t.status.negative.border,
         borderWidth: 2,
         paddingHorizontal: space.md - 1,
+        paddingVertical: FIELD_PAD_Y - 1,
     },
     inputReadOnly: {
         backgroundColor: t.surface.fieldReadOnly,
         borderWidth: 0,
         paddingHorizontal: space.md + 1,
+        paddingVertical: FIELD_PAD_Y + 1,
     },
     suffixField: {
         flexDirection: 'row' as const,
@@ -1128,7 +1136,6 @@ const makeStyles = (t: ThemeTokens) => ({
     // The item of a locked line: a read-only field in the width of the picker it replaces.
     lockedItem: {
         justifyContent: 'center' as const,
-        paddingVertical: space.sm,
     },
     lockedItemPressed: {
         backgroundColor: t.surface.cardPressed,
@@ -1161,7 +1168,6 @@ const makeStyles = (t: ThemeTokens) => ({
     suffixInput: {
         ...typography.body,
         flex: 1,
-        minHeight: 40,
         padding: 0,
         color: t.text.primary,
         ...Platform.select({
@@ -1282,7 +1288,7 @@ const makeStyles = (t: ThemeTokens) => ({
     // The Rack line: the input, then the Floor and Chamber parts (Design 2.1).
     rackLine: {
         flexDirection: 'row' as const,
-        alignItems: 'flex-start' as const,
+        alignItems: 'stretch' as const,
         columnGap: space.sm,
     },
     rackInput: {
@@ -1290,6 +1296,7 @@ const makeStyles = (t: ThemeTokens) => ({
     },
     rackPart: {
         minWidth: touchTarget,
+        alignSelf: 'stretch' as const,
         justifyContent: 'center' as const,
     },
     rackPartName: {

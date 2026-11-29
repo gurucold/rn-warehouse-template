@@ -521,6 +521,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRadius: radius.field,
     minHeight: touchTarget,
     paddingHorizontal: space.md,
+    // The focus, error and read-only styles trade border width against this padding: the height never changes.
+    paddingVertical: 1,
     backgroundColor: t.surface.field,
     borderWidth: 1,
     borderColor: t.border.field,
@@ -529,16 +531,19 @@ const makeStyles = (t: ThemeTokens) => ({
     borderWidth: 2,
     borderColor: t.border.fieldFocus,
     paddingHorizontal: space.md - 1,
+    paddingVertical: 0,
   },
   fieldError: {
     borderWidth: 2,
     borderColor: t.status.negative.border,
     paddingHorizontal: space.md - 1,
+    paddingVertical: 0,
   },
   fieldReadOnly: {
     borderWidth: 0,
     backgroundColor: t.surface.fieldReadOnly,
     paddingHorizontal: space.md + 1,
+    paddingVertical: 2,
   },
   input: {
     ...typography.body,
