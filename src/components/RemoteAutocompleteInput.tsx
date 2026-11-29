@@ -160,7 +160,11 @@ function RemoteAutocompleteInputInner<T>({
 }: RemoteAutocompleteInputProps<T>, ref: ForwardedRef<RemoteAutocompleteInputHandle>) {
   const placeholder = placeholderProp ?? tr('components.autocomplete.placeholder');
   const emptyText = emptyTextProp ?? tr('components.autocomplete.noMatches');
-  const [query, setQuery] = useState(value);
+  // What the person typed, with the `value` prop it was typed over. When the prop changes, the typed text no longer
+  // applies and the field shows the new prop (derived while rendering, no state set in render or in an effect).
+  const [typed, setTyped] = useState<{ text: string; over: string } | null>(null);
+  const query = typed !== null && typed.over === value ? typed.text : value;
+  const setQuery = useCallback((text: string) => setTyped({ text, over: value }), [value]);
   const [suggestions, setSuggestions] = useState<T[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [showList, setShowList] = useState(false);
@@ -197,13 +201,6 @@ function RemoteAutocompleteInputInner<T>({
   const isDisabled = editable === false && !readOnly;
   const isReadOnly = readOnly;
   const hasValue = query.length > 0;
-
-  // Sync internal query state when prop value changes
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (value !== syncedValue) {
-    setSyncedValue(value);
-    if (value !== query) setQuery(value);
-  }
 
   // Starts the search for `text` after `delay` ms, superseding any armed or in-flight one.
   const startSearch = useCallback(
@@ -253,7 +250,7 @@ function RemoteAutocompleteInputInner<T>({
       onTextChange?.(text);
       startSearch(text, debounceMs);
     },
-    [startSearch, debounceMs, onTextChange]
+    [startSearch, debounceMs, onTextChange, setQuery]
   );
 
   const onStrip = suggestionPlacement === 'strip';
@@ -304,10 +301,13 @@ function RemoteAutocompleteInputInner<T>({
     });
   }, [onStrip, onStripChange, stripActive, isLoading, suggestions, query, hasFooter, stripSelect, stripAddNew, searchFailed, stripRetry]);
   // The field goes away: the strip has nothing to show.
+  // The latest callback is kept in a ref, so the cleanup below runs only when the field goes away.
+  const onStripChangeRef = useRef(onStripChange);
+  useEffect(() => {
+    onStripChangeRef.current = onStripChange;
+  });
   useEffect(() => () => {
-    onStripChange?.({ active: false, loading: false, items: [], query: '', select: () => undefined });
-    // Only when the field goes away.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    onStripChangeRef.current?.({ active: false, loading: false, items: [], query: '', select: () => undefined });
   }, []);
 
   const footerRow = footerAction ? (
