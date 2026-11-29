@@ -5,7 +5,6 @@ import {
   GRN_FILTERS,
   INVOICE_FILTERS,
   ORDER_FILTERS,
-  ORDER_QUEUE_FILTERS,
 } from '../configs';
 import { isFieldActive, visibleFields } from '../filterModel';
 import type { FilterContext, FilterFieldDef, FilterListConfig, FilterValue } from '../types';
@@ -47,7 +46,6 @@ function sample(field: FilterFieldDef): FilterValue {
 
 const configs: FilterListConfig<unknown>[] = [GRN_FILTERS as FilterListConfig<unknown>, DISPATCH_FILTERS as FilterListConfig<unknown>, INVOICE_FILTERS as FilterListConfig<unknown>,
   ORDER_FILTERS as FilterListConfig<unknown>,
-  ORDER_QUEUE_FILTERS as FilterListConfig<unknown>,
 ];
 
 describe.each(configs.map(config => [config.listKey, config] as const))('filter config %s', (_key, config) => {
@@ -266,19 +264,24 @@ describe('invoice request', () => {
 
 describe('order requests', () => {
   const staff = contexts.staff;
-  it('sends nothing by default, then the toggle and the search', () => {
-    expect(ORDER_FILTERS.toRequest({}, undefined, staff, today)).toEqual({});
-    expect(ORDER_FILTERS.toRequest({ withItems: true, search: '  lakeview   garlic ' }, undefined, staff, today)).toEqual({
+  it('has no With items chip, always sends has_items: true, and normalizes the search', () => {
+    expect(ORDER_FILTERS.fields).toEqual([]);
+    expect(ORDER_FILTERS.fastFilters).toEqual([]);
+    expect(ORDER_FILTERS.toRequest({}, undefined, staff, today)).toEqual({ has_items: true });
+    expect(ORDER_FILTERS.toRequest({ search: '  lakeview   garlic ' }, undefined, staff, today)).toEqual({
       has_items: true,
       search: 'lakeview garlic',
     });
   });
   it('never reads a date or a range from an order search', () => {
-    expect(ORDER_FILTERS.toRequest({ search: 'today 7 oct A0010-A0020' }, undefined, staff, today)).toEqual({ search: 'today 7 oct A0010-A0020' });
+    expect(ORDER_FILTERS.toRequest({ search: 'today 7 oct A0010-A0020' }, undefined, staff, today)).toEqual({
+      has_items: true,
+      search: 'today 7 oct A0010-A0020',
+    });
   });
-  it('always asks the queue for orders with items', () => {
-    expect(ORDER_QUEUE_FILTERS.toRequest({}, undefined, staff, today)).toEqual({ has_items: true });
-    expect(ORDER_QUEUE_FILTERS.toRequest({ search: 'rajkot' }, undefined, staff, today)).toEqual({ has_items: true, search: 'rajkot' });
+  it('always asks for orders with items when searching', () => {
+    expect(ORDER_FILTERS.toRequest({}, undefined, staff, today)).toEqual({ has_items: true });
+    expect(ORDER_FILTERS.toRequest({ search: 'rajkot' }, undefined, staff, today)).toEqual({ has_items: true, search: 'rajkot' });
   });
 });
 

@@ -4,7 +4,7 @@
  * unsentOnly / OfflineBanner inset, timer cleanup on unmount, customer account unchanged,
  * focused-field reveal when the bar comes or goes, and "Ready to work offline." on Profile and account.
  */
-import React, { useRef } from 'react';
+import React, { Profiler, useRef } from 'react';
 import { Text, TextInput } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -279,6 +279,105 @@ describe('Quiet status bar timing & visibility (Design 1.9)', () => {
     });
     await advance(motion.standard + 50);
     expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
+  });
+
+  it('closing freeze (WH-438): keeps stage1 loading frozen until CLOSE_MS without flashing "not ready" or "Try again"', async () => {
+    const seen: { notReady: boolean; retry: boolean }[] = [];
+    let watching = false;
+    const onRender = () => {
+      if (!watching) return;
+      seen.push({
+        notReady: screen.queryByText(/This phone isn't ready yet/) !== null,
+        retry: screen.queryByRole('button') !== null,
+      });
+    };
+    resetSyncSnapshot({ ...READY_CURRENT, phase: 'stage1', running: 'first-load', current: false, copyOpen: true, pending: false });
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
+        <Profiler id="bar-freeze-stage1" onRender={onRender}>
+          <BarDriver />
+        </Profiler>
+      </SafeAreaProvider>
+    );
+    await advance(0);
+    expect(screen.getByTestId('offline-status-bar-line1')).toHaveTextContent('Loading the warehouse onto this phone…');
+    watching = true;
+
+    // stopPhoneCopy() during stage1 sets pending: true, running: null.
+    await act(async () => {
+      updateSyncSnapshot({ pending: true, running: null });
+    });
+    await advance(100);
+    expect(screen.getByTestId('offline-status-bar-line1')).toHaveTextContent('Loading the warehouse onto this phone…');
+    expect(screen.queryByText(/This phone isn't ready yet/)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button')).not.toBeOnTheScreen();
+
+    await advance(motion.standard + 50);
+    expect(screen.getByTestId('bar-shown-flag')).toHaveTextContent('false');
+    expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
+    expect(seen.filter(f => f.notReady || f.retry)).toHaveLength(0);
+  });
+
+  it('closing freeze (WH-438): keeps line 2 frozen until CLOSE_MS when unsent drops to 0 without flashing "Up to date"', async () => {
+    const seen: { upToDate: boolean }[] = [];
+    let watching = false;
+    const onRender = () => {
+      if (!watching) return;
+      seen.push({
+        upToDate: screen.queryByText(/Up to date/) !== null,
+      });
+    };
+    mockUnsent = { count: 1, sendBy: Date.parse('2026-11-25T09:00:00Z'), limitReached: false };
+    resetSyncSnapshot(READY_CURRENT);
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
+        <Profiler id="bar-freeze-line2" onRender={onRender}>
+          <BarDriver />
+        </Profiler>
+      </SafeAreaProvider>
+    );
+    await advance(0);
+    expect(screen.queryByTestId('offline-status-bar-line1')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('offline-status-bar-line2')).toHaveTextContent('Sending 1 item…');
+    watching = true;
+
+    // Closing begins while the last unsent item clears (model.view.line2 === null, model.view.line1 === upToDate).
+    mockUnsent = { count: 0, sendBy: 0, limitReached: false };
+    await act(async () => {
+      updateSyncSnapshot({ pending: true, running: null, asOf: '2026-11-25T05:13:00.000Z' });
+    });
+    await advance(100);
+    expect(screen.queryByTestId('offline-status-bar-line1')).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Up to date/)).not.toBeOnTheScreen();
+    expect(screen.getByTestId('offline-status-bar-line2')).toHaveTextContent('Sending 1 item…');
+
+    await advance(motion.standard + 50);
+    expect(screen.getByTestId('bar-shown-flag')).toHaveTextContent('false');
+    expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
+    expect(seen.filter(f => f.upToDate)).toHaveLength(0);
+  });
+
+  it('closing freeze (WH-438): standalone OfflineStatusBar keeps line 2 frozen while closing when unsent drops to 0', async () => {
+    mockUnsent = { count: 1, sendBy: Date.parse('2026-11-25T09:00:00Z'), limitReached: false };
+    resetSyncSnapshot(READY_CURRENT);
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
+        <OfflineStatusBar mode="line2" closing={false} />
+      </SafeAreaProvider>
+    );
+    await advance(0);
+    expect(screen.getByTestId('offline-status-bar-line2')).toHaveTextContent('Sending 1 item…');
+
+    mockUnsent = { count: 0, sendBy: 0, limitReached: false };
+    await screen.rerender(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
+        <OfflineStatusBar mode="line2" closing />
+      </SafeAreaProvider>
+    );
+    await advance(100);
+    expect(screen.queryByTestId('offline-status-bar-line1')).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Up to date/)).not.toBeOnTheScreen();
+    expect(screen.getByTestId('offline-status-bar-line2')).toHaveTextContent('Sending 1 item…');
   });
 });
 

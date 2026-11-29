@@ -320,9 +320,14 @@ describe('a first load cut off in its first stage, resumed', () => {
     expect(screen.getByText(LOADING)).toBeOnTheScreen();
     frames = [];
     await toApp('background');
-    await settle();
+    await settle(300);
+    expectNoBar();
     first.release();
+    const resumed = holdCall(c => c.name === 'get_sync_page');
     await toApp('active');
+    await settle();
+    expect(screen.getByText(LOADING)).toBeOnTheScreen();
+    resumed.release();
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
     await settle(4_500);

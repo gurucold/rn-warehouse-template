@@ -7,7 +7,6 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render, screen, within } from '@testing-library/react-native';
 import { MemoizedOrderItem } from '../list-items/MemoizedOrderItem';
-import { CustomerOrderGroupCard } from '../list-items/CustomerOrderGroupCard';
 import { CustomerChoiceRows } from '../common/CustomerChoiceRows';
 import type { Order } from '@/types/order.types';
 
@@ -54,9 +53,9 @@ it('Orders list card: the tags are under the name in the text column and wrap', 
   expectTagsInTextColumn('order-card-tags', 'Fictional Traders', ['Deactivated']);
 });
 
-it('Queue card: the tags are under the counts in the text column and wrap', async () => {
-  await render(<CustomerOrderGroupCard order={order} isExpanded={false} onToggleExpand={jest.fn()} />);
-  expectTagsInTextColumn('queue-card-tags', 'Fictional Traders', ['Deactivated']);
+it('Unified warehouse order card: the tags are under the name in the text column and wrap', async () => {
+  await render(<MemoizedOrderItem order={order} onPress={jest.fn()} expanded={false} onToggleExpand={jest.fn()} />);
+  expectTagsInTextColumn('order-card-tags', 'Fictional Traders', ['Deactivated']);
 });
 
 it('Business chooser row: the tag is under the name in the text column and wraps', async () => {

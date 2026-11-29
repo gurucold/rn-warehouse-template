@@ -144,7 +144,21 @@ jest.mock('@/services/user-service', () => ({
     updateUser: jest.fn(),
   },
 }));
-jest.mock('@/services/order-service', () => ({ OrderService: { getOrderWithItems: jest.fn() } }));
+jest.mock('@/services/order-service', () => ({
+  OrderService: {
+    getOrderWithItems: jest.fn(async () => ({
+      success: true,
+      data: {
+        id: 'o1',
+        customer_id: 'c1',
+        customer: { name: 'Patel Traders' },
+        item_count: 2,
+        quantity_sum: 40,
+        items: [{ id: 'l1', requested_quantity: 2, grn_item: { name: 'Potato', current_stock: 10 } }],
+      },
+    })),
+  },
+}));
 jest.mock('@/hooks/useLeaveGuard', () => ({ useLeaveGuard: () => ({ leaveWithoutAsking: (go: () => void) => go() }) }));
 
 import SettingsScreen from '../../../app/settings';
@@ -169,7 +183,7 @@ import { resetFacilityRelease, setFacilityRelease } from '@/config/backendFeatur
 import CustomerPageScreen from '../../../app/customer/[id]';
 import CustomerFormScreen from '../../../app/customer-form';
 import CustomerEditScreen from '../../../app/customer-edit/[id]';
-import { CustomerOrderGroupCard } from '@/components/list-items/CustomerOrderGroupCard';
+import { MemoizedOrderItem } from '@/components/list-items/MemoizedOrderItem';
 
 const LEGACY = ['#f69000', '#fff4e6', '#ffffff', '#000000', '#000', '#fff'];
 
@@ -193,11 +207,12 @@ const SCREENS: Array<[string, () => React.ReactElement, string | ((t: ReturnType
   ['customer add form', () => <CustomerFormScreen />, t => t.background.base],
   ['customer edit form', () => <CustomerEditScreen />, t => t.background.base],
   [
-    'customer order group card',
+    'unified order card with items panel',
     () => (
-      <CustomerOrderGroupCard
+      <MemoizedOrderItem
         order={{ id: 'o1', customer_id: 'c1', customer: { name: 'Patel Traders' }, item_count: 2, quantity_sum: 40 } as never}
-        isExpanded={false}
+        onPress={jest.fn()}
+        expanded
         onToggleExpand={jest.fn()}
       />
     ),
