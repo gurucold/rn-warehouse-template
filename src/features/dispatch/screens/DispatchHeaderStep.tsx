@@ -11,7 +11,7 @@
 import { normalizeVehicle } from '@/utils/vehicleNumber';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { FIELD_BLOCK_ID, useRevealScrollRef } from '@/hooks/useRevealFocusedField';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -37,6 +37,9 @@ import type { TextInputRef } from '@/types/nativeRefs';
 interface DispatchHeaderStepProps {
     mode: 'create' | 'edit';
 }
+
+/** The wait before the customer sheet opens when the step's transition fires no end event. */
+const SHEET_FALLBACK_MS = 1000;
 
 /** The vehicles read for one customer; another customer's list is never shown. */
 interface VehiclesRead {
@@ -277,13 +280,26 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // The first thing to choose opens by itself in a new dispatch (not one made from an order, which has its customer).
-    // It waits for the step's opening transition: the sheet asked to open while the screen was still being
-    // laid out did not expand, and only its search field took the cursor (the keyboard came up over an empty step).
+    // It opens when the step has arrived (the stack's 'transitionEnd'), once; a single fallback covers a screen that
+    // fires no such event (the step was already in place). The sheet's search field takes the cursor only once the sheet
+    // is open, so the keyboard never comes up over an empty step.
+    const navigation = useNavigation() as unknown as { addListener: (type: 'transitionEnd', listener: (event: { data?: { closing?: boolean } }) => void) => () => void };
     useEffect(() => {
         if (!isCreateMode || header.customer_id) return;
-        // After the step's opening transition (the same wait as the vehicle field uses after the sheet closes).
-        const timer = setTimeout(() => customerBottomSheetRef.current?.open(), 400);
-        return () => clearTimeout(timer);
+        let opened = false;
+        const openOnce = () => {
+            if (opened) return;
+            opened = true;
+            customerBottomSheetRef.current?.open();
+        };
+        const unsubscribe = navigation.addListener('transitionEnd', (event) => {
+            if (!event.data?.closing) openOnce();
+        });
+        const fallback = setTimeout(openOnce, SHEET_FALLBACK_MS);
+        return () => {
+            unsubscribe();
+            clearTimeout(fallback);
+        };
         // Once, when the step opens.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);

@@ -97,7 +97,7 @@ export interface CustomerSearchBottomSheetRef {
 export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef, CustomerSearchBottomSheetProps>(
     ({ onSelect, title = tr('customers.search.title'), includeInactive = false }, ref) => {
         const bottomSheetRef = useRef<BottomSheet>(null);
-        const searchInputRef = useRef<any>(null);
+        const searchInputRef = useRef<{ focus: () => void } | null>(null);
         const insets = useSafeAreaInsets();
         const snapPoints = useMemo(() => ['70%', '90%'], []);
 
@@ -127,10 +127,6 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 setSearchFailed(false);
                 loadRecentCustomers();
                 bottomSheetRef.current?.expand();
-                // Auto-focus search input after sheet animation
-                setTimeout(() => {
-                    searchInputRef.current?.focus();
-                }, 100);
             },
             close: () => {
                 bottomSheetRef.current?.close();
@@ -194,6 +190,12 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             setSearchResults([]);
             onSelect({ id: customer.value, name: customer.label, address: detail, city, mobile });
         }, [onSelect, userId]);
+
+        // The search field takes the cursor once the sheet is open (its index is 0 or more), never on a timer: a sheet that
+        // did not open leaves no keyboard behind.
+        useEffect(() => {
+            if (isOpen) searchInputRef.current?.focus();
+        }, [isOpen]);
 
         // Android back closes the sheet first (style guide §15)
         useEffect(() => {
