@@ -8,6 +8,7 @@ import { sha256Hex } from '@/config/lanSigner';
 import { fromStored, toStored } from '@/features/unsent/storedPath';
 import { createLogger } from '@/utils/logger';
 import { currentCopy } from './copyDb';
+import type { CopyDriver } from './copyDriver';
 import { photoDirectory } from './photoFolder';
 import { getSyncSnapshot } from './syncStore';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
@@ -51,16 +52,21 @@ export function keepPhoto(storagePath: string, signedUrl: string): Promise<boole
   return run;
 }
 
-/** The kept file's address, or null when this photo was never kept (or its file has gone). */
-export async function photoFile(storagePath: string): Promise<string | null> {
-  const db = currentCopy();
+/**
+ * The kept file's address, or null when this photo was never kept (or its file has gone).
+ * A read inside a copy transaction passes its own `reader`: the copy's driver runs one job at a time, so a lookup through
+ * it would wait for the transaction that waits for the lookup (WH-455). That read does not delete a stale row; the next
+ * lookup outside a transaction does.
+ */
+export async function photoFile(storagePath: string, reader?: Pick<CopyDriver, 'all'>): Promise<string | null> {
+  const db = reader ?? currentCopy();
   if (!db) return null;
   try {
     const rows = await db.all<{ file: string }>('SELECT file FROM photo_files WHERE storage_path = ?', [storagePath]);
     if (!rows[0]) return null;
     const kept = fromStored(rows[0].file, 'phone-copy-photos');
     if (kept !== null && new File(kept).exists) return kept;
-    await db.run('DELETE FROM photo_files WHERE storage_path = ?', [storagePath]);
+    if (!reader) await currentCopy()?.run('DELETE FROM photo_files WHERE storage_path = ?', [storagePath]);
     return null;
   } catch {
     return null;
