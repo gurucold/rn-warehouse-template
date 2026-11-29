@@ -11,7 +11,6 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import OrderManagement from '@/components/OrderManagement';
 import OrderFlashList from '@/components/lists/OrderFlashList';
-import SupervisorOrderQueueList from '@/components/lists/SupervisorOrderQueueList';
 import { OrderService } from '@/services/order-service';
 import type { Order } from '@/types/order.types';
 import { resetScreenFocus, setScreenFocused } from './focusHarness';
@@ -44,7 +43,6 @@ jest.mock('@/components/RecentDispatchesSection', () => ({ __esModule: true, def
 jest.mock('@/components/CustomerOrderSummary', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ItemCatalogBrowser', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/RecentDispatchedOrdersSection', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/list-items/CustomerOrderGroupCard', () => ({ CustomerOrderGroupCard: 'CustomerOrderGroupCard' }));
 jest.mock('@/components/list-items', () => ({ MemoizedOrderItem: () => null }));
 jest.mock('@/components/skeletons', () => ({ ListSkeleton: () => null }));
 jest.mock('@/components/list/ListEmptyState', () => ({ ListEmptyState: () => null }));
@@ -57,7 +55,7 @@ jest.mock('react-native-paper', () => Object.fromEntries(
 ));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' }, ORDER_QUEUE_FILTERS: { listKey: 'order-queue' } }));
+jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' } }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   FilteredListHeader: () => null,
   filteredEmptyProps: () => ({}),
@@ -114,7 +112,6 @@ afterEach(() => {
 describe.each([
   ['order editor', () => <OrderManagement customerId="customer-fictional-1" />, () => service.getOrderWithItems],
   ['orders list', () => <OrderFlashList />, () => service.getOrdersList],
-  ['order queue', () => <SupervisorOrderQueueList />, () => service.getOrdersList],
 ])('%s', (_name, element, loads) => {
   it('costs one load per return and one per interval while shown', async () => {
     await render(element());

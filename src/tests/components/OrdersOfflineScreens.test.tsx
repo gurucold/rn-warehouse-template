@@ -1,29 +1,19 @@
 /**
- * WH-381 (superseding WH-328's offline orders/queue and unsent-dispatch stock deductions; Design Part 13.1-13.5, contract
+ * WH-381 + WH-439 (superseding WH-328's offline orders/queue and unsent-dispatch stock deductions; Design Part 13.1-13.5, contract
  * product/tech/app-offline-scope-cut.md sections 3 & 4):
- *  - Orders (`OrderFlashList`) and Queue (`SupervisorOrderQueueList`) show whole-screen `ScreenNeedsConnection` when
- *    offline (`orders-needs-connection`, `order-queue-needs-connection`), both on cold-start offline and after visiting
- *    online then losing connection — with ZERO kept rows, no "+", no search/filters, no `orders-new-needs-connection` or
- *    `queue-dispatch-needs-connection`, no `LastUpdatedLine` / `StaleListStrip`, no "Try again", and automatic reload on
- *    reconnect.
+ *  - Unified Orders list (`OrderFlashList`) shows whole-screen `ScreenNeedsConnection` when offline (`orders-needs-connection`),
+ *    both on cold-start offline and after visiting online then losing connection — with ZERO kept rows, no "+", no search/filters,
+ *    no `orders-new-needs-connection`, no `LastUpdatedLine` / `StaleListStrip`, no "Try again", and automatic reload on reconnect.
  *  - Dispatch stock deduction footnotes (`lessNotSent`, `lessHeld`, `lessOtherPerson`) are removed from order lines.
- *  - Online: Orders, Queue, queue cards and order lines work as today.
+ *  - Online: Orders, order items panel, and order lines work as today.
  *
- * ===== AGREE WITH DEVELOPMENT (contract 4.4 says the lists gate rows; who draws the state is open) =====
- *  - `OrderFlashList` and `SupervisorOrderQueueList` themselves render `orders-needs-connection` /
- *    `order-queue-needs-connection` (Design 13.1 A keeps the tab header above it, which the tab owns). If Development draws
- *    the state in the tab instead, move these list checks to the tab; the tab-level checks are in ScopeCutOfflineScreens.
- *  - The mocked filter header's testID `mock-filtered-list-header` stands for search and filters (hidden offline).
- * ==================================
- *
- * Real: the lists, the queue card, the order line card, ScreenNeedsConnection, i18n. Stand-ins: the navigator, the
+ * Real: the list, the order items panel, the order line card, ScreenNeedsConnection, i18n. Stand-ins: the navigator, the
  * network service reply, the connection flag (`useNeedsConnection`), and the unsent overlay seam.
  */
 import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
 import OrderFlashList from '@/components/lists/OrderFlashList';
-import SupervisorOrderQueueList from '@/components/lists/SupervisorOrderQueueList';
-import { CustomerOrderGroupCard } from '@/components/list-items/CustomerOrderGroupCard';
+import { OrderItemsPanel } from '@/components/list-items/OrderItemsPanel';
 import OrderItemCard from '@/components/OrderItemCard';
 import { OrderService } from '@/services/order-service';
 import { setLanguage, t } from '@/i18n';
@@ -75,7 +65,7 @@ jest.mock('react-native-paper', () => Object.fromEntries(
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@/hooks/useOrderLiveUpdates', () => ({ useOrderLiveUpdates: () => {} }));
 jest.mock('@/config/sessionLifecycle', () => ({ getSessionGeneration: () => 1, onSessionChange: () => () => undefined }));
-jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' }, ORDER_QUEUE_FILTERS: { listKey: 'order-queue' } }));
+jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' } }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -188,49 +178,10 @@ describe('WH-381: the Orders list', () => {
   });
 });
 
-describe('WH-381: the Queue', () => {
-  it('cold-start offline: whole-screen ScreenNeedsConnection, no rows, no search/filters, no removed footnotes, no server call', async () => {
-    mockConn.offline = true;
-    await render(<SupervisorOrderQueueList />);
-    expect(await screen.findByTestId('order-queue-needs-connection')).toHaveTextContent(NEEDS_EN);
-    expect(screen.queryByText('Fictional Traders')).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('orders-new-needs-connection', hidden)).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('mock-filtered-list-header', hidden)).not.toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeOnTheScreen();
-    expect(getOrdersList).not.toHaveBeenCalled();
-  });
-
-  it('visited online then connection drops: zero kept rows and clears automatically on reconnect', async () => {
-    await render(<SupervisorOrderQueueList />);
-    expect(await screen.findByText('Fictional Traders')).toBeOnTheScreen();
-    expect(screen.queryByTestId('order-queue-needs-connection', hidden)).not.toBeOnTheScreen();
-
-    await setOffline(true);
-    expect(await screen.findByTestId('order-queue-needs-connection')).toHaveTextContent(NEEDS_EN);
-    expect(screen.queryByText('Fictional Traders')).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
-
-    getOrdersList.mockClear();
-    await setOffline(false);
-    expect(await screen.findByText('Fictional Traders')).toBeOnTheScreen();
-    expect(screen.queryByTestId('order-queue-needs-connection', hidden)).not.toBeOnTheScreen();
-    expect(getOrdersList).toHaveBeenCalled();
-  });
-
-  it('Gujarati offline: ScreenNeedsConnection wording, no removed footnote', async () => {
-    setLanguage('gu');
-    mockConn.offline = true;
-    await render(<SupervisorOrderQueueList />);
-    expect(await screen.findByTestId('order-queue-needs-connection')).toHaveTextContent(NEEDS_GU);
-    expect(screen.queryByTestId('queue-dispatch-needs-connection', hidden)).not.toBeOnTheScreen();
-  });
-});
-
-describe('WH-381: queue card and order line online (no dispatch deduction footnotes)', () => {
-  it('queue card online: Create dispatch is enabled and has no deduction footnotes', async () => {
+describe('WH-381: order items panel and order line online (no dispatch deduction footnotes)', () => {
+  it('order items panel online: Create dispatch is enabled and has no deduction footnotes', async () => {
     mockOverlay.lessUnsent['lot-1'] = 2;
-    await render(<CustomerOrderGroupCard order={order} isExpanded onToggleExpand={jest.fn()} />);
+    await render(<OrderItemsPanel order={order} />);
     await screen.findByText('Fictional Onions');
     expect(screen.getByTestId(`queue-card-dispatch-${order.id}`)).toBeEnabled();
     expect(screen.queryByText(t('findGoods.lessNotSent', { count: 2 }), hidden)).not.toBeOnTheScreen();

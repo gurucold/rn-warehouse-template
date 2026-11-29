@@ -1,10 +1,12 @@
 /**
- * An order card that cannot load its lines asks once, shows why, and asks
- * again only when the user says so (M9-1: it used to ask without end).
+ * Migrated from CustomerOrderGroupCard.test.tsx (WH-439):
+ * An expanded unified order card (`MemoizedOrderItem` + `OrderItemsPanel`) that cannot load its lines
+ * asks once, shows why, and asks again only when the user says so (M9-1: it used to ask without end).
+ * Also verifies deactivated customer tag and accessibility label on the unified warehouse card.
  */
 import React from 'react';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
-import { CustomerOrderGroupCard } from '@/components/list-items/CustomerOrderGroupCard';
+import { MemoizedOrderItem } from '@/components/list-items/MemoizedOrderItem';
 import { OrderService } from '@/services/order-service';
 import { t } from '@/i18n';
 import type { Order } from '@/types/order.types';
@@ -15,6 +17,7 @@ jest.mock('@/store/hooks', () => ({
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: jest.fn() }));
+jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true }) }));
 jest.mock('@/services/order-service', () => ({ OrderService: { getOrderWithItems: jest.fn() } }));
 
 const getOrderWithItems = OrderService.getOrderWithItems as jest.Mock;
@@ -32,8 +35,15 @@ const lines = [{ id: 'line-1', requested_quantity: 5, grn_item: { name: 'Example
 
 const texts = (): string[] => screen.queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(node => [].concat(node.props.children).join(''));
 
-async function draw(isExpanded = true) {
-  await render(<CustomerOrderGroupCard order={order} isExpanded={isExpanded} onToggleExpand={jest.fn()} />);
+async function draw(expanded = true) {
+  await render(
+    <MemoizedOrderItem
+      order={order}
+      onPress={jest.fn()}
+      onToggleExpand={jest.fn()}
+      expanded={expanded}
+    />
+  );
   // Let any follow-up requests a looping card would make run.
   for (let i = 0; i < 5; i += 1) await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
 }
@@ -88,18 +98,18 @@ it('asks for nothing while the card is closed', async () => {
   expect(getOrderWithItems).not.toHaveBeenCalled();
 });
 
-describe('Queue card of a deactivated business', () => {
+describe('Unified order card of a deactivated business', () => {
   const withActive = (active?: boolean) => ({ ...order, customer: { ...order.customer, ...(active === undefined ? {} : { active }) } }) as unknown as Order;
-  /** The card's header: the one control that says whether it is open. */
-  const header = () => screen.getByRole('button', { expanded: false });
+  /** The card's main button: opens the order and carries its full spoken description. */
+  const header = () => screen.getByRole('button', { name: /^Order for / });
   const drawOrder = async (o: Order) => {
-    await render(<CustomerOrderGroupCard order={o} isExpanded={false} onToggleExpand={jest.fn()} />);
+    await render(<MemoizedOrderItem order={o} onPress={jest.fn()} onToggleExpand={jest.fn()} expanded={false} />);
   };
 
   it('shows the Deactivated tag and says so in the header label', async () => {
     await drawOrder(withActive(false));
     expect(texts()).toEqual(expect.arrayContaining(['Deactivated']));
-    // A queue card shows no fixed "Open" tag: every order in the queue is open (owner, 2026-10-17).
+    // An open order with items shows no fixed "Open" tag (owner, 2026-10-17).
     expect(texts()).not.toContain('Open');
     expect(header()).toHaveAccessibleName(/, deactivated$/);
   });
@@ -111,10 +121,11 @@ describe('Queue card of a deactivated business', () => {
   });
 
   it('redraws when only customer.active changes on the same order', async () => {
+    const onPress = jest.fn();
     const onToggleExpand = jest.fn();
-    await render(<CustomerOrderGroupCard order={withActive(true)} isExpanded={false} onToggleExpand={onToggleExpand} />);
+    await render(<MemoizedOrderItem order={withActive(true)} onPress={onPress} onToggleExpand={onToggleExpand} expanded={false} />);
     expect(texts()).not.toContain('Deactivated');
-    await screen.rerender(<CustomerOrderGroupCard order={withActive(false)} isExpanded={false} onToggleExpand={onToggleExpand} />);
+    await screen.rerender(<MemoizedOrderItem order={withActive(false)} onPress={onPress} onToggleExpand={onToggleExpand} expanded={false} />);
     expect(texts()).toContain('Deactivated');
   });
 });

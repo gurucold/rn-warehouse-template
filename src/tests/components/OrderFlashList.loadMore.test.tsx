@@ -37,6 +37,7 @@ jest.mock('@/components/list-items', () => ({ MemoizedOrderItem: () => null }));
 jest.mock('@/components/CustomerSearchBottomSheet', () => ({
   CustomerSearchBottomSheet: require('react').forwardRef(() => null),
 }));
+jest.mock('@/components/RecentDispatchedOrdersSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/services/order-service', () => ({ OrderService: { getOrdersList: jest.fn() } }));
 
 const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({
@@ -109,7 +110,22 @@ describe.each(BRANDS.flatMap(brand => (['light', 'dark'] as Mode[]).map(mode => 
   },
 );
 
-it('lists only orders with lines, under one heading: no "Empty orders" section', async () => {
+it('lists only orders with lines, with no section headers for warehouse roles and count badge from total_count', async () => {
+  mockState = { ...mockState, auth: { userProfile: { role: 'admin', name: 'Fictional Administrator' } } };
+  const getOrdersList = jest.mocked(OrderService.getOrdersList);
+  getOrdersList.mockReset();
+  const withLines = page(0, 2);
+  const empty = [{ id: 'order-empty', customer_id: 'customer-empty', status: 'OPEN', item_count: 0 }] as Order[];
+  getOrdersList.mockResolvedValueOnce({ success: true, message: '', data: [...withLines, ...empty], metadata: { has_more: true, total_count: 25 } });
+  await render(<OrderFlashList />);
+  const rows = rowsOf();
+  expect(rows.filter(row => row.type === 'header')).toHaveLength(0);
+  expect(rows.filter(row => row.data).map(row => row.data!.id)).toEqual(['order-0', 'order-1']);
+  expect(screen.getByLabelText('25 orders open')).toHaveTextContent('25');
+});
+
+it('lists only orders with lines, under one heading for customers: no "Empty orders" section', async () => {
+  mockState = { ...mockState, auth: { userProfile: { role: 'customer', name: 'Fictional Customer' } } };
   const getOrdersList = jest.mocked(OrderService.getOrdersList);
   getOrdersList.mockReset();
   const withLines = page(0, 2);
@@ -118,6 +134,7 @@ it('lists only orders with lines, under one heading: no "Empty orders" section',
   await render(<OrderFlashList />);
   const rows = rowsOf();
   expect(rows.filter(row => row.type === 'header')).toHaveLength(1);
-  expect(rows.filter(row => row.type === 'header').map(row => row.title)).not.toContain('Empty orders');
+  expect(rows.filter(row => row.type === 'header').map(row => row.title)).toEqual(['Active orders']);
   expect(rows.filter(row => row.data).map(row => row.data!.id)).toEqual(['order-0', 'order-1']);
+  expect(screen.queryByLabelText(/open$/)).not.toBeOnTheScreen();
 });

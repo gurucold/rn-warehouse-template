@@ -11,6 +11,7 @@ import { OrderService } from '@/services/order-service';
 import type { Order, OrderServiceResponse } from '@/types/order.types';
 
 let mockOffline = false;
+let mockRole: 'admin' | 'customer' = 'admin';
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => mockOffline, useNetworkStatus: () => ({ isConnected: !mockOffline }) }));
 // The list stand-in draws the header, the headings and the footer, and keeps the list's props on a host element.
 jest.mock('@shopify/flash-list', () => require('@/tests/helpers/flashListMock'));
@@ -31,7 +32,7 @@ jest.mock('@/features/filters/configs', () => ({ ...jest.requireActual('@/featur
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) => {
-    const profile = { role: 'admin', name: 'Fictional Administrator' };
+    const profile = { role: mockRole, name: mockRole === 'admin' ? 'Fictional Administrator' : 'Fictional Customer' };
     // Theme state for the token hooks; auth for the list; the profile itself for older selectors.
     return selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: profile, ...profile }, listFilters: { lists: {} }, ...profile });
   },
@@ -39,6 +40,7 @@ jest.mock('@/store/hooks', () => ({
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('@/components/skeletons', () => ({ ListSkeleton: () => null }));
 jest.mock('@/components/list-items', () => ({ MemoizedOrderItem: () => null }));
+jest.mock('@/components/RecentDispatchedOrdersSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/CustomerSearchBottomSheet', () => ({
   CustomerSearchBottomSheet: require('react').forwardRef(() => null),
 }));
@@ -83,6 +85,7 @@ const refresh = () => fireEvent(refreshTarget(), 'accessibilityAction', { native
 
 beforeEach(() => {
   mockOffline = false;
+  mockRole = 'admin';
   getOrdersList.mockReset();
 });
 
@@ -138,17 +141,28 @@ it('says a failed next page in the last row with Try again, and appends the page
   expect(screen.queryByText("Couldn't load more orders.", hidden)).not.toBeOnTheScreen();
 });
 
-it('says when the orders were loaded under the first heading only while offline', async () => {
+it('says when the orders were loaded at the top of the list (warehouse) or under the first heading (customer) only while offline', async () => {
   getOrdersList.mockResolvedValue({ success: true, data: orders } as OrderServiceResponse<Order[]>);
   await render(<OrderFlashList />);
-  expect(screen.queryByText(/^Last updated/, hidden)).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('orders-last-updated', hidden)).not.toBeOnTheScreen();
+
+  mockOffline = true;
+  await screen.rerender(<OrderFlashList />);
+  expect(screen.getByTestId('orders-last-updated')).toHaveTextContent(new RegExp(`^Last updated ${TIME.source}$`));
+  expect(firstHeadingIndex()).toBe(-1);
+
+  mockOffline = false;
+  mockRole = 'customer';
+  await screen.rerender(<OrderFlashList />);
+  expect(screen.queryByTestId('orders-last-updated', hidden)).not.toBeOnTheScreen();
 
   mockOffline = true;
   await screen.rerender(<OrderFlashList />);
   expect(underFirstHeading()).toHaveTextContent(new RegExp(`^Last updated ${TIME.source}$`));
 });
 
-it('counts "20+" in the first heading while more pages remain, and the plain count once all are loaded', async () => {
+it('counts "20+" in the first heading for customers while more pages remain, and the plain count once all are loaded', async () => {
+  mockRole = 'customer';
   getOrdersList.mockResolvedValueOnce({ success: true, message: '', data: page(0, 20), metadata: { has_more: true } });
   await render(<OrderFlashList />);
   expect(within(firstHeading()).getByText('20+')).toBeOnTheScreen();
@@ -161,7 +175,7 @@ it('counts "20+" in the first heading while more pages remain, and the plain cou
   expect(screen.getByLabelText(/, 23 orders$/)).toBeOnTheScreen();
 });
 
-it('offline, the line under the first heading shows the date as well as the time when the orders were loaded on an earlier day (WH-220)', async () => {
+it('offline, the Last updated line shows the date as well as the time when the orders were loaded on an earlier day (WH-220)', async () => {
   getOrdersList.mockResolvedValue({ success: true, data: orders } as OrderServiceResponse<Order[]>);
   const real = Date.now();
   jest.useFakeTimers({ now: new Date(2026, 9, 9, 16, 5), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
@@ -169,6 +183,10 @@ it('offline, the line under the first heading shows the date as well as the time
     await render(<OrderFlashList />);
     jest.setSystemTime(real);
     mockOffline = true;
+    await screen.rerender(<OrderFlashList />);
+    expect(screen.getByTestId('orders-last-updated')).toHaveTextContent('Last updated 09/10/26, 4:05 pm');
+
+    mockRole = 'customer';
     await screen.rerender(<OrderFlashList />);
     expect(underFirstHeading()).toHaveTextContent('Last updated 09/10/26, 4:05 pm');
   } finally {
