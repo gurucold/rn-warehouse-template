@@ -276,6 +276,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
         {weightText !== null ? line('weight-kilogram', weightText) : null}
         {line('view-grid-outline', rack || EMPTY, tr('grn.item.rackWithValue', { rack: rack || EMPTY }))}
         {stockText !== null ? line('warehouse', stockText) : null}
+        {!isCreateMode && stockStatus === 'error' ? <StockReadError onRetry={stock.retry} /> : null}
         {orderAsk !== null ? line('clipboard-text-outline', orderAsk) : null}
         <View style={styles.detailActions}>
           <Pressable
@@ -363,5 +364,43 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
     </View>
   );
 
-  return { dataTable, total };
+  return { dataTable, total, stock: { failed: !isCreateMode && stockStatus === 'error', retry: stock.retry } };
+}
+
+const makeErrorStyles = (t: ThemeTokens) => ({
+  row: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
+    columnGap: space.sm,
+  },
+  text: {
+    ...typography.footnote,
+    color: t.status.negative.text,
+    flexShrink: 1,
+  },
+  retry: {
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    paddingHorizontal: space.sm,
+    justifyContent: 'center' as const,
+  },
+  retryText: {
+    ...typography.subhead,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.tint,
+  },
+});
+
+/** The stock of a line could not be read (Edit): it says so, with "Try again" as a text button; used in the open row and in the quantity panel. */
+export function StockReadError({ onRetry }: { onRetry: () => void }) {
+  const styles = useThemedStyles(makeErrorStyles);
+  return (
+    <View style={styles.row} accessibilityRole="alert" testID="dispatch-stock-read-error">
+      <Text style={styles.text}>{tr('dispatch.review.stockErrorMessage')}</Text>
+      <Pressable style={styles.retry} onPress={onRetry} accessibilityRole="button" accessibilityLabel={tr('common.retry')} testID="dispatch-stock-retry">
+        <Text style={styles.retryText}>{tr('common.retry')}</Text>
+      </Pressable>
+    </View>
+  );
 }

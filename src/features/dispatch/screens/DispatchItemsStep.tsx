@@ -12,7 +12,7 @@ import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import type { RefObject } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, Platform, Vibration, Keyboard, AccessibilityInfo } from 'react-native';
-import { useDispatchLinesTable } from '@/features/dispatch/components/DispatchLinesTable';
+import { StockReadError, useDispatchLinesTable } from '@/features/dispatch/components/DispatchLinesTable';
 import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -488,7 +488,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     const packaging = currentItem.grnItems_packaging;
 
     // The lines as a table, newest first (Item | GRN/Received | Qty), and the total row pinned above the bottom bar
-    const { dataTable: linesTable, total: linesTotal } = useDispatchLinesTable({
+    const { dataTable: linesTable, total: linesTotal, stock: lotStock } = useDispatchLinesTable({
         items: savedItems,
         isCreateMode,
         orderLots,
@@ -570,7 +570,11 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                         <Text style={styles.required}> *</Text>
                     </Text>
                     <View style={styles.stockAndAll}>
-                        <Text style={styles.stockText}>{tr('dispatch.items.inStock', { count: formatNumber(maxAllowedQty) })}</Text>
+                        {lotStock.failed ? (
+                            <StockReadError onRetry={lotStock.retry} />
+                        ) : (
+                            <Text style={styles.stockText}>{tr('dispatch.items.inStock', { count: formatNumber(maxAllowedQty) })}</Text>
+                        )}
                         <Pressable
                             style={({ pressed }) => [styles.allButton, pressed && styles.rowPressed, maxAllowedQty <= 0 && styles.disabled]}
                             onPress={handleAll}
