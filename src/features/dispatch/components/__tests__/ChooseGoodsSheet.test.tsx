@@ -7,7 +7,8 @@
  * - Pad digits narrow by GRN number (sole match opens itself), and "abc" / "Number pad" toggles with the text search.
  */
 import React from 'react';
-import { render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
 import {
   getCustomerGRNsWithStock,
@@ -157,4 +158,71 @@ it('narrows by pad digit (auto-opening a sole match) and toggles between abc tex
 
   await user.press(screen.getByTestId('choose-goods-dialpad'));
   expect(screen.getByRole('button', { name: 'Enter GRN digit 2' })).toBeOnTheScreen();
+});
+
+it('clears text filter on dialpad button and keyboardDidHide so hidden GRNs reappear (WH-444)', async () => {
+  const listen = jest.spyOn(Keyboard, 'addListener');
+  const user = userEvent.setup({ delay: 0 });
+  await render(
+    <ChooseGoodsSheet
+      isVisible
+      onClose={jest.fn()}
+      onSelect={jest.fn()}
+      customerId="c1"
+      addedLotIds={[]}
+      keepLotIds={[]}
+    />
+  );
+
+  await screen.findByRole('button', { name: /GRN A0299.*Mango/ });
+
+  // Filter by "apple" in abc mode -> A0299 (Mango) is hidden
+  await user.press(screen.getByTestId('choose-goods-abc'));
+  await fireEvent.changeText(screen.getByPlaceholderText('GRN no., item or mark'), 'apple');
+  expect(screen.getByText('Apple · 227 boxes')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
+
+  // Tapping dialpad clears text and brings back number pad + A0299
+  await user.press(screen.getByTestId('choose-goods-dialpad'));
+  expect(screen.getByRole('button', { name: 'Enter GRN digit 2' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /GRN A0299/ })).toBeOnTheScreen();
+
+  // Re-open abc -> input is empty; filter again, then emit keyboardDidHide -> pad returns + A0299 reappears
+  await user.press(screen.getByTestId('choose-goods-abc'));
+  const searchInput = screen.getByPlaceholderText('GRN no., item or mark');
+  expect(searchInput).toHaveDisplayValue('');
+  await fireEvent.changeText(searchInput, 'apple');
+  expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
+
+  await act(async () => {
+    listen.mock.calls.filter(([name]) => name === 'keyboardDidHide').forEach(([, handler]) => (handler as () => void)());
+  });
+  expect(screen.getByRole('button', { name: 'Enter GRN digit 2' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /GRN A0299/ })).toBeOnTheScreen();
+});
+
+it('clears the pad query when tapping abc so text search covers all loaded GRNs (WH-444)', async () => {
+  jest.mocked(searchGRNNumbers).mockResolvedValue([
+    { id: 'g1', gr_no: 'A0298', date: '2026-11-16', customer_name: 'Fictional Traders' },
+  ] as never);
+  const user = userEvent.setup({ delay: 0 });
+  await render(
+    <ChooseGoodsSheet
+      isVisible
+      onClose={jest.fn()}
+      onSelect={jest.fn()}
+      customerId="c1"
+      addedLotIds={[]}
+      keepLotIds={[]}
+    />
+  );
+
+  await screen.findByRole('button', { name: /GRN A0299.*Mango/ });
+  await user.press(screen.getByRole('button', { name: 'Enter GRN digit 2' }));
+  await waitFor(() => expect(searchGRNNumbers).toHaveBeenCalledWith('2', 'c1', undefined));
+  expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
+
+  await user.press(screen.getByTestId('choose-goods-abc'));
+  await fireEvent.changeText(screen.getByPlaceholderText('GRN no., item or mark'), 'mango');
+  expect(await screen.findByText('Mango · 40 crates')).toBeOnTheScreen();
 });

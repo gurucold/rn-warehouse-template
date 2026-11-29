@@ -9,9 +9,10 @@
 import React from 'react';
 import { Platform } from 'react-native';
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { DispatchHeaderStep } from '@/features/dispatch/screens/DispatchHeaderStep';
 import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
+import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
 import { getRecentVehicles } from '@/features/dispatch/services/recentVehiclesService';
 import { showAlert } from '@/utils/alert';
 import type { DispatchItemData, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
@@ -340,5 +341,109 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
     await waitFor(() => expect(showAlert).toHaveBeenCalledWith('Insufficient stock', 'Only 10 boxes left in GRN A0298.'));
     expect(mockForm.resetFormState).not.toHaveBeenCalled();
     expect(screen.getByTestId('dispatch-items-line-u1')).toBeOnTheScreen();
+  });
+
+  it('uses live lot stock on Edit when higher or lower than stale line stock, and updates an open panel on focus retry (WH-444)', async () => {
+    const makeSavedLine = (stock: number, qty = 5): DispatchItemData => ({
+      unique_id: 'u1',
+      grns_id: GRN_UUID,
+      grns_gr_no: 'A0298',
+      grns_date: '2026-10-01',
+      grns_customer_name: 'Fictional Traders',
+      grns_customer_id: CUST_UUID,
+      grnItems_id: LOT_UUID,
+      grnItems_item_id: ITEM_UUID,
+      grnItems_item_name: 'Apple',
+      grnItems_quantity: 50,
+      grnItems_stock: stock,
+      grnItems_package_mark: 'G/4',
+      grnItems_packaging: 'boxes',
+      grnItems_rack: 'F2',
+      grnItems_weight: 14,
+      disp_quantity: qty,
+    });
+
+    // 1. Live stock higher than stale (10 stale + 5 held = 15 old max; 40 live + 5 held = 45 new max)
+    jest.mocked(getGRNDetailByNumber).mockResolvedValue({
+      success: true,
+      data: { grn: sampleGrn, items: [{ ...sampleLot, stock: 40 }] },
+    } as never);
+    resetForm({
+      isCreateMode: false,
+      header: { ...(mockForm.header as object), customer_id: CUST_UUID, customer_name: 'Fictional Traders' },
+      items: [makeSavedLine(10, 5)],
+      heldBags: { [LOT_UUID]: 5 },
+    });
+
+    const user = userEvent.setup({ delay: 0 });
+    await render(<DispatchItemsStep mode="edit" />);
+    await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
+
+    // Simulate initial focus so a subsequent focus callback acts as returning from View GRN
+    const focusStockCb = () =>
+      jest.mocked(useFocusEffect).mock.calls.map(([cb]) => cb).find((cb) => String(cb).includes('retryStockRef')) as
+        | (() => void)
+        | undefined;
+    await act(async () => { focusStockCb()?.(); });
+
+    await user.press(screen.getByTestId('dispatch-items-line-u1'));
+    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    expect(await screen.findByText('45 in stock')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dispatch all 45' })).toBeOnTheScreen();
+
+    // Post-open focus retry (e.g. returning from View GRN): live stock drops to 12 -> max updates to 17
+    let resolveRetry!: (value: unknown) => void;
+    jest.mocked(getGRNDetailByNumber).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRetry = resolve; }) as never
+    );
+    await act(async () => { focusStockCb()?.(); });
+    await act(async () => {
+      resolveRetry({ success: true, data: { grn: sampleGrn, items: [{ ...sampleLot, stock: 12 }] } });
+    });
+    expect(await screen.findByText('17 in stock')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dispatch all 17' })).toBeOnTheScreen();
+
+    // Validating/saving against higher live stock (back to 40 -> 45) accepts 30 (above stale 15)
+    let resolveRefresh!: (value: unknown) => void;
+    jest.mocked(getGRNDetailByNumber).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRefresh = resolve; }) as never
+    );
+    await act(async () => { focusStockCb()?.(); });
+    await act(async () => {
+      resolveRefresh({ success: true, data: { grn: sampleGrn, items: [{ ...sampleLot, stock: 40 }] } });
+    });
+    expect(await screen.findByText('45 in stock')).toBeOnTheScreen();
+
+    const qtyInput = screen.getByLabelText('Boxes to dispatch');
+    await fireEvent.changeText(qtyInput, '30');
+    await act(async () => { qtyInput.props.onSubmitEditing(); });
+    expect(mockForm.updateFormItem).toHaveBeenCalledWith('u1', expect.objectContaining({ disp_quantity: 30, grnItems_stock: 40 }));
+
+    // 2. Live stock lower than stale (10 stale + 5 held = 15 old max; 2 live + 5 held = 7 new max)
+    await screen.unmount();
+    jest.clearAllMocks();
+    jest.mocked(getGRNDetailByNumber).mockResolvedValue({
+      success: true,
+      data: { grn: sampleGrn, items: [{ ...sampleLot, stock: 2 }] },
+    } as never);
+    resetForm({
+      isCreateMode: false,
+      header: { ...(mockForm.header as object), customer_id: CUST_UUID, customer_name: 'Fictional Traders' },
+      items: [makeSavedLine(10, 5)],
+      heldBags: { [LOT_UUID]: 5 },
+    });
+
+    await render(<DispatchItemsStep mode="edit" />);
+    await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
+    await user.press(screen.getByTestId('dispatch-items-line-u1'));
+    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    expect(await screen.findByText('7 in stock')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dispatch all 7' })).toBeOnTheScreen();
+
+    const lowerQtyInput = screen.getByLabelText('Boxes to dispatch');
+    await fireEvent.changeText(lowerQtyInput, '10');
+    expect(screen.getByText('Enter 7 boxes or fewer. That is the original stock.')).toBeOnTheScreen();
+    await act(async () => { lowerQtyInput.props.onSubmitEditing(); });
+    expect(mockForm.updateFormItem).not.toHaveBeenCalled();
   });
 });
