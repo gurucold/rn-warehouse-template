@@ -188,10 +188,13 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     return stopReading;
   }, [read, stopReading]);
 
-  // The phone's keyboard going away brings the pad back.
+  // The phone's keyboard going away brings the pad back, and clears the text filter so it never filters invisibly.
   useEffect(() => {
     if (!letters) return undefined;
-    const subscription = Keyboard.addListener('keyboardDidHide', () => setLetters(false));
+    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+      setText('');
+      setLetters(false);
+    });
     return () => subscription.remove();
   }, [letters]);
 
@@ -469,6 +472,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                   style={({ pressed }) => [styles.key, styles.dialpadKey, pressed && styles.keyPressed]}
                   onPress={() => {
                     Keyboard.dismiss();
+                    setText('');
                     setLetters(false);
                   }}
                   accessibilityRole="button"
@@ -504,7 +508,10 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                     ))}
                     <Pressable
                       style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-                      onPress={() => setLetters(true)}
+                      onPress={() => {
+                        if (query) void search('', '');
+                        setLetters(true);
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={tr('dispatch.items.padLetters')}
                       testID="choose-goods-abc"

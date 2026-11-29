@@ -376,5 +376,5 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
     />
   );
 
-  return { dataTable, stock: { failed: stockFailed, retry: stock.retry } };
+  return { dataTable, stock: { failed: stockFailed, status: stockStatus, retry: stock.retry, stockOf: stock.stockOf } };
 }
