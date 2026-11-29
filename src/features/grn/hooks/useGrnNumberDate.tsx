@@ -106,6 +106,17 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   const asksForNumber = autoOpen && isCreateMode && canEditNumber && !isGeneratingNumber && !header.gr_no && !closedEmpty;
   const numberDialogOpen = tapped || refused || asksForNumber;
 
+  // Sync the draft whenever the dialog transitions closed -> open (via tap, refused, or asksForNumber), so a Step 1
+  // hook that stayed mounted in the stack never shows a stale mount-time draft when auto-opened later.
+  const [wasOpen, setWasOpen] = useState(numberDialogOpen);
+  if (numberDialogOpen !== wasOpen) {
+    setWasOpen(numberDialogOpen);
+    if (numberDialogOpen) {
+      setNumberDraft(header.gr_no);
+      setNumberDialogError(null);
+    }
+  }
+
   const openNumberDialog = () => {
     setNumberDraft(header.gr_no);
     setNumberDialogError(null);
