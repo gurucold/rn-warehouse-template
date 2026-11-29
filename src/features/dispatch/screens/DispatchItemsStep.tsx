@@ -77,7 +77,7 @@ const withoutQuantityError = (errors: Record<string, string>): Record<string, st
 const newItemId = () => `item_${Date.now()}_${Math.random()}`;
 const emptyItem = (): ItemFormData => ({ ...EMPTY_DISPATCH_ITEM, unique_id: newItemId() });
 
-export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
+export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchItemsStepProps) {
     const styles = useThemedStyles(makeStyles);
     const t = useTokens();
 
@@ -299,10 +299,14 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
             if (currentItemIsOtherCustomers()) return;
 
             const validation = await validateSingleItem(currentItem);
+            const hasRejectedQuantity = rejectedQuantityText !== null;
+            const errors = hasRejectedQuantity
+                ? { ...validation.errors, disp_quantity: tr('dispatch.validation.quantityWhole') }
+                : validation.errors;
 
-            if (!validation.isValid) {
-                setValidationErrors(validation.errors);
-                focusFirstMissingField(validation.errors);
+            if (!validation.isValid || hasRejectedQuantity) {
+                setValidationErrors(errors);
+                focusFirstMissingField(errors);
                 return;
             }
 
@@ -437,6 +441,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
         !!currentItem.grns_gr_no &&
         !!currentItem.grnItems_item_id &&
         !!currentItem.grnItems_id &&
+        rejectedQuantityText === null &&
         (currentItem.disp_quantity ?? 0) > 0 &&
         (currentItem.disp_quantity ?? 0) <= maxAllowedQty;
 
@@ -457,14 +462,14 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     // The Back key takes the same way back. Set again after every drawing, so the
     // key always asks about the items and the form as they are now.
     useEffect(() => {
-        if (backGuard) backGuard.current = handleBack;
+        if (backGuardRef) backGuardRef.current = handleBack;
     });
     useEffect(() => {
-        if (!backGuard) return undefined;
+        if (!backGuardRef) return undefined;
         return () => {
-            backGuard.current = null;
+            backGuardRef.current = null;
         };
-    }, [backGuard]);
+    }, [backGuardRef]);
 
     // Handle step indicator press for navigation
     const handleStepIndicatorPress = (stepNumber: number) => {
@@ -475,7 +480,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     };
 
     const stepsLocked = isCheckingAnswer || isReloading;
-    const exceedsMax = (currentItem.disp_quantity ?? 0) > maxAllowedQty;
+    const exceedsMax = rejectedQuantityText === null && (currentItem.disp_quantity ?? 0) > maxAllowedQty;
     const quantityHasError = !!validationErrors.disp_quantity || exceedsMax;
     // The weight of one bag of the lot ("50 kg each"); null when the lot has none.
     const lotWeightEach = formatWeightEach(currentItem.grnItems_weight);
@@ -721,7 +726,9 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
             >
                 <View style={styles.stepColumn}>
                 <KeyboardAwareScrollView
+                    // eslint-disable-next-line react-hooks/refs -- useRevealScrollRef exposes revealHandlers on the ref object; .current is never read during render
                     ref={scrollViewRef}
+                    // eslint-disable-next-line react-hooks/refs -- revealHandlers are event callbacks on the useRevealScrollRef object
                     {...scrollViewRef.revealHandlers}
                     style={styles.upperScroll}
                     contentContainerStyle={styles.upperContent}
@@ -767,6 +774,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
             <WizardBottomBar
                 currentStep={DISPATCH_STEP_NUMBERS.ITEMS}
                 totalSteps={DISPATCH_STEP_COUNT}
+                // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
                 scrollRef={scrollViewRef}
                 onPrevious={handleBack}
                 previousAccessibilityLabel={tr('dispatch.items.backToDetails')}
