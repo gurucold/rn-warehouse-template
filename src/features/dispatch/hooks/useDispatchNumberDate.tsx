@@ -10,6 +10,7 @@ import { NumberDateDialogs } from '@/components/NumberDateDialogs';
 import { checkDispatchExists } from '@/features/dispatch/services/dispatchFormService';
 import { numberBoxPlaceholder } from '@/features/numbering/numberingModel';
 import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
+import { showAlert } from '@/utils/alert';
 import type { UseDispatchFormReturn } from '@/hooks/useDispatchForm';
 import { documentNumberState } from '@/utils/documentNumberCheck';
 import { toLocalISODate } from '@/utils/formatters';
@@ -40,6 +41,9 @@ export function useDispatchNumberDate(form: DispatchNumberDateForm) {
 
   // Edit: a dispatch that is on an invoice keeps its date and its number until the invoice is deleted or edited (D2).
   const dateAndNumberLocked = !isCreateMode && invoicedNumber !== null && invoicedNumber !== undefined;
+
+  // Why the date of an invoiced dispatch cannot be changed.
+  const invoicedReason = tr('dispatch.refusal.dispatchInvoiced', { dispatch: formatIdentifier(header.disp_no), invoice: formatIdentifier(invoicedNumber ?? '') });
 
   const openNumberDialog = () => {
     setNumberDraft(header.disp_no);
@@ -84,8 +88,20 @@ export function useDispatchNumberDate(form: DispatchNumberDateForm) {
       // With no number offered the button says what it opens ("Dispatch number").
       dispNo: header.disp_no || (isCreateMode && !isGeneratingNumber ? tr('dispatch.form.numberDialogTitle') : ''),
       dispDate: header.disp_date,
-      onNumberPress: isCreateMode && !isGeneratingNumber ? openNumberDialog : undefined,
-      onDatePress: dateAndNumberLocked ? undefined : () => setShowDatePicker(true),
+      // Edit: the number is kept; it shows with a lock and a tap says why (design section 9).
+      onNumberPress: isCreateMode
+        ? isGeneratingNumber
+          ? undefined
+          : openNumberDialog
+        : () => showAlert(tr('dispatch.form.numberDialogTitle'), tr('dispatch.form.numberLockedReason'), [{ text: tr('common.ok') }]),
+      numberLocked: !isCreateMode,
+      numberHint: tr('dispatch.form.numberLockedReason'),
+      dateLocked: dateAndNumberLocked,
+      dateHint: invoicedReason,
+      onDatePress: dateAndNumberLocked
+        ? () =>
+            showAlert(tr('common.date'), invoicedReason, [{ text: tr('common.ok') }])
+        : () => setShowDatePicker(true),
     },
     dialogs: {
       numberDialogOpen,

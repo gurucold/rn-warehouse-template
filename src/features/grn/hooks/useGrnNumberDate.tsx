@@ -191,7 +191,7 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
         ? {
             numberText: number,
             numberLocked: true,
-            numberLabel: `${tr('common.grnNumber')} ${number}, ${tr('offline.unsent.refusedTags.locked')}`,
+            numberLabel: `${tr('common.grnNumber')} ${number}, ${tr('common.locked')}`,
             numberHint: tr('grn.refusal.numberLocked'),
             onNumberPress: () => showAlert(tr('common.grnNumber'), tr('grn.refusal.numberLocked'), [{ text: tr('common.ok') }]),
           }
@@ -212,7 +212,7 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
         ? {
             dateLocked: true,
             dateHint: tr('grn.refusal.dateInvoiced'),
-            dateLabel: `${tr('grn.header.dateLabel', { date: formatSpokenDate(date) })}, ${tr('offline.unsent.refusedTags.locked')}`,
+            dateLabel: `${tr('grn.header.dateLabel', { date: formatSpokenDate(date) })}, ${tr('common.locked')}`,
             onDatePress: () => showAlert(tr('common.date'), tr('grn.refusal.dateInvoiced'), [{ text: tr('common.ok') }]),
           }
         : {

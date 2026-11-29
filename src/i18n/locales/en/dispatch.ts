@@ -81,6 +81,7 @@ export const dispatch = {
     numberButton: 'Dispatch number {{number}}. Change',
     dateButton: 'Dispatch date {{date}}. Change',
     numberDialogTitle: 'Dispatch number',
+    numberLockedReason: 'A saved dispatch keeps its number.',
     vehicleExample: 'For example GJ01AB1234',
     recentVehicles: 'Recent vehicles',
     addNote: 'Add a note',

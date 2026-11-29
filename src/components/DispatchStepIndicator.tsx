@@ -42,6 +42,11 @@ export interface DispatchStepIndicatorProps {
   onNumberPress?: () => void;
   /** A tap on the date; leave out and the date is plain text (a locked date). */
   onDatePress?: () => void;
+  /** A saved dispatch's number, or the date of an invoiced one, cannot be changed: a lock, still a button; `numberHint` and `dateHint` say why. */
+  numberLocked?: boolean;
+  dateLocked?: boolean;
+  numberHint?: string;
+  dateHint?: string;
   onStepPress?: (stepNumber: number) => void;
   /** First step of a new dispatch: what the Android Back key does (see GenericStepIndicatorHeader). */
   backOnFirstStep?: GenericStepIndicatorHeaderProps['backOnFirstStep'];
@@ -62,6 +67,10 @@ export const DispatchStepIndicator: React.FC<DispatchStepIndicatorProps> = ({
   dispDate,
   onNumberPress,
   onDatePress,
+  numberLocked = false,
+  dateLocked = false,
+  numberHint,
+  dateHint,
   onStepPress,
   backOnFirstStep,
   isEditMode = false,
@@ -76,11 +85,15 @@ export const DispatchStepIndicator: React.FC<DispatchStepIndicatorProps> = ({
       <StepHeaderIdLine
         numberText={number}
         onNumberPress={onNumberPress}
-        numberLabel={t('dispatch.form.numberButton', { number })}
+        numberLabel={numberLocked ? `${t('dispatch.form.numberDialogTitle')} ${number}, ${t('common.locked')}` : t('dispatch.form.numberButton', { number })}
+        numberLocked={numberLocked}
+        numberHint={numberHint}
         numberTestID={onNumberPress ? 'dispatch-header-number-button' : undefined}
         dateText={hasDate ? formatDate(dispDate) : undefined}
         onDatePress={onDatePress}
-        dateLabel={t('dispatch.form.dateButton', { date: formatSpokenDate(dispDate) })}
+        dateLabel={dateLocked ? `${t('common.date')}, ${formatSpokenDate(dispDate)}, ${t('common.locked')}` : t('dispatch.form.dateButton', { date: formatSpokenDate(dispDate) })}
+        dateLocked={dateLocked}
+        dateHint={dateHint}
         dateTestID={onDatePress ? 'dispatch-header-date-button' : undefined}
       />
     ) : undefined;

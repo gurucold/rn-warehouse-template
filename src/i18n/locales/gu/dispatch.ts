@@ -82,6 +82,7 @@ export const dispatch: Translation<typeof source> = {
     numberButton: 'જાવક નંબર {{number}}. બદલો',
     dateButton: 'જાવકની તારીખ {{date}}. બદલો',
     numberDialogTitle: 'જાવક નંબર',
+    numberLockedReason: 'સચવાયેલી જાવકનો નંબર બદલાતો નથી.',
     vehicleExample: 'દા.ત. GJ01AB1234',
     recentVehicles: 'તાજેતરનાં વાહન',
     addNote: 'નોંધ ઉમેરો',
