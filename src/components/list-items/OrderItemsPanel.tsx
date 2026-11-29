@@ -206,27 +206,42 @@ const OrderItemsPanelContent: React.FC<OrderItemsPanelProps> = ({ order, onShort
   // The card keys this panel by the order's id, time and counts, so a changed order (an edit, a refresh of the list)
   // mounts it afresh and its items load again.
 
+  // The order whose load may still report back. The fetch effect below re-runs when its own loading flag turns
+  // on, so its cleanup cannot be the cancellation flag; this one is cleared only on unmount or an order change
+  // (CG-30). Declared before the fetch effect so it is set when that effect first runs.
+  const liveOrderId = useRef<typeof order.id | null>(null);
+  useEffect(() => {
+    liveOrderId.current = order.id;
+    return () => {
+      liveOrderId.current = null;
+    };
+  }, [order.id]);
+
   // Fetch full order details when open (if items not already loaded)
   useEffect(() => {
     if (!fetchedItems && !isLoadingItems && !loadError) {
+      const requestedId = order.id;
+      const isLive = () => liveOrderId.current === requestedId;
       const fetchOrderDetails = async () => {
         setIsLoadingItems(true);
         try {
-          const result = await OrderService.getOrderWithItems(order.id);
+          const result = await OrderService.getOrderWithItems(requestedId);
+          if (!isLive()) return;
           if (result.success && result.data) {
             const loaded = result.data.items ?? [];
             setFetchedItems(loaded);
             setFullOrder(result.data);
-            onShortItems?.(order.id, loaded.filter(line => !hasEnoughStock(line)).length);
+            onShortItems?.(requestedId, loaded.filter(line => !hasEnoughStock(line)).length);
           } else {
             // The service's message is already in the app's language.
             setLoadError(result.message || translate('lists.orderGroup.loadFailed'));
           }
         } catch (error) {
+          if (!isLive()) return;
           logger.warn('Order lines did not load', error);
           setLoadError(translate('lists.orderGroup.loadFailed'));
         } finally {
-          setIsLoadingItems(false);
+          if (isLive()) setIsLoadingItems(false);
         }
       };
       void fetchOrderDetails();
