@@ -53,6 +53,7 @@ jest.mock('@/hooks', () => ({
     return {
       header: { gr_no: 'A0010' },
       items,
+      validationErrors: {},
       grnId: mockMode === 'edit' ? GRN_ID : null,
       tempGrnId: null,
       isCreateMode: mockMode === 'create',
@@ -62,7 +63,13 @@ jest.mock('@/hooks', () => ({
 }));
 // Children are stand-ins that keep their props, so the test can call their handlers.
 // The form's stand-in also takes what the step asks of the form through its ref.
-const mockFormRef = { focusField: jest.fn(), resetScroll: jest.fn(), revealField: jest.fn() };
+const mockFormRef = {
+  focusField: jest.fn(),
+  resetScroll: jest.fn(),
+  revealField: jest.fn(),
+  startNextLine: jest.fn(),
+  requiredErrors: jest.fn(() => ({})),
+};
 const mockProps: Record<'form' | 'sheet' | 'bar' | 'indicator', any> = { form: null, sheet: null, bar: null, indicator: null };
 jest.mock('@/features/grn/components/HorizontalItemForm', () => ({
   HorizontalItemForm: require('react').forwardRef((props: object, ref: React.Ref<unknown>) => {
@@ -82,6 +89,8 @@ jest.mock('@/components/WizardBottomBar', () => ({
 jest.mock('@/components/GRNStepIndicator', () => ({
   GRNStepIndicator: (props: object) => { mockProps.indicator = props; return null; },
 }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => ({ id: '11111111-2222-4333-8444-555555555555' }),
