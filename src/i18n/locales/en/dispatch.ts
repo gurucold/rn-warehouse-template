@@ -156,6 +156,7 @@ export const dispatch = {
     maxPacksOriginal: 'Enter {{packs}} or fewer. That is the original stock.',
     maxPacksAvailable: 'Enter {{packs}} or fewer. That is the available stock.',
     lotDetails: 'Lot details',
+    lotReceived: '{{quantity}} received',
     backToDetails: 'Back to dispatch details',
     nextReview: 'Next, review dispatch',
     clearItemTitle: 'Clear this item?',

@@ -336,7 +336,9 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const added = addedLotIds.includes(lot.id);
     const chosen = lot.id === currentLotId;
     const mark = lot.package_mark?.trim();
-    const first = mark ? `${lot.item_name} · ${mark}` : lot.item_name;
+    // First line: item, how much was received with its unit, the mark.
+    const received = formatPackages(lot.quantity, lot.packaging);
+    const first = [lot.item_name, received, mark].filter(Boolean).join(' · ');
     const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
     const second = [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · ');
     return (
@@ -346,7 +348,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         style={({ pressed }) => [styles.lotRow, chosen && styles.lotChosen, pressed && styles.rowPressed, added && styles.disabled]}
         accessibilityRole="button"
         accessibilityState={{ disabled: added, selected: chosen }}
-        accessibilityLabel={[lot.item_name, mark, lot.rack?.trim() ? tr('grn.item.rackWithValue', { rack: lot.rack.trim() }) : null, added ? tr('dispatch.lotSheet.alreadyAdded') : left]
+        accessibilityLabel={[lot.item_name, tr('dispatch.items.lotReceived', { quantity: received }), mark, lot.rack?.trim() ? tr('grn.item.rackWithValue', { rack: lot.rack.trim() }) : null, added ? tr('dispatch.lotSheet.alreadyAdded') : left]
           .filter(Boolean)
           .join(', ')}
       >
