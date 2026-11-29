@@ -4,7 +4,7 @@
  * The code step of a facility's own SMS sign-in. The layout is shared with the
  * central sign-in and the linking step: src/components/auth/CodeEntryForm.tsx.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { useAppSelector, useAppDispatch } from '@/store/hooks';
 import {
@@ -16,6 +16,7 @@ import {
   setOtpSent,
 } from '@/store/slices/authSlice';
 import { verifyOTP, signInWithPhone } from '@/config/supabaseConfig';
+import { getActiveOperatorServer } from '@/config/operatorServer';
 import { noteFacilitySmsSignIn } from '@/config/centralFacilities';
 import { CodeEntryForm } from '@/components/auth/CodeEntryForm';
 import { parseErrorToFriendly } from '@/utils/errorHandler';
@@ -31,6 +32,8 @@ export default function OTPScreen() {
   const { phoneNumber, isVerifyingOTP, isAuthenticating } = useAppSelector(
     state => state.auth
   );
+  // Capture the facility active when this code screen opened so a switch cannot send the code elsewhere.
+  const [facilityOrigin] = useState(() => getActiveOperatorServer()?.origin);
 
   // Rate limit countdown
   const {
@@ -56,7 +59,9 @@ export default function OTPScreen() {
     try {
       dispatch(setVerifyingOTP(true));
 
-      const result = await verifyOTP(phoneNumber, code);
+      const result = facilityOrigin
+        ? await verifyOTP(phoneNumber, code, undefined, facilityOrigin)
+        : await verifyOTP(phoneNumber, code);
 
       if (result.success && result.data) {
         // Signed in (or waiting for approval): the number typed on the sign-in screen is no longer needed.
@@ -96,7 +101,9 @@ export default function OTPScreen() {
     try {
       dispatch(setAuthenticating(true));
 
-      const result = await signInWithPhone(phoneNumber);
+      const result = facilityOrigin
+        ? await signInWithPhone(phoneNumber, facilityOrigin)
+        : await signInWithPhone(phoneNumber);
 
       if (result.success) {
         showAlert(

@@ -42,7 +42,9 @@ export default function LoginScreen() {
     saveSignInDraft(value, facilityOrigin);
   }, [facilityOrigin]);
   const typedNumber = useRef(phoneNumber);
-  typedNumber.current = phoneNumber;
+  useEffect(() => {
+    typedNumber.current = phoneNumber;
+  }, [phoneNumber]);
   useEffect(() => {
     const languageAtMount = getLanguage();
     saveSignInDraft(typedNumber.current, facilityOrigin);
@@ -58,7 +60,7 @@ export default function LoginScreen() {
       .then(token => {
         if (active && token) router.replace('/pending-enrollment');
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => { active = false; };
   }, []);
 
@@ -92,7 +94,9 @@ export default function LoginScreen() {
     try {
       dispatch(setAuthenticating(true));
 
-      const result = await signInWithPhone(formattedPhone);
+      const result = facilityOrigin
+        ? await signInWithPhone(formattedPhone, facilityOrigin)
+        : await signInWithPhone(formattedPhone);
 
       if (result.success) {
         dispatch(setStorePhoneNumber(formattedPhone));
@@ -137,7 +141,7 @@ export default function LoginScreen() {
       onChangePhone={setPhoneNumber}
       busy={isAuthenticating}
       rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
-      onSubmit={handleSendOTP}
+      onSubmit={() => { void handleSendOTP(); }}
       onOpenTerms={() => router.push('/terms-of-service')}
       onOpenPrivacy={() => router.push('/privacy-policy')}
     />
