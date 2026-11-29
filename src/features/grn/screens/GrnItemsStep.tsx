@@ -35,6 +35,7 @@ import { useGRNForm } from '@/hooks';
 import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
+import { GrnNumberDateDialogs, useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
 import WizardBottomBar from '@/components/WizardBottomBar';
 import { useKeyboardShown } from '@/hooks/useKeyboardShown';
 import { KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
@@ -168,6 +169,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   // Use consolidated form hook for shared logic
+  const form = useGRNForm({ mode, grnIdParam: id });
   const {
     header,
     items,
@@ -175,7 +177,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     tempGrnId,
     isCreateMode,
     resetFormState,
-  } = useGRNForm({ mode, grnIdParam: id });
+  } = form;
+  // The number and the date are the header's two buttons (WH-447).
+  const numberDate = useGrnNumberDate({ form, id: typeof id === 'string' ? id : undefined });
 
   const dispatch = useAppDispatch();
   // Edit only (get_grn_edit_state, backend migration 121): the GRN's live invoice, and per saved line what locks it
@@ -1027,9 +1031,10 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         // job (the step before), so it is not given to the header.
         backOnFirstStep={isCreateMode ? undefined : { hasData: editChanged || isItemDirty(currentItem, baseline.current), enabled: false, exitRoute: '/(tabs)/grn' }}
         onStepPress={handleStepIndicatorPress}
-        grnNo={header.gr_no || undefined}
+        idLine={numberDate.idLine}
         isEditMode={!isCreateMode}
       />
+      <GrnNumberDateDialogs control={numberDate} />
 
       <View style={styles.formContent}>
         <HorizontalItemForm

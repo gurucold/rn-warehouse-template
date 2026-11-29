@@ -7,14 +7,12 @@
  */
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
 import type { StepConfig } from '@/components/StepIndicator';
+import { StepHeaderIdLine } from '@/components/StepHeaderIdLine';
 import {
   GenericStepIndicatorHeader,
   type GenericStepIndicatorHeaderProps,
 } from './GenericStepIndicatorHeader';
-import { useThemedStyles } from '@/hooks/useTheme';
-import { space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { formatDate, formatSpokenDate, toDate } from '@/utils/formatters';
 import { formatIdentifier, t } from '@/i18n';
 
@@ -55,34 +53,6 @@ export interface DispatchStepIndicatorProps {
   leaveWarning?: string;
 }
 
-const makeStyles = (tokens: ThemeTokens) => ({
-  line: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    flexWrap: 'wrap' as const,
-  },
-  button: {
-    minHeight: touchTarget,
-    minWidth: touchTarget,
-    justifyContent: 'center' as const,
-  },
-  buttonText: {
-    ...typography.subhead,
-    color: tokens.brand.tint,
-    fontVariant: ['tabular-nums' as const],
-  },
-  plainText: {
-    ...typography.subhead,
-    color: tokens.text.secondary,
-    fontVariant: ['tabular-nums' as const],
-  },
-  separator: {
-    ...typography.subhead,
-    color: tokens.text.secondary,
-    marginHorizontal: space.xs,
-  },
-});
-
 export const DispatchStepIndicator: React.FC<DispatchStepIndicatorProps> = ({
   steps,
   currentStep,
@@ -101,49 +71,21 @@ export const DispatchStepIndicator: React.FC<DispatchStepIndicatorProps> = ({
   disabled = false,
   leaveWarning,
 }) => {
-  const styles = useThemedStyles(makeStyles);
   const hasDate = !!dispDate && toDate(dispDate) !== null;
   const number = dispNo ? formatIdentifier(dispNo) : '';
 
-  const numberPart = number ? (
-    onNumberPress ? (
-      <Pressable
-        onPress={onNumberPress}
-        style={styles.button}
-        accessibilityRole="button"
-        accessibilityLabel={t('dispatch.form.numberButton', { number })}
-        testID="dispatch-header-number-button"
-      >
-        <Text style={styles.buttonText}>{number}</Text>
-      </Pressable>
-    ) : (
-      <Text style={styles.plainText}>{number}</Text>
-    )
-  ) : null;
-
-  const datePart = hasDate ? (
-    onDatePress ? (
-      <Pressable
-        onPress={onDatePress}
-        style={styles.button}
-        accessibilityRole="button"
-        accessibilityLabel={t('dispatch.form.dateButton', { date: formatSpokenDate(dispDate) })}
-        testID="dispatch-header-date-button"
-      >
-        <Text style={styles.buttonText}>{formatDate(dispDate)}</Text>
-      </Pressable>
-    ) : (
-      <Text style={styles.plainText}>{formatDate(dispDate)}</Text>
-    )
-  ) : null;
-
   const idLine =
-    numberPart || datePart ? (
-      <View style={styles.line}>
-        {numberPart}
-        {numberPart && datePart ? <Text style={styles.separator}>·</Text> : null}
-        {datePart}
-      </View>
+    number || hasDate ? (
+      <StepHeaderIdLine
+        numberText={number}
+        onNumberPress={onNumberPress}
+        numberLabel={t('dispatch.form.numberButton', { number })}
+        numberTestID={onNumberPress ? 'dispatch-header-number-button' : undefined}
+        dateText={hasDate ? formatDate(dispDate) : undefined}
+        onDatePress={onDatePress}
+        dateLabel={t('dispatch.form.dateButton', { date: formatSpokenDate(dispDate) })}
+        dateTestID={onDatePress ? 'dispatch-header-date-button' : undefined}
+      />
     ) : undefined;
 
   return (

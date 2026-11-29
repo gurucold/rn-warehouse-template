@@ -6,12 +6,10 @@
  * invoice). `DispatchNumberDateDialogs` draws them. `indicator` is spread on the `DispatchStepIndicator`.
  */
 import React, { useState } from 'react';
-import { DatePickerModal } from 'react-native-paper-dates';
-import { ConfirmInputDialog } from '@/components/ConfirmInputDialog';
-import { DOCUMENT_NUMBER_MAX_LENGTH } from '@/constants/documentNumber';
+import { NumberDateDialogs } from '@/components/NumberDateDialogs';
 import { checkDispatchExists } from '@/features/dispatch/services/dispatchFormService';
 import { numberBoxPlaceholder } from '@/features/numbering/numberingModel';
-import { formatIdentifier, getLanguage, normalizeDigits, t as tr } from '@/i18n';
+import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
 import type { UseDispatchFormReturn } from '@/hooks/useDispatchForm';
 import { documentNumberState } from '@/utils/documentNumberCheck';
 import { toLocalISODate } from '@/utils/formatters';
@@ -113,46 +111,27 @@ export type DispatchNumberDate = ReturnType<typeof useDispatchNumberDate>;
 
 export function DispatchNumberDateDialogs({ control }: { control: DispatchNumberDate }) {
   const d = control.dialogs;
+  // The number of a new dispatch: any number may be typed; a used one is refused in the dialog with today's message
   return (
-    <>
-      {/* The number of a new dispatch: any number may be typed; a used one is refused here with today's message */}
-      <ConfirmInputDialog
-        visible={d.numberDialogOpen}
-        title={tr('dispatch.form.numberDialogTitle')}
-        message=""
-        confirmText={tr('common.save')}
-        cancelText={tr('common.cancel')}
-        onConfirm={() => void d.saveNumber()}
-        onCancel={d.closeNumberDialog}
-        variant="default"
-        busy={d.numberChecking}
-        confirmDisabled={d.numberDraft.trim() === ''}
-        field={{
-          value: d.numberDraft,
-          onChangeText: (text) => {
-            d.setNumberDraft(normalizeDigits(text).toUpperCase().replace(/\s+/g, ''));
-            d.setNumberDialogError(null);
-          },
-          placeholder: numberBoxPlaceholder(d.numberHint, d.numberReason, 'I####'),
-          accessibilityLabel: tr('dispatch.form.numberDialogTitle'),
-          maxLength: DOCUMENT_NUMBER_MAX_LENGTH,
-          error: d.numberDialogError ?? d.refusedNumber ?? null,
-          testID: 'dispatch-number-field',
-        }}
-      />
-
-      {/* Date Picker Modal - Pure JS with dark mode support */}
-      <DatePickerModal
-        locale={getLanguage()}
-        mode="single"
-        visible={d.showDatePicker}
-        onDismiss={d.closeDatePicker}
-        date={d.date ? new Date(d.date) : new Date()}
-        onConfirm={d.confirmDate}
-        onChange={d.confirmDate}
-        validRange={{ endDate: new Date() }}
-        label={tr('dispatch.form.chooseDate')}
-      />
-    </>
+    <NumberDateDialogs
+      numberDialogOpen={d.numberDialogOpen}
+      numberTitle={tr('dispatch.form.numberDialogTitle')}
+      numberDraft={d.numberDraft}
+      numberDialogError={d.numberDialogError}
+      refusedNumber={d.refusedNumber}
+      numberChecking={d.numberChecking}
+      placeholder={numberBoxPlaceholder(d.numberHint, d.numberReason, 'I####')}
+      numberTestID="dispatch-number-field"
+      setNumberDraft={d.setNumberDraft}
+      setNumberDialogError={d.setNumberDialogError}
+      closeNumberDialog={d.closeNumberDialog}
+      saveNumber={d.saveNumber}
+      showDatePicker={d.showDatePicker}
+      date={d.date}
+      latestDate={new Date()}
+      dateLabel={tr('dispatch.form.chooseDate')}
+      closeDatePicker={d.closeDatePicker}
+      confirmDate={d.confirmDate}
+    />
   );
 }
