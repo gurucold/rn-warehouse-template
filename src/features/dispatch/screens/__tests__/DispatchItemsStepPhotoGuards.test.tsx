@@ -1,32 +1,45 @@
 /**
- * Dispatch review step, photos: Create is held while a photo is still being prepared or
+ * Dispatch items step, photos (WH-444): Create is held while a photo is still being prepared or
  * its preparation failed (the raw camera file is never uploaded), and 'Continue without
- * photos' gives the failed photos up so their files on the phone go.
+ * them' gives the failed photos up so their files on the phone go.
  */
 import React from 'react';
 import { render, screen, userEvent, within } from '@testing-library/react-native';
-import { DispatchReviewStep } from '@/features/dispatch/screens/DispatchReviewStep';
+import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { uploadDeferredDispatchImages, giveUpDispatchPhotos } from '@/features/dispatch/services/dispatchImageService';
 import { showAlert } from '@/utils/alert';
 import { abandonLocalPhotoUpload, releaseLocalPhotos } from '@/utils/localPhotoFiles';
+import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
 
 const mockSubmitForm = jest.fn();
+const mockItems = [reviewLine(1)];
 let mockImages: Array<Record<string, unknown>> = [];
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
 jest.mock('@/hooks/useDispatchForm', () => ({
   useDispatchForm: () => ({
     header: { disp_no: 'I0042', disp_date: '2026-10-01', customer_id: 'c1', customer_name: 'Fictional Traders', registration: '', note: '' },
-    items: [],
+    items: mockItems,
     images: mockImages,
     isSaving: false,
     isLoading: false,
+    isReloading: false,
+    isCheckingAnswer: false,
+    isGeneratingNumber: false,
+    invoicedNumber: null,
+    numberHint: null,
+    numberReason: null,
     isCreateMode: true,
     dispatchId: null,
     submitForm: mockSubmitForm,
+    getLoadedUpdatedAt: jest.fn(),
+    reloadDispatch: jest.fn(),
+    updateHeaderField: jest.fn(),
+    handleDispNoChange: jest.fn(),
     navigateToStep: jest.fn(),
     resetFormState: jest.fn(),
     addImageToForm: jest.fn(),
@@ -35,8 +48,6 @@ jest.mock('@/hooks/useDispatchForm', () => ({
     validationErrors: {},
   }),
 }));
-// A stand-in that draws only what the test uses: while visible, the dialog (named by its title) with its confirm and
-// cancel buttons; nothing while it is closed. Like the real dialog on iOS it says `onDismissed` once it has closed.
 jest.mock('@/components/ConfirmDialog', () => ({
   ConfirmDialog: (props: {
     visible: boolean;
@@ -64,13 +75,27 @@ jest.mock('@/components/ConfirmDialog', () => ({
 }));
 jest.mock('@/components/DocumentSuccessDialog', () => ({ DocumentSuccessDialog: 'DocumentSuccessDialog' }));
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: () => null, dispatchSteps: () => [] }));
+jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => children }));
+jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({ ChooseGoodsSheet: () => null }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
-jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
-jest.mock('@/features/grn/components/ImageUploadButton', () => ({ ImageUploadButton: 'ImageUploadButton' }));
-jest.mock('@/features/grn/components/ImagePreviewGrid', () => ({ ImagePreviewGrid: 'ImagePreviewGrid' }));
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() }, useLocalSearchParams: () => ({}) }));
+jest.mock('@/services/orderEffects', () => ({
+  ...jest.requireActual('@/services/orderEffects'),
+  previewCreateDispatch: jest.fn(async () => null),
+  previewUpdateDispatch: jest.fn(async () => null),
+}));
+jest.mock('expo-router', () => ({
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() },
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: jest.fn(),
+}));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0, top: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
 jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
 jest.mock('@/hooks/useHaptics', () => ({ triggerSuccess: jest.fn(), triggerError: jest.fn(), triggerWarning: jest.fn() }));
 jest.mock('@/features/dispatch/services/dispatchImageService', () => ({
@@ -100,7 +125,7 @@ beforeEach(() => { jest.clearAllMocks(); });
 
 it('holds Create while a photo is still being prepared, and opens no confirm dialog', async () => {
   mockImages = [photo('temp_a', 'completed'), photo('temp_b', 'uploading')];
-  await render(<DispatchReviewStep mode="create" />);
+  await render(<DispatchItemsStep mode="create" />);
   await pressCreate(user());
   expect(showAlert).toHaveBeenCalledWith('Photos are still being prepared', 'Wait a moment for the photos to finish, then save again.');
   expect(screen.queryByRole('alertdialog')).not.toBeOnTheScreen();
@@ -108,7 +133,7 @@ it('holds Create while a photo is still being prepared, and opens no confirm dia
 
 it('holds Create for a photo whose preparation failed (an over-size file is not sent)', async () => {
   mockImages = [photo('temp_a', 'completed'), photo('temp_b', 'failed')];
-  await render(<DispatchReviewStep mode="create" />);
+  await render(<DispatchItemsStep mode="create" />);
   await pressCreate(user());
   expect(showAlert).toHaveBeenCalledWith("A photo couldn't be prepared", 'Remove the photo marked as failed, or add it again, then save.');
   expect(screen.queryByRole('alertdialog')).not.toBeOnTheScreen();
@@ -116,7 +141,7 @@ it('holds Create for a photo whose preparation failed (an over-size file is not 
 
 it('opens the confirm dialog when every photo is prepared', async () => {
   mockImages = [photo('temp_a', 'completed')];
-  await render(<DispatchReviewStep mode="create" />);
+  await render(<DispatchItemsStep mode="create" />);
   await pressCreate(user());
   expect(showAlert).not.toHaveBeenCalled();
   expect(confirmDialog()).toBeOnTheScreen();
@@ -127,7 +152,7 @@ it('Continue without photos abandons the failed uploads and releases their files
   mockImages = failed;
   mockSubmitForm.mockResolvedValue({ success: true, dispatchId: 'd1', failedPhotos: failed });
   const u = user();
-  await render(<DispatchReviewStep mode="create" />);
+  await render(<DispatchItemsStep mode="create" />);
   await pressCreate(u);
   await u.press(within(confirmDialog()).getByRole('button', { name: 'Create dispatch' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Photos not uploaded' });

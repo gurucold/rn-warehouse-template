@@ -1,6 +1,7 @@
 /** Review fixes: a late failure cannot overwrite a newer answer, clearing resets the failure, the x stays while searching. */
 import React from 'react';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { Keyboard, TextInput } from 'react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '../CustomerSearchBottomSheet';
 import { searchService } from '@/services/search-service';
 
@@ -16,10 +17,12 @@ jest.mock('@/services/recent-customers-service', () => ({
   RecentCustomersService: { getRecentCustomers: jest.fn(() => Promise.resolve([])), addRecentCustomer: jest.fn() },
 }));
 // The sheet as a plain box; its text input is the real one and its list draws every row, so what a person sees can be read.
+const mockSheet = { expand: jest.fn(), close: jest.fn(), forceClose: jest.fn() };
+let lastRef: React.RefObject<CustomerSearchBottomSheetRef | null> | null = null;
 jest.mock('@gorhom/bottom-sheet', () => {
   const ReactMock = require('react');
   const sheet = ReactMock.forwardRef((props: object, ref: unknown) => {
-    ReactMock.useImperativeHandle(ref, () => ({ expand: jest.fn(), close: jest.fn() }));
+    ReactMock.useImperativeHandle(ref, () => mockSheet);
     return ReactMock.createElement('BottomSheet', props, (props as { children?: unknown }).children);
   });
   return {
@@ -47,6 +50,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   release = undefined;
   const ref = React.createRef<CustomerSearchBottomSheetRef>();
+  lastRef = ref;
   await render(<CustomerSearchBottomSheet ref={ref} onSelect={jest.fn()} />);
 });
 afterEach(() => {
@@ -87,4 +91,36 @@ it('clearing the text after a failure clears the failure', async () => {
   expect(await screen.findByText(FAILED)).toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Clear search' }));
   expect(screen.queryByText(FAILED)).not.toBeOnTheScreen();
+});
+
+describe('one-tap Close (WH-444)', () => {
+  it('blurs search, dismisses keyboard, calls forceClose(), and does not refocus if onChange(0) fires while closing', async () => {
+    const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
+    const blurSpy = jest.spyOn(TextInput.prototype, 'blur');
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss');
+
+    await act(async () => { lastRef!.current!.open(); });
+    await fireEvent(screen.root!, 'change', 0);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    focusSpy.mockClear();
+
+    await user.press(screen.getByRole('button', { name: 'Close' }));
+
+    expect(blurSpy).toHaveBeenCalledTimes(1);
+    expect(dismissSpy).toHaveBeenCalled();
+    expect(mockSheet.forceClose).toHaveBeenCalledTimes(1);
+    expect(mockSheet.close).not.toHaveBeenCalled();
+
+    // Keyboard hiding causes the sheet to re-snap (onChange(0)) while closing: must NOT refocus, and calls forceClose again
+    mockSheet.forceClose.mockClear();
+    await fireEvent(screen.root!, 'change', 0);
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(mockSheet.forceClose).toHaveBeenCalledTimes(1);
+
+    // Re-opening after close finishes (index -1) re-arms focus
+    await fireEvent(screen.root!, 'change', -1);
+    await act(async () => { lastRef!.current!.open(); });
+    await fireEvent(screen.root!, 'change', 0);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+  });
 });

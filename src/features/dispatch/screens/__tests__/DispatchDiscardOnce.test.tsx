@@ -1,5 +1,5 @@
 /**
- * Leaving a dispatch form with the X on the items and review steps: one
+ * Leaving a dispatch form with the X on step 2 (Items & save): one
  * question, not two. The step header asks before it calls the step, and the
  * step used to open a dialog of its own after that (the old "Cancel dispatch", then
  * "Discard this dispatch?"). The header is the real one here.
@@ -10,7 +10,6 @@ import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { showAlert } from '@/utils/alert';
 import { DispatchItemsStep } from '../DispatchItemsStep';
-import { DispatchReviewStep } from '../DispatchReviewStep';
 
 const line = (id: string) => ({ unique_id: id, grnItems_id: `lot-${id}`, gr_no: 'A0010', item_name: 'Example Potatoes', package_mark: 'M1', quantity: 10, stock: 40 });
 const mockForm = {
@@ -37,7 +36,12 @@ const mockForm = {
 jest.mock('@/hooks/useDispatchForm', () => ({ useDispatchForm: () => mockForm }));
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({
+      theme: { preference: 'light', brand: 'orange' },
+      auth: { userProfile: { id: 'u1', role: 'staff' } },
+      network: { isConnected: true, isInternetReachable: true },
+    }),
 }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
@@ -46,6 +50,11 @@ jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
 }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
@@ -106,7 +115,6 @@ const ownDiscardDialogs = () => screen.queryAllByText('Discard this dispatch?', 
 
 const STEPS: [string, (mode: 'create' | 'edit') => React.ReactElement][] = [
   ['items', (mode) => <DispatchItemsStep mode={mode} />],
-  ['review', (mode) => <DispatchReviewStep mode={mode} />],
 ];
 
 describe.each(STEPS)('The X on the %s step of a new dispatch', (_step, build) => {

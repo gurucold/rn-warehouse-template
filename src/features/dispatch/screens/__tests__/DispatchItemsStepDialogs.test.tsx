@@ -1,37 +1,50 @@
 /**
- * Dispatch review step, dialog sequencing (R1-01, R1-10): the busy confirm stays open until the save answers. The next
- * dialog (the success dialog, "Photos not uploaded", "Dispatch saved") and the alert for a refused save open only
- * after the confirm has finished closing: `ConfirmDialog.onDismissed` on iOS (a Modal cannot be presented over another
- * that is still closing), once it is hidden on Android. After a failed print the queued toast waits for the alert.
+ * Dispatch items step, dialog sequencing (R1-01, R1-10, WH-444): the busy confirm stays open until the save answers.
+ * The next dialog (the success dialog, "Photos not uploaded", "Dispatch saved") and the alert for a refused save open
+ * only after the confirm has finished closing: `ConfirmDialog.onDismissed` on iOS (a Modal cannot be presented over
+ * another that is still closing), once it is hidden on Android. After a failed print the queued toast waits for the alert.
  */
 import React from 'react';
 import { Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
-import { DispatchReviewStep } from '@/features/dispatch/screens/DispatchReviewStep';
+import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { printDispatchRange } from '@/services/print-service';
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
+import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
 
 const DISPATCH_ID = '11111111-2222-4333-8444-555555555555';
 const failedPhoto = { id: 'temp_seal', file_name: 'seal.webp', image_url: 'file:///cache/seal.webp', upload_status: 'completed' as const };
 
+const mockItems = [reviewLine(1)];
 let mockCreateMode = true;
 const mockSubmitForm = jest.fn();
 let mockNavigateToStep = jest.fn();
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
 jest.mock('@/hooks/useDispatchForm', () => ({
   useDispatchForm: () => ({
     header: { disp_no: 'I0042', disp_date: '2026-10-01', customer_id: 'c1', customer_name: 'Fictional Traders', registration: '', note: '' },
-    items: [],
+    items: mockItems,
     images: [failedPhoto],
     isSaving: false,
     isLoading: false,
+    isReloading: false,
+    isCheckingAnswer: false,
+    isGeneratingNumber: false,
+    invoicedNumber: null,
+    numberHint: null,
+    numberReason: null,
     isCreateMode: mockCreateMode,
     dispatchId: mockCreateMode ? null : 'd1',
     submitForm: mockSubmitForm,
+    getLoadedUpdatedAt: jest.fn(),
+    reloadDispatch: jest.fn(),
+    updateHeaderField: jest.fn(),
+    handleDispNoChange: jest.fn(),
     navigateToStep: (step: number) => mockNavigateToStep(step),
     resetFormState: jest.fn(),
     addImageToForm: jest.fn(),
@@ -41,8 +54,6 @@ jest.mock('@/hooks/useDispatchForm', () => ({
   }),
 }));
 
-// Children are stand-ins that draw what a person sees (the title and message of an open dialog) and keep their
-// props, so the test can answer them where the real component answers through a Modal event.
 interface MockDialogProps {
   visible: boolean;
   title: string;
@@ -85,18 +96,32 @@ jest.mock('@/components/DocumentSuccessDialog', () => ({
   },
 }));
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: () => null, dispatchSteps: () => [] }));
+jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => children }));
+jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({ ChooseGoodsSheet: () => null }));
 jest.mock('@/components/PrintRangeDialog', () => ({
   PrintRangeDialog: (props: MockPrintProps) => {
     mockPrintProps = props;
     return null;
   },
 }));
-jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
-jest.mock('@/features/grn/components/ImageUploadButton', () => ({ ImageUploadButton: 'ImageUploadButton' }));
-jest.mock('@/features/grn/components/ImagePreviewGrid', () => ({ ImagePreviewGrid: 'ImagePreviewGrid' }));
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() }, useLocalSearchParams: () => ({}) }));
+jest.mock('@/services/orderEffects', () => ({
+  ...jest.requireActual('@/services/orderEffects'),
+  previewCreateDispatch: jest.fn(async () => null),
+  previewUpdateDispatch: jest.fn(async () => null),
+}));
+jest.mock('expo-router', () => ({
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() },
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: jest.fn(),
+}));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0, top: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
 jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/hooks/useHaptics', () => ({ triggerSuccess: jest.fn(), triggerError: jest.fn(), triggerWarning: jest.fn() }));
@@ -120,11 +145,9 @@ const SAVED_TITLE = 'Dispatch I0042 saved';
 const confirmProps = () => mockDialogs[mockCreateMode ? CONFIRM_TITLE.create : CONFIRM_TITLE.edit];
 const dialogsOnScreen = () => screen.queryAllByRole('alert');
 const successDialog = () => screen.queryByLabelText('Success dialog');
-/** A dialog has finished closing (iOS `onDismissed`). */
 const dismissed = async () => {
   await act(async () => { Object.values(mockDialogs).forEach((dialog) => dialog.onDismissed?.()); });
 };
-/** Create / Save: opens the confirm, answers it, and leaves it closing. */
 const saveAndAnswer = async () => {
   const user = userEvent.setup({ delay: 0 });
   await user.press(screen.getByRole('button', { name: mockCreateMode ? 'Create dispatch' : 'Save dispatch' }));
@@ -146,7 +169,7 @@ afterEach(() => {
 });
 const show = async (mode: 'create' | 'edit' = 'create') => {
   mockCreateMode = mode === 'create';
-  await render(<DispatchReviewStep mode={mode} />);
+  await render(<DispatchItemsStep mode={mode} />);
 };
 
 describe('on iOS', () => {
@@ -156,7 +179,6 @@ describe('on iOS', () => {
     mockSubmitForm.mockResolvedValue({ success: true, dispatchId: DISPATCH_ID, failedPhotos: [] });
     await show();
     await saveAndAnswer();
-    // The confirm is hidden but still closing: a Modal now would never show.
     expect(dialogsOnScreen()).toHaveLength(0);
     expect(successDialog()).not.toBeOnTheScreen();
 
@@ -174,7 +196,6 @@ describe('on iOS', () => {
     expect(screen.getByText(PHOTO_TITLE)).toBeOnTheScreen();
     expect(successDialog()).not.toBeOnTheScreen();
 
-    // Continue without them: the success dialog waits for the photo dialog to close.
     await act(async () => { mockDialogs[PHOTO_TITLE].onCancel(); });
     expect(successDialog()).not.toBeOnTheScreen();
     await dismissed();
@@ -218,7 +239,6 @@ describe('on iOS', () => {
     expect(showAlert).toHaveBeenCalledWith('Could not save', 'No number left');
     expect(successDialog()).not.toBeOnTheScreen();
 
-    // A later dismissal (another dialog) shows nothing more.
     await dismissed();
     expect(showAlert).toHaveBeenCalledTimes(1);
   });
@@ -263,11 +283,9 @@ describe('after a failed print', () => {
       mockPrintProps!.onDismiss();
     });
 
-    // The step is left, the alert is on screen, and the toast has not run under it.
     expect(showAlert).toHaveBeenCalledTimes(1);
     expect(showToast).not.toHaveBeenCalled();
 
-    // OK on the alert: now the toast.
     const buttons = jest.mocked(showAlert).mock.calls[0][2]!;
     await act(async () => { buttons[0].onPress?.(); });
     expect(showToast).toHaveBeenCalledTimes(1);
@@ -276,7 +294,7 @@ describe('after a failed print', () => {
 });
 
 describe('when another dispatch holds the number', () => {
-  it('the alert takes the person to step 1, where the number field is', async () => {
+  it('the alert takes the person to step 1, where the number dialog opens', async () => {
     setPlatform('android');
     const navigateToStep = jest.fn();
     mockNavigateToStep = navigateToStep;
@@ -292,7 +310,6 @@ describe('when another dispatch holds the number', () => {
     const [title, message, buttons] = jest.mocked(showAlert).mock.calls[0];
     expect(title).toBe('Error');
     expect(message).toBe('Dispatch number I0042 is already used. The next free number is I0043.');
-    // Nothing has moved yet; OK takes the person to step 1.
     expect(navigateToStep).not.toHaveBeenCalled();
     await act(async () => { buttons![0].onPress?.(); });
     expect(navigateToStep).toHaveBeenCalledTimes(1);

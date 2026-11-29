@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
-import { DispatchReviewStep } from '@/features/dispatch/screens/DispatchReviewStep';
+import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { env, eraseEverything, resetEnv } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { server } from '@/tests/unsent/unsentPhone';
@@ -22,7 +22,8 @@ const mockRpc = jest.fn();
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { role: 'staff' } } }),
 }));
 jest.mock('@/hooks/useDispatchForm', () => ({
   useDispatchForm: () => ({
@@ -39,9 +40,31 @@ jest.mock('@/hooks/useDispatchForm', () => ({
     addImageToForm: jest.fn(),
     updateImageStatus: jest.fn(),
     removeImageFromForm: jest.fn(),
+    addItemToForm: jest.fn(),
+    updateItemInForm: jest.fn(),
+    removeItemFromForm: jest.fn(),
+    loadAvailableGRNs: jest.fn().mockResolvedValue(undefined),
+    availableGRNs: [],
+    isLoading: false,
     validationErrors: {},
+    setValidationErrors: jest.fn(),
+    clearValidationError: jest.fn(),
+    setIsSaving: jest.fn(),
   }),
 }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: {
+    addEventListener: () => jest.fn(),
+    fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }),
+  },
+  useNetInfo: () => ({ isConnected: true, isInternetReachable: true }),
+}));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({ ChooseGoodsSheet: () => null }));
+jest.mock('@/features/dispatch/components/DispatchPhotosSection', () => ({ DispatchPhotosSection: () => null }));
+jest.mock('@/features/dispatch/components/DispatchSaveDialogs', () => ({ DispatchSaveDialogs: () => null }));
+jest.mock('@/components/NumberDateDialogs', () => ({ NumberDateDialogs: () => null }));
 jest.mock('@/config/supabaseConfig', () => ({
   beginOperatorMutation: () => jest.fn(),
   getCurrentConfig: () => ({ url: 'https://facility.invalid' }),
@@ -49,6 +72,8 @@ jest.mock('@/config/supabaseConfig', () => ({
 }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() },
+  useNavigation: () => ({ addListener: jest.fn(() => jest.fn()) }),
+  useFocusEffect: jest.fn(),
   useLocalSearchParams: () => ({ id: `held-${HELD}` }),
 }));
 jest.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
@@ -91,8 +116,13 @@ afterEach(async () => {
 });
 
 describe('WH-381: held-dispatch correction flow is removed and historical newDispatch rows are filtered out', () => {
-  it('DispatchReviewStep does not render "Accept with changes" held-dispatch mode even when route param starts with held-', async () => {
-    await render(<DispatchReviewStep mode="edit" />);
+  it('DispatchItemsStep does not render "Accept with changes" held-dispatch mode even when route param starts with held-', async () => {
+    const { GestureHandlerRootView } = require('react-native-gesture-handler');
+    await render(
+      <GestureHandlerRootView>
+        <DispatchItemsStep mode="edit" />
+      </GestureHandlerRootView>
+    );
     expect(screen.queryByRole('button', { name: 'Accept with changes' })).not.toBeOnTheScreen();
   });
 

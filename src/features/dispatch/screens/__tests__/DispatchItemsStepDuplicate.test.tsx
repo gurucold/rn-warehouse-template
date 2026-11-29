@@ -1,33 +1,45 @@
 /**
- * Dispatch Review step and the duplicate warning (backend migration 124): a direct dispatch that looks like one made in
- * the last 30 minutes comes back as `duplicate`. Nothing was saved. Once the confirm is gone the person is asked
- * "Possible duplicate" [Cancel | Save anyway]: Cancel leaves the form as it was on Review; Save anyway sends the same
- * dispatch again with the warning off (`warnDuplicate: false`).
+ * Dispatch items step and the duplicate warning (backend migration 124, WH-444): a direct dispatch that looks like one
+ * made in the last 30 minutes comes back as `duplicate`. Nothing was saved. Once the confirm is gone the person is asked
+ * "Possible duplicate" [Cancel | Save anyway]: Cancel leaves the form as it was; Save anyway sends the same dispatch
+ * again with the warning off (`warnDuplicate: false`).
  */
 import React from 'react';
 import { Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
-import { DispatchReviewStep } from '@/features/dispatch/screens/DispatchReviewStep';
+import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { pressAlertButton } from '@/tests/helpers/alertMock';
 import { triggerError, triggerWarning } from '@/hooks/useHaptics';
+import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
 
+const mockItems = [reviewLine(1)];
 let mockCreateMode = true;
 let mockChecking = false;
 const mockSubmitForm = jest.fn();
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
 jest.mock('@/hooks/useDispatchForm', () => ({
   useDispatchForm: () => ({
     header: { disp_no: 'I0042', disp_date: '2026-10-01', customer_id: 'c1', customer_name: 'Fictional Traders', registration: '', note: '' },
-    items: [],
+    items: mockItems,
     images: [],
     isSaving: false,
+    isReloading: false,
     isCheckingAnswer: mockChecking,
+    isGeneratingNumber: false,
+    invoicedNumber: null,
+    numberHint: null,
+    numberReason: null,
     isCreateMode: mockCreateMode,
     dispatchId: mockCreateMode ? null : 'd1',
     submitForm: mockSubmitForm,
+    getLoadedUpdatedAt: jest.fn(),
+    reloadDispatch: jest.fn(),
+    updateHeaderField: jest.fn(),
+    handleDispNoChange: jest.fn(),
     navigateToStep: jest.fn(),
     resetFormState: jest.fn(),
     addImageToForm: jest.fn(),
@@ -37,8 +49,6 @@ jest.mock('@/hooks/useDispatchForm', () => ({
   }),
 }));
 
-// Children are stand-ins that draw what a person sees of an open dialog; the confirm keeps its props, so the test can
-// answer it where the real component answers through its button.
 interface MockConfirmProps {
   visible: boolean;
   title: string;
@@ -50,7 +60,6 @@ jest.mock('@/components/ConfirmDialog', () => ({
   ConfirmDialog: (props: MockConfirmProps) => {
     const { Text, View } = require('react-native');
     const { createElement } = require('react');
-    // The first one drawn is the confirm of Create.
     mockConfirmProps = mockConfirmProps ?? props;
     if (mockConfirmProps.title === props.title) mockConfirmProps = props;
     return props.visible
@@ -66,14 +75,28 @@ jest.mock('@/components/DispatchStepIndicator', () => ({
   DispatchStepIndicator: (props: object) => require('react').createElement('DispatchStepIndicator', props),
   dispatchSteps: () => [],
 }));
+jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => children }));
+jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({ ChooseGoodsSheet: () => null }));
 jest.mock('@/features/dispatch/components/LostAnswerStrip', () => ({ LostAnswerStrip: 'LostAnswerStrip' }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: 'PrintRangeDialog' }));
-jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
-jest.mock('@/features/grn/components/ImageUploadButton', () => ({ ImageUploadButton: 'ImageUploadButton' }));
-jest.mock('@/features/grn/components/ImagePreviewGrid', () => ({ ImagePreviewGrid: 'ImagePreviewGrid' }));
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() }, useLocalSearchParams: () => ({}) }));
+jest.mock('@/services/orderEffects', () => ({
+  ...jest.requireActual('@/services/orderEffects'),
+  previewCreateDispatch: jest.fn(async () => null),
+  previewUpdateDispatch: jest.fn(async () => null),
+}));
+jest.mock('expo-router', () => ({
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() },
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: jest.fn(),
+}));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0, top: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
 jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
 jest.mock('@/utils/alert', () => require('@/tests/helpers/alertMock').alertModuleMock(jest.fn()));
 jest.mock('@/hooks/useHaptics', () => ({ triggerSuccess: jest.fn(), triggerError: jest.fn(), triggerWarning: jest.fn() }));
@@ -110,9 +133,8 @@ const duplicate = {
 };
 
 const show = async () => {
-  await render(<DispatchReviewStep mode="create" />);
+  await render(<DispatchItemsStep mode="create" />);
 };
-/** Create, then the confirm's own button: the save starts. */
 const createAndConfirm = async () => {
   await userEvent.setup({ delay: 0 }).press(submitButton());
   expect(await screen.findByText(CONFIRM_TITLE)).toBeOnTheScreen();
@@ -175,7 +197,6 @@ describe('a direct dispatch that looks like one made a moment ago', () => {
 
     await createAndConfirm();
 
-    // (generateInvoice, onFailure, options): a normal save passes no options, so the service asks for the warning.
     expect(mockSubmitForm.mock.calls[0][2]).toBeUndefined();
   });
 
@@ -205,7 +226,6 @@ describe('a direct dispatch that looks like one made a moment ago', () => {
       await show();
       await createAndConfirm();
 
-      // The person answers; the Modal is still closing: nothing is sent, and no success dialog is open.
       await act(async () => { pressAlertButton(alertModule.showAlert, 'Save anyway'); });
       expect(mockSubmitForm).toHaveBeenCalledTimes(1);
       expect(successDialog()).not.toBeOnTheScreen();
@@ -218,7 +238,7 @@ describe('a direct dispatch that looks like one made a moment ago', () => {
     }
   });
 
-  it('Cancel leaves the form as it was on Review: nothing is sent, and Create can be tried again', async () => {
+  it('Cancel leaves the form as it was: nothing is sent, and Create can be tried again', async () => {
     mockSubmitForm.mockResolvedValue({ success: false, duplicate });
     await show();
     await createAndConfirm();
@@ -229,7 +249,6 @@ describe('a direct dispatch that looks like one made a moment ago', () => {
     expect(successDialog()).not.toBeOnTheScreen();
     expect(screen.queryByText(CONFIRM_TITLE)).not.toBeOnTheScreen();
     expect(submitButton()).toBeEnabled();
-    // A second Create asks the server again, with the warning on.
     await userEvent.setup({ delay: 0 }).press(submitButton());
     expect(await screen.findByText(CONFIRM_TITLE)).toBeOnTheScreen();
   });

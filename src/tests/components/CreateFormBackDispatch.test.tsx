@@ -51,6 +51,7 @@ jest.mock('expo-router', () => {
     useRouter: () => mockRouter,
     useLocalSearchParams: () => ({}),
     useFocusEffect: (callback: () => void | (() => void)) => require('react').useEffect(callback, [callback]),
+    useNavigation: () => ({ addListener: jest.fn(() => () => {}) }),
   };
 });
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));

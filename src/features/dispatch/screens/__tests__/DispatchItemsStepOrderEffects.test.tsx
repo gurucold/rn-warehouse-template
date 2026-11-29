@@ -1,12 +1,12 @@
 /**
- * What a save does to customers' orders, told on the dispatch review step: a note on the step and the lines under the
- * confirm question, from the server's preview; nothing extra on a server without the preview; the lines again in the
+ * What a save does to customers' orders, told on the dispatch items step (WH-444): the lines under the confirm question
+ * from the server's preview (create and edit); nothing extra on a server without the preview; the lines again in the
  * success dialog of the real save.
  */
 import React from 'react';
 import { Platform } from 'react-native';
 import { act, render, screen, userEvent, within } from '@testing-library/react-native';
-import { DispatchReviewStep } from '@/features/dispatch/screens/DispatchReviewStep';
+import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
 import { setLanguage } from '@/i18n';
 import { previewCreateDispatch, previewUpdateDispatch, type OrderEffect } from '@/services/orderEffects';
@@ -18,10 +18,19 @@ const mockForm = {
   images: [] as { id: string; file_name: string; image_url: string; upload_status: string }[],
   isSaving: false,
   isLoading: false,
+  isReloading: false,
+  isCheckingAnswer: false,
+  isGeneratingNumber: false,
+  invoicedNumber: null,
+  numberHint: null,
+  numberReason: null,
   isCreateMode: true,
   dispatchId: 'd1',
   submitForm: jest.fn() as jest.Mock,
   getLoadedUpdatedAt: () => 'v1',
+  reloadDispatch: jest.fn(),
+  updateHeaderField: jest.fn(),
+  handleDispNoChange: jest.fn(),
   navigateToStep: jest.fn(),
   resetFormState: jest.fn(),
   addImageToForm: jest.fn(),
@@ -33,25 +42,22 @@ const mockForm = {
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
 jest.mock('@/hooks/useDispatchForm', () => ({ useDispatchForm: () => mockForm }));
-// Dialog stand-ins draw what a person reads in an open dialog (its title and message, the order lines of the success
-// dialog); the confirm also keeps its props, so the test can answer it where the real component answers by its button.
 interface MockConfirmProps {
   visible: boolean;
   title: string;
   message?: string;
   onConfirm: () => unknown;
 }
-let mockConfirmProps: MockConfirmProps | undefined;
+let mockDialogs: Record<string, MockConfirmProps> = {};
 jest.mock('@/components/ConfirmDialog', () => ({
   ConfirmDialog: (props: MockConfirmProps) => {
     const { Text, View } = require('react-native');
     const { createElement } = require('react');
-    // The first one drawn is the confirm of Create.
-    mockConfirmProps = mockConfirmProps ?? props;
-    if (mockConfirmProps.title === props.title) mockConfirmProps = props;
+    mockDialogs[props.title] = props;
     return props.visible
       ? createElement(View, { accessible: true, accessibilityRole: 'alert' }, createElement(Text, null, props.title), createElement(Text, { testID: 'confirm-message' }, props.message))
       : null;
@@ -67,17 +73,22 @@ jest.mock('@/components/DocumentSuccessDialog', () => ({
   },
 }));
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: () => null, dispatchSteps: () => [] }));
+jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => children }));
+jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({ ChooseGoodsSheet: () => null }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
-jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
-jest.mock('@/features/grn/components/ImageUploadButton', () => ({ ImageUploadButton: 'ImageUploadButton' }));
-jest.mock('@/features/grn/components/ImagePreviewGrid', () => ({ ImagePreviewGrid: 'ImagePreviewGrid' }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() },
-  // The route's dispatch: an edit goes back to it, whatever the form holds.
   useLocalSearchParams: () => ({ id: 'route-dispatch' }),
+  useFocusEffect: jest.fn(),
+}));
+jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: () => Promise.resolve({ isConnected: true, isInternetReachable: true }), addEventListener: () => () => undefined },
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0, top: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
 jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
 jest.mock('@/hooks/useHaptics', () => ({ triggerSuccess: jest.fn(), triggerError: jest.fn(), triggerWarning: jest.fn() }));
 jest.mock('@/features/dispatch/services/dispatchImageService', () => ({
@@ -106,11 +117,11 @@ const effect = (over: Partial<OrderEffect>): OrderEffect => ({
 
 const show = async (mode: 'create' | 'edit' = 'create') => {
   mockForm.isCreateMode = mode === 'create';
-  await render(<DispatchReviewStep mode={mode} />);
+  await render(<DispatchItemsStep mode={mode} />);
 };
 beforeEach(() => {
   jest.clearAllMocks();
-  mockConfirmProps = undefined;
+  mockDialogs = {};
   mockForm.images = [];
   jest.mocked(getGRNDetailByNumber).mockResolvedValue({ success: true, data: { grn: {}, items: [] } } as unknown as Awaited<ReturnType<typeof getGRNDetailByNumber>>);
   jest.mocked(previewCreateDispatch).mockResolvedValue(null);
@@ -121,16 +132,13 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-// The notice is a plain strip with no role or label of its own.
-const orderEffects = () => screen.queryByTestId('dispatch-review-order-effects');
 const create = () => screen.getByRole('button', { name: 'Create dispatch' });
 const confirmTitle = 'Create dispatch I0042?';
 
-it('names each affected order line on the step and in the question, using the create preview', async () => {
+it('names each affected order line in the confirm question, using the create preview', async () => {
   jest.mocked(previewCreateDispatch).mockResolvedValue([effect({}), effect({ itemName: 'Garlic', change: 'removed', removed: true, newQuantity: 0, orderLinesLeft: 0 })]);
   await show('create');
 
-  expect(within(await screen.findByTestId('dispatch-review-order-effects')).getByText("Lakeview Spices' order: Onions (X0001) 20 → 15 bags", { exact: false, includeHiddenElements: true })).toBeOnTheScreen();
   await userEvent.setup({ delay: 0 }).press(create());
   expect(await screen.findByText(confirmTitle)).toBeOnTheScreen();
   expect(jest.mocked(previewCreateDispatch).mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -145,31 +153,33 @@ it('uses the update preview for an edit, with the version the edit read', async 
   await show('edit');
 
   expect(previewUpdateDispatch).toHaveBeenCalledWith('route-dispatch', expect.anything(), expect.anything(), 'v1');
-  expect(within(await screen.findByTestId('dispatch-review-order-effects')).getByText('asks for 5 bags, but only 3 bags will be in stock.', { exact: false, includeHiddenElements: true })).toBeOnTheScreen();
+  await userEvent.setup({ delay: 0 }).press(screen.getByRole('button', { name: 'Save dispatch' }));
+  expect(await screen.findByText('Save changes to dispatch I0042?')).toBeOnTheScreen();
+  expect(screen.getByTestId('confirm-message')).toHaveTextContent(/asks for 5 bags, but only 3 bags will be in stock\./);
 });
 
 it('asks the question as before when the server has no preview, or no order changes', async () => {
   await show('create');
-  expect(orderEffects()).not.toBeOnTheScreen();
   await userEvent.setup({ delay: 0 }).press(create());
   expect(await screen.findByText(confirmTitle)).toBeOnTheScreen();
   expect(screen.getByTestId('confirm-message')).not.toHaveTextContent('orders');
 
   jest.mocked(previewCreateDispatch).mockResolvedValue([]);
   await screen.unmount();
-  mockConfirmProps = undefined;
+  mockDialogs = {};
   await show('create');
-  expect(orderEffects()).not.toBeOnTheScreen();
+  await userEvent.setup({ delay: 0 }).press(create());
+  expect(await screen.findByText(confirmTitle)).toBeOnTheScreen();
+  expect(screen.getByTestId('confirm-message')).not.toHaveTextContent('orders');
 });
 
 it('repeats the order lines of the real save in the success dialog', async () => {
-  // On Android the success dialog opens as soon as the confirm is hidden.
   jest.replaceProperty(Platform, 'OS', 'android');
   mockForm.submitForm.mockResolvedValue({ success: true, dispatchId: 'd9', orderEffects: [effect({})] });
   await show('create');
   await userEvent.setup({ delay: 0 }).press(create());
   expect(await screen.findByText(confirmTitle)).toBeOnTheScreen();
-  await act(async () => { await mockConfirmProps!.onConfirm(); });
+  await act(async () => { await mockDialogs[confirmTitle].onConfirm(); });
   const notes = within(screen.getByLabelText('Success dialog')).getAllByText(/./);
   expect(notes).toHaveLength(1);
   expect(notes[0]).toHaveTextContent("Lakeview Spices' order: Onions (X0001) 20 → 15 bags", { exact: true });

@@ -12,8 +12,7 @@ import { useFirstStepBack, type FirstStepBackOptions } from '../useFirstStepBack
 import GRNFormStep2 from '../../../app/grn-form/step2';
 import GRNFormStep3 from '../../../app/grn-form/step3';
 import DispatchFormStep2 from '../../../app/dispatch-form/step2';
-import DispatchFormStep3 from '../../../app/dispatch-form/step3';
-import DispatchEditStep3 from '../../../app/dispatch-edit/[id]/step3';
+import DispatchEditStep2 from '../../../app/dispatch-edit/[id]/step2';
 
 jest.mock('expo-router', () => {
   const mockRouter = { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) };
@@ -37,7 +36,7 @@ jest.mock('@/store/hooks', () => ({
 // The steps themselves are not under test here, only the Back key of their routes.
 jest.mock('@/features/grn/screens/GrnItemsStep', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/features/grn/screens/GrnReviewStep', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/features/dispatch/screens', () => ({ DispatchItemsStep: () => null, DispatchReviewStep: () => null }));
+jest.mock('@/features/dispatch/screens', () => ({ DispatchItemsStep: () => null }));
 
 let back: ReturnType<typeof installHardwareBack>;
 beforeEach(() => {
@@ -170,7 +169,6 @@ describe('Back on the later steps of a create form', () => {
     ['GRN items', <GRNFormStep2 key="g2" />, '/grn-form/step1'],
     ['GRN review', <GRNFormStep3 key="g3" />, '/grn-form/step2'],
     ['dispatch items', <DispatchFormStep2 key="d2" />, '/dispatch-form/step1'],
-    ['dispatch review', <DispatchFormStep3 key="d3" />, '/dispatch-form/step2'],
   ])('%s: goes to the step before, without a question', async (_name, screen, previous) => {
     const { showAlert } = require('@/utils/alert');
     const tree = await mount(screen);
@@ -186,24 +184,9 @@ describe('Back on the later steps of a create form', () => {
   });
 });
 
-describe('Back on the dispatch review while the server is asked what became of a request that got no answer', () => {
-  it.each([
-    ['new dispatch', <DispatchFormStep3 key="d3" />],
-    ['edited dispatch', <DispatchEditStep3 key="e3" />],
-  ])('%s: does nothing, and goes nowhere', async (_name, screen) => {
-    mockCheckingAnswer = true;
-    const tree = await mount(screen);
-
-    expect(back.press()).toBe(true);
-
-    expect(router.dismissTo).not.toHaveBeenCalled();
-    expect(router.replace).not.toHaveBeenCalled();
-    expect(router.back).not.toHaveBeenCalled();
-    await tree.unmount();
-  });
-
-  it('an edited dispatch leaves the Back key to the system when nothing is being checked', async () => {
-    const tree = await mount(<DispatchEditStep3 />);
+describe('Back on an edited dispatch step 2 when the step has not registered a guard', () => {
+  it('leaves the Back key to the system', async () => {
+    const tree = await mount(<DispatchEditStep2 />);
 
     expect(back.press()).toBe(false);
     await tree.unmount();
