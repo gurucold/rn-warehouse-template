@@ -27,7 +27,7 @@ import WizardBottomBar from '@/components/WizardBottomBar';
 import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { DISPATCH_STEP_COUNT, DISPATCH_STEP_NUMBERS, getDispatchCompletedSteps } from '@/constants/dispatchSteps';
 import { useAppSelector } from '@/store/hooks';
-import { getRecentVehicles } from '@/features/dispatch/services/recentVehiclesService';
+import { getRecentVehicles, isVehicleChip } from '@/features/dispatch/services/recentVehiclesService';
 import { DispatchPhotosSection } from '@/features/dispatch/components/DispatchPhotosSection';
 import { DispatchNumberDateDialogs, useDispatchNumberDate } from '@/features/dispatch/hooks/useDispatchNumberDate';
 import { formatIdentifier, localizeDigits, normalizeDigits, t as tr } from '@/i18n';
@@ -277,12 +277,16 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // The first thing to choose opens by itself in a new dispatch (not one made from an order, which has its customer).
+    // It waits for the step's opening transition: the sheet asked to open while the screen was still being
+    // laid out did not expand, and only its search field took the cursor (the keyboard came up over an empty step).
     useEffect(() => {
-        if (isCreateMode && !header.customer_id) customerBottomSheetRef.current?.open();
+        if (!isCreateMode || header.customer_id) return;
+        // After the step's opening transition (the same wait as the vehicle field uses after the sheet closes).
+        const timer = setTimeout(() => customerBottomSheetRef.current?.open(), 400);
+        return () => clearTimeout(timer);
         // Once, when the step opens.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-
     useEffect(
         () => () => {
             if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -306,7 +310,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
             current = false;
         };
     }, [customerId]);
-    const vehicles = vehiclesRead?.customerId === customerId ? vehiclesRead.list : [];
+    const vehicles = vehiclesRead?.customerId === customerId ? vehiclesRead.list.filter(isVehicleChip) : [];
 
     // What the person has typed or chosen on a new dispatch, in any field. The number counts once the person typed in
     // the box (an offered number left alone does not), the date once the person picked one (today, put there by the

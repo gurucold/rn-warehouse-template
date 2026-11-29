@@ -16,7 +16,7 @@ import { router, type Href } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { createAppColumnHelper, useAppTable, type AppRow } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
-import { RowChevron, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
+import { RowChevron, TABLE_OUTLINE, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useDispatchLotStock } from '@/features/dispatch/hooks/useDispatchLotStock';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -55,6 +55,15 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.headline,
     color: t.brand.tint,
     fontVariant: ['tabular-nums' as const],
+  },
+  // The link and its separator never part, so a wrapped line starts with the item, not with "·"
+  grnGroup: {
+    flexDirection: 'row' as const,
+    alignItems: 'baseline' as const,
+  },
+  // The card sits on the same edges as the "Add item" button and the bottom bar
+  cardFlush: {
+    marginHorizontal: 0,
   },
   itemName: {
     ...typography.headline,
@@ -115,8 +124,8 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.surface.card,
     borderTopWidth: 1,
     borderTopColor: t.border.divider,
-    // The card's side padding; the row itself pads like the table's lines (space.md)
-    paddingHorizontal: space.lg,
+    // The same edges as the table card: the scroll content's padding and the card's outline; the row then pads like the table's lines
+    paddingHorizontal: space.lg + TABLE_OUTLINE,
   },
 });
 
@@ -224,6 +233,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
         return (
           <View style={styles.itemCell}>
             <View style={styles.itemLine}>
+              <View style={styles.grnGroup}>
               <Pressable
                 onPress={() => router.push(`/grn-details/${item.grns_id}` as Href)}
                 hitSlop={{ top: space.md, bottom: space.md, left: space.sm, right: space.sm }}
@@ -233,9 +243,11 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
               >
                 <Text style={styles.grnLink}>{`${grnNumber}/${formatNumber(item.grnItems_quantity)}`}</Text>
               </Pressable>
+              <Text style={styles.itemName}>{' · '}</Text>
+              </View>
               <Text style={styles.itemName}>
-                {` · ${item.grnItems_item_name}`}
-                {weight ? <Text style={styles.itemWeight}>{` · ${weight}`}</Text> : null}
+                {item.grnItems_item_name}
+                {weight ? <Text style={styles.itemWeight}>{nb(` · ${weight}`)}</Text> : null}
               </Text>
             </View>
             <LotFacts mark={item.grnItems_package_mark} rack={item.grnItems_rack} textStyle={styles.itemFacts} />
@@ -323,6 +335,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
     <DataTable
       table={tanstack}
       variant="card"
+      style={styles.cardFlush}
       rowStyle={styles.lineRow}
       headerOneLine={false}
       testID="dispatch-items-table"
