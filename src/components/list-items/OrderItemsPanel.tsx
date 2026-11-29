@@ -166,13 +166,18 @@ OrderItemsTable.displayName = 'OrderItemsTable';
 export interface OrderItemsPanelProps {
   /** The order of the card this panel is open under */
   order: Order;
+  /**
+   * Warehouse list on a server with `ordersWaitingStock` (WH-440): told how many of the lines just loaded are short of
+   * the live stock, so the card's "N items short" follows the items it shows. Not called when the lines do not load.
+   */
+  onShortItems?: (orderId: string, count: number) => void;
 }
 
 // ============================================================================
 // COMPONENT
 // ============================================================================
 
-const OrderItemsPanelContent: React.FC<OrderItemsPanelProps> = ({ order }) => {
+const OrderItemsPanelContent: React.FC<OrderItemsPanelProps> = ({ order, onShortItems }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const router = useRouter();
@@ -209,8 +214,10 @@ const OrderItemsPanelContent: React.FC<OrderItemsPanelProps> = ({ order }) => {
         try {
           const result = await OrderService.getOrderWithItems(order.id);
           if (result.success && result.data) {
-            setFetchedItems(result.data.items ?? []);
+            const loaded = result.data.items ?? [];
+            setFetchedItems(loaded);
             setFullOrder(result.data);
+            onShortItems?.(order.id, loaded.filter(line => !hasEnoughStock(line)).length);
           } else {
             // The service's message is already in the app's language.
             setLoadError(result.message || translate('lists.orderGroup.loadFailed'));
@@ -224,7 +231,7 @@ const OrderItemsPanelContent: React.FC<OrderItemsPanelProps> = ({ order }) => {
       };
       void fetchOrderDetails();
     }
-  }, [fetchedItems, isLoadingItems, loadError, order.id]);
+  }, [fetchedItems, isLoadingItems, loadError, order.id, onShortItems]);
 
   const handleRetryLoad = useCallback(() => setLoadError(null), []);
 
@@ -425,7 +432,8 @@ const areEqual = (prev: OrderItemsPanelProps, next: OrderItemsPanelProps): boole
   prev.order.item_count === next.order.item_count &&
   prev.order.quantity_sum === next.order.quantity_sum &&
   prev.order.updated_at === next.order.updated_at &&
-  prev.order.updated_by_display_name === next.order.updated_by_display_name
+  prev.order.updated_by_display_name === next.order.updated_by_display_name &&
+  prev.onShortItems === next.onShortItems
 );
 
 export const OrderItemsPanel = React.memo(OrderItemsPanelContent, areEqual);

@@ -414,6 +414,16 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     });
   }, []);
 
+  // The items of an opened card are live: when their short count differs from the card's, the card's line follows
+  // them, in place and without reloading the list (WH-440).
+  const handleShortItems = useCallback((orderId: string, count: number) => {
+    setOrders(prev =>
+      prev.some(order => order.id === orderId && (order as { short_items?: number | null }).short_items !== count)
+        ? prev.map(order => (order.id === orderId ? { ...order, short_items: count } : order))
+        : prev
+    );
+  }, []);
+
   const handleOrderPress = useCallback((order: Order) => {
     if (onItemPress) {
       onItemPress(order);
@@ -508,10 +518,11 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         onPress={handleOrderPress}
         words={words}
         onToggleExpand={warehouse ? handleToggleExpand : undefined}
+        onShortItems={warehouse ? handleShortItems : undefined}
         expanded={warehouse && expandedOrders.has(item.data.id)}
       />
     );
-  }, [handleOrderPress, words, hasMore, offlineUpdatedAt, warehouse, handleToggleExpand, expandedOrders]);
+  }, [handleOrderPress, words, hasMore, offlineUpdatedAt, warehouse, handleToggleExpand, handleShortItems, expandedOrders]);
 
   // Warehouse roles: "Recently dispatched" above the cards. An element, not a component: the offline line comes and
   // goes without remounting the section (a remount reloads it, and offline that load fails).

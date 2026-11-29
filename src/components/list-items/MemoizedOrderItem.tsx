@@ -63,6 +63,8 @@ export interface MemoizedOrderItemProps {
   onToggleExpand?: (orderId: string) => void;
   /** Whether the items are open; read only with `onToggleExpand`. */
   expanded?: boolean;
+  /** Warehouse list: the short count of the items just loaded under the card, to keep the card's line true (WH-440). */
+  onShortItems?: (orderId: string, count: number) => void;
 }
 
 // ============================================================================
@@ -91,6 +93,7 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
   words,
   onToggleExpand,
   expanded = false,
+  onShortItems,
 }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
@@ -287,6 +290,7 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
       <OrderItemsPanel
         key={`${order.id}|${order.updated_at ?? ''}|${itemCount}|${totalQty}`}
         order={order}
+        onShortItems={waitingCard ? onShortItems : undefined}
       />
     ) : null}
     </View>
@@ -319,6 +323,7 @@ const areEqual = (
     prevProps.onPress === nextProps.onPress &&
     prevProps.onToggleExpand === nextProps.onToggleExpand &&
     prevProps.expanded === nextProps.expanded &&
+    prevProps.onShortItems === nextProps.onShortItems &&
     prevProps.words === nextProps.words
   );
 };
