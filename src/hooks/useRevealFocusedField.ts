@@ -39,7 +39,8 @@
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { PixelRatio, TextInput } from 'react-native';
-import { space, typography } from '@/theme/tokens';
+import { useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
+import { motion, space, typography } from '@/theme/tokens';
 import type { ViewRef } from '@/types/nativeRefs';
 
 /** A KeyboardAwareScrollView, or a list made with the same library's HOC (KeyboardAwareFlashList). */
@@ -339,7 +340,7 @@ export function useRevealFocusedField(
     const responder = target.getScrollResponder?.() as { getInnerViewRef?: () => unknown } | null | undefined;
     const content = responder?.getInnerViewRef?.();
     if (content && typeof input.measureLayout === 'function') {
-      input.measureLayout(content, () => { if (current()) measure(); }, () => {});
+      input.measureLayout(content, () => { if (current()) measure(); }, () => undefined);
     } else {
       measure();
     }
@@ -423,6 +424,19 @@ export function useRevealFocusedField(
     }, FOCUS_CHECK_MS);
     return () => clearInterval(timer);
   }, [keyboardShown, scrollRef, reveal]);
+
+  // The phone copy's status bar came or went (WH-438): the screen moved under the focused field, so it is revealed
+  // again, now and once the bar's own animation has ended.
+  const barShown = useCopyBarShown();
+  const barWas = useRef(barShown);
+  useEffect(() => {
+    if (barWas.current === barShown) return undefined;
+    barWas.current = barShown;
+    if (!keyboardShown) return undefined;
+    reveal('force');
+    const timer = setTimeout(() => reveal('force'), motion.standard + 50);
+    return () => clearTimeout(timer);
+  }, [barShown, keyboardShown, reveal]);
 
   // Unmounted: answers still on their way are dropped.
   useEffect(() => () => { runs.current++; }, []);

@@ -77,7 +77,7 @@ import { OfflineBanner } from '@/components/OfflineBanner';
 import { OfflineStatusBar } from '@/components/OfflineStatusBar';
 import { PhoneCopyLifecycle } from '@/features/phone-copy/components/PhoneCopyLifecycle';
 import { useCopyFeatureOn, useCopySession, useEraseCopyForRole } from '@/hooks/usePhoneCopyStatus';
-import { useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
+import { useCopyBarDisplay, useCopyBarGate, useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
 import { useUnsentOnlyBar } from '@/features/unsent/useUnsentOnlyBar';
 import { BelowCopyBarContext, WindowInsetsContext, useBelowCopyBar } from '@/hooks/useBelowCopyBar';
 import UpgradingBanner from '@/components/UpgradingBanner';
@@ -324,9 +324,10 @@ function BelowOfflineBanner({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const isOffline = useIsOffline();
   const upgrading = useUpgrading();
-  // The phone copy's status bar (WH-298) is always there while the feature is on, and pads for the status bar itself.
+  // The phone copy's status bar (WH-298) pads for the status bar itself while it is drawn.
   const copyBar = useCopyFeatureOn();
-  // A customer account's bar is drawn only in its first-load states (WH-306): the inset follows what is drawn.
+  // The bar is quiet when all is well (WH-438) and a customer account's is drawn only in its first-load states
+  // (WH-306): the inset follows what is drawn, in this one place, and stays while the bar closes.
   const copyBarShown = useCopyBarShown();
   // With the copy off, unsent work still on the phone keeps its one-line bar (WH-301).
   const unsentOnlyBar = useUnsentOnlyBar();
@@ -464,7 +465,10 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
   // bar replaces the offline banner where the facility has the feature.
   const copySession = useCopySession();
   const copyBar = useCopyFeatureOn();
+  // The one driver of the bar's timers (WH-438); every other reader only reads.
+  useCopyBarGate();
   const copyBarShown = useCopyBarShown();
+  const copyBarDisplay = useCopyBarDisplay();
   const unsentOnlyBar = useUnsentOnlyBar();
   useEraseCopyForRole();
 
@@ -581,7 +585,7 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
             <GestureHandlerRootView style={{ flex: 1 }}>
               <ForceUpdateModal />
               {/* The phone copy's bar where the feature is on (WH-298), today's banner elsewhere. */}
-              {copyBar ? copyBarShown ? <OfflineStatusBar /> : null : <OfflineBanner />}
+              {copyBar ? copyBarShown ? <OfflineStatusBar mode={copyBarDisplay.mode} closing={copyBarDisplay.closing} /> : null : <OfflineBanner />}
               {unsentOnlyBar ? <OfflineStatusBar unsentOnly /> : null}
               {copySession ? <PhoneCopyLifecycle /> : null}
               <UpgradingBanner belowCopyBar={copyBarShown || unsentOnlyBar} />

@@ -2,6 +2,8 @@
 export const settings = {
   copySpace: {
     // The phone copy's space, as a note under Account (WH-298; offline-capture.md 1.4).
+    // Said first in the footer while the copy is loaded and usable offline (WH-438; offline-capture.md 1.9).
+    ready: 'Ready to work offline.',
     footer: 'Data on this phone: {{size}}. {{free}} free on the phone.',
   },
   title: 'Settings',

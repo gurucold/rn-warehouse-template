@@ -9,6 +9,7 @@ import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '@/features/ph
 import { t } from '@/i18n';
 import { useAppSelector } from '@/store/hooks';
 import { isCopyRole } from '@/config/copyRoles';
+import { copyUsableOffline } from '@/features/phone-copy/statusBarState';
 import { copyKindOf } from '@/features/phone-copy/copyKind';
 import { eraseCopy } from '@/features/phone-copy/copyDb';
 import { resumePhoneCopyIfScheduled } from '@/features/phone-copy/syncEngine';
@@ -59,7 +60,16 @@ export function useCopyFeatureOn(): boolean {
  */
 export function useCopySpaceText(): string | undefined {
   const on = useCopyFeatureOn();
-  const { copyBytes, freeBytes } = usePhoneCopyStatus();
-  if (!on || copyBytes === null || freeBytes === null || freeBytes === undefined) return undefined;
-  return t('settings.copySpace.footer', { size: formatCopySize(copyBytes), free: formatCopySize(freeBytes) });
+  const snapshot = usePhoneCopyStatus();
+  if (!on) return undefined;
+  const { copyBytes, freeBytes } = snapshot;
+  // WH-438 (Product's ruling): with no bar when current, the footer says first that the phone is ready, while the copy
+  // is loaded and usable offline; during the first load, when it is not ready or cannot be opened, it is as before.
+  const ready = copyUsableOffline(snapshot) ? t('settings.copySpace.ready') : undefined;
+  const space =
+    copyBytes === null || freeBytes === null || freeBytes === undefined
+      ? undefined
+      : t('settings.copySpace.footer', { size: formatCopySize(copyBytes), free: formatCopySize(freeBytes) });
+  if (ready === undefined) return space;
+  return space === undefined ? ready : `${ready} ${space}`;
 }

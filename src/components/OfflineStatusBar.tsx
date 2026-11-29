@@ -1,18 +1,18 @@
 /**
- * The status bar of the phone copy (WH-298; Design product/design/offline-capture.md Part 1; contract section 8): one
- * full-width bar above every tab and every screen under them, in place of OfflineBanner when the facility has the
- * offline feature. It says, in words, whether what the phone shows is current, since when, and whether the first load
- * is still running. Neutral in every state except low storage and the 2-hour limit (critical).
+ * The status bar of the phone copy (WH-298; Design product/design/offline-capture.md Part 1 and 1.9; contract section 8):
+ * one full-width bar above every tab and every screen under them, in place of OfflineBanner when the facility has the
+ * offline feature. It is quiet when all is well (useCopyBarShown decides, with the screens' inset): it says, in words,
+ * whether what the phone shows is current, since when, and whether the first load is still running, only when there is
+ * something to say. With the phone up to date and an entry unsent or held it draws that line alone.
+ * Neutral in every state except low storage and the 2-hour limit (critical).
  *
  * One screen-reader stop that reads line 1 then line 2, a polite live region (never an alert); "Try again" is a
- * separate stop. The text wraps and is never cut off. It slides in only when it first appears.
- *
- * Until the phone knows the copy's state (`pending`) the bar is empty at its one-line height: no icon, no words,
- * no screen-reader stop and no announcement. A copy still not open after 5 s, or an attempt to open it that failed,
- * is said instead (Design 1.5).
+ * separate stop. The text wraps and is never cut off. The bar opens and closes by animating its height (a fade with
+ * Reduce Motion on); its top part, the phone's status area, keeps its height, because the screens below pad for it
+ * when the bar is away.
  */
 import React from 'react';
-import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,19 +21,18 @@ import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { usePhoneCopyStatus } from '@/hooks/usePhoneCopyStatus';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { syncNow } from '@/features/phone-copy/syncEngine';
-import { deriveOpeningBar, deriveStatusBar, deriveUnsentLine, joinSentences, line2OpensUnsent, type StatusBarContent } from '@/features/phone-copy/statusBarState';
+import { deriveOpeningBar, deriveUnsentLine, joinSentences, line2OpensUnsent, type BarMode, type StatusBarContent } from '@/features/phone-copy/statusBarState';
+import { useCopyBarView } from '@/features/phone-copy/useCopyBarView';
 import { useUnsentSummary } from '@/features/unsent/unsentStore';
 import { useSendingUnsent } from '@/features/unsent/useUnsentOnlyBar';
-import { iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import { iconSize, layout, motion, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { t as tr } from '@/i18n';
 import { formatLoadedAt } from '@/utils/formatters';
 
-/** Distance the bar slides in from, when it first appears. */
-const HIDDEN_OFFSET = -space.giant;
-/** How long the bar stays empty while the copy is not open. */
-const OPENING_QUIET_MS = 5_000;
-
 const makeStyles = (t: ThemeTokens) => ({
+  outer: {
+    overflow: 'hidden' as const,
+  },
   frame: {
     flexDirection: 'row' as const,
     borderBottomWidth: 1,
@@ -90,57 +89,67 @@ function lineTwoText(view: StatusBarContent): string | null {
   });
 }
 
+/** Whether Reduce Motion is on (the bar then fades instead of changing height). */
+function useReduceMotion(): boolean {
+  const [reduce, setReduce] = React.useState(false);
+  React.useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(value => {
+        if (mounted) setReduce(value);
+      })
+      .catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduce);
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+  return reduce;
+}
+
 /**
  * `unsentOnly`: the facility's copy is off but unsent work is on the phone (WH-301): only line 2 is drawn, with its
- * chevron and its tap into "Unsent items"; there is no line 1 and no "Try again".
+ * chevron and its tap into "Unsent items"; there is no line 1 and no "Try again". With the copy on, the bar draws
+ * what useCopyBarDisplay says: the full bar, or line 2 alone while the phone is up to date and an entry is unsent or held.
  */
-export function OfflineStatusBar({ unsentOnly = false }: { unsentOnly?: boolean }) {
+export function OfflineStatusBar({
+  unsentOnly = false,
+  mode = 'full',
+  closing = false,
+}: {
+  unsentOnly?: boolean;
+  /** What useCopyBarDisplay says to draw (the root reads it and gives it here). */
+  mode?: BarMode;
+  /** The bar has just gone and its height is animating away. */
+  closing?: boolean;
+}) {
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
   const insets = useSafeAreaInsets();
   const snapshot = usePhoneCopyStatus();
   const offline = useIsOffline();
-  const { fontScale } = useWindowDimensions();
   const unsent = useUnsentSummary();
   const sending = useSendingUnsent();
-  const [translateY] = React.useState(() => new Animated.Value(HIDDEN_OFFSET));
+  const model = useCopyBarView();
+  const reduceMotion = useReduceMotion();
+  const [progress] = React.useState(() => new Animated.Value(0));
+  const [contentHeight, setContentHeight] = React.useState<number | null>(null);
 
+  // Opens when first measured, closes when the gate says the bar is going.
+  const target = closing ? 0 : 1;
   React.useEffect(() => {
-    const animation = Animated.spring(translateY, { toValue: 0, useNativeDriver: true, tension: 100, friction: 10 });
+    if (contentHeight === null) return undefined;
+    const animation = Animated.timing(progress, { toValue: target, duration: motion.standard, useNativeDriver: false });
     animation.start();
     return () => animation.stop();
-  }, [translateY]);
+  }, [progress, target, contentHeight]);
 
-  const pending = snapshot.pending === true;
-  const awaitingOpen = pending && snapshot.copyOpen !== true;
-  const [openingSlow, setOpeningSlow] = React.useState(false);
-  React.useEffect(() => {
-    if (!awaitingOpen) return undefined;
-    const timer = setTimeout(() => setOpeningSlow(true), OPENING_QUIET_MS);
-    return () => {
-      clearTimeout(timer);
-      setOpeningSlow(false);
-    };
-  }, [awaitingOpen]);
-
-  const asOf = snapshot.asOf ? Date.parse(snapshot.asOf) : NaN;
-  const openFailed = pending && snapshot.openFailed === true;
-  const row = deriveStatusBar({
-    phase: snapshot.phase,
-    loading: snapshot.running !== null,
-    offline,
-    current: snapshot.current && !offline,
-    lastRunFailed: snapshot.lastRunFailed,
-    asOf: Number.isFinite(asOf) ? asOf : null,
-    storageLow: snapshot.storageLow,
-    unsent,
-    running: snapshot.running !== null,
-  });
   const opening =
-    openFailed || (awaitingOpen && openingSlow)
-      ? deriveOpeningBar({ failed: openFailed, retrying: snapshot.openRetrying === true })
+    model.openFailed || (model.awaitingOpen && model.gate.openSlow)
+      ? deriveOpeningBar({ failed: model.openFailed, retrying: snapshot.openRetrying === true })
       : null;
-  const onlyLine = unsentOnly ? deriveUnsentLine(unsent, offline, { sending }) : null;
+  const onlyLine = unsentOnly ? deriveUnsentLine(unsent, offline, { sending }) : mode === 'line2' ? model.view.line2 : null;
   const view: StatusBarContent = onlyLine
     ? {
         tone: onlyLine.key === 'unsentUnreadable' ? 'critical' : 'neutral',
@@ -150,96 +159,96 @@ export function OfflineStatusBar({ unsentOnly = false }: { unsentOnly?: boolean 
         action: null,
         actionDisabled: false,
       }
-    : (opening ?? row);
-  const empty = !unsentOnly && pending && opening === null;
-  const critical = !empty && view.tone === 'critical';
+    : (opening ?? model.view);
+  const critical = view.tone === 'critical';
   const colors = critical ? tokens.status.critical : tokens.status.neutral;
-  const line1 = unsentOnly ? '' : lineOneText(view);
+  const line1 = onlyLine ? '' : lineOneText(view);
   const line2 = lineTwoText(view);
   const label = line2 && line1 ? joinSentences(line1, line2) : (line2 ?? line1);
   // Line 2 opens "Unsent items" (Design 4.1); the opening states have no line 2.
-  const opensUnsent = !empty && opening === null && line2OpensUnsent(view.line2);
+  const opensUnsent = opening === null && line2OpensUnsent(view.line2);
+
+  // Until measured the bar is invisible, so it never shows once at full height; then its height runs from the status
+  // area (what the screens below pad for when the bar is away) to its own.
+  const outerStyle =
+    contentHeight === null
+      ? { opacity: 0 }
+      : reduceMotion
+        ? { height: contentHeight, opacity: progress }
+        : { height: progress.interpolate({ inputRange: [0, 1], outputRange: [insets.top, contentHeight] }) };
 
   // The bar is two parts side by side on one background: the status (one screen-reader stop with the words) and,
   // when there is one, "Try again" (its own stop, so a screen reader reaches it on both platforms).
   return (
-    <Animated.View
-      style={[
-        styles.frame,
-        {
-          backgroundColor: colors.background,
-          borderBottomColor: critical ? colors.border : tokens.border.divider,
-          transform: [{ translateY }],
-        },
-      ]}
-    >
-      <Pressable
-        testID="offline-status-bar"
-        disabled={!opensUnsent}
-        onPress={() => router.push('/unsent-items')}
-        style={[styles.status, { backgroundColor: colors.background, paddingTop: (unsentOnly && offline ? 0 : insets.top) + space.sm }]}
-        accessible={!empty}
-        accessibilityRole={opensUnsent ? 'button' : undefined}
-        accessibilityHint={opensUnsent ? tr('offline.barHint') : undefined}
-        accessibilityLabel={empty ? undefined : label}
-        accessibilityLiveRegion={empty ? 'none' : 'polite'}
+    <Animated.View style={[styles.outer, { backgroundColor: colors.background }, outerStyle]}>
+      <View
+        onLayout={event => setContentHeight(event.nativeEvent.layout.height)}
+        style={[
+          styles.frame,
+          { backgroundColor: colors.background, borderBottomColor: critical ? colors.border : tokens.border.divider },
+        ]}
       >
-        {({ pressed }) => (
-          <>
-            {pressed && opensUnsent ? (
-              <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tokens.interaction.pressedOverlay }]} />
-            ) : null}
-            {empty ? (
-              // The height of one line of the bar, so nothing below moves when the first state arrives.
-              <View style={{ height: Math.max(iconSize.md, typography.footnote.lineHeight * fontScale) }} />
-            ) : (
-              <>
-                <Icon testID="offline-status-bar-icon" name={view.icon} size={iconSize.md} color={colors.text} importantForAccessibility="no" />
-                <View style={styles.texts}>
-                  {unsentOnly ? null : (
-                    <Text testID="offline-status-bar-line1" style={styles.text}>
-                      {line1}
+        <Pressable
+          testID="offline-status-bar"
+          disabled={!opensUnsent}
+          onPress={() => router.push('/unsent-items')}
+          style={[styles.status, { backgroundColor: colors.background, paddingTop: (unsentOnly && offline ? 0 : insets.top) + space.sm }]}
+          accessible
+          accessibilityRole={opensUnsent ? 'button' : undefined}
+          accessibilityHint={opensUnsent ? tr('offline.barHint') : undefined}
+          accessibilityLabel={label}
+          accessibilityLiveRegion="polite"
+        >
+          {({ pressed }) => (
+            <>
+              {pressed && opensUnsent ? (
+                <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tokens.interaction.pressedOverlay }]} />
+              ) : null}
+              <Icon testID="offline-status-bar-icon" name={view.icon} size={iconSize.md} color={colors.text} importantForAccessibility="no" />
+              <View style={styles.texts}>
+                {onlyLine ? null : (
+                  <Text testID="offline-status-bar-line1" style={styles.text}>
+                    {line1}
+                  </Text>
+                )}
+                {line2 ? (
+                  <View style={styles.lineTwo}>
+                    <Text testID="offline-status-bar-line2" style={[styles.text, styles.lineTwoText]}>
+                      {line2}
                     </Text>
-                  )}
-                  {line2 ? (
-                    <View style={styles.lineTwo}>
-                      <Text testID="offline-status-bar-line2" style={[styles.text, styles.lineTwoText]}>
-                        {line2}
-                      </Text>
-                      {opensUnsent ? (
-                        <Icon
-                          testID="offline-status-bar-chevron"
-                          name="chevron-right"
-                          size={iconSize.sm}
-                          color={tokens.icon.secondary}
-                          importantForAccessibility="no"
-                        />
-                      ) : null}
-                    </View>
-                  ) : null}
-                </View>
-              </>
-            )}
-          </>
-        )}
-      </Pressable>
-      {!empty && view.action === 'retry' ? (
-        <View style={[styles.actionSlot, { paddingTop: insets.top }]}>
-          <Button
-            testID="offline-status-bar-retry"
-            type="tertiary"
-            size="auto"
-            style={styles.action}
-            disabled={view.actionDisabled}
-            accessibilityLabel={tr(openFailed ? 'components.offlineStatus.openRetryLabel' : 'components.offlineStatus.retryLabel')}
-            onPress={() => {
-              if (!view.actionDisabled) void syncNow('retry');
-            }}
-          >
-            {tr('common.retry')}
-          </Button>
-        </View>
-      ) : null}
+                    {opensUnsent ? (
+                      <Icon
+                        testID="offline-status-bar-chevron"
+                        name="chevron-right"
+                        size={iconSize.sm}
+                        color={tokens.icon.secondary}
+                        importantForAccessibility="no"
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            </>
+          )}
+        </Pressable>
+        {view.action === 'retry' ? (
+          <View style={[styles.actionSlot, { paddingTop: insets.top }]}>
+            <Button
+              testID="offline-status-bar-retry"
+              type="tertiary"
+              size="auto"
+              style={styles.action}
+              disabled={view.actionDisabled}
+              accessibilityLabel={tr(model.openFailed ? 'components.offlineStatus.openRetryLabel' : 'components.offlineStatus.retryLabel')}
+              onPress={() => {
+                if (!view.actionDisabled) void syncNow('retry');
+              }}
+            >
+              {tr('common.retry')}
+            </Button>
+          </View>
+        ) : null}
+      </View>
     </Animated.View>
   );
 }

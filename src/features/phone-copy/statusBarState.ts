@@ -182,3 +182,70 @@ export function joinSentences(first: string, second: string): string {
 /** Line 2 of these kinds opens "Unsent items"; the unreadable and waiting-for-administrator lines are information only. */
 export const line2OpensUnsent = (line2: StatusBarView['line2']): boolean =>
   line2 !== null && line2.key !== 'unsentUnreadable' && line2.key !== 'waitingForAdmin';
+
+/**
+ * What the bar has to say right now (WH-438, Design offline-capture.md 1.9):
+ * - `hidden`: nothing, not even a confirmation (the copy is not open yet, under 5 s; a customer account after its first load);
+ * - `quiet`: row 1 with nothing unsent or held: nothing to say, unless the bar is already up (then it says "Up to date" for a moment);
+ * - `hold`: a routine update under 10 s: no bar of its own, but a bar that is already up stays as it is;
+ * - `line2`: row 1 or a routine update with an unsent, held or waiting entry: that line alone;
+ * - `full`: the bar as 1.5 draws it.
+ */
+export type BarNeed = 'hidden' | 'quiet' | 'hold' | 'line2' | 'full';
+
+export interface BarNeedInput {
+  /** A customer account: its bar is drawn only before the first load is done (WH-306). */
+  customer: boolean;
+  /** The copy is not open or holds nothing usable yet and the run that says what happens next has not begun. */
+  pending: boolean;
+  /** While pending: opening has taken 5 s or more, or has failed. */
+  openShown: boolean;
+  phase: CopyPhase;
+  view: StatusBarView;
+  /** The update of row 2 has run 10 s or more. */
+  slowUpdate: boolean;
+}
+
+export function deriveBarNeed(input: BarNeedInput): BarNeed {
+  if (input.pending) return input.openShown ? 'full' : 'hidden';
+  if (input.customer) return customerBarShown(input.phase) ? 'full' : 'hidden';
+  const { view } = input;
+  if (view.limit || view.storage) return 'full';
+  if (view.row === 3 || view.row === 4 || view.row === 5 || view.row === 7) return 'full';
+  if (view.row === 2 && input.slowUpdate) return 'full';
+  if (view.line2 !== null) return 'line2';
+  return view.row === 2 ? 'hold' : 'quiet';
+}
+
+export type BarMode = 'none' | 'line2' | 'full';
+
+/** The gate's memory of what is on screen (copyBarGate.ts). */
+export interface BarMemory {
+  /** The bar was drawn at the last commit. */
+  visible: boolean;
+  /** The "Up to date" confirmation is running (4 s). */
+  confirming: boolean;
+}
+
+/** A bar that is up stays while a routine update runs, and says "Up to date" after it; a hidden one stays hidden. */
+export function deriveBarMode(need: BarNeed, memory: BarMemory): BarMode {
+  switch (need) {
+    case 'hidden':
+      return 'none';
+    case 'full':
+      return 'full';
+    case 'line2':
+      return 'line2';
+    case 'hold':
+      return memory.visible ? 'full' : 'none';
+    case 'quiet':
+      return memory.visible || memory.confirming ? 'full' : 'none';
+  }
+}
+
+/**
+ * The phone copy is loaded and usable for offline work (WH-438, Product's ruling): "Ready to work offline." is said on
+ * "Profile and account" only then. Not during the first load, not while the copy is not ready or cannot be opened.
+ */
+export const copyUsableOffline = (snapshot: { phase: CopyPhase; pending?: boolean; openFailed?: boolean }): boolean =>
+  snapshot.phase === 'ready' && snapshot.pending !== true && snapshot.openFailed !== true;
