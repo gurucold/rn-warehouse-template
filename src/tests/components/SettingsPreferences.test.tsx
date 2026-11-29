@@ -13,6 +13,8 @@ import { render as rtlRender, screen, userEvent } from '@testing-library/react-n
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { router } from 'expo-router';
 import SettingsScreen from '../../../app/settings';
+import SettingsGroupScreen from '../../../app/settings-group/[group]';
+import ProfileScreen from '../../../app/profile';
 import themeReducer from '@/store/slices/themeSlice';
 import { setLanguage } from '@/i18n';
 import { registerBrandPack, type BrandPack } from '@/theme/brandPack';
@@ -36,7 +38,14 @@ jest.mock('@/store/hooks', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() }, useIsFocused: () => true, useFocusEffect: require('./focusHarness').useFocusEffect }));
+let mockGroup = 'preferences';
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useIsFocused: () => true,
+  useFocusEffect: require('./focusHarness').useFocusEffect,
+  useLocalSearchParams: () => ({ group: mockGroup }),
+  Redirect: () => null,
+}));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => false }));
@@ -62,12 +71,14 @@ jest.mock('@/store/slices/authSlice', () => ({
 }));
 
 let user: ReturnType<typeof userEvent.setup>;
-async function render() {
-  await rtlRender(<SettingsScreen />);
+let currentElement: React.ReactElement = <SettingsScreen />;
+async function render(element: React.ReactElement = <SettingsScreen />) {
+  currentElement = element;
+  await rtlRender(element);
 }
 /** The store mock does not notify: draw again after an action, as a store update would. */
 async function redraw() {
-  await screen.rerender(<SettingsScreen />);
+  await screen.rerender(React.cloneElement(currentElement));
 }
 // A check that something is NOT drawn must also see a node that is mounted but hidden.
 const everything = { includeHiddenElements: true } as const;
@@ -90,6 +101,7 @@ const signedInAs = (role: string) => {
 beforeEach(() => {
   jest.mocked(SectionHeader).mockClear();
   jest.clearAllMocks();
+  mockGroup = 'preferences';
   user = userEvent.setup({ delay: 0 });
   signedInAs('admin');
 });
@@ -99,13 +111,16 @@ afterEach(() => {
 
 describe('Delete account', () => {
   it('is offered for a profile with a mobile number', async () => {
-    await render();
+    await render(<ProfileScreen />);
     expect(row('account-delete')).toBeOnTheScreen();
+    await screen.unmount();
+    await render(<SettingsScreen />);
+    expect(byTestId('account-delete')).toHaveLength(0);
   });
 
   it('is not offered for a profile without one; Sign out becomes the last row', async () => {
     mockState = { ...mockState, auth: { userProfile: { ...mockState.auth.userProfile, mobile: '' } } };
-    await render();
+    await render(<ProfileScreen />);
     expect(byTestId('account-delete')).toHaveLength(0);
     // The last row of a group has no divider line under it.
     const dividers = row('account-sign-out').queryAll(node => typeof node.type === 'string' && StyleSheet.flatten(node.props.style)?.borderBottomWidth !== undefined);
@@ -114,58 +129,80 @@ describe('Delete account', () => {
 });
 
 describe('Settings order', () => {
-  it('is profile card, Warehouse tools, Preferences, Account, Help and about', async () => {
-    await render();
-    const sections = screen.queryAllByTestId(/^settings-section-/, everything).map(node => node.props.testID);
-    expect([...new Set(sections)].filter(id => id !== 'settings-section-development')).toEqual([
-      'settings-section-tools',
-      'settings-section-preferences',
-      'settings-section-account',
-      'settings-section-help',
+  it('is profile card, People and goods, Temperature and humidity, Facility set-up, Preferences, Help and about', async () => {
+    await render(<SettingsScreen />);
+    const groups = screen.getByTestId('settings-section-groups');
+    const rowIds = groups
+      .queryAll(node => typeof node.props.testID === 'string' && /^(settings-group-|settings-feature-)/.test(node.props.testID))
+      .map(node => node.props.testID);
+    expect([...new Set(rowIds)]).toEqual([
+      'settings-group-people',
+      'settings-feature-sensors',
+      'settings-group-setup',
+      'settings-group-preferences',
+      'settings-group-help',
     ]);
-    // The ones that count are on the screen, not only mounted.
-    ['tools', 'preferences', 'account', 'help'].forEach(id => expect(screen.getByTestId(`settings-section-${id}`)).toBeOnTheScreen());
-    // The section titles are shared SectionHeaders (G-43); they print in capitals. Each is a header named by its title.
-    const drawn = [...new Set(jest.mocked(SectionHeader).mock.calls.map(([props]) => props.title))];
+    // Settings itself has no Warehouse tools, Preferences, Account or Help and about sections.
     const headers = screen.queryAllByRole('header', everything).map(node => node.props.accessibilityLabel as string | undefined);
-    expect(drawn).toEqual(expect.arrayContaining(['Warehouse tools', 'Preferences', 'Account', 'Help and about']));
-    expect(headers).toEqual(expect.arrayContaining(['Warehouse tools', 'Preferences', 'Account', 'Help and about']));
+    expect(headers).not.toContain('Warehouse tools');
+    expect(headers).not.toContain('Preferences');
+    expect(headers).not.toContain('Account');
+    expect(headers).not.toContain('Help and about');
     expect(headers).not.toContain('App features');
     expect(headers).not.toContain('About');
   });
 
   it('offers Help in Help and about, which opens the Help screen', async () => {
-    await render();
+    mockGroup = 'help';
+    await render(<SettingsGroupScreen />);
     expect(row('settings-help')).toHaveAccessibleName('Help, Who to ask, roles and app details');
     await press(row('settings-help'));
     expect(router.push).toHaveBeenCalledWith('/help');
   });
 
   it.each([
-    ['admin', 12],
-    ['supervisor', 6],
-    ['staff', 1],
-    ['customer', 0],
-  ])('keeps the tool rows of the role (%s: %d)', async (role, count) => {
+    ['admin', 12, ['settings-group-people', 'settings-feature-sensors', 'settings-group-setup', 'settings-group-preferences', 'settings-group-help']],
+    ['supervisor', 6, ['settings-group-people', 'settings-feature-sensors', 'settings-group-setup', 'settings-group-preferences', 'settings-group-help']],
+    ['staff', 1, ['settings-feature-sensors', 'settings-group-preferences', 'settings-group-help']],
+    ['customer', 0, ['settings-group-preferences', 'settings-group-help']],
+  ])('keeps the tool rows of the role (%s: %d)', async (role, count, menuIds) => {
     signedInAs(role);
-    await render();
+    await render(<SettingsScreen />);
+    const menuRows = screen
+      .getByTestId('settings-section-groups')
+      .queryAll(node => typeof node.props.testID === 'string' && /^(settings-group-|settings-feature-)/.test(node.props.testID))
+      .map(node => node.props.testID);
+    expect([...new Set(menuRows)]).toEqual(menuIds);
+
     const shown = new Set(screen.queryAllByTestId(/^settings-feature-/, everything).map(node => node.props.testID));
+    for (const group of ['people', 'setup', 'help']) {
+      await screen.unmount();
+      mockGroup = group;
+      await render(<SettingsGroupScreen />);
+      for (const node of screen.queryAllByTestId(/^settings-feature-/, everything)) {
+        shown.add(node.props.testID);
+      }
+    }
     expect(shown.size).toBe(count);
-    // The tools section is on the screen when the role has rows, and not mounted at all when it has none.
-    if (count > 0) expect(screen.queryAllByTestId('settings-section-tools').length).toBeGreaterThan(0);
-    else expect(byTestId('settings-section-tools')).toHaveLength(0);
   });
 
   it.each(['staff', 'supervisor', 'admin'])('has no Item pricing row for %s (the screen was removed from Settings)', async (role) => {
     signedInAs(role);
-    await render();
+    await render(<SettingsScreen />);
     expect(byTestId('settings-feature-itemPricing')).toHaveLength(0);
+    for (const group of ['people', 'setup']) {
+      await screen.unmount();
+      mockGroup = group;
+      await render(<SettingsGroupScreen />);
+      expect(byTestId('settings-feature-itemPricing')).toHaveLength(0);
+    }
   });
 });
 
 describe('Preferences rows', () => {
   it('show the current values and are read with them', async () => {
-    await render();
+    mockGroup = 'preferences';
+    await render(<SettingsGroupScreen />);
     expect(row('settings-pref-appearance')).toHaveAccessibleName('Appearance, Dark');
     expect(row('settings-pref-language')).toHaveAccessibleName('Language on this phone, English');
     expect(row('settings-pref-brand')).toHaveAccessibleName('App colours, Sample teal');
@@ -174,7 +211,8 @@ describe('Preferences rows', () => {
   });
 
   it('Appearance: a choice applies at once and the sheet stays open; the Close X closes it', async () => {
-    await render();
+    mockGroup = 'preferences';
+    await render(<SettingsGroupScreen />);
     await press(row('settings-pref-appearance'));
     expect(checked('settings-sheet-appearance')).toEqual(['Dark']);
     expect(radios('settings-sheet-appearance').map(node => node.props.accessibilityLabel)).toEqual(['System', 'Light', 'Dark']);
@@ -187,7 +225,8 @@ describe('Preferences rows', () => {
   });
 
   it('Brand: the swatches lead the row, and a choice applies at once', async () => {
-    await render();
+    mockGroup = 'preferences';
+    await render(<SettingsGroupScreen />);
     await press(row('settings-pref-brand'));
     expect(checked('settings-sheet-brand')).toEqual(['Sample teal colours']);
     await press(radios('settings-sheet-brand')[0]);
@@ -197,7 +236,8 @@ describe('Preferences rows', () => {
   });
 
   it('Language: a new language opens the sheet again on the rebuilt screen', async () => {
-    await render();
+    mockGroup = 'preferences';
+    await render(<SettingsGroupScreen />);
     await press(row('settings-pref-language'));
     expect(checked('settings-sheet-language')).toEqual(['English language']);
     // The sheet says the language belongs to the phone (SR-O05).
@@ -206,22 +246,33 @@ describe('Preferences rows', () => {
     ).toBeOnTheScreen();
     await press(radios('settings-sheet-language').find(node => node.props.accessibilityLabel === 'ગુજરાતી language')!);
     expect(mockDispatch).toHaveBeenCalledWith({ type: 'theme/setLanguagePreference', payload: 'gu' });
-    // The navigation tree is keyed by the language: Settings is drawn from the start.
+    // The navigation tree is keyed by the language: Settings opens Preferences again, and Preferences opens the sheet.
     await screen.unmount();
-    await render();
+    await render(<SettingsScreen />);
+    expect(router.push).toHaveBeenCalledWith('/settings-group/preferences');
+    await screen.unmount();
+    await render(<SettingsGroupScreen />);
     expect(checked('settings-sheet-language')).toEqual(['ગુજરાતી ભાષા']);
-    // Only once: the next Settings opens with no sheet.
+    // Only once: the next Settings and Preferences open with no sheet.
     await screen.unmount();
-    await render();
+    jest.mocked(router.push).mockClear();
+    await render(<SettingsScreen />);
+    expect(router.push).not.toHaveBeenCalled();
+    await screen.unmount();
+    await render(<SettingsGroupScreen />);
     expect(radios('settings-sheet-language')).toHaveLength(0);
   });
 
   it('Language: choosing the language already in effect does not reopen anything later', async () => {
-    await render();
+    mockGroup = 'preferences';
+    await render(<SettingsGroupScreen />);
     await press(row('settings-pref-language'));
     await press(radios('settings-sheet-language').find(node => node.props.accessibilityLabel === 'English language')!);
     await screen.unmount();
-    await render();
+    await render(<SettingsScreen />);
+    expect(router.push).not.toHaveBeenCalled();
+    await screen.unmount();
+    await render(<SettingsGroupScreen />);
     expect(radios('settings-sheet-language')).toHaveLength(0);
   });
 });

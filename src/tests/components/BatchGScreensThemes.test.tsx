@@ -11,15 +11,17 @@ import { render, screen } from '@testing-library/react-native';
 import { BRANDS, getTokens, type Brand, type Mode } from '@/theme/tokens';
 
 let mockState: Record<string, unknown> = {};
+let mockGroup = 'people';
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) => selector(mockState),
 }));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
-  useLocalSearchParams: () => ({ id: 'i1', userId: 'u1', itemId: 'i1', customerId: 'c1', item_id: 'i1', price_type: 'monthly' }),
+  useLocalSearchParams: () => ({ id: 'i1', userId: 'u1', itemId: 'i1', customerId: 'c1', item_id: 'i1', price_type: 'monthly', group: mockGroup }),
   Stack: { Screen: () => null },
+  Redirect: () => null,
   useIsFocused: () => true,
   useFocusEffect: jest.fn(),
 }));
@@ -146,6 +148,7 @@ jest.mock('@/services/order-service', () => ({ OrderService: { getOrderWithItems
 jest.mock('@/hooks/useLeaveGuard', () => ({ useLeaveGuard: () => ({ leaveWithoutAsking: (go: () => void) => go() }) }));
 
 import SettingsScreen from '../../../app/settings';
+import SettingsGroupScreen from '../../../app/settings-group/[group]';
 import ProfileScreen from '../../../app/profile';
 import PrivacyPolicyScreen from '../../../app/privacy-policy';
 import TermsOfServiceScreen from '../../../app/terms-of-service';
@@ -269,11 +272,11 @@ describe('what each role is offered', () => {
   // The Sensors row also needs the facility's `sensors` capability (its public config).
   const FACILITY = { origin: 'https://north-cold.example.test', instanceId: 'instance-north', displayName: 'North', companyName: 'North Cold Store' };
   it.each([
-    ['admin', true, ['customers', 'enrollmentReview', 'items', 'users', 'standardRate', 'documentNumbering', 'sensors']],
+    ['admin', true, ['customers', 'items', 'users', 'enrollmentReview', 'standardRate', 'documentNumbering', 'sensors']],
     ['supervisor', true, ['customers', 'items', 'users', 'standardRate', 'sensors']],
     ['staff', true, ['sensors']],
     ['customer', true, []],
-    ['admin', false, ['customers', 'enrollmentReview', 'items', 'users', 'standardRate', 'documentNumbering']],
+    ['admin', false, ['customers', 'items', 'users', 'enrollmentReview', 'standardRate', 'documentNumbering']],
     ['staff', false, []],
   ])('Settings feature rows for %s, sensors capability %s: %j', async (role, sensors, rows) => {
     signedInAs(role);
@@ -281,12 +284,22 @@ describe('what each role is offered', () => {
     setFacilityCapabilities(FACILITY, { sensors });
     // Document numbers is offered where the backend has migration 127.
     setFacilityRelease(FACILITY, { schemaHead: '00000000000127_document_numbering' });
+    const shown = new Set<string>();
+    const collect = () => {
+      for (const node of screen.queryAllByTestId(/^settings-feature-/)) {
+        shown.add(String(node.props.testID).replace('settings-feature-', ''));
+      }
+    };
     await render(<SettingsScreen />);
-    // The rows carry no role or label of their own that names the feature; their testID is the handle.
-    const shown = screen
-      .queryAllByTestId(/^settings-feature-/)
-      .map(node => String(node.props.testID).replace('settings-feature-', ''));
-    expect([...new Set(shown)]).toEqual(rows);
+    collect();
+    for (const group of ['people', 'setup'] as const) {
+      await screen.unmount();
+      mockGroup = group;
+      await render(<SettingsGroupScreen />);
+      collect();
+    }
+    expect([...shown]).toHaveLength(rows.length);
+    expect(shown).toEqual(new Set(rows));
   });
 
   afterEach(async () => {

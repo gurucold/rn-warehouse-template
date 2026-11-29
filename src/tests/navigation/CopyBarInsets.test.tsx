@@ -19,6 +19,7 @@ import authReducer from '@/store/slices/authSlice';
 import { verifySelectedOperator } from '@/config/operatorBootstrap';
 import { resetFacilityCapabilities, setFacilityCapabilities } from '@/config/facilityCapabilities';
 import { resetSyncSnapshot, updateSyncSnapshot } from '@/features/phone-copy/syncStore';
+import { resetBarGate } from '@/features/phone-copy/copyBarGate';
 import { noteUpgradeAnswer, resetUpgradeNotice } from '@/config/upgradeNotice';
 import { AppTooOldError, clearAppTooOld } from '@/config/appTooOld';
 import AppTooOldScreen from '@/components/AppTooOldScreen';
@@ -302,6 +303,8 @@ async function start() {
   for (let i = 0; i < 5; i++) await turn();
 }
 const facilitySync = (sync: boolean) => setFacilityCapabilities(SERVER, { sync });
+/** Puts the copy in a state where the quiet bar has something to say (failed update). */
+const showBar = () => updateSyncSnapshot({ pending: false, phase: 'ready', current: false, lastRunFailed: true });
 
 /** Draws a screen of the root stack: the element, beside a line that says which top inset a screen there is given. */
 function ScreenInset() {
@@ -361,6 +364,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetSyncSnapshot();
+  resetBarGate();
   resetFacilityCapabilities();
   resetUpgradeNotice();
   clearAppTooOld();
@@ -380,15 +384,23 @@ describe('the tabs: no second top inset under the bar', () => {
   });
 
   it('with the bar shown, the tabs SafeAreaView leaves the top edge to the bar', async () => {
+    showBar();
     await start();
     expect(screen.getByText('phone copy bar')).toBeOnTheScreen();
     expect(screen.getByTestId('protected-tabs')).toBeOnTheScreen();
     expect(safeAreaEdges()).toEqual([TABS_NONE]);
   });
 
+  it('when current with nothing unsent, no bar is drawn and the tabs pad the top edge', async () => {
+    updateSyncSnapshot({ pending: false, phase: 'ready', current: true });
+    await start();
+    expect(screen.queryByText('phone copy bar')).not.toBeOnTheScreen();
+    expect(safeAreaEdges()).toEqual([TABS_TOP]);
+  });
+
   it('a customer account in its first load shows the bar, and the tabs leave the top edge to it', async () => {
     mockRole = 'customer';
-    updateSyncSnapshot({ phase: 'stage1' });
+    updateSyncSnapshot({ pending: false, phase: 'stage1', running: 'first-load', current: false });
     await start();
     expect(screen.getByText('phone copy bar')).toBeOnTheScreen();
     expect(safeAreaEdges()).toEqual([TABS_NONE]);
@@ -410,6 +422,7 @@ describe('the tabs: no second top inset under the bar', () => {
   });
 
   it('follows the feature while the app is open: turned off, the top edge comes back', async () => {
+    showBar();
     await start();
     expect(safeAreaEdges()).toEqual([TABS_NONE]);
     await act(async () => { facilitySync(false); });
@@ -421,6 +434,7 @@ describe('the tabs: no second top inset under the bar', () => {
 
 describe("the stack's native header", () => {
   it('with the bar shown, is told not to apply the top inset', async () => {
+    showBar();
     await showOnStack(null);
     expectBar(true);
     expect(headerNativeProps()).toEqual({ headerConfig: { disableTopInsetApplication: true } });
@@ -442,6 +456,7 @@ describe('full screens under the bar', () => {
 
   describe.each(screens)('the %s screen', (_name, element, text) => {
     it('with the bar shown, leaves out the top edge and keeps the other three', async () => {
+      showBar();
       await showOnStack(element());
       expectBar(true);
       expect(screen.getByText(text)).toBeOnTheScreen();
@@ -466,6 +481,7 @@ describe('full screens under the bar', () => {
   });
 
   it('a SafeAreaView inside the camera Modal (permission page) keeps its top edge under the bar', async () => {
+    showBar();
     mockCameraGranted = false;
     await showOnStack(<CameraModal visible onClose={jest.fn()} onCapture={jest.fn()} />);
     expectBar(true);
@@ -491,10 +507,20 @@ describe('the upgrading banner', () => {
   };
 
   it('below the bar, adds no top inset', async () => {
+    showBar();
     await showOnStack(null);
     await upgrading();
     expectBar(true);
     expect(bannerTop()).toBe(0);
+  });
+
+  it('when the bar is quiet (current), pads for the status bar once and screens below add none', async () => {
+    updateSyncSnapshot({ pending: false, phase: 'ready', current: true });
+    await showOnStack(null);
+    await upgrading();
+    expect(screen.queryByText('phone copy bar')).not.toBeOnTheScreen();
+    expect(screen.getByText('screen top inset 0', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(bannerTop()).toBe(TOP);
   });
 
   it('without the bar and online, pads for the status bar as before', async () => {
@@ -637,6 +663,7 @@ describe('Modals cover the status bar: they keep the real top inset', () => {
 
   describe.each(modals)('%s', (_name, element, open, opened, expected) => {
     it('with the bar shown, is padded by the window top inset although the screen under it is given none', async () => {
+      showBar();
       await showOnStack(element());
       expectBar(true);
       await open();

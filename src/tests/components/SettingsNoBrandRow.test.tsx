@@ -6,6 +6,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import SettingsScreen from '../../../app/settings';
+import SettingsGroupScreen from '../../../app/settings-group/[group]';
 import { setLanguage } from '@/i18n';
 import { registerSampleBrand } from '@/tests/helpers/sampleBrand';
 
@@ -17,11 +18,17 @@ jest.mock('@/store/hooks', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() }, useIsFocused: () => true, useFocusEffect: require('./focusHarness').useFocusEffect }));
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useIsFocused: () => true,
+  useFocusEffect: require('./focusHarness').useFocusEffect,
+  useLocalSearchParams: () => ({ group: 'preferences' }),
+  Redirect: () => null,
+}));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => false }));
-jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => null }));
+jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => null, onOperatorServerChange: () => () => undefined }));
 jest.mock('@/hooks/useCapability', () => ({
   useFacilityCapabilities: () => ({ printing: false, sensors: true, realtime: true, customerDocuments: false }),
 }));
@@ -49,6 +56,9 @@ beforeEach(() => {
 describe('the App colours row', () => {
   it('is hidden in a build with one brand, while Appearance and Language stay', async () => {
     await render(<SettingsScreen />);
+    expect(screen.getByTestId('settings-group-preferences')).toHaveAccessibleName('Preferences, Appearance, Language on this phone');
+    await screen.unmount();
+    await render(<SettingsGroupScreen />);
     expect(screen.getByTestId('settings-pref-appearance')).toBeOnTheScreen();
     expect(screen.getByTestId('settings-pref-language')).toBeOnTheScreen();
     expect(screen.queryAllByTestId('settings-pref-brand', everything)).toHaveLength(0);
@@ -59,6 +69,9 @@ describe('the App colours row', () => {
   it('is shown in a build with a second brand, reading the current brand', async () => {
     registerSampleBrand();
     await render(<SettingsScreen />);
+    expect(screen.getByTestId('settings-group-preferences')).toHaveAccessibleName('Preferences, Appearance, Language on this phone, App colours');
+    await screen.unmount();
+    await render(<SettingsGroupScreen />);
     expect(screen.getByTestId('settings-pref-brand')).toHaveAccessibleName('App colours, Orange');
   });
 });

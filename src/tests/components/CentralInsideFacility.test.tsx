@@ -1,6 +1,6 @@
 /**
  * Inside a facility with central login on: "Leave this facility" and "Sign out
- * of this phone" in Settings and in Profile (the same actions, SR-01), deletion
+ * of this phone" on Profile and account (moved there from Settings in WH-431), deletion
  * at this facility, the facility line of the facility's own sign-in screen, and
  * the waiting screen. With central login off each of them is as it was.
  */
@@ -42,6 +42,7 @@ jest.mock('@/config/operatorServer', () => ({
     displayName: 'North',
     companyName: 'North Cold Store',
   }),
+  onOperatorServerChange: () => () => undefined,
 }));
 // A facility whose public config turns sensors on: the Settings row of every role is shown.
 jest.mock('@/hooks/useCapability', () => ({
@@ -103,10 +104,19 @@ async function deleteWith(row: string, number: string) {
   await userEvent.press(confirmButton('Delete my account'));
 }
 
-describe.each([
-  ['Settings', () => <SettingsScreen />],
-  ['Profile', () => <ProfileScreen />],
-])('%s with central login on', (_screen, element) => {
+describe('Settings leaves account actions to Profile and account (WH-431)', () => {
+  it.each([true, false])('shows no leave, sign-out, delete or change-server rows when central login is %s', async centralOn => {
+    mockCentralOn = centralOn;
+    await render(<SettingsScreen />);
+    for (const label of ['Leave this facility', 'Sign out of this phone', 'Sign out', 'Change warehouse server', /Delete my account/]) {
+      expect(screen.queryByText(label, { includeHiddenElements: true })).not.toBeOnTheScreen();
+    }
+  });
+});
+
+describe('Profile with central login on', () => {
+  const element = () => <ProfileScreen />;
+
   it('offers "Leave this facility" with the facility and "Sign out of this phone", not a plain "Sign out"', async () => {
     await render(element());
     expect(screen.getByText('Leave this facility')).toBeOnTheScreen();
@@ -169,9 +179,9 @@ describe.each([
   });
 });
 
-describe('deletion in Settings with central login on', () => {
+describe('deletion in Profile with central login on', () => {
   it('names the facility in the row and in both steps, and says the association sign-in stays', async () => {
-    await render(<SettingsScreen />);
+    await render(<ProfileScreen />);
     await press(DELETE_ROW);
     expect(screen.getByText('Delete your account at North Cold Store?')).toBeOnTheScreen();
     expect(screen.getByText(/Your association sign-in and your other facilities stay/)).toBeOnTheScreen();
@@ -183,7 +193,7 @@ describe('deletion in Settings with central login on', () => {
   });
 
   it('deletes the profile at this facility through the central-mode helper and does not open a sign-in screen', async () => {
-    await render(<SettingsScreen />);
+    await render(<ProfileScreen />);
     await deleteWith(DELETE_ROW, '9000000001');
     expect(deleteFacilityAccount).toHaveBeenCalledWith(mockDispatch);
     expect(deleteAccount).not.toHaveBeenCalled();
@@ -192,7 +202,7 @@ describe('deletion in Settings with central login on', () => {
   });
 
   it('a wrong number keeps the field, the error and both buttons', async () => {
-    await render(<SettingsScreen />);
+    await render(<ProfileScreen />);
     await deleteWith(DELETE_ROW, '9000000002');
     expect(deleteFacilityAccount).not.toHaveBeenCalled();
     expect(screen.getByText("This number doesn't match your account. Check it and try again.")).toBeOnTheScreen();
@@ -202,27 +212,22 @@ describe('deletion in Settings with central login on', () => {
 
   it('says so when the final cleanup after the deletion was held back by a write in flight', async () => {
     jest.mocked(deleteFacilityAccount).mockResolvedValue('busy');
-    await render(<SettingsScreen />);
+    await render(<ProfileScreen />);
     await deleteWith(DELETE_ROW, '9000000001');
     expect(alerts()[0]).toEqual(['Operation in progress', 'A save is still being sent. Wait a few seconds, then try again.']);
   });
 });
 
-describe.each([
-  ['Settings', () => <SettingsScreen />],
-  ['Profile', () => <ProfileScreen />],
-])('%s with central login off', (which, element) => {
+describe('Profile with central login off', () => {
   beforeEach(() => { mockCentralOn = false; });
 
-  it('keeps the sign-out that leads to the sign-in screen', async () => {
-    await render(element());
+  it('keeps the server switch and the sign-out that leads to the sign-in screen', async () => {
+    await render(<ProfileScreen />);
     expect(screen.queryByText('Leave this facility', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(screen.queryByText('Sign out of this phone', { includeHiddenElements: true })).not.toBeOnTheScreen();
-    if (which === 'Settings') {
-      expect(screen.getByText('Change warehouse server')).toBeOnTheScreen();
-      await press('Change warehouse server, Now using North Cold Store');
-      expect(router.push).toHaveBeenCalledWith('/operator-server');
-    }
+    expect(screen.getByText('Change warehouse server')).toBeOnTheScreen();
+    await press('Change warehouse server, Now using North Cold Store');
+    expect(router.push).toHaveBeenCalledWith('/operator-server');
 
     await press(SIGN_OUT_ROW);
     expect(screen.getByText("You'll need your mobile number and a one-time code to sign in again.")).toBeOnTheScreen();

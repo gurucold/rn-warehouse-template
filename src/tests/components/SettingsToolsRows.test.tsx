@@ -10,6 +10,8 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render, screen, userEvent, within } from '@testing-library/react-native';
 import SettingsScreen from '../../../app/settings';
+import SettingsGroupScreen from '../../../app/settings-group/[group]';
+import ProfileScreen from '../../../app/profile';
 import { setLanguage } from '@/i18n';
 import { router } from 'expo-router';
 import { registerBrandPack, type BrandPack } from '@/theme/brandPack';
@@ -18,6 +20,7 @@ import { registerBrandPack, type BrandPack } from '@/theme/brandPack';
 registerBrandPack(require('../../../brand-packs/sample-teal/brand.json') as BrandPack);
 
 let mockState: Record<string, unknown>;
+let mockGroup = 'people';
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) => selector(mockState),
@@ -25,17 +28,28 @@ jest.mock('@/store/hooks', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() }, useIsFocused: () => true, useFocusEffect: require('./focusHarness').useFocusEffect }));
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useIsFocused: () => true,
+  useFocusEffect: require('./focusHarness').useFocusEffect,
+  useLocalSearchParams: () => ({ group: mockGroup }),
+  Redirect: () => null,
+}));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => false }));
 let mockServer: Record<string, string> | null = null;
-jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => mockServer }));
+jest.mock('@/config/operatorServer', () => ({
+  getActiveOperatorServer: () => mockServer,
+  onOperatorServerChange: () => () => undefined,
+}));
 jest.mock('@/hooks/useCapability', () => ({
   useFacilityCapabilities: () => ({ printing: false, sensors: true, realtime: true, customerDocuments: false }),
 }));
 let mockHasNumbering = true;
-jest.mock('@/config/backendFeatures', () => ({ backendHasFeature: () => mockHasNumbering }));
+jest.mock('@/config/backendFeatures', () => ({
+  backendHasFeature: (feature: string) => (feature === 'documentNumbering' ? mockHasNumbering : true),
+}));
 jest.mock('@/store/operatorSwitch', () => ({ leaveFacility: jest.fn() }));
 jest.mock('@/store/centralSignOut', () => ({ deleteFacilityAccount: jest.fn(), signOutEverywhere: jest.fn(), whileLeaving: (work: () => Promise<unknown>) => work() }));
 jest.mock('@/store/slices/authSlice', () => ({
@@ -64,15 +78,20 @@ beforeEach(async () => {
 describe('Warehouse tools rows (G-10)', () => {
   it('say what a customer, an item and a user are', async () => {
     await render(<SettingsScreen />);
-    expect(byTestId('settings-feature-customers')).toHaveAccessibleName('Customers, Farmers and traders you store goods for');
-    expect(byTestId('settings-feature-items')).toHaveAccessibleName('Items, Produce you store, like potatoes or garlic');
-    expect(byTestId('settings-feature-users')).toHaveAccessibleName('Users, People who can sign in, their role and customers');
-    expect(byTestId('settings-feature-enrollmentReview')).toHaveAccessibleName(/Approve people who asked to use this facility/);
+    expect(byTestId('settings-group-people')).toHaveAccessibleName('People and goods, Customers, Items, Users, Access requests');
+    await screen.unmount();
+    mockGroup = 'people';
+    await render(<SettingsGroupScreen />);
+    expect(byTestId('settings-feature-customers')).toHaveAccessibleName('Customers');
+    expect(byTestId('settings-feature-items')).toHaveAccessibleName('Items');
+    expect(byTestId('settings-feature-users')).toHaveAccessibleName('Users');
+    expect(byTestId('settings-feature-enrollmentReview')).toHaveAccessibleName('Access requests');
   });
 
   it('name the standard rate and open its screen', async () => {
-    await render(<SettingsScreen />);
-    expect(byTestId('settings-feature-standardRate')).toHaveAccessibleName('Standard rate, The rate new items get');
+    mockGroup = 'setup';
+    await render(<SettingsGroupScreen />);
+    expect(byTestId('settings-feature-standardRate')).toHaveAccessibleName('Standard rate');
     await user.press(byTestId('settings-feature-standardRate'));
     expect(router.push).toHaveBeenCalledWith('/standard-rate');
   });
@@ -80,7 +99,8 @@ describe('Warehouse tools rows (G-10)', () => {
 
 describe('Document numbers row (WS-8)', () => {
   it('is under Warehouse tools for an administrator and opens its screen', async () => {
-    await render(<SettingsScreen />);
+    mockGroup = 'setup';
+    await render(<SettingsGroupScreen />);
     expect(byTestId('settings-feature-documentNumbering')).toHaveAccessibleName('Document numbers, How GRN, dispatch and invoice numbers are written');
     await user.press(byTestId('settings-feature-documentNumbering'));
     expect(router.push).toHaveBeenCalledWith('/document-numbering');
@@ -88,13 +108,18 @@ describe('Document numbers row (WS-8)', () => {
 
   it('is not offered while the backend is older than migration 127 (it would open to a failed load)', async () => {
     mockHasNumbering = false;
-    await render(<SettingsScreen />);
+    mockGroup = 'setup';
+    await render(<SettingsGroupScreen />);
     expect(screen.queryAllByTestId('settings-feature-documentNumbering', everything)).toHaveLength(0);
-    expect(byTestId('settings-feature-items')).toBeOnTheScreen();
+    expect(byTestId('settings-feature-standardRate')).toBeOnTheScreen();
   });
 
   it.each(['supervisor', 'staff'])('is not offered to %s', async role => {
     mockState = { ...mockState, auth: { userProfile: { id: 'u2', name: 'Fictional Person', role, mobile: '919000000002' } } };
+    mockGroup = 'setup';
+    await render(<SettingsGroupScreen />);
+    expect(screen.queryAllByTestId('settings-feature-documentNumbering', everything)).toHaveLength(0);
+    await screen.unmount();
     await render(<SettingsScreen />);
     expect(screen.queryAllByTestId('settings-feature-documentNumbering', everything)).toHaveLength(0);
   });
@@ -102,7 +127,8 @@ describe('Document numbers row (WS-8)', () => {
 
 describe('App colours (G-45)', () => {
   it('the Preferences row reads "App colours, Sample teal"', async () => {
-    await render(<SettingsScreen />);
+    mockGroup = 'preferences';
+    await render(<SettingsGroupScreen />);
     expect(byTestId('settings-pref-brand')).toHaveAccessibleName('App colours, Sample teal');
   });
 });
@@ -115,26 +141,26 @@ describe('Change warehouse server (G-09)', () => {
       companyName: 'Dev Cold Storage (fictional data)',
       instanceId: 'i1',
     };
-    await render(<SettingsScreen />);
+    await render(<ProfileScreen />);
     expect(screen.getByLabelText(/^Change warehouse server/)).toHaveAccessibleName('Change warehouse server, Now using Dev Cold Storage (fictional data)');
   });
 
   it('has no subtitle when no server is known', async () => {
-    await render(<SettingsScreen />);
+    await render(<ProfileScreen />);
     expect(screen.getByLabelText(/^Change warehouse server/)).toHaveAccessibleName('Change warehouse server');
   });
 });
 
 describe('Sign out row (G-40)', () => {
   it('has no chevron and is not drawn as destructive', async () => {
-    await render(<SettingsScreen />);
+    await render(<ProfileScreen />);
     const signOut = byTestId('account-sign-out');
     // The chevron is an icon with no role or text: found by its name under the row.
     expect(signOut.queryAll(node => (node.type as unknown) === 'Icon' && node.props.name === 'chevron-right')).toHaveLength(0);
-    // Not destructive: the label is drawn in the colour of an ordinary row (Help), not the one of a destructive row.
+    // Not destructive: the label is drawn in the colour of an ordinary row (Change name), not the one of a destructive row.
     const colourOf = (row: ReturnType<typeof byTestId>, label: string) => StyleSheet.flatten(within(row).getByText(label).props.style).color;
-    expect(colourOf(signOut, 'Sign out')).toBe(colourOf(byTestId('settings-help'), 'Help'));
-    // The Help row does have a chevron, so the check above can fail.
-    expect(byTestId('settings-help').queryAll(node => (node.type as unknown) === 'Icon' && node.props.name === 'chevron-right')).toHaveLength(1);
+    expect(colourOf(signOut, 'Sign out')).toBe(colourOf(byTestId('profile-change-name'), 'Change name'));
+    // The Change name row does have a chevron, so the check above can fail.
+    expect(byTestId('profile-change-name').queryAll(node => (node.type as unknown) === 'Icon' && node.props.name === 'chevron-right')).toHaveLength(1);
   });
 });

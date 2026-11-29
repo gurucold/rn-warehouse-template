@@ -1,12 +1,14 @@
 /**
- * WH-298 (Design offline-capture.md 1.5, ruling (a) of 2026-11-26): what the status bar shows while the phone copy is
- * being opened at launch. While the copy is still opening (the first 5 s) the bar is empty (neutral background; no
- * text, icon, screen-reader stop or announcement). "This phone isn't ready yet" (row 7) shows only once the phone knows
- * it has nothing usable, never with a copy on it; a first open that failed is made good by a later one; a first load cut
- * off in its first stage resumes. After 5 s without the copy the bar says it is opening; after a failed attempt it says
- * it couldn't open it and offers "Try again". A launch that opens within 5 s says neither.
+ * WH-298 & WH-438 (Design offline-capture.md 1.5, 1.9): what the status bar shows while the phone copy is being
+ * opened at launch, and when it stays quiet. While the copy is still opening (the first 5 s) no bar is drawn (no
+ * empty band). "This phone isn't ready yet" (row 7) shows only once the phone knows it has nothing usable, never with
+ * a copy on it; a first open that failed is made good by a later one; a first load cut off in its first stage resumes.
+ * After 5 s without the copy the bar says it is opening; after a failed attempt it says it couldn't open it and offers
+ * "Try again". A launch that opens within 5 s says neither. A routine update shows nothing before 10 s; after a shown
+ * bar, "Up to date" stays 4 s and then goes.
  *
- * Real: `OfflineStatusBar`, `PhoneCopyLifecycle`, the engine, its store, the copy's database code.
+ * Real: `OfflineStatusBar`, `useCopyBarGate`, `useCopyBarShown`, `useCopyBarDisplay`, `PhoneCopyLifecycle`, the engine,
+ * its store, the copy's database code.
  * Faked, at the edges only (phoneEnv.ts): the phone's database, secure storage, free space, connectivity, foreground,
  * the signed-in session and the server's answers; and the redux store hooks (the theme's starting state). A "slow open"
  * holds the database's first statement.
@@ -20,8 +22,11 @@ import { env, resetEnv, setForeground, setReachable, controlAppState } from '@/t
 import { failStatement, holdStatement } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { grnRow } from '@/tests/phoneCopy/fakeFeed';
 import { setFacilityCapabilities, resetFacilityCapabilities } from '@/config/facilityCapabilities';
+import { clearOperatorServer, saveOperatorServer } from '@/config/operatorServer';
 import { OfflineStatusBar } from '@/components/OfflineStatusBar';
 import { PhoneCopyLifecycle } from '@/features/phone-copy/components/PhoneCopyLifecycle';
+import { useCopyBarDisplay, useCopyBarGate, useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
+import { resetBarGate } from '@/features/phone-copy/copyBarGate';
 import * as engine from '@/features/phone-copy/syncEngine';
 import * as copyDb from '@/features/phone-copy/copyDb';
 import { getTokens } from '@/theme/tokens';
@@ -38,7 +43,10 @@ jest.mock('@react-native-community/netinfo', () => require('@/tests/phoneCopy/ph
 jest.mock('@/store', () => ({ store: { getState: () => ({ auth: { userProfile: { id: 'profile-1', role: 'staff' } } }) } }));
 // react-redux does not load under Jest here: the app's two store hooks read the real theme slice's starting state.
 jest.mock('@/store/hooks', () => {
-  const state = { theme: jest.requireActual('@/store/slices/themeSlice').default(undefined, { type: 'init' }) };
+  const state = {
+    theme: jest.requireActual('@/store/slices/themeSlice').default(undefined, { type: 'init' }),
+    auth: { userProfile: { id: 'profile-1', role: 'staff' } },
+  };
   return { useAppSelector: (select: (s: unknown) => unknown) => select(state), useAppDispatch: () => () => undefined };
 });
 
@@ -88,6 +96,14 @@ const neverNotReady = () => {
   expect(frames.filter(f => f.button)).toHaveLength(0);
 };
 
+/** The root's bar host: runs useCopyBarGate and mounts OfflineStatusBar only while useCopyBarShown is true. */
+function BarHost() {
+  useCopyBarGate();
+  const shown = useCopyBarShown();
+  const display = useCopyBarDisplay();
+  return shown ? <OfflineStatusBar mode={display.mode} closing={display.closing} /> : null;
+}
+
 /** The app's launch: the bar and the lifecycle, mounted together as app/_layout.tsx does. */
 async function launch() {
   frames = [];
@@ -95,7 +111,7 @@ async function launch() {
   const app = (running: boolean) => (
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
       <Profiler id="bar" onRender={noteFrame}>
-        <OfflineStatusBar />
+        <BarHost />
       </Profiler>
       {running ? <PhoneCopyLifecycle /> : null}
     </SafeAreaProvider>
@@ -107,16 +123,17 @@ async function launch() {
   await settle();
 }
 
-/** Design 1.5, "Before the copy is opened": the neutral bar and nothing in it. */
-function expectEmptyBar() {
+/** Design 1.9, "Quiet when fine": no bar is drawn at all (no empty band). */
+function expectNoBar() {
+  expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
   expect(screen.queryByText(/\S/)).not.toBeOnTheScreen();
   expect(screen.queryByTestId('offline-status-bar-icon')).not.toBeOnTheScreen();
   expect(screen.queryByRole('button')).not.toBeOnTheScreen();
   const nodes = screen.container.queryAll(() => true);
-  // No screen-reader stop and nothing for the live region to say.
+  // No screen-reader stop, no live-region announcement, and no empty neutral band.
   expect(nodes.filter(n => n.props.accessible === true || Boolean(n.props.accessibilityLabel))).toHaveLength(0);
   const neutral = getTokens('orange', 'light').status.neutral.background;
-  expect(nodes.filter(n => StyleSheet.flatten(n.props.style)?.backgroundColor === neutral).length).toBeGreaterThan(0);
+  expect(nodes.filter(n => StyleSheet.flatten(n.props.style)?.backgroundColor === neutral)).toHaveLength(0);
 }
 
 /** An earlier run of the app; its modules are separate, so this run starts as a cold launch over the same phone. */
@@ -147,11 +164,12 @@ const failFirstReadOfCopy = () => failStatement(/SELECT v FROM meta/, new Error(
 /** The first open of a phone with no copy fails: secure storage does not take the new key, once. */
 const failFirstKeyWrite = () => jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('keystore not ready'));
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.useFakeTimers({ now: Date.parse('2026-11-25T07:00:00Z') });
   resetEnv();
   controlAppState();
   resetFacilityCapabilities();
+  await saveOperatorServer(server as never, false);
   setFacilityCapabilities(server as never, { sync: true });
   env.feed.rows.goodsreceived.push(grnRow('g1'));
 });
@@ -159,6 +177,8 @@ afterEach(async () => {
   for (const gate of held.splice(0)) gate.release();
   await engine.stopPhoneCopy();
   await copyDb.eraseCopy();
+  resetBarGate();
+  await clearOperatorServer();
   await setLanguage('en');
   jest.useRealTimers();
   jest.restoreAllMocks();
@@ -170,27 +190,32 @@ describe.each(['en', 'gu'] as const)('a slow open with a copy on the phone (%s)'
     await setLanguage(language);
   });
 
-  it('online: the bar is empty until the copy is open, then "Updating…" and "Up to date"; never "not ready"', async () => {
+  it('online: no bar until 5 s, then "Opening…", and a routine update shows nothing before 10 s', async () => {
     const open = holdOpen();
     const changes = holdCall(c => c.name === 'get_sync_changes');
     await launch();
     await settle(BEFORE_OPENING_TEXT);
-    expectEmptyBar();
+    expectNoBar();
     open.release();
     await settle();
+    // Routine catch-up under 10 s stays quiet.
+    expectNoBar();
+    await settle(10_000);
     expect(screen.getByText(UPDATING_WITH_TIME[language])).toBeOnTheScreen();
     changes.release();
     await settle();
     expect(screen.getByText(UP_TO_DATE[language])).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
     neverNotReady();
   });
 
-  it('offline: the bar is empty until the copy is open, then "Offline. Last updated"; never "not ready"', async () => {
+  it('offline: no bar until the copy is open (under 5 s), then "Offline. Last updated"; never "not ready"', async () => {
     env.reachable = false;
     const open = holdOpen();
     await launch();
     await settle(BEFORE_OPENING_TEXT);
-    expectEmptyBar();
+    expectNoBar();
     open.release();
     await settle();
     expect(screen.getByText(OFFLINE_WITH_TIME[language])).toBeOnTheScreen();
@@ -201,14 +226,18 @@ describe.each(['en', 'gu'] as const)('a slow open with a copy on the phone (%s)'
 describe('a first open that fails, with a copy on the phone', () => {
   beforeEach(leaveCopyOnPhone);
 
-  it('online: the sync that follows opens the copy and the bar says what it holds', async () => {
+  it('online: the sync that follows opens the copy and stays quiet under 10 s, then shows after 10 s', async () => {
     failFirstReadOfCopy();
     const changes = holdCall(c => c.name === 'get_sync_changes');
     await launch();
+    expectNoBar();
+    await settle(10_000);
     expect(screen.getByText(UPDATING_WITH_TIME.en)).toBeOnTheScreen();
     changes.release();
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
     neverSaidNotReady();
   });
 
@@ -242,6 +271,8 @@ describe('a first open that fails, with a copy on the phone', () => {
     await reachable(true);
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
     neverSaidNotReady();
   });
 
@@ -261,7 +292,7 @@ describe('a first open that fails, with a copy on the phone', () => {
 describe('a first load cut off in its first stage, resumed', () => {
   const LOADING = 'Loading the warehouse onto this phone…';
 
-  it('online at the next launch: "Loading the warehouse…", never "not ready", and it goes on from where it was', async () => {
+  it('online at the next launch: "Loading the warehouse…", never "not ready", then "Up to date" for 4 s and gone', async () => {
     await leavePartLoadOnPhone();
     const next = holdCall(c => c.name === 'get_sync_page');
     await launch();
@@ -269,6 +300,8 @@ describe('a first load cut off in its first stage, resumed', () => {
     next.release();
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
     expect(env.feed.named('get_sync_start')).toHaveLength(0);
     neverNotReady();
   });
@@ -292,33 +325,37 @@ describe('a first load cut off in its first stage, resumed', () => {
     await toApp('active');
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
     expect(env.feed.named('get_sync_start')).toHaveLength(1);
     neverNotReady();
   });
 });
 
 describe('a phone with no copy', () => {
-  it.each(['en', 'gu'] as const)('offline (%s): empty while opening, then "not ready" with "Try again"', async language => {
+  it.each(['en', 'gu'] as const)('offline (%s): no bar while opening, then "not ready" with "Try again"', async language => {
     await setLanguage(language);
     env.reachable = false;
     const open = holdOpen();
     await launch();
     await settle(BEFORE_OPENING_TEXT);
-    expectEmptyBar();
+    expectNoBar();
     open.release();
     await settle();
     expect(screen.getByText(NOT_READY[language])).toBeOnTheScreen();
     expect(screen.getByTestId('offline-status-bar-retry')).toBeEnabled();
   });
 
-  it('online, still opening: the bar is empty, with no "not ready" and no "Try again"', async () => {
+  it('online, still opening: no bar under 5 s, with no "not ready" and no "Try again"', async () => {
     const open = holdOpen();
     await launch();
     await settle(BEFORE_OPENING_TEXT);
-    expectEmptyBar();
+    expectNoBar();
     open.release();
     await settle();
-    expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
+    // Opening was quiet under 5 s and fast first load finished straight to current: no bar needed.
+    expectNoBar();
+    neverNotReady();
   });
 
   it('online with the first load failing: "not ready", and "Try again" loads the phone', async () => {
@@ -330,6 +367,8 @@ describe('a phone with no copy', () => {
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
     expect(screen.queryByText(NOT_READY.en)).not.toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
   });
 
   it('offline after a failed open: "not ready" only once a later open finds no copy', async () => {
@@ -364,6 +403,8 @@ describe('a phone with no copy', () => {
     second.release();
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
     neverSaidNotReady();
   });
 });
@@ -383,13 +424,13 @@ const neverSaidItWasOpening = () => expect(frames.filter(f => f.beforeOpenText))
 describe.each(['en', 'gu'] as const)('before the copy is opened (%s)', language => {
   beforeEach(() => setLanguage(language));
 
-  it('a copy still not open: empty for 5 s, then "Opening…" with no action, then its real row', async () => {
+  it('a copy still not open: no bar for 5 s, then "Opening…" with no action, then its real row', async () => {
     await leaveCopyOnPhone();
     env.reachable = false;
     const open = holdOpen();
     await launch();
     await settle(4_900);
-    expectEmptyBar();
+    expectNoBar();
     neverSaidItWasOpening();
     await settle(100);
     expectSaid(OPENING[language], 'sync');
@@ -410,7 +451,7 @@ describe.each(['en', 'gu'] as const)('before the copy is opened (%s)', language 
     const open = holdOpen();
     await launch();
     await settle(BEFORE_OPENING_TEXT);
-    expectEmptyBar();
+    expectNoBar();
     open.release();
     await settle();
     expect(screen.getByText(OFFLINE_WITH_TIME[language])).toBeOnTheScreen();
@@ -455,6 +496,8 @@ describe.each(['en', 'gu'] as const)('before the copy is opened (%s)', language 
     third.release();
     await settle();
     expect(screen.getByText(UP_TO_DATE[language])).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
     expect(screen.queryByText(OPEN_FAILED[language])).not.toBeOnTheScreen();
     neverSaidNotReady();
   });
@@ -470,5 +513,7 @@ describe('before the copy is opened: a new phone whose load is slow', () => {
     start.release();
     await settle();
     expect(screen.getByText(UP_TO_DATE.en)).toBeOnTheScreen();
+    await settle(4_500);
+    expectNoBar();
   });
 });
