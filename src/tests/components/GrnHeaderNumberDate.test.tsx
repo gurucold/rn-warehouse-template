@@ -294,4 +294,31 @@ describe('WH-447: GRN number and date in the header', () => {
     expect(screen.getByTestId('date-picker-modal')).toBeOnTheScreen();
     expect(lastDatePickerProps?.visible).toBe(true);
   });
+
+  it('syncs numberDraft to the latest header.gr_no when auto-opened after a mount-time empty value (WH-447)', async () => {
+    const emptyHeader = grnFormReducer(undefined, resetForm()).header;
+    mockUseGRNFormOverride.current = baseForm({
+      header: { ...emptyHeader, gr_no: '', date: '2026-11-29T00:00:00Z' },
+      isGeneratingNumber: true,
+      validationErrors: {},
+    });
+    await render(<GrnHeaderStep mode="create" />, { wrapper: Safe });
+    expect(screen.queryByLabelText('GRN number')).not.toBeOnTheScreen();
+
+    const nextForm = baseForm({
+      header: { ...emptyHeader, gr_no: 'A0999', date: '2026-11-29T00:00:00Z' },
+      isGeneratingNumber: false,
+      validationErrors: { gr_no: 'GRN A0999 already exists' },
+    });
+    mockUseGRNFormOverride.current = nextForm;
+    await screen.rerender(<GrnHeaderStep mode="create" />);
+
+    const input = screen.getByLabelText('GRN number');
+    expect(input).toHaveDisplayValue('A0999');
+    const saveButton = screen.getByRole('button', { name: 'Save' });
+    expect(saveButton).toBeEnabled();
+
+    await user().press(saveButton);
+    expect(nextForm.handleGrNoChange).toHaveBeenCalledWith('A0999');
+  });
 });
