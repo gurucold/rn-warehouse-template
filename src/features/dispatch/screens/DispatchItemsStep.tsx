@@ -16,7 +16,7 @@ import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { StockReadError, useDispatchLinesTable } from '@/features/dispatch/components/DispatchLinesTable';
 import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { FIELD_BLOCK_ID, useRevealScrollRef } from '@/hooks/useRevealFocusedField';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -491,6 +491,19 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
         disabled: stepsLocked,
     });
     const lines = savedItems;
+    // Back from a GRN opened over the form (the GRN number link on a line): in an edit the stock is read again, since the
+    // GRN may have been changed. The form itself stays as it was; this screen stays mounted under the GRN.
+    const retryStockRef = useRef(lotStock.retry);
+    useEffect(() => {
+        retryStockRef.current = lotStock.retry;
+    });
+    const focusedBefore = useRef(false);
+    useFocusEffect(
+        useCallback(() => {
+            if (focusedBefore.current && !isCreateMode) retryStockRef.current();
+            focusedBefore.current = true;
+        }, [isCreateMode])
+    );
 
     const renderError = (message?: string) =>
         message ? (
