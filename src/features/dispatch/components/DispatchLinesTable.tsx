@@ -11,6 +11,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { createAppColumnHelper, useAppTable, type AppRow } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
+import { RowChevron } from '@/components/common/DetailTable';
 import {
   crowded,
   lastColumnAlone,
@@ -21,12 +22,12 @@ import {
   useTableLayout,
 } from '@/components/common/DetailTable';
 import { sourceColumnWidth, sourceText } from '@/components/dispatch-details/DispatchItemsTab';
-import { StatusTag } from '@/components/ui';
+import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { Pressable } from 'react-native';
 import { useDispatchLotStock } from '@/features/dispatch/hooks/useDispatchLotStock';
-import { useThemedStyles } from '@/hooks/useTheme';
+import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t as tr } from '@/i18n';
-import { getLanguage } from '@/i18n/language';
-import { space, type ThemeTokens } from '@/theme/tokens';
+import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import type { DispatchItemData, OrderLotAsk } from '@/types/dispatch.types';
 import { formatNumber, formatWeightEach } from '@/utils/formatters';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
@@ -55,6 +56,44 @@ const makeStyles = (t: ThemeTokens) => ({
   stackedGrn: {
     marginTop: space.xs,
   },
+  detailLine: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+  },
+  detailIcon: {
+    width: iconSize.md,
+    textAlign: 'center' as const,
+  },
+  detailActions: {
+    flexDirection: 'row' as const,
+    gap: space.sm,
+    marginTop: space.xs,
+  },
+  detailAction: {
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    paddingHorizontal: space.md,
+    borderRadius: radius.button,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+  },
+  detailActionPressed: {
+    backgroundColor: t.brand.subtle,
+  },
+  detailActionOff: {
+    opacity: t.interaction.disabledOpacity,
+  },
+  detailActionText: {
+    ...typography.subhead,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.tint,
+  },
+  detailRemoveText: {
+    ...typography.subhead,
+    fontWeight: fontWeight.semibold,
+    color: t.status.negative.text,
+  },
   // The total row's own rule is the wrapper's (border.divider); no second one
   totalRowPlain: {
     borderTopWidth: 0,
@@ -76,64 +115,19 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 });
 
-/**
- * What a line says about itself, kept per line object and stock text: the screen-reader label naming the item, mark, GRN,
- * quantity, weight, rack, received quantity, stock and, in an order's dispatch, what the order asked.
- */
-function lineFactsCache() {
-  const cache = new WeakMap<DispatchItemData, Map<string, string>>();
-  return {
-    label: (item: DispatchItemData, index: number, stockText: string | null, orderAsk: string | null): string => {
-      let labels = cache.get(item);
-      if (!labels) {
-        labels = new Map();
-        cache.set(item, labels);
-      }
-      const key = `${index}|${stockText ?? ''}|${orderAsk ?? ''}`;
-      let label = labels.get(key);
-      if (label === undefined) {
-        label = [
-          tr(item.grnItems_package_mark ? 'dispatch.review.itemRowLabelWithMark' : 'dispatch.review.itemRowLabel', {
-            index: index + 1,
-            item: item.grnItems_item_name,
-            mark: item.grnItems_package_mark,
-            grn: formatIdentifier(item.grns_gr_no),
-            quantity: formatPackages(item.disp_quantity, item.grnItems_packaging),
-          }),
-          formatWeightEach(item.grnItems_weight),
-          tr('grn.item.rackWithValue', { rack: item.grnItems_rack?.trim() || EMPTY }),
-          tr('dispatch.details.received', { bags: formatPackages(item.grnItems_quantity, item.grnItems_packaging) }),
-          stockText,
-          orderAsk,
-        ]
-          .filter(Boolean)
-          .join(', ');
-        labels.set(key, label);
-      }
-      return label;
-    },
-  };
-}
-
 interface ItemCellProps {
   item: DispatchItemData;
-  /** "115 left", "120 in stock" or "Checking stock"; null when the stock could not be read. */
-  stockText: string | null;
   /** "WMWM8884/1,677", under the item when the GRN column is gone; null while it is a column. */
   source: string | null;
   /** The dispatched quantity under the item, right-aligned, when it has no column of its own. */
   qtyText: string | null;
-  /** What the order asked, under the quantity, when it differs. */
-  orderAsk: string | null;
   styles: LineStyles;
   table: TableStyles;
 }
 
 /** The Item cell of one line: name, mark, the tags (weight, rack, stock) and, when stacked, the GRN text and Qty. */
-const ItemCell = React.memo(function ItemCell({ item, stockText, source, qtyText, orderAsk, styles, table }: ItemCellProps) {
-  const weightText = formatWeightEach(item.grnItems_weight);
+const ItemCell = React.memo(function ItemCell({ item, source, qtyText, styles, table }: ItemCellProps) {
   const mark = item.grnItems_package_mark?.trim();
-  const rack = item.grnItems_rack?.trim();
   return (
     <>
       <Text style={table.primaryStrong}>{item.grnItems_item_name}</Text>
@@ -142,18 +136,12 @@ const ItemCell = React.memo(function ItemCell({ item, stockText, source, qtyText
           {mark}
         </Text>
       ) : null}
-      <View style={styles.itemTags}>
-        {weightText !== null && <StatusTag wrap status="neutral" label={weightText} icon="weight-kilogram" />}
-        <StatusTag wrap status="neutral" label={rack || EMPTY} accessibilityLabel={tr('grn.item.rackWithValue', { rack: rack || EMPTY })} icon="view-grid-outline" />
-        {stockText !== null && <StatusTag wrap status="neutral" label={stockText} icon="warehouse" />}
-      </View>
       {source !== null ? <Text style={[table.secondary, styles.stackedGrn]}>{source}</Text> : null}
       {qtyText !== null ? (
         <Text style={table.numberStrong} numberOfLines={1}>
           {qtyText}
         </Text>
       ) : null}
-      {orderAsk !== null ? <Text style={table.secondary}>{orderAsk}</Text> : null}
     </>
   );
 });
@@ -164,14 +152,19 @@ export interface DispatchLinesTableOptions {
   isCreateMode: boolean;
   /** A dispatch made from an order: what the order asked of each lot. */
   orderLots: Record<string, OrderLotAsk>;
-  /** A tap on a row opens its quantity panel. */
-  onRowPress: (item: DispatchItemData) => void;
+  /** "Edit" in an open row: opens the line's quantity panel. */
+  onEdit: (item: DispatchItemData) => void;
+  /** "Remove" in an open row: removes the line. */
+  onRemove: (item: DispatchItemData) => void;
+  /** The form is locked (the server is being asked what became of the save): no Edit or Remove. */
+  disabled?: boolean;
 }
 
-export function useDispatchLinesTable({ items, isCreateMode, orderLots, onRowPress }: DispatchLinesTableOptions) {
+export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, onRemove, disabled = false }: DispatchLinesTableOptions) {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const screen = useTableLayout();
+  const tokens = useTokens();
 
   // Fresh stock of every lot, one read per GRN (edit mode only)
   const stock = useDispatchLotStock(items, !isCreateMode);
@@ -199,9 +192,6 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onRowPre
     [orderLots]
   );
 
-  const language = getLanguage();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the labels are worded again when the language changes
-  const lineFacts = useMemo(() => lineFactsCache(), [language]);
   const lines = useMemo(() => [...items].reverse(), [items]);
 
   const totals = useMemo(() => {
@@ -231,10 +221,8 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onRowPre
           cell: ({ row: line }) => (
             <ItemCell
               item={line.original}
-              stockText={stockTextOf(line.original)}
               source={stacked ? sourceText({ grn_no: line.original.grns_gr_no, original_quantity: line.original.grnItems_quantity }) : null}
               qtyText={qtyUnder ? formatNumber(line.original.disp_quantity) : null}
-              orderAsk={orderAskOf(line.original)}
               styles={styles}
               table={table}
             />
@@ -265,8 +253,69 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onRowPre
   const tanstack = useAppTable({
     columns,
     data: lines,
+    getRowCanExpand: () => true,
     getRowId: (item) => item.unique_id,
   });
+
+  // An open row: the lines the old cell's tags held, then "Edit" and "Remove"
+  const detail = (item: DispatchItemData) => {
+    const weightText = formatWeightEach(item.grnItems_weight);
+    const rack = item.grnItems_rack?.trim();
+    const stockText = stockTextOf(item);
+    const orderAsk = orderAskOf(item);
+    const line = (icon: React.ComponentProps<typeof Icon>['name'], text: string, label?: string) => (
+      <View style={styles.detailLine}>
+        <Icon name={icon} size={iconSize.sm} color={tokens.icon.secondary} style={styles.detailIcon} />
+        <Text style={table.secondary} accessibilityLabel={label}>
+          {text}
+        </Text>
+      </View>
+    );
+    return (
+      <>
+        {weightText !== null ? line('weight-kilogram', weightText) : null}
+        {line('view-grid-outline', rack || EMPTY, tr('grn.item.rackWithValue', { rack: rack || EMPTY }))}
+        {stockText !== null ? line('warehouse', stockText) : null}
+        {orderAsk !== null ? line('clipboard-text-outline', orderAsk) : null}
+        <View style={styles.detailActions}>
+          <Pressable
+            style={({ pressed }) => [styles.detailAction, pressed && styles.detailActionPressed, disabled && styles.detailActionOff]}
+            onPress={() => onEdit(item)}
+            disabled={disabled}
+            accessibilityRole="button"
+            accessibilityLabel={tr('common.edit')}
+            accessibilityState={{ disabled }}
+            testID={`dispatch-items-edit-${item.unique_id}`}
+          >
+            <Text style={styles.detailActionText}>{tr('common.edit')}</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.detailAction, pressed && styles.detailActionPressed, disabled && styles.detailActionOff]}
+            onPress={() => onRemove(item)}
+            disabled={disabled}
+            accessibilityRole="button"
+            accessibilityLabel={tr('common.remove')}
+            accessibilityState={{ disabled }}
+            testID={`dispatch-items-remove-${item.unique_id}`}
+          >
+            <Text style={styles.detailRemoveText}>{tr('common.remove')}</Text>
+          </Pressable>
+        </View>
+      </>
+    );
+  };
+
+  // The closed row says the item, its mark, the GRN, what was received and the quantity; the open part follows it
+  const rowLabel = (item: DispatchItemData): string =>
+    [
+      item.grnItems_item_name,
+      item.grnItems_package_mark?.trim(),
+      tr('dispatch.grnSheet.grnNumbered', { number: formatIdentifier(item.grns_gr_no) }),
+      tr('dispatch.details.received', { bags: formatPackages(item.grnItems_quantity, item.grnItems_packaging) }),
+      formatPackages(item.disp_quantity, item.grnItems_packaging),
+    ]
+      .filter(Boolean)
+      .join(', ');
 
   const dataTable = (
     <DataTable
@@ -275,9 +324,10 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onRowPre
       rowStyle={styles.lineRow}
       headerOneLine={false}
       testID="dispatch-items-table"
-      onRowPress={(line: AppRow<DispatchItemData>) => onRowPress(line.original)}
+      renderDetail={(line: AppRow<DispatchItemData>) => detail(line.original)}
       rowTestID={(line) => `dispatch-items-line-${line.original.unique_id}`}
-      rowLabel={(line) => lineFacts.label(line.original, line.index, stockTextOf(line.original), orderAskOf(line.original))}
+      detailTestID={(line) => `dispatch-items-details-${line.original.unique_id}`}
+      rowLabel={(line) => rowLabel(line.original)}
     />
   );
 
@@ -294,6 +344,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onRowPre
         })}
         testID="dispatch-items-total"
       >
+        <RowChevron expandable={false} expanded={false} />
         <View style={table.grow}>
           <Text style={table.primaryStrong}>{tr('common.total')}</Text>
           <Text style={table.secondary}>{nb(stacked ? `${lineCount} · ${grnCount}` : lineCount)}</Text>

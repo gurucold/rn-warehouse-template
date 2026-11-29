@@ -492,7 +492,9 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
         items: savedItems,
         isCreateMode,
         orderLots,
-        onRowPress: (item) => void handleEditItem(item),
+        onEdit: (item) => void handleEditItem(item),
+        onRemove: handleDeleteItem,
+        disabled: stepsLocked,
     });
     const lines = savedItems;
 
@@ -542,23 +544,6 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     </Text>
                     <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
                 </Pressable>
-                {/* A saved line is removed from its open panel, beside the close ✕ */}
-                {editingItemId !== null ? (
-                    <Pressable
-                        style={({ pressed }) => [styles.iconButton, pressed && styles.rowPressed]}
-                        onPress={() => {
-                            const saved = savedItems.find((line) => line.unique_id === editingItemId);
-                            if (saved) handleDeleteItem(saved);
-                        }}
-                        disabled={stepsLocked}
-                        accessibilityRole="button"
-                        accessibilityLabel={tr('dispatch.items.removeLine', { item: currentItem.grnItems_item_name })}
-                        accessibilityState={{ disabled: stepsLocked }}
-                        testID="dispatch-items-remove-line"
-                    >
-                        <Icon name="trash-can-outline" size={iconSize.lg} color={t.icon.primary} />
-                    </Pressable>
-                ) : null}
                 <Pressable
                     style={({ pressed }) => [styles.iconButton, pressed && styles.rowPressed]}
                     onPress={editingItemId === null ? handleClearCurrentItem : handleCancelEdit}
