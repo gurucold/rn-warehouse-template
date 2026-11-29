@@ -15,6 +15,7 @@ import { resetBarGate } from '@/features/phone-copy/copyBarGate';
 import { resetSyncSnapshot, updateSyncSnapshot, type SyncSnapshot } from '@/features/phone-copy/syncStore';
 import { useCopyBarDisplay, useCopyBarGate, useCopyBarShown } from '@/features/phone-copy/useCopyBarShown';
 import { useRevealFocusedField, type RevealScrollRef, type KeyboardRevealTarget } from '@/hooks/useRevealFocusedField';
+import { BelowCopyBarContext } from '@/hooks/useBelowCopyBar';
 import { resetFacilityCapabilities } from '@/config/facilityCapabilities';
 import { setLanguage } from '@/i18n';
 import { motion, space } from '@/theme/tokens';
@@ -389,11 +390,20 @@ describe('Focused-field reveal on bar appearance and disappearance', () => {
     };
     jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(focusedInput as never);
 
-    function RevealHost() {
+    function RevealField() {
       const barRef = useRef({ measureInWindow: (cb: (x: number, y: number) => void) => cb(0, 600) } as never);
       const scrollRef = useRef<KeyboardRevealTarget>({ scrollForExtraHeightOnAndroid }) as RevealScrollRef;
       useRevealFocusedField(barRef, scrollRef, true, 0);
       return null;
+    }
+
+    function RevealHost() {
+      const copyBarShown = useCopyBarShown();
+      return (
+        <BelowCopyBarContext.Provider value={copyBarShown ? { top: 0, bottom: 0, left: 0, right: 0 } : null}>
+          <RevealField />
+        </BelowCopyBarContext.Provider>
+      );
     }
 
     resetSyncSnapshot(READY_CURRENT);
@@ -423,12 +433,21 @@ describe('Focused-field reveal on bar appearance and disappearance', () => {
     };
     jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(focusedInput as never);
 
-    function Harness() {
-      useCopyBarGate();
+    function RevealField() {
       const barRef = useRef({ measureInWindow: (cb: (x: number, y: number) => void) => cb(0, 600) } as never);
       const scrollRef = useRef<KeyboardRevealTarget>({ scrollForExtraHeightOnAndroid }) as RevealScrollRef;
       useRevealFocusedField(barRef, scrollRef, true, 0);
       return null;
+    }
+
+    function Harness() {
+      useCopyBarGate();
+      const copyBarShown = useCopyBarShown();
+      return (
+        <BelowCopyBarContext.Provider value={copyBarShown ? { top: 0, bottom: 0, left: 0, right: 0 } : null}>
+          <RevealField />
+        </BelowCopyBarContext.Provider>
+      );
     }
 
     resetSyncSnapshot({ ...READY_CURRENT, current: false, lastRunFailed: true });

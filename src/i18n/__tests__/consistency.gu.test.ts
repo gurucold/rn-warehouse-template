@@ -143,11 +143,11 @@ describe('calendar words', () => {
 describe('wizard step names have one source each', () => {
   it('follows the language at the time of the call', () => {
     expect(grnSteps().map(step => step.label)).toEqual(['GRN details', 'Items', 'Review']);
-    expect(dispatchSteps().map(step => step.label)).toEqual(['Dispatch details', 'Items', 'Review']);
+    expect(dispatchSteps().map(step => step.label)).toEqual(['Dispatch details', 'Items']);
     expect(invoiceSteps().map(step => step.label)).toEqual(['Invoice details', 'Items', 'Review']);
     setLanguage('gu');
     expect(grnSteps().map(step => step.label)).toEqual(['આવક પાવતીની વિગતો', 'આઇટમ', 'ચકાસણી']);
-    expect(dispatchSteps().map(step => step.label)).toEqual(['જાવકની વિગતો', 'આઇટમ', 'ચકાસણી']);
+    expect(dispatchSteps().map(step => step.label)).toEqual(['જાવકની વિગતો', 'આઇટમ']);
     expect(invoiceSteps().map(step => step.label)).toEqual(['ઇન્વૉઇસની વિગતો', 'આઇટમ', 'ચકાસણી']);
   });
 
