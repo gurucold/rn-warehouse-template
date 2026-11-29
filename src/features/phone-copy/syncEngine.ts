@@ -503,6 +503,10 @@ async function finishCatchUp(run: Run, page: SyncChanges, staged: boolean, loadD
   publish({ asOf: page.asOf, ...(whole.format !== undefined ? { format: whole.format } : {}) });
 }
 
+async function hasStagedReload(db: CopyDriver): Promise<boolean> {
+  return (await db.all("SELECT 1 FROM stage_changes WHERE kind = 'reload' LIMIT 1")).length > 0;
+}
+
 async function catchUp(run: Run): Promise<void> {
   publish({ running: 'changes' });
   const loadDone = (await meta(run.db, 'load_done')) !== null;
@@ -512,9 +516,10 @@ async function catchUp(run: Run): Promise<void> {
     const position = mark?.position ?? (await meta(run.db, 'position'));
     const copy = mark?.copy ?? (await meta(run.db, 'copy'));
     if (!position || !copy) throw new ReloadAllError('POSITION_AHEAD');
+    const afterReload = loadDone || (mark !== null && (await hasStagedReload(run.db)));
     let answer;
     try {
-      answer = await getSyncChanges(position, copy, run.stop);
+      answer = await getSyncChanges(position, copy, run.stop, { afterReload });
     } catch (error) {
       if (error instanceof SyncRefusedError && RELOAD_REFUSALS.includes(error.reason)) {
         logger.warn(`Changes refused (${error.reason}): the copy is loaded again`);

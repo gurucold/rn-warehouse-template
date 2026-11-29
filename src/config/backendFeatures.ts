@@ -87,6 +87,8 @@ export const INTRODUCED_BY_MIGRATION = {
   recentVehicles: 250,
   /** `list_own_sessions`: every person can see and sign out their own signed-in phones (WH-432; topic "own sessions list"; 251 is a placeholder, the number is written at assembly). */
   ownSessions: 251,
+  /** `p_after_reload` on `get_sync_changes` after first load or a staged reload: closes GRN-family rows across `get_sync_page` snapshots (WH-418; topic "sync grn atomic closure"; 252 is a placeholder, the number is written at assembly). */
+  syncAfterReload: 252,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 
