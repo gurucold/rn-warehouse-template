@@ -37,6 +37,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
 import WizardBottomBar from '@/components/WizardBottomBar';
+import { KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { belowDispatchedMessage } from '@/features/grn/offline-edit/belowDispatched';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
@@ -194,6 +195,8 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const recentLineId = useRef<string | null>(null);
   const hasSyncedFromRedux = useRef(false);
   const formRef = useRef<HorizontalItemFormRef>(null);
+  // Where the form's keyboard strip is drawn: on the keyboard's top edge (WH-442).
+  const stripSlotRef = useRef<KeyboardStripSlotHandle>(null);
 
   // The item as it was put into the form; `isItemDirty` compares the form with it.
   const baseline = useRef<ItemFormData>(currentItem);
@@ -485,6 +488,15 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     } finally {
       committing.current = false;
     }
+  };
+
+  /**
+   * The check mark, Done on Mark and Add item: saves the line and, when it was saved, puts the cursor in Item for the
+   * next line with the keyboard still up (WH-442). A refused save leaves the cursor where the alert sends it.
+   */
+  const saveAndContinue = async (): Promise<void> => {
+    const saved = await commitOpenItem();
+    if (saved) formRef.current?.startNextLine();
   };
 
   /**
@@ -1009,7 +1021,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           onFieldChange={updateFormField}
           onImagePick={handleCameraIconPress}
           onImageRemove={handleImageRemove}
-          onSaveItem={commitOpenItem}
+          stripSlot={stripSlotRef}
+          // After a save the cursor is in Item for the next line and the keyboard stays up (WH-442).
+          onSaveItem={() => { void saveAndContinue(); }}
           isQtyLocked={!isCreateMode && currentItemHasDispatches}
           onQtyLockedPress={handleQtyLockedPress}
           isItemLocked={itemLocked}
@@ -1038,7 +1052,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         onNext={() => requestExit({ to: 'review' })}
         // Add item runs the check mark's check; while a saved item is corrected the same button is Save changes. It
         // stays pressable when the line is incomplete: the tap shows what is missing (owner decision D7).
-        onAdd={newLineNotice ? undefined : () => { void commitOpenItem(); }}
+        onAdd={newLineNotice ? undefined : () => { void saveAndContinue(); }}
         addLabel={editingItemId ? tr('components.wizard.saveChanges') : undefined}
         addDisabled={isNavigating}
         addTestID="grn-items-add"
@@ -1057,6 +1071,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         lineLocks={lineLocks}
         removeBlockedReasons={removeBlockedReasons}
       />
+
+      {/* Drawn last, so it is over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
+      <KeyboardStripSlot ref={stripSlotRef} />
     </View>
   );
 }

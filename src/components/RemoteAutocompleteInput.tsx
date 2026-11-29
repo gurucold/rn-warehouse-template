@@ -19,16 +19,19 @@ import {
   Pressable,
   ActivityIndicator,
   StyleSheet,
-  ViewStyle,
   Platform,
   Keyboard,
-  StyleProp,
+  type ViewStyle,
+  type StyleProp,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { normalizeDigits, t as tr } from '@/i18n';
 import type { TextInputRef } from '@/types/nativeRefs';
+import { createLogger, loggableError } from '@/utils/logger';
+
+const log = createLogger('autocomplete');
 
 const DROPDOWN_MAX_HEIGHT = 200;
 const CLEAR_HIT_SLOP = (touchTarget - iconSize.md) / 2;
@@ -36,6 +39,20 @@ const CLEAR_HIT_SLOP = (touchTarget - iconSize.md) / 2;
 // ============================================================================
 // TYPES
 // ============================================================================
+
+/** What the keyboard strip needs to draw the suggestions and to act on a tap. */
+export interface AutocompleteStripState<T> {
+  /** The field has the cursor and something is typed: the strip has a row to show. */
+  active: boolean;
+  loading: boolean;
+  items: T[];
+  /** The text as typed. */
+  query: string;
+  /** Chooses a suggestion (the keyboard stays up). */
+  select: (item: T) => void;
+  /** The footer action ("Add item"), when the field has one. */
+  addNew?: () => void;
+}
 
 interface RemoteAutocompleteInputProps<T> {
   /** The display value (text in input) */
@@ -65,8 +82,13 @@ interface RemoteAutocompleteInputProps<T> {
   containerStyle?: StyleProp<ViewStyle>;
   /** Custom input style */
   inputStyle?: StyleProp<ViewStyle>;
-  /** Place suggestions in normal layout inside a clipping scroll container. */
-  suggestionPlacement?: 'overlay' | 'inline';
+  /**
+   * Where the suggestions go: `overlay` (a list under the field), `inline` (the same, in normal layout), or `strip`
+   * (nothing is drawn here; the suggestions go to `onStripChange` for the keyboard strip, STYLE_GUIDE §5.2).
+   */
+  suggestionPlacement?: 'overlay' | 'inline' | 'strip';
+  /** With `strip`: the choices as they now stand, whenever they change. `active` is false when the strip has nothing to show. */
+  onStripChange?: (state: AutocompleteStripState<T>) => void;
   /** Custom dropdown list style */
   listStyle?: StyleProp<ViewStyle>;
   /** Debounce delay in milliseconds */
@@ -121,6 +143,7 @@ function RemoteAutocompleteInputInner<T>({
   inputStyle,
   listStyle,
   suggestionPlacement = 'overlay',
+  onStripChange,
   debounceMs = 400,
   minChars = 1,
   readOnly = false,
@@ -170,11 +193,11 @@ function RemoteAutocompleteInputInner<T>({
   const hasValue = query.length > 0;
 
   // Sync internal query state when prop value changes
-  useEffect(() => {
-    if (value !== query) {
-      setQuery(value);
-    }
-  }, [value]);
+  const [syncedValue, setSyncedValue] = useState(value);
+  if (value !== syncedValue) {
+    setSyncedValue(value);
+    if (value !== query) setQuery(value);
+  }
 
   // Debounced search function
   const handleSearch = useCallback(
@@ -199,23 +222,27 @@ function RemoteAutocompleteInputInner<T>({
       setIsLoading(true);
 
       // Set new timeout
-      searchTimeoutRef.current = setTimeout(async () => {
+      searchTimeoutRef.current = setTimeout(() => {
         searchTimeoutRef.current = null;
-        try {
-          const results = await fetchData(normalizeDigits(text));
-          if (!isCurrent()) return;
-          setSuggestions(results);
-        } catch (err) {
-          if (!isCurrent()) return;
-          console.error('Autocomplete search failed:', err);
-          setSuggestions([]);
-        } finally {
-          if (isCurrent()) setIsLoading(false);
-        }
+        void (async () => {
+          try {
+            const results = await fetchData(normalizeDigits(text));
+            if (!isCurrent()) return;
+            setSuggestions(results);
+          } catch (err) {
+            if (!isCurrent()) return;
+            log.warn('Autocomplete search failed', loggableError(err));
+            setSuggestions([]);
+          } finally {
+            if (isCurrent()) setIsLoading(false);
+          }
+        })();
       }, debounceMs);
     },
     [fetchData, minChars, debounceMs, cancelPendingSearch, onTextChange]
   );
+
+  const onStrip = suggestionPlacement === 'strip';
 
   const handleSelectItem = (item: T) => {
     cancelPendingSearch();
@@ -223,7 +250,8 @@ function RemoteAutocompleteInputInner<T>({
     onSelect(item);
     setSuggestions([]);
     setShowList(false);
-    Keyboard.dismiss();
+    // The strip is for entering line after line: the keyboard stays up (WH-442).
+    if (!onStrip) Keyboard.dismiss();
   };
 
   const pressFooterAction = () => {
@@ -234,6 +262,34 @@ function RemoteAutocompleteInputInner<T>({
     Keyboard.dismiss();
     footerAction.onPress(query);
   };
+
+  // The strip's actions are read through a ref, so what the strip holds stays the same between renders and a change
+  // is reported only when the choices themselves change.
+  const stripActions = useRef({ select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined });
+  useEffect(() => {
+    stripActions.current = { select: handleSelectItem, addNew: footerAction ? pressFooterAction : undefined };
+  });
+  const hasFooter = Boolean(footerAction);
+  const stripActive = onStrip && isFocused && showList && query.length >= minChars;
+  const stripSelect = useCallback((item: T) => stripActions.current.select(item), []);
+  const stripAddNew = useCallback(() => stripActions.current.addNew?.(), []);
+  useEffect(() => {
+    if (!onStrip) return;
+    onStripChange?.({
+      active: stripActive,
+      loading: isLoading,
+      items: suggestions,
+      query,
+      select: stripSelect,
+      addNew: hasFooter ? stripAddNew : undefined,
+    });
+  }, [onStrip, onStripChange, stripActive, isLoading, suggestions, query, hasFooter, stripSelect, stripAddNew]);
+  // The field goes away: the strip has nothing to show.
+  useEffect(() => () => {
+    onStripChange?.({ active: false, loading: false, items: [], query: '', select: () => undefined });
+    // Only when the field goes away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const footerRow = footerAction ? (
     <Pressable

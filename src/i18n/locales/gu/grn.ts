@@ -1,6 +1,6 @@
 /** Gujarati text: grn. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { grn as source } from '../en/grn';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const grn: Translation<typeof source> = {
   offline: {
@@ -129,6 +129,10 @@ export const grn: Translation<typeof source> = {
     weightInputLabel: 'દરેકનું વજન, કિલોમાં',
     weightUnit: 'કિલો',
     floor: 'માળ',
+    floorPart: 'માળ, {{value}}',
+    chamberPart: 'ચેમ્બર, {{value}}',
+    partNotChosen: 'પસંદ નથી',
+    partHint: 'કીબોર્ડ ઉપર વિકલ્પો બતાવે છે',
     mark: 'માર્કો',
     addMarkPhoto: 'માર્કાનો ફોટો ઉમેરો',
     removeMarkPhoto: 'માર્કાનો ફોટો {{position}} કાઢી નાખો',
