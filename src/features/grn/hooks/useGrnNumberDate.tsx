@@ -170,7 +170,7 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   };
 
   const date = header.date || toLocalISODate(new Date());
-  const number = header.gr_no ? formatIdentifier(header.gr_no) : '';
+  const number = formatIdentifier(header.gr_no);
   // A saved GRN's number may not be changed: shown with a lock, a tap says why (design section 8).
   const numberLocked = !isCreateMode && !editingUnsent;
 
