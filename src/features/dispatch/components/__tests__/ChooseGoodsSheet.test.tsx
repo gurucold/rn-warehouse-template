@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import { Keyboard } from 'react-native';
-import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
 import {
   getCustomerGRNsWithStock,
@@ -153,10 +153,10 @@ it('narrows by pad digit (auto-opening a sole match) and toggles between abc tex
   expect(await screen.findByText('Apple · 227 boxes')).toBeOnTheScreen();
 
   // Switch to "abc" text search and back to "Number pad"
-  await user.press(screen.getByTestId('choose-goods-abc'));
+  await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
   expect(screen.getByPlaceholderText('GRN no., item or mark')).toBeOnTheScreen();
 
-  await user.press(screen.getByTestId('choose-goods-dialpad'));
+  await user.press(screen.getByRole('button', { name: 'Number pad' }));
   expect(screen.getByRole('button', { name: 'Enter GRN digit 2' })).toBeOnTheScreen();
 });
 
@@ -177,21 +177,21 @@ it('clears text filter on dialpad button and keyboardDidHide so hidden GRNs reap
   await screen.findByRole('button', { name: /GRN A0299.*Mango/ });
 
   // Filter by "apple" in abc mode -> A0299 (Mango) is hidden
-  await user.press(screen.getByTestId('choose-goods-abc'));
-  await fireEvent.changeText(screen.getByPlaceholderText('GRN no., item or mark'), 'apple');
+  await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
+  await user.type(screen.getByPlaceholderText('GRN no., item or mark'), 'apple');
   expect(screen.getByText('Apple · 227 boxes')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
 
   // Tapping dialpad clears text and brings back number pad + A0299
-  await user.press(screen.getByTestId('choose-goods-dialpad'));
+  await user.press(screen.getByRole('button', { name: 'Number pad' }));
   expect(screen.getByRole('button', { name: 'Enter GRN digit 2' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: /GRN A0299/ })).toBeOnTheScreen();
 
   // Re-open abc -> input is empty; filter again, then emit keyboardDidHide -> pad returns + A0299 reappears
-  await user.press(screen.getByTestId('choose-goods-abc'));
+  await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
   const searchInput = screen.getByPlaceholderText('GRN no., item or mark');
   expect(searchInput).toHaveDisplayValue('');
-  await fireEvent.changeText(searchInput, 'apple');
+  await user.type(searchInput, 'apple');
   expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
 
   await act(async () => {
@@ -222,7 +222,7 @@ it('clears the pad query when tapping abc so text search covers all loaded GRNs 
   await waitFor(() => expect(searchGRNNumbers).toHaveBeenCalledWith('2', 'c1', undefined));
   expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
 
-  await user.press(screen.getByTestId('choose-goods-abc'));
-  await fireEvent.changeText(screen.getByPlaceholderText('GRN no., item or mark'), 'mango');
+  await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
+  await user.type(screen.getByPlaceholderText('GRN no., item or mark'), 'mango');
   expect(await screen.findByText('Mango · 40 crates')).toBeOnTheScreen();
 });

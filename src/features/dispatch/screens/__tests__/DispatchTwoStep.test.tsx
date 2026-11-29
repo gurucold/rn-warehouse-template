@@ -386,8 +386,8 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
         | undefined;
     await act(async () => { focusStockCb()?.(); });
 
-    await user.press(screen.getByTestId('dispatch-items-line-u1'));
-    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    await user.press(screen.getByRole('button', { name: /^GRN A0298, Received 50 boxes/ }));
+    await user.press(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByText('45 in stock')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Dispatch all 45' })).toBeOnTheScreen();
 
@@ -415,8 +415,8 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
     expect(await screen.findByText('45 in stock')).toBeOnTheScreen();
 
     const qtyInput = screen.getByLabelText('Boxes to dispatch');
-    await fireEvent.changeText(qtyInput, '30');
-    await act(async () => { qtyInput.props.onSubmitEditing(); });
+    await user.clear(qtyInput);
+    await user.type(qtyInput, '30', { submitEditing: true });
     expect(mockForm.updateFormItem).toHaveBeenCalledWith('u1', expect.objectContaining({ disp_quantity: 30, grnItems_stock: 40 }));
 
     // 2. Live stock lower than stale (10 stale + 5 held = 15 old max; 2 live + 5 held = 7 new max)
@@ -435,15 +435,15 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
 
     await render(<DispatchItemsStep mode="edit" />);
     await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
-    await user.press(screen.getByTestId('dispatch-items-line-u1'));
-    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    await user.press(screen.getByRole('button', { name: /^GRN A0298, Received 50 boxes/ }));
+    await user.press(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByText('7 in stock')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Dispatch all 7' })).toBeOnTheScreen();
 
     const lowerQtyInput = screen.getByLabelText('Boxes to dispatch');
-    await fireEvent.changeText(lowerQtyInput, '10');
+    await user.clear(lowerQtyInput);
+    await user.type(lowerQtyInput, '10', { submitEditing: true });
     expect(screen.getByText('Enter 7 boxes or fewer. That is the original stock.')).toBeOnTheScreen();
-    await act(async () => { lowerQtyInput.props.onSubmitEditing(); });
     expect(mockForm.updateFormItem).not.toHaveBeenCalled();
   });
 });
