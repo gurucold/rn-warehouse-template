@@ -259,7 +259,8 @@ function RemoteAutocompleteInputInner<T>({
     cancelPendingSearch();
     setIsLoading(false);
     setShowList(false);
-    Keyboard.dismiss();
+    // On the strip the keyboard stays up (WH-442); the sheet that opens returns the cursor to the field.
+    if (!onStrip) Keyboard.dismiss();
     footerAction.onPress(query);
   };
 
@@ -441,7 +442,7 @@ function RemoteAutocompleteInputInner<T>({
       )}
 
       {/* Floating Suggestions List */}
-      {showList && suggestions.length > 0 && (
+      {!onStrip && showList && suggestions.length > 0 && (
         <View style={[styles.dropdownContainer, suggestionPlacement === 'inline' && styles.dropdownInline, listStyle]}>
           <FlatList
             data={suggestions}
@@ -470,7 +471,7 @@ function RemoteAutocompleteInputInner<T>({
       )}
 
       {/* Empty State */}
-      {showList && !isLoading && suggestions.length === 0 && query.length >= minChars && (
+      {!onStrip && showList && !isLoading && suggestions.length === 0 && query.length >= minChars && (
         <View
           style={[styles.dropdownContainer, suggestionPlacement === 'inline' && styles.dropdownInline, listStyle, styles.emptyState]}
           accessibilityLiveRegion="polite"

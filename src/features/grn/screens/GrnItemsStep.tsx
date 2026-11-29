@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
-  Keyboard,
   Vibration,
   Platform,
 } from 'react-native';
@@ -499,6 +498,19 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const saveAndContinue = async (): Promise<void> => {
     const saved = await commitOpenItem();
     if (saved) formRef.current?.startNextLine();
+  };
+
+  /** The strip's "Review" while Mark holds a value: saves the line, then opens step 3. A refused save stays on the step. */
+  const saveAndReview = async (): Promise<void> => {
+    const now = latest.current;
+    if (now.isNavigating) return;
+    // A line nothing was entered in is not checked: Review opens with the saved lines (none: its own message).
+    if (!isItemDirty(now.currentItem, baseline.current)) {
+      continueTo({ to: 'review' }, now.savedItems);
+      return;
+    }
+    const lines = await commitOpenItem();
+    if (lines) continueTo({ to: 'review' }, lines);
   };
 
   /**
@@ -1026,6 +1038,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           stripSlot={stripSlotRef}
           // After a save the cursor is in Item for the next line and the keyboard stays up (WH-442).
           onSaveItem={() => { void saveAndContinue(); }}
+          onReviewItem={() => { void saveAndReview(); }}
           isQtyLocked={!isCreateMode && currentItemHasDispatches}
           onQtyLockedPress={handleQtyLockedPress}
           isItemLocked={itemLocked}
@@ -1038,10 +1051,8 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           isEditing={!!editingItemId}
           editingItemNumber={editingItemNumber}
           savedItemsCount={savedItems.length}
-          onViewAll={() => {
-            Keyboard.dismiss();
-            setTimeout(() => setShowItemsSummarySheet(true), 100);
-          }}
+          // The keyboard stays up on this step: nothing here closes it (Design 2.6).
+          onViewAll={() => setShowItemsSummarySheet(true)}
         />
       </View>
 

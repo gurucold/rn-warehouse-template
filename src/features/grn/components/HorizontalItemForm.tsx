@@ -168,6 +168,8 @@ interface HorizontalItemFormProps {
     onImagePick: () => void;
     onImageRemove: (imageId: string) => void;
     onSaveItem: () => void;
+    /** Saves the line and opens step 3: the strip's "Review" while Mark holds a value. */
+    onReviewItem?: () => void;
     onViewAll?: () => void;
     isQtyLocked?: boolean;
     onQtyLockedPress?: () => void;
@@ -209,6 +211,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             onImagePick,
             onImageRemove,
             onSaveItem,
+            onReviewItem,
             onViewAll,
             isQtyLocked,
             onQtyLockedPress,
@@ -494,6 +497,37 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                         : rackPresets.chamber.map((chamber) =>
                             renderChip(chamber, selectedChamber === chamber, () => handleChamberSelect(chamber), tr('common.chamber'), 'chamber'))}
                 </KeyboardStrip>
+            );
+        } else if (!blockedNotice && focusedField === 'package_mark' && !!currentItem.package_mark?.trim()) {
+            // Mark holds a value: the two ways on, the bottom bar's actions brought above the keyboard (Design 2.2).
+            stripContent = (
+                <KeyboardStrip
+                    testID="grn-keyboard-strip"
+                    trailing={
+                        <View style={styles.markActions}>
+                            <Pressable
+                                style={({ pressed }) => [styles.markAction, styles.markActionSecondary, pressed && styles.chipPressed]}
+                                onPress={onSaveItem}
+                                accessibilityRole="button"
+                                accessibilityLabel={tr('components.wizard.addItem')}
+                                testID="grn-strip-add-item"
+                            >
+                                <Icon name="plus" size={iconSize.sm} color={t.brand.tint} />
+                                <Text style={styles.markActionSecondaryText} maxFontSizeMultiplier={1.6}>{tr('components.wizard.addItem')}</Text>
+                            </Pressable>
+                            <Pressable
+                                style={({ pressed }) => [styles.markAction, styles.markActionPrimary, pressed && styles.markActionPrimaryPressed]}
+                                onPress={onReviewItem}
+                                accessibilityRole="button"
+                                accessibilityLabel={tr('components.wizard.review')}
+                                testID="grn-strip-review"
+                            >
+                                <Text style={styles.markActionPrimaryText} maxFontSizeMultiplier={1.6}>{tr('components.wizard.review')}</Text>
+                                <Icon name="chevron-right" size={iconSize.sm} color={t.brand.onFill} />
+                            </Pressable>
+                        </View>
+                    }
+                />
             );
         }
         // The screen's slot draws it over the keyboard's top edge; without a slot it is drawn at the bottom of the form.
@@ -1362,6 +1396,41 @@ const makeStyles = (t: ThemeTokens) => ({
     chipTextSelected: {
         color: t.brand.tint,
         fontWeight: fontWeight.semibold,
+    },
+    markActions: {
+        flexDirection: 'row' as const,
+        alignItems: 'center' as const,
+        columnGap: space.sm,
+    },
+    markAction: {
+        flexDirection: 'row' as const,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+        columnGap: space.xs,
+        minHeight: touchTarget,
+        paddingHorizontal: space.md,
+        borderRadius: radius.button,
+    },
+    markActionSecondary: {
+        borderWidth: 1,
+        borderColor: t.border.button,
+        backgroundColor: t.surface.card,
+    },
+    markActionSecondaryText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.tint,
+    },
+    markActionPrimary: {
+        backgroundColor: t.brand.fill,
+    },
+    markActionPrimaryPressed: {
+        backgroundColor: t.brand.fillPressed,
+    },
+    markActionPrimaryText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.onFill,
     },
     rackPreviewInline: {
         ...typography.footnote,
