@@ -137,7 +137,6 @@ function requireOwnSessionsGate(): number {
 
 function getSignedInDevicesScreen(): React.ComponentType {
   const screenPath: string = '../../../../app/signed-in-devices';
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const mod = require(screenPath) as { default?: React.ComponentType };
   if (typeof mod?.default !== 'function') {
     throw new Error('Expected app/signed-in-devices.tsx to export a default React component');
