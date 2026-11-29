@@ -130,7 +130,7 @@ const shown = () => ({
   weight: (field('Weight each, in kilograms').props as { value: string }).value,
   rackText: (field('Rack').props as { value: string }).value,
   mark: (field('Mark').props as { value: string }).value,
-  chips: screen.queryAllByRole('radio', { selected: true }).map((node) => node.props.accessibilityLabel as string),
+  rackParts: screen.getAllByHintText('Shows the choices above the keyboard').map((node) => node.props.accessibilityLabel as string),
 });
 /** The rows of the saved-items sheet, top to bottom; none while the sheet is closed. */
 const savedRows = () => screen.queryAllByHintText('Opens this item for editing');
@@ -156,7 +156,7 @@ async function reopenRowOne() {
   expect(screen.getByText('Editing item')).toBeOnTheScreen();
   expect(screen.getByText('Item 1 · Fictional potato')).toBeOnTheScreen();
   expect(screen.getByText('11 Bag')).toBeOnTheScreen();
-  expect(shown()).toEqual({ quantity: '11', weight: '50', rackText: 'ROW 3', mark: 'M1', chips: ['Floor F1', 'Chamber C4'] });
+  expect(shown()).toEqual({ quantity: '11', weight: '50', rackText: 'ROW 3', mark: 'M1', rackParts: ['Floor, F1', 'Chamber, C4'] });
 }
 
 const pressNext = () => user.press(control('Review'));
