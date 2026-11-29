@@ -295,6 +295,33 @@ describe('WH-442: GrnItemsStep keyboard bar & untouched line behaviour', () => {
   });
 });
 
+describe('WH-448: which weight message shows on an unlocked weight', () => {
+  const press = async () => {
+    await user().press(screen.getByRole('button', { name: 'Save receipt item' }));
+    await flushMicrotasks();
+  };
+
+  it.each(['-5', '2.5', 'abc'])('"%s" shows the whole-number message, not "required", and is not saved', async (typed) => {
+    await mountStep('create');
+    await fillValidItem({ skipWeight: true });
+    await fireEvent.changeText(screen.getByLabelText('Weight each, in kilograms'), typed);
+    await press();
+    expect(mockStore.getState().grnForm.items).toHaveLength(0);
+    expect(screen.getByText('Weight must be a whole number')).toBeOnTheScreen();
+    expect(screen.queryByText('Weight each is required')).not.toBeOnTheScreen();
+  });
+
+  it.each(['', '0', '00', '0.0', '-0', '૦'])('"%s" shows "required" and is not saved', async (typed) => {
+    await mountStep('create');
+    await fillValidItem({ skipWeight: true });
+    if (typed !== '') await fireEvent.changeText(screen.getByLabelText('Weight each, in kilograms'), typed);
+    await press();
+    expect(mockStore.getState().grnForm.items).toHaveLength(0);
+    expect(screen.getByText('Weight each is required')).toBeOnTheScreen();
+    expect(screen.queryByText('Weight must be a whole number')).not.toBeOnTheScreen();
+  });
+});
+
 describe('WH-446: Mark, Floor, Chamber and Weight required on GRN item', () => {
   it.each([
     ['create', false],
