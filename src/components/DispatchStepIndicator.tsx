@@ -42,8 +42,6 @@ export interface DispatchStepIndicatorProps {
   onNumberPress?: () => void;
   /** A tap on the date; leave out and the date is plain text (a locked date). */
   onDatePress?: () => void;
-  /** A second line under the number and date: "Customer · Vehicle". */
-  contextLine?: string;
   onStepPress?: (stepNumber: number) => void;
   /** First step of a new dispatch: what the Android Back key does (see GenericStepIndicatorHeader). */
   backOnFirstStep?: GenericStepIndicatorHeaderProps['backOnFirstStep'];
@@ -64,7 +62,6 @@ export const DispatchStepIndicator: React.FC<DispatchStepIndicatorProps> = ({
   dispDate,
   onNumberPress,
   onDatePress,
-  contextLine,
   onStepPress,
   backOnFirstStep,
   isEditMode = false,
@@ -98,7 +95,7 @@ export const DispatchStepIndicator: React.FC<DispatchStepIndicatorProps> = ({
       mode={isEditMode ? 'edit' : 'create'}
       entityName={isEditMode ? t('dispatch.wizard.editTitle') : t('dispatch.wizard.createTitle')}
       entityIdSlot={idLine}
-      contextLine={contextLine}
+      entityIcon="truck-delivery-outline"
       cancelTitle={cancelTitle ?? (isEditMode ? t('dispatch.wizard.discardChangesTitle') : t('dispatch.wizard.discardTitle'))}
       cancelMessage={cancelMessage ?? (isEditMode ? t('dispatch.wizard.discardChangesMessage') : t('dispatch.wizard.discardDetailsMessage'))}
       discardText={isEditMode ? t('dispatch.wizard.discardChanges') : t('dispatch.wizard.discardDispatch')}

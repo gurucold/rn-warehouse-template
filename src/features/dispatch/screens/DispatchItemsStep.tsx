@@ -8,6 +8,7 @@
  * Uses useDispatchForm for form state and useDispatchSave for the save.
  */
 
+import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import type { RefObject } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, Platform, Vibration, Keyboard, AccessibilityInfo } from 'react-native';
@@ -20,6 +21,7 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { DispatchStepIndicator, dispatchSteps } from '@/components/DispatchStepIndicator';
 import SwipeableFormStep from '@/components/SwipeableFormStep';
 import WizardBottomBar from '@/components/WizardBottomBar';
+import { useKeyboardShown } from '@/hooks/useKeyboardShown';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
@@ -102,6 +104,8 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
 
     // The save moved here from the Review step, and the header's number and date buttons are on this step too.
     const save = useDispatchSave(form, id);
+    // While the keyboard is up the bottom bar and its note are not shown: the strip's "Add" saves the line (design section 9).
+    const keyboardShown = useKeyboardShown();
     const numberDate = useDispatchNumberDate(form);
 
     // Refs
@@ -576,6 +580,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                             placeholder={packNounCapital(packaging)}
                             placeholderTextColor={t.text.placeholder}
                             keyboardType="number-pad"
+                            {...NO_SUGGESTIONS}
                             // The keyboard's "Next" key saves the line.
                             returnKeyType="next"
                             submitBehavior="submit"
@@ -715,7 +720,6 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
 
     const createLabel = isCreateMode ? tr('dispatch.review.createDispatch') : tr('dispatch.review.saveChanges');
     const createBusyLabel = isReloading ? tr('dispatch.form.loading') : isCreateMode ? tr('dispatch.review.creating') : tr('dispatch.review.savingChanges');
-    const contextLine = [header.customer_name, header.registration].filter(Boolean).join(' · ');
 
     return (
         <View style={styles.container}>
@@ -738,7 +742,6 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                 // An edited dispatch asks before the X only when something was changed since it opened; Back here goes to the step before.
                 backOnFirstStep={isCreateMode ? undefined : { hasData: editChanged || itemFormIsDirty(), enabled: false, exitRoute: '/(tabs)/dispatch' }}
                 {...numberDate.indicator}
-                contextLine={contextLine}
                 // No step circles while locked
                 onStepPress={stepsLocked ? undefined : handleStepIndicatorPress}
                 isEditMode={!isCreateMode}
@@ -796,13 +799,14 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                 </KeyboardAwareScrollView>
             </SwipeableFormStep>
 
-            {panelOpen ? (
+            {panelOpen && !keyboardShown ? (
                 <Text style={styles.finishNote} accessibilityLiveRegion="polite" testID="dispatch-items-finish-open">
                     {tr('dispatch.items.finishOpenItem')}
                 </Text>
             ) : null}
 
             {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. Not while a line is open: it is saved with "Add" on the keyboard strip or the keyboard's Next key, or given up with its X. */}
+            {keyboardShown ? null : (
             <WizardBottomBar
                 currentStep={DISPATCH_STEP_NUMBERS.ITEMS}
                 totalSteps={DISPATCH_STEP_COUNT}
@@ -819,6 +823,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                 isLoading={save.isBusy}
                 needsConnectionTestID={save.needsConnection ? 'dispatch-form-bottom-bar-needs-connection' : undefined}
             />
+            )}
 
             {/* Drawn over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
             <KeyboardStripSlot ref={stripSlotRef} />

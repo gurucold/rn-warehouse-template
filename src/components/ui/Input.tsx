@@ -11,6 +11,7 @@
  * - 44pt minimum touch target
  */
 
+import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useCallback, useState, useRef } from 'react';
 import {
   View,
@@ -227,6 +228,7 @@ export function Input({
         ) : null}
 
         <TextInput
+          {...(numeric ? NO_SUGGESTIONS : null)}
           {...textInputProps}
           ref={setRefs}
           value={numeric ? localizeDigits(currentValue) : currentValue}

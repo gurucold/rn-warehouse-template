@@ -1,3 +1,4 @@
+import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useRef, useCallback, useEffect, useImperativeHandle, forwardRef, useState, type ReactNode, type RefObject } from 'react';
 import { itemWithPackaging } from '@/utils/packagingWord';
 import { AddItemSheet } from './AddItemSheet';
@@ -795,6 +796,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholder={formatNumber(0)}
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
+                                {...NO_SUGGESTIONS}
                                 returnKeyType="next"
                                 onSubmitEditing={() => focusNext('qty')}
                                 submitBehavior="submit"
@@ -858,6 +860,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholder={formatNumber(0)}
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
+                                {...NO_SUGGESTIONS}
                                 returnKeyType="next"
                                 onSubmitEditing={() => focusNext('weight')}
                                 submitBehavior="submit"

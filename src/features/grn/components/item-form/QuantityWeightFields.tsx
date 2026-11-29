@@ -8,6 +8,7 @@
  * @module features/grn/components/item-form/QuantityWeightFields
  */
 
+import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { forwardRef, useImperativeHandle, useRef, useState, useCallback } from 'react';
 import { View, Text, TextInput, Keyboard, Platform, Pressable, StyleSheet } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -145,6 +146,7 @@ export const QuantityWeightFields = forwardRef<QuantityWeightFieldsRef, Quantity
               placeholder={formatNumber(0)}
               placeholderTextColor={t.text.placeholder}
               keyboardType="numeric"
+              {...NO_SUGGESTIONS}
               returnKeyType="next"
               onSubmitEditing={handleQtySubmit}
               blurOnSubmit={false}
@@ -190,6 +192,7 @@ export const QuantityWeightFields = forwardRef<QuantityWeightFieldsRef, Quantity
               placeholder={formatNumber(0)}
               placeholderTextColor={t.text.placeholder}
               keyboardType="numeric"
+              {...NO_SUGGESTIONS}
               returnKeyType="next"
               onSubmitEditing={onWeightSubmit}
               blurOnSubmit={false}

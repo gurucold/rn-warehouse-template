@@ -23,6 +23,7 @@
  * becomes meanwhile (a form that reformats or drops its entry cannot change what is being typed);
  * after the blur it shows `value` again. A cell that unmounts while focused lets go of the focus.
  */
+import { NO_SUGGESTIONS } from '@/constants/noSuggestions';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
@@ -163,6 +164,7 @@ export function EditableNumberCell({
           maxFontSizeMultiplier={CELL_MAX_FONT_SCALE}
           {...rest}
           keyboardType="decimal-pad"
+          {...NO_SUGGESTIONS}
           returnKeyType={returnKeyType}
           value={localizeDigits(own.shown)}
           onChangeText={(text) => own.change(normalizeDigits(text))}

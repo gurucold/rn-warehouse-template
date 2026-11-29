@@ -92,6 +92,11 @@ export interface GenericStepIndicatorHeaderProps {
   entityIdSlot?: React.ReactNode;
   /** A second quiet line under the name ("Muhaib Fruit Company · GJ01AB1234"), one line with an ellipsis. */
   contextLine?: string;
+  /**
+   * An icon drawn in place of the title word, spoken as `entityName` and read as the row's header (not a button); with it,
+   * the current step name and the progress bar are left out and the header is one row (Dispatch form, WH-444).
+   */
+  entityIcon?: React.ComponentProps<typeof Icon>['name'];
   /** Title for cancel confirmation alert */
   cancelTitle?: string;
   /** Message for cancel confirmation alert */
@@ -171,6 +176,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   entityId,
   entityIdSlot,
   contextLine,
+  entityIcon,
   cancelTitle,
   discardText,
   cancelMessage: cancelMessageProp,
@@ -371,11 +377,17 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
           >
             <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
           </Pressable>
-          <View style={styles.entityTextContainer}>
+          <View style={[styles.entityTextContainer, !!entityIcon && styles.entityTextRow]}>
             {/* Two lines: the wider step targets leave the title less room, and "Edit invoice" or a Gujarati title would be cut at 320 dp */}
-            <Text style={styles.entityName} numberOfLines={TITLE_LINES} accessibilityRole="header">
-              {entityName}
-            </Text>
+            {entityIcon ? (
+              <View style={styles.entityIconBox} accessible accessibilityRole="header" accessibilityLabel={entityName}>
+                <Icon name={entityIcon} size={iconSize.md} color={t.icon.secondary} />
+              </View>
+            ) : (
+              <Text style={styles.entityName} numberOfLines={TITLE_LINES} accessibilityRole="header">
+                {entityName}
+              </Text>
+            )}
             {entityIdSlot ??
               (entityId && (
                 <Text style={styles.entityIdText} numberOfLines={1}>
@@ -408,27 +420,29 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
         </View>
 
         {/* Current step name (phones show only this one) */}
-        {current && (
+        {current && !entityIcon && (
           <Text style={styles.currentStepText} numberOfLines={2}>
             {tr('components.steps.currentStep', { step: currentStep, total: steps.length, name: current.label })}
           </Text>
         )}
 
         {/* Progress */}
-        <View
-          style={styles.progressBarBackground}
-          accessible={true}
-          accessibilityRole="progressbar"
-          accessibilityLabel={tr('components.steps.progressLabel', { step: currentStep, total: steps.length })}
-          accessibilityValue={{
-            min: 0,
-            max: 100,
-            now: progressPercentage,
-            text: tr('components.steps.percentComplete', { percent: progressPercentage }),
-          }}
-        >
-          <View style={[styles.progressBarFill, { width: `${progressPercentage}%` }]} />
-        </View>
+        {!entityIcon && (
+          <View
+            style={styles.progressBarBackground}
+            accessible={true}
+            accessibilityRole="progressbar"
+            accessibilityLabel={tr('components.steps.progressLabel', { step: currentStep, total: steps.length })}
+            accessibilityValue={{
+              min: 0,
+              max: 100,
+              now: progressPercentage,
+              text: tr('components.steps.percentComplete', { percent: progressPercentage }),
+            }}
+          >
+            <View style={[styles.progressBarFill, { width: `${progressPercentage}%` }]} />
+          </View>
+        )}
       </View>
     </>
   );
@@ -471,6 +485,16 @@ const makeStyles = (t: ThemeTokens) => ({
   entityName: {
     ...typography.headline,
     color: t.text.primary,
+  },
+  entityTextRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    flexWrap: 'wrap' as const,
+    columnGap: space.sm,
+  },
+  entityIconBox: {
+    alignItems: 'flex-start' as const,
+    justifyContent: 'center' as const,
   },
   entityIdText: {
     ...typography.footnote,
