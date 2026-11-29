@@ -644,13 +644,15 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                 </KeyboardAwareScrollView>
             </SwipeableFormStep>
 
-            {/* Same bottom bar as every wizard step (guide §14.3); Next validates like the swipe */}
-            <WizardBottomBar
-                currentStep={1}
-                totalSteps={DISPATCH_STEP_COUNT}
-                scrollRef={scrollRef}
-                onNext={goNext}
-            />
+            {/* Same bottom bar as every wizard step (guide §14.3); Next validates like the swipe. Hidden while the strip shows its own "Next": one Next at a time for a screen reader. */}
+            {vehicleFocused && showStripNext ? null : (
+                <WizardBottomBar
+                    currentStep={1}
+                    totalSteps={DISPATCH_STEP_COUNT}
+                    scrollRef={scrollRef}
+                    onNext={goNext}
+                />
+            )}
 
             {/* Bottom Sheets */}
             <CustomerSearchBottomSheet

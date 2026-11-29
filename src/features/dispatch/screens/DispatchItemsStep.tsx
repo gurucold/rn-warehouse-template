@@ -482,7 +482,7 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
     const packaging = currentItem.grnItems_packaging;
 
     // The lines as a table, newest first (Item | GRN/Received | Qty), and the total row pinned above the bottom bar
-    const { dataTable: linesTable, total: linesTotal, stock: lotStock } = useDispatchLinesTable({
+    const { dataTable: linesTable, stock: lotStock } = useDispatchLinesTable({
         items: savedItems,
         isCreateMode,
         orderLots,
@@ -761,9 +761,6 @@ export function DispatchItemsStep({ mode, backGuard }: DispatchItemsStepProps) {
                     {tr('dispatch.items.finishOpenItem')}
                 </Text>
             ) : null}
-
-            {/* The total of the lines, pinned above the bottom bar while the rows scroll; hidden with the bar while the keyboard is up */}
-            {lines.length > 0 && !keyboardShown ? linesTotal : null}
 
             {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. Not while a line is open: it is saved with "Add" on the keyboard strip or the keyboard's Next key, or given up with its X. */}
             {keyboardShown ? null : (
@@ -1058,7 +1055,6 @@ const makeStyles = (t: ThemeTokens) => ({
     lotLineText: {
         ...typography.footnote,
         color: t.text.secondary,
-        flex: 1,
         fontVariant: ['tabular-nums' as const],
     },
     linesCard: {

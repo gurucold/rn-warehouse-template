@@ -16,7 +16,7 @@ import { router, type Href } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { createAppColumnHelper, useAppTable, type AppRow } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
-import { RowChevron, TABLE_OUTLINE, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
+import { RowChevron, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useDispatchLotStock } from '@/features/dispatch/hooks/useDispatchLotStock';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -36,6 +36,7 @@ const makeStyles = (t: ThemeTokens) => ({
   itemWeight: {
     ...typography.footnote,
     color: t.text.secondary,
+    flexShrink: 0,
   },
   itemFacts: {
     ...typography.footnote,
@@ -46,20 +47,18 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.xs,
   },
   // Line 1: the GRN link, then the item and the weight, wrapping together
-  itemLine: {
-    flexDirection: 'row' as const,
-    flexWrap: 'wrap' as const,
-    alignItems: 'baseline' as const,
-  },
   grnLink: {
     ...typography.headline,
     color: t.brand.tint,
     fontVariant: ['tabular-nums' as const],
   },
-  // The link and its separator never part, so a wrapped line starts with the item, not with "·"
-  grnGroup: {
+  // Line 1 is one line: the GRN link and the weight keep their size, the item name between them shrinks
+  itemLine: {
     flexDirection: 'row' as const,
     alignItems: 'baseline' as const,
+  },
+  fixedPart: {
+    flexShrink: 0,
   },
   // The card sits on the same edges as the "Add item" button and the bottom bar
   cardFlush: {
@@ -108,10 +107,6 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
     color: t.status.negative.text,
   },
-  // The total row's own rule is the wrapper's (border.divider); no second one
-  totalRowPlain: {
-    borderTopWidth: 0,
-  },
   // A hairline between lines in border.divider, inset to the cell padding at both ends; no gap or other rule
   lineRow: {
     marginHorizontal: space.md,
@@ -119,15 +114,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  // The pinned total: on the card, a divider above it, its figures padded like the card's lines
-  pinnedTotal: {
-    backgroundColor: t.surface.card,
-    borderTopWidth: 1,
-    borderTopColor: t.border.divider,
-    // The same edges as the table card: the scroll content's padding and the card's outline; the row then pads like the table's lines
-    paddingHorizontal: space.lg + TABLE_OUTLINE,
-  },
 });
+
 
 const makeErrorStyles = (t: ThemeTokens) => ({
   row: {
@@ -194,7 +182,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
   const orderAskOf = useMemo(
     () =>
       (item: DispatchItemData): string | null => {
-        const ask = orderLots[item.grnItems_id] as OrderLotAsk | undefined;
+        const ask: OrderLotAsk | undefined = orderLots[item.grnItems_id];
         return ask && ask.requested !== item.disp_quantity
           ? tr('dispatch.items.orderAsks', { bags: formatPackages(ask.requested, item.grnItems_packaging) })
           : null;
@@ -212,12 +200,13 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
   const grnCount = tr('dispatch.details.table.grnCount', { count: totals.uniqueGRNs });
   const lineCount = tr('dispatch.details.table.lineCount', { count: items.length });
 
-  const totalText = formatPackages(totals.totalQuantity, sharedPackaging(items.map((item) => item.grnItems_packaging)));
+  // Qty and the total are numbers only; the unit is on the open row and in the spoken label
+  const totalText = formatNumber(totals.totalQuantity);
   const qtyWidth = numberColumnWidth(
     screen,
     QTY_WIDTH,
     [],
-    [...items.map((item) => formatPackages(item.disp_quantity, item.grnItems_packaging)), totalText]
+    [...items.map((item) => formatNumber(item.disp_quantity)), totalText]
   );
 
   const columns = lineColumnHelper.columns([
@@ -233,22 +222,19 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
         return (
           <View style={styles.itemCell}>
             <View style={styles.itemLine}>
-              <View style={styles.grnGroup}>
               <Pressable
                 onPress={() => router.push(`/grn-details/${item.grns_id}` as Href)}
                 hitSlop={{ top: space.md, bottom: space.md, left: space.sm, right: space.sm }}
                 accessibilityRole="button"
                 accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number: grnNumber })}
                 testID={`dispatch-items-grn-link-${item.unique_id}`}
+                style={styles.fixedPart}
               >
                 <Text style={styles.grnLink}>{`${grnNumber}/${formatNumber(item.grnItems_quantity)}`}</Text>
               </Pressable>
-              <Text style={styles.itemName}>{' · '}</Text>
-              </View>
-              <Text style={styles.itemName}>
-                {item.grnItems_item_name}
-                {weight ? <Text style={styles.itemWeight}>{nb(` · ${weight}`)}</Text> : null}
-              </Text>
+              {/* One line: only the item name shrinks, cut by an ellipsis; the GRN link and the weight never do */}
+              <Text style={styles.itemName} numberOfLines={1} ellipsizeMode="tail">{` · ${item.grnItems_item_name}`}</Text>
+              {weight ? <Text style={styles.itemWeight}>{` · ${weight}`}</Text> : null}
             </View>
             <LotFacts mark={item.grnItems_package_mark} rack={item.grnItems_rack} textStyle={styles.itemFacts} />
             {stockFailed ? <StockReadError onRetry={stock.retry} /> : null}
@@ -263,7 +249,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       meta: { width: qtyWidth, numeric: true },
       cell: ({ row: line }) => (
         <Text style={table.numberStrong} numberOfLines={1}>
-          {formatPackages(line.original.disp_quantity, line.original.grnItems_packaging)}
+          {formatNumber(line.original.disp_quantity)}
         </Text>
       ),
     }),
@@ -280,6 +266,12 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
     const orderAsk = orderAskOf(item);
     return (
       <>
+        {/* The full item name (line 1 may have cut it) and the quantity with its unit */}
+        <Text style={table.primary}>{item.grnItems_item_name}</Text>
+        <View style={styles.detailLine}>
+          <Icon name="counter" size={iconSize.sm} color={tokens.icon.secondary} style={styles.detailIcon} />
+          <Text style={table.secondary}>{formatPackages(item.disp_quantity, item.grnItems_packaging)}</Text>
+        </View>
         {orderAsk !== null ? (
           <View style={styles.detailLine}>
             <Icon name="clipboard-text-outline" size={iconSize.sm} color={tokens.icon.secondary} style={styles.detailIcon} />
@@ -331,6 +323,29 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       .join(', ');
   };
 
+  // The total is the table's own last row, inside the card under the last line (hairline above, the card's bottom corners)
+  const total = (
+    <View
+      style={table.footerRow}
+      accessible
+      accessibilityLabel={tr('dispatch.details.table.itemsTotalLabel', {
+        lines: lineCount,
+        grns: grnCount,
+        bags: formatPackages(totals.totalQuantity, sharedPackaging(items.map((item) => item.grnItems_packaging))),
+      })}
+      testID="dispatch-items-total"
+    >
+      <RowChevron expandable={false} expanded={false} />
+      <View style={table.grow}>
+        <Text style={table.primaryStrong}>{tr('common.total')}</Text>
+        <Text style={table.secondary}>{nb(`${lineCount} · ${grnCount}`)}</Text>
+      </View>
+      <Text style={[table.numberStrong, { width: qtyWidth }]} numberOfLines={1}>
+        {totalText}
+      </Text>
+    </View>
+  );
+
   const dataTable = (
     <DataTable
       table={tanstack}
@@ -343,33 +358,9 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       rowTestID={(line) => `dispatch-items-line-${line.original.unique_id}`}
       detailTestID={(line) => `dispatch-items-details-${line.original.unique_id}`}
       rowLabel={(line) => rowLabel(line.original)}
+      footer={total}
     />
   );
 
-  // The total row, for the screen to pin above the bottom bar; its quantity ends at the Qty column's edge
-  const total = (
-    <View style={styles.pinnedTotal}>
-      <View
-        style={[table.footerRow, styles.totalRowPlain]}
-        accessible
-        accessibilityLabel={tr('dispatch.details.table.itemsTotalLabel', {
-          lines: lineCount,
-          grns: grnCount,
-          bags: formatPackages(totals.totalQuantity, sharedPackaging(items.map((item) => item.grnItems_packaging))),
-        })}
-        testID="dispatch-items-total"
-      >
-        <RowChevron expandable={false} expanded={false} />
-        <View style={table.grow}>
-          <Text style={table.primaryStrong}>{tr('common.total')}</Text>
-          <Text style={table.secondary}>{nb(`${lineCount} · ${grnCount}`)}</Text>
-        </View>
-        <Text style={[table.numberStrong, { width: qtyWidth }]} numberOfLines={1}>
-          {totalText}
-        </Text>
-      </View>
-    </View>
-  );
-
-  return { dataTable, total, stock: { failed: stockFailed, retry: stock.retry } };
+  return { dataTable, stock: { failed: stockFailed, retry: stock.retry } };
 }
