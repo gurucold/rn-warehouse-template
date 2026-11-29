@@ -195,7 +195,8 @@ export function OfflineStatusBar({
       >
         <Pressable
           testID="offline-status-bar"
-          disabled={!opensUnsent}
+          disabled={!opensUnsent || closing}
+          accessibilityState={{ disabled: !opensUnsent || closing }}
           onPress={() => {
             if (!closing) router.push('/unsent-items');
           }}
