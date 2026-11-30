@@ -415,7 +415,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         <Icon
           name="subdirectory-arrow-right"
           size={iconSize.sm}
-          color={chosen ? t.brand.tint : t.icon.secondary}
+          color={t.brand.tint}
           style={styles.lotMarker}
           accessibilityElementsHidden
           importantForAccessibility="no"
