@@ -14,7 +14,7 @@ import { readVia } from '@/features/phone-copy/readRoute';
 import { readDocumentNumbering } from '@/features/phone-copy/reads/settings';
 import { t, type TranslationKey } from '@/i18n';
 import { refusalOf, REFUSAL } from '@/utils/serverRefusal';
-import { AppError } from '@/utils/appError';
+import { AppError, getAppErrorCode } from '@/utils/appError';
 import { handleGlobalAuthError } from '@/utils/serviceErrorHandler';
 import { emptyAnswerAsError, errorCodeOf, isLostAnswer, isNetworkError, isStatementTimeout, isTimeoutError, serverText, transportText, withHttpStatus } from '@/utils/serverText';
 import { NumberingUnconfirmedError } from './documentNumberingUnconfirmed';
@@ -101,16 +101,33 @@ function numberFailure(error: { message?: unknown }, type: DocumentType): Error 
 }
 
 /**
+ * Awaits a call that can throw (the client, the request) and classifies a thrown connection failure like a returned one (WH-454).
+ * An error that already has an app code (SESSION_CHANGED, NETWORK, an auth error) or is no connection failure is rethrown as it was.
+ */
+async function guarded<T>(work: PromiseLike<T>, type: DocumentType): Promise<T> {
+  try {
+    return await work;
+  } catch (thrown) {
+    if (getAppErrorCode(thrown) !== undefined || !(thrown instanceof Error)) throw thrown;
+    const classified = numberFailure(thrown, type);
+    throw classified instanceof AppError ? classified : thrown;
+  }
+}
+
+/**
  * The next number of a document type. `date` (YYYY-MM-DD) matters only under a financial-year rule. Throws when the
  * call fails (the screen then says the number could not be loaded); a type without a number is a normal answer.
  */
 export async function suggestDocumentNumber(type: DocumentType, date?: string): Promise<NumberSuggestion> {
   const generation = getSessionGeneration();
-  const client = await getAuthenticatedClient();
-  const { data, error } = await client.rpc('suggest_document_number', {
-    p_document_type: type,
-    ...(date ? { p_date: date } : {}),
-  });
+  const client = await guarded(getAuthenticatedClient(), type);
+  const { data, error } = await guarded(
+    client.rpc('suggest_document_number', {
+      p_document_type: type,
+      ...(date ? { p_date: date } : {}),
+    }),
+    type
+  );
   unchanged(generation);
   if (error) {
     handleGlobalAuthError(error);
@@ -157,8 +174,8 @@ export async function nextDocumentNumber(
     return suggestion.number ?? '';
   }
   const generation = getSessionGeneration();
-  const client = await getAuthenticatedClient();
-  const { data, error } = await client.rpc(OLD_RPC[type]);
+  const client = await guarded(getAuthenticatedClient(), type);
+  const { data, error } = await guarded(client.rpc(OLD_RPC[type]), type);
   unchanged(generation);
   if (error) {
     handleGlobalAuthError(error);
