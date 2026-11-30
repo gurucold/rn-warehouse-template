@@ -48,6 +48,22 @@ const READ_AT_ONCE = 4;
 const DIGITS_FIRST = ['1', '2', '3', '4', '5'];
 const DIGITS_SECOND = ['6', '7', '8', '9', '0'];
 
+/** How many GRN letter keys the pad shows. */
+const PAD_LETTERS = 2;
+
+/**
+ * The GRN letters the pad shows: the series with the most GRNs with stock, the larger first, at most two.
+ * A tie is alphabetical. The count may arrive as a number, a numeric string or not at all (counted as 0).
+ */
+export function padLetters(list: GRNPrefixWithStock[]): GRNPrefixWithStock[] {
+  const counted = list.map((item) => {
+    const n = Number(item.grnCount);
+    return { prefix: item.prefix, grnCount: Number.isFinite(n) ? n : 0 };
+  });
+  counted.sort((a, b) => b.grnCount - a.grnCount || a.prefix.localeCompare(b.prefix));
+  return counted.slice(0, PAD_LETTERS);
+}
+
 /** The lots of one GRN, or that they could not be read. */
 type GrnLots = { status: 'loaded'; grn: GRNDetailHeader; lots: GRNDetailItem[] } | { status: 'failed' };
 
@@ -165,7 +181,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       const list = grns.map((grn) => ({ id: grn.grnId, gr_no: grn.grNo, date: grn.grnDate, customer_name: grn.customerName }));
       setDefaults(list);
       setEntries(list);
-      setPrefixes(prefixList);
+      setPrefixes(padLetters(prefixList));
       setLoading(false);
       void readLots(list, run);
     } catch {
