@@ -52,8 +52,12 @@ const DIGITS_SECOND = ['6', '7', '8', '9', '0'];
 type GrnLots = { status: 'loaded'; grn: GRNDetailHeader; lots: GRNDetailItem[] } | { status: 'failed' };
 
 type Row =
-  | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean }
-  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem };
+  // `alone`: no lots follow the header, so it is the whole card. `last`: the last lot of its card.
+  | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean }
+  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean };
+
+/** Width of the chosen lot's bar at the card's left edge. */
+const CHOSEN_BAR = 4;
 
 export interface ChooseGoodsSheetProps {
   isVisible: boolean;
@@ -258,14 +262,19 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           (lot) => lot.item_name.toLowerCase().includes(needle) || (lot.package_mark ?? '').toLowerCase().includes(needle)
         );
         if (matching.length === 0) continue;
-        out.push({ kind: 'grn', key: entry.id, entry, open: true });
-        for (const lot of matching) out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot });
+        out.push({ kind: 'grn', key: entry.id, entry, open: true, alone: false });
+        matching.forEach((lot, at) =>
+          out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === matching.length - 1 })
+        );
         continue;
       }
       const isOpen = open[entry.id] ?? onlyMatch === entry.id;
-      out.push({ kind: 'grn', key: entry.id, entry, open: isOpen });
-      if (isOpen && read?.status === 'loaded') {
-        for (const lot of read.lots) out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot });
+      const shown = isOpen && read?.status === 'loaded' ? read.lots : [];
+      out.push({ kind: 'grn', key: entry.id, entry, open: isOpen, alone: shown.length === 0 });
+      if (read?.status === 'loaded') {
+        shown.forEach((lot, at) =>
+          out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === shown.length - 1 })
+        );
       }
     }
     return out;
@@ -294,6 +303,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       const holds = read?.status === 'loaded' ? holdsText(read.lots) : null;
       const title = tr('dispatch.grnSheet.grnNumbered', { number });
       return (
+        <View style={[styles.grnCard, item.alone && styles.cardBottom]}>
         <ReanimatedSwipeable
           renderRightActions={() => (
             <Pressable
@@ -312,7 +322,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         >
           <Pressable
             onPress={() => toggle(item.entry)}
-            style={({ pressed }) => [styles.grnRow, pressed && styles.rowPressed]}
+            style={({ pressed }) => [styles.grnRow, item.open && styles.grnRowOpen, pressed && styles.rowPressed]}
             accessibilityRole="button"
             accessibilityState={{ expanded: item.open }}
             accessibilityLabel={[`${title}, ${formatSpokenDate(item.entry.date)}`, holds].filter(Boolean).join(', ')}
@@ -331,9 +341,10 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
               )}
             </View>
-            <Icon name={item.open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={t.icon.secondary} />
+            <Icon name={item.open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={item.open ? t.brand.tint : t.icon.secondary} />
           </Pressable>
         </ReanimatedSwipeable>
+        </View>
       );
     }
     const { lot, grn } = item;
@@ -346,6 +357,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
     const second = [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · ');
     return (
+      <View style={[styles.lotCard, item.last && styles.cardBottom]}>
       <Pressable
         onPress={() => onSelect(grn, lot)}
         disabled={added}
@@ -365,7 +377,9 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           />
         </View>
         <Text style={styles.secondary} numberOfLines={1}>{second}</Text>
+        {!item.last && <View style={styles.lotDivider} />}
       </Pressable>
+      </View>
     );
   };
 
@@ -550,8 +564,33 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   headerTitle: { ...typography.headline, flex: 1, color: t.text.primary },
   close: { width: touchTarget, height: touchTarget, alignItems: 'center' as const, justifyContent: 'center' as const, borderRadius: radius.pill },
-  list: { flex: 1 },
-  listContent: { flexGrow: 1 },
+  list: { flex: 1, backgroundColor: t.background.grouped },
+  listContent: { flexGrow: 1, paddingBottom: space.sm },
+  // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
+  // too when no lots follow), the lot rows continue it, and the last lot closes it.
+  grnCard: {
+    marginHorizontal: layout.marginCompact,
+    marginTop: space.sm,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    overflow: 'hidden' as const,
+    backgroundColor: t.surface.card,
+  },
+  lotCard: {
+    marginHorizontal: layout.marginCompact,
+    overflow: 'hidden' as const,
+    backgroundColor: t.surface.card,
+  },
+  cardBottom: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
+  grnRowOpen: { backgroundColor: t.brand.subtle },
+  lotDivider: {
+    position: 'absolute' as const,
+    bottom: 0,
+    left: layout.marginCompact,
+    right: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: t.border.divider,
+  },
   grnRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -559,9 +598,7 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: layout.marginCompact,
     paddingVertical: space.sm,
     gap: space.sm,
-    backgroundColor: t.surface.sheet,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.border.divider,
+    backgroundColor: t.surface.card,
   },
   rowText: { flex: 1, gap: space.xxs },
   rowSpinner: { alignSelf: 'flex-start' as const },
@@ -572,14 +609,18 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     justifyContent: 'center' as const,
     gap: space.xxs,
-    paddingLeft: layout.marginCompact + space.lg,
+    paddingLeft: layout.marginCompact,
     paddingRight: layout.marginCompact,
     paddingVertical: space.sm,
     backgroundColor: t.surface.card,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.border.divider,
   },
-  lotChosen: { backgroundColor: t.surface.selected, borderLeftWidth: 4, borderLeftColor: t.brand.tint },
+  // The bar takes its width out of the padding, so a chosen lot's text stays where the header's text starts.
+  lotChosen: {
+    backgroundColor: t.surface.selected,
+    borderLeftWidth: CHOSEN_BAR,
+    borderLeftColor: t.brand.tint,
+    paddingLeft: layout.marginCompact - CHOSEN_BAR,
+  },
   lotTitle: { ...typography.body, color: t.text.primary },
   lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
   bold: { fontWeight: fontWeight.bold },
