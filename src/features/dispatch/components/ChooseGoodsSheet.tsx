@@ -71,9 +71,7 @@ type Row =
   // `alone`: no lots follow the header, so it is the whole card. `last`: the last lot of its card.
   // `afterOpen`: the card above is open, whose bottom margin already is the gap.
   | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
-  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean }
-  // A GRN with one lot: one whole card (the GRN line and its lot), chosen by a tap on it (WH-459).
-  | { kind: 'one'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; afterOpen: boolean };
+  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean };
 
 /** Width of the chosen lot's bar at the card's left edge. */
 const CHOSEN_BAR = 4;
@@ -347,21 +345,11 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           (lot) => lot.item_name.toLowerCase().includes(needle) || (lot.package_mark ?? '').toLowerCase().includes(needle)
         );
         if (matching.length === 0) continue;
-        if (read.lots.length === 1) {
-          out.push({ kind: 'one', key: entry.id, entry, grn: read.grn, lot: read.lots[0], afterOpen: prevOpen });
-          prevOpen = false;
-          continue;
-        }
         out.push({ kind: 'grn', key: entry.id, entry, open: true, alone: false, afterOpen: prevOpen });
         matching.forEach((lot, at) =>
           out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === matching.length - 1 })
         );
         prevOpen = true;
-        continue;
-      }
-      if (read?.status === 'loaded' && read.lots.length === 1) {
-        out.push({ kind: 'one', key: entry.id, entry, grn: read.grn, lot: read.lots[0], afterOpen: prevOpen });
-        prevOpen = false;
         continue;
       }
       const isOpen = open[entry.id] ?? onlyMatch === entry.id;
@@ -377,17 +365,28 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     return out;
   }, [entries, lotsOf, open, needle, onlyMatch]);
 
-  // A row that left the list's data forgets its first-drawn and finger-down times (see the guard above).
+  /** The one lot of a GRN that has exactly one, which the quick add can choose; none while loading, failed, several, or added. */
+  const soloOf = (grNo: string): { grn: GRNDetailHeader; lot: GRNDetailItem } | null => {
+    const read = lotsOf[grNo];
+    if (read?.status !== 'loaded' || read.lots.length !== 1 || addedLotIds.includes(read.lots[0].id)) return null;
+    return { grn: read.grn, lot: read.lots[0] };
+  };
+
+  // A row or button that left the list's data forgets its first-drawn and finger-down times (see the guard above).
   useEffect(() => {
     const present = new Set<string>();
     for (const row of rows) {
-      if (row.kind === 'one') present.add(`one:${row.lot.id}`);
-      else if (row.kind === 'lot') present.add(`lot:${row.lot.id}`);
+      if (row.kind === 'lot') present.add(`lot:${row.lot.id}`);
+      else {
+        const solo = soloOf(row.entry.gr_no);
+        if (solo) present.add(`add:${solo.lot.id}`);
+      }
     }
     for (const map of [drawnAt.current, fingerDownAt.current]) {
       for (const key of [...map.keys()]) if (!present.has(key)) map.delete(key);
     }
-  }, [rows]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- soloOf only reads lotsOf and addedLotIds, both listed
+  }, [rows, lotsOf, addedLotIds]);
 
   const toggle = (entry: GRNAutocompleteItem) => {
     // A tap on a GRN header never chooses a lot (WH-459). Before the lots are read it is remembered as "open"; a failed
@@ -461,7 +460,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     if (item.kind === 'grn') {
       const read = lotsOf[item.entry.gr_no];
       const number = formatIdentifier(item.entry.gr_no);
-      // Only a GRN with several lots is a header row once its lots are read (one lot is the 'one' card).
+      // A GRN with exactly one lot (not yet on the dispatch) also carries the quick add (WH-459, point 24).
+      const solo = soloOf(item.entry.gr_no);
       const holds = read?.status === 'loaded' ? holdsText(read.lots) : null;
       const title = tr('dispatch.grnSheet.grnNumbered', { number });
       return (
@@ -492,6 +492,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           friction={2}
           rightThreshold={40}
         >
+          <View>
           <Pressable
             onPress={() => toggle(item.entry)}
             style={({ pressed }) => [styles.grnRow, item.open && styles.grnRowOpen, pressed && styles.rowPressed]}
@@ -513,65 +514,26 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
               )}
             </View>
+            {solo && <View style={styles.quickAddSpace} />}
             {read && <Icon name={item.open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={item.open ? t.brand.tint : t.icon.secondary} />}
           </Pressable>
-        </ReanimatedSwipeable>
-        </View>
-      );
-    }
-    if (item.kind === 'one') {
-      const { lot, grn } = item;
-      const parts = lotParts(lot);
-      const number = formatIdentifier(item.entry.gr_no);
-      const title = tr('dispatch.grnSheet.grnNumbered', { number });
-      return (
-        <View style={[styles.grnCard, styles.cardBottom, styles.cardClosedEnd, item.afterOpen && styles.cardAfterOpen]}>
-          <ReanimatedSwipeable
-            renderRightActions={() => (
-              <Pressable
-                style={({ pressed }) => [styles.viewAction, pressed && styles.viewActionPressed]}
-                onPress={() => viewGrn(item.entry)}
-                accessibilityRole="button"
-                accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number })}
-              >
-                <Icon name="eye-outline" size={iconSize.lg} color={t.brand.onFill} />
-                <Text style={styles.viewText}>{tr('common.view')}</Text>
-              </Pressable>
-            )}
-            overshootRight={false}
-            friction={2}
-            rightThreshold={40}
-          >
+          {solo && (
+            // Its own button over the header's right end, before the chevron; a press on it does not reach the header.
             <Pressable
-              onLayout={() => markDrawn(`one:${lot.id}`)}
-              onPressIn={() => fingerDown(`one:${lot.id}`)}
-              onPressOut={() => fingerUp(`one:${lot.id}`)}
-              onPress={() => chooseLot(`one:${lot.id}`, grn, lot)}
-              disabled={parts.added}
-              style={({ pressed }) => [
-                styles.oneCard,
-                pressed && pressedLook(`one:${lot.id}`) && styles.rowPressed,
-                parts.added && styles.disabled,
-              ]}
+              onLayout={() => markDrawn(`add:${solo.lot.id}`)}
+              onPressIn={() => fingerDown(`add:${solo.lot.id}`)}
+              onPressOut={() => fingerUp(`add:${solo.lot.id}`)}
+              onPress={() => chooseLot(`add:${solo.lot.id}`, solo.grn, solo.lot)}
+              style={({ pressed }) => [styles.quickAdd, pressed && pressedLook(`add:${solo.lot.id}`) && styles.quickAddPressed]}
               accessibilityRole="button"
-              accessibilityState={{ disabled: parts.added, selected: parts.chosen }}
-              accessibilityLabel={`${title}, ${formatSpokenDate(item.entry.date)}, ${parts.label}`}
-              accessibilityActions={[{ name: 'viewGRN', label: tr('dispatch.grnSheet.viewGrn') }]}
-              onAccessibilityAction={(event) => {
-                if (event.nativeEvent.actionName === 'viewGRN') viewGrn(item.entry);
-              }}
-              testID={`choose-goods-one-lot-${item.entry.gr_no}`}
+              accessibilityLabel={tr('dispatch.items.quickAdd', { item: solo.lot.item_name, number })}
+              testID={`choose-goods-quick-add-${item.entry.gr_no}`}
             >
-              <View style={styles.oneHead}>
-                <Text style={styles.grnTitle} numberOfLines={1}>{`${title} · ${formatDate(item.entry.date)}`}</Text>
-              </View>
-              <View style={[styles.oneLot, parts.chosen && styles.lotChosen]}>
-                {lotLines(parts)}
-                {parts.chosen && <View style={styles.lotBar} />}
-                {lotArrow()}
-              </View>
+              <Icon name="plus-circle-outline" size={iconSize.lg} color={t.brand.tint} />
             </Pressable>
-          </ReanimatedSwipeable>
+          )}
+          </View>
+        </ReanimatedSwipeable>
         </View>
       );
     }
@@ -835,17 +797,20 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.brand.tint,
   },
   // A one-lot card: the GRN line, then the lot's row as inside an open card; one button, no fill of its own.
-  oneCard: { backgroundColor: t.surface.card },
-  oneHead: { paddingHorizontal: layout.marginCompact, paddingTop: space.sm, paddingBottom: space.xxs },
-  oneLot: {
-    minHeight: touchTarget,
+  // The quick add sits over the header's right end: the header keeps a gap of its width, and the button is placed before the
+  // chevron (right edge = the row padding + the chevron + the row gap), centred on the row.
+  quickAddSpace: { width: touchTarget },
+  quickAdd: {
+    position: 'absolute' as const,
+    top: 0,
+    bottom: 0,
+    right: layout.marginCompact + iconSize.md + space.sm,
+    width: touchTarget,
+    alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    gap: space.xxs,
-    paddingLeft: LOT_TEXT_INDENT,
-    paddingRight: layout.marginCompact,
-    paddingTop: space.xxs,
-    paddingBottom: space.sm,
+    borderRadius: radius.pill,
   },
+  quickAddPressed: { backgroundColor: t.brand.subtle },
   grnRowOpen: { backgroundColor: t.brand.subtle },
   lotDivider: {
     position: 'absolute' as const,
