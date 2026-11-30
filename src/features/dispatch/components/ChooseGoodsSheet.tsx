@@ -69,11 +69,14 @@ type GrnLots = { status: 'loaded'; grn: GRNDetailHeader; lots: GRNDetailItem[] }
 
 type Row =
   // `alone`: no lots follow the header, so it is the whole card. `last`: the last lot of its card.
-  | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean }
+  // `afterOpen`: the card above is open, whose bottom margin already is the gap.
+  | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
   | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean };
 
 /** Width of the chosen lot's bar at the card's left edge. */
 const CHOSEN_BAR = 4;
+/** The open card's outline and the rail beside its lots. */
+const OUTLINE = 2;
 
 export interface ChooseGoodsSheetProps {
   isVisible: boolean;
@@ -269,6 +272,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const needle = text.trim().toLowerCase();
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
+    let prevOpen = false;
     for (const entry of entries) {
       const read = lotsOf[entry.gr_no];
       if (read?.status === 'loaded' && read.lots.length === 0) continue;
@@ -278,20 +282,22 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           (lot) => lot.item_name.toLowerCase().includes(needle) || (lot.package_mark ?? '').toLowerCase().includes(needle)
         );
         if (matching.length === 0) continue;
-        out.push({ kind: 'grn', key: entry.id, entry, open: true, alone: false });
+        out.push({ kind: 'grn', key: entry.id, entry, open: true, alone: false, afterOpen: prevOpen });
         matching.forEach((lot, at) =>
           out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === matching.length - 1 })
         );
+        prevOpen = true;
         continue;
       }
       const isOpen = open[entry.id] ?? onlyMatch === entry.id;
       const shown = isOpen && read?.status === 'loaded' ? read.lots : [];
-      out.push({ kind: 'grn', key: entry.id, entry, open: isOpen, alone: shown.length === 0 });
+      out.push({ kind: 'grn', key: entry.id, entry, open: isOpen, alone: shown.length === 0, afterOpen: prevOpen });
       if (read?.status === 'loaded') {
         shown.forEach((lot, at) =>
           out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === shown.length - 1 })
         );
       }
+      prevOpen = isOpen;
     }
     return out;
   }, [entries, lotsOf, open, needle, onlyMatch]);
@@ -319,7 +325,17 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       const holds = read?.status === 'loaded' ? holdsText(read.lots) : null;
       const title = tr('dispatch.grnSheet.grnNumbered', { number });
       return (
-        <View style={[styles.grnCard, item.alone && styles.cardBottom]}>
+        <View
+          style={[
+            styles.grnCard,
+            item.alone && styles.cardBottom,
+            item.alone && !item.open && styles.cardClosedEnd,
+            item.open && styles.cardOpen,
+            item.open && item.alone && styles.cardOpenEnd,
+            item.afterOpen && styles.cardAfterOpen,
+            item.open && !item.afterOpen && styles.cardOpenSetApart,
+          ]}
+        >
         <ReanimatedSwipeable
           renderRightActions={() => (
             <Pressable
@@ -373,7 +389,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
     const second = [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · ');
     return (
-      <View style={[styles.lotCard, item.last && styles.cardBottom]}>
+      <View style={[styles.lotCard, item.last && styles.cardBottom, item.last && styles.cardOpenEnd]}>
       <Pressable
         onPress={() => onSelect(grn, lot)}
         disabled={added}
@@ -393,6 +409,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           />
         </View>
         <Text style={styles.secondary} numberOfLines={1}>{second}</Text>
+        {!chosen && <View style={styles.lotRail} />}
         {!item.last && <View style={styles.lotDivider} />}
       </Pressable>
       </View>
@@ -589,20 +606,43 @@ const makeStyles = (t: ThemeTokens) => ({
     marginTop: space.sm,
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
+    // The outline's width is always reserved (in the card's own colour while closed), so opening a card moves nothing.
+    borderTopWidth: OUTLINE,
+    borderLeftWidth: OUTLINE,
+    borderRightWidth: OUTLINE,
+    borderColor: t.surface.card,
     overflow: 'hidden' as const,
     backgroundColor: t.surface.card,
   },
   lotCard: {
     marginHorizontal: layout.marginCompact,
+    borderLeftWidth: OUTLINE,
+    borderRightWidth: OUTLINE,
+    borderColor: t.brand.tint,
     overflow: 'hidden' as const,
     backgroundColor: t.surface.card,
   },
   cardBottom: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
+  // An open card: tint outline, set apart by space.lg above and below. The next card's top margin drops to 0 (its
+  // `afterOpen`), so the gap below an open card is this bottom margin alone.
+  cardClosedEnd: { borderBottomWidth: OUTLINE },
+  cardOpen: { borderColor: t.brand.tint },
+  cardOpenEnd: { borderBottomWidth: OUTLINE, borderBottomColor: t.brand.tint, marginBottom: space.lg },
+  cardOpenSetApart: { marginTop: space.lg },
+  cardAfterOpen: { marginTop: 0 },
+  lotRail: {
+    position: 'absolute' as const,
+    top: 0,
+    bottom: 0,
+    left: layout.marginCompact,
+    width: OUTLINE,
+    backgroundColor: t.brand.tint,
+  },
   grnRowOpen: { backgroundColor: t.brand.subtle },
   lotDivider: {
     position: 'absolute' as const,
     bottom: 0,
-    left: layout.marginCompact,
+    left: layout.marginCompact + space.lg,
     right: 0,
     height: StyleSheet.hairlineWidth,
     backgroundColor: t.border.divider,
@@ -625,17 +665,17 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     justifyContent: 'center' as const,
     gap: space.xxs,
-    paddingLeft: layout.marginCompact,
+    paddingLeft: layout.marginCompact + space.lg,
     paddingRight: layout.marginCompact,
     paddingVertical: space.sm,
     backgroundColor: t.surface.card,
   },
-  // The bar takes its width out of the padding, so a chosen lot's text stays where the header's text starts.
+  // The bar takes its width out of the padding, so a chosen lot's text stays where the other lots' text starts.
   lotChosen: {
     backgroundColor: t.surface.selected,
     borderLeftWidth: CHOSEN_BAR,
     borderLeftColor: t.brand.tint,
-    paddingLeft: layout.marginCompact - CHOSEN_BAR,
+    paddingLeft: layout.marginCompact + space.lg - CHOSEN_BAR,
   },
   lotTitle: { ...typography.body, color: t.text.primary },
   lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
