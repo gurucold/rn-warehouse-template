@@ -6,7 +6,11 @@
  * delete them on Save.
  * RF-9: a row left 'pending' by an upload that could not be cancelled is not a photo.
  */
-import { loadGRNData } from '../grnFormService';
+import { loadGRNData as loadGRNDataService } from '../grnFormService';
+
+// WH-456: a failure now also says whether it was a connection failure, so the union no longer reads `.data` on every branch.
+type Loaded = { success: boolean; data?: any; error?: string };
+const loadGRNData = (grnId: string) => loadGRNDataService(grnId) as Promise<Loaded>;
 import { grnUpdateIdempotencyKey } from '@/utils/submissionIdempotency';
 
 type Row = Record<string, unknown>;
@@ -94,8 +98,8 @@ describe('opening a GRN for editing', () => {
     mockAnswer = server();
     const result = await loadGRNData(GRN_ID);
     expect(result.success).toBe(true);
-    expect(result.data?.header.gr_images.map((image) => image.id)).toEqual(['h1']);
-    expect(result.data?.items[0].trl_images?.map((image) => image.id)).toEqual(['i1', 'i2', 'i3']);
+    expect(result.data?.header.gr_images.map((image: { id: string }) => image.id)).toEqual(['h1']);
+    expect(result.data?.items[0].trl_images?.map((image: { id: string }) => image.id)).toEqual(['i1', 'i2', 'i3']);
   });
 
   it.each(['header', 'item'] as const)('fails when the %s photos cannot be read, instead of opening without them', async (failing) => {

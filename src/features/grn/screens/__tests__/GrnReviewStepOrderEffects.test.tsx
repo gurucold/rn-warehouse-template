@@ -8,16 +8,22 @@ import { act, render, screen, userEvent, within } from '@testing-library/react-n
 import { GrnReviewStep } from '@/features/grn/screens/GrnReviewStep';
 import { previewUpdateGrn, type OrderEffect } from '@/services/orderEffects';
 import { updateGRN } from '@/features/grn/services/grnFormService';
+import { saveGrnEditAndWait, saveGrnEditOffline } from '@/features/grn/offline-edit/grnEditKind';
 
 const GRN_ID = '11111111-2222-4333-8444-555555555555';
 const SAVED_PHOTO = 'aaaaaaaa-2222-4333-8444-555555555555';
+// WH-456: what a form opened from the phone copy adds to the store and the route; empty for every other case.
+let mockGrnFormState: Record<string, unknown> = {};
+let mockRouteParams: Record<string, unknown> = {};
+let mockSyncOn = false;
+let mockCopyOffline = false;
 
 const mockDispatch = jest.fn();
 let mockRemovedImages: Array<{ id: string; storagePath?: string }> = [];
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => mockDispatch,
   useAppSelector: (selector: (state: unknown) => unknown) =>
-    selector({ theme: { preference: 'light', brand: 'orange' }, grnForm: { items: [], removedImages: mockRemovedImages } }),
+    selector({ theme: { preference: 'light', brand: 'orange' }, grnForm: { items: [], removedImages: mockRemovedImages, ...mockGrnFormState } }),
 }));
 
 const mockHeader = {
@@ -79,7 +85,7 @@ jest.mock('@/components/WizardBottomBar', () => ({
   default: (props: { onNext: () => unknown }) =>
     require('react').createElement(require('react-native').Pressable, { accessibilityRole: 'button', accessibilityLabel: 'Wizard next', onPress: props.onNext }),
 }));
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useRouter: () => ({ back: jest.fn() }), useFocusEffect: jest.fn(), useLocalSearchParams: () => ({}) }));
+jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useRouter: () => ({ back: jest.fn() }), useFocusEffect: jest.fn(), useLocalSearchParams: () => mockRouteParams }));
 jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -91,6 +97,15 @@ jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: 'PrintRang
 jest.mock('@/features/grn/services/grnFormService', () => ({
   createGRN: jest.fn(), updateGRN: jest.fn(), getNextGRNNumber: jest.fn(),
   buildUpdateGRNRequest: jest.fn((id: string) => ({ rpcRequest: { p_grn_id: id } })),
+}));
+// WH-456: the queue is the edge here; whether the screen goes to it is what the tests read.
+jest.mock('@/config/facilityCapabilities', () => ({ ...jest.requireActual('@/config/facilityCapabilities'), hasCapability: () => mockSyncOn }));
+jest.mock('@/config/backendFeatures', () => ({ ...jest.requireActual('@/config/backendFeatures'), backendHasFeature: () => mockSyncOn }));
+jest.mock('@/features/phone-copy/syncEngine', () => ({ ...jest.requireActual('@/features/phone-copy/syncEngine'), isCopyOffline: () => mockCopyOffline }));
+jest.mock('@/features/grn/offline-edit/grnEditKind', () => ({
+  ...jest.requireActual('@/features/grn/offline-edit/grnEditKind'),
+  saveGrnEditAndWait: jest.fn(),
+  saveGrnEditOffline: jest.fn(),
 }));
 jest.mock('@/services/orderEffects', () => ({ ...jest.requireActual('@/services/orderEffects'), previewUpdateGrn: jest.fn() }));
 // The server is asked about a lost answer by this (utils/lostAnswer); none of these tests loses one.
@@ -130,6 +145,10 @@ const pressNext = () => user().press(screen.getByRole('button', { name: 'Wizard 
 const effectsBlock = () => screen.queryByTestId('grn-review-order-effects');
 
 beforeEach(() => {
+  mockGrnFormState = {};
+  mockRouteParams = {};
+  mockSyncOn = false;
+  mockCopyOffline = false;
   jest.clearAllMocks();
   mockRemovedImages = [];
   mockAsked.length = 0;
@@ -174,5 +193,56 @@ describe('GRN edit', () => {
     const success = within(screen.getByLabelText('Success dialog'));
     expect(success.getAllByText(/order:/)).toHaveLength(1);
     expect(success.getByText("Leading Space Traders' order: Onions (T31-G5) 5 → 3 bags")).toBeOnTheScreen();
+  });
+});
+
+// WH-456: Edit GRN opened from the phone copy (a weak connection) is an offline edit in every respect.
+describe('GRN edit opened from the phone copy', () => {
+  const baseline = { header: mockHeader, items: LINES };
+  const openFromCopy = async () => {
+    mockSyncOn = true;
+    mockRouteParams = { id: GRN_ID };
+    mockGrnFormState = { loadedFrom: 'copy', loadedBaseline: baseline, loadedUpdatedAt: '2026-11-25T10:00:00+00:00' };
+    jest.mocked(previewUpdateGrn).mockResolvedValue([effect({})]);
+    await show('edit');
+    // The rack of the first line was changed: the one edit the person made.
+    mockForm = { ...mockForm, items: LINES.map((item, n) => (n === 0 ? { ...item, rack: 'R9' } : item)) };
+    screen.rerender(<GrnReviewStep mode="edit" />);
+  };
+
+  it('asks no order preview, on the step or at Save, and the save question names no orders', async () => {
+    await openFromCopy();
+    await pressNext();
+
+    expect(previewUpdateGrn).not.toHaveBeenCalled();
+    expect(effectsBlock()).toBeNull();
+    const dialog = within(screen.getByRole('alert'));
+    expect(dialog.queryByText(/orders/)).toBeNull();
+    expect(dialog.queryByText(/Leading Space Traders/)).toBeNull();
+  });
+
+  it('saves through the unsent queue and never calls update_grn', async () => {
+    jest.mocked(saveGrnEditAndWait).mockResolvedValue({ outcome: 'sent' } as never);
+    await openFromCopy();
+    await pressNext();
+
+    await user().press(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(saveGrnEditAndWait).toHaveBeenCalledTimes(1);
+    expect(saveGrnEditAndWait).toHaveBeenCalledWith(GRN_ID, expect.objectContaining({ grnId: GRN_ID }), [], expect.objectContaining({ grnNumber: 'A0010' }));
+    expect(saveGrnEditOffline).not.toHaveBeenCalled();
+    expect(updateGRN).not.toHaveBeenCalled();
+  });
+
+  it('with the phone offline, saves on the phone (saveGrnEditOffline), never update_grn', async () => {
+    mockCopyOffline = true;
+    await openFromCopy();
+    await pressNext();
+
+    await user().press(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(saveGrnEditOffline).toHaveBeenCalledTimes(1);
+    expect(saveGrnEditAndWait).not.toHaveBeenCalled();
+    expect(updateGRN).not.toHaveBeenCalled();
   });
 });

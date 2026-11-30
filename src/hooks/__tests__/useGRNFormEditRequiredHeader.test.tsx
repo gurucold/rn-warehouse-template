@@ -82,7 +82,7 @@ async function openForEdit(row: Record<string, unknown>) {
   mockStore = makeStore();
   const loaded = await loadGRNData(GRN_ID);
   expect(loaded.success).toBe(true);
-  await act(async () => { mockStore.dispatch(loadIntoForm({ ...(loaded.data as any), grnId: GRN_ID })); });
+  await act(async () => { mockStore.dispatch(loadIntoForm({ ...((loaded as { data?: unknown }).data as any), grnId: GRN_ID })); });
   return mount('edit');
 }
 
