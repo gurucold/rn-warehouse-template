@@ -75,8 +75,9 @@ type Row =
 
 /** Width of the chosen lot's bar at the card's left edge. */
 const CHOSEN_BAR = 4;
-/** The open card's outline and the rail beside its lots. */
-const OUTLINE = 2;
+/** The open card's outline, and the rail beside its lots. */
+const OUTLINE = 1;
+const RAIL = 2;
 
 export interface ChooseGoodsSheetProps {
   isVisible: boolean;
@@ -618,7 +619,7 @@ const makeStyles = (t: ThemeTokens) => ({
     marginHorizontal: layout.marginCompact,
     borderLeftWidth: OUTLINE,
     borderRightWidth: OUTLINE,
-    borderColor: t.brand.tint,
+    borderColor: t.brand.subtleStrong,
     overflow: 'hidden' as const,
     backgroundColor: t.surface.card,
   },
@@ -626,8 +627,8 @@ const makeStyles = (t: ThemeTokens) => ({
   // An open card: tint outline, set apart by space.lg above and below. The next card's top margin drops to 0 (its
   // `afterOpen`), so the gap below an open card is this bottom margin alone.
   cardClosedEnd: { borderBottomWidth: OUTLINE },
-  cardOpen: { borderColor: t.brand.tint },
-  cardOpenEnd: { borderBottomWidth: OUTLINE, borderBottomColor: t.brand.tint, marginBottom: space.lg },
+  cardOpen: { borderColor: t.brand.subtleStrong },
+  cardOpenEnd: { borderBottomWidth: OUTLINE, borderBottomColor: t.brand.subtleStrong, marginBottom: space.lg },
   cardOpenSetApart: { marginTop: space.lg },
   cardAfterOpen: { marginTop: 0 },
   lotRail: {
@@ -635,8 +636,8 @@ const makeStyles = (t: ThemeTokens) => ({
     top: 0,
     bottom: 0,
     left: layout.marginCompact,
-    width: OUTLINE,
-    backgroundColor: t.brand.tint,
+    width: RAIL,
+    backgroundColor: t.brand.subtleStrong,
   },
   grnRowOpen: { backgroundColor: t.brand.subtle },
   lotDivider: {
@@ -672,7 +673,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   // The chosen lot's fill spans the card; its 4 dp bar is the rail thickened (same left edge), so text stays aligned.
   lotChosen: { backgroundColor: t.surface.selected },
-  lotRailChosen: { width: CHOSEN_BAR },
+  lotRailChosen: { width: CHOSEN_BAR, backgroundColor: t.brand.tint },
   lotTitle: { ...typography.body, color: t.text.primary },
   lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
   bold: { fontWeight: fontWeight.bold },
