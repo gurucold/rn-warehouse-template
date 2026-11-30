@@ -75,9 +75,10 @@ type Row =
 
 /** Width of the chosen lot's bar at the card's left edge. */
 const CHOSEN_BAR = 4;
-/** The open card's outline, and the rail beside its lots. */
+/** The open card's outline. */
 const OUTLINE = 1;
-const RAIL = 2;
+/** A lot's text edge: the header text's edge, then the arrow marker and `space.sm` before the text. */
+const LOT_TEXT_INDENT = layout.marginCompact + iconSize.sm + space.sm;
 
 export interface ChooseGoodsSheetProps {
   isVisible: boolean;
@@ -410,7 +411,15 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           />
         </View>
         <Text style={styles.secondary} numberOfLines={1}>{second}</Text>
-        <View style={[styles.lotRail, chosen && styles.lotRailChosen]} />
+        {chosen && <View style={styles.lotBar} />}
+        <Icon
+          name="subdirectory-arrow-right"
+          size={iconSize.sm}
+          color={chosen ? t.brand.tint : t.icon.secondary}
+          style={styles.lotMarker}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
         {!item.last && <View style={styles.lotDivider} />}
       </Pressable>
       </View>
@@ -631,19 +640,26 @@ const makeStyles = (t: ThemeTokens) => ({
   cardOpenEnd: { borderBottomWidth: OUTLINE, borderBottomColor: t.brand.subtleStrong, marginBottom: space.lg },
   cardOpenSetApart: { marginTop: space.lg },
   cardAfterOpen: { marginTop: 0 },
-  lotRail: {
+  // The arrow marks a lot as a child of its header: at the header text's left edge, centred on the lot's first line.
+  lotMarker: {
+    position: 'absolute' as const,
+    left: layout.marginCompact,
+    top: space.sm + (typography.body.lineHeight - iconSize.sm) / 2,
+  },
+  // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
+  lotBar: {
     position: 'absolute' as const,
     top: 0,
     bottom: 0,
-    left: layout.marginCompact,
-    width: RAIL,
-    backgroundColor: t.brand.subtleStrong,
+    left: 0,
+    width: CHOSEN_BAR,
+    backgroundColor: t.brand.tint,
   },
   grnRowOpen: { backgroundColor: t.brand.subtle },
   lotDivider: {
     position: 'absolute' as const,
     bottom: 0,
-    left: layout.marginCompact + space.lg,
+    left: LOT_TEXT_INDENT,
     right: 0,
     height: StyleSheet.hairlineWidth,
     backgroundColor: t.border.divider,
@@ -666,14 +682,12 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     justifyContent: 'center' as const,
     gap: space.xxs,
-    paddingLeft: layout.marginCompact + space.lg,
+    paddingLeft: LOT_TEXT_INDENT,
     paddingRight: layout.marginCompact,
     paddingVertical: space.sm,
     backgroundColor: t.surface.card,
   },
-  // The chosen lot's fill spans the card; its 4 dp bar is the rail thickened (same left edge), so text stays aligned.
   lotChosen: { backgroundColor: t.surface.selected },
-  lotRailChosen: { width: CHOSEN_BAR, backgroundColor: t.brand.tint },
   lotTitle: { ...typography.body, color: t.text.primary },
   lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
   bold: { fontWeight: fontWeight.bold },
