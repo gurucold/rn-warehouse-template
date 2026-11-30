@@ -31,7 +31,8 @@ jest.mock('@/features/grn/services/imageUploadService', () => ({ generateTempGRN
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 
 const mockRpc = jest.fn();
-jest.mock('@/config/supabaseConfig', () => ({ getAuthenticatedClient: async () => ({ rpc: mockRpc }) }));
+const mockGetClient = jest.fn();
+jest.mock('@/config/supabaseConfig', () => ({ getAuthenticatedClient: () => mockGetClient() }));
 const mockServer = { origin: 'https://one.example.test', instanceId: 'instance-0001' };
 jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => mockServer }));
 
@@ -71,6 +72,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   mockRpc.mockReset();
+  mockGetClient.mockReset().mockImplementation(async () => ({ rpc: mockRpc }));
   mockPhone.on = true;
   mockPhone.serverIssues = true;
   setFormNumberMode('grn', 'online');
@@ -173,6 +175,58 @@ describe('offline new records on, the server issues the numbers, the server refu
     expect(getFormNumberMode('grn')).toBe('online');
     expect(form().isGeneratingNumber).toBe(false);
     expect(number()).toBe('');
+    await unmount();
+  });
+});
+
+// A failure THROWN by the client or the request (not returned as an error object), on both service paths: the backend
+// with migration 127 (suggest_document_number) and an older one (get_next_grn_number).
+describe.each([
+  ['suggest_document_number', true],
+  ['get_next_grn_number', false],
+] as const)('a failure thrown on the %s path', (_rpcName, withMigration) => {
+  beforeEach(() => {
+    if (!withMigration) resetFacilityRelease();
+  });
+  const throwsFromRpc = (error: unknown) => mockRpc.mockRejectedValue(error);
+  const throwsFromClient = (error: unknown) => mockGetClient.mockRejectedValue(error);
+
+  it.each([
+    ['the request throws "TypeError: Network request failed"', () => throwsFromRpc(new TypeError('Network request failed'))],
+    ['the client lookup throws "TypeError: Network request failed"', () => throwsFromClient(new TypeError('Network request failed'))],
+    ['the request throws a TimeoutError', () => throwsFromRpc(Object.assign(new Error('Request timeout'), { name: 'TimeoutError' }))],
+  ])('changes the box with no alert when %s', async (_name, fail) => {
+    fail();
+    const { form, number, unmount } = await openForm();
+    expect(getFormNumberMode('grn')).toBe('pending');
+    expect(form().isGeneratingNumber).toBe(false);
+    expect(number()).toBe('');
+    expect(showAlert).not.toHaveBeenCalled();
+    await unmount();
+  });
+
+  it.each([
+    ['the request throws a plain Error', () => throwsFromRpc(new Error('boom'))],
+    ['the client lookup throws a plain Error', () => throwsFromClient(new Error('boom'))],
+    ['the request throws a refusal', () => throwsFromRpc(Object.assign(new Error('permission denied'), { code: '42501' }))],
+    ['the request throws a statement timeout (57014)', () => throwsFromRpc(Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }))],
+  ])('keeps the alert and the box online when %s', async (_name, fail) => {
+    fail();
+    const { form, number, unmount } = await openForm();
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(showAlert).toHaveBeenCalledWith(...numberAlert());
+    expect(getFormNumberMode('grn')).toBe('online');
+    expect(form().isGeneratingNumber).toBe(false);
+    expect(number()).toBe('');
+    await unmount();
+  });
+
+  it('keeps today\'s alert for a thrown connection failure when offline new records are off', async () => {
+    mockPhone.on = false;
+    throwsFromRpc(new TypeError('Network request failed'));
+    const { unmount } = await openForm();
+    expect(showAlert).toHaveBeenCalledWith(...numberAlert());
+    expect(getFormNumberMode('grn')).toBe('online');
     await unmount();
   });
 });
