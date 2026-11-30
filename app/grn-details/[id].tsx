@@ -28,6 +28,7 @@ import {
   photoPathsOf,
   removeGRNPhotoFiles,
   RpcGrnDetails,
+  withPhotoLink,
 } from '@/services/grn-detail-service';
 import { generateGRNPDF, pdfRefusalText } from '@/services/pdf-service';
 import { printGRNRange, printFailureMessage } from '@/services/print-service';
@@ -378,6 +379,16 @@ function GRNDetailScreen() {
       if (result.success && result.data) {
         setData(result.data);
         setError(null);
+        // WH-456: a photo not kept on the phone is a frame now; its link fills it when it arrives. A refresh, another
+        // GRN or leaving the page aborts this controller, and a link for a photo this page does not hold changes nothing.
+        result.photoLinks?.((imageId, url) => {
+          if (controller.signal.aborted) return;
+          setData(prev => {
+            if (!prev) return prev;
+            const grn = withPhotoLink(prev.grn, imageId, url);
+            return grn === prev.grn ? prev : { ...prev, grn };
+          });
+        });
       } else if (result.notFound) {
         // The server answered that there is no such GRN: the page says so, not "couldn't load".
         setData(null);

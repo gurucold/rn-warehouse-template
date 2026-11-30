@@ -107,7 +107,39 @@ export interface GRNDetailsResponse {
   source?: DataSource;
   /** Parts the copy cannot give: the screen says they need a connection (WH-299, Product's PR1). */
   needsServer?: ('rates')[];
+  /**
+   * WH-456: set on a copy answer that holds photos not kept on the phone. Those photos come back as empty frames at
+   * once; calling this starts their link lookups and reports each link as it arrives (never throws, never reports a
+   * failed one). The caller drops the reports when its page has moved on.
+   */
+  photoLinks?: (onLink: (imageId: string, url: string) => void) => void;
 }
+
+/** A photo not kept on the phone whose link is still to come (WH-456). */
+interface PendingPhoto {
+  id: string;
+  path: string;
+}
+
+/** The details with one photo's link filled in (new objects on the way down); the same details when no photo matches. */
+export const withPhotoLink = (grn: RpcGrnDetails, imageId: string, url: string): RpcGrnDetails => {
+  const fill = (list: ProcessedImage[] | undefined): ProcessedImage[] | undefined => {
+    if (!list?.some(img => img.id === imageId)) return undefined;
+    return list.map(({ needs_connection: _frame, ...img }) => (img.id === imageId ? { ...img, image_url: url } : { ...img, ...(_frame ? { needs_connection: true } : {}) }));
+  };
+  const source = grn as unknown as GrnDetailsWithProcessedImages;
+  let changed = false;
+  const header = fill(source.processed_header_images);
+  if (header) changed = true;
+  const items = (source.items ?? []).map(item => {
+    const filled = fill(item.processed_images);
+    if (!filled) return item;
+    changed = true;
+    return { ...item, processed_images: filled };
+  });
+  if (!changed) return grn;
+  return { ...source, ...(header ? { processed_header_images: header } : {}), items };
+};
 
 // Helper function to generate signed URL from storage path
 const generateSignedUrl = async (storagePath: string): Promise<string | null> => {
@@ -143,7 +175,7 @@ const generateSignedUrl = async (storagePath: string): Promise<string | null> =>
 };
 
 // Helper function to process images and generate signed URLs
-const processImages = async (images: RpcImageInfo[], isHeader: boolean = false, fromCopy = false): Promise<ProcessedImage[]> => {
+const processImages = async (images: RpcImageInfo[], isHeader: boolean = false, fromCopy = false, pending?: PendingPhoto[]): Promise<ProcessedImage[]> => {
   if (!images || images.length === 0) return [];
 
   if (__DEV__) {
@@ -158,7 +190,9 @@ const processImages = async (images: RpcImageInfo[], isHeader: boolean = false, 
     if (!pathForSigning) return null;
     // A copy-sourced page shows a photo kept on the phone first, and keeps each one it shows from a link.
     const kept = fromCopy ? await photoFile(pathForSigning) : null;
-    const signedUrl = kept ?? (fromCopy && isCopyOffline() ? null : await generateSignedUrl(pathForSigning));
+    // WH-456: a photo not on the phone is a frame at once; its link is asked for after the details are shown.
+    if (fromCopy && !kept && pending) pending.push({ id: img.id, path: pathForSigning });
+    const signedUrl = kept ?? (fromCopy && (pending || isCopyOffline()) ? null : await generateSignedUrl(pathForSigning));
     if (fromCopy && signedUrl && !kept) void keepPhoto(pathForSigning, signedUrl);
 
     // Skip images where signed URL generation failed (file doesn't exist); a copy-sourced page shows a frame instead.
@@ -197,7 +231,8 @@ interface GrnDetailsWithProcessedImages extends RpcGrnDetails {
 const processImagesForDisplay = async (
   grnData: GrnDetailsWithProcessedImages,
   headerImages: RpcImageInfo[],
-  fromCopy = false
+  fromCopy = false,
+  pending?: PendingPhoto[]
 ): Promise<void> => {
   const startTime = Date.now();
   if (__DEV__) console.log('[GRNDetailService] Starting image processing...');
@@ -209,7 +244,7 @@ const processImagesForDisplay = async (
     // Header images promise
     if (headerImages.length > 0) {
       allPromises.push(
-        processImages(headerImages, true, fromCopy).then(processed => {
+        processImages(headerImages, true, fromCopy, pending).then(processed => {
           grnData.processed_header_images = processed;
         })
       );
@@ -221,7 +256,7 @@ const processImagesForDisplay = async (
         const itemImages = item.item_images || [];
         if (itemImages.length > 0) {
           allPromises.push(
-            processImages(itemImages, false, fromCopy).then(processed => {
+            processImages(itemImages, false, fromCopy, pending).then(processed => {
               item.processed_images = processed;
             })
           );
@@ -270,8 +305,20 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
       const grn = value.grn as unknown as GrnDetailsWithProcessedImages;
       const header: RpcImageInfo[] = grn.header_images ?? [];
       for (const item of grn.items ?? []) item.processed_images = [];
-      await processImagesForDisplay(grn, header, true);
-      return { success: true, data: { grn: grn as unknown as RpcGrnDetails }, message: t('errors.grn.detailsFetched'), source, needsServer: copyCarriesFormat3() ? undefined : value.needsServer };
+      const pending: PendingPhoto[] = [];
+      await processImagesForDisplay(grn, header, true, pending);
+      const photoLinks: GRNDetailsResponse['photoLinks'] = pending.length === 0 || isCopyOffline() ? undefined : (onLink) => {
+        for (const photo of pending) {
+          generateSignedUrl(photo.path)
+            .then(url => {
+              if (!url) return;
+              void keepPhoto(photo.path, url);
+              onLink(photo.id, url);
+            })
+            .catch(() => undefined);
+        }
+      };
+      return { success: true, data: { grn: grn as unknown as RpcGrnDetails }, message: t('errors.grn.detailsFetched'), source, needsServer: copyCarriesFormat3() ? undefined : value.needsServer, photoLinks };
     }
 
     // Get authenticated client with JWT tokens
