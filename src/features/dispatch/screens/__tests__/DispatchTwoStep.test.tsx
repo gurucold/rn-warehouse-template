@@ -7,7 +7,7 @@
  *   dispatch after GRN stock drops during a GRN visit still submits and handles server stock refusal cleanly (point 17).
  */
 import React from 'react';
-import { Platform } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { DispatchHeaderStep } from '@/features/dispatch/screens/DispatchHeaderStep';
@@ -296,11 +296,20 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
 
   it('quantity strip Add button is disabled when empty, enabled when non-empty, and double-tap saves once', async () => {
     resetForm({ header: { ...(mockForm.header as object), customer_id: CUST_UUID, customer_name: 'Fictional Traders' } });
+    // The strip shows only while the on-screen keyboard is up (WH-460): raise it the way the phone does.
+    const showHandlers: Array<() => void> = [];
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: () => void) => {
+      if (name === 'keyboardDidShow') showHandlers.push(handler);
+      return { remove: jest.fn() };
+    }) as never);
     await render(<DispatchItemsStep mode="create" />);
 
     await act(async () => { mockGoodsSelect!(sampleGrn, sampleLot); });
     const qtyInput = screen.getByLabelText('Boxes to dispatch');
     await fireEvent(qtyInput, 'focus');
+    expect(screen.queryByTestId('dispatch-quantity-strip-add')).not.toBeOnTheScreen();
+    await act(async () => { showHandlers.forEach((h) => h()); });
 
     expect(screen.getByTestId('dispatch-quantity-strip-add')).toBeDisabled();
 
