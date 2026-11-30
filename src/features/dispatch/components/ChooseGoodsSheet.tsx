@@ -77,6 +77,10 @@ type Row =
 
 /** Width of the chosen lot's bar at the card's left edge. */
 const CHOSEN_BAR = 4;
+/** A tap chooses a lot only if the finger went down this long after the lot's row was first drawn (WH-459). */
+const CHOOSE_GUARD_MS = 300;
+/** A monotonic clock in milliseconds, for the guard (read only from events and press styles, never to render content). */
+const monotonicNow = (): number => performance.now();
 /** The open card's outline. */
 const OUTLINE = 1;
 /** A lot's text edge: the header text's edge, then the arrow marker and `space.sm` before the text. */
@@ -157,6 +161,36 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   useEffect(() => {
     keepLots.current = keepLotIds;
   }, [keepLotIds]);
+
+  // WH-459 guard: a tap chooses a lot only if the finger went down at least CHOOSE_GUARD_MS after the lot's row was first
+  // drawn. Time of first draw per lot id for the life of the sheet (a row recycled by the list keeps it); finger-down time
+  // per lot id from onPressIn.
+  const drawnAt = useRef(new Map<string, number>());
+  const fingerDownAt = useRef(new Map<string, number>());
+  useEffect(() => {
+    const drawn = drawnAt.current;
+    const down = fingerDownAt.current;
+    return () => {
+      drawn.clear();
+      down.clear();
+    };
+  }, []);
+  const markDrawn = (lotId: string) => {
+    if (!drawnAt.current.has(lotId)) drawnAt.current.set(lotId, monotonicNow());
+  };
+  const armed = (lotId: string, at: number) => {
+    const drawn = drawnAt.current.get(lotId);
+    return drawn !== undefined && at - drawn >= CHOOSE_GUARD_MS;
+  };
+  const fingerDown = (lotId: string) => {
+    fingerDownAt.current.set(lotId, monotonicNow());
+  };
+  /** Chooses the lot if the guard allows. An activation with no finger-down (a screen reader) counts from now. */
+  const chooseLot = (grn: GRNDetailHeader, lot: GRNDetailItem) => {
+    const down = fingerDownAt.current.get(lot.id) ?? monotonicNow();
+    fingerDownAt.current.delete(lot.id);
+    if (armed(lot.id, down)) onSelect(grn, lot);
+  };
 
   /** Reads the lots of the GRNs not read yet, a few at a time; each answer fills its rows when it arrives. */
   const readLots = useCallback(async (list: GRNAutocompleteItem[], run: number) => {
@@ -474,9 +508,15 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             rightThreshold={40}
           >
             <Pressable
-              onPress={() => onSelect(grn, lot)}
+              onLayout={() => markDrawn(lot.id)}
+              onPressIn={() => fingerDown(lot.id)}
+              onPress={() => chooseLot(grn, lot)}
               disabled={parts.added}
-              style={({ pressed }) => [styles.oneCard, pressed && styles.rowPressed, parts.added && styles.disabled]}
+              style={({ pressed }) => [
+                styles.oneCard,
+                pressed && armed(lot.id, monotonicNow()) && styles.rowPressed,
+                parts.added && styles.disabled,
+              ]}
               accessibilityRole="button"
               accessibilityState={{ disabled: parts.added, selected: parts.chosen }}
               accessibilityLabel={`${title}, ${formatSpokenDate(item.entry.date)}, ${parts.label}`}
@@ -505,9 +545,16 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     return (
       <View style={[styles.lotCard, item.last && styles.cardBottom, item.last && styles.cardOpenEnd]}>
       <Pressable
-        onPress={() => onSelect(grn, lot)}
+        onLayout={() => markDrawn(lot.id)}
+        onPressIn={() => fingerDown(lot.id)}
+        onPress={() => chooseLot(grn, lot)}
         disabled={added}
-        style={({ pressed }) => [styles.lotRow, chosen && styles.lotChosen, pressed && styles.rowPressed, added && styles.disabled]}
+        style={({ pressed }) => [
+          styles.lotRow,
+          chosen && styles.lotChosen,
+          pressed && armed(lot.id, monotonicNow()) && styles.rowPressed,
+          added && styles.disabled,
+        ]}
         accessibilityRole="button"
         accessibilityState={{ disabled: added, selected: chosen }}
         accessibilityLabel={parts.label}
