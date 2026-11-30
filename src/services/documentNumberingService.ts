@@ -16,7 +16,7 @@ import { t, type TranslationKey } from '@/i18n';
 import { refusalOf, REFUSAL } from '@/utils/serverRefusal';
 import { AppError } from '@/utils/appError';
 import { handleGlobalAuthError } from '@/utils/serviceErrorHandler';
-import { emptyAnswerAsError, errorCodeOf, isLostAnswer, serverText, transportText, withHttpStatus } from '@/utils/serverText';
+import { emptyAnswerAsError, errorCodeOf, isLostAnswer, isNetworkError, isTimeoutError, serverText, transportText, withHttpStatus } from '@/utils/serverText';
 import { NumberingUnconfirmedError } from './documentNumberingUnconfirmed';
 
 export type DocumentType = 'grn' | 'dispatch' | 'invoice';
@@ -89,6 +89,17 @@ function unchanged(generation: number): void {
 }
 
 /**
+ * The error a failed number request throws, in the app's words. A failure to reach the server (no connection, no answer)
+ * keeps its class as an AppError code, so a form can tell it from a refusal by the server (WH-454); a refusal is a plain Error.
+ */
+function numberFailure(error: { message?: unknown }, type: DocumentType): Error {
+  const message = serverText(error.message, t(NEXT_FAILED[type]));
+  if (isNetworkError(error)) return new AppError('NETWORK', message);
+  if (isTimeoutError(error)) return new AppError('TIMEOUT', message);
+  return new Error(message);
+}
+
+/**
  * The next number of a document type. `date` (YYYY-MM-DD) matters only under a financial-year rule. Throws when the
  * call fails (the screen then says the number could not be loaded); a type without a number is a normal answer.
  */
@@ -102,7 +113,7 @@ export async function suggestDocumentNumber(type: DocumentType, date?: string): 
   unchanged(generation);
   if (error) {
     handleGlobalAuthError(error);
-    throw new Error(serverText(error.message, t(NEXT_FAILED[type])));
+    throw numberFailure(error, type);
   }
   // The server read the request and refused the switch of the invoice scheme mid-year; the text is the app's own.
   if (refusalOf(data)?.reason === REFUSAL.NUMBERING_SWITCH_MID_YEAR) throw new Error(t('numbering.edit.switchMidYear'));
@@ -150,7 +161,7 @@ export async function nextDocumentNumber(
   unchanged(generation);
   if (error) {
     handleGlobalAuthError(error);
-    throw new Error(serverText(error.message, t(NEXT_FAILED[type])));
+    throw numberFailure(error, type);
   }
   return typeof data === 'string' ? data : '';
 }

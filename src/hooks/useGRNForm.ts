@@ -80,7 +80,10 @@ import { getNextGRNNumber, checkGrnExists } from '@/features/grn/services/grnFor
 import { generateTempGRNId } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
 
+import { offlineNewOn } from '@/features/unsent/offlineNew';
+import { serverIssues } from '@/features/unsent/numberingCache';
 import { showAlert } from '@/utils/alert';
+import { isNetworkError, isTimeoutError } from '@/utils/serverText';
 import { toCalendarDay, formatDate } from '@/utils/formatters';
 import { t, formatIdentifier } from '@/i18n';
 import { documentNumberState } from '@/utils/documentNumberCheck';
@@ -92,6 +95,23 @@ function describeValidationErrors(errors: Record<string, string>): string {
 }
 
 const log = createLogger('useGRNForm');
+
+/** How long the form waits for the first number before it gives it at send (WH-454; the wait section P5 uses). */
+const NUMBER_WAIT_MS = 8000;
+const NUMBER_WAITED = Symbol('number-wait-over');
+
+/** True for a failure to reach the server (no connection, no answer); false for a refusal by the server. */
+const isUnreachable = (error: unknown): boolean => isNetworkError(error) || isTimeoutError(error);
+
+/**
+ * Offline new records on and the server issuing the numbers: the open form's box becomes "Given when sent" and the GRN
+ * saves by the unsent queue (WH-454). False (nothing changed) when this does not hold, so the caller keeps today's alert.
+ */
+function giveNumberAtSend(): boolean {
+  if (!offlineNewOn() || serverIssues('grn') !== true) return false;
+  setFormNumberMode('grn', 'pending');
+  return true;
+}
 
 /**
  * The form is being reset or discarded: the photo files the app wrote for it
@@ -214,6 +234,15 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     };
   }, []);
 
+  // The 8 s wait for the first number (WH-454): cleared when the request ends and when the form goes away.
+  const numberWaitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (numberWaitTimer.current !== null) clearTimeout(numberWaitTimer.current);
+      numberWaitTimer.current = null;
+    };
+  }, []);
+
   // The form's photos as last rendered, for the reset paths below (a ref, so
   // resetFormState keeps its identity while the form changes).
   const formPhotosRef = useRef({ header, items });
@@ -272,28 +301,44 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
       const request = ++dateNumberRequest.current;
       const answered: { offer: NumberOffer | null } = { offer: null };
       try {
-        const grNumber = await getNextGRNNumber(header.date, offer => { answered.offer = offer; });
-        // Check if session changed before updating state (prevents stale updates after navigation)
-        if (currentGrnFormSession() !== currentSessionId) {
+        // WH-454: with offline new records on and the server issuing the numbers, a number request that fails to
+        // reach the server or gets no answer within NUMBER_WAIT_MS turns the box into "Given when sent".
+        const numberRequest = getNextGRNNumber(header.date, offer => { answered.offer = offer; });
+        const waited = new Promise<typeof NUMBER_WAITED>(resolve => {
+          numberWaitTimer.current = setTimeout(() => resolve(NUMBER_WAITED), NUMBER_WAIT_MS);
+        });
+        const grNumber = await Promise.race([numberRequest, waited]);
+        if (grNumber === NUMBER_WAITED) {
+          // Whatever the request answers later is dropped: it is no longer awaited, and the box is not online.
+          if (currentGrnFormSession() === currentSessionId && getFormNumberMode('grn') === 'online') giveNumberAtSend();
+        } else if (currentGrnFormSession() !== currentSessionId) {
+          // Check if session changed before updating state (prevents stale updates after navigation)
           console.log('[useGRNForm] GRN number generation cancelled - session changed from', currentSessionId, 'to', currentGrnFormSession());
           return;
-        }
-        // A newer request put a number in the box meanwhile, or the date went back to the year of the number held,
-        // or a resumed draft put the form back in pending/typed mode (WH-161, N5).
-        if (request <= appliedRequest.current || request <= supersededUpTo.current || getFormNumberMode('grn') !== 'online') return;
-        setNumberOffer(answered.offer);
-        if (header.date) numberYear.current = calculateFinancialYear(header.date);
-        // '' is no suggestion (free text, a full series): the box stays empty for the person to type.
-        if (grNumber) {
-          dispatch(updateHeader({ gr_no: grNumber }));
-          appliedRequest.current = request;
+        } else if (request <= appliedRequest.current || request <= supersededUpTo.current || getFormNumberMode('grn') !== 'online') {
+          // A newer request put a number in the box meanwhile, or the date went back to the year of the number held,
+          // or a resumed draft put the form back in pending/typed mode (WH-161, N5).
+        } else {
+          setNumberOffer(answered.offer);
+          if (header.date) numberYear.current = calculateFinancialYear(header.date);
+          // '' is no suggestion (free text, a full series): the box stays empty for the person to type.
+          if (grNumber) {
+            dispatch(updateHeader({ gr_no: grNumber }));
+            appliedRequest.current = request;
+          }
         }
       } catch (error) {
         console.error('[useGRNForm] Failed to generate GRN number:', error);
-        if (currentGrnFormSession() === currentSessionId) {
-          showAlert(t('errors.grn.form.numberFailedTitle'), t('common.checkConnection'));
+        // A form that already left the online mode (an answer that came late, a resumed draft) shows no alert.
+        if (currentGrnFormSession() === currentSessionId && getFormNumberMode('grn') === 'online') {
+          // A connection failure is told from the server's refusal by the class the service keeps (isUnreachable).
+          if (!(isUnreachable(error) && giveNumberAtSend())) {
+            showAlert(t('errors.grn.form.numberFailedTitle'), t('common.checkConnection'));
+          }
         }
       } finally {
+        if (numberWaitTimer.current !== null) clearTimeout(numberWaitTimer.current);
+        numberWaitTimer.current = null;
         setIsGeneratingNumber(false);
       }
     } else {
