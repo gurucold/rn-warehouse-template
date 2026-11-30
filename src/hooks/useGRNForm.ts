@@ -83,7 +83,7 @@ import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/
 import { offlineNewOn } from '@/features/unsent/offlineNew';
 import { serverIssues } from '@/features/unsent/numberingCache';
 import { showAlert } from '@/utils/alert';
-import { isNetworkError, isTimeoutError } from '@/utils/serverText';
+import { getAppErrorCode } from '@/utils/appError';
 import { toCalendarDay, formatDate } from '@/utils/formatters';
 import { t, formatIdentifier } from '@/i18n';
 import { documentNumberState } from '@/utils/documentNumberCheck';
@@ -101,7 +101,11 @@ const NUMBER_WAIT_MS = 8000;
 const NUMBER_WAITED = Symbol('number-wait-over');
 
 /** True for a failure to reach the server (no connection, no answer); false for a refusal by the server. */
-const isUnreachable = (error: unknown): boolean => isNetworkError(error) || isTimeoutError(error);
+const isUnreachable = (error: unknown): boolean => {
+  // The service classified the raw error and kept the class as the code; the wrapped text is never re-read.
+  const code = getAppErrorCode(error);
+  return code === 'NETWORK' || code === 'TIMEOUT';
+};
 
 /**
  * Offline new records on and the server issuing the numbers: the open form's box becomes "Given when sent" and the GRN
@@ -304,13 +308,26 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
         // WH-454: with offline new records on and the server issuing the numbers, a number request that fails to
         // reach the server or gets no answer within NUMBER_WAIT_MS turns the box into "Given when sent".
         const numberRequest = getNextGRNNumber(header.date, offer => { answered.offer = offer; });
-        const waited = new Promise<typeof NUMBER_WAITED>(resolve => {
-          numberWaitTimer.current = setTimeout(() => resolve(NUMBER_WAITED), NUMBER_WAIT_MS);
-        });
-        const grNumber = await Promise.race([numberRequest, waited]);
+        // The 8 s rule applies only when the box could become "Given when sent"; otherwise the request is awaited as before.
+        let grNumber: string | typeof NUMBER_WAITED = await (offlineNewOn() && serverIssues('grn') === true
+          ? Promise.race([
+              numberRequest,
+              new Promise<typeof NUMBER_WAITED>(resolve => {
+                numberWaitTimer.current = setTimeout(() => resolve(NUMBER_WAITED), NUMBER_WAIT_MS);
+              }),
+            ])
+          : numberRequest);
         if (grNumber === NUMBER_WAITED) {
-          // Whatever the request answers later is dropped: it is no longer awaited, and the box is not online.
-          if (currentGrnFormSession() === currentSessionId && getFormNumberMode('grn') === 'online') giveNumberAtSend();
+          if (currentGrnFormSession() === currentSessionId && getFormNumberMode('grn') === 'online' && giveNumberAtSend()) {
+            // The request is abandoned: its late answer is dropped and a late failure is not an unhandled rejection.
+            numberRequest.catch(() => undefined);
+          } else {
+            // The box cannot change (state moved meanwhile): wait for the request as today.
+            grNumber = await numberRequest;
+          }
+        }
+        if (grNumber === NUMBER_WAITED) {
+          // Box now "Given when sent": nothing to put in it.
         } else if (currentGrnFormSession() !== currentSessionId) {
           // Check if session changed before updating state (prevents stale updates after navigation)
           console.log('[useGRNForm] GRN number generation cancelled - session changed from', currentSessionId, 'to', currentGrnFormSession());

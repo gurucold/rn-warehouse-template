@@ -16,7 +16,7 @@ import { t, type TranslationKey } from '@/i18n';
 import { refusalOf, REFUSAL } from '@/utils/serverRefusal';
 import { AppError } from '@/utils/appError';
 import { handleGlobalAuthError } from '@/utils/serviceErrorHandler';
-import { emptyAnswerAsError, errorCodeOf, isLostAnswer, isNetworkError, isTimeoutError, serverText, transportText, withHttpStatus } from '@/utils/serverText';
+import { emptyAnswerAsError, errorCodeOf, isLostAnswer, isNetworkError, isStatementTimeout, isTimeoutError, serverText, transportText, withHttpStatus } from '@/utils/serverText';
 import { NumberingUnconfirmedError } from './documentNumberingUnconfirmed';
 
 export type DocumentType = 'grn' | 'dispatch' | 'invoice';
@@ -94,8 +94,9 @@ function unchanged(generation: number): void {
  */
 function numberFailure(error: { message?: unknown }, type: DocumentType): Error {
   const message = serverText(error.message, t(NEXT_FAILED[type]));
+  // Classified here on the raw error. A statement timeout (57014) is the server answering, so it stays a plain Error.
   if (isNetworkError(error)) return new AppError('NETWORK', message);
-  if (isTimeoutError(error)) return new AppError('TIMEOUT', message);
+  if (isTimeoutError(error) && !isStatementTimeout(error)) return new AppError('TIMEOUT', message);
   return new Error(message);
 }
 
