@@ -109,7 +109,7 @@ const holdsText = (lots: GRNDetailItem[]): string => {
   const names = [...new Set(lots.map((lot) => lot.item_name))];
   return tr('dispatch.items.grnHolds', {
     items: names.join(', '),
-    lots: tr('dispatch.items.lotCount', { count: lots.length }),
+    lots: tr('dispatch.count.lots', { count: lots.length }),
     stock: stockText(lots),
   });
 };

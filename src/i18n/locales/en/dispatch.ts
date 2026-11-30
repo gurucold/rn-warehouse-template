@@ -110,7 +110,6 @@ export const dispatch = {
     chooseGoods: 'Choose goods',
     searchGoods: 'GRN no., item or mark',
     grnHolds: '{{items}} · {{lots}} · {{stock}} left',
-    lotCount: { one: '{{count}} lot', other: '{{count}} lots' },
     quickAdd: 'Add {{item}} from GRN {{number}}',
     inStock: '{{count}} in stock',
     all: 'All {{count}}',

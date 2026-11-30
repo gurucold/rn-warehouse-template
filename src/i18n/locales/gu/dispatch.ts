@@ -109,7 +109,6 @@ export const dispatch: Translation<typeof source> = {
     chooseGoods: 'માલ પસંદ કરો',
     searchGoods: 'આવક પાવતી નં., આઇટમ કે માર્કો',
     grnHolds: '{{items}} · {{lots}} · {{stock}} બાકી',
-    lotCount: { one: '{{count}} જથ્થો', other: '{{count}} જથ્થા' },
     quickAdd: 'આવક પાવતી {{number}}માંથી {{item}} ઉમેરો',
     inStock: 'સ્ટોકમાં {{count}}',
     all: 'બધા {{count}}',
