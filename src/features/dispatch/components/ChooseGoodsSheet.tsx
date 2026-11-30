@@ -163,16 +163,22 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   }, [keepLotIds]);
 
   // WH-459 guard: a tap chooses a lot only if the finger went down at least CHOOSE_GUARD_MS after the lot's row was first
-  // drawn. Time of first draw per lot id for the life of the sheet (a row recycled by the list keeps it); finger-down time
-  // per lot id from onPressIn.
+  // drawn. Times are kept per guard key (`one:<lot id>` for a one-lot card, `lot:<lot id>` for a lot row, so the two forms
+  // of one lot never share a time). A row scrolled out of view keeps its time; the effect on `rows` below drops the keys
+  // whose row left the list's data (GRN closed, filtered out, list reloaded), so the next draw is timed afresh.
+  // Finger-down time per key from onPressIn.
   const drawnAt = useRef(new Map<string, number>());
   const fingerDownAt = useRef(new Map<string, number>());
+  const releases = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const drawn = drawnAt.current;
     const down = fingerDownAt.current;
+    const pending = releases.current;
     return () => {
       drawn.clear();
       down.clear();
+      pending.forEach(clearTimeout);
+      pending.clear();
     };
   }, []);
   const markDrawn = (lotId: string) => {
@@ -185,11 +191,28 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const fingerDown = (lotId: string) => {
     fingerDownAt.current.set(lotId, monotonicNow());
   };
+  /**
+   * Forgets the finger-down time once its press is over, so no later activation can use it. React Native fires onPressOut
+   * and then onPress in the same event, so the entry is dropped by a zero-delay timer, which runs after onPress has read it;
+   * a press that is cancelled (dragged off, scroll takes over) has no onPress and is dropped the same way.
+   */
+  const fingerUp = (lotId: string) => {
+    const timer = setTimeout(() => {
+      releases.current.delete(timer);
+      fingerDownAt.current.delete(lotId);
+    }, 0);
+    releases.current.add(timer);
+  };
+  /** The pressed look follows the choice: shown only when the recorded finger-down of this press is past the guard. */
+  const pressedLook = (lotId: string) => {
+    const down = fingerDownAt.current.get(lotId);
+    return down !== undefined && armed(lotId, down);
+  };
   /** Chooses the lot if the guard allows. An activation with no finger-down (a screen reader) counts from now. */
-  const chooseLot = (grn: GRNDetailHeader, lot: GRNDetailItem) => {
-    const down = fingerDownAt.current.get(lot.id) ?? monotonicNow();
-    fingerDownAt.current.delete(lot.id);
-    if (armed(lot.id, down)) onSelect(grn, lot);
+  const chooseLot = (guardKey: string, grn: GRNDetailHeader, lot: GRNDetailItem) => {
+    const down = fingerDownAt.current.get(guardKey) ?? monotonicNow();
+    fingerDownAt.current.delete(guardKey);
+    if (armed(guardKey, down)) onSelect(grn, lot);
   };
 
   /** Reads the lots of the GRNs not read yet, a few at a time; each answer fills its rows when it arrives. */
@@ -354,6 +377,18 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     return out;
   }, [entries, lotsOf, open, needle, onlyMatch]);
 
+  // A row that left the list's data forgets its first-drawn and finger-down times (see the guard above).
+  useEffect(() => {
+    const present = new Set<string>();
+    for (const row of rows) {
+      if (row.kind === 'one') present.add(`one:${row.lot.id}`);
+      else if (row.kind === 'lot') present.add(`lot:${row.lot.id}`);
+    }
+    for (const map of [drawnAt.current, fingerDownAt.current]) {
+      for (const key of [...map.keys()]) if (!present.has(key)) map.delete(key);
+    }
+  }, [rows]);
+
   const toggle = (entry: GRNAutocompleteItem) => {
     // A tap on a GRN header never chooses a lot (WH-459). Before the lots are read it is remembered as "open"; a failed
     // read is tried again.
@@ -508,13 +543,14 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             rightThreshold={40}
           >
             <Pressable
-              onLayout={() => markDrawn(lot.id)}
-              onPressIn={() => fingerDown(lot.id)}
-              onPress={() => chooseLot(grn, lot)}
+              onLayout={() => markDrawn(`one:${lot.id}`)}
+              onPressIn={() => fingerDown(`one:${lot.id}`)}
+              onPressOut={() => fingerUp(`one:${lot.id}`)}
+              onPress={() => chooseLot(`one:${lot.id}`, grn, lot)}
               disabled={parts.added}
               style={({ pressed }) => [
                 styles.oneCard,
-                pressed && armed(lot.id, monotonicNow()) && styles.rowPressed,
+                pressed && pressedLook(`one:${lot.id}`) && styles.rowPressed,
                 parts.added && styles.disabled,
               ]}
               accessibilityRole="button"
@@ -545,14 +581,15 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     return (
       <View style={[styles.lotCard, item.last && styles.cardBottom, item.last && styles.cardOpenEnd]}>
       <Pressable
-        onLayout={() => markDrawn(lot.id)}
-        onPressIn={() => fingerDown(lot.id)}
-        onPress={() => chooseLot(grn, lot)}
+        onLayout={() => markDrawn(`lot:${lot.id}`)}
+        onPressIn={() => fingerDown(`lot:${lot.id}`)}
+        onPressOut={() => fingerUp(`lot:${lot.id}`)}
+        onPress={() => chooseLot(`lot:${lot.id}`, grn, lot)}
         disabled={added}
         style={({ pressed }) => [
           styles.lotRow,
           chosen && styles.lotChosen,
-          pressed && armed(lot.id, monotonicNow()) && styles.rowPressed,
+          pressed && pressedLook(`lot:${lot.id}`) && styles.rowPressed,
           added && styles.disabled,
         ]}
         accessibilityRole="button"
