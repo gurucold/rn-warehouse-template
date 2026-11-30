@@ -71,7 +71,9 @@ type Row =
   // `alone`: no lots follow the header, so it is the whole card. `last`: the last lot of its card.
   // `afterOpen`: the card above is open, whose bottom margin already is the gap.
   | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
-  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean };
+  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean }
+  // A GRN with one lot: one whole card (the GRN line and its lot), chosen by a tap on it (WH-459).
+  | { kind: 'one'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; afterOpen: boolean };
 
 /** Width of the chosen lot's bar at the card's left edge. */
 const CHOSEN_BAR = 4;
@@ -103,7 +105,11 @@ const stockText = (lots: GRNDetailItem[]): string => {
 
 const holdsText = (lots: GRNDetailItem[]): string => {
   const names = [...new Set(lots.map((lot) => lot.item_name))];
-  return tr('dispatch.items.grnHolds', { items: names.join(', '), stock: stockText(lots) });
+  return tr('dispatch.items.grnHolds', {
+    items: names.join(', '),
+    lots: tr('dispatch.items.lotCount', { count: lots.length }),
+    stock: stockText(lots),
+  });
 };
 
 /** The text with the part that matches `query` in bold. */
@@ -284,11 +290,21 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           (lot) => lot.item_name.toLowerCase().includes(needle) || (lot.package_mark ?? '').toLowerCase().includes(needle)
         );
         if (matching.length === 0) continue;
+        if (read.lots.length === 1) {
+          out.push({ kind: 'one', key: entry.id, entry, grn: read.grn, lot: read.lots[0], afterOpen: prevOpen });
+          prevOpen = false;
+          continue;
+        }
         out.push({ kind: 'grn', key: entry.id, entry, open: true, alone: false, afterOpen: prevOpen });
         matching.forEach((lot, at) =>
           out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === matching.length - 1 })
         );
         prevOpen = true;
+        continue;
+      }
+      if (read?.status === 'loaded' && read.lots.length === 1) {
+        out.push({ kind: 'one', key: entry.id, entry, grn: read.grn, lot: read.lots[0], afterOpen: prevOpen });
+        prevOpen = false;
         continue;
       }
       const isOpen = open[entry.id] ?? onlyMatch === entry.id;
@@ -305,15 +321,67 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   }, [entries, lotsOf, open, needle, onlyMatch]);
 
   const toggle = (entry: GRNAutocompleteItem) => {
+    // A tap on a GRN header never chooses a lot (WH-459). Before the lots are read it is remembered as "open"; a failed
+    // read is tried again.
     const read = lotsOf[entry.gr_no];
-    // A GRN with one lot is chosen by a tap on its header.
-    if (read?.status === 'loaded' && read.lots.length === 1 && !addedLotIds.includes(read.lots[0].id)) {
-      onSelect(read.grn, read.lots[0]);
+    if (!read) {
+      setOpen((prev) => ({ ...prev, [entry.id]: true }));
       return;
     }
     setOpen((prev) => ({ ...prev, [entry.id]: !(prev[entry.id] ?? onlyMatch === entry.id) }));
-    if (!read || read.status === 'failed') void readLots([entry], request.current);
+    if (read.status === 'failed') void readLots([entry], request.current);
   };
+
+  /** The lot's two lines, shared by a lot row and a one-lot card. */
+  const lotParts = (lot: GRNDetailItem) => {
+    const added = addedLotIds.includes(lot.id);
+    const mark = lot.package_mark?.trim();
+    // First line: item, how much was received with its unit, the mark.
+    const received = formatPackages(lot.quantity, lot.packaging);
+    const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
+    const label = [
+      lot.item_name,
+      tr('dispatch.items.lotReceived', { quantity: received }),
+      mark,
+      lot.rack?.trim() ? tr('grn.item.rackWithValue', { rack: lot.rack.trim() }) : null,
+      added ? tr('dispatch.lotSheet.alreadyAdded') : left,
+    ]
+      .filter(Boolean)
+      .join(', ');
+    return {
+      added,
+      chosen: lot.id === currentLotId,
+      mark,
+      first: [lot.item_name, received].join(' · '),
+      second: [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · '),
+      label,
+    };
+  };
+
+  const lotLines = (parts: ReturnType<typeof lotParts>) => (
+    <>
+      <View style={styles.lotFirstLine}>
+        <MatchText text={parts.first} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />
+        <LotFacts
+          mark={parts.mark}
+          textStyle={styles.lotTitle}
+          renderValue={(_kind, text) => <MatchText text={text} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />}
+        />
+      </View>
+      <Text style={styles.secondary} numberOfLines={1}>{parts.second}</Text>
+    </>
+  );
+
+  const lotArrow = () => (
+    <Icon
+      name="subdirectory-arrow-right"
+      size={iconSize.sm}
+      color={t.brand.tint}
+      style={styles.lotMarker}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
 
   const viewGrn = (entry: GRNAutocompleteItem) => {
     onClose();
@@ -324,6 +392,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     if (item.kind === 'grn') {
       const read = lotsOf[item.entry.gr_no];
       const number = formatIdentifier(item.entry.gr_no);
+      // Only a GRN with several lots is a header row once its lots are read (one lot is the 'one' card).
       const holds = read?.status === 'loaded' ? holdsText(read.lots) : null;
       const title = tr('dispatch.grnSheet.grnNumbered', { number });
       return (
@@ -375,21 +444,64 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
               )}
             </View>
-            <Icon name={item.open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={item.open ? t.brand.tint : t.icon.secondary} />
+            {read && <Icon name={item.open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={item.open ? t.brand.tint : t.icon.secondary} />}
           </Pressable>
         </ReanimatedSwipeable>
         </View>
       );
     }
+    if (item.kind === 'one') {
+      const { lot, grn } = item;
+      const parts = lotParts(lot);
+      const number = formatIdentifier(item.entry.gr_no);
+      const title = tr('dispatch.grnSheet.grnNumbered', { number });
+      return (
+        <View style={[styles.grnCard, styles.cardBottom, styles.cardClosedEnd, item.afterOpen && styles.cardAfterOpen]}>
+          <ReanimatedSwipeable
+            renderRightActions={() => (
+              <Pressable
+                style={({ pressed }) => [styles.viewAction, pressed && styles.viewActionPressed]}
+                onPress={() => viewGrn(item.entry)}
+                accessibilityRole="button"
+                accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number })}
+              >
+                <Icon name="eye-outline" size={iconSize.lg} color={t.brand.onFill} />
+                <Text style={styles.viewText}>{tr('common.view')}</Text>
+              </Pressable>
+            )}
+            overshootRight={false}
+            friction={2}
+            rightThreshold={40}
+          >
+            <Pressable
+              onPress={() => onSelect(grn, lot)}
+              disabled={parts.added}
+              style={({ pressed }) => [styles.oneCard, pressed && styles.rowPressed, parts.added && styles.disabled]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: parts.added, selected: parts.chosen }}
+              accessibilityLabel={`${title}, ${formatSpokenDate(item.entry.date)}, ${parts.label}`}
+              accessibilityActions={[{ name: 'viewGRN', label: tr('dispatch.grnSheet.viewGrn') }]}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === 'viewGRN') viewGrn(item.entry);
+              }}
+              testID={`choose-goods-one-lot-${item.entry.gr_no}`}
+            >
+              <View style={styles.oneHead}>
+                <Text style={styles.grnTitle} numberOfLines={1}>{`${title} · ${formatDate(item.entry.date)}`}</Text>
+              </View>
+              <View style={[styles.oneLot, parts.chosen && styles.lotChosen]}>
+                {lotLines(parts)}
+                {parts.chosen && <View style={styles.lotBar} />}
+                {lotArrow()}
+              </View>
+            </Pressable>
+          </ReanimatedSwipeable>
+        </View>
+      );
+    }
     const { lot, grn } = item;
-    const added = addedLotIds.includes(lot.id);
-    const chosen = lot.id === currentLotId;
-    const mark = lot.package_mark?.trim();
-    // First line: item, how much was received with its unit, the mark.
-    const received = formatPackages(lot.quantity, lot.packaging);
-    const first = [lot.item_name, received].join(' · ');
-    const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
-    const second = [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · ');
+    const parts = lotParts(lot);
+    const { added, chosen } = parts;
     return (
       <View style={[styles.lotCard, item.last && styles.cardBottom, item.last && styles.cardOpenEnd]}>
       <Pressable
@@ -398,28 +510,11 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         style={({ pressed }) => [styles.lotRow, chosen && styles.lotChosen, pressed && styles.rowPressed, added && styles.disabled]}
         accessibilityRole="button"
         accessibilityState={{ disabled: added, selected: chosen }}
-        accessibilityLabel={[lot.item_name, tr('dispatch.items.lotReceived', { quantity: received }), mark, lot.rack?.trim() ? tr('grn.item.rackWithValue', { rack: lot.rack.trim() }) : null, added ? tr('dispatch.lotSheet.alreadyAdded') : left]
-          .filter(Boolean)
-          .join(', ')}
+        accessibilityLabel={parts.label}
       >
-        <View style={styles.lotFirstLine}>
-          <MatchText text={first} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />
-          <LotFacts
-            mark={mark}
-            textStyle={styles.lotTitle}
-            renderValue={(_kind, text) => <MatchText text={text} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />}
-          />
-        </View>
-        <Text style={styles.secondary} numberOfLines={1}>{second}</Text>
+        {lotLines(parts)}
         {chosen && <View style={styles.lotBar} />}
-        <Icon
-          name="subdirectory-arrow-right"
-          size={iconSize.sm}
-          color={t.brand.tint}
-          style={styles.lotMarker}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+        {lotArrow()}
         {!item.last && <View style={styles.lotDivider} />}
       </Pressable>
       </View>
@@ -654,6 +749,18 @@ const makeStyles = (t: ThemeTokens) => ({
     left: 0,
     width: CHOSEN_BAR,
     backgroundColor: t.brand.tint,
+  },
+  // A one-lot card: the GRN line, then the lot's row as inside an open card; one button, no fill of its own.
+  oneCard: { backgroundColor: t.surface.card },
+  oneHead: { paddingHorizontal: layout.marginCompact, paddingTop: space.sm, paddingBottom: space.xxs },
+  oneLot: {
+    minHeight: touchTarget,
+    justifyContent: 'center' as const,
+    gap: space.xxs,
+    paddingLeft: LOT_TEXT_INDENT,
+    paddingRight: layout.marginCompact,
+    paddingTop: space.xxs,
+    paddingBottom: space.sm,
   },
   grnRowOpen: { backgroundColor: t.brand.subtle },
   lotDivider: {

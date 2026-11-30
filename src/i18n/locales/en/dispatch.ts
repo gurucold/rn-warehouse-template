@@ -109,7 +109,8 @@ export const dispatch = {
     // Choose goods and the lines list (WH-444)
     chooseGoods: 'Choose goods',
     searchGoods: 'GRN no., item or mark',
-    grnHolds: '{{items}} · {{stock}} left',
+    grnHolds: '{{items}} · {{lots}} · {{stock}} left',
+    lotCount: '{{count}} lots',
     inStock: '{{count}} in stock',
     all: 'All {{count}}',
     allSpoken: 'Dispatch all {{count}}',
@@ -122,7 +123,7 @@ export const dispatch = {
     lineAdded: '{{item}}, {{quantity}} added',
     lineChanged: '{{item}}, {{quantity}} saved',
     lineRemoved: '{{item}} removed',
-    goodsHint: 'Tap a GRN to see its lots. Swipe left to view the GRN.',
+    goodsHint: 'Tap the goods you want. Swipe left to view the GRN.',
     finishOpenItem: 'Add or close the open item first.',
     saveItem: 'Save item',
     saveItemChanges: 'Save item changes',
