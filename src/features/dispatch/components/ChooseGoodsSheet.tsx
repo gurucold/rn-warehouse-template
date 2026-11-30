@@ -409,7 +409,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           />
         </View>
         <Text style={styles.secondary} numberOfLines={1}>{second}</Text>
-        {!chosen && <View style={styles.lotRail} />}
+        <View style={[styles.lotRail, chosen && styles.lotRailChosen]} />
         {!item.last && <View style={styles.lotDivider} />}
       </Pressable>
       </View>
@@ -670,13 +670,9 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingVertical: space.sm,
     backgroundColor: t.surface.card,
   },
-  // The bar takes its width out of the padding, so a chosen lot's text stays where the other lots' text starts.
-  lotChosen: {
-    backgroundColor: t.surface.selected,
-    borderLeftWidth: CHOSEN_BAR,
-    borderLeftColor: t.brand.tint,
-    paddingLeft: layout.marginCompact + space.lg - CHOSEN_BAR,
-  },
+  // The chosen lot's fill spans the card; its 4 dp bar is the rail thickened (same left edge), so text stays aligned.
+  lotChosen: { backgroundColor: t.surface.selected },
+  lotRailChosen: { width: CHOSEN_BAR },
   lotTitle: { ...typography.body, color: t.text.primary },
   lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
   bold: { fontWeight: fontWeight.bold },
