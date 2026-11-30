@@ -717,21 +717,29 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // The keyboard strip while the quantity has the cursor: one primary button at its right end does what the keyboard's
     // "Next" does (an iPhone's number pad has no such key). Disabled while the quantity is empty.
     const quantityEmpty = (currentItem.disp_quantity ?? 0) <= 0 && rejectedQuantityText === null;
-    const stripContent =
-        panelOpen && quantityFocused ? (
+    // The open item's action, one source for the strip's button and the bottom bar's button (WH-460): the same label,
+    // handler and disabled state, so the two cannot differ.
+    const itemActionLabel = editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save');
+    const itemActionDisabled = quantityEmpty || isAddingItem;
+    const runItemAction = () => void handleAddItem();
+    // Exactly one of the two shows while a panel is open: the strip while the on-screen keyboard is up with the cursor in
+    // the quantity, the bottom bar's button whenever the keyboard is down (a hardware keyboard included).
+    const stripShown = panelOpen && quantityFocused && keyboardShown;
+    const barItemAction = panelOpen && !keyboardShown;
+    const stripContent = stripShown ? (
             <KeyboardStrip
                 testID="dispatch-quantity-strip"
                 trailing={
                     <Pressable
-                        style={({ pressed }) => [styles.stripAdd, pressed && styles.stripAddPressed, (quantityEmpty || isAddingItem) && styles.disabled]}
-                        onPress={() => void handleAddItem()}
-                        disabled={quantityEmpty || isAddingItem}
+                        style={({ pressed }) => [styles.stripAdd, pressed && styles.stripAddPressed, itemActionDisabled && styles.disabled]}
+                        onPress={runItemAction}
+                        disabled={itemActionDisabled}
                         accessibilityRole="button"
-                        accessibilityLabel={editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save')}
-                        accessibilityState={{ disabled: quantityEmpty || isAddingItem }}
+                        accessibilityLabel={itemActionLabel}
+                        accessibilityState={{ disabled: itemActionDisabled }}
                         testID="dispatch-quantity-strip-add"
                     >
-                        <Text style={styles.stripAddText}>{editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save')}</Text>
+                        <Text style={styles.stripAddText}>{itemActionLabel}</Text>
                     </Pressable>
                 }
             />
@@ -825,14 +833,20 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                 </View>
             </SwipeableFormStep>
 
-            {panelOpen && !keyboardShown ? (
-                <Text style={styles.finishNote} accessibilityLiveRegion="polite" testID="dispatch-items-finish-open">
-                    {tr('dispatch.items.finishOpenItem')}
-                </Text>
-            ) : null}
-
-            {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. Not while a line is open: it is saved with "Add" on the keyboard strip or the keyboard's Next key, or given up with its X. */}
-            {keyboardShown ? null : (
+            {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. While a line is open and the keyboard is down it holds that line's "Add" / "Save" alone (design section 9, point 25); with the keyboard up the strip has the button and the bar is hidden. */}
+            {barItemAction ? (
+            <WizardBottomBar
+                currentStep={DISPATCH_STEP_NUMBERS.ITEMS}
+                totalSteps={DISPATCH_STEP_COUNT}
+                // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
+                scrollRef={scrollViewRef}
+                showPrevious={false}
+                onNext={runItemAction}
+                nextTestID="dispatch-items-bar-add"
+                nextLabel={itemActionLabel}
+                nextDisabled={itemActionDisabled}
+            />
+            ) : keyboardShown ? null : (
             <WizardBottomBar
                 currentStep={DISPATCH_STEP_NUMBERS.ITEMS}
                 totalSteps={DISPATCH_STEP_COUNT}
