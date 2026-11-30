@@ -23,7 +23,8 @@ import { isTemporaryGRNImageId } from './imageId';
 import { backendHasFeature } from '@/config/backendFeatures';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { readGrnEditForm } from '@/features/phone-copy/reads/grnEditForm';
-import { readVia } from '@/features/phone-copy/readRoute';
+import { copyRoute, readVia } from '@/features/phone-copy/readRoute';
+import { WEAK_CONNECTION_WAIT_MS, isConnectionFailure } from '@/features/phone-copy/weakConnection';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { firstDispatchDayOf, invoiceRefOf, locksOfLines, updatedAtOf } from './grnEditState';
 // M3 Fix: Import executeRPC for potential future refactoring
@@ -1087,6 +1088,48 @@ export const loadGRNData = async (grnId: string) => {
   // WH-303: with no connection (and a server that takes the edit as field changes) the form reads the phone copy; while the
   // server is reachable the code below runs as it always did, so its version token is never a minute old.
   if (hasCapability('sync') && backendHasFeature('grnFieldChanges') && isCopyOffline()) return loadGRNDataFromCopy(grnId);
+  return loadGRNDataFromServer(grnId, true);
+};
+
+/**
+ * WH-456: the Edit route's read. With the feature on and the copy ready, the server read gets `WEAK_CONNECTION_WAIT_MS` for
+ * the whole opening (one timer, not one per read). A connection failure or the timer opens the form from the phone copy;
+ * the server's answer after that is dropped (it begins no edit session). A server refusal, an imported GRN and a copy that
+ * cannot answer keep today's wait and result. Everything else is `loadGRNData` unchanged.
+ */
+export const loadGRNDataForEdit = async (grnId: string) => {
+  if (!hasCapability('sync') || !backendHasFeature('grnFieldChanges') || isCopyOffline() || copyRoute('all') !== 'copy') {
+    return loadGRNData(grnId);
+  }
+  // The edit session begins only for the answer that is returned (below), never for a load that was given up on.
+  const server = loadGRNDataFromServer(grnId, false);
+  server.catch(() => undefined);
+  const settled = async () => {
+    const result = await server;
+    if (result.success === true) beginGrnEditSession(grnId);
+    return result;
+  };
+  const timedOut = Symbol('timedOut');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const wait = new Promise<typeof timedOut>(resolve => {
+      timer = setTimeout(() => resolve(timedOut), WEAK_CONNECTION_WAIT_MS);
+    });
+    const first = await Promise.race([server, wait]);
+    if (first !== timedOut) {
+      if (first.success === true) beginGrnEditSession(grnId);
+      if (first.success === true || !('connection' in first) || first.connection !== true) return first;
+    }
+    const copy = await loadGRNDataFromCopy(grnId);
+    if (copy.success === true && copy.data.grnImported !== true) return copy;
+    // An imported GRN, a copy that is not ready or has no such GRN: today's wait and answer.
+    return await settled();
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
+
+const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
   try {
 
     // Use authenticated client to ensure RLS policies are satisfied
@@ -1303,7 +1346,7 @@ export const loadGRNData = async (grnId: string) => {
     const grnInvoiced = grn.invoiced === true || (Array.isArray(grn.rates) && grn.rates.some((r: { archived?: unknown }) => r?.archived === true));
 
     // The form now shows what the server holds: saves from here on are new saves.
-    beginGrnEditSession(grnId);
+    if (beginSession) beginGrnEditSession(grnId);
 
     return {
       success: true,
@@ -1324,6 +1367,8 @@ export const loadGRNData = async (grnId: string) => {
     return {
       success: false,
       error: error instanceof Error ? error.message : t('grn.form.loadFailed'),
+      // WH-456: the error text above tells a connection failure from a refusal no more; Edit's race reads this.
+      connection: isConnectionFailure(error),
     };
   }
 };
