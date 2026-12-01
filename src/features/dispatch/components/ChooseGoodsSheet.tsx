@@ -7,7 +7,7 @@
  * field sits above a small pad (digits and the GRN prefixes narrow by GRN number; "abc" brings the phone's keyboard to
  * type an item or a mark, which shows only the matching lots under their headers, all open, the match in bold).
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -18,9 +18,12 @@ import {
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
+  type ViewProps,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
@@ -73,6 +76,54 @@ type Row =
   // `afterOpen`: the card above is open, whose bottom margin already is the gap.
   | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
   | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean };
+
+/** Subpixel rounding tolerance (in dp) when deciding whether an expanded GRN card is already in view (WH-461). */
+const REVEAL_EPS = 1;
+
+/**
+ * Target scroll offset to bring an expanded GRN card's lots into view, or `null` when it is already fully visible.
+ * If taller than the viewport or its header sits above the top edge, scrolls the header to the top instead of chasing the last lot.
+ */
+export function revealExpandedCardOffset({
+  cardTop,
+  cardBottom,
+  scrollOffset,
+  viewportHeight,
+}: {
+  cardTop: number;
+  cardBottom: number;
+  scrollOffset: number;
+  viewportHeight: number;
+}): number | null {
+  if (viewportHeight <= 0 || cardBottom <= cardTop) return null;
+  const visibleTop = scrollOffset;
+  const visibleBottom = scrollOffset + viewportHeight;
+  if (cardTop >= visibleTop - REVEAL_EPS && cardBottom <= visibleBottom + REVEAL_EPS) return null;
+  const target =
+    cardBottom - cardTop >= viewportHeight || cardTop < visibleTop - REVEAL_EPS
+      ? Math.max(0, cardTop)
+      : Math.max(0, cardBottom - viewportHeight);
+  if (Math.abs(target - scrollOffset) < REVEAL_EPS) return null;
+  return target;
+}
+
+const CellLayoutContext = React.createContext<((key: string, y: number, height: number) => void) | null>(null);
+
+type MeasuredCellProps = ViewProps & { item: Row };
+
+function MeasuredCell({ item, onLayout, children, ...rest }: MeasuredCellProps) {
+  const reportLayout = useContext(CellLayoutContext);
+  const handleLayout = (event: LayoutChangeEvent) => {
+    onLayout?.(event);
+    const { y, height } = event.nativeEvent.layout;
+    reportLayout?.(item.key, y, height);
+  };
+  return (
+    <View {...rest} onLayout={handleLayout}>
+      {children}
+    </View>
+  );
+}
 
 /** Width of the chosen lot's bar at the card's left edge. */
 const CHOSEN_BAR = 4;
@@ -340,6 +391,23 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const { stacked } = useTableLayout();
+  const reduceMotion = useReducedMotion();
+  const reduceMotionRef = useRef(reduceMotion);
+  useEffect(() => {
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
+
+  const listRef = useRef<FlatList<Row>>(null);
+  const scrollOffsetRef = useRef(0);
+  const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const cellLayouts = useRef(new Map<string, { y: number; height: number }>());
+  const pendingReveal = useRef<{ grnId: string; grNo: string; committed: boolean; failedRef: GrnLots | null } | null>(
+    null
+  );
+  const revealRafRef = useRef<number | null>(null);
+  const rowsRef = useRef<Row[]>([]);
+  const lotsOfRef = useRef<Record<string, GrnLots>>({});
 
   const [entries, setEntries] = useState<GRNAutocompleteItem[]>([]);
   const [lotsOf, setLotsOf] = useState<Record<string, GrnLots>>({});
@@ -587,13 +655,163 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- soloOf only reads lotsOf and addedLotIds, both listed
   }, [rows, lotsOf, addedLotIds]);
 
+  const clearPendingReveal = useCallback(() => {
+    pendingReveal.current = null;
+    if (revealRafRef.current !== null) {
+      cancelAnimationFrame(revealRafRef.current);
+      revealRafRef.current = null;
+    }
+  }, []);
+
+  const tryReveal = useCallback(() => {
+    const target = pendingReveal.current;
+    if (!target) return;
+
+    const currentRows = rowsRef.current;
+    const grnIndex = currentRows.findIndex((row) => row.kind === 'grn' && row.entry.id === target.grnId);
+    if (grnIndex < 0) {
+      if (target.committed) clearPendingReveal();
+      return;
+    }
+    const grnRow = currentRows[grnIndex];
+    if (grnRow?.kind !== 'grn' || !grnRow.open) {
+      if (target.committed) clearPendingReveal();
+      return;
+    }
+
+    const read = lotsOfRef.current[target.grNo];
+    if (!read || read === target.failedRef) return;
+    if (read.status === 'failed' || read.lots.length === 0) {
+      clearPendingReveal();
+      return;
+    }
+
+    const cardLots: Row[] = [];
+    for (let i = grnIndex + 1; i < currentRows.length; i++) {
+      const row = currentRows[i];
+      if (row?.kind === 'lot' && row.entry.id === target.grnId) {
+        cardLots.push(row);
+      } else {
+        break;
+      }
+    }
+    if (cardLots.length === 0) return;
+
+    const headerLayout = cellLayouts.current.get(grnRow.key);
+    const viewportHeight = viewportHeightRef.current;
+    if (!headerLayout || viewportHeight <= 0) return;
+
+    const cardTop = grnRow.afterOpen ? Math.max(0, headerLayout.y - space.lg) : headerLayout.y;
+    const lastLot = cardLots[cardLots.length - 1];
+    const lastLotLayout = lastLot ? cellLayouts.current.get(lastLot.key) : undefined;
+
+    let cardBottom: number | null = null;
+    if (lastLotLayout) {
+      cardBottom = lastLotLayout.y + lastLotLayout.height;
+    } else {
+      let maxBottom = -Infinity;
+      for (const lotRow of cardLots) {
+        const layoutInfo = cellLayouts.current.get(lotRow.key);
+        if (layoutInfo) {
+          maxBottom = Math.max(maxBottom, layoutInfo.y + layoutInfo.height);
+        }
+      }
+      if (maxBottom - cardTop >= viewportHeight) {
+        cardBottom = maxBottom;
+      }
+    }
+    if (cardBottom === null) return;
+
+    const offset = revealExpandedCardOffset({
+      cardTop,
+      cardBottom,
+      scrollOffset: scrollOffsetRef.current,
+      viewportHeight,
+    });
+    if (offset === null) {
+      clearPendingReveal();
+      return;
+    }
+
+    if (
+      contentHeightRef.current > 0 &&
+      contentHeightRef.current < Math.min(cardBottom, offset + viewportHeight) - REVEAL_EPS
+    ) {
+      return;
+    }
+
+    clearPendingReveal();
+    listRef.current?.scrollToOffset({ offset, animated: !reduceMotionRef.current });
+  }, [clearPendingReveal]);
+
+  const scheduleReveal = useCallback(() => {
+    if (!pendingReveal.current) return;
+    if (revealRafRef.current !== null) {
+      cancelAnimationFrame(revealRafRef.current);
+    }
+    revealRafRef.current = requestAnimationFrame(() => {
+      revealRafRef.current = null;
+      tryReveal();
+    });
+  }, [tryReveal]);
+
+  const reportCellLayout = useCallback(
+    (key: string, y: number, height: number) => {
+      cellLayouts.current.set(key, { y, height });
+      const target = pendingReveal.current;
+      if (target && (key === target.grnId || key.startsWith(`${target.grnId}:`))) {
+        scheduleReveal();
+      }
+    },
+    [scheduleReveal]
+  );
+
+  useEffect(() => {
+    lotsOfRef.current = lotsOf;
+    if (pendingReveal.current) scheduleReveal();
+  }, [lotsOf, scheduleReveal]);
+
+  useEffect(() => {
+    clearPendingReveal();
+  }, [query, needle, letters, clearPendingReveal]);
+
+  useEffect(() => {
+    rowsRef.current = rows;
+    const presentKeys = new Set(rows.map((row) => row.key));
+    for (const key of [...cellLayouts.current.keys()]) {
+      if (!presentKeys.has(key)) cellLayouts.current.delete(key);
+    }
+    const target = pendingReveal.current;
+    if (target) {
+      const targetRow = rows.find((row) => row.kind === 'grn' && row.entry.id === target.grnId);
+      if (targetRow?.kind === 'grn' && targetRow.open) {
+        target.committed = true;
+      }
+      scheduleReveal();
+    }
+  }, [rows, scheduleReveal]);
+
+  useEffect(() => () => clearPendingReveal(), [clearPendingReveal]);
+
   const toggle = (entry: GRNAutocompleteItem) => {
     // A tap on a GRN header never chooses a lot (WH-459). Before the lots are read it is remembered as "open"; a failed
     // read is tried again.
     const read = lotsOf[entry.gr_no];
+    const wasOpen = open[entry.id] ?? onlyMatch === entry.id;
     if (!read) {
+      pendingReveal.current = { grnId: entry.id, grNo: entry.gr_no, committed: false, failedRef: null };
       setOpen((prev) => ({ ...prev, [entry.id]: true }));
       return;
+    }
+    if (!wasOpen) {
+      pendingReveal.current = {
+        grnId: entry.id,
+        grNo: entry.gr_no,
+        committed: false,
+        failedRef: read.status === 'failed' ? read : null,
+      };
+    } else {
+      clearPendingReveal();
     }
     setOpen((prev) => ({ ...prev, [entry.id]: !(prev[entry.id] ?? onlyMatch === entry.id) }));
     if (read.status === 'failed') void readLots([entry], request.current);
@@ -814,15 +1032,32 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
               </Pressable>
             </View>
 
-            <FlatList
-              data={rows}
-              renderItem={renderRow}
-              keyExtractor={(row) => row.key}
-              ListEmptyComponent={empty}
-              style={styles.list}
-              contentContainerStyle={styles.listContent}
-              keyboardShouldPersistTaps="handled"
-            />
+            <CellLayoutContext.Provider value={reportCellLayout}>
+              <FlatList
+                ref={listRef}
+                data={rows}
+                renderItem={renderRow}
+                keyExtractor={(row) => row.key}
+                CellRendererComponent={MeasuredCell}
+                ListEmptyComponent={empty}
+                style={styles.list}
+                contentContainerStyle={styles.listContent}
+                keyboardShouldPersistTaps="handled"
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+                }}
+                onScrollBeginDrag={clearPendingReveal}
+                onLayout={(e) => {
+                  viewportHeightRef.current = e.nativeEvent.layout.height;
+                  if (pendingReveal.current) scheduleReveal();
+                }}
+                onContentSizeChange={(_w, h) => {
+                  contentHeightRef.current = h;
+                  if (pendingReveal.current) scheduleReveal();
+                }}
+              />
+            </CellLayoutContext.Provider>
 
             {rows.length > 0 && (
               <View style={styles.hint}>
