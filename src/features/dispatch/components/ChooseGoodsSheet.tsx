@@ -24,10 +24,11 @@ import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeabl
 import { useRouter, type Href } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
+import { useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import {
   getCustomerGRNsWithStock,
@@ -128,6 +129,203 @@ function MatchText({ text, query, style, boldStyle }: { text: string; query: str
   );
 }
 
+interface GrnHeaderRowProps {
+  entry: GRNAutocompleteItem;
+  open: boolean;
+  number: string;
+  title: string;
+  holds: string | null;
+  loadFailed: boolean;
+  hasChevron: boolean;
+  quickAdd: { grn: GRNDetailHeader; lot: GRNDetailItem } | null;
+  stacked: boolean;
+  onToggle: () => void;
+  onViewGrn: () => void;
+  onQuickAddLayout: (guardKey: string) => void;
+  onQuickAddPressIn: (guardKey: string) => void;
+  onQuickAddPressOut: (guardKey: string) => void;
+  onQuickAddPress: (guardKey: string, grn: GRNDetailHeader, lot: GRNDetailItem) => void;
+  isQuickAddPressedLook: (guardKey: string) => boolean;
+}
+
+function GrnHeaderRow({
+  entry,
+  open,
+  number,
+  title,
+  holds,
+  loadFailed,
+  hasChevron,
+  quickAdd,
+  stacked,
+  onToggle,
+  onViewGrn,
+  onQuickAddLayout,
+  onQuickAddPressIn,
+  onQuickAddPressOut,
+  onQuickAddPress,
+  isQuickAddPressedLook,
+}: GrnHeaderRowProps) {
+  const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
+  const [rowPressed, setRowPressed] = useState(false);
+  const pressIn = () => setRowPressed(true);
+  const pressOut = () => setRowPressed(false);
+  const handleToggle = () => {
+    setRowPressed(false);
+    onToggle();
+  };
+
+  const headerLabel = [`${title}, ${formatSpokenDate(entry.date)}`, holds].filter(Boolean).join(', ');
+  const headerActions = [{ name: 'viewGRN', label: tr('dispatch.grnSheet.viewGrn') }];
+  const handleAccessibilityAction = (event: { nativeEvent: { actionName: string } }) => {
+    if (event.nativeEvent.actionName === 'viewGRN') onViewGrn();
+  };
+
+  const renderRowText = (flex: boolean) => (
+    <View style={[styles.rowText, flex && styles.rowTextFlex]}>
+      <Text style={styles.grnTitle} numberOfLines={2}>{`${title} · ${formatDate(entry.date)}`}</Text>
+      {holds ? (
+        <Text style={styles.secondary} numberOfLines={2}>{holds}</Text>
+      ) : loadFailed ? (
+        <Text style={styles.secondary}>{tr('dispatch.grnSheet.loadFailed')}</Text>
+      ) : (
+        <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
+      )}
+    </View>
+  );
+
+  if (!quickAdd) {
+    return (
+      <Pressable
+        onPress={handleToggle}
+        style={({ pressed }) => [styles.grnRow, open && styles.grnRowOpen, pressed && styles.rowPressed]}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={headerLabel}
+        accessibilityActions={headerActions}
+        onAccessibilityAction={handleAccessibilityAction}
+      >
+        {renderRowText(true)}
+        {hasChevron && (
+          <Icon
+            name={open ? 'chevron-up' : 'chevron-down'}
+            size={iconSize.md}
+            color={open ? t.brand.tint : t.icon.secondary}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
+        )}
+      </Pressable>
+    );
+  }
+
+  const guardKey = `add:${quickAdd.lot.id}`;
+  const quickAddPill = (
+    <Pressable
+      onLayout={() => onQuickAddLayout(guardKey)}
+      onPressIn={() => onQuickAddPressIn(guardKey)}
+      onPressOut={() => onQuickAddPressOut(guardKey)}
+      onPress={() => onQuickAddPress(guardKey, quickAdd.grn, quickAdd.lot)}
+      style={[styles.quickAddTarget, stacked && styles.quickAddStacked]}
+      accessibilityRole="button"
+      accessibilityLabel={tr('dispatch.items.quickAdd', { item: quickAdd.lot.item_name, number })}
+      testID={`choose-goods-quick-add-${entry.gr_no}`}
+    >
+      {({ pressed }) => (
+        <View style={styles.quickAddPill}>
+          {pressed && isQuickAddPressedLook(guardKey) ? (
+            <View style={[StyleSheet.absoluteFill, styles.quickAddPillPressed]} pointerEvents="none" />
+          ) : null}
+          <Text style={styles.quickAddPillText} numberOfLines={1} {...singleLineText()}>
+            {tr('dispatch.items.quickAddLabel')}
+          </Text>
+        </View>
+      )}
+    </Pressable>
+  );
+
+  if (stacked) {
+    return (
+      <View style={[styles.grnRowStacked, rowPressed && styles.rowPressed]}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={handleToggle}
+          onPressIn={pressIn}
+          onPressOut={pressOut}
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+        <Pressable
+          style={styles.grnStackedTop}
+          onPress={handleToggle}
+          onPressIn={pressIn}
+          onPressOut={pressOut}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={headerLabel}
+          accessibilityActions={headerActions}
+          onAccessibilityAction={handleAccessibilityAction}
+        >
+          {renderRowText(true)}
+          {hasChevron && (
+            <Icon
+              name="chevron-down"
+              size={iconSize.md}
+              color={t.icon.secondary}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            />
+          )}
+        </Pressable>
+        {quickAddPill}
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.grnRowSplit, rowPressed && styles.rowPressed]}>
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={handleToggle}
+        onPressIn={pressIn}
+        onPressOut={pressOut}
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      />
+      <Pressable
+        style={styles.grnHeaderMain}
+        onPress={handleToggle}
+        onPressIn={pressIn}
+        onPressOut={pressOut}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={headerLabel}
+        accessibilityActions={headerActions}
+        onAccessibilityAction={handleAccessibilityAction}
+      >
+        {renderRowText(false)}
+      </Pressable>
+      {quickAddPill}
+      {hasChevron && (
+        <Pressable
+          style={styles.chevronArea}
+          onPress={handleToggle}
+          onPressIn={pressIn}
+          onPressOut={pressOut}
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Icon name="chevron-down" size={iconSize.md} color={t.icon.secondary} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 export function ChooseGoodsSheet(props: ChooseGoodsSheetProps) {
   return (
     <Modal visible={props.isVisible} animationType="slide" onRequestClose={props.onClose} statusBarTranslucent navigationBarTranslucent>
@@ -141,6 +339,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const router = useRouter();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const { stacked } = useTableLayout();
 
   const [entries, setEntries] = useState<GRNAutocompleteItem[]>([]);
   const [lotsOf, setLotsOf] = useState<Record<string, GrnLots>>({});
@@ -160,10 +359,10 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     keepLots.current = keepLotIds;
   }, [keepLotIds]);
 
-  // WH-459 guard: a tap chooses a lot only if the finger went down at least CHOOSE_GUARD_MS after the lot's row was first
-  // drawn. Times are kept per guard key (`one:<lot id>` for a one-lot card, `lot:<lot id>` for a lot row, so the two forms
-  // of one lot never share a time). A row scrolled out of view keeps its time; the effect on `rows` below drops the keys
-  // whose row left the list's data (GRN closed, filtered out, list reloaded), so the next draw is timed afresh.
+  // WH-459 guard: a tap chooses a lot only if the finger went down at least CHOOSE_GUARD_MS after the control was first
+  // drawn. Times are kept per guard key (`add:<lot id>` for the Quick add pill, `lot:<lot id>` for a lot row, so the two
+  // forms of one lot never share a time). A row scrolled out of view keeps its time; the effect on `rows` below drops the
+  // keys whose control left the list's data (GRN opened or closed, filtered out, list reloaded), so the next draw is timed afresh.
   // Finger-down time per key from onPressIn.
   const drawnAt = useRef(new Map<string, number>());
   const fingerDownAt = useRef(new Map<string, number>());
@@ -372,12 +571,12 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     return { grn: read.grn, lot: read.lots[0] };
   };
 
-  // A row or button that left the list's data forgets its first-drawn and finger-down times (see the guard above).
+  // A row or pill that left the list's data forgets its first-drawn and finger-down times (see the guard above).
   useEffect(() => {
     const present = new Set<string>();
     for (const row of rows) {
       if (row.kind === 'lot') present.add(`lot:${row.lot.id}`);
-      else {
+      else if (!row.open) {
         const solo = soloOf(row.entry.gr_no);
         if (solo) present.add(`add:${solo.lot.id}`);
       }
@@ -400,7 +599,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     if (read.status === 'failed') void readLots([entry], request.current);
   };
 
-  /** The lot's two lines, shared by a lot row and a one-lot card. */
+  /** The lot's two lines. */
   const lotParts = (lot: GRNDetailItem) => {
     const added = addedLotIds.includes(lot.id);
     const mark = lot.package_mark?.trim();
@@ -460,8 +659,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     if (item.kind === 'grn') {
       const read = lotsOf[item.entry.gr_no];
       const number = formatIdentifier(item.entry.gr_no);
-      // A GRN with exactly one lot (not yet on the dispatch) also carries the quick add (WH-459, point 24).
-      const solo = soloOf(item.entry.gr_no);
+      // A closed GRN with exactly one lot (not yet on the dispatch) carries the Quick add pill (WH-459, point 24).
+      const solo = !item.open ? soloOf(item.entry.gr_no) : null;
       const holds = read?.status === 'loaded' ? holdsText(read.lots) : null;
       const title = tr('dispatch.grnSheet.grnNumbered', { number });
       return (
@@ -492,47 +691,24 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           friction={2}
           rightThreshold={40}
         >
-          <View>
-          <Pressable
-            onPress={() => toggle(item.entry)}
-            style={({ pressed }) => [styles.grnRow, item.open && styles.grnRowOpen, pressed && styles.rowPressed]}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: item.open }}
-            accessibilityLabel={[`${title}, ${formatSpokenDate(item.entry.date)}`, holds].filter(Boolean).join(', ')}
-            accessibilityActions={[{ name: 'viewGRN', label: tr('dispatch.grnSheet.viewGrn') }]}
-            onAccessibilityAction={(event) => {
-              if (event.nativeEvent.actionName === 'viewGRN') viewGrn(item.entry);
-            }}
-          >
-            <View style={styles.rowText}>
-              <Text style={styles.grnTitle} numberOfLines={1}>{`${title} · ${formatDate(item.entry.date)}`}</Text>
-              {holds ? (
-                <Text style={styles.secondary} numberOfLines={2}>{holds}</Text>
-              ) : read?.status === 'failed' ? (
-                <Text style={styles.secondary}>{tr('dispatch.grnSheet.loadFailed')}</Text>
-              ) : (
-                <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
-              )}
-            </View>
-            {solo && <View style={styles.quickAddSpace} />}
-            {read && <Icon name={item.open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={item.open ? t.brand.tint : t.icon.secondary} />}
-          </Pressable>
-          {solo && (
-            // Its own button over the header's right end, before the chevron; a press on it does not reach the header.
-            <Pressable
-              onLayout={() => markDrawn(`add:${solo.lot.id}`)}
-              onPressIn={() => fingerDown(`add:${solo.lot.id}`)}
-              onPressOut={() => fingerUp(`add:${solo.lot.id}`)}
-              onPress={() => chooseLot(`add:${solo.lot.id}`, solo.grn, solo.lot)}
-              style={({ pressed }) => [styles.quickAdd, pressed && pressedLook(`add:${solo.lot.id}`) && styles.quickAddPressed]}
-              accessibilityRole="button"
-              accessibilityLabel={tr('dispatch.items.quickAdd', { item: solo.lot.item_name, number })}
-              testID={`choose-goods-quick-add-${item.entry.gr_no}`}
-            >
-              <Icon name="plus-circle-outline" size={iconSize.lg} color={t.brand.tint} />
-            </Pressable>
-          )}
-          </View>
+          <GrnHeaderRow
+            entry={item.entry}
+            open={item.open}
+            number={number}
+            title={title}
+            holds={holds}
+            loadFailed={read?.status === 'failed'}
+            hasChevron={Boolean(read)}
+            quickAdd={solo}
+            stacked={stacked}
+            onToggle={() => toggle(item.entry)}
+            onViewGrn={() => viewGrn(item.entry)}
+            onQuickAddLayout={markDrawn}
+            onQuickAddPressIn={fingerDown}
+            onQuickAddPressOut={fingerUp}
+            onQuickAddPress={chooseLot}
+            isQuickAddPressedLook={pressedLook}
+          />
         </ReanimatedSwipeable>
         </View>
       );
@@ -796,21 +972,6 @@ const makeStyles = (t: ThemeTokens) => ({
     width: CHOSEN_BAR,
     backgroundColor: t.brand.tint,
   },
-  // A one-lot card: the GRN line, then the lot's row as inside an open card; one button, no fill of its own.
-  // The quick add sits over the header's right end: the header keeps a gap of its width, and the button is placed before the
-  // chevron (right edge = the row padding + the chevron + the row gap), centred on the row.
-  quickAddSpace: { width: touchTarget },
-  quickAdd: {
-    position: 'absolute' as const,
-    top: 0,
-    bottom: 0,
-    right: layout.marginCompact + iconSize.md + space.sm,
-    width: touchTarget,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    borderRadius: radius.pill,
-  },
-  quickAddPressed: { backgroundColor: t.brand.subtle },
   grnRowOpen: { backgroundColor: t.brand.subtle },
   lotDivider: {
     position: 'absolute' as const,
@@ -829,7 +990,66 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.sm,
     backgroundColor: t.surface.card,
   },
-  rowText: { flex: 1, gap: space.xxs },
+  grnRowSplit: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    minHeight: touchTarget + space.lg,
+    paddingHorizontal: layout.marginCompact,
+    gap: space.sm,
+    backgroundColor: t.surface.card,
+  },
+  grnHeaderMain: {
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    alignSelf: 'stretch' as const,
+    paddingVertical: space.sm,
+    justifyContent: 'center' as const,
+  },
+  chevronArea: {
+    alignSelf: 'stretch' as const,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    flexShrink: 0,
+  },
+  grnRowStacked: {
+    paddingHorizontal: layout.marginCompact,
+    paddingVertical: space.sm,
+    backgroundColor: t.surface.card,
+  },
+  grnStackedTop: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+  },
+  quickAddTarget: {
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    flexShrink: 0,
+  },
+  quickAddStacked: {
+    alignSelf: 'flex-start' as const,
+    alignItems: 'flex-start' as const,
+    marginTop: space.xs,
+  },
+  quickAddPill: {
+    minHeight: 32,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    borderRadius: radius.pill,
+    backgroundColor: t.brand.subtle,
+    borderWidth: 1,
+    borderColor: t.brand.subtleStrong,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    overflow: 'hidden' as const,
+  },
+  quickAddPillPressed: { backgroundColor: t.interaction.pressedOverlay },
+  quickAddPillText: { ...typography.footnote, fontWeight: fontWeight.semibold, color: t.brand.tint },
+  rowText: { gap: space.xxs },
+  rowTextFlex: { flex: 1, minWidth: 0 },
   rowSpinner: { alignSelf: 'flex-start' as const },
   rowPressed: { backgroundColor: t.surface.cardPressed },
   grnTitle: { ...typography.headline, color: t.text.primary, fontVariant: ['tabular-nums' as const] },

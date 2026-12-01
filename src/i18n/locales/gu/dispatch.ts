@@ -110,6 +110,7 @@ export const dispatch: Translation<typeof source> = {
     searchGoods: 'આવક પાવતી નં., આઇટમ કે માર્કો',
     grnHolds: '{{items}} · {{lots}} · {{stock}} બાકી',
     quickAdd: 'આવક પાવતી {{number}}માંથી {{item}} ઉમેરો',
+    quickAddLabel: 'ઝડપી ઉમેરો',
     inStock: 'સ્ટોકમાં {{count}}',
     all: 'બધા {{count}}',
     allSpoken: 'બધા {{count}} જાવક કરો',

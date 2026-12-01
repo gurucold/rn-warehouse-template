@@ -111,6 +111,7 @@ export const dispatch = {
     searchGoods: 'GRN no., item or mark',
     grnHolds: '{{items}} · {{lots}} · {{stock}} left',
     quickAdd: 'Add {{item}} from GRN {{number}}',
+    quickAddLabel: 'Quick add',
     inStock: '{{count}} in stock',
     all: 'All {{count}}',
     allSpoken: 'Dispatch all {{count}}',
