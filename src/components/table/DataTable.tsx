@@ -74,15 +74,15 @@ export interface DataTableProps<TData extends RowData> {
   hideHeader?: boolean;
   flatListProps?: Partial<FlatListProps<AppRow<TData>>>;
   /**
-   * `list="map"` only: the rows scroll inside the card (its own scroll area, `nestedScrollEnabled`) while the header stays
-   * above them and the footer below. The card then takes the height its parent leaves (give it `flexShrink: 1` through
-   * `style`); with few rows it is only as tall as its rows. Default: the rows are part of the page.
+   * `list="map"` only: the rows scroll inside the card (its own scroll area, `nestedScrollEnabled`), filling the
+   * height between the sticky header above and the sticky footer below. Give the card `flex: 1, minHeight: 0`
+   * through `style` so it fills the height its parent leaves. Default: the rows are part of the page.
    */
   bodyScroll?: boolean;
 }
 
-/** The rows' own scroll area in a card with `bodyScroll`: as tall as its rows, and no taller than the card leaves. */
-const BODY_SCROLL = { flexGrow: 0, flexShrink: 1 } as const;
+/** The rows' own scroll area in a card with `bodyScroll`: fills the height between the sticky header and sticky footer. */
+const BODY_SCROLL = { flex: 1, minHeight: 0 } as const;
 
 const makeStyles = (th: ThemeTokens) => ({
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
@@ -115,7 +115,7 @@ const openOf = (defaults: ReadonlySet<string>, flipped: ReadonlySet<string>): Re
  */
 export function useDefaultOpen(defaultOpen: readonly string[]) {
   const key = defaultOpen.join('\u0000');
-  const defaults = useMemo<ReadonlySet<string>>(() => new Set(defaultOpen), [key]);
+  const defaults = useMemo<ReadonlySet<string>>(() => new Set(key ? key.split('\u0000') : []), [key]);
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set());
   const expanded = useMemo(() => openOf(defaults, flipped), [defaults, flipped]);
   const onExpandedChange = useCallback(
@@ -173,7 +173,7 @@ export function DataTable<TData extends RowData>({
     <View key={group.id} style={nested ? styles.nestedHeader : styles.headerRow}>
       {showChevron ? <RowChevron expandable={false} expanded={false} /> : null}
       {group.headers.map(h => {
-        const meta = h.column.columnDef.meta as AppColumnMeta | undefined;
+        const meta = h.column.columnDef.meta;
         const text = typeof h.column.columnDef.header === 'string' ? h.column.columnDef.header : meta?.label ?? h.column.id;
         const cell = <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow)}>{text}</HeaderCell>;
         if (!h.column.getCanSort()) return <React.Fragment key={h.id}>{cell}</React.Fragment>;
@@ -199,9 +199,9 @@ export function DataTable<TData extends RowData>({
   const cells = (row: AppRow<TData>) =>
     row
       .getAllCells()
-      .filter(cell => !(cell.column.columnDef.meta as AppColumnMeta | undefined)?.headerOnly)
+      .filter(cell => !cell.column.columnDef.meta?.headerOnly)
       .map(cell => (
-        <View key={cell.id} style={widthStyle(cell.column.columnDef.meta as AppColumnMeta | undefined, styles.grow)}>
+        <View key={cell.id} style={widthStyle(cell.column.columnDef.meta, styles.grow)}>
           <table.FlexRender cell={cell} />
         </View>
       ));

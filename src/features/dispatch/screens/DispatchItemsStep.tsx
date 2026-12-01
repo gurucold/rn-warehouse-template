@@ -519,7 +519,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     const lotWeightEach = formatWeightEach(currentItem.grnItems_weight);
     const packaging = currentItem.grnItems_packaging;
 
-    // The lines as a table, newest first (Item | GRN/Received | Qty), and the total row pinned above the bottom bar
+    // The lines as a table, newest first (Item | GRN/Received | Qty), with sticky Total at the card's bottom (hidden while the keyboard is up)
     const { dataTable: linesTable, stock: lotStock } = useDispatchLinesTable({
         items: savedItems,
         isCreateMode,
@@ -527,6 +527,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         onEdit: (item) => void handleEditItem(item),
         onRemove: handleDeleteItem,
         disabled: stepsLocked,
+        hideTotal: keyboardShown,
     });
     const [prevStockStatus, setPrevStockStatus] = useState(lotStock.status);
     const [prevStockOf, setPrevStockOf] = useState(() => lotStock.stockOf);
@@ -947,12 +948,13 @@ const makeStyles = (t: ThemeTokens) => ({
         paddingBottom: space.sm,
         gap: space.lg,
     },
-    // The card shrinks first (before the panel), down to nothing
+    // Fills remaining height down to space.sm above the bottom bar; shrinks first (before the panel) down to 0
     tableArea: {
+        flexGrow: 1,
         flexShrink: 1000,
         minHeight: 0,
         paddingHorizontal: layout.marginCompact,
-        paddingBottom: space.lg,
+        paddingBottom: space.sm,
     },
     orderEmptyStrip: {
         marginHorizontal: space.lg,

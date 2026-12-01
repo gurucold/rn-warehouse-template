@@ -7,8 +7,9 @@
  * right, what is left ("226 left"; in an edit "90 in stock" or "Checking stock"). A tap opens the row: the order's ask
  * when it differs, then "Edit" (the quantity panel), "View GRN" and "Remove".
  *
- * `useDispatchLinesTable` gives the table and its total row apart: the total is pinned above the bottom bar by the
- * screen while the rows scroll.
+ * `useDispatchLinesTable` renders the table with `bodyScroll` and `total` as its sticky footer inside the card: the
+ * card fills the space down to the bottom bar while rows scroll between the sticky header and Total (`hideTotal` hides
+ * Total while the keyboard is up).
  */
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -63,8 +64,8 @@ const makeStyles = (t: ThemeTokens) => ({
     marginHorizontal: 0,
     marginTop: 0,
     marginBottom: 0,
-    // The card takes the height its parent leaves: the rows scroll inside it, the header above and the total below stay
-    flexShrink: 1,
+    // The card fills its parent (`flex: 1, minHeight: 0`): rows scroll inside it while header and footer stay sticky
+    flex: 1,
     minHeight: 0,
   },
   itemName: {
@@ -177,9 +178,11 @@ export interface DispatchLinesTableOptions {
   onRemove: (item: DispatchItemData) => void;
   /** The form is locked (the server is being asked what became of the save): no Edit or Remove. */
   disabled?: boolean;
+  /** Hides the sticky Total footer row (e.g. while the keyboard is up). */
+  hideTotal?: boolean;
 }
 
-export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, onRemove, disabled = false }: DispatchLinesTableOptions) {
+export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, onRemove, disabled = false, hideTotal = false }: DispatchLinesTableOptions) {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const tokens = useTokens();
@@ -336,7 +339,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       .join(', ');
   };
 
-  // The total is the table's own last row, inside the card under the last line (hairline above, the card's bottom corners)
+  // The total is the table's own sticky footer row at the bottom of the card (1 px top border; hidden when hideTotal)
   const total = (
     <View
       style={table.footerRow}
@@ -372,7 +375,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       rowTestID={(line) => `dispatch-items-line-${line.original.unique_id}`}
       detailTestID={(line) => `dispatch-items-details-${line.original.unique_id}`}
       rowLabel={(line) => rowLabel(line.original)}
-      footer={total}
+      footer={hideTotal ? null : total}
     />
   );
 
