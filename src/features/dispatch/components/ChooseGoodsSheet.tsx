@@ -30,7 +30,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { TextInputRef } from '@/types/nativeRefs';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
-import { lastColumnAlone, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
+import { crowded, lastColumnAlone, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { DataTable } from '@/components/table/DataTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
@@ -480,6 +480,8 @@ const MARK_SHARE = 0.3;
 const ITEM_MIN_SHARE = 0.2;
 /** The width of the Left column at font scale 1 (dp) before it grows to its values. */
 const LEFT_BASE = 36;
+/** The width of the Recd column at font scale 1 (dp): room for its heading. */
+const RECD_BASE = 32;
 /** Zero-width space: lets a rack break after a "/" (the rack text itself is unchanged for the screen reader label). */
 const ZWSP = '​';
 
@@ -565,12 +567,19 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
   const cap = Math.floor(row * MARK_SHARE);
   const markWant = Math.min(numberColumnWidth(screen, 0, markPieces) + space.xs, cap);
   const rackWant = Math.min(numberColumnWidth(screen, 0, rackPieces) + space.xs, cap);
-  const room = Math.max(0, row - 3 * space.sm - leftWidth - Math.ceil(row * ITEM_MIN_SHARE));
+  // Recd: the received quantity as a bare number, sized to its value; `space.md` (not `space.sm`) before Left.
+  const recdWidth =
+    numberColumnWidth(screen, RECD_BASE, all.map((one) => formatNumber(one.quantity)), [], typography.footnote.fontSize) + space.xs;
+  const stacked = screen.stacked;
+  // From font scale 1.5 Item | Recd | Left stay columns if they fit beside the item, else Recd goes under the item as text.
+  const recdUnder = stacked && crowded(row, [recdWidth, leftWidth], 0, screen.scale);
+  const leftUnder = recdUnder && lastColumnAlone(row, leftWidth, screen.scale);
+  // Five columns have four gaps of `space.sm`, one of them `space.md`.
+  const gaps = 4 * space.sm + (space.md - space.sm);
+  const room = Math.max(0, row - gaps - leftWidth - recdWidth - Math.ceil(row * ITEM_MIN_SHARE));
   const squeeze = markWant + rackWant > room ? room / (markWant + rackWant) : 1;
   const markWidth = Math.floor(markWant * squeeze);
   const rackWidth = Math.floor(rackWant * squeeze);
-  const stacked = screen.stacked;
-  const leftUnder = stacked && lastColumnAlone(row, leftWidth, screen.scale);
 
   const columns = useMemo(
     () =>
@@ -588,6 +597,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
                 <MatchText text={one.item_name} query={needle} style={table.primary} boldStyle={BOLD} lines={2} />
                 {stacked && mark ? <MatchText text={mark} query={needle} style={table.secondary} boldStyle={BOLD} lines={2} /> : null}
                 {stacked && rack ? <Text style={table.secondary}>{rackShown(rack)}</Text> : null}
+                {recdUnder ? <Text style={table.secondary}>{tr('dispatch.items.grnReceived', { count: formatNumber(one.quantity) })}</Text> : null}
                 {added ? <Text style={table.secondary}>{tr('dispatch.lotSheet.alreadyAdded')}</Text> : null}
                 {leftUnder ? <Text style={[table.number, styles.leftUnder]} numberOfLines={1}>{leftOf(one)}</Text> : null}
               </>
@@ -620,10 +630,22 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
                 },
               }),
             ]),
+        ...(recdUnder
+          ? []
+          : [
+              lotHelper.display({
+                id: 'recd',
+                header: tr('dispatch.items.lotsReceived'),
+                meta: { width: recdWidth, numeric: true },
+                cell: ({ row: r }) => (
+                  <Text style={[table.secondary, styles.recd]} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
+                ),
+              }),
+            ]),
         lotHelper.display({
           id: 'left',
           header: tr('dispatch.items.lotsLeft'),
-          meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder },
+          meta: { width: leftUnder ? 'auto' : leftWidth, marginLeft: space.md - space.sm, numeric: true, headerOnly: leftUnder },
           cell: ({ row: r }) => {
             const stock = splitStock(leftOf(r.original));
             return (
@@ -635,7 +657,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
           },
         }),
       ]),
-    [stacked, leftUnder, markWidth, rackWidth, leftWidth, needle, added, table, styles]
+    [stacked, recdUnder, leftUnder, markWidth, rackWidth, recdWidth, leftWidth, needle, added, table, styles]
   );
   const data = useMemo(() => (part === 'row' && lot ? [lot] : []), [part, lot]);
   const grid = useAppTable({ data, columns, getRowId: (one) => one.id });
@@ -1804,6 +1826,7 @@ const makeStyles = (t: ThemeTokens) => {
   lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
   leftUnder: { alignSelf: 'flex-end' as const },
   leftUnit: { textAlign: 'right' as const },
+  recd: { textAlign: 'right' as const, fontVariant: ['tabular-nums' as const] },
   // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
   lotBar: {
     position: 'absolute' as const,

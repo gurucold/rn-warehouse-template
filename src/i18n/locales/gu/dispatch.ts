@@ -158,6 +158,8 @@ export const dispatch: Translation<typeof source> = {
     lotDetails: 'જથ્થાની વિગતો',
     lotReceived: 'આવક {{quantity}}',
     lotsLeft: 'બાકી',
+    lotsReceived: 'આવક',
+    grnReceived: '{{count}} આવક',
     backToDetails: 'જાવકની વિગતો પર પાછા જાઓ',
     nextReview: 'આગળ, જાવક ચકાસો',
     clearItemTitle: 'આ આઇટમ સાફ કરવી છે?',

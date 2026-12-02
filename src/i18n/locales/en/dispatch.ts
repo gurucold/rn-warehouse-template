@@ -161,6 +161,9 @@ export const dispatch = {
     lotReceived: '{{quantity}} received',
     // The heading of the stock-left column in the lots table of an open GRN card in "Choose goods" (Item, Mark and Rack reuse common.item, the Dispatch table's mark and common.rack).
     lotsLeft: 'Left',
+    // The heading of the received-quantity column of that table (read as "Received"), and the line that replaces the column at large text.
+    lotsReceived: 'Recd',
+    grnReceived: '{{count}} received',
     backToDetails: 'Back to dispatch details',
     nextReview: 'Next, review dispatch',
     clearItemTitle: 'Clear this item?',
