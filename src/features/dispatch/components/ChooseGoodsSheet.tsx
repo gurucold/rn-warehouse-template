@@ -474,7 +474,8 @@ interface GrnHeaderRowProps {
   number: string;
   title: string;
   holds: string | null;
-  loadFailed: boolean;
+  /** The search text, lower-cased and trimmed: a match in the number is shown bold. */
+  needle: string;
   hasChevron: boolean;
   quickAdd: { grn: GRNDetailHeader; lot: GRNDetailItem } | null;
   stacked: boolean;
@@ -493,7 +494,7 @@ function GrnHeaderRow({
   number,
   title,
   holds,
-  loadFailed,
+  needle,
   hasChevron,
   quickAdd,
   stacked,
@@ -521,16 +522,22 @@ function GrnHeaderRow({
     if (event.nativeEvent.actionName === 'viewGRN') onViewGrn();
   };
 
+  // The visible line is the number and the date only (WH-468); the spoken label above keeps the item, lots and stock.
+  const matchAt = needle ? number.toLowerCase().indexOf(needle) : -1;
   const renderRowText = (flex: boolean) => (
     <View style={[styles.rowText, flex && styles.rowTextFlex]}>
-      <Text style={styles.grnTitle} numberOfLines={2}>{`${title} · ${formatDate(entry.date)}`}</Text>
-      {holds ? (
-        <Text style={styles.secondary} numberOfLines={2}>{holds}</Text>
-      ) : loadFailed ? (
-        <Text style={styles.secondary}>{tr('dispatch.grnSheet.loadFailed')}</Text>
-      ) : (
-        <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
-      )}
+      <Text style={styles.grnTitle} numberOfLines={1}>
+        {matchAt < 0 ? (
+          number
+        ) : (
+          <>
+            {number.slice(0, matchAt)}
+            <Text style={styles.bold}>{number.slice(matchAt, matchAt + needle.length)}</Text>
+            {number.slice(matchAt + needle.length)}
+          </>
+        )}
+        {` · ${formatDate(entry.date)}`}
+      </Text>
     </View>
   );
 
@@ -1238,7 +1245,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             number={number}
             title={title}
             holds={holds}
-            loadFailed={read?.status === 'failed'}
+            needle={needle}
             hasChevron={Boolean(read)}
             quickAdd={solo}
             stacked={stacked}
