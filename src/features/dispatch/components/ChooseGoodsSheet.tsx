@@ -24,7 +24,7 @@ import {
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { useReducedMotion } from 'react-native-reanimated';
+import ReAnimated, { useAnimatedStyle, useReducedMotion, type SharedValue } from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -199,6 +199,30 @@ function EdgeArrows({
       <EdgeArrow edge="top" enabled={canUp} onPress={onPress} />
       <EdgeArrow edge="bottom" enabled={canDown} onPress={onPress} />
     </View>
+  );
+}
+
+/**
+ * The "View" action behind a swiped GRN card (WH-465). It is drawn only once the row has moved: at rest its brand-filled
+ * edge showed as a thin line along the card's bottom-right (the action is 80 dp wide; the row's rounded corner and
+ * fractional height leave a pixel row of it uncovered).
+ */
+function ViewAction({ progress, label, onPress }: { progress: SharedValue<number>; label: string; onPress: () => void }) {
+  const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
+  const shown = useAnimatedStyle(() => ({ opacity: progress.value > 0.01 ? 1 : 0 }));
+  return (
+    <ReAnimated.View style={shown}>
+      <Pressable
+        style={({ pressed }) => [styles.viewAction, pressed && styles.viewActionPressed]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        <Icon name="eye-outline" size={iconSize.lg} color={t.brand.onFill} />
+        <Text style={styles.viewText}>{tr('common.view')}</Text>
+      </Pressable>
+    </ReAnimated.View>
   );
 }
 
@@ -1114,16 +1138,12 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
           ]}
         >
         <ReanimatedSwipeable
-          renderRightActions={() => (
-            <Pressable
-              style={({ pressed }) => [styles.viewAction, pressed && styles.viewActionPressed]}
+          renderRightActions={(progress) => (
+            <ViewAction
+              progress={progress}
+              label={tr('dispatch.grnSheet.viewGrnNumbered', { number })}
               onPress={() => viewGrn(item.entry)}
-              accessibilityRole="button"
-              accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number })}
-            >
-              <Icon name="eye-outline" size={iconSize.lg} color={t.brand.onFill} />
-              <Text style={styles.viewText}>{tr('common.view')}</Text>
-            </Pressable>
+            />
           )}
           overshootRight={false}
           dragOffsetFromLeft={SWIPE_START_DISTANCE}
