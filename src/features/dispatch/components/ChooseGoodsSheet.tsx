@@ -95,22 +95,20 @@ const ROWS_PER_BATCH = 5;
  */
 const SWIPE_START_DISTANCE = 30;
 
-/** The arrow badge's size (WH-465). */
-const EDGE_BADGE = 20;
-/** The badge's fill opacity while it is not pressed (WH-465 rework). */
-const EDGE_BADGE_OPACITY = 0.6;
+/** The box an edge arrow is centred in; also the rail's width (WH-465). The glyph may overhang it. */
+const EDGE_ARROW_BOX = 20;
 /** A tap on an edge arrow moves the list by this share of its visible height (WH-465 rework). */
 const EDGE_PAGE_SHARE = 0.8;
 /** The scroll rail's width at the list's right edge (WH-465 second rework). */
-const EDGE_RAIL = EDGE_BADGE;
+const EDGE_RAIL = EDGE_ARROW_BOX;
 /** An arrow's tap area is this wide: the rail and the rest reaching left over the card's edge. */
 const EDGE_TAP_WIDTH = 36;
 /** The position bar's width, and the shortest its thumb gets (WH-465 second rework). */
 const EDGE_BAR = 4;
 const EDGE_THUMB_MIN = 24;
-/** An arrow badge's gap from the list's top or bottom edge, and the bar's gap from a badge. */
-const EDGE_BADGE_INSET = space.sm;
-const EDGE_BAR_INSET = EDGE_BADGE_INSET + EDGE_BADGE + space.xs;
+/** An arrow box's gap from the list's top or bottom edge, and the bar's gap from it. */
+const EDGE_ARROW_INSET = space.sm;
+const EDGE_BAR_INSET = EDGE_ARROW_INSET + EDGE_ARROW_BOX + space.xs;
 /** The list's padding around its rows (WH-465): the right side leaves room for the rail in every state; the arrows count from the rows, not the top and bottom padding. */
 const listPadding = (dark: boolean) => ({
   top: dark ? space.sm : space.xs,
@@ -140,8 +138,8 @@ function EdgeArrow({ edge, enabled, onPress }: { edge: 'top' | 'bottom'; enabled
       onPress={() => onPress(edge === 'top' ? -1 : 1)}
     >
       {({ pressed }) => (
-        <View style={[styles.edgeBadge, pressed && styles.edgeBadgePressed]}>
-          <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.xs} color={t.text.inverse} />
+        <View style={styles.edgeArrowBox}>
+          <Icon name={edge === 'top' ? 'menu-up' : 'menu-down'} size={iconSize.lg} color={pressed ? t.text.primary : t.icon.secondary} />
         </View>
       )}
     </Pressable>
@@ -1472,18 +1470,15 @@ const makeStyles = (t: ThemeTokens) => {
       paddingLeft: EDGE_TAP_WIDTH - EDGE_RAIL,
       alignItems: 'center' as const,
     },
-    edgeHitTop: { top: 0, justifyContent: 'flex-start' as const, paddingTop: EDGE_BADGE_INSET },
-    edgeHitBottom: { bottom: 0, justifyContent: 'flex-end' as const, paddingBottom: EDGE_BADGE_INSET },
+    edgeHitTop: { top: 0, justifyContent: 'flex-start' as const, paddingTop: EDGE_ARROW_INSET },
+    edgeHitBottom: { bottom: 0, justifyContent: 'flex-end' as const, paddingBottom: EDGE_ARROW_INSET },
     edgeInert: { opacity: EDGE_INERT_OPACITY },
-    edgeBadge: {
-      width: EDGE_BADGE,
-      height: EDGE_BADGE,
-      borderRadius: radius.pill,
+    edgeArrowBox: {
+      width: EDGE_ARROW_BOX,
+      height: EDGE_ARROW_BOX,
       alignItems: 'center' as const,
       justifyContent: 'center' as const,
-      backgroundColor: hexWithAlpha(t.surface.inverse, EDGE_BADGE_OPACITY),
     },
-    edgeBadgePressed: { backgroundColor: t.surface.inverse },
     bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: dark ? space.xxl : space.lg },
   // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
   // too when no lots follow), the lot rows continue it, and the last lot closes it.
