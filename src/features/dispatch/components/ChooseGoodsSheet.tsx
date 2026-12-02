@@ -95,7 +95,7 @@ const ROWS_PER_BATCH = 5;
  */
 const SWIPE_START_DISTANCE = 30;
 
-/** The box an edge arrow is centred in; also the rail's width (WH-465). The glyph may overhang it. */
+/** The box an edge arrow fills; also the rail's width (WH-465). The bar's centre line and the arrows' are both the middle of it. */
 const EDGE_ARROW_BOX = 20;
 /** A tap on an edge arrow moves the list by this share of its visible height (WH-465 rework). */
 const EDGE_PAGE_SHARE = 0.8;
@@ -139,7 +139,7 @@ function EdgeArrow({ edge, enabled, onPress }: { edge: 'top' | 'bottom'; enabled
     >
       {({ pressed }) => (
         <View style={styles.edgeArrowBox}>
-          <Icon name={edge === 'top' ? 'menu-up' : 'menu-down'} size={iconSize.lg} color={pressed ? t.text.primary : t.icon.secondary} />
+          <Icon name={edge === 'top' ? 'arrow-up' : 'arrow-down'} size={iconSize.md} color={pressed ? t.text.primary : t.icon.secondary} />
         </View>
       )}
     </Pressable>
