@@ -60,6 +60,8 @@ export interface DataTableProps<TData extends RowData> {
   /** Nested table with `onRowPress`: the finger going down on and leaving a row (a screen that guards a tap by when the finger went down). */
   onRowPressIn?: (row: AppRow<TData>) => void;
   onRowPressOut?: (row: AppRow<TData>) => void;
+  /** Nested table with `onRowPress`: whether the row is selected, told to the screen reader (default: no state). A disabled row stays disabled. */
+  rowSelected?: (row: AppRow<TData>) => boolean;
   /** Nested table with `onRowPress`: whether a press shows the pressed fill (default: always). */
   rowPressedLook?: (row: AppRow<TData>) => boolean;
   rowTestID?: (row: AppRow<TData>) => string;
@@ -154,6 +156,7 @@ export function DataTable<TData extends RowData>({
   rowHint,
   onRowPressIn,
   onRowPressOut,
+  rowSelected,
   rowPressedLook,
   rowTestID,
   detailTestID,
@@ -245,6 +248,7 @@ export function DataTable<TData extends RowData>({
           accessibilityRole={pressable ? 'button' : undefined}
           accessibilityLabel={rowLabel?.(row)}
           accessibilityHint={pressable ? rowHint?.(row) : undefined}
+          accessibilityState={rowSelected ? { selected: rowSelected(row), disabled: !pressable } : undefined}
           testID={rowTestID?.(row)}
         >
           {({ pressed }) => (

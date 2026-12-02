@@ -600,6 +600,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
       rowStyle={[styles.lotTableRow, chosen && styles.lotChosen]}
       rowLabel={(r) => lotLabel(r.original, added)}
       rowPressable={() => !added}
+      rowSelected={() => chosen}
       onRowPress={part === 'row' && grn ? (r) => onChoose?.(grn, r.original) : undefined}
       onRowPressIn={(r) => onPressIn?.(`lot:${r.original.id}`)}
       onRowPressOut={(r) => onPressOut?.(`lot:${r.original.id}`)}
