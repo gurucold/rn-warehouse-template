@@ -34,7 +34,7 @@ import { useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, motion, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import {
   getCustomerGRNsWithStock,
@@ -101,98 +101,104 @@ const EDGE_BADGE = 20;
 const EDGE_BADGE_OPACITY = 0.6;
 /** A tap on an edge arrow moves the list by this share of its visible height (WH-465 rework). */
 const EDGE_PAGE_SHARE = 0.8;
-/** The list's padding above its first row and below its last (WH-465): an edge arrow counts from the rows, not the padding. */
-const listPadding = (dark: boolean) => ({ top: dark ? space.sm : space.xs, bottom: dark ? space.lg : space.md });
-/** The list must reach this far past the visible area before an edge arrow shows (WH-465). */
+/** The scroll rail's width at the list's right edge (WH-465 second rework). */
+const EDGE_RAIL = 28;
+/** The position bar's width, and the shortest its thumb gets (WH-465 second rework). */
+const EDGE_BAR = 4;
+const EDGE_THUMB_MIN = 24;
+/** An arrow badge's gap from the list's top or bottom edge, and the bar's gap from a badge. */
+const EDGE_BADGE_INSET = space.sm;
+const EDGE_BAR_INSET = EDGE_BADGE_INSET + EDGE_BADGE + space.xs;
+/** The list's padding around its rows (WH-465): the right side leaves room for the rail in every state; the arrows count from the rows, not the top and bottom padding. */
+const listPadding = (dark: boolean) => ({
+  top: dark ? space.sm : space.xs,
+  bottom: dark ? space.lg : space.md,
+  right: EDGE_RAIL + space.xs,
+});
+/** An arrow that cannot move the list any further this way (WH-465 second rework). */
+const EDGE_INERT_OPACITY = 0.3;
+/** The list must reach this far past the visible area before an arrow is active (WH-465). */
 const EDGE_THRESHOLD = space.sm;
 
 /**
- * A small round arrow at the list's top or bottom edge: more GRNs lie that way. A tap scrolls the list a page that way.
- * Never read out (the screen reader has its own scroll gestures). Its hit area is a `touchTarget` square centred on the badge.
+ * A small round arrow in the rail at the list's right edge. A tap scrolls the list a page that way; at the list's end it
+ * is faint and does nothing. Never read out (the screen reader has its own scroll gestures). Its tap area is the rail's
+ * width by `touchTarget` high, with `space.sm` more to the left.
  */
-function EdgeArrow({
-  edge,
-  visible,
-  reduceMotion,
-  onPress,
-}: {
-  edge: 'top' | 'bottom';
-  visible: boolean;
-  reduceMotion: boolean;
-  onPress: (direction: 1 | -1) => void;
-}) {
+function EdgeArrow({ edge, enabled, onPress }: { edge: 'top' | 'bottom'; enabled: boolean; onPress: (direction: 1 | -1) => void }) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
-  const [opacity] = useState(() => new Animated.Value(visible ? 1 : 0));
-  useEffect(() => {
-    if (reduceMotion) {
-      opacity.setValue(visible ? 1 : 0);
-      return undefined;
-    }
-    const fade = Animated.timing(opacity, { toValue: visible ? 1 : 0, duration: motion.standard, useNativeDriver: true });
-    fade.start();
-    return () => fade.stop();
-  }, [visible, reduceMotion, opacity]);
   return (
-    <Animated.View
-      style={[styles.edgeHit, edge === 'top' ? styles.edgeHitTop : styles.edgeHitBottom, { opacity }]}
-      pointerEvents={visible ? 'box-none' : 'none'}
+    <Pressable
+      style={[styles.edgeHitPress, edge === 'top' ? styles.edgeHitTop : styles.edgeHitBottom, !enabled && styles.edgeInert]}
+      disabled={!enabled}
+      accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
+      onPress={() => onPress(edge === 'top' ? -1 : 1)}
     >
-      <Pressable
-        style={styles.edgeHitPress}
-        accessible={false}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        onPress={() => onPress(edge === 'top' ? -1 : 1)}>
-        {({ pressed }) => (
-          <View style={[styles.edgeBadge, pressed && styles.edgeBadgePressed]}>
-            <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.xs} color={t.text.inverse} />
-          </View>
-        )}
-      </Pressable>
-    </Animated.View>
+      {({ pressed }) => (
+        <View style={[styles.edgeBadge, pressed && styles.edgeBadgePressed]}>
+          <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.xs} color={t.text.inverse} />
+        </View>
+      )}
+    </Pressable>
   );
 }
 
 /** Set by the list's scroll handlers (WH-466). */
 interface EdgeArrowsHandle {
-  update: (above: boolean, below: boolean) => void;
+  update: (offset: number, viewport: number, content: number, padTop: number, padBottom: number) => void;
 }
 
 /**
- * Both edge arrows with their own "more above / more below" state (WH-466): when an edge is crossed during a drag only
- * these two small views redraw, not the whole sheet with every mounted GRN row.
+ * The scroll rail (WH-465): up arrow, position bar with its thumb, down arrow. It keeps its own state (WH-466), so a
+ * scroll event redraws only this small view, not the whole sheet with every mounted GRN row; the thumb's place is an
+ * Animated.Value and moves without any re-render.
  */
 function EdgeArrows({
   ref,
   showEdges,
-  reduceMotion,
   onPress,
 }: {
   ref: React.Ref<EdgeArrowsHandle>;
   showEdges: boolean;
-  reduceMotion: boolean;
   onPress: (direction: 1 | -1) => void;
 }) {
-  const [moreAbove, setMoreAbove] = useState(false);
-  const [moreBelow, setMoreBelow] = useState(false);
+  const styles = useThemedStyles(makeStyles);
+  const [overflows, setOverflows] = useState(false);
+  const [canUp, setCanUp] = useState(false);
+  const [canDown, setCanDown] = useState(false);
+  const [thumbLength, setThumbLength] = useState(EDGE_THUMB_MIN);
+  const [thumbY] = useState(() => new Animated.Value(0));
   useImperativeHandle(
     ref,
     () => ({
-      update: (above, below) => {
-        setMoreAbove(above);
-        setMoreBelow(below);
+      update: (offset, viewport, content, padTop, padBottom) => {
+        const above = offset - padTop;
+        const below = content - viewport - offset - padBottom;
+        setOverflows(content - padTop - padBottom > viewport);
+        setCanUp(above > EDGE_THRESHOLD);
+        setCanDown(below > EDGE_THRESHOLD);
+        const track = Math.max(0, viewport - 2 * EDGE_BAR_INSET);
+        const length = content > 0 ? Math.min(track, Math.max(EDGE_THUMB_MIN, (track * viewport) / content)) : EDGE_THUMB_MIN;
+        setThumbLength(Math.round(length));
+        const scrollable = content - viewport;
+        const share = scrollable > 0 ? Math.min(1, Math.max(0, offset / scrollable)) : 0;
+        thumbY.setValue((track - length) * share);
       },
     }),
-    []
+    [thumbY]
   );
+  if (!showEdges || !overflows) return null;
   return (
-    <>
-      <EdgeArrow edge="top" visible={showEdges && moreAbove} reduceMotion={reduceMotion} onPress={onPress} />
-      <EdgeArrow edge="bottom" visible={showEdges && moreBelow} reduceMotion={reduceMotion} onPress={onPress} />
-    </>
+    <View style={styles.edgeRail} pointerEvents="box-none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={styles.edgeTrack} pointerEvents="none">
+        <Animated.View style={[styles.edgeThumb, { height: thumbLength, transform: [{ translateY: thumbY }] }]} />
+      </View>
+      <EdgeArrow edge="top" enabled={canUp} onPress={onPress} />
+      <EdgeArrow edge="bottom" enabled={canDown} onPress={onPress} />
+    </View>
   );
 }
 
@@ -584,9 +590,13 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const edgesRef = useRef<EdgeArrowsHandle>(null);
   const padding = listPadding(t.mode === 'dark');
   const updateEdges = useCallback(() => {
-    const above = scrollOffsetRef.current - padding.top;
-    const below = contentHeightRef.current - viewportHeightRef.current - scrollOffsetRef.current - padding.bottom;
-    edgesRef.current?.update(above > EDGE_THRESHOLD, below > EDGE_THRESHOLD);
+    edgesRef.current?.update(
+      scrollOffsetRef.current,
+      viewportHeightRef.current,
+      contentHeightRef.current,
+      padding.top,
+      padding.bottom
+    );
   }, [padding.top, padding.bottom]);
   const cellLayouts = useRef(new Map<string, { y: number; height: number }>());
   const pendingReveal = useRef<{ grnId: string; grNo: string; committed: boolean; failedRef: GrnLots | null } | null>(
@@ -1282,8 +1292,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                     updateEdges();
                   }}
                   onScrollBeginDrag={clearPendingReveal}
-                  showsVerticalScrollIndicator
-                  persistentScrollbar
+                  showsVerticalScrollIndicator={false}
                   onLayout={(e) => {
                     viewportHeightRef.current = e.nativeEvent.layout.height;
                     updateEdges();
@@ -1316,7 +1325,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               />
-              <EdgeArrows ref={edgesRef} showEdges={showEdges} reduceMotion={reduceMotion} onPress={scrollByPage} />
+              <EdgeArrows ref={edgesRef} showEdges={showEdges} onPress={scrollByPage} />
             </View>
 
             <View style={[styles.bottomDock, { paddingBottom: insets.bottom }]}>
@@ -1433,15 +1442,37 @@ const makeStyles = (t: ThemeTokens) => {
       flexGrow: 1,
       paddingTop: listPadding(dark).top,
       paddingBottom: listPadding(dark).bottom,
+      paddingRight: listPadding(dark).right,
     },
     topShadow: { position: 'absolute' as const, top: 0, left: 0, right: 0, height: dark ? space.xl : space.md },
-    edgeHit: {
+    edgeRail: {
       position: 'absolute' as const,
-      alignSelf: 'center' as const,
-      width: touchTarget,
-      height: touchTarget,
+      top: 0,
+      bottom: 0,
+      right: 0,
+      width: EDGE_RAIL + space.sm,
     },
-    edgeHitPress: { width: touchTarget, height: touchTarget, alignItems: 'center' as const, justifyContent: 'center' as const },
+    edgeTrack: {
+      position: 'absolute' as const,
+      top: EDGE_BAR_INSET,
+      bottom: EDGE_BAR_INSET,
+      right: (EDGE_RAIL - EDGE_BAR) / 2,
+      width: EDGE_BAR,
+      borderRadius: radius.pill,
+      backgroundColor: t.border.separator,
+    },
+    edgeThumb: { width: EDGE_BAR, borderRadius: radius.pill, backgroundColor: t.icon.secondary },
+    edgeHitPress: {
+      position: 'absolute' as const,
+      right: 0,
+      width: EDGE_RAIL + space.sm,
+      height: touchTarget,
+      paddingLeft: space.sm,
+      alignItems: 'center' as const,
+    },
+    edgeHitTop: { top: 0, justifyContent: 'flex-start' as const, paddingTop: EDGE_BADGE_INSET },
+    edgeHitBottom: { bottom: 0, justifyContent: 'flex-end' as const, paddingBottom: EDGE_BADGE_INSET },
+    edgeInert: { opacity: EDGE_INERT_OPACITY },
     edgeBadge: {
       width: EDGE_BADGE,
       height: EDGE_BADGE,
@@ -1451,8 +1482,6 @@ const makeStyles = (t: ThemeTokens) => {
       backgroundColor: hexWithAlpha(t.surface.inverse, EDGE_BADGE_OPACITY),
     },
     edgeBadgePressed: { backgroundColor: t.surface.inverse },
-    edgeHitTop: { top: 0 },
-    edgeHitBottom: { bottom: 0 },
     bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: dark ? space.xxl : space.lg },
   // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
   // too when no lots follow), the lot rows continue it, and the last lot closes it.
