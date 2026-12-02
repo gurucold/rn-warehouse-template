@@ -503,11 +503,8 @@ const markOf = (lot: GRNDetailItem): string | null => lot.package_mark?.trim() |
 const rackOf = (lot: GRNDetailItem): string | null => lot.rack?.trim() || null;
 const rackShown = (rack: string): string => rack.replace(/\//g, `/${ZWSP}`);
 const leftOf = (lot: GRNDetailItem): string => formatPackages(lot.stock, lot.packaging);
-/** The stock text "406 katta" as its number and its unit (the unit shows under the number). */
-const splitStock = (text: string): { number: string; unit: string | null } => {
-  const parts = /^(\S+)\s+(.+)$/.exec(text);
-  return parts?.[1] && parts[2] ? { number: parts[1], unit: parts[2] } : { number: text, unit: null };
-};
+/** The stock left as a bare number ("406" of "406 katta"): the unit stays in the spoken label and the quantity panel. */
+const leftNumber = (lot: GRNDetailItem): string => leftOf(lot).split(/\s+/)[0] ?? '';
 
 /** What a screen reader says for a lot's row (the received quantity and the "left" words are kept off the visible row). */
 const lotLabel = (lot: GRNDetailItem, added: boolean): string =>
@@ -554,9 +551,7 @@ const lotTexts = (lots: GRNDetailItem[]): LotText[] => {
     out.push({ style: 'rack', text: rack });
     rackSplits(rack).forEach(([before, after]) => out.push({ style: 'rack', text: before }, { style: 'rack', text: after }));
     out.push({ style: 'recd', text: formatNumber(lot.quantity) });
-    const stock = splitStock(leftOf(lot));
-    out.push({ style: 'number', text: stock.number });
-    if (stock.unit) out.push({ style: 'unit', text: stock.unit });
+    out.push({ style: 'number', text: leftNumber(lot) });
   }
   return out;
 };
@@ -608,7 +603,6 @@ const lotSizes = (
   const heads = lotHeads();
   const marks = lots.map((lot) => markOf(lot) ?? NONE);
   const racks = lots.map((lot) => rackOf(lot) ?? NONE);
-  const stocks = lots.map((lot) => splitStock(leftOf(lot)));
   const markWord = widest('item', marks.flatMap(wordsOf), widthOf('head', heads.mark));
   const sizes: LotSizes = {
     pending: false,
@@ -622,11 +616,7 @@ const lotSizes = (
       );
       return Math.max(max, best);
     }, widthOf('head', heads.rack)),
-    left: Math.max(
-      widest('number', stocks.map((s) => s.number), 0),
-      widest('unit', stocks.flatMap((s) => (s.unit ? [s.unit] : [])), 0),
-      widthOf('head', heads.left)
-    ),
+    left: widest('number', lots.map(leftNumber), widthOf('head', heads.left)),
     recd: widest('recd', lots.map((lot) => formatNumber(lot.quantity)), widthOf('head', heads.recd)),
   };
   sizes.pending = pending;
@@ -652,7 +642,6 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
     rack: styles.rack,
     recd: [table.secondary, styles.recd],
     number: table.number,
-    unit: table.secondary,
   };
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -754,7 +743,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
                 {stacked && rack ? <Text style={table.secondary}>{rackShown(rack)}</Text> : null}
                 {recdUnder ? <Text style={table.secondary}>{tr('dispatch.items.grnReceived', { count: formatNumber(one.quantity) })}</Text> : null}
                 {added ? <Text style={table.secondary}>{tr('dispatch.lotSheet.alreadyAdded')}</Text> : null}
-                {leftUnder ? <Text style={[table.number, styles.leftUnder]} numberOfLines={1}>{leftOf(one)}</Text> : null}
+                {leftUnder ? <Text style={[table.number, styles.leftUnder]} numberOfLines={1}>{leftNumber(one)}</Text> : null}
               </>
             );
           },
@@ -802,13 +791,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
           header: tr('dispatch.items.lotsLeft'),
           meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder },
           cell: ({ row: r }) => {
-            const stock = splitStock(leftOf(r.original));
-            return (
-              <>
-                <Text style={table.number} numberOfLines={1}>{stock.number}</Text>
-                {stock.unit ? <Text style={[table.secondary, styles.leftUnit]} numberOfLines={1}>{stock.unit}</Text> : null}
-              </>
-            );
+            return <Text style={table.number} numberOfLines={1}>{leftNumber(r.original)}</Text>;
           },
         }),
       ]),
@@ -1999,7 +1982,6 @@ const makeStyles = (t: ThemeTokens) => {
   lotChosen: { backgroundColor: t.surface.selected },
   lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
   leftUnder: { alignSelf: 'flex-end' as const },
-  leftUnit: { textAlign: 'right' as const },
   // The rack one step smaller than the item and mark: the unit under Left's size, fixed (no auto-shrink), text.primary.
   rack: { ...typography.footnote, color: t.text.primary },
   recd: { textAlign: 'right' as const, fontVariant: ['tabular-nums' as const] },
