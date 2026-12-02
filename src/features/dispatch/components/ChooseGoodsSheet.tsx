@@ -651,7 +651,7 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
     head: table.headerCell,
     item: table.primary,
     rack: styles.rack,
-    recd: [table.secondary, styles.recd],
+    recd: [styles.rack, styles.recd],
     number: table.number,
   };
   useEffect(() => {
@@ -723,15 +723,15 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
   );
   const leftWidth = sizes.left;
   const recdWidth = sizes.recd;
-  // Item keeps its longest word (at most 30 % of the row); Rack is as narrow as it can be with every rack in two lines
-  // broken after a "/"; Mark takes all the rest, never less than its longest word; the table stacks when Rack cannot have
-  // even that beside Mark's longest word (step 7). Five columns have four gaps of exactly `space.sm`.
-  const gaps = 4 * space.sm;
+  // Item keeps its longest word (at most 30 % of the row); Mark (with the rack under it) takes all the rest, never less
+  // than its longest mark word and its rack in two lines broken after a "/"; the table stacks when the rest is less than
+  // that (step 7). Four columns have three gaps of exactly `space.sm`.
+  const gaps = 3 * space.sm;
   const itemLeast = Math.min(sizes.itemWord, Math.ceil(row * ITEM_WORD_SHARE));
   const room = Math.max(0, row - gaps - leftWidth - recdWidth - itemLeast);
-  const stacked = screen.stacked || room - sizes.markWord < sizes.rackNarrow;
-  const rackWidth = sizes.rackNarrow;
-  const markWidth = Math.max(sizes.markWord, room - rackWidth);
+  const markLeast = Math.max(sizes.markWord, sizes.rackNarrow);
+  const stacked = screen.stacked || room < markLeast;
+  const markWidth = Math.max(markLeast, room);
   // Stacked: Item | Recd | Left stay columns if they fit beside the item, else Recd goes under the item as text.
   const recdUnder = stacked && crowded(row, [recdWidth, leftWidth], 0, screen.scale);
   const leftUnder = recdUnder && lastColumnAlone(row, leftWidth, screen.scale);
@@ -766,24 +766,23 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
           : [
               lotHelper.display({
                 id: 'mark',
-                header: tr('dispatch.details.table.mark'),
+                header: `${tr('dispatch.details.table.mark')} · ${tr('common.rack')}`,
                 meta: { width: markWidth },
                 cell: ({ row: r }) => {
                   const mark = markOf(r.original);
-                  return mark ? (
-                    <MatchText text={mark} query={needle} style={table.primary} boldStyle={BOLD} lines={0} />
-                  ) : (
-                    <Text style={table.secondary}>{NONE}</Text>
-                  );
-                },
-              }),
-              lotHelper.display({
-                id: 'rack',
-                header: tr('common.rack'),
-                meta: { width: rackWidth },
-                cell: ({ row: r }) => {
                   const rack = rackOf(r.original);
-                  return <Text style={rack ? styles.rack : table.secondary}>{rack ? rackShown(rack) : NONE}</Text>;
+                  // Line 1 the mark, line 2 the rack (under an empty line when there is no mark, so racks line up).
+                  if (!mark && !rack) return <Text style={table.secondary}>{NONE}</Text>;
+                  return (
+                    <>
+                      {mark ? (
+                        <MatchText text={mark} query={needle} style={table.primary} boldStyle={BOLD} lines={0} />
+                      ) : (
+                        <Text style={table.primary}>{' '}</Text>
+                      )}
+                      {rack ? <Text style={styles.rack}>{rackShown(rack)}</Text> : null}
+                    </>
+                  );
                 },
               }),
             ]),
@@ -795,7 +794,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
                 header: tr('dispatch.items.lotsReceived'),
                 meta: { width: recdWidth, numeric: true },
                 cell: ({ row: r }) => (
-                  <Text style={[table.secondary, styles.recd]} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
+                  <Text style={[styles.rack, styles.recd]} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
                 ),
               }),
             ]),
@@ -808,7 +807,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
           },
         }),
       ]),
-    [stacked, recdUnder, leftUnder, markWidth, rackWidth, recdWidth, leftWidth, needle, added, table, styles]
+    [stacked, recdUnder, leftUnder, markWidth, recdWidth, leftWidth, needle, added, table, styles]
   );
   const data = useMemo(() => (part === 'row' && lot ? [lot] : []), [part, lot]);
   const grid = useAppTable({ data, columns, getRowId: (one) => one.id });
