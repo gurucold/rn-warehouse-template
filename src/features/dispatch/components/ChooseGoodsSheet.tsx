@@ -651,7 +651,7 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
     head: table.headerCell,
     item: table.primary,
     rack: styles.rack,
-    recd: [styles.rack, styles.recd],
+    recd: [table.secondary, styles.recd],
     number: table.number,
   };
   useEffect(() => {
@@ -767,7 +767,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
               lotHelper.display({
                 id: 'mark',
                 header: tr('dispatch.details.table.mark'),
-                meta: { width: markWidth, band: true },
+                meta: { width: markWidth },
                 cell: ({ row: r }) => {
                   const mark = markOf(r.original);
                   return mark ? (
@@ -793,9 +793,9 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
               lotHelper.display({
                 id: 'recd',
                 header: tr('dispatch.items.lotsReceived'),
-                meta: { width: recdWidth, numeric: true, band: !stacked },
+                meta: { width: recdWidth, numeric: true },
                 cell: ({ row: r }) => (
-                  <Text style={[styles.rack, styles.recd]} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
+                  <Text style={[table.secondary, styles.recd]} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
                 ),
               }),
             ]),
@@ -822,8 +822,6 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
       rowStyle={[styles.lotTableRow, chosen && styles.lotChosen]}
       rowLabel={(r) => lotLabel(r.original, added)}
       rowPressable={() => !added}
-      rowBanded={() => !chosen && !added}
-      bandInset={space.sm}
       rowSelected={() => chosen}
       onRowPress={part === 'row' && grn ? (r) => onChoose?.(grn, r.original) : undefined}
       onRowPressIn={(r) => onPressIn?.(`lot:${r.original.id}`)}

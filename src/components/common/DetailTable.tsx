@@ -312,10 +312,6 @@ export const makeTableStyles = (t: ThemeTokens) => ({
     // A one-line row sits in the middle of its touchTarget height.
     paddingVertical: (touchTarget - (typography.subhead.lineHeight ?? 20)) / 2,
   },
-  // A banded column of a nested table (WH-470 trial): the fill behind it.
-  band: {
-    backgroundColor: t.table.insetFill,
-  },
   nestedDivider: {
     borderTopWidth: 1,
     borderTopColor: t.table.divider,
