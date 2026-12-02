@@ -30,7 +30,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { TextInputRef } from '@/types/nativeRefs';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
-import { crowded, lastColumnAlone, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
+import { lastColumnAlone, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { DataTable } from '@/components/table/DataTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
@@ -476,14 +476,22 @@ const NONE = '–';
 const BOLD = { fontWeight: fontWeight.bold };
 /** The widest a lot's mark column is drawn, as a share of the row; a longer mark wraps to a second line. */
 const MARK_SHARE = 0.3;
-/** The widths of the Mark, Rack and Left columns at font scale 1 (dp), grown to the longest value of the GRN. */
-const MARK_BASE = 56;
-const RACK_BASE = 72;
-const LEFT_BASE = 56;
+/** The least share of the row the item column keeps. */
+const ITEM_MIN_SHARE = 0.2;
+/** The width of the Left column at font scale 1 (dp) before it grows to its values. */
+const LEFT_BASE = 36;
+/** Zero-width space: lets a rack break after a "/" (the rack text itself is unchanged for the screen reader label). */
+const ZWSP = '​';
 
 const markOf = (lot: GRNDetailItem): string | null => lot.package_mark?.trim() || null;
 const rackOf = (lot: GRNDetailItem): string | null => lot.rack?.trim() || null;
+const rackShown = (rack: string): string => rack.replace(/\//g, `/${ZWSP}`);
 const leftOf = (lot: GRNDetailItem): string => formatPackages(lot.stock, lot.packaging);
+/** The stock text "406 katta" as its number and its unit (the unit shows under the number). */
+const splitStock = (text: string): { number: string; unit: string | null } => {
+  const parts = /^(\S+)\s+(.+)$/.exec(text);
+  return parts?.[1] && parts[2] ? { number: parts[1], unit: parts[2] } : { number: text, unit: null };
+};
 
 /** What a screen reader says for a lot's row (the received quantity and the "left" words are kept off the visible row). */
 const lotLabel = (lot: GRNDetailItem, added: boolean): string =>
@@ -521,14 +529,47 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
   const table = useThemedStyles(makeTableStyles);
   const styles = useThemedStyles(makeStyles);
   const screen = useTableLayout();
-  const row = screen.width - 2 * layout.marginCompact - 2 * OUTLINE - 2 * space.sm;
-  const markWidth = Math.min(
-    numberColumnWidth(screen, MARK_BASE, all.map((one) => markOf(one) ?? NONE)) + space.xs,
-    Math.floor(row * MARK_SHARE)
-  );
-  const rackWidth = numberColumnWidth(screen, RACK_BASE, all.map((one) => rackOf(one) ?? NONE)) + space.xs;
-  const leftWidth = numberColumnWidth(screen, LEFT_BASE, all.map(leftOf)) + space.xs;
-  const stacked = screen.stacked || crowded(row, [markWidth, rackWidth, leftWidth], 0, screen.scale);
+  // The window less the card's left margin, the list's right padding (the scroll rail), the card's outline and the row's padding.
+  const row = screen.width - layout.marginCompact - listPadding(false).right - 2 * OUTLINE - 2 * space.sm;
+  // Below font scale 1.5 the four columns always hold (WH-470, design 9 point 32): Mark and Rack are sized to the widest
+  // piece of their two-line form (a mark breaks at a space, a rack after a "/"), each capped at 30 % of the row, and
+  // squeezed together if that would leave the item less than 20 %. The unit of Left sits under its number.
+  const measure = (text: string) => numberColumnWidth(screen, 0, [text]);
+  const twoLine = (cuts: number[], text: string): string[] => {
+    let best = [text];
+    let widest = Infinity;
+    for (const cut of cuts) {
+      const pair = [text.slice(0, cut).trim(), text.slice(cut).trim()];
+      const wide = Math.max(measure(pair[0] ?? ''), measure(pair[1] ?? ''));
+      if (wide < widest) {
+        widest = wide;
+        best = pair;
+      }
+    }
+    return best;
+  };
+  const markPieces = all.flatMap((one) => {
+    const mark = markOf(one) ?? NONE;
+    return twoLine([...mark.matchAll(/\s/g)].map((m) => m.index), mark);
+  });
+  const rackPieces = all.flatMap((one) => {
+    const rack = rackOf(one) ?? NONE;
+    return twoLine([...rack.matchAll(/\//g)].map((m) => m.index + 1).filter((cut) => cut < rack.length), rack);
+  });
+  const stocks = all.map((one) => splitStock(leftOf(one)));
+  const leftWidth =
+    Math.max(
+      numberColumnWidth(screen, LEFT_BASE, stocks.map((s) => s.number)),
+      numberColumnWidth(screen, 0, stocks.flatMap((s) => (s.unit ? [s.unit] : [])), [], typography.footnote.fontSize)
+    ) + space.xs;
+  const cap = Math.floor(row * MARK_SHARE);
+  const markWant = Math.min(numberColumnWidth(screen, 0, markPieces) + space.xs, cap);
+  const rackWant = Math.min(numberColumnWidth(screen, 0, rackPieces) + space.xs, cap);
+  const room = Math.max(0, row - 3 * space.sm - leftWidth - Math.ceil(row * ITEM_MIN_SHARE));
+  const squeeze = markWant + rackWant > room ? room / (markWant + rackWant) : 1;
+  const markWidth = Math.floor(markWant * squeeze);
+  const rackWidth = Math.floor(rackWant * squeeze);
+  const stacked = screen.stacked;
   const leftUnder = stacked && lastColumnAlone(row, leftWidth, screen.scale);
 
   const columns = useMemo(
@@ -546,7 +587,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
               <>
                 <MatchText text={one.item_name} query={needle} style={table.primary} boldStyle={BOLD} lines={2} />
                 {stacked && mark ? <MatchText text={mark} query={needle} style={table.secondary} boldStyle={BOLD} lines={2} /> : null}
-                {stacked && rack ? <Text style={table.secondary}>{rack}</Text> : null}
+                {stacked && rack ? <Text style={table.secondary}>{rackShown(rack)}</Text> : null}
                 {added ? <Text style={table.secondary}>{tr('dispatch.lotSheet.alreadyAdded')}</Text> : null}
                 {leftUnder ? <Text style={[table.number, styles.leftUnder]} numberOfLines={1}>{leftOf(one)}</Text> : null}
               </>
@@ -563,7 +604,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
                 cell: ({ row: r }) => {
                   const mark = markOf(r.original);
                   return mark ? (
-                    <MatchText text={mark} query={needle} style={table.primary} boldStyle={BOLD} lines={2} />
+                    <MatchText text={mark} query={needle} style={table.primary} boldStyle={BOLD} lines={0} />
                   ) : (
                     <Text style={table.secondary}>{NONE}</Text>
                   );
@@ -575,7 +616,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
                 meta: { width: rackWidth },
                 cell: ({ row: r }) => {
                   const rack = rackOf(r.original);
-                  return <Text style={rack ? table.primary : table.secondary} numberOfLines={1}>{rack ?? NONE}</Text>;
+                  return <Text style={rack ? table.primary : table.secondary}>{rack ? rackShown(rack) : NONE}</Text>;
                 },
               }),
             ]),
@@ -583,7 +624,15 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
           id: 'left',
           header: tr('dispatch.items.lotsLeft'),
           meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder },
-          cell: ({ row: r }) => <Text style={table.number} numberOfLines={1}>{leftOf(r.original)}</Text>,
+          cell: ({ row: r }) => {
+            const stock = splitStock(leftOf(r.original));
+            return (
+              <>
+                <Text style={table.number} numberOfLines={1}>{stock.number}</Text>
+                {stock.unit ? <Text style={[table.secondary, styles.leftUnit]} numberOfLines={1}>{stock.unit}</Text> : null}
+              </>
+            );
+          },
         }),
       ]),
     [stacked, leftUnder, markWidth, rackWidth, leftWidth, needle, added, table, styles]
@@ -1754,6 +1803,7 @@ const makeStyles = (t: ThemeTokens) => {
   lotChosen: { backgroundColor: t.surface.selected },
   lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
   leftUnder: { alignSelf: 'flex-end' as const },
+  leftUnit: { textAlign: 'right' as const },
   // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
   lotBar: {
     position: 'absolute' as const,
