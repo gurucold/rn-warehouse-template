@@ -7,7 +7,7 @@
  * field sits above a small pad (digits and the GRN prefixes narrow by GRN number; "abc" brings the phone's keyboard to
  * type an item or a mark, which shows only the matching lots under their headers, all open, the match in bold).
  */
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -108,6 +108,44 @@ function EdgeArrow({ edge, visible, reduceMotion }: { edge: 'top' | 'bottom'; vi
     >
       <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.text.inverse} />
     </Animated.View>
+  );
+}
+
+/** Set by the list's scroll handlers (WH-466). */
+interface EdgeArrowsHandle {
+  update: (above: boolean, below: boolean) => void;
+}
+
+/**
+ * Both edge arrows with their own "more above / more below" state (WH-466): when an edge is crossed during a drag only
+ * these two small views redraw, not the whole sheet with every mounted GRN row.
+ */
+function EdgeArrows({
+  ref,
+  showEdges,
+  reduceMotion,
+}: {
+  ref: React.Ref<EdgeArrowsHandle>;
+  showEdges: boolean;
+  reduceMotion: boolean;
+}) {
+  const [moreAbove, setMoreAbove] = useState(false);
+  const [moreBelow, setMoreBelow] = useState(false);
+  useImperativeHandle(
+    ref,
+    () => ({
+      update: (above, below) => {
+        setMoreAbove(above);
+        setMoreBelow(below);
+      },
+    }),
+    []
+  );
+  return (
+    <>
+      <EdgeArrow edge="top" visible={showEdges && moreAbove} reduceMotion={reduceMotion} />
+      <EdgeArrow edge="bottom" visible={showEdges && moreBelow} reduceMotion={reduceMotion} />
+    </>
   );
 }
 
@@ -455,13 +493,11 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const scrollOffsetRef = useRef(0);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
-  const [moreAbove, setMoreAbove] = useState(false);
-  const [moreBelow, setMoreBelow] = useState(false);
+  const edgesRef = useRef<EdgeArrowsHandle>(null);
   const updateEdges = useCallback(() => {
     const above = scrollOffsetRef.current;
     const below = contentHeightRef.current - viewportHeightRef.current - scrollOffsetRef.current;
-    setMoreAbove(above > EDGE_THRESHOLD);
-    setMoreBelow(below > EDGE_THRESHOLD);
+    edgesRef.current?.update(above > EDGE_THRESHOLD, below > EDGE_THRESHOLD);
   }, []);
   const cellLayouts = useRef(new Map<string, { y: number; height: number }>());
   const pendingReveal = useRef<{ grnId: string; grNo: string; committed: boolean; failedRef: GrnLots | null } | null>(
@@ -1160,8 +1196,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               />
-              <EdgeArrow edge="top" visible={showEdges && moreAbove} reduceMotion={reduceMotion} />
-              <EdgeArrow edge="bottom" visible={showEdges && moreBelow} reduceMotion={reduceMotion} />
+              <EdgeArrows ref={edgesRef} showEdges={showEdges} reduceMotion={reduceMotion} />
             </View>
 
             <View style={[styles.bottomDock, { paddingBottom: insets.bottom }]}>
