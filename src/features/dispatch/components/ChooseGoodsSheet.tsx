@@ -90,12 +90,29 @@ const INITIAL_ROWS = 12;
 const ROWS_PER_BATCH = 5;
 
 /** The arrow badge's size (WH-465). */
-const EDGE_BADGE = 28;
+const EDGE_BADGE = 20;
+/** The badge's fill opacity while it is not pressed (WH-465 rework). */
+const EDGE_BADGE_OPACITY = 0.6;
+/** A tap on an edge arrow moves the list by this share of its visible height (WH-465 rework). */
+const EDGE_PAGE_SHARE = 0.8;
 /** The list must reach this far past the visible area before an edge arrow shows (WH-465). */
 const EDGE_THRESHOLD = space.sm;
 
-/** A small round arrow at the list's top or bottom edge: more GRNs lie that way. A sign only, never read out or tapped. */
-function EdgeArrow({ edge, visible, reduceMotion }: { edge: 'top' | 'bottom'; visible: boolean; reduceMotion: boolean }) {
+/**
+ * A small round arrow at the list's top or bottom edge: more GRNs lie that way. A tap scrolls the list a page that way.
+ * Never read out (the screen reader has its own scroll gestures). Its hit area is a `touchTarget` square centred on the badge.
+ */
+function EdgeArrow({
+  edge,
+  visible,
+  reduceMotion,
+  onPress,
+}: {
+  edge: 'top' | 'bottom';
+  visible: boolean;
+  reduceMotion: boolean;
+  onPress: (direction: 1 | -1) => void;
+}) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const [opacity] = useState(() => new Animated.Value(visible ? 1 : 0));
@@ -110,12 +127,18 @@ function EdgeArrow({ edge, visible, reduceMotion }: { edge: 'top' | 'bottom'; vi
   }, [visible, reduceMotion, opacity]);
   return (
     <Animated.View
-      style={[styles.edgeBadge, edge === 'top' ? styles.edgeBadgeTop : styles.edgeBadgeBottom, { opacity }]}
-      pointerEvents="none"
+      style={[styles.edgeHit, edge === 'top' ? styles.edgeHitTop : styles.edgeHitBottom, { opacity }]}
+      pointerEvents={visible ? 'box-none' : 'none'}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.text.inverse} />
+      <Pressable style={styles.edgeHitPress} onPress={() => onPress(edge === 'top' ? -1 : 1)}>
+        {({ pressed }) => (
+          <View style={[styles.edgeBadge, pressed && styles.edgeBadgePressed]}>
+            <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.xs} color={t.text.inverse} />
+          </View>
+        )}
+      </Pressable>
     </Animated.View>
   );
 }
@@ -133,10 +156,12 @@ function EdgeArrows({
   ref,
   showEdges,
   reduceMotion,
+  onPress,
 }: {
   ref: React.Ref<EdgeArrowsHandle>;
   showEdges: boolean;
   reduceMotion: boolean;
+  onPress: (direction: 1 | -1) => void;
 }) {
   const [moreAbove, setMoreAbove] = useState(false);
   const [moreBelow, setMoreBelow] = useState(false);
@@ -152,8 +177,8 @@ function EdgeArrows({
   );
   return (
     <>
-      <EdgeArrow edge="top" visible={showEdges && moreAbove} reduceMotion={reduceMotion} />
-      <EdgeArrow edge="bottom" visible={showEdges && moreBelow} reduceMotion={reduceMotion} />
+      <EdgeArrow edge="top" visible={showEdges && moreAbove} reduceMotion={reduceMotion} onPress={onPress} />
+      <EdgeArrow edge="bottom" visible={showEdges && moreBelow} reduceMotion={reduceMotion} onPress={onPress} />
     </>
   );
 }
@@ -904,6 +929,17 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     listRef.current?.scrollToOffset({ offset, animated: !reduceMotionRef.current });
   }, [clearPendingReveal]);
 
+  /** A tap on an edge arrow: one page (80 % of the visible list) down or up, stopping at the list's end or start. */
+  const scrollByPage = useCallback(
+    (direction: 1 | -1) => {
+      const maxOffset = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
+      const target = scrollOffsetRef.current + direction * viewportHeightRef.current * EDGE_PAGE_SHARE;
+      clearPendingReveal();
+      listRef.current?.scrollToOffset({ offset: Math.min(maxOffset, Math.max(0, target)), animated: !reduceMotionRef.current });
+    },
+    [clearPendingReveal]
+  );
+
   const scheduleReveal = useCallback(() => {
     if (!pendingReveal.current) return;
     if (revealRafRef.current !== null) {
@@ -1264,7 +1300,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               />
-              <EdgeArrows ref={edgesRef} showEdges={showEdges} reduceMotion={reduceMotion} />
+              <EdgeArrows ref={edgesRef} showEdges={showEdges} reduceMotion={reduceMotion} onPress={scrollByPage} />
             </View>
 
             <View style={[styles.bottomDock, { paddingBottom: insets.bottom }]}>
@@ -1383,19 +1419,24 @@ const makeStyles = (t: ThemeTokens) => {
       paddingBottom: dark ? space.lg : space.md,
     },
     topShadow: { position: 'absolute' as const, top: 0, left: 0, right: 0, height: dark ? space.xl : space.md },
-    edgeBadge: {
+    edgeHit: {
       position: 'absolute' as const,
       alignSelf: 'center' as const,
+      width: touchTarget,
+      height: touchTarget,
+    },
+    edgeHitPress: { width: touchTarget, height: touchTarget, alignItems: 'center' as const, justifyContent: 'center' as const },
+    edgeBadge: {
       width: EDGE_BADGE,
       height: EDGE_BADGE,
       borderRadius: radius.pill,
       alignItems: 'center' as const,
       justifyContent: 'center' as const,
-      backgroundColor: t.surface.inverse,
-      ...t.shadow[2],
+      backgroundColor: hexWithAlpha(t.surface.inverse, EDGE_BADGE_OPACITY),
     },
-    edgeBadgeTop: { top: space.xs },
-    edgeBadgeBottom: { bottom: space.xs },
+    edgeBadgePressed: { backgroundColor: t.surface.inverse },
+    edgeHitTop: { top: 0 },
+    edgeHitBottom: { bottom: 0 },
     bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: dark ? space.xxl : space.lg },
   // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
   // too when no lots follow), the lot rows continue it, and the last lot closes it.
