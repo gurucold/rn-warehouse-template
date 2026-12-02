@@ -362,6 +362,8 @@ type Row =
   // `afterOpen`: the card above is open, whose bottom margin already is the gap.
   | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
   | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean }
+  // An open card whose lots are not read yet ('loading') or could not be read ('failed', a tap reads them again).
+  | { kind: 'state'; key: string; entry: GRNAutocompleteItem; status: 'loading' | 'failed' }
   // The "View GRN" row that ends every open card (WH-467).
   | { kind: 'view'; key: string; entry: GRNAutocompleteItem };
 
@@ -956,6 +958,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         shown.forEach((lot, at) =>
           out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === shown.length - 1 })
         );
+      } else if (isOpen) {
+        out.push({ kind: 'state', key: `${entry.id}:state`, entry, status: read?.status === 'failed' ? 'failed' : 'loading' });
       }
       if (isOpen) out.push({ kind: 'view', key: `${entry.id}:view`, entry });
       prevOpen = isOpen;
@@ -1020,7 +1024,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const cardLots: Row[] = [];
     for (let i = grnIndex + 1; i < currentRows.length; i++) {
       const row = currentRows[i];
-      if ((row?.kind === 'lot' || row?.kind === 'view') && row.entry.id === target.grnId) {
+      if ((row?.kind === 'lot' || row?.kind === 'state' || row?.kind === 'view') && row.entry.id === target.grnId) {
         cardLots.push(row);
       } else {
         break;
@@ -1257,6 +1261,27 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             onQuickAddPress={chooseLot}
             isQuickAddPressedLook={pressedLook}
           />
+        </View>
+      );
+    }
+    if (item.kind === 'state') {
+      const entry = item.entry;
+      return (
+        <View style={styles.lotCard}>
+          {item.status === 'failed' ? (
+            <Pressable
+              onPress={() => void readLots([entry], request.current)}
+              style={({ pressed }) => [styles.lotRow, pressed && styles.rowPressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`${tr('dispatch.grnSheet.loadFailed')}. ${tr('common.retry')}`}
+            >
+              <Text style={styles.secondary}>{tr('dispatch.grnSheet.loadFailed')}</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.lotRow}>
+              <ActivityIndicator size="small" color={t.brand.tint} style={styles.rowSpinner} />
+            </View>
+          )}
         </View>
       );
     }
