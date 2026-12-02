@@ -867,9 +867,6 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
             />
             )}
 
-            {/* Drawn over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
-            <KeyboardStripSlot ref={stripSlotRef} />
-
             <ChooseGoodsSheet
                 isVisible={showGoodsSheet}
                 onClose={() => setShowGoodsSheet(false)}
@@ -926,6 +923,10 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                 variant="warning"
                 icon="alert-circle-outline"
             />
+
+            {/* Drawn over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2).
+                Keep it LAST (WH-464: a zIndex sibling before a Modal re-creates the dialog). */}
+            <KeyboardStripSlot ref={stripSlotRef} />
         </View>
     );
 }
