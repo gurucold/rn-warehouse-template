@@ -101,6 +101,8 @@ const EDGE_BADGE = 20;
 const EDGE_BADGE_OPACITY = 0.6;
 /** A tap on an edge arrow moves the list by this share of its visible height (WH-465 rework). */
 const EDGE_PAGE_SHARE = 0.8;
+/** The list's padding above its first row and below its last (WH-465): an edge arrow counts from the rows, not the padding. */
+const listPadding = (dark: boolean) => ({ top: dark ? space.sm : space.xs, bottom: dark ? space.lg : space.md });
 /** The list must reach this far past the visible area before an edge arrow shows (WH-465). */
 const EDGE_THRESHOLD = space.sm;
 
@@ -138,7 +140,12 @@ function EdgeArrow({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Pressable style={styles.edgeHitPress} onPress={() => onPress(edge === 'top' ? -1 : 1)}>
+      <Pressable
+        style={styles.edgeHitPress}
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        onPress={() => onPress(edge === 'top' ? -1 : 1)}>
         {({ pressed }) => (
           <View style={[styles.edgeBadge, pressed && styles.edgeBadgePressed]}>
             <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.xs} color={t.text.inverse} />
@@ -575,11 +582,12 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
   const edgesRef = useRef<EdgeArrowsHandle>(null);
+  const padding = listPadding(t.mode === 'dark');
   const updateEdges = useCallback(() => {
-    const above = scrollOffsetRef.current;
-    const below = contentHeightRef.current - viewportHeightRef.current - scrollOffsetRef.current;
+    const above = scrollOffsetRef.current - padding.top;
+    const below = contentHeightRef.current - viewportHeightRef.current - scrollOffsetRef.current - padding.bottom;
     edgesRef.current?.update(above > EDGE_THRESHOLD, below > EDGE_THRESHOLD);
-  }, []);
+  }, [padding.top, padding.bottom]);
   const cellLayouts = useRef(new Map<string, { y: number; height: number }>());
   const pendingReveal = useRef<{ grnId: string; grNo: string; committed: boolean; failedRef: GrnLots | null } | null>(
     null
@@ -1423,8 +1431,8 @@ const makeStyles = (t: ThemeTokens) => {
     list: { flex: 1, backgroundColor: t.background.grouped },
     listContent: {
       flexGrow: 1,
-      paddingTop: dark ? space.sm : space.xs,
-      paddingBottom: dark ? space.lg : space.md,
+      paddingTop: listPadding(dark).top,
+      paddingBottom: listPadding(dark).bottom,
     },
     topShadow: { position: 'absolute' as const, top: 0, left: 0, right: 0, height: dark ? space.xl : space.md },
     edgeHit: {
