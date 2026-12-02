@@ -89,6 +89,12 @@ export function padLetters(list: GRNPrefixWithStock[]): GRNPrefixWithStock[] {
 const INITIAL_ROWS = 12;
 const ROWS_PER_BATCH = 5;
 
+/**
+ * WH-466: how far a finger must drift sideways (dp) before a GRN row's swipe takes the touch from the list's scroll.
+ * The library default is 10, which a long vertical drag easily passes, so the swipe cancelled the scroll.
+ */
+const SWIPE_START_DISTANCE = 30;
+
 /** The arrow badge's size (WH-465). */
 const EDGE_BADGE = 20;
 /** The badge's fill opacity while it is not pressed (WH-465 rework). */
@@ -1102,6 +1108,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             </Pressable>
           )}
           overshootRight={false}
+          dragOffsetFromLeft={SWIPE_START_DISTANCE}
+          dragOffsetFromRight={-SWIPE_START_DISTANCE}
           friction={2}
           rightThreshold={40}
         >
