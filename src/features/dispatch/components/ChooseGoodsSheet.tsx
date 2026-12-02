@@ -27,6 +27,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import type { TextInputRef } from '@/types/nativeRefs';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
 import { useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
@@ -563,13 +564,25 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   }, [read, stopReading]);
 
   // The phone's keyboard going away brings the pad back, and clears the text filter so it never filters invisibly.
+  // A hide only counts once the keyboard has been shown since "abc" was tapped: a hide that arrives while the
+  // keyboard is still coming up (a late one from before, or focus settling) must not put the pad back.
+  const lettersInputRef = useRef<TextInputRef>(null);
   useEffect(() => {
     if (!letters) return undefined;
-    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+    let keyboardSeen = false;
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      keyboardSeen = true;
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      if (!keyboardSeen) return;
       setText('');
       setLetters(false);
     });
-    return () => subscription.remove();
+    lettersInputRef.current?.focus();
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
   }, [letters]);
 
   /** The pad narrows by GRN number: the customer's GRNs whose number matches, read from the server as the old pad did. */
@@ -1113,6 +1126,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
               {letters ? (
                 <View style={styles.searchRow}>
                   <SheetSearchField
+                    ref={lettersInputRef}
                     style={styles.searchFlex}
                     value={text}
                     onChangeText={setText}
