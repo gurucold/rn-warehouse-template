@@ -10,6 +10,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   FlatList,
   KeyboardAvoidingView,
   Keyboard,
@@ -33,7 +34,7 @@ import { useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, motion, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import {
   getCustomerGRNsWithStock,
@@ -77,6 +78,37 @@ export function padLetters(list: GRNPrefixWithStock[]): GRNPrefixWithStock[] {
   });
   counted.sort((a, b) => b.grnCount - a.grnCount || a.prefix.localeCompare(b.prefix));
   return counted.slice(0, PAD_LETTERS);
+}
+
+/** The arrow badge's size (WH-465). */
+const EDGE_BADGE = 28;
+/** The list must reach this far past the visible area before an edge arrow shows (WH-465). */
+const EDGE_THRESHOLD = space.sm;
+
+/** A small round arrow at the list's top or bottom edge: more GRNs lie that way. A sign only, never read out or tapped. */
+function EdgeArrow({ edge, visible, reduceMotion }: { edge: 'top' | 'bottom'; visible: boolean; reduceMotion: boolean }) {
+  const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
+  const [opacity] = useState(() => new Animated.Value(visible ? 1 : 0));
+  useEffect(() => {
+    if (reduceMotion) {
+      opacity.setValue(visible ? 1 : 0);
+      return undefined;
+    }
+    const fade = Animated.timing(opacity, { toValue: visible ? 1 : 0, duration: motion.standard, useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
+  }, [visible, reduceMotion, opacity]);
+  return (
+    <Animated.View
+      style={[styles.edgeBadge, edge === 'top' ? styles.edgeBadgeTop : styles.edgeBadgeBottom, { opacity }]}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Icon name={edge === 'top' ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.text.inverse} />
+    </Animated.View>
+  );
 }
 
 /** The lots of one GRN, or that they could not be read. */
@@ -423,6 +455,14 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const scrollOffsetRef = useRef(0);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
+  const [moreAbove, setMoreAbove] = useState(false);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const updateEdges = useCallback(() => {
+    const above = scrollOffsetRef.current;
+    const below = contentHeightRef.current - viewportHeightRef.current - scrollOffsetRef.current;
+    setMoreAbove(above > EDGE_THRESHOLD);
+    setMoreBelow(below > EDGE_THRESHOLD);
+  }, []);
   const cellLayouts = useRef(new Map<string, { y: number; height: number }>());
   const pendingReveal = useRef<{ grnId: string; grNo: string; committed: boolean; failedRef: GrnLots | null } | null>(
     null
@@ -1011,6 +1051,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     </View>
   );
 
+  const showEdges = rows.length > 0 && !loading && !failed;
+
   const empty = loading ? (
     <View style={styles.emptyBox}>
       <ActivityIndicator size="large" color={t.brand.tint} />
@@ -1081,14 +1123,19 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                   scrollEventThrottle={16}
                   onScroll={(e) => {
                     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+                    updateEdges();
                   }}
                   onScrollBeginDrag={clearPendingReveal}
+                  showsVerticalScrollIndicator
+                  persistentScrollbar
                   onLayout={(e) => {
                     viewportHeightRef.current = e.nativeEvent.layout.height;
+                    updateEdges();
                     if (pendingReveal.current) scheduleReveal();
                   }}
                   onContentSizeChange={(_w, h) => {
                     contentHeightRef.current = h;
+                    updateEdges();
                     if (pendingReveal.current) scheduleReveal();
                   }}
                 />
@@ -1113,6 +1160,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               />
+              <EdgeArrow edge="top" visible={showEdges && moreAbove} reduceMotion={reduceMotion} />
+              <EdgeArrow edge="bottom" visible={showEdges && moreBelow} reduceMotion={reduceMotion} />
             </View>
 
             <View style={[styles.bottomDock, { paddingBottom: insets.bottom }]}>
@@ -1231,6 +1280,19 @@ const makeStyles = (t: ThemeTokens) => {
       paddingBottom: dark ? space.lg : space.md,
     },
     topShadow: { position: 'absolute' as const, top: 0, left: 0, right: 0, height: dark ? space.xl : space.md },
+    edgeBadge: {
+      position: 'absolute' as const,
+      alignSelf: 'center' as const,
+      width: EDGE_BADGE,
+      height: EDGE_BADGE,
+      borderRadius: radius.pill,
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+      backgroundColor: t.surface.inverse,
+      ...t.shadow[2],
+    },
+    edgeBadgeTop: { top: space.xs },
+    edgeBadgeBottom: { bottom: space.xs },
     bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: dark ? space.xxl : space.lg },
   // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
   // too when no lots follow), the lot rows continue it, and the last lot closes it.
