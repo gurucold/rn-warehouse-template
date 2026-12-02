@@ -474,14 +474,10 @@ function MatchText({ text, query, style, boldStyle, lines = 1 }: { text: string;
 const lotHelper = createAppColumnHelper<GRNDetailItem>();
 const NONE = '–';
 const BOLD = { fontWeight: fontWeight.bold };
-/** The widest a lot's mark column is drawn, as a share of the row; a longer mark wraps to a second line. */
-const MARK_SHARE = 0.3;
 /** The least share of the row the item column keeps. */
 const ITEM_MIN_SHARE = 0.2;
 /** The width of the Left column at font scale 1 (dp) before it grows to its values. */
 const LEFT_BASE = 36;
-/** The least share of its size the Rack column is squeezed to before the Mark column is squeezed too. */
-const RACK_LEAST = 0.7;
 /** The width of the Recd column at font scale 1 (dp): room for its heading. */
 const RECD_BASE = 32;
 /** Zero-width space: lets a rack break after a "/" (the rack text itself is unchanged for the screen reader label). */
@@ -535,16 +531,18 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
   const screen = useTableLayout();
   // The window less the card's left margin, the list's right padding (the scroll rail), the card's outline and the row's padding.
   const row = screen.width - layout.marginCompact - listPadding(false).right - 2 * OUTLINE - 2 * space.sm;
-  // Below font scale 1.5 the four columns always hold (WH-470, design 9 point 32): Mark and Rack are sized to the widest
-  // piece of their two-line form (a mark breaks at a space, a rack after a "/"), each capped at 30 % of the row, and
-  // squeezed together if that would leave the item less than 20 %. The unit of Left sits under its number.
-  const measure = (text: string) => numberColumnWidth(screen, 0, [text]);
-  const twoLine = (cuts: number[], text: string): string[] => {
-    let best = [text];
+  // Below font scale 1.5 the columns always hold (WH-470, design 9 point 32). Rack and Recd are set one step smaller
+  // (the footnote size of the unit under Left) and sized to their values; Mark takes what is left after Item's 20 % floor,
+  // Rack, Recd, Left and the gaps, with no cap, and never less than its widest word, so a mark wraps and is never cut.
+  const footnote = typography.footnote.fontSize;
+  const measure = (text: string, size?: number) => numberColumnWidth(screen, 0, [text], [], size);
+  // A rack that does not fit on one line breaks after a "/" into two lines, split where the wider line is narrowest.
+  const rackPieces = (rack: string): string[] => {
+    let best = [rack];
     let widest = Infinity;
-    for (const cut of cuts) {
-      const pair = [text.slice(0, cut).trim(), text.slice(cut).trim()];
-      const wide = Math.max(measure(pair[0] ?? ''), measure(pair[1] ?? ''));
+    for (const cut of [...rack.matchAll(/\//g)].map((m) => m.index + 1).filter((at) => at < rack.length)) {
+      const pair = [rack.slice(0, cut), rack.slice(cut)];
+      const wide = Math.max(measure(pair[0] ?? '', footnote), measure(pair[1] ?? '', footnote));
       if (wide < widest) {
         widest = wide;
         best = pair;
@@ -552,23 +550,18 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
     }
     return best;
   };
-  const markPieces = all.flatMap((one) => {
-    const mark = markOf(one) ?? NONE;
-    return twoLine([...mark.matchAll(/\s/g)].map((m) => m.index), mark);
-  });
-  const rackPieces = all.flatMap((one) => {
-    const rack = rackOf(one) ?? NONE;
-    return twoLine([...rack.matchAll(/\//g)].map((m) => m.index + 1).filter((cut) => cut < rack.length), rack);
-  });
+  const racks = all.map((one) => rackOf(one) ?? NONE);
+  const marks = all.map((one) => markOf(one) ?? NONE);
+  const rackOneLine = numberColumnWidth(screen, 0, racks, [], footnote) + space.xs;
+  const rackTwoLines = numberColumnWidth(screen, 0, racks.flatMap(rackPieces), [], footnote) + space.xs;
+  const markOneLine = numberColumnWidth(screen, 0, marks) + space.xs;
+  const markWidestWord = numberColumnWidth(screen, 0, marks.flatMap((mark) => mark.split(/\s+/))) + space.xs;
   const stocks = all.map((one) => splitStock(leftOf(one)));
   const leftWidth =
     Math.max(
       numberColumnWidth(screen, LEFT_BASE, stocks.map((s) => s.number)),
       numberColumnWidth(screen, 0, stocks.flatMap((s) => (s.unit ? [s.unit] : [])), [], typography.footnote.fontSize)
     ) + space.xs;
-  const cap = Math.floor(row * MARK_SHARE);
-  const markWant = Math.min(numberColumnWidth(screen, 0, markPieces) + space.xs, cap);
-  const rackWant = Math.min(numberColumnWidth(screen, 0, rackPieces) + space.xs, cap);
   // Recd: the received quantity as a bare number, sized to its value; `space.md` (not `space.sm`) before Left.
   const recdWidth =
     numberColumnWidth(screen, RECD_BASE, all.map((one) => formatNumber(one.quantity)), [], typography.footnote.fontSize) + space.xs;
@@ -579,14 +572,11 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
   // Five columns have four gaps of `space.sm`, one of them `space.md`.
   const gaps = 4 * space.sm + (space.md - space.sm);
   const room = Math.max(0, row - gaps - leftWidth - recdWidth - Math.ceil(row * ITEM_MIN_SHARE));
-  // When the two do not fit, the Rack gives way first, down to RACK_LEAST of its size: its estimate counts capitals wide, so
-  // it has spare room, while a Mark squeezed below its widest word overflows into the gap and leaves less than `space.sm`
-  // before the Rack. Only if that is not enough are both squeezed in proportion.
-  const rackLeast = Math.floor(rackWant * RACK_LEAST);
-  const markFirst = markWant + rackLeast <= room;
-  const squeeze = markWant + rackWant > room ? room / (markWant + rackWant) : 1;
-  const markWidth = markFirst ? markWant : Math.floor(markWant * squeeze);
-  const rackWidth = markFirst ? Math.min(rackWant, room - markWant) : Math.floor(rackWant * squeeze);
+  // The rack stays on one line if Mark can still have its widest word beside it, else it breaks after a "/". Mark then
+  // takes the spare room, up to its longest mark on one line (the rest stays with Item); when even its widest word does not
+  // fit, Mark keeps that width and Item falls below its 20 % (a word is never cut, and never touches the next column).
+  const rackWidth = rackOneLine + markWidestWord <= room ? rackOneLine : Math.min(rackOneLine, rackTwoLines);
+  const markWidth = Math.min(markOneLine, Math.max(markWidestWord, room - rackWidth));
 
   const columns = useMemo(
     () =>
@@ -633,7 +623,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
                 meta: { width: rackWidth },
                 cell: ({ row: r }) => {
                   const rack = rackOf(r.original);
-                  return <Text style={rack ? table.primary : table.secondary}>{rack ? rackShown(rack) : NONE}</Text>;
+                  return <Text style={rack ? styles.rack : table.secondary}>{rack ? rackShown(rack) : NONE}</Text>;
                 },
               }),
             ]),
@@ -1833,6 +1823,8 @@ const makeStyles = (t: ThemeTokens) => {
   lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
   leftUnder: { alignSelf: 'flex-end' as const },
   leftUnit: { textAlign: 'right' as const },
+  // The rack one step smaller than the item and mark: the unit under Left's size, fixed (no auto-shrink), text.primary.
+  rack: { ...typography.footnote, color: t.text.primary },
   recd: { textAlign: 'right' as const, fontVariant: ['tabular-nums' as const] },
   // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
   lotBar: {
