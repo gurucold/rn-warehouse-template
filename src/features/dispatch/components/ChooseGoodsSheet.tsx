@@ -48,7 +48,7 @@ import {
   type GRNPrefixWithStock,
 } from '../services/grnDetailService';
 import type { GRNAutocompleteItem, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
-import { formatDate, formatNumber, formatSpokenDate } from '@/utils/formatters';
+import { formatDate, formatNumber, formatSpokenDate, formatWeightEach, formatWeightPlain } from '@/utils/formatters';
 import { formatPackages } from '@/utils/packagingWord';
 import { getLanguage } from '@/i18n/language';
 import {
@@ -506,10 +506,14 @@ const leftOf = (lot: GRNDetailItem): string => formatPackages(lot.stock, lot.pac
 /** The stock left as a bare number ("406" of "406 katta"): the unit stays in the spoken label and the quantity panel. */
 const leftNumber = (lot: GRNDetailItem): string => leftOf(lot).split(/\s+/)[0] ?? '';
 
+/** One package's weight with its unit ("50 kg", Gujarati digits and unit in Gujarati) as the line under the item's name; null when the lot has none. */
+const weightLine = (lot: GRNDetailItem): string | null => formatWeightPlain(lot.weight);
+
 /** What a screen reader says for a lot's row (the received quantity and the "left" words are kept off the visible row). */
 const lotLabel = (lot: GRNDetailItem, added: boolean): string =>
   [
     lot.item_name,
+    formatWeightEach(lot.weight),
     tr('dispatch.items.lotReceived', { quantity: formatPackages(lot.quantity, lot.packaging) }),
     markOf(lot),
     rackOf(lot) ? tr('grn.item.rackWithValue', { rack: rackOf(lot) }) : null,
@@ -544,6 +548,8 @@ const lotTexts = (lots: GRNDetailItem[]): LotText[] => {
   const out: LotText[] = [heads.item, heads.mark, heads.rack, heads.recd, heads.left].map((text) => ({ style: 'head', text }));
   for (const lot of lots) {
     wordsOf(lot.item_name).forEach((text) => out.push({ style: 'item', text }));
+    const weight = weightLine(lot);
+    if (weight) out.push({ style: 'rack', text: weight });
     const mark = markOf(lot) ?? NONE;
     wordsOf(mark).forEach((text) => out.push({ style: 'item', text }));
     out.push({ style: 'item', text: mark });
@@ -606,7 +612,12 @@ const lotSizes = (
   const markWord = widest('item', marks.flatMap(wordsOf), widthOf('head', heads.mark));
   const sizes: LotSizes = {
     pending: false,
-    itemWord: widest('item', lots.flatMap((lot) => wordsOf(lot.item_name)), widthOf('head', heads.item)),
+    // The longest name word or weight line ("50 kg" never breaks), or the heading.
+    itemWord: widest(
+      'rack',
+      lots.flatMap((lot) => weightLine(lot) ?? []),
+      widest('item', lots.flatMap((lot) => wordsOf(lot.item_name)), widthOf('head', heads.item))
+    ),
     markWord,
     rackNarrow: racks.reduce((max, rack) => {
       const splits = rackSplits(rack);
@@ -736,9 +747,11 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
             const one = r.original;
             const mark = markOf(one);
             const rack = rackOf(one);
+            const weight = weightLine(one);
             return (
               <>
                 <MatchText text={one.item_name} query={needle} style={table.primary} boldStyle={BOLD} lines={2} />
+                {weight ? <Text style={styles.rack} numberOfLines={1}>{weight}</Text> : null}
                 {stacked && mark ? <MatchText text={mark} query={needle} style={table.secondary} boldStyle={BOLD} lines={2} /> : null}
                 {stacked && rack ? <Text style={table.secondary}>{rackShown(rack)}</Text> : null}
                 {recdUnder ? <Text style={table.secondary}>{tr('dispatch.items.grnReceived', { count: formatNumber(one.quantity) })}</Text> : null}
