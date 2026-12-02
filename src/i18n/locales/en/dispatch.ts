@@ -159,6 +159,8 @@ export const dispatch = {
     maxPacksAvailable: 'Enter {{packs}} or fewer. That is the available stock.',
     lotDetails: 'Lot details',
     lotReceived: '{{quantity}} received',
+    // The heading of the stock-left column in the lots table of an open GRN card in "Choose goods" (Item, Mark and Rack reuse common.item, the Dispatch table's mark and common.rack).
+    lotsLeft: 'Left',
     backToDetails: 'Back to dispatch details',
     nextReview: 'Next, review dispatch',
     clearItemTitle: 'Clear this item?',

@@ -57,6 +57,11 @@ export interface DataTableProps<TData extends RowData> {
   /** The row as one TalkBack element. */
   rowLabel?: (row: AppRow<TData>) => string;
   rowHint?: (row: AppRow<TData>) => string | undefined;
+  /** Nested table with `onRowPress`: the finger going down on and leaving a row (a screen that guards a tap by when the finger went down). */
+  onRowPressIn?: (row: AppRow<TData>) => void;
+  onRowPressOut?: (row: AppRow<TData>) => void;
+  /** Nested table with `onRowPress`: whether a press shows the pressed fill (default: always). */
+  rowPressedLook?: (row: AppRow<TData>) => boolean;
   rowTestID?: (row: AppRow<TData>) => string;
   detailTestID?: (row: AppRow<TData>) => string;
   /** Shown above the header inside the list (a count heading). */
@@ -147,6 +152,9 @@ export function DataTable<TData extends RowData>({
   rowStyle,
   rowLabel,
   rowHint,
+  onRowPressIn,
+  onRowPressOut,
+  rowPressedLook,
   rowTestID,
   detailTestID,
   above,
@@ -231,13 +239,17 @@ export function DataTable<TData extends RowData>({
         <Pressable
           key={row.id}
           onPress={pressable ? () => onRowPress(row) : undefined}
+          onPressIn={onRowPressIn ? () => onRowPressIn(row) : undefined}
+          onPressOut={onRowPressOut ? () => onRowPressOut(row) : undefined}
           disabled={!pressable}
           accessibilityRole={pressable ? 'button' : undefined}
           accessibilityLabel={rowLabel?.(row)}
           accessibilityHint={pressable ? rowHint?.(row) : undefined}
           testID={rowTestID?.(row)}
         >
-          {({ pressed }) => <View style={[rowStyles, pressed && pressable && styles.rowPressed]}>{cells(row)}</View>}
+          {({ pressed }) => (
+            <View style={[rowStyles, pressed && pressable && (rowPressedLook?.(row) ?? true) && styles.rowPressed]}>{cells(row)}</View>
+          )}
         </Pressable>
       );
     }

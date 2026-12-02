@@ -30,8 +30,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { TextInputRef } from '@/types/nativeRefs';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
-import { useTableLayout } from '@/components/common/DetailTable';
-import { LotFacts } from '@/features/dispatch/components/LotFacts';
+import { crowded, lastColumnAlone, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
+import { DataTable } from '@/components/table/DataTable';
+import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, motion, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
@@ -361,7 +362,9 @@ type Row =
   // `alone`: a closed card, the header is the whole card (an open card always ends with its view row). `last`: the last lot of its card.
   // `afterOpen`: the card above is open, whose bottom margin already is the gap.
   | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
-  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean }
+  // The lots table's heading row (WH-470), then one 'lot' row per lot; `all` is every lot of the GRN, which sizes the columns.
+  | { kind: 'head'; key: string; entry: GRNAutocompleteItem; all: GRNDetailItem[] }
+  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; all: GRNDetailItem[]; first: boolean }
   // An open card whose lots are not read yet ('loading') or could not be read ('failed', a tap reads them again).
   | { kind: 'state'; key: string; entry: GRNAutocompleteItem; status: 'loading' | 'failed' }
   // The "View GRN" row that ends every open card (WH-467).
@@ -423,8 +426,6 @@ const CHOOSE_GUARD_MS = 300;
 const monotonicNow = (): number => performance.now();
 /** The open card's outline. */
 const OUTLINE = 1;
-/** A lot's text edge: the header text's edge, then the arrow marker and `space.sm` before the text. */
-const LOT_TEXT_INDENT = layout.marginCompact + iconSize.sm + space.sm;
 
 export interface ChooseGoodsSheetProps {
   isVisible: boolean;
@@ -457,16 +458,153 @@ const holdsText = (lots: GRNDetailItem[]): string => {
 };
 
 /** The text with the part that matches `query` in bold. */
-function MatchText({ text, query, style, boldStyle }: { text: string; query: string; style: object; boldStyle: object }) {
+function MatchText({ text, query, style, boldStyle, lines = 1 }: { text: string; query: string; style: object; boldStyle: object; lines?: number }) {
   const needle = query.trim().toLowerCase();
   const at = needle ? text.toLowerCase().indexOf(needle) : -1;
-  if (at < 0) return <Text style={style} numberOfLines={1}>{text}</Text>;
+  if (at < 0) return <Text style={style} numberOfLines={lines}>{text}</Text>;
   return (
-    <Text style={style} numberOfLines={1}>
+    <Text style={style} numberOfLines={lines}>
       {text.slice(0, at)}
       <Text style={boldStyle}>{text.slice(at, at + needle.length)}</Text>
       {text.slice(at + needle.length)}
     </Text>
+  );
+}
+
+const lotHelper = createAppColumnHelper<GRNDetailItem>();
+const NONE = '–';
+const BOLD = { fontWeight: fontWeight.bold };
+/** The widest a lot's mark column is drawn, as a share of the row; a longer mark wraps to a second line. */
+const MARK_SHARE = 0.3;
+/** The widths of the Mark, Rack and Left columns at font scale 1 (dp), grown to the longest value of the GRN. */
+const MARK_BASE = 56;
+const RACK_BASE = 72;
+const LEFT_BASE = 56;
+
+const markOf = (lot: GRNDetailItem): string | null => lot.package_mark?.trim() || null;
+const rackOf = (lot: GRNDetailItem): string | null => lot.rack?.trim() || null;
+const leftOf = (lot: GRNDetailItem): string => formatPackages(lot.stock, lot.packaging);
+
+/** What a screen reader says for a lot's row (the received quantity and the "left" words are kept off the visible row). */
+const lotLabel = (lot: GRNDetailItem, added: boolean): string =>
+  [
+    lot.item_name,
+    tr('dispatch.items.lotReceived', { quantity: formatPackages(lot.quantity, lot.packaging) }),
+    markOf(lot),
+    rackOf(lot) ? tr('grn.item.rackWithValue', { rack: rackOf(lot) }) : null,
+    added ? tr('dispatch.lotSheet.alreadyAdded') : tr('dispatch.review.stockLeft', { stock: leftOf(lot) }),
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+interface LotTableProps {
+  /** 'head': the heading row alone; 'row': one lot's row (every lot of the card is drawn as its own list row, WH-461). */
+  part: 'head' | 'row';
+  lot?: GRNDetailItem;
+  grn?: GRNDetailHeader;
+  /** Every lot of the GRN: the columns are sized to all of them, so the values line up from row to row. */
+  all: GRNDetailItem[];
+  needle: string;
+  added?: boolean;
+  chosen?: boolean;
+  onPressIn?: (lotId: string) => void;
+  onPressOut?: (lotId: string) => void;
+  pressedLook?: (lotId: string) => boolean;
+  onChoose?: (grn: GRNDetailHeader, lot: GRNDetailItem) => void;
+}
+
+/**
+ * The lots of an open GRN card as a `DataTable variant="nested"` (WH-470, design 9 point 32): Item | Mark | Rack | Left,
+ * or Item | Left with the mark and rack under the item when the columns crowd it or from font scale 1.5.
+ */
+function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, onPressIn, onPressOut, pressedLook, onChoose }: LotTableProps) {
+  const table = useThemedStyles(makeTableStyles);
+  const styles = useThemedStyles(makeStyles);
+  const screen = useTableLayout();
+  const row = screen.width - 2 * layout.marginCompact - 2 * OUTLINE - 2 * space.sm;
+  const markWidth = Math.min(
+    numberColumnWidth(screen, MARK_BASE, all.map((one) => markOf(one) ?? NONE)) + space.xs,
+    Math.floor(row * MARK_SHARE)
+  );
+  const rackWidth = numberColumnWidth(screen, RACK_BASE, all.map((one) => rackOf(one) ?? NONE)) + space.xs;
+  const leftWidth = numberColumnWidth(screen, LEFT_BASE, all.map(leftOf)) + space.xs;
+  const stacked = screen.stacked || crowded(row, [markWidth, rackWidth, leftWidth], 0, screen.scale);
+  const leftUnder = stacked && lastColumnAlone(row, leftWidth, screen.scale);
+
+  const columns = useMemo(
+    () =>
+      lotHelper.columns([
+        lotHelper.display({
+          id: 'item',
+          header: tr('common.item'),
+          meta: { width: 'grow' },
+          cell: ({ row: r }) => {
+            const one = r.original;
+            const mark = markOf(one);
+            const rack = rackOf(one);
+            return (
+              <>
+                <MatchText text={one.item_name} query={needle} style={table.primary} boldStyle={BOLD} lines={2} />
+                {stacked && mark ? <MatchText text={mark} query={needle} style={table.secondary} boldStyle={BOLD} lines={2} /> : null}
+                {stacked && rack ? <Text style={table.secondary}>{rack}</Text> : null}
+                {added ? <Text style={table.secondary}>{tr('dispatch.lotSheet.alreadyAdded')}</Text> : null}
+                {leftUnder ? <Text style={[table.number, styles.leftUnder]} numberOfLines={1}>{leftOf(one)}</Text> : null}
+              </>
+            );
+          },
+        }),
+        ...(stacked
+          ? []
+          : [
+              lotHelper.display({
+                id: 'mark',
+                header: tr('dispatch.details.table.mark'),
+                meta: { width: markWidth },
+                cell: ({ row: r }) => {
+                  const mark = markOf(r.original);
+                  return mark ? (
+                    <MatchText text={mark} query={needle} style={table.primary} boldStyle={BOLD} lines={2} />
+                  ) : (
+                    <Text style={table.secondary}>{NONE}</Text>
+                  );
+                },
+              }),
+              lotHelper.display({
+                id: 'rack',
+                header: tr('common.rack'),
+                meta: { width: rackWidth },
+                cell: ({ row: r }) => {
+                  const rack = rackOf(r.original);
+                  return <Text style={rack ? table.primary : table.secondary} numberOfLines={1}>{rack ?? NONE}</Text>;
+                },
+              }),
+            ]),
+        lotHelper.display({
+          id: 'left',
+          header: tr('dispatch.items.lotsLeft'),
+          meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder },
+          cell: ({ row: r }) => <Text style={table.number} numberOfLines={1}>{leftOf(r.original)}</Text>,
+        }),
+      ]),
+    [stacked, leftUnder, markWidth, rackWidth, leftWidth, needle, added, table, styles]
+  );
+  const data = useMemo(() => (part === 'row' && lot ? [lot] : []), [part, lot]);
+  const grid = useAppTable({ data, columns, getRowId: (one) => one.id });
+
+  return (
+    <DataTable
+      table={grid}
+      variant="nested"
+      style={styles.lotTable}
+      hideHeader={part === 'row'}
+      rowStyle={[styles.lotTableRow, chosen && styles.lotChosen]}
+      rowLabel={(r) => lotLabel(r.original, added)}
+      rowPressable={() => !added}
+      onRowPress={part === 'row' && grn ? (r) => onChoose?.(grn, r.original) : undefined}
+      onRowPressIn={(r) => onPressIn?.(`lot:${r.original.id}`)}
+      onRowPressOut={(r) => onPressOut?.(`lot:${r.original.id}`)}
+      rowPressedLook={(r) => pressedLook?.(`lot:${r.original.id}`) ?? false}
+    />
   );
 }
 
@@ -944,8 +1082,9 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         );
         if (matching.length === 0) continue;
         out.push({ kind: 'grn', key: entry.id, entry, open: true, alone: false, afterOpen: prevOpen });
+        out.push({ kind: 'head', key: `${entry.id}:head`, entry, all: read.lots });
         matching.forEach((lot, at) =>
-          out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === matching.length - 1 })
+          out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, all: read.lots, first: at === 0 })
         );
         out.push({ kind: 'view', key: `${entry.id}:view`, entry });
         prevOpen = true;
@@ -955,8 +1094,9 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       const shown = isOpen && read?.status === 'loaded' ? read.lots : [];
       out.push({ kind: 'grn', key: entry.id, entry, open: isOpen, alone: !isOpen, afterOpen: prevOpen });
       if (read?.status === 'loaded') {
+        if (shown.length > 0) out.push({ kind: 'head', key: `${entry.id}:head`, entry, all: read.lots });
         shown.forEach((lot, at) =>
-          out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === shown.length - 1 })
+          out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, all: read.lots, first: at === 0 })
         );
       } else if (isOpen) {
         out.push({ kind: 'state', key: `${entry.id}:state`, entry, status: read?.status === 'failed' ? 'failed' : 'loading' });
@@ -1024,7 +1164,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const cardLots: Row[] = [];
     for (let i = grnIndex + 1; i < currentRows.length; i++) {
       const row = currentRows[i];
-      if ((row?.kind === 'lot' || row?.kind === 'state' || row?.kind === 'view') && row.entry.id === target.grnId) {
+      if ((row?.kind === 'head' || row?.kind === 'lot' || row?.kind === 'state' || row?.kind === 'view') && row.entry.id === target.grnId) {
         cardLots.push(row);
       } else {
         break;
@@ -1168,57 +1308,6 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     if (read.status === 'failed') void readLots([entry], request.current);
   };
 
-  /** The lot's two lines. */
-  const lotParts = (lot: GRNDetailItem) => {
-    const added = addedLotIds.includes(lot.id);
-    const mark = lot.package_mark?.trim();
-    // First line: item, how much was received with its unit, the mark.
-    const received = formatPackages(lot.quantity, lot.packaging);
-    const left = tr('dispatch.review.stockLeft', { stock: formatPackages(lot.stock, lot.packaging) });
-    const label = [
-      lot.item_name,
-      tr('dispatch.items.lotReceived', { quantity: received }),
-      mark,
-      lot.rack?.trim() ? tr('grn.item.rackWithValue', { rack: lot.rack.trim() }) : null,
-      added ? tr('dispatch.lotSheet.alreadyAdded') : left,
-    ]
-      .filter(Boolean)
-      .join(', ');
-    return {
-      added,
-      chosen: lot.id === currentLotId,
-      mark,
-      first: [lot.item_name, received].join(' · '),
-      second: [lot.rack?.trim(), added ? tr('dispatch.lotSheet.alreadyAdded') : left].filter(Boolean).join(' · '),
-      label,
-    };
-  };
-
-  const lotLines = (parts: ReturnType<typeof lotParts>) => (
-    <>
-      <View style={styles.lotFirstLine}>
-        <MatchText text={parts.first} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />
-        <LotFacts
-          mark={parts.mark}
-          textStyle={styles.lotTitle}
-          renderValue={(_kind, text) => <MatchText text={text} query={needle} style={styles.lotTitle} boldStyle={styles.bold} />}
-        />
-      </View>
-      <Text style={styles.secondary} numberOfLines={1}>{parts.second}</Text>
-    </>
-  );
-
-  const lotArrow = () => (
-    <Icon
-      name="subdirectory-arrow-right"
-      size={iconSize.sm}
-      color={t.brand.tint}
-      style={styles.lotMarker}
-      accessibilityElementsHidden
-      importantForAccessibility="no"
-    />
-  );
-
   const viewGrn = (entry: GRNAutocompleteItem) => {
     onClose();
     router.push(`/grn-details/${entry.id}` as Href);
@@ -1296,32 +1385,36 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         </View>
       );
     }
+    if (item.kind === 'head') {
+      // The heading row is not a stop for the screen reader: every lot row reads its own full sentence.
+      return (
+        <View style={styles.lotCard} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <LotTable part="head" all={item.all} needle={needle} />
+        </View>
+      );
+    }
     const { lot, grn } = item;
-    const parts = lotParts(lot);
-    const { added, chosen } = parts;
+    const added = addedLotIds.includes(lot.id);
+    const chosen = lot.id === currentLotId;
     return (
-      <View style={styles.lotCard}>
-      <Pressable
+      <View
+        style={[styles.lotCard, !item.first && styles.lotRule, added && styles.disabled]}
         onLayout={() => markDrawn(`lot:${lot.id}`)}
-        onPressIn={() => fingerDown(`lot:${lot.id}`)}
-        onPressOut={() => fingerUp(`lot:${lot.id}`)}
-        onPress={() => chooseLot(`lot:${lot.id}`, grn, lot)}
-        disabled={added}
-        style={({ pressed }) => [
-          styles.lotRow,
-          chosen && styles.lotChosen,
-          pressed && pressedLook(`lot:${lot.id}`) && styles.rowPressed,
-          added && styles.disabled,
-        ]}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: added, selected: chosen }}
-        accessibilityLabel={parts.label}
       >
-        {lotLines(parts)}
-        {chosen && <View style={styles.lotBar} />}
-        {lotArrow()}
-        {!item.last && <View style={styles.lotDivider} />}
-      </Pressable>
+        <LotTable
+          part="row"
+          lot={lot}
+          grn={grn}
+          all={item.all}
+          needle={needle}
+          added={added}
+          chosen={chosen}
+          onPressIn={fingerDown}
+          onPressOut={fingerUp}
+          pressedLook={pressedLook}
+          onChoose={(chosenGrn, chosenLot) => chooseLot(`lot:${chosenLot.id}`, chosenGrn, chosenLot)}
+        />
+        {chosen && <View style={styles.lotBar} pointerEvents="none" />}
       </View>
     );
   };
@@ -1654,12 +1747,12 @@ const makeStyles = (t: ThemeTokens) => {
   cardOpenEnd: { borderBottomWidth: OUTLINE, borderBottomColor: t.brand.subtleStrong, marginBottom: space.lg },
   cardOpenSetApart: { marginTop: space.lg },
   cardAfterOpen: { marginTop: 0 },
-  // The arrow marks a lot as a child of its header: at the header text's left edge, centred on the lot's first line.
-  lotMarker: {
-    position: 'absolute' as const,
-    left: layout.marginCompact,
-    top: space.sm + (typography.body.lineHeight - iconSize.sm) / 2,
-  },
+  // The lots table (WH-470): edge to edge in the card, no outline of its own (the card draws it), a hairline between lots.
+  lotTable: { borderWidth: 0, borderRadius: 0 },
+  lotTableRow: { paddingVertical: space.sm },
+  lotChosen: { backgroundColor: t.surface.selected },
+  lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
+  leftUnder: { alignSelf: 'flex-end' as const },
   // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
   lotBar: {
     position: 'absolute' as const,
@@ -1670,14 +1763,6 @@ const makeStyles = (t: ThemeTokens) => {
     backgroundColor: t.brand.tint,
   },
   grnRowOpen: { backgroundColor: t.brand.subtle },
-  lotDivider: {
-    position: 'absolute' as const,
-    bottom: 0,
-    left: LOT_TEXT_INDENT,
-    right: 0,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: t.border.divider,
-  },
   grnRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -1757,14 +1842,10 @@ const makeStyles = (t: ThemeTokens) => {
     minHeight: touchTarget,
     justifyContent: 'center' as const,
     gap: space.xxs,
-    paddingLeft: LOT_TEXT_INDENT,
-    paddingRight: layout.marginCompact,
+    paddingHorizontal: layout.marginCompact,
     paddingVertical: space.sm,
     backgroundColor: t.surface.card,
   },
-  lotChosen: { backgroundColor: t.surface.selected },
-  lotTitle: { ...typography.body, color: t.text.primary },
-  lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
   bold: { fontWeight: fontWeight.bold },
   disabled: { opacity: t.interaction.disabledOpacity },
   // "View GRN" row at the bottom of an open card: `space.sm` above and below, the button at the right.

@@ -157,6 +157,7 @@ export const dispatch: Translation<typeof source> = {
     maxPacksAvailable: '{{packs}} કે તેથી ઓછા લખો. સ્ટોકમાં એટલા જ છે.',
     lotDetails: 'જથ્થાની વિગતો',
     lotReceived: 'આવક {{quantity}}',
+    lotsLeft: 'બાકી',
     backToDetails: 'જાવકની વિગતો પર પાછા જાઓ',
     nextReview: 'આગળ, જાવક ચકાસો',
     clearItemTitle: 'આ આઇટમ સાફ કરવી છે?',
