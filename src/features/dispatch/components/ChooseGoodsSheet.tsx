@@ -57,6 +57,7 @@ const DIGITS_SECOND = ['6', '7', '8', '9', '0'];
 const PAD_LETTERS = 2;
 
 const SHADOW_STOPS = [1, 0.5, 0.15, 0] as const;
+const DARK_SHADOW_STOPS = [0.88, 0.55, 0.22, 0] as const;
 
 /** Appends an opacity (0..1) as two hex digits to a #RRGGBB theme token colour (e.g. `t.shadow[4].shadowColor`). */
 const hexWithAlpha = (hex: string, opacity: number): string => {
@@ -401,9 +402,13 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const t = useTokens();
   const shadowColors = useMemo(
     () =>
-      SHADOW_STOPS.map((factor) =>
-        hexWithAlpha(t.shadow[4].shadowColor, t.shadow[4].shadowOpacity * factor)
-      ) as [string, string, ...string[]],
+      (t.mode === 'dark'
+        ? DARK_SHADOW_STOPS.map((opacity) => hexWithAlpha(t.shadow[4].shadowColor, opacity))
+        : SHADOW_STOPS.map((factor) => hexWithAlpha(t.shadow[4].shadowColor, t.shadow[4].shadowOpacity * factor))) as [
+        string,
+        string,
+        ...string[],
+      ],
     [t]
   );
   const { stacked } = useTableLayout();
@@ -1186,27 +1191,33 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   );
 }
 
-const makeStyles = (t: ThemeTokens) => ({
-  root: { flex: 1 },
-  sheet: { flex: 1, backgroundColor: t.background.grouped },
-  header: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    paddingLeft: layout.marginCompact,
-    paddingRight: space.xs,
-    backgroundColor: t.surface.sheet,
-    borderBottomWidth: 1,
-    borderBottomColor: t.border.separator,
-    zIndex: 2,
-    ...t.shadow[3],
-  },
-  headerTitle: { ...typography.headline, flex: 1, color: t.text.primary },
-  close: { width: touchTarget, height: touchTarget, alignItems: 'center' as const, justifyContent: 'center' as const, borderRadius: radius.pill },
-  listArea: { flex: 1, zIndex: 0, backgroundColor: t.background.grouped },
-  list: { flex: 1, backgroundColor: t.background.grouped },
-  listContent: { flexGrow: 1, paddingTop: space.xs, paddingBottom: space.md },
-  topShadow: { position: 'absolute' as const, top: 0, left: 0, right: 0, height: space.md },
-  bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: space.lg },
+const makeStyles = (t: ThemeTokens) => {
+  const dark = t.mode === 'dark';
+  return {
+    root: { flex: 1 },
+    sheet: { flex: 1, backgroundColor: t.background.grouped },
+    header: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      paddingLeft: layout.marginCompact,
+      paddingRight: space.xs,
+      backgroundColor: dark ? t.table.insetFill : t.surface.sheet,
+      borderBottomWidth: 1,
+      borderBottomColor: dark ? t.table.separator : t.border.separator,
+      zIndex: 2,
+      ...t.shadow[3],
+    },
+    headerTitle: { ...typography.headline, flex: 1, color: t.text.primary },
+    close: { width: touchTarget, height: touchTarget, alignItems: 'center' as const, justifyContent: 'center' as const, borderRadius: radius.pill },
+    listArea: { flex: 1, zIndex: 0, backgroundColor: t.background.grouped },
+    list: { flex: 1, backgroundColor: t.background.grouped },
+    listContent: {
+      flexGrow: 1,
+      paddingTop: dark ? space.sm : space.xs,
+      paddingBottom: dark ? space.lg : space.md,
+    },
+    topShadow: { position: 'absolute' as const, top: 0, left: 0, right: 0, height: dark ? space.xl : space.md },
+    bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: dark ? space.xxl : space.lg },
   // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
   // too when no lots follow), the lot rows continue it, and the last lot closes it.
   grnCard: {
@@ -1353,9 +1364,9 @@ const makeStyles = (t: ThemeTokens) => ({
   viewActionPressed: { backgroundColor: t.brand.fillPressed },
   viewText: { ...typography.caption1, fontWeight: fontWeight.semibold, color: t.brand.onFill },
   bottomDock: {
-    backgroundColor: t.surface.sheet,
+    backgroundColor: dark ? t.table.insetFill : t.surface.sheet,
     borderTopWidth: 1,
-    borderTopColor: t.border.separator,
+    borderTopColor: dark ? t.table.separator : t.border.separator,
     zIndex: 2,
     ...t.shadow[4],
     shadowOffset: { width: 0, height: -4 },
@@ -1367,7 +1378,7 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: layout.marginCompact,
     paddingVertical: space.sm,
   },
-  hintText: { ...typography.footnote, flex: 1, color: t.text.secondary },
+  hintText: { ...typography.footnote, flex: 1, color: t.table.headerText },
   search: { marginHorizontal: layout.marginCompact, marginVertical: space.sm },
   searchRow: {
     flexDirection: 'row' as const,
@@ -1386,8 +1397,8 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     borderRadius: radius.button,
     borderWidth: 1,
-    borderColor: t.border.button,
-    backgroundColor: t.surface.card,
+    borderColor: dark ? t.table.outline : t.border.button,
+    backgroundColor: dark ? t.surface.cardActive : t.surface.card,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
@@ -1407,6 +1418,7 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
   },
   retryText: { ...typography.callout, color: t.brand.tint },
-});
+  };
+};
 
 export default ChooseGoodsSheet;
