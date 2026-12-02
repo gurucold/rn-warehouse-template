@@ -25,6 +25,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
 import { useTableLayout } from '@/components/common/DetailTable';
@@ -54,6 +55,14 @@ const DIGITS_SECOND = ['6', '7', '8', '9', '0'];
 
 /** How many GRN letter keys the pad shows. */
 const PAD_LETTERS = 2;
+
+const SHADOW_STOPS = [1, 0.5, 0.15, 0] as const;
+
+/** Appends an opacity (0..1) as two hex digits to a #RRGGBB theme token colour (e.g. `t.shadow[4].shadowColor`). */
+const hexWithAlpha = (hex: string, opacity: number): string => {
+  const byte = Math.round(Math.max(0, Math.min(1, opacity)) * 255);
+  return `${hex}${byte.toString(16).padStart(2, '0')}`;
+};
 
 /**
  * The GRN letters the pad shows: the series with the most GRNs with stock, the larger first, at most two.
@@ -390,6 +399,13 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const router = useRouter();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const shadowColors = useMemo(
+    () =>
+      SHADOW_STOPS.map((factor) =>
+        hexWithAlpha(t.shadow[4].shadowColor, t.shadow[4].shadowOpacity * factor)
+      ) as [string, string, ...string[]],
+    [t]
+  );
   const { stacked } = useTableLayout();
   const reduceMotion = useReducedMotion();
   const reduceMotionRef = useRef(reduceMotion);
@@ -1019,8 +1035,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     <>
       <GestureHandlerRootView style={styles.root}>
         <KeyboardAvoidingView style={styles.root} behavior="padding" keyboardVerticalOffset={-insets.bottom}>
-          <View style={[styles.sheet, { paddingTop: insets.top, paddingBottom: insets.bottom }]} accessibilityViewIsModal>
-            <View style={styles.header}>
+          <View style={styles.sheet} accessibilityViewIsModal>
+            <View style={[styles.header, { paddingTop: insets.top }]}>
               <Text style={styles.headerTitle} accessibilityRole="header">{tr('dispatch.items.chooseGoods')}</Text>
               <Pressable
                 onPress={onClose}
@@ -1032,113 +1048,137 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
               </Pressable>
             </View>
 
-            <CellLayoutContext.Provider value={reportCellLayout}>
-              <FlatList
-                ref={listRef}
-                data={rows}
-                renderItem={renderRow}
-                keyExtractor={(row) => row.key}
-                CellRendererComponent={MeasuredCell}
-                ListEmptyComponent={empty}
-                style={styles.list}
-                contentContainerStyle={styles.listContent}
-                keyboardShouldPersistTaps="handled"
-                scrollEventThrottle={16}
-                onScroll={(e) => {
-                  scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
-                }}
-                onScrollBeginDrag={clearPendingReveal}
-                onLayout={(e) => {
-                  viewportHeightRef.current = e.nativeEvent.layout.height;
-                  if (pendingReveal.current) scheduleReveal();
-                }}
-                onContentSizeChange={(_w, h) => {
-                  contentHeightRef.current = h;
-                  if (pendingReveal.current) scheduleReveal();
-                }}
-              />
-            </CellLayoutContext.Provider>
-
-            {rows.length > 0 && (
-              <View style={styles.hint}>
-                <Icon name="gesture-swipe-left" size={iconSize.sm} color={t.icon.secondary} />
-                <Text style={styles.hintText}>{tr('dispatch.items.goodsHint')}</Text>
-              </View>
-            )}
-
-            {letters ? (
-              <View style={styles.searchRow}>
-                <SheetSearchField
-                  style={styles.searchFlex}
-                  value={text}
-                  onChangeText={setText}
-                  placeholder={tr('dispatch.items.searchGoods')}
-                  onClear={clearSearch}
-                  inputProps={{ autoFocus: true, autoCapitalize: 'none', autoCorrect: false, returnKeyType: 'search' }}
-                />
-                {/* Back to the number pad */}
-                <Pressable
-                  style={({ pressed }) => [styles.key, styles.dialpadKey, pressed && styles.keyPressed]}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setText('');
-                    setLetters(false);
+            <View style={styles.listArea}>
+              <CellLayoutContext.Provider value={reportCellLayout}>
+                <FlatList
+                  ref={listRef}
+                  data={rows}
+                  renderItem={renderRow}
+                  keyExtractor={(row) => row.key}
+                  CellRendererComponent={MeasuredCell}
+                  ListEmptyComponent={empty}
+                  style={styles.list}
+                  contentContainerStyle={styles.listContent}
+                  keyboardShouldPersistTaps="handled"
+                  scrollEventThrottle={16}
+                  onScroll={(e) => {
+                    scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
                   }}
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('dispatch.items.padNumbers')}
-                  testID="choose-goods-dialpad"
-                >
-                  <Icon name="dialpad" size={iconSize.md} color={t.icon.primary} />
-                </Pressable>
-              </View>
-            ) : (
-              <>
-                <SheetSearchField
-                  style={styles.search}
-                  value={query}
-                  placeholder={tr('dispatch.items.searchGoods')}
-                  displayLabel={query ? tr('dispatch.grnSheet.searchLabel', { query }) : tr('dispatch.grnSheet.searchEmptyLabel')}
-                  onClear={clearSearch}
+                  onScrollBeginDrag={clearPendingReveal}
+                  onLayout={(e) => {
+                    viewportHeightRef.current = e.nativeEvent.layout.height;
+                    if (pendingReveal.current) scheduleReveal();
+                  }}
+                  onContentSizeChange={(_w, h) => {
+                    contentHeightRef.current = h;
+                    if (pendingReveal.current) scheduleReveal();
+                  }}
                 />
-                <View style={styles.pad}>
-                  {pad(DIGITS_FIRST)}
-                  {pad(DIGITS_SECOND)}
-                  <View style={styles.padRow}>
-                    {prefixes.map((item) => (
-                      <Pressable
-                        key={item.prefix}
-                        style={({ pressed }) => [styles.key, styles.prefixKey, pressed && styles.keyPressed]}
-                        onPress={() => tapPrefix(item.prefix)}
-                        accessibilityRole="button"
-                        accessibilityLabel={tr('dispatch.grnSheet.usePrefix', { prefix: item.prefix, count: item.grnCount })}
-                      >
-                        <Text style={[styles.keyText, styles.prefixText]} numberOfLines={1}>{item.prefix}</Text>
-                      </Pressable>
-                    ))}
-                    <Pressable
-                      style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-                      onPress={() => {
-                        if (query) void search('', '');
-                        setLetters(true);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={tr('dispatch.items.padLetters')}
-                      testID="choose-goods-abc"
-                    >
-                      <Text style={styles.keyText}>abc</Text>
-                    </Pressable>
-                    <Pressable
-                      style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-                      onPress={backspace}
-                      accessibilityRole="button"
-                      accessibilityLabel={tr('dispatch.grnSheet.deleteLast')}
-                    >
-                      <Icon name="backspace-outline" size={iconSize.md} color={t.icon.primary} />
-                    </Pressable>
-                  </View>
+              </CellLayoutContext.Provider>
+              <LinearGradient
+                colors={shadowColors}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={styles.topShadow}
+                pointerEvents="none"
+                accessible={false}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+              <LinearGradient
+                colors={shadowColors}
+                start={{ x: 0, y: 1 }}
+                end={{ x: 0, y: 0 }}
+                style={styles.bottomShadow}
+                pointerEvents="none"
+                accessible={false}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+            </View>
+
+            <View style={[styles.bottomDock, { paddingBottom: insets.bottom }]}>
+              {rows.length > 0 && (
+                <View style={styles.hint}>
+                  <Icon name="gesture-swipe-left" size={iconSize.sm} color={t.icon.secondary} />
+                  <Text style={styles.hintText}>{tr('dispatch.items.goodsHint')}</Text>
                 </View>
-              </>
-            )}
+              )}
+
+              {letters ? (
+                <View style={styles.searchRow}>
+                  <SheetSearchField
+                    style={styles.searchFlex}
+                    value={text}
+                    onChangeText={setText}
+                    placeholder={tr('dispatch.items.searchGoods')}
+                    onClear={clearSearch}
+                    inputProps={{ autoFocus: true, autoCapitalize: 'none', autoCorrect: false, returnKeyType: 'search' }}
+                  />
+                  {/* Back to the number pad */}
+                  <Pressable
+                    style={({ pressed }) => [styles.key, styles.dialpadKey, pressed && styles.keyPressed]}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setText('');
+                      setLetters(false);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr('dispatch.items.padNumbers')}
+                    testID="choose-goods-dialpad"
+                  >
+                    <Icon name="dialpad" size={iconSize.md} color={t.icon.primary} />
+                  </Pressable>
+                </View>
+              ) : (
+                <>
+                  <SheetSearchField
+                    style={styles.search}
+                    value={query}
+                    placeholder={tr('dispatch.items.searchGoods')}
+                    displayLabel={query ? tr('dispatch.grnSheet.searchLabel', { query }) : tr('dispatch.grnSheet.searchEmptyLabel')}
+                    onClear={clearSearch}
+                  />
+                  <View style={styles.pad}>
+                    {pad(DIGITS_FIRST)}
+                    {pad(DIGITS_SECOND)}
+                    <View style={styles.padRow}>
+                      {prefixes.map((item) => (
+                        <Pressable
+                          key={item.prefix}
+                          style={({ pressed }) => [styles.key, styles.prefixKey, pressed && styles.keyPressed]}
+                          onPress={() => tapPrefix(item.prefix)}
+                          accessibilityRole="button"
+                          accessibilityLabel={tr('dispatch.grnSheet.usePrefix', { prefix: item.prefix, count: item.grnCount })}
+                        >
+                          <Text style={[styles.keyText, styles.prefixText]} numberOfLines={1}>{item.prefix}</Text>
+                        </Pressable>
+                      ))}
+                      <Pressable
+                        style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+                        onPress={() => {
+                          if (query) void search('', '');
+                          setLetters(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={tr('dispatch.items.padLetters')}
+                        testID="choose-goods-abc"
+                      >
+                        <Text style={styles.keyText}>abc</Text>
+                      </Pressable>
+                      <Pressable
+                        style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+                        onPress={backspace}
+                        accessibilityRole="button"
+                        accessibilityLabel={tr('dispatch.grnSheet.deleteLast')}
+                      >
+                        <Icon name="backspace-outline" size={iconSize.md} color={t.icon.primary} />
+                      </Pressable>
+                    </View>
+                  </View>
+                </>
+              )}
+            </View>
           </View>
         </KeyboardAvoidingView>
       </GestureHandlerRootView>
@@ -1148,19 +1188,25 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
 
 const makeStyles = (t: ThemeTokens) => ({
   root: { flex: 1 },
-  sheet: { flex: 1, backgroundColor: t.surface.sheet },
+  sheet: { flex: 1, backgroundColor: t.background.grouped },
   header: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     paddingLeft: layout.marginCompact,
     paddingRight: space.xs,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.border.divider,
+    backgroundColor: t.surface.sheet,
+    borderBottomWidth: 1,
+    borderBottomColor: t.border.separator,
+    zIndex: 2,
+    ...t.shadow[3],
   },
   headerTitle: { ...typography.headline, flex: 1, color: t.text.primary },
   close: { width: touchTarget, height: touchTarget, alignItems: 'center' as const, justifyContent: 'center' as const, borderRadius: radius.pill },
+  listArea: { flex: 1, zIndex: 0, backgroundColor: t.background.grouped },
   list: { flex: 1, backgroundColor: t.background.grouped },
-  listContent: { flexGrow: 1, paddingBottom: space.sm },
+  listContent: { flexGrow: 1, paddingTop: space.xs, paddingBottom: space.md },
+  topShadow: { position: 'absolute' as const, top: 0, left: 0, right: 0, height: space.md },
+  bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: space.lg },
   // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
   // too when no lots follow), the lot rows continue it, and the last lot closes it.
   grnCard: {
@@ -1306,14 +1352,20 @@ const makeStyles = (t: ThemeTokens) => ({
   viewAction: { backgroundColor: t.brand.fill, justifyContent: 'center' as const, alignItems: 'center' as const, width: 80, gap: space.xs },
   viewActionPressed: { backgroundColor: t.brand.fillPressed },
   viewText: { ...typography.caption1, fontWeight: fontWeight.semibold, color: t.brand.onFill },
+  bottomDock: {
+    backgroundColor: t.surface.sheet,
+    borderTopWidth: 1,
+    borderTopColor: t.border.separator,
+    zIndex: 2,
+    ...t.shadow[4],
+    shadowOffset: { width: 0, height: -4 },
+  },
   hint: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.s6,
     paddingHorizontal: layout.marginCompact,
     paddingVertical: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: t.border.divider,
   },
   hintText: { ...typography.footnote, flex: 1, color: t.text.secondary },
   search: { marginHorizontal: layout.marginCompact, marginVertical: space.sm },
