@@ -80,6 +80,15 @@ export function padLetters(list: GRNPrefixWithStock[]): GRNPrefixWithStock[] {
   return counted.slice(0, PAD_LETTERS);
 }
 
+/**
+ * List windowing (WH-466). A closed GRN card is about 70dp, so a phone screen shows about 10 rows: the first draw covers
+ * that plus a few more. Mounting a GRN row (it holds a swipe gesture) is the heavy step; FlatList's default is 10 rows per
+ * batch, which blocks the JS thread for one long frame, so rows are mounted 5 at a time. `windowSize` stays at its default
+ * of 21 (ten screens ahead and behind), so rows are mounted ahead of the drag and stay mounted when scrolling back up.
+ */
+const INITIAL_ROWS = 12;
+const ROWS_PER_BATCH = 5;
+
 /** The arrow badge's size (WH-465). */
 const EDGE_BADGE = 28;
 /** The list must reach this far past the visible area before an edge arrow shows (WH-465). */
@@ -148,6 +157,47 @@ function EdgeArrows({
     </>
   );
 }
+
+interface MemoRowProps {
+  item: Row;
+  /** The row's own lots read (GRN rows only): the one piece of `lotsOf` a row draws from. */
+  read: GrnLots | undefined;
+  addedLotIds: string[];
+  currentLotId: string | undefined;
+  needle: string;
+  stacked: boolean;
+  /** Changes with the theme and the language. */
+  styles: object;
+  tokens: ThemeTokens;
+  onSelect: ChooseGoodsSheetProps['onSelect'];
+  onClose: () => void;
+  /** Draws the row; read only when one of the props above changed (a stale copy is never drawn). */
+  render: (item: Row) => React.ReactElement;
+}
+
+const sameIds = (a: string[], b: string[]): boolean => a === b || (a.length === b.length && a.every((id, i) => id === b[i]));
+
+/**
+ * One list row, redrawn only when something it shows changes (WH-466): a state change elsewhere in the sheet (opening
+ * another card, a lots read arriving for another GRN) no longer redraws every mounted row, and a row scrolled into view
+ * is mounted once. `render` is deliberately left out of the comparison; every value it reads is a prop above or a ref.
+ */
+const MemoRow = React.memo(
+  function MemoRow({ item, render }: MemoRowProps) {
+    return render(item);
+  },
+  (a, b) =>
+    a.item === b.item &&
+    a.read === b.read &&
+    sameIds(a.addedLotIds, b.addedLotIds) &&
+    a.currentLotId === b.currentLotId &&
+    a.needle === b.needle &&
+    a.stacked === b.stacked &&
+    a.styles === b.styles &&
+    a.tokens === b.tokens &&
+    a.onSelect === b.onSelect &&
+    a.onClose === b.onClose
+);
 
 /** The lots of one GRN, or that they could not be read. */
 type GrnLots = { status: 'loaded'; grn: GRNDetailHeader; lots: GRNDetailItem[] } | { status: 'failed' };
@@ -983,7 +1033,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     router.push(`/grn-details/${entry.id}` as Href);
   };
 
-  const renderRow = ({ item }: { item: Row }) => {
+  const drawRow = (item: Row): React.ReactElement => {
     if (item.kind === 'grn') {
       const read = lotsOf[item.entry.gr_no];
       const number = formatIdentifier(item.entry.gr_no);
@@ -1071,6 +1121,22 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     );
   };
 
+  const renderRow = ({ item }: { item: Row }) => (
+    <MemoRow
+      item={item}
+      read={item.kind === 'grn' ? lotsOf[item.entry.gr_no] : undefined}
+      addedLotIds={addedLotIds}
+      currentLotId={currentLotId}
+      needle={needle}
+      stacked={stacked}
+      styles={styles}
+      tokens={t}
+      onSelect={onSelect}
+      onClose={onClose}
+      render={drawRow}
+    />
+  );
+
   const pad = (keys: string[]) => (
     <View style={styles.padRow}>
       {keys.map((key) => (
@@ -1156,6 +1222,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                   style={styles.list}
                   contentContainerStyle={styles.listContent}
                   keyboardShouldPersistTaps="handled"
+                  initialNumToRender={INITIAL_ROWS}
+                  maxToRenderPerBatch={ROWS_PER_BATCH}
                   scrollEventThrottle={16}
                   onScroll={(e) => {
                     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
