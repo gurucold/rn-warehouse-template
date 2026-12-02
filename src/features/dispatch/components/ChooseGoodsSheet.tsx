@@ -56,7 +56,7 @@ import {
   isSettled,
   measureKey,
   measuredWidth,
-  rackParts,
+  rackSplits,
   storeWidth,
   wordsOf,
   type MeasureJob,
@@ -552,7 +552,7 @@ const lotTexts = (lots: GRNDetailItem[]): LotText[] => {
     out.push({ style: 'item', text: mark });
     const rack = rackOf(lot) ?? NONE;
     out.push({ style: 'rack', text: rack });
-    rackParts(rack).forEach((text) => out.push({ style: 'rack', text }));
+    rackSplits(rack).forEach(([before, after]) => out.push({ style: 'rack', text: before }, { style: 'rack', text: after }));
     out.push({ style: 'recd', text: formatNumber(lot.quantity) });
     const stock = splitStock(leftOf(lot));
     out.push({ style: 'number', text: stock.number });
@@ -579,11 +579,11 @@ interface LotSizes {
   /** Longest word of an item name (or the Item heading). */
   itemWord: number;
   markWord: number;
-  /** Longest mark on one line. */
-  markFull: number;
-  rackFull: number;
-  /** Longest piece of a rack that ends at a "/". */
-  rackPart: number;
+  /**
+   * The Rack column: the widest of each rack's best two-line split after a "/" (the split whose longer line is
+   * shortest, by measured widths), or of the whole rack when it has no "/", and the heading.
+   */
+  rackNarrow: number;
   left: number;
   recd: number;
 }
@@ -614,9 +614,14 @@ const lotSizes = (
     pending: false,
     itemWord: widest('item', lots.flatMap((lot) => wordsOf(lot.item_name)), widthOf('head', heads.item)),
     markWord,
-    markFull: widest('item', marks, markWord),
-    rackFull: widest('rack', racks, widthOf('head', heads.rack)),
-    rackPart: widest('rack', racks.flatMap(rackParts), 0),
+    rackNarrow: racks.reduce((max, rack) => {
+      const splits = rackSplits(rack);
+      const best = splits.reduce(
+        (least, [before, after]) => Math.min(least, Math.max(widthOf('rack', before), widthOf('rack', after))),
+        widthOf('rack', rack)
+      );
+      return Math.max(max, best);
+    }, widthOf('head', heads.rack)),
     left: Math.max(
       widest('number', stocks.map((s) => s.number), 0),
       widest('unit', stocks.flatMap((s) => (s.unit ? [s.unit] : [])), 0),
@@ -718,16 +723,15 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
   );
   const leftWidth = sizes.left;
   const recdWidth = sizes.recd;
-  // Item keeps its longest word (at most 30 % of the row); Mark its longest word; Rack what is left, down to its longest
-  // "/" part; the table stacks when even that does not fit (step 7). Five columns have four gaps of exactly `space.sm`.
+  // Item keeps its longest word (at most 30 % of the row); Rack is as narrow as it can be with every rack in two lines
+  // broken after a "/"; Mark takes all the rest, never less than its longest word; the table stacks when Rack cannot have
+  // even that beside Mark's longest word (step 7). Five columns have four gaps of exactly `space.sm`.
   const gaps = 4 * space.sm;
   const itemLeast = Math.min(sizes.itemWord, Math.ceil(row * ITEM_WORD_SHARE));
   const room = Math.max(0, row - gaps - leftWidth - recdWidth - itemLeast);
-  const rackFits = room - sizes.markWord >= sizes.rackPart;
-  const stacked = screen.stacked || !rackFits;
-  const rackWidth = Math.min(sizes.rackFull, Math.max(sizes.rackPart, room - sizes.markWord));
-  // The spare after Rack has its full width goes to Mark (up to its longest mark on one line); the rest stays with Item.
-  const markWidth = Math.min(sizes.markFull, Math.max(sizes.markWord, room - rackWidth));
+  const stacked = screen.stacked || room - sizes.markWord < sizes.rackNarrow;
+  const rackWidth = sizes.rackNarrow;
+  const markWidth = Math.max(sizes.markWord, room - rackWidth);
   // Stacked: Item | Recd | Left stay columns if they fit beside the item, else Recd goes under the item as text.
   const recdUnder = stacked && crowded(row, [recdWidth, leftWidth], 0, screen.scale);
   const leftUnder = recdUnder && lastColumnAlone(row, leftWidth, screen.scale);

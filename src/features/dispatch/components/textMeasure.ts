@@ -37,5 +37,9 @@ export const giveUp = (keys: readonly string[]): void => {
 /** The words of a text (a word is never broken, so the longest word sets a column's least width). */
 export const wordsOf = (text: string): string[] => text.split(/\s+/).filter(Boolean);
 
-/** The pieces of a rack that can sit on their own line: each ends after a "/". */
-export const rackParts = (rack: string): string[] => rack.match(/[^/]+\/?/g) ?? [rack];
+/** Every way to break a rack into two lines after a "/": the text before and after the cut. None when it has no "/" inside. */
+export const rackSplits = (rack: string): [string, string][] =>
+  [...rack.matchAll(/\//g)]
+    .map((found) => found.index + 1)
+    .filter((cut) => cut < rack.length)
+    .map((cut): [string, string] => [rack.slice(0, cut), rack.slice(cut)]);
