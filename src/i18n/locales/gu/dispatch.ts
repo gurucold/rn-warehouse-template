@@ -123,7 +123,7 @@ export const dispatch: Translation<typeof source> = {
     lineAdded: '{{item}}, {{quantity}} ઉમેરાયું',
     lineChanged: '{{item}}, {{quantity}} સચવાયું',
     lineRemoved: '{{item}} કાઢી',
-    goodsHint: 'જથ્થા જોવા આવક પાવતી પર ટૅપ કરો. આવક પાવતી જોવા ડાબી બાજુ સ્વાઇપ કરો.',
+    goodsHint: 'જથ્થા જોવા આવક પાવતી પર ટૅપ કરો.',
     finishOpenItem: 'પહેલાં ખુલ્લી આઇટમ ઉમેરો કે બંધ કરો.',
     saveItem: 'આઇટમ સાચવો',
     saveItemChanges: 'આઇટમના ફેરફાર સાચવો',

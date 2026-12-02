@@ -24,8 +24,7 @@ import {
   type ViewProps,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
-import ReAnimated, { useAnimatedStyle, useReducedMotion, type SharedValue } from 'react-native-reanimated';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -89,12 +88,6 @@ export function padLetters(list: GRNPrefixWithStock[]): GRNPrefixWithStock[] {
  */
 const INITIAL_ROWS = 12;
 const ROWS_PER_BATCH = 5;
-
-/**
- * WH-466: how far a finger must drift sideways (dp) before a GRN row's swipe takes the touch from the list's scroll.
- * The library default is 10, which a long vertical drag easily passes, so the swipe cancelled the scroll.
- */
-const SWIPE_START_DISTANCE = 30;
 
 /** The box an edge arrow fills; also the rail's width (WH-465). The bar's centre line and the arrows' are both the middle of it. */
 const EDGE_ARROW_BOX = 20;
@@ -299,26 +292,24 @@ function EdgeArrows({
 }
 
 /**
- * The "View" action behind a swiped GRN card (WH-465). It is drawn only once the row has moved: at rest its brand-filled
- * edge showed as a thin line along the card's bottom-right (the action is 80 dp wide; the row's rounded corner and
- * fractional height leave a pixel row of it uncovered).
+ * "View GRN" under an open card's last lot, inside the card (WH-467): one secondary button at the right, the look of
+ * step 2's open row (brand-tint text with the `package-down` icon).
  */
-function ViewAction({ progress, label, onPress }: { progress: SharedValue<number>; label: string; onPress: () => void }) {
+function ViewGrnRow({ label, onPress }: { label: string; onPress: () => void }) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
-  const shown = useAnimatedStyle(() => ({ opacity: progress.value > 0.01 ? 1 : 0 }));
   return (
-    <ReAnimated.View style={shown}>
+    <View style={styles.viewGrnRow}>
       <Pressable
-        style={({ pressed }) => [styles.viewAction, pressed && styles.viewActionPressed]}
+        style={({ pressed }) => [styles.viewGrnButton, pressed && styles.viewGrnButtonPressed]}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={label}
       >
-        <Icon name="eye-outline" size={iconSize.lg} color={t.brand.onFill} />
-        <Text style={styles.viewText}>{tr('common.view')}</Text>
+        <Icon name="package-down" size={iconSize.sm} color={t.brand.tint} />
+        <Text style={styles.viewGrnText}>{tr('dispatch.grnSheet.viewGrn')}</Text>
       </Pressable>
-    </ReAnimated.View>
+    </View>
   );
 }
 
@@ -367,10 +358,12 @@ const MemoRow = React.memo(
 type GrnLots = { status: 'loaded'; grn: GRNDetailHeader; lots: GRNDetailItem[] } | { status: 'failed' };
 
 type Row =
-  // `alone`: no lots follow the header, so it is the whole card. `last`: the last lot of its card.
+  // `alone`: a closed card, the header is the whole card (an open card always ends with its view row). `last`: the last lot of its card.
   // `afterOpen`: the card above is open, whose bottom margin already is the gap.
   | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
-  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean };
+  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; last: boolean }
+  // The "View GRN" row that ends every open card (WH-467).
+  | { kind: 'view'; key: string; entry: GRNAutocompleteItem };
 
 /** Subpixel rounding tolerance (in dp) when deciding whether an expanded GRN card is already in view (WH-461). */
 const REVEAL_EPS = 1;
@@ -945,17 +938,19 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
         matching.forEach((lot, at) =>
           out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === matching.length - 1 })
         );
+        out.push({ kind: 'view', key: `${entry.id}:view`, entry });
         prevOpen = true;
         continue;
       }
       const isOpen = open[entry.id] ?? onlyMatch === entry.id;
       const shown = isOpen && read?.status === 'loaded' ? read.lots : [];
-      out.push({ kind: 'grn', key: entry.id, entry, open: isOpen, alone: shown.length === 0, afterOpen: prevOpen });
+      out.push({ kind: 'grn', key: entry.id, entry, open: isOpen, alone: !isOpen, afterOpen: prevOpen });
       if (read?.status === 'loaded') {
         shown.forEach((lot, at) =>
           out.push({ kind: 'lot', key: `${entry.id}:${lot.id}`, entry, grn: read.grn, lot, last: at === shown.length - 1 })
         );
       }
+      if (isOpen) out.push({ kind: 'view', key: `${entry.id}:view`, entry });
       prevOpen = isOpen;
     }
     return out;
@@ -973,7 +968,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const present = new Set<string>();
     for (const row of rows) {
       if (row.kind === 'lot') present.add(`lot:${row.lot.id}`);
-      else if (!row.open) {
+      else if (row.kind === 'grn' && !row.open) {
         const solo = soloOf(row.entry.gr_no);
         if (solo) present.add(`add:${solo.lot.id}`);
       }
@@ -1018,7 +1013,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const cardLots: Row[] = [];
     for (let i = grnIndex + 1; i < currentRows.length; i++) {
       const row = currentRows[i];
-      if (row?.kind === 'lot' && row.entry.id === target.grnId) {
+      if ((row?.kind === 'lot' || row?.kind === 'view') && row.entry.id === target.grnId) {
         cardLots.push(row);
       } else {
         break;
@@ -1233,24 +1228,9 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             item.alone && styles.cardBottom,
             item.alone && !item.open && styles.cardClosedEnd,
             item.open && styles.cardOpen,
-            item.open && item.alone && styles.cardOpenEnd,
             item.afterOpen && styles.cardAfterOpen,
             item.open && !item.afterOpen && styles.cardOpenSetApart,
           ]}
-        >
-        <ReanimatedSwipeable
-          renderRightActions={(progress) => (
-            <ViewAction
-              progress={progress}
-              label={tr('dispatch.grnSheet.viewGrnNumbered', { number })}
-              onPress={() => viewGrn(item.entry)}
-            />
-          )}
-          overshootRight={false}
-          dragOffsetFromLeft={SWIPE_START_DISTANCE}
-          dragOffsetFromRight={-SWIPE_START_DISTANCE}
-          friction={2}
-          rightThreshold={40}
         >
           <GrnHeaderRow
             entry={item.entry}
@@ -1270,7 +1250,17 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
             onQuickAddPress={chooseLot}
             isQuickAddPressedLook={pressedLook}
           />
-        </ReanimatedSwipeable>
+        </View>
+      );
+    }
+    if (item.kind === 'view') {
+      const entry = item.entry;
+      return (
+        <View style={[styles.lotCard, styles.cardBottom, styles.cardOpenEnd]}>
+          <ViewGrnRow
+            label={tr('dispatch.grnSheet.viewGrnNumbered', { number: formatIdentifier(entry.gr_no) })}
+            onPress={() => viewGrn(entry)}
+          />
         </View>
       );
     }
@@ -1278,7 +1268,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     const parts = lotParts(lot);
     const { added, chosen } = parts;
     return (
-      <View style={[styles.lotCard, item.last && styles.cardBottom, item.last && styles.cardOpenEnd]}>
+      <View style={styles.lotCard}>
       <Pressable
         onLayout={() => markDrawn(`lot:${lot.id}`)}
         onPressIn={() => fingerDown(`lot:${lot.id}`)}
@@ -1745,9 +1735,20 @@ const makeStyles = (t: ThemeTokens) => {
   lotFirstLine: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.md },
   bold: { fontWeight: fontWeight.bold },
   disabled: { opacity: t.interaction.disabledOpacity },
-  viewAction: { backgroundColor: t.brand.fill, justifyContent: 'center' as const, alignItems: 'center' as const, width: 80, gap: space.xs },
-  viewActionPressed: { backgroundColor: t.brand.fillPressed },
-  viewText: { ...typography.caption1, fontWeight: fontWeight.semibold, color: t.brand.onFill },
+  // "View GRN" row at the bottom of an open card: `space.sm` above and below, the button at the right.
+  viewGrnRow: { flexDirection: 'row' as const, justifyContent: 'flex-end' as const, paddingVertical: space.sm, paddingHorizontal: space.sm },
+  viewGrnButton: {
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    paddingHorizontal: space.md,
+    borderRadius: radius.button,
+    flexDirection: 'row' as const,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+  },
+  viewGrnButtonPressed: { backgroundColor: t.brand.subtle },
+  viewGrnText: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.brand.tint },
   bottomDock: {
     backgroundColor: dark ? t.table.insetFill : t.surface.sheet,
     borderTopWidth: 1,

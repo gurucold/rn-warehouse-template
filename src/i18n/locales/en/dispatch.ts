@@ -124,7 +124,7 @@ export const dispatch = {
     lineAdded: '{{item}}, {{quantity}} added',
     lineChanged: '{{item}}, {{quantity}} saved',
     lineRemoved: '{{item}} removed',
-    goodsHint: 'Tap a GRN to see its lots. Swipe left to view the GRN.',
+    goodsHint: 'Tap a GRN to see its lots.',
     finishOpenItem: 'Add or close the open item first.',
     saveItem: 'Save item',
     saveItemChanges: 'Save item changes',
