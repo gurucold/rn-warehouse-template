@@ -102,7 +102,9 @@ const EDGE_BADGE_OPACITY = 0.6;
 /** A tap on an edge arrow moves the list by this share of its visible height (WH-465 rework). */
 const EDGE_PAGE_SHARE = 0.8;
 /** The scroll rail's width at the list's right edge (WH-465 second rework). */
-const EDGE_RAIL = 28;
+const EDGE_RAIL = EDGE_BADGE;
+/** An arrow's tap area is this wide: the rail and the rest reaching left over the card's edge. */
+const EDGE_TAP_WIDTH = 36;
 /** The position bar's width, and the shortest its thumb gets (WH-465 second rework). */
 const EDGE_BAR = 4;
 const EDGE_THUMB_MIN = 24;
@@ -1450,7 +1452,7 @@ const makeStyles = (t: ThemeTokens) => {
       top: 0,
       bottom: 0,
       right: 0,
-      width: EDGE_RAIL + space.sm,
+      width: EDGE_TAP_WIDTH,
     },
     edgeTrack: {
       position: 'absolute' as const,
@@ -1465,9 +1467,9 @@ const makeStyles = (t: ThemeTokens) => {
     edgeHitPress: {
       position: 'absolute' as const,
       right: 0,
-      width: EDGE_RAIL + space.sm,
+      width: EDGE_TAP_WIDTH,
       height: touchTarget,
-      paddingLeft: space.sm,
+      paddingLeft: EDGE_TAP_WIDTH - EDGE_RAIL,
       alignItems: 'center' as const,
     },
     edgeHitTop: { top: 0, justifyContent: 'flex-start' as const, paddingTop: EDGE_BADGE_INSET },
@@ -1485,8 +1487,9 @@ const makeStyles = (t: ThemeTokens) => {
     bottomShadow: { position: 'absolute' as const, bottom: 0, left: 0, right: 0, height: dark ? space.xxl : space.lg },
   // One card per GRN, drawn per row of the flat list: the header row opens it (top corners round, and the bottom ones
   // too when no lots follow), the lot rows continue it, and the last lot closes it.
+  // The right margin is the list's own right padding (it holds the scroll rail), so only the left one is set here.
   grnCard: {
-    marginHorizontal: layout.marginCompact,
+    marginLeft: layout.marginCompact,
     marginTop: space.sm,
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
@@ -1499,7 +1502,7 @@ const makeStyles = (t: ThemeTokens) => {
     backgroundColor: t.surface.card,
   },
   lotCard: {
-    marginHorizontal: layout.marginCompact,
+    marginLeft: layout.marginCompact,
     borderLeftWidth: OUTLINE,
     borderRightWidth: OUTLINE,
     borderColor: t.brand.subtleStrong,
@@ -1542,7 +1545,8 @@ const makeStyles = (t: ThemeTokens) => {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     minHeight: touchTarget + space.lg,
-    paddingHorizontal: layout.marginCompact,
+    paddingLeft: layout.marginCompact,
+    paddingRight: space.sm,
     paddingVertical: space.sm,
     gap: space.sm,
     backgroundColor: t.surface.card,
@@ -1551,7 +1555,8 @@ const makeStyles = (t: ThemeTokens) => {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     minHeight: touchTarget + space.lg,
-    paddingHorizontal: layout.marginCompact,
+    paddingLeft: layout.marginCompact,
+    paddingRight: space.sm,
     gap: space.sm,
     backgroundColor: t.surface.card,
   },
