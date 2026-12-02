@@ -20,7 +20,10 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
+  type StyleProp,
+  type TextStyle,
   type ViewProps,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -47,6 +50,18 @@ import {
 import type { GRNAutocompleteItem, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
 import { formatDate, formatNumber, formatSpokenDate } from '@/utils/formatters';
 import { formatPackages } from '@/utils/packagingWord';
+import { getLanguage } from '@/i18n/language';
+import {
+  giveUp,
+  isSettled,
+  measureKey,
+  measuredWidth,
+  rackParts,
+  storeWidth,
+  wordsOf,
+  type MeasureJob,
+  type MeasureStyle,
+} from './textMeasure';
 import { formatIdentifier, t as tr } from '@/i18n';
 
 /** How many of the customer's GRNs are listed before anything is typed. */
@@ -322,6 +337,8 @@ interface MemoRowProps {
   currentLotId: string | undefined;
   needle: string;
   stacked: boolean;
+  /** Changes when the lots tables' measuring pass has stored new text widths (WH-470). */
+  measured: number;
   /** Changes with the theme and the language. */
   styles: object;
   tokens: ThemeTokens;
@@ -349,6 +366,7 @@ const MemoRow = React.memo(
     a.currentLotId === b.currentLotId &&
     a.needle === b.needle &&
     a.stacked === b.stacked &&
+    a.measured === b.measured &&
     a.styles === b.styles &&
     a.tokens === b.tokens &&
     a.onSelect === b.onSelect &&
@@ -474,12 +492,10 @@ function MatchText({ text, query, style, boldStyle, lines = 1 }: { text: string;
 const lotHelper = createAppColumnHelper<GRNDetailItem>();
 const NONE = '–';
 const BOLD = { fontWeight: fontWeight.bold };
-/** The least share of the row the item column keeps. */
-const ITEM_MIN_SHARE = 0.2;
-/** The width of the Left column at font scale 1 (dp) before it grows to its values. */
-const LEFT_BASE = 36;
-/** The width of the Recd column at font scale 1 (dp): room for its heading. */
-const RECD_BASE = 32;
+/** The most of the row the Item column is held to for its longest word (beyond it names wrap between words). */
+const ITEM_WORD_SHARE = 0.3;
+/** How long the hidden measuring pass may take before a width is estimated instead (ms). */
+const MEASURE_GIVE_UP_MS = 1000;
 /** Zero-width space: lets a rack break after a "/" (the rack text itself is unchanged for the screen reader label). */
 const ZWSP = '​';
 
@@ -505,7 +521,162 @@ const lotLabel = (lot: GRNDetailItem, added: boolean): string =>
     .filter(Boolean)
     .join(', ');
 
+interface LotHeads {
+  item: string;
+  mark: string;
+  rack: string;
+  recd: string;
+  left: string;
+}
+const lotHeads = (): LotHeads => ({
+  item: tr('common.item'),
+  mark: tr('dispatch.details.table.mark'),
+  rack: tr('common.rack'),
+  recd: tr('dispatch.items.lotsReceived'),
+  left: tr('dispatch.items.lotsLeft'),
+});
+
+interface LotText {
+  style: MeasureStyle;
+  text: string;
+}
+
+/** Every string the lots table of one GRN draws, with the style it is drawn in. */
+const lotTexts = (lots: GRNDetailItem[]): LotText[] => {
+  const heads = lotHeads();
+  const out: LotText[] = [heads.item, heads.mark, heads.rack, heads.recd, heads.left].map((text) => ({ style: 'head', text }));
+  for (const lot of lots) {
+    wordsOf(lot.item_name).forEach((text) => out.push({ style: 'item', text }));
+    const mark = markOf(lot) ?? NONE;
+    wordsOf(mark).forEach((text) => out.push({ style: 'item', text }));
+    out.push({ style: 'item', text: mark });
+    const rack = rackOf(lot) ?? NONE;
+    out.push({ style: 'rack', text: rack });
+    rackParts(rack).forEach((text) => out.push({ style: 'rack', text }));
+    out.push({ style: 'recd', text: formatNumber(lot.quantity) });
+    const stock = splitStock(leftOf(lot));
+    out.push({ style: 'number', text: stock.number });
+    if (stock.unit) out.push({ style: 'unit', text: stock.unit });
+  }
+  return out;
+};
+
+/** The texts of these GRNs that the measuring pass still has to draw (not measured, not given up on). */
+const jobsFor = (grns: GRNDetailItem[][], scale: number, language: string): MeasureJob[] => {
+  const jobs = new Map<string, MeasureJob>();
+  for (const lots of grns) {
+    for (const { style, text } of lotTexts(lots)) {
+      const key = measureKey(scale, language, style, text);
+      if (!isSettled(key)) jobs.set(key, { key, style, text });
+    }
+  }
+  return [...jobs.values()];
+};
+
+interface LotSizes {
+  /** Some text of the GRN is not measured yet. */
+  pending: boolean;
+  /** Longest word of an item name (or the Item heading). */
+  itemWord: number;
+  markWord: number;
+  /** Longest mark on one line. */
+  markFull: number;
+  rackFull: number;
+  /** Longest piece of a rack that ends at a "/". */
+  rackPart: number;
+  left: number;
+  recd: number;
+}
+
+/** The widths the five columns need, from measured text (a text not measured yet is estimated). */
+const lotSizes = (
+  lots: GRNDetailItem[],
+  scale: number,
+  language: string,
+  estimate: (style: MeasureStyle, text: string) => number
+): LotSizes => {
+  let pending = false;
+  const widthOf = (style: MeasureStyle, text: string): number => {
+    const key = measureKey(scale, language, style, text);
+    const measured = measuredWidth(key);
+    if (measured !== undefined) return measured;
+    if (!isSettled(key)) pending = true;
+    return Math.ceil(estimate(style, text));
+  };
+  const widest = (style: MeasureStyle, texts: string[], least: number): number =>
+    texts.reduce((max, text) => Math.max(max, widthOf(style, text)), least);
+  const heads = lotHeads();
+  const marks = lots.map((lot) => markOf(lot) ?? NONE);
+  const racks = lots.map((lot) => rackOf(lot) ?? NONE);
+  const stocks = lots.map((lot) => splitStock(leftOf(lot)));
+  const markWord = widest('item', marks.flatMap(wordsOf), widthOf('head', heads.mark));
+  const sizes: LotSizes = {
+    pending: false,
+    itemWord: widest('item', lots.flatMap((lot) => wordsOf(lot.item_name)), widthOf('head', heads.item)),
+    markWord,
+    markFull: widest('item', marks, markWord),
+    rackFull: widest('rack', racks, widthOf('head', heads.rack)),
+    rackPart: widest('rack', racks.flatMap(rackParts), 0),
+    left: Math.max(
+      widest('number', stocks.map((s) => s.number), 0),
+      widest('unit', stocks.flatMap((s) => (s.unit ? [s.unit] : [])), 0),
+      widthOf('head', heads.left)
+    ),
+    recd: widest('recd', lots.map((lot) => formatNumber(lot.quantity)), widthOf('head', heads.recd)),
+  };
+  sizes.pending = pending;
+  return sizes;
+};
+
+interface LotMeasurerProps {
+  jobs: MeasureJob[];
+  /** Called once every text is measured, or given up on after `MEASURE_GIVE_UP_MS`. */
+  onDone: () => void;
+}
+
+/**
+ * The hidden measuring pass (WH-470): each text is drawn once, invisible and with no wrapping room, in the style the
+ * table draws it, and `onTextLayout` reports its real line width. A word is its own text, so the longest word is known.
+ */
+function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
+  const table = useThemedStyles(makeTableStyles);
+  const styles = useThemedStyles(makeStyles);
+  const styleOf: Record<MeasureStyle, StyleProp<TextStyle>> = {
+    head: table.headerCell,
+    item: table.primary,
+    rack: styles.rack,
+    recd: [table.secondary, styles.recd],
+    number: table.number,
+    unit: table.secondary,
+  };
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      giveUp(jobs.map((job) => job.key));
+      onDone();
+    }, MEASURE_GIVE_UP_MS);
+    return () => clearTimeout(timer);
+  }, [jobs, onDone]);
+  return (
+    <View style={styles.measurer} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {jobs.map((job) => (
+        <Text
+          key={job.key}
+          style={styleOf[job.style]}
+          onTextLayout={(event) => {
+            storeWidth(job.key, Math.max(0, ...event.nativeEvent.lines.map((line) => line.width)));
+            if (jobs.every((one) => measuredWidth(one.key) !== undefined)) onDone();
+          }}
+        >
+          {job.text}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
 interface LotTableProps {
+  /** Changes when the measuring pass has stored new widths: the table reads them again. */
+  measured: number;
   /** 'head': the heading row alone; 'row': one lot's row (every lot of the card is drawn as its own list row, WH-461). */
   part: 'head' | 'row';
   lot?: GRNDetailItem;
@@ -525,58 +696,41 @@ interface LotTableProps {
  * The lots of an open GRN card as a `DataTable variant="nested"` (WH-470, design 9 point 32): Item | Mark | Rack | Left,
  * or Item | Left with the mark and rack under the item when the columns crowd it or from font scale 1.5.
  */
-function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, onPressIn, onPressOut, pressedLook, onChoose }: LotTableProps) {
+function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen = false, onPressIn, onPressOut, pressedLook, onChoose }: LotTableProps) {
   const table = useThemedStyles(makeTableStyles);
   const styles = useThemedStyles(makeStyles);
   const screen = useTableLayout();
   // The window less the card's left margin, the list's right padding (the scroll rail), the card's outline and the row's padding.
   const row = screen.width - layout.marginCompact - listPadding(false).right - 2 * OUTLINE - 2 * space.sm;
-  // Below font scale 1.5 the columns always hold (WH-470, design 9 point 32). Rack and Recd are set one step smaller
-  // (the footnote size of the unit under Left) and sized to their values; Mark takes what is left after Item's 20 % floor,
-  // Rack, Recd, Left and the gaps, with no cap, and never less than its widest word, so a mark wraps and is never cut.
-  const footnote = typography.footnote.fontSize;
-  const measure = (text: string, size?: number) => numberColumnWidth(screen, 0, [text], [], size);
-  // A rack that does not fit on one line breaks after a "/" into two lines, split where the wider line is narrowest.
-  const rackPieces = (rack: string): string[] => {
-    let best = [rack];
-    let widest = Infinity;
-    for (const cut of [...rack.matchAll(/\//g)].map((m) => m.index + 1).filter((at) => at < rack.length)) {
-      const pair = [rack.slice(0, cut), rack.slice(cut)];
-      const wide = Math.max(measure(pair[0] ?? '', footnote), measure(pair[1] ?? '', footnote));
-      if (wide < widest) {
-        widest = wide;
-        best = pair;
-      }
-    }
-    return best;
-  };
-  const racks = all.map((one) => rackOf(one) ?? NONE);
-  const marks = all.map((one) => markOf(one) ?? NONE);
-  const rackOneLine = numberColumnWidth(screen, 0, racks, [], footnote) + space.xs;
-  const rackTwoLines = numberColumnWidth(screen, 0, racks.flatMap(rackPieces), [], footnote) + space.xs;
-  const markOneLine = numberColumnWidth(screen, 0, marks) + space.xs;
-  const markWidestWord = numberColumnWidth(screen, 0, marks.flatMap((mark) => mark.split(/\s+/))) + space.xs;
-  const stocks = all.map((one) => splitStock(leftOf(one)));
-  const leftWidth =
-    Math.max(
-      numberColumnWidth(screen, LEFT_BASE, stocks.map((s) => s.number)),
-      numberColumnWidth(screen, 0, stocks.flatMap((s) => (s.unit ? [s.unit] : [])), [], typography.footnote.fontSize)
-    ) + space.xs;
-  // Recd: the received quantity as a bare number, sized to its value; `space.md` (not `space.sm`) before Left.
-  const recdWidth =
-    numberColumnWidth(screen, RECD_BASE, all.map((one) => formatNumber(one.quantity)), [], typography.footnote.fontSize) + space.xs;
-  const stacked = screen.stacked;
-  // From font scale 1.5 Item | Recd | Left stay columns if they fit beside the item, else Recd goes under the item as text.
+  // The widths come from the text as the phone draws it (WH-470, design 9 point 32 "How the five widths are worked out"):
+  // a hidden measuring pass (`LotMeasurer`) reports each word and value, `lotSizes` reads them back; the character-width
+  // estimate only stands in for a text not measured yet. Until every text of the GRN is measured the table is drawn
+  // invisible (same rows, no flicker of a wrong layout).
+  const estimate = useCallback(
+    (style: MeasureStyle, text: string) =>
+      numberColumnWidth(screen, 0, [text], [], style === 'item' || style === 'number' ? undefined : typography.footnote.fontSize),
+    [screen]
+  );
+  const sizes = useMemo(
+    () => lotSizes(all, screen.scale, getLanguage(), estimate),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `measured` signals new widths in the module's store
+    [all, screen.scale, estimate, measured]
+  );
+  const leftWidth = sizes.left;
+  const recdWidth = sizes.recd;
+  // Item keeps its longest word (at most 30 % of the row); Mark its longest word; Rack what is left, down to its longest
+  // "/" part; the table stacks when even that does not fit (step 7). Five columns have four gaps of exactly `space.sm`.
+  const gaps = 4 * space.sm;
+  const itemLeast = Math.min(sizes.itemWord, Math.ceil(row * ITEM_WORD_SHARE));
+  const room = Math.max(0, row - gaps - leftWidth - recdWidth - itemLeast);
+  const rackFits = room - sizes.markWord >= sizes.rackPart;
+  const stacked = screen.stacked || !rackFits;
+  const rackWidth = Math.min(sizes.rackFull, Math.max(sizes.rackPart, room - sizes.markWord));
+  // The spare after Rack has its full width goes to Mark (up to its longest mark on one line); the rest stays with Item.
+  const markWidth = Math.min(sizes.markFull, Math.max(sizes.markWord, room - rackWidth));
+  // Stacked: Item | Recd | Left stay columns if they fit beside the item, else Recd goes under the item as text.
   const recdUnder = stacked && crowded(row, [recdWidth, leftWidth], 0, screen.scale);
   const leftUnder = recdUnder && lastColumnAlone(row, leftWidth, screen.scale);
-  // Five columns have four gaps of `space.sm`, one of them `space.md`.
-  const gaps = 4 * space.sm + (space.md - space.sm);
-  const room = Math.max(0, row - gaps - leftWidth - recdWidth - Math.ceil(row * ITEM_MIN_SHARE));
-  // The rack stays on one line if Mark can still have its widest word beside it, else it breaks after a "/". Mark then
-  // takes the spare room, up to its longest mark on one line (the rest stays with Item); when even its widest word does not
-  // fit, Mark keeps that width and Item falls below its 20 % (a word is never cut, and never touches the next column).
-  const rackWidth = rackOneLine + markWidestWord <= room ? rackOneLine : Math.min(rackOneLine, rackTwoLines);
-  const markWidth = Math.min(markOneLine, Math.max(markWidestWord, room - rackWidth));
 
   const columns = useMemo(
     () =>
@@ -642,7 +796,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
         lotHelper.display({
           id: 'left',
           header: tr('dispatch.items.lotsLeft'),
-          meta: { width: leftUnder ? 'auto' : leftWidth, marginLeft: space.md - space.sm, numeric: true, headerOnly: leftUnder },
+          meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder },
           cell: ({ row: r }) => {
             const stock = splitStock(leftOf(r.original));
             return (
@@ -663,7 +817,7 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
     <DataTable
       table={grid}
       variant="nested"
-      style={styles.lotTable}
+      style={[styles.lotTable, sizes.pending && styles.lotPending]}
       hideHeader={part === 'row'}
       rowStyle={[styles.lotTableRow, chosen && styles.lotChosen]}
       rowLabel={(r) => lotLabel(r.original, added)}
@@ -1176,6 +1330,18 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     return out;
   }, [entries, lotsOf, open, needle, onlyMatch]);
 
+  // The hidden measuring pass for the lots tables on show (WH-470): `measured` changes when it has stored new widths, which
+  // redraws the lot rows (MemoRow compares it) once; a table stays invisible until its GRN's texts are measured.
+  const { fontScale } = useWindowDimensions();
+  const measureScale = Math.max(1, fontScale || 1);
+  const [measured, setMeasured] = useState(0);
+  const bumpMeasured = useCallback(() => setMeasured((count) => count + 1), []);
+  const wanted = useMemo(
+    () => jobsFor(rows.flatMap((one) => (one.kind === 'head' ? [one.all] : [])), measureScale, getLanguage()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `measured` signals new widths in the module's store, which settle open jobs
+    [rows, measureScale, measured]
+  );
+
   /** The one lot of a GRN that has exactly one, which the quick add can choose; none while loading, failed, several, or added. */
   const soloOf = (grNo: string): { grn: GRNDetailHeader; lot: GRNDetailItem } | null => {
     const read = lotsOf[grNo];
@@ -1458,7 +1624,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       // The heading row is not a stop for the screen reader: every lot row reads its own full sentence.
       return (
         <View style={styles.lotCard} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <LotTable part="head" all={item.all} needle={needle} />
+          <LotTable part="head" measured={measured} all={item.all} needle={needle} />
         </View>
       );
     }
@@ -1472,6 +1638,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       >
         <LotTable
           part="row"
+          measured={measured}
           lot={lot}
           grn={grn}
           all={item.all}
@@ -1496,6 +1663,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       currentLotId={currentLotId}
       needle={needle}
       stacked={stacked}
+      measured={measured}
       styles={styles}
       tokens={t}
       onSelect={onSelect}
@@ -1565,6 +1733,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
       <GestureHandlerRootView style={styles.root}>
         <KeyboardAvoidingView style={styles.root} behavior="padding" keyboardVerticalOffset={-insets.bottom}>
           <View style={styles.sheet} accessibilityViewIsModal>
+            {wanted.length > 0 ? <LotMeasurer jobs={wanted} onDone={bumpMeasured} /> : null}
             <View style={[styles.header, { paddingTop: insets.top }]}>
               <Text style={styles.headerTitle} accessibilityRole="header">{tr('dispatch.items.chooseGoods')}</Text>
               <Pressable
@@ -1817,7 +1986,11 @@ const makeStyles = (t: ThemeTokens) => {
   cardOpenSetApart: { marginTop: space.lg },
   cardAfterOpen: { marginTop: 0 },
   // The lots table (WH-470): edge to edge in the card, no outline of its own (the card draws it), a hairline between lots.
+  // The measuring pass: wide enough that no text wraps, invisible, out of the way of touches and the screen reader.
+  measurer: { position: 'absolute' as const, top: 0, left: 0, width: 10000, opacity: 0 },
   lotTable: { borderWidth: 0, borderRadius: 0 },
+  // The table of a GRN whose text is still being measured: laid out, not yet shown (no flicker of a wrong layout).
+  lotPending: { opacity: 0 },
   lotTableRow: { paddingVertical: space.sm },
   lotChosen: { backgroundColor: t.surface.selected },
   lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
