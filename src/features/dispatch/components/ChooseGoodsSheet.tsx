@@ -15,6 +15,7 @@ import {
   KeyboardAvoidingView,
   Keyboard,
   Modal,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -34,7 +35,7 @@ import { useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, motion, radius, singleLineText, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import {
   getCustomerGRNsWithStock,
@@ -106,6 +107,8 @@ const EDGE_TAP_WIDTH = 36;
 /** The position bar's width, and the shortest its thumb gets (WH-465 second rework). */
 const EDGE_BAR = 4;
 const EDGE_THUMB_MIN = 24;
+/** The bar's width while a finger holds it (WH-465): it grows from `EDGE_BAR` for a grip, around the same centre line. */
+const EDGE_BAR_HELD = 12;
 /** An arrow box's gap from the list's top or bottom edge, and the bar's gap from it. */
 const EDGE_ARROW_INSET = space.sm;
 const EDGE_BAR_INSET = EDGE_ARROW_INSET + EDGE_ARROW_BOX + space.xs;
@@ -151,6 +154,8 @@ interface EdgeArrowsHandle {
   update: (offset: number, viewport: number, content: number, padTop: number, padBottom: number) => void;
 }
 
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
 /**
  * The scroll rail (WH-465): up arrow, position bar with its thumb, down arrow. It keeps its own state (WH-466), so a
  * scroll event redraws only this small view, not the whole sheet with every mounted GRN row; the thumb's place is an
@@ -160,17 +165,51 @@ function EdgeArrows({
   ref,
   showEdges,
   onPress,
+  onHold,
+  onDragTo,
 }: {
   ref: React.Ref<EdgeArrowsHandle>;
   showEdges: boolean;
   onPress: (direction: 1 | -1) => void;
+  /** A finger took hold of the bar. */
+  onHold: () => void;
+  /** The list's offset the held bar asks for (no animation). */
+  onDragTo: (offset: number) => void;
 }) {
   const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
+  const reduceMotion = useReducedMotion();
   const [overflows, setOverflows] = useState(false);
   const [canUp, setCanUp] = useState(false);
   const [canDown, setCanDown] = useState(false);
   const [thumbLength, setThumbLength] = useState(EDGE_THUMB_MIN);
+  const [held, setHeld] = useState(false);
   const [thumbY] = useState(() => new Animated.Value(0));
+  const [grow] = useState(() => new Animated.Value(0));
+  // Plain mutable state read by the gesture's handlers (not refs, so the responder can be created once).
+  const [live] = useState(() => {
+    const state = {
+      held: false,
+      startY: 0,
+      metrics: { offset: 0, viewport: 0, content: 0, length: EDGE_THUMB_MIN },
+      onHold,
+      onDragTo,
+      reduceMotion,
+    };
+    return { state, set: (patch: Partial<typeof state>) => Object.assign(state, patch) };
+  });
+  useEffect(() => {
+    live.set({ onHold, onDragTo, reduceMotion });
+  }, [live, onHold, onDragTo, reduceMotion]);
+
+  const place = useCallback(() => {
+    const m = live.state.metrics;
+    const track = Math.max(0, m.viewport - 2 * EDGE_BAR_INSET);
+    const scrollable = m.content - m.viewport;
+    const share = scrollable > 0 ? clamp(m.offset / scrollable, 0, 1) : 0;
+    thumbY.setValue((track - m.length) * share);
+  }, [live, thumbY]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -182,20 +221,77 @@ function EdgeArrows({
         setCanDown(below > EDGE_THRESHOLD);
         const track = Math.max(0, viewport - 2 * EDGE_BAR_INSET);
         const length = content > 0 ? Math.min(track, Math.max(EDGE_THUMB_MIN, (track * viewport) / content)) : EDGE_THUMB_MIN;
+        live.set({ metrics: { offset, viewport, content, length: Math.round(length) } });
         setThumbLength(Math.round(length));
-        const scrollable = content - viewport;
-        const share = scrollable > 0 ? Math.min(1, Math.max(0, offset / scrollable)) : 0;
-        thumbY.setValue((track - length) * share);
+        // While held the thumb follows the finger, not the list.
+        if (!live.state.held) place();
       },
     }),
-    [thumbY]
+    [live, place]
   );
+
+  const setGrown = useCallback(
+    (on: boolean) => {
+      live.set({ held: on });
+      setHeld(on);
+      Animated.timing(grow, {
+        toValue: on ? 1 : 0,
+        duration: live.state.reduceMotion ? 0 : motion.fast,
+        useNativeDriver: false,
+      }).start();
+    },
+    [live, grow]
+  );
+
+  // The touch area runs between the two arrows' tap areas (each `touchTarget` high); the track starts `EDGE_BAR_INSET` down.
+  const pan = useState(() => {
+    const dragTo = (areaY: number) => {
+      const m = live.state.metrics;
+      const track = Math.max(0, m.viewport - 2 * EDGE_BAR_INSET);
+      const length = Math.min(track, Math.max(m.length, touchTarget));
+      const range = track - length;
+      const trackY = areaY + (touchTarget - EDGE_BAR_INSET);
+      const top = clamp(trackY - length / 2, 0, Math.max(0, range));
+      thumbY.setValue(top);
+      live.state.onDragTo((range > 0 ? top / range : 0) * Math.max(0, m.content - m.viewport));
+    };
+    const end = () => {
+      setGrown(false);
+      place();
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (e) => {
+        live.state.onHold();
+        setGrown(true);
+        live.set({ startY: e.nativeEvent.locationY });
+        dragTo(live.state.startY);
+      },
+      onPanResponderMove: (_e, g) => dragTo(live.state.startY + g.dy),
+      onPanResponderRelease: end,
+      onPanResponderTerminate: end,
+    });
+  })[0];
+
   if (!showEdges || !overflows) return null;
+  const barWidth = grow.interpolate({ inputRange: [0, 1], outputRange: [EDGE_BAR, EDGE_BAR_HELD] });
+  const barRight = grow.interpolate({
+    inputRange: [0, 1],
+    outputRange: [(EDGE_RAIL - EDGE_BAR) / 2, (EDGE_RAIL - EDGE_BAR_HELD) / 2],
+  });
+  const thumbColor = grow.interpolate({ inputRange: [0, 1], outputRange: [t.icon.secondary, t.brand.tint] });
   return (
     <View style={styles.edgeRail} pointerEvents="box-none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View style={styles.edgeTrack} pointerEvents="none">
-        <Animated.View style={[styles.edgeThumb, { height: thumbLength, transform: [{ translateY: thumbY }] }]} />
-      </View>
+      <Animated.View style={[styles.edgeTrack, { width: barWidth, right: barRight }]} pointerEvents="none">
+        <Animated.View
+          style={[
+            styles.edgeThumb,
+            { height: held ? Math.max(thumbLength, touchTarget) : thumbLength, backgroundColor: thumbColor, transform: [{ translateY: thumbY }] },
+          ]}
+        />
+      </Animated.View>
+      <View style={styles.edgeGrip} {...pan.panHandlers} />
       <EdgeArrow edge="top" enabled={canUp} onPress={onPress} />
       <EdgeArrow edge="bottom" enabled={canDown} onPress={onPress} />
     </View>
@@ -978,6 +1074,11 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   }, [clearPendingReveal]);
 
   /** A tap on an edge arrow: one page (80 % of the visible list) down or up, stopping at the list's end or start. */
+  /** The held scroll bar asks for this offset: the list follows at once, no animation. */
+  const scrollListTo = useCallback((offset: number) => {
+    listRef.current?.scrollToOffset({ offset, animated: false });
+  }, []);
+
   const scrollByPage = useCallback(
     (direction: 1 | -1) => {
       const maxOffset = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
@@ -1345,7 +1446,7 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               />
-              <EdgeArrows ref={edgesRef} showEdges={showEdges} onPress={scrollByPage} />
+              <EdgeArrows ref={edgesRef} showEdges={showEdges} onPress={scrollByPage} onHold={clearPendingReveal} onDragTo={scrollListTo} />
             </View>
 
             <View style={[styles.bottomDock, { paddingBottom: insets.bottom }]}>
@@ -1476,12 +1577,11 @@ const makeStyles = (t: ThemeTokens) => {
       position: 'absolute' as const,
       top: EDGE_BAR_INSET,
       bottom: EDGE_BAR_INSET,
-      right: (EDGE_RAIL - EDGE_BAR) / 2,
-      width: EDGE_BAR,
       borderRadius: radius.pill,
       backgroundColor: t.border.separator,
     },
-    edgeThumb: { width: EDGE_BAR, borderRadius: radius.pill, backgroundColor: t.icon.secondary },
+    edgeThumb: { alignSelf: 'stretch' as const, borderRadius: radius.pill },
+    edgeGrip: { position: 'absolute' as const, top: touchTarget, bottom: touchTarget, right: 0, width: EDGE_TAP_WIDTH },
     edgeHitPress: {
       position: 'absolute' as const,
       right: 0,
