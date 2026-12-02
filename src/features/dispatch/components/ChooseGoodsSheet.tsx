@@ -480,6 +480,8 @@ const MARK_SHARE = 0.3;
 const ITEM_MIN_SHARE = 0.2;
 /** The width of the Left column at font scale 1 (dp) before it grows to its values. */
 const LEFT_BASE = 36;
+/** The least share of its size the Rack column is squeezed to before the Mark column is squeezed too. */
+const RACK_LEAST = 0.7;
 /** The width of the Recd column at font scale 1 (dp): room for its heading. */
 const RECD_BASE = 32;
 /** Zero-width space: lets a rack break after a "/" (the rack text itself is unchanged for the screen reader label). */
@@ -577,9 +579,14 @@ function LotTable({ part, lot, grn, all, needle, added = false, chosen = false, 
   // Five columns have four gaps of `space.sm`, one of them `space.md`.
   const gaps = 4 * space.sm + (space.md - space.sm);
   const room = Math.max(0, row - gaps - leftWidth - recdWidth - Math.ceil(row * ITEM_MIN_SHARE));
+  // When the two do not fit, the Rack gives way first, down to RACK_LEAST of its size: its estimate counts capitals wide, so
+  // it has spare room, while a Mark squeezed below its widest word overflows into the gap and leaves less than `space.sm`
+  // before the Rack. Only if that is not enough are both squeezed in proportion.
+  const rackLeast = Math.floor(rackWant * RACK_LEAST);
+  const markFirst = markWant + rackLeast <= room;
   const squeeze = markWant + rackWant > room ? room / (markWant + rackWant) : 1;
-  const markWidth = Math.floor(markWant * squeeze);
-  const rackWidth = Math.floor(rackWant * squeeze);
+  const markWidth = markFirst ? markWant : Math.floor(markWant * squeeze);
+  const rackWidth = markFirst ? Math.min(rackWant, room - markWant) : Math.floor(rackWant * squeeze);
 
   const columns = useMemo(
     () =>
