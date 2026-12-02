@@ -39,6 +39,11 @@ export interface AppColumnMeta {
   headerOnly?: boolean;
   /** The heading on one line that shrinks rather than wraps (default: yes in a nested table, no in a card). */
   headerOneLine?: boolean;
+  /**
+   * Nested table: the column stands on a band of `table.insetFill`, from the top of the heading row to the bottom of the
+   * last row, reaching half the row gap on each side (a fixed-width column only; `DataTable`'s `rowBanded` switches it off per row).
+   */
+  band?: boolean;
   /** Right-aligned number column (header aligned the same way). */
   numeric?: boolean;
   /** The column's name for TalkBack when its header is not plain text, e.g. in the sort label. */
@@ -55,6 +60,7 @@ export const appFeatures = tableFeatures({
 });
 
 export type AppFeatures = typeof appFeatures;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the table's selected-state type is whatever the caller's table hook gives
 export type AppTable<TData extends RowData> = ReactTable<AppFeatures, TData, any>;
 export type AppRow<TData extends RowData> = Row<AppFeatures, TData>;
 

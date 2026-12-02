@@ -64,6 +64,10 @@ export interface DataTableProps<TData extends RowData> {
   rowSelected?: (row: AppRow<TData>) => boolean;
   /** Nested table with `onRowPress`: whether a press shows the pressed fill (default: always). */
   rowPressedLook?: (row: AppRow<TData>) => boolean;
+  /** Nested table: whether a row shows the `meta.band` columns' band (default: yes). A pressed row never does. */
+  rowBanded?: (row: AppRow<TData>) => boolean;
+  /** Nested table: the rows' own vertical padding, which a band reaches over so rows touch (default: the table's row padding). */
+  bandInset?: number;
   rowTestID?: (row: AppRow<TData>) => string;
   detailTestID?: (row: AppRow<TData>) => string;
   /** Shown above the header inside the list (a count heading). */
@@ -96,6 +100,22 @@ const makeStyles = (th: ThemeTokens) => ({
   sortableNumeric: { justifyContent: 'flex-end' as const },
   sortIcon: { color: th.brand.tint },
 });
+
+/**
+ * The wrapper of a banded column's cell: its own width plus half the row gap each side (so the text keeps its place and
+ * the band runs into the neighbours' gap), and the row's vertical padding above and below, so rows touch.
+ */
+const bandWrap = (meta: AppColumnMeta | undefined, inset: number) =>
+  typeof meta?.width === 'number'
+    ? {
+        width: meta.width + space.sm,
+        marginHorizontal: -space.sm / 2,
+        paddingHorizontal: space.sm / 2,
+        marginVertical: -inset,
+        paddingVertical: inset,
+        alignSelf: 'stretch' as const,
+      }
+    : undefined;
 
 const widthStyle = (meta: AppColumnMeta | undefined, grow: object) => {
   const size = meta?.width === 'grow' || meta?.width === undefined ? grow : meta.width === 'auto' ? undefined : { width: meta.width };
@@ -158,6 +178,8 @@ export function DataTable<TData extends RowData>({
   onRowPressOut,
   rowSelected,
   rowPressedLook,
+  rowBanded,
+  bandInset = (touchTarget - 20) / 2,
   rowTestID,
   detailTestID,
   above,
@@ -186,7 +208,14 @@ export function DataTable<TData extends RowData>({
       {group.headers.map(h => {
         const meta = h.column.columnDef.meta;
         const text = typeof h.column.columnDef.header === 'string' ? h.column.columnDef.header : meta?.label ?? h.column.id;
-        const cell = <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow)}>{text}</HeaderCell>;
+        const bandHead = nested && meta?.band && !h.column.getCanSort() ? bandWrap(meta, space.xs) : undefined;
+        const cell = bandHead ? (
+          <View style={[bandHead, styles.band]}>
+            <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested}>{text}</HeaderCell>
+          </View>
+        ) : (
+          <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow)}>{text}</HeaderCell>
+        );
         if (!h.column.getCanSort()) return <React.Fragment key={h.id}>{cell}</React.Fragment>;
         const sorted = h.column.getIsSorted();
         const state = sorted === 'asc' ? t('common.table.sortedAsc') : sorted === 'desc' ? t('common.table.sortedDesc') : t('common.table.notSorted');
@@ -207,15 +236,21 @@ export function DataTable<TData extends RowData>({
     </View>
   ));
 
-  const cells = (row: AppRow<TData>) =>
-    row
+  const cells = (row: AppRow<TData>, pressed = false) => {
+    const banded = nested && !pressed && (rowBanded?.(row) ?? true);
+    return row
       .getAllCells()
       .filter(cell => !cell.column.columnDef.meta?.headerOnly)
-      .map(cell => (
-        <View key={cell.id} style={widthStyle(cell.column.columnDef.meta, styles.grow)}>
-          <table.FlexRender cell={cell} />
-        </View>
-      ));
+      .map(cell => {
+        const meta = cell.column.columnDef.meta;
+        const band = banded && meta?.band ? bandWrap(meta, bandInset) : undefined;
+        return (
+          <View key={cell.id} style={band ? [band, styles.band] : widthStyle(meta, styles.grow)}>
+            <table.FlexRender cell={cell} />
+          </View>
+        );
+      });
+  };
 
   const renderRow = (row: AppRow<TData>, index: number) => {
     const expandable = row.getCanExpand();
@@ -251,9 +286,10 @@ export function DataTable<TData extends RowData>({
           accessibilityState={rowSelected ? { selected: rowSelected(row), disabled: !pressable } : undefined}
           testID={rowTestID?.(row)}
         >
-          {({ pressed }) => (
-            <View style={[rowStyles, pressed && pressable && (rowPressedLook?.(row) ?? true) && styles.rowPressed]}>{cells(row)}</View>
-          )}
+          {({ pressed }) => {
+            const looksPressed = pressed && pressable && (rowPressedLook?.(row) ?? true);
+            return <View style={[rowStyles, looksPressed && styles.rowPressed]}>{cells(row, looksPressed)}</View>;
+          }}
         </Pressable>
       );
     }
