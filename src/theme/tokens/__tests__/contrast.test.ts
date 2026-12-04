@@ -49,6 +49,10 @@ function pairs(brand: (typeof BRANDS)[number], mode: Mode) {
   ui('brand.tint on table.headerFill (sorted column)', t.brand.tint, t.table.headerFill);
   ui('table.accent on table.insetFill', t.table.accent, t.table.insetFill);
   for (const s of STATUS) text(`status.${s}.text on its background`, t.status[s].text, t.status[s].background);
+  for (const k of ['full', 'partial', 'empty'] as const) {
+    text(`text.primary on stockTint.${k}`, t.text.primary, t.stockTint[k]);
+    text(`text.secondary on stockTint.${k}`, t.text.secondary, t.stockTint[k]);
+  }
   return list;
 }
 
