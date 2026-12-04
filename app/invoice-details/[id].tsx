@@ -6,7 +6,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, Text, Pressable, Platform, BackHandler } from 'react-native';
+import { View, Platform, BackHandler } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,7 +52,7 @@ import {
 } from '@/components/invoice-details';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
-import { Button } from '@/components/ui/Button';
+import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
@@ -79,16 +79,8 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.background.base,
   },
   tabContent: { flex: 1 },
+  // The native bar of the loading, not found, failed and deleted pages.
   navBar: { backgroundColor: t.surface.header },
-  // The title and date, and the customer under them. The navigator's centre slot shrinks to the room between Back
-  // and Edit; the block shrinks with it, so a long name ends in "…".
-  headerTitleContainer: { flexShrink: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
-  headerTitle: { ...typography.headline, color: t.text.primary, textAlign: 'center' as const },
-  headerSubtitle: {
-    ...typography.caption1,
-    color: t.text.secondary,
-    textAlign: 'center' as const,
-  },
 });
 
 function InvoiceDetailScreenOnline() {
@@ -612,63 +604,50 @@ function InvoiceDetailScreenOnline() {
     <>
       <Stack.Screen
         options={{
-          headerShown: true,
-          headerStyle: styles.navBar,
-          headerTintColor: t.brand.tint,
-          headerTitleAlign: 'center',
+          // The page draws its own top (DocumentCardTop); the loading, not found, failed and deleted pages set the bar back.
+          headerShown: false,
+          title: screenTitle,
           // No swipe back while the answer of a delete is lost (W22): Back asks first.
           gestureEnabled: !lostDelete,
-          // Custom back button to ensure it always works
-          headerLeft: () => <HeaderBackButton onPress={lostDelete ? askLeaveLostDelete : undefined} />,
-          // Edit is at the end of the header, so it can be reached from any tab.
-          headerRight: () =>
-            canUpdate && !isCancelled && !isImported ? (
-              <Button
-                type="tertiary"
-                onPress={handleEditInvoice}
-                disabled={isDeleting || isCancelling || lostDelete || needsConnection}
-                testID="invoice-details-edit"
-                // Offline the reason is in the label only; the Overview's actions carry the visible line (Design 2.5).
-                accessibilityLabel={needsConnection ? needsConnectionLabel(tr('common.edit')) : undefined}
-              >
-                {tr('common.edit')}
-              </Button>
-            ) : null,
-          headerTitle: () => (
-            <View
-              style={styles.headerTitleContainer}
-              accessible
-              accessibilityRole="header"
-              accessibilityLabel={headingLabel}
-            >
-              <Text style={styles.headerTitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                {titleLine}
-              </Text>
-              {barCustomerName ? (
-                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
-                  {barCustomerName}
-                </Text>
-              ) : null}
-            </View>
-          ),
         }}
       />
 
-      {/* The answer of a delete is lost (W22): what is being done, and nothing on the page can be pressed meanwhile. */}
-      {lostDelete && <LostAnswerNotice deleting />}
+      {/* Outside the locked page, so Back still asks while the answer of a delete is lost. */}
+      <DocumentCardTop
+        kind="invoice"
+        onBack={lostDelete ? askLeaveLostDelete : undefined}
+        titleLine={titleLine}
+        subtitle={barCustomerName}
+        headingLabel={headingLabel}
+        // Edit is at the end of the top, so it can be reached from any tab.
+        endAction={
+          canUpdate && !isCancelled && !isImported
+            ? {
+                label: tr('common.edit'),
+                onPress: handleEditInvoice,
+                disabled: isDeleting || isCancelling || lostDelete || needsConnection,
+                testID: 'invoice-details-edit',
+                // Offline the reason is in the label only; the Overview's actions carry the visible line (Design 2.5).
+                accessibilityLabel: needsConnection ? needsConnectionLabel(tr('common.edit')) : undefined,
+              }
+            : null
+        }
+        // The answer of a delete is lost (W22): what is being done, under the title; nothing on the page can be pressed meanwhile.
+        between={lostDelete ? <LostAnswerNotice deleting /> : null}
+        summary={
+          <InvoiceHeroHeader
+            total_items={totalItems}
+            total_amount={total}
+            tax_amount={tax_amount}
+            cancelled={isCancelled}
+            imported={isImported}
+          />
+        }
+      />
       <View
         style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
         pointerEvents={isCancelling || lostDelete ? 'none' : 'auto'}
       >
-        {/* Hero header */}
-        <InvoiceHeroHeader
-          total_items={totalItems}
-          total_amount={total}
-          tax_amount={tax_amount}
-          cancelled={isCancelled}
-          imported={isImported}
-        />
-
         {/* Tab Navigator */}
         <InvoiceTabNavigator
           active_tab={activeTab}

@@ -1,15 +1,16 @@
 /**
  * InvoiceHeroHeader: object page header for an invoice (style guide §13.8).
  *
- * On surface.card: the Imported and Cancelled tags, then the key facts
- * (items, total, tax) as key-value pairs with tabular, right-aligned money.
- * The number, date and customer are in the top bar, whose title is the
- * screen's heading.
+ * On the invoice's card colour (documentTint.invoice): the Imported and
+ * Cancelled tags, then the key facts (items, total, tax) as key-value pairs
+ * with tabular, right-aligned money, in the tint's text colours. The number,
+ * date and customer are on the card's tab above it, the screen's heading.
  */
 import React from 'react';
 import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
-import { fontWeight, space, typography } from '@/theme/tokens';
+import { fontWeight, radius, space, typography } from '@/theme/tokens';
+import { CARD_EDGE } from '@/components/common/DocumentCardTop';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatInvoiceAmount } from '@/utils/invoiceCalculations';
 import { formatCount, formatNumber } from '@/utils/formatters';
@@ -51,10 +52,17 @@ export const figuresFitOneRow = (values: readonly string[], fontScale: number, a
 // ============================================================================
 const makeStyles = (t: ThemeTokens) => ({
   container: {
-    backgroundColor: t.surface.card,
+    backgroundColor: t.documentTint.invoice.background,
     paddingHorizontal: space.lg,
     paddingTop: space.md,
     paddingBottom: space.md,
+    // The body of a card whose head, a tab in the same colour, holds the screen's title above it (DocumentCardTop).
+    // Its top edge carries the card's edge line (it shows the black card on the dark ground); the tab covers it where
+    // the two join.
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    borderTopWidth: CARD_EDGE,
+    borderTopColor: t.border.separator,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
@@ -73,12 +81,12 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'space-between' as const,
     gap: space.md,
   },
-  factLabel: { ...typography.footnote, color: t.text.secondary, flexShrink: 0 },
+  factLabel: { ...typography.footnote, color: t.documentTint.invoice.textSecondary, flexShrink: 0 },
   factValue: {
     ...typography.headline,
     flexShrink: 1,
     textAlign: 'right' as const,
-    color: t.text.primary,
+    color: t.documentTint.invoice.text,
     fontVariant: ['tabular-nums' as const],
   },
   factValueTotal: { fontWeight: fontWeight.bold },
