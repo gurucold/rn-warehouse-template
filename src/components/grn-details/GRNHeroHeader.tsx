@@ -49,6 +49,9 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.md,
     paddingBottom: space.lg,
+    // The top of a card whose tab, in the same colour, holds the screen's title in the bar above.
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
     borderBottomWidth: 1,
     borderBottomColor: t.border.divider,
   },

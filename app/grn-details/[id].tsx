@@ -7,13 +7,14 @@
  * a missing GRN get their own full-screen states.
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useContext } from 'react';
 import { View, Text, Platform } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router, Stack, useFocusEffect } from 'expo-router';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
 import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -124,8 +125,22 @@ const makeStyles = (t: ThemeTokens) => ({
   // The loaded page's own title block: the title and date, and the customer under them. The navigator's centre slot
   // is a row as wide as its content that shrinks to the room between Back and Edit; the block has to shrink with it,
   // or a long name runs past that room instead of ending in "…".
-  headerTitleContainer: { flexShrink: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
+  // The loaded page's title stands on a tab, the top of the card the summary under the bar continues. With the title
+  // aligned to the start, the navigator gives it all the room between Back and Edit; the tab keeps space.sm from each,
+  // starts space.xs under the status bar and reaches the bar's bottom edge, where the summary begins.
+  headerTabArea: { marginHorizontal: space.sm, paddingTop: space.xs },
+  headerTab: {
+    flexGrow: 1,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    paddingHorizontal: space.md,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    ...t.shadow[2],
+  },
   headerTitleText: { textAlign: 'center' as const },
+  // Behind the summary's rounded top corners: the bar's colour, so the tab and the summary read as one card on it.
+  summaryBackdrop: { backgroundColor: t.surface.header },
   headerSubtitle: {
     ...typography.caption1,
     color: t.text.secondary,
@@ -167,6 +182,10 @@ function GRNDetailScreen() {
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  // The bar's height under the status bar, so the title's tab reaches the bar's bottom edge. The navigator measures it;
+  // without one (tests) the tab is as tall as its text.
+  const headerHeight = useContext(HeaderHeightContext);
+  const headerTabAreaHeight = headerHeight ? Math.max(headerHeight - insets.top, 0) : undefined;
 
   // State
   const [activeTab, setActiveTab] = useGRNDetailTab(id, tab);
@@ -991,31 +1010,40 @@ function GRNDetailScreen() {
     ? tr('grn.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
     : screenTitle;
   const headingLabel = [screenTitle, shownDate ? formatSpokenDate(grn.date) : '', customerName].filter(Boolean).join(', ');
-  // The bar and the summary under it are one block in the stock state's colour. The other states of this
-  // screen set the plain bar again, because options merge. The theme's status bar icons suit both fills.
+  // The title's tab takes the summary's colour for the stock state, so the two read as one card; the summary's
+  // own colour when it has no tint.
   const stockTint = getGRNStockTint(statistics.total_qty, statistics.total_stock, statistics.total_dispatched);
+  const tabColor = stockTint ? t.status[stockTint].background : t.surface.card;
 
   return (
     <>
       <Stack.Screen
         options={{
           headerShown: true,
-          headerStyle: { backgroundColor: stockTint ? t.status[stockTint].background : t.surface.header },
+          headerStyle: { backgroundColor: t.surface.header },
           headerTintColor: t.brand.tint,
           headerTitleStyle: styles.headerTitle,
           headerShadowVisible: false,
-          headerTitleAlign: 'center',
+          // Start-aligned, the title fills the room between Back and Edit (a centred title is only as wide as its text).
+          headerTitleAlign: 'left',
           title: screenTitle,
           headerTitle: () => (
-            <View style={styles.headerTitleContainer} accessible accessibilityRole="header" accessibilityLabel={headingLabel}>
-              <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                {titleLine}
-              </Text>
-              {customerName ? (
-                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
-                  {customerName}
+            <View style={[styles.headerTabArea, { minHeight: headerTabAreaHeight }]}>
+              <View
+                style={[styles.headerTab, { backgroundColor: tabColor }]}
+                accessible
+                accessibilityRole="header"
+                accessibilityLabel={headingLabel}
+              >
+                <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
+                  {titleLine}
                 </Text>
-              ) : null}
+                {customerName ? (
+                  <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
+                    {customerName}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           ),
           // Custom back button so Back always returns, even after a deep link. It does nothing while the GRN is being deleted.
@@ -1053,13 +1081,15 @@ function GRNDetailScreen() {
         {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
 
         {/* Hero Header - Quick Stats */}
-        <GRNHeroHeader
-          gr_no={grn.gr_no}
-          total_qty={statistics.total_qty}
-          total_stock={statistics.total_stock}
-          total_dispatched={statistics.total_dispatched}
-          imported={grn.imported === true}
-        />
+        <View style={styles.summaryBackdrop}>
+          <GRNHeroHeader
+            gr_no={grn.gr_no}
+            total_qty={statistics.total_qty}
+            total_stock={statistics.total_stock}
+            total_dispatched={statistics.total_dispatched}
+            imported={grn.imported === true}
+          />
+        </View>
         {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
         <ReplacedStrip
           entries={grn.replacements ?? []}
