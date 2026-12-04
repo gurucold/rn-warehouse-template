@@ -1,21 +1,36 @@
 /**
  * WH-161 (228cfd25): the title of GRN details. A GRN with no number (a new one this phone has not sent) is titled
- * "New GRN" / "નવી આવક પાવતી"; a sent one is "GRN A0299". The header's visible title and its spoken label are one Text.
- * The real details screen runs; the header is drawn from the page's own `Stack.Screen` options. Fictional data only.
+ * "New GRN" / "નવી આવક પાવતી"; a sent one is "GRN A0299".
+ * WH-471 (27c8d7bc): under the title a second line, the date and the customer; the title and the line are one heading,
+ * spoken "title, date in words, customer". Loading, not found and failed keep a one-line title.
+ * The real details screen runs; the header is drawn from the page's own `Stack.Screen` options, merged as the
+ * navigator merges them. Fictional data only.
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, render, screen, within } from '@testing-library/react-native';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import { setLanguage } from '@/i18n';
 
 const mockGetGRNDetails = jest.fn();
+// The navigator keeps the options a screen set before and lays the new ones over them.
+let mockHeaderOptions: { title?: string; headerTitle?: () => React.ReactNode } = {};
+let mockFocus: () => void = () => {};
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'grn-1' }),
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
-  // Draws the header title the page gives, as the navigator would.
-  Stack: { Screen: ({ options }: { options: { headerTitle?: () => React.ReactNode } }) => options.headerTitle?.() ?? null },
-  useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
+  // Draws the header title as the navigator would: the page's own `headerTitle`, else the plain `title`.
+  Stack: {
+    Screen: ({ options }: { options: typeof mockHeaderOptions }) => {
+      const { Text } = require('react-native');
+      mockHeaderOptions = { ...mockHeaderOptions, ...options };
+      return mockHeaderOptions.headerTitle?.() ?? <Text testID="plain-title" accessibilityRole="header">{mockHeaderOptions.title}</Text>;
+    },
+  },
+  useFocusEffect: (callback: () => void) => {
+    mockFocus = callback;
+    require('react').useEffect(callback, [callback]);
+  },
 }));
 jest.mock('@/config/supabaseConfig', () => ({ getAuthenticatedClient: jest.fn(async () => ({ rpc: jest.fn(async () => ({ data: null, error: null })) })) }));
 jest.mock('expo-image-picker', () => ({
@@ -25,14 +40,19 @@ jest.mock('expo-image-picker', () => ({
 jest.mock('@/config/nativeHandoff', () => ({ withNativeHandoff: (fn: () => unknown) => fn() }));
 jest.mock('@/config/backendFeatures', () => ({ ...jest.requireActual('@/config/backendFeatures'), backendHasFeature: () => true }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  // The not found and failed pages are drawn inside it.
+  SafeAreaView: require('react-native').View,
+}));
 jest.mock('react-native-paper', () => ({ Portal: ({ children }: any) => children, Snackbar: () => null }));
 jest.mock('@/store/hooks', () => {
-  const state = () => ({ auth: { user: { id: 'u' }, session: {}, userProfile: { role: 'admin' } }, theme: { preference: 'light', brand: 'orange' } });
+  // One object, as the store's selectors give the same references until the state changes.
+  const state = { auth: { user: { id: 'u' }, session: {}, userProfile: { role: 'admin' } }, theme: { preference: 'light', brand: 'orange' } };
   return {
     useAppDispatch: () => jest.fn(),
-    useAppSelector: (selector: (s: unknown) => unknown) => selector(state()),
-    useAppStore: () => ({ getState: () => state(), dispatch: jest.fn() }),
+    useAppSelector: (selector: (s: unknown) => unknown) => selector(state),
+    useAppStore: () => ({ getState: () => state, dispatch: jest.fn() }),
   };
 });
 jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate: true, canUpdate: true, canDelete: true, isCustomer: false }) }));
@@ -89,25 +109,32 @@ jest.mock('@/components/grn-details', () => ({
 }));
 
 
-const detail = (grNo: string | null | undefined) => ({
+const detail = (grNo: string | null | undefined, over: { date?: string; customer?: string | null } = {}) => ({
   success: true,
   data: {
     grn: {
-      id: 'grn-1', gr_no: grNo, date: '2026-10-01', items: [], statistics: {},
+      id: 'grn-1', gr_no: grNo, date: over.date ?? '2026-10-01', items: [], statistics: {},
+      customer_details: over.customer === undefined ? undefined : { name: over.customer },
       processed_header_images: [],
       invoices_summary: { can_create_invoice: false, invoice_state: 'NOT_INVOICED' },
     },
   },
 });
-const open = async (grNo: string | null | undefined) => {
-  mockGetGRNDetails.mockResolvedValue(detail(grNo));
+// The page's loads end before the test goes on.
+const settle = () => act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+const open = async (grNo: string | null | undefined, over?: Parameters<typeof detail>[1]) => {
+  mockGetGRNDetails.mockResolvedValue(detail(grNo, over));
   await render(<GRNDetailScreen />);
-  // The page's loads end before the test does.
-  await act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+  await settle();
 };
+/** The heading found by its whole spoken label. */
+const heading = (label: string) => screen.findByRole('header', { name: label });
+/** The texts drawn inside the heading, in order, exactly as written (no-break spaces kept). */
+const lines = (element: Awaited<ReturnType<typeof heading>>) => within(element).getAllByText(/./).map((text) => text.props.children);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHeaderOptions = {};
   setLanguage('en');
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -120,25 +147,88 @@ afterEach(() => {
 describe('GRN details title', () => {
   it.each([[null], [undefined], [''], ['   ']])('titles a GRN with no number (%p) "New GRN"', async grNo => {
     await open(grNo);
-    expect(await screen.findByRole('header', { name: 'New GRN' })).toHaveTextContent('New GRN');
+    expect(lines(await heading('New GRN, 1 Oct 2026'))).toEqual(['New GRN', '01/10/26']);
     expect(screen.queryByText(/^GRN /)).not.toBeOnTheScreen();
   });
 
   it('titles a sent GRN with its number', async () => {
     await open('A0299');
-    expect(await screen.findByRole('header', { name: 'GRN A0299' })).toHaveTextContent('GRN A0299');
+    expect(lines(await heading('GRN A0299, 1 Oct 2026'))).toEqual(['GRN A0299', '01/10/26']);
     expect(screen.queryByText('New GRN')).not.toBeOnTheScreen();
   });
 
   it('in Gujarati, a GRN with no number is "નવી આવક પાવતી"', async () => {
     setLanguage('gu');
     await open(null);
-    expect(await screen.findByRole('header', { name: 'નવી આવક પાવતી' })).toBeOnTheScreen();
+    expect(lines(await heading('નવી આવક પાવતી, ૧ ઑક્ટો ૨૦૨૬'))).toEqual(['નવી આવક પાવતી', '૦૧/૧૦/૨૬']);
   });
 
   it('in Gujarati, a sent GRN keeps its number in 0-9', async () => {
     setLanguage('gu');
     await open('A0299');
-    expect(await screen.findByRole('header', { name: 'આવક પાવતી A0299' })).toBeOnTheScreen();
+    expect(lines(await heading('આવક પાવતી A0299, ૧ ઑક્ટો ૨૦૨૬'))).toEqual(['આવક પાવતી A0299', '૦૧/૧૦/૨૬']);
+  });
+});
+
+describe('GRN details title: the date and the customer under it (WH-471)', () => {
+  it('shows the date and the customer on a second line, the "·" tied to the date', async () => {
+    await open('A0090', { date: '2026-04-06', customer: '  Sample Traders  ' });
+    const title = await heading('GRN A0090, 6 Apr 2026, Sample Traders');
+    // A no-break space before the "·": a long name wraps after it, never between the date and the "·".
+    expect(lines(title)).toEqual(['GRN A0090', '06/04/26 · Sample Traders']);
+  });
+
+  it('gives the second line two lines at most, centred, with the font scale limited to 1.5', async () => {
+    const name = 'Sample Traders and Cold Chain Suppliers Private Limited';
+    await open('A0090', { date: '2026-04-06', customer: name });
+    const second = within(await heading(`GRN A0090, 6 Apr 2026, ${name}`)).getByText(/Sample Traders/);
+    expect(second.props.numberOfLines).toBe(2);
+    expect(second.props.maxFontSizeMultiplier).toBe(1.5);
+    expect(second).toHaveStyle({ textAlign: 'center', maxWidth: 220 });
+  });
+
+  it('speaks the title and the line as one heading element', async () => {
+    await open('A0090', { date: '2026-04-06', customer: 'Sample Traders' });
+    const title = await heading('GRN A0090, 6 Apr 2026, Sample Traders');
+    expect(title.props.accessible).toBe(true);
+    expect(screen.getAllByRole('header')).toHaveLength(1);
+  });
+
+  it('in Gujarati, writes the line and the spoken date in Gujarati digits and month, the number in 0-9', async () => {
+    setLanguage('gu');
+    await open('A0090', { date: '2026-04-06', customer: 'નમૂના ટ્રેડર્સ' });
+    const title = await heading('આવક પાવતી A0090, ૬ એપ્રિલ ૨૦૨૬, નમૂના ટ્રેડર્સ');
+    expect(lines(title)).toEqual(['આવક પાવતી A0090', '૦૬/૦૪/૨૬ · નમૂના ટ્રેડર્સ']);
+  });
+
+  it.each([[null], [''], ['   ']])('shows the date alone when the customer name is %p', async customer => {
+    await open('A0090', { date: '2026-04-06', customer });
+    expect(lines(await heading('GRN A0090, 6 Apr 2026'))).toEqual(['GRN A0090', '06/04/26']);
+  });
+
+  it('shows the customer alone when the GRN has no date', async () => {
+    await open('A0090', { date: '', customer: 'Sample Traders' });
+    expect(lines(await heading('GRN A0090, Sample Traders'))).toEqual(['GRN A0090', 'Sample Traders']);
+  });
+
+  it('keeps a one-line title when there is neither a date nor a customer', async () => {
+    await open('A0090', { date: '' });
+    expect(lines(await heading('GRN A0090'))).toEqual(['GRN A0090']);
+  });
+
+  it.each([
+    ['not found', { success: false, notFound: true }, 'GRN not found'],
+    ['failed', { success: false, error: 'boom' }, 'GRN'],
+  ])('goes back to a one-line title when a later read ends %s', async (_name, answer, plainTitle) => {
+    await open('A0090', { date: '2026-04-06', customer: 'Sample Traders' });
+    expect(await heading('GRN A0090, 6 Apr 2026, Sample Traders')).toBeOnTheScreen();
+    mockGetGRNDetails.mockResolvedValue(answer);
+    // The screen comes back into view and reads the GRN again.
+    await act(async () => { mockFocus(); });
+    await settle();
+    expect(mockGetGRNDetails).toHaveBeenCalledTimes(2);
+    // The bar draws the plain title again (the body of the page has its own heading).
+    expect(await screen.findByTestId('plain-title')).toHaveTextContent(plainTitle, { exact: true });
+    expect(screen.queryByText(/Sample Traders/)).not.toBeOnTheScreen();
   });
 });
