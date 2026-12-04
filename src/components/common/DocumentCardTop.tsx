@@ -2,7 +2,8 @@
  * DocumentCardTop: the top of a loaded GRN, dispatch or invoice details page, drawn by the page itself
  * (`headerShown: false`), since the native bar cannot let the summary's shadow reach up beside the title.
  *
- * Back and the end action (Edit) stand in two equal squares on the page's ground; between them the title's tab, the
+ * Back and the end action (Edit) stand straight on a plain `surface.header` ground, each in a room of the same size
+ * (no fill); between them the title's tab, the
  * head of one raised card in the document's colour (`documentTint`) whose body is the summary. The tab keeps space.sm
  * from each square and starts space.xs under the status bar. Anything passed as `between` (a strip, a notice) sits
  * between the tab and the summary; the card's edge then stays closed under the tab.
@@ -64,21 +65,22 @@ export interface DocumentCardTopProps {
 }
 
 const makeStyles = (t: ThemeTokens) => ({
-  cardTop: { backgroundColor: t.background.base },
+  // A plain ground from the top of the screen, the status bar's strip included.
+  cardTop: { backgroundColor: t.surface.header },
   headRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     paddingHorizontal: space.sm,
     paddingTop: space.xs,
   },
-  // The side of both squares is set where they are drawn (see squareSide).
+  // The room of each control, with no fill: the arrow and the word stand straight on the ground. The side of both is
+  // set where they are drawn (see squareSide).
   square: {
     paddingRight: 0,
     paddingHorizontal: 0,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
     borderRadius: radius.field,
-    backgroundColor: t.surface.card,
   },
   emptySquareRoom: { width: touchTarget },
   endSquareButton: {
