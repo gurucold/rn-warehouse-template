@@ -662,12 +662,9 @@ function InvoiceDetailScreenOnline() {
       >
         {/* Hero header */}
         <InvoiceHeroHeader
-          invoice_number={invoiceLabelOf(invoice.invoice_label, invoice.invoice_number || 0)}
-          date={invoice.invoice_date || new Date().toISOString()}
           total_items={totalItems}
           total_amount={total}
           tax_amount={tax_amount}
-          customer_name={customerName}
           cancelled={isCancelled}
           imported={isImported}
         />

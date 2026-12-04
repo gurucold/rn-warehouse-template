@@ -1,9 +1,10 @@
 /**
  * InvoiceHeroHeader: object page header for an invoice (style guide §13.8).
  *
- * On surface.card: the document type, the invoice number, the customer and
- * date, then the key facts (items, total, tax) as key-value pairs with
- * tabular, right-aligned money.
+ * On surface.card: the Imported and Cancelled tags, then the key facts
+ * (items, total, tax) as key-value pairs with tabular, right-aligned money.
+ * The number, date and customer are in the top bar, whose title is the
+ * screen's heading.
  */
 import React from 'react';
 import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
@@ -11,8 +12,8 @@ import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatInvoiceAmount } from '@/utils/invoiceCalculations';
-import { formatCount, formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/formatters';
-import { t, formatIdentifier, getLanguage } from '@/i18n';
+import { formatCount, formatNumber } from '@/utils/formatters';
+import { t, getLanguage } from '@/i18n';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 
@@ -20,20 +21,14 @@ import { ImportedTag } from '@/components/ui/ImportedTag';
 // TYPES
 // ============================================================================
 interface InvoiceHeroHeaderProps {
-  /** The full number as shown ("SRT/12"; the digits when the invoice has no prefix). */
-  invoice_number: number | string;
-  date: string;
   total_items: number;
   total_amount: number;
   tax_amount: number;
-  customer_name?: string;
-  /** The invoice is cancelled (migration 134): a Cancelled tag under the number, for staff and customers. */
+  /** The invoice is cancelled (migration 134): a Cancelled tag above the facts, for staff and customers. */
   cancelled?: boolean;
-  /** Imported from the previous system (migration 191): an Imported tag under the number. */
+  /** Imported from the previous system (migration 191): an Imported tag above the facts. */
   imported?: boolean;
 }
-
-const formatHeaderDate = (value: string) => (toDate(value) ? formatDate(value) : '');
 
 /** From this system font scale the header tightens its spacing to leave the table room. */
 export const COMPACT_FONT_SCALE = 1.5;
@@ -63,13 +58,6 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  docType: { ...typography.footnote, color: t.text.secondary },
-  number: {
-    ...typography.title2,
-    color: t.text.primary,
-    fontVariant: ['tabular-nums' as const],
-  },
-  subtitle: { ...typography.subhead, color: t.text.secondary, marginTop: space.xxs },
   // One key-value row per fact: a long money figure gets the whole row width and stays on
   // one line, instead of sharing a third of the width and breaking mid-number.
   factsRow: {
@@ -96,23 +84,20 @@ const makeStyles = (t: ThemeTokens) => ({
   factValueTotal: { fontWeight: fontWeight.bold },
   containerCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   factsRowCompact: { marginTop: space.sm, paddingTop: space.sm, gap: space.xxs },
-  factsRowCompactNoTop: { marginTop: 0, borderTopWidth: 0, paddingTop: 0 },
+  // With no tag above them the facts are the summary's first row: no gap or divider over them.
+  factsRowFirst: { marginTop: 0, borderTopWidth: 0, paddingTop: 0 },
   factsRowOne: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, gap: space.md },
   factOne: { flexDirection: 'column' as const, alignItems: 'flex-start' as const, justifyContent: 'flex-start' as const, gap: 0, flexShrink: 1 },
   cancelledTag: { marginTop: space.sm },
-  subtitleCompact: { marginTop: 0 },
 });
 
 // ============================================================================
 // COMPONENT
 // ============================================================================
 export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
-  invoice_number,
-  date,
   total_items,
   total_amount,
   tax_amount,
-  customer_name,
   cancelled = false,
   imported = false,
 }) => {
@@ -124,10 +109,6 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
   const safeItems = Number(total_items) || 0;
   const safeAmount = Number(total_amount) || 0;
   const safeTax = Number(tax_amount) || 0;
-  const formattedDate = formatHeaderDate(date);
-  const subtitle = [customer_name, formattedDate].filter(Boolean).join(' · ');
-  const spokenSubtitle = [customer_name, formattedDate ? formatSpokenDate(date) : ''].filter(Boolean).join(' · ');
-
   const facts = [
     {
       key: 'items',
@@ -150,20 +131,11 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
     },
   ];
 
-  // From the compact scale the title bar already shows "Invoice <number>": the hero keeps only
-  // the customer and date, and puts the three figures in one row when they fit.
+  // From the compact scale the three figures go in one row when they fit, to leave the table room.
   const oneRow = compact && figuresFitOneRow(facts.map(f => f.value), fontScale, windowWidth - 2 * space.lg);
 
   return (
     <View style={[styles.container, compact && styles.containerCompact]}>
-      {(!compact || !!subtitle) && (
-      <View accessible accessibilityRole="header" accessibilityLabel={`${t('invoice.details.titleNumber', { number: formatIdentifier(invoice_number) })}${subtitle ? `, ${spokenSubtitle}` : ''}`}>
-        {!compact && <Text style={styles.docType} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{t('common.invoice')}</Text>}
-        {!compact && <Text style={styles.number} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{invoice_number}</Text>}
-        {subtitle ? <Text style={[styles.subtitle, compact && styles.subtitleCompact]} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{subtitle}</Text> : null}
-      </View>
-      )}
-
       {imported && (
         <View style={styles.cancelledTag}>
           <ImportedTag testID="invoice-imported-tag" />
@@ -176,7 +148,7 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
         </View>
       )}
 
-      <View style={[styles.factsRow, compact && styles.factsRowCompact, compact && !subtitle && styles.factsRowCompactNoTop, oneRow && styles.factsRowOne]}>
+      <View style={[styles.factsRow, compact && styles.factsRowCompact, !imported && !cancelled && styles.factsRowFirst, oneRow && styles.factsRowOne]}>
         {facts.map(fact => (
           <View key={fact.key} style={[styles.fact, oneRow && styles.factOne]} accessible accessibilityLabel={fact.a11y}>
             <Text style={styles.factLabel} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.label}</Text>

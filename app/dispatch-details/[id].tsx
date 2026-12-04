@@ -664,12 +664,9 @@ function DispatchDetailScreenOnline() {
       >
         {/* Hero Header - Quick Stats Only */}
         <DispatchHeroHeader
-          disp_no={dispatch.disp_no}
-          date={dispatch.disp_date}
           total_items={statistics.total_items}
           total_quantity={statistics.total_dispatched_qty}
           packaging={itemTotals(items).packaging}
-          customer_name={dispatch.customer_details?.name}
           imported={dispatch.imported === true}
         />
 

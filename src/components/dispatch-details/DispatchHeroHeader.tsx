@@ -2,8 +2,9 @@
  * DispatchHeroHeader Component (SAP Fiori object header)
  *
  * Object page header on surface.card (docs/STYLE_GUIDE.md §13.8):
- * document type, number, customer and date, then key facts
- * (items and bags), and the status tag. Never brand-filled.
+ * the status tag, then key facts (items and bags). The number, date and
+ * customer are in the top bar, whose title is the screen's heading.
+ * Never brand-filled.
  */
 
 import React from 'react';
@@ -13,7 +14,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatPackages, packLabel } from '@/utils/packagingWord';
-import { formatCount, formatDate, formatNumber, toDate } from '@/utils/formatters';
+import { formatCount, formatNumber } from '@/utils/formatters';
 import { t as tr } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { StatusTag } from '@/components/ui/StatusTag';
@@ -24,14 +25,11 @@ import { getDispatchStatus } from '@/utils/dispatchStatus';
 // ============================================================================
 
 interface DispatchHeroHeaderProps {
-  disp_no: string;
-  date: string;
   total_items: number;
   total_quantity: number;
   /** What every line is counted in (Bag, Box, Crate); omitted counts bags. */
   packaging?: string;
-  customer_name?: string;
-  /** Imported from the previous system (migration 191): an Imported tag under the subtitle. */
+  /** Imported from the previous system (migration 191): an Imported tag under the status tag. */
   imported?: boolean;
 }
 
@@ -49,29 +47,7 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  titleRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    justifyContent: 'space-between' as const,
-    gap: space.sm,
-  },
-  titleBlock: { flex: 1 },
-  tag: { marginTop: space.xs },
-  docType: {
-    ...typography.footnote,
-    color: t.text.secondary,
-  },
-  number: {
-    ...typography.title2,
-    color: t.text.primary,
-    fontVariant: ['tabular-nums' as const],
-  },
-  importedTag: { marginTop: space.sm },
-  subtitle: {
-    ...typography.subhead,
-    color: t.text.secondary,
-    marginTop: space.xxs,
-  },
+  tag: { marginBottom: space.sm },
   statsContainer: {
     flexDirection: 'row' as const,
     gap: space.sm,
@@ -95,9 +71,10 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.text.primary,
     fontVariant: ['tabular-nums' as const],
   },
-  subtitleCompact: { marginTop: 0 },
   surfaceCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   statsCompact: { marginTop: space.sm },
+  // Right under the status tag, whose own bottom margin is the gap.
+  statsUnderStatus: { marginTop: 0 },
   statLabel: {
     ...typography.caption1,
     color: t.text.secondary,
@@ -109,12 +86,9 @@ const makeStyles = (t: ThemeTokens) => ({
 // ============================================================================
 
 export const DispatchHeroHeader: React.FC<DispatchHeroHeaderProps> = ({
-  disp_no,
-  date,
   total_items,
   total_quantity,
   packaging,
-  customer_name,
   imported = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
@@ -124,30 +98,16 @@ export const DispatchHeroHeader: React.FC<DispatchHeroHeaderProps> = ({
   // Ensure all numeric values are valid numbers (handle null/undefined)
   const safeItems = Number(total_items) || 0;
   const safeQuantity = Number(total_quantity) || 0;
-  const dateLabel = toDate(date) ? formatDate(date) : '';
   const status = getDispatchStatus({ total_qty: safeQuantity });
-  const subtitle = [customer_name, dateLabel].filter(Boolean).join(' · ');
 
   return (
     <View style={[styles.surface, compact && styles.surfaceCompact]}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleBlock}>
-          {/* From the compact scale the title bar ("Dispatch <number>") already shows these two. */}
-          {!compact && <Text style={styles.docType} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{tr('common.dispatch')}</Text>}
-          {!compact && !!disp_no && (
-            <Text style={styles.number} accessibilityRole="header" maxFontSizeMultiplier={HEADER_TEXT_CAP}>
-              {disp_no}
-            </Text>
-          )}
-          {!!subtitle && <Text style={[styles.subtitle, compact && styles.subtitleCompact]} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{subtitle}</Text>}
-        </View>
-        <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
-      </View>
+      <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
 
-      {imported ? <ImportedTag style={styles.importedTag} testID="dispatch-imported-tag" /> : null}
+      {imported ? <ImportedTag testID="dispatch-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.statsContainer, compact && styles.statsCompact]}>
+      <View style={[styles.statsContainer, compact && styles.statsCompact, !imported && styles.statsUnderStatus]}>
         <View
           style={styles.statChip}
           accessible
