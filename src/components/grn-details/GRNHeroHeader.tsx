@@ -2,9 +2,9 @@
  * GRNHeroHeader: the object page header of a GRN (style guide §13.8, §14.2).
  *
  * Sits on the GRN's card colour (documentTint.grn, the same for every stock
- * state): a stock status tag (icon plus word), the three key quantities, and a
- * segmented bar showing how the received quantity splits into stock and
- * dispatched. The number, date and customer are in the title bar, which is the
+ * state): the three key quantities, and, in a light panel in ordinary colours,
+ * the legend and a segmented bar showing how the received quantity splits into
+ * stock and dispatched (the percentages say the state; no stock tag). The number, date and customer are in the title bar, which is the
  * screen's heading; a GRN not sent yet also says here that its number comes when
  * it is sent.
  */
@@ -16,9 +16,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber } from '@/utils/formatters';
-import { StatusTag } from '@/components/ui';
 import { ImportedTag } from '@/components/ui/ImportedTag';
-import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { t as tr } from '@/i18n';
 
 // ============================================================================
@@ -72,7 +70,13 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
   },
-  progressSection: { marginTop: space.md },
+  // The legend line and the bar in one light panel across the summary, flat, in their ordinary colours.
+  progressSection: {
+    marginTop: space.md,
+    padding: space.sm,
+    borderRadius: radius.field,
+    backgroundColor: t.surface.card,
+  },
   containerCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   progressCompact: { marginTop: space.xs },
   legendRowCompact: { marginBottom: 0 },
@@ -89,11 +93,11 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.xs,
   },
   legendDot: { width: space.sm, height: space.sm, borderRadius: radius.pill },
-  legendText: { ...typography.footnote, color: t.documentTint.grn.textSecondary },
+  legendText: { ...typography.footnote, color: t.text.secondary },
   legendValue: {
     ...typography.footnote,
     fontWeight: fontWeight.semibold,
-    color: t.documentTint.grn.text,
+    color: t.text.primary,
     fontVariant: ['tabular-nums' as const],
   },
 });
@@ -120,15 +124,11 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   const stockPercentage = safeQty > 0 ? Math.round((safeStock / safeQty) * 100) : 0;
   const dispatchPercentage = safeQty > 0 ? Math.round((safeDispatched / safeQty) * 100) : 0;
 
-  // Fully dispatched is neutral; otherwise the app-wide low-stock rule.
-  const stockStatus = getGRNStockStatus(safeStock, safeQty);
-
   // A GRN not sent yet has no number: say when it gets one (design 10.3).
   const numberPending = !gr_no?.trim();
 
   const stockSegmentColor = t.chart[0];
-  // The second series colour merges with the card's own, so this part takes the card's text colour.
-  const dispatchSegmentColor = t.documentTint.grn.text;
+  const dispatchSegmentColor = t.chart[1];
 
   const facts = [
     { key: 'qty', label: tr('grn.stock.received'), value: safeQty },
@@ -144,19 +144,10 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
         </Text>
       ) : null}
 
-      {stockStatus && (
-        <StatusTag
-          status={stockStatus.status}
-          label={stockStatus.label}
-          icon={stockStatus.icon}
-          style={numberPending ? styles.belowRow : undefined}
-        />
-      )}
-
-      {imported ? <ImportedTag style={numberPending || stockStatus ? styles.belowRow : undefined} testID="grn-imported-tag" /> : null}
+      {imported ? <ImportedTag style={numberPending ? styles.belowRow : undefined} testID="grn-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.facts, (numberPending || stockStatus !== null || imported) && styles.belowRow]}>
+      <View style={[styles.facts, (numberPending || imported) && styles.belowRow]}>
         {facts.map(fact => (
           <View
             key={fact.key}
