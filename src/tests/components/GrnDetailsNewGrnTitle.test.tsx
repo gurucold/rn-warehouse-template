@@ -1,15 +1,18 @@
 /**
  * WH-161 (228cfd25): the title of GRN details. A GRN with no number (a new one this phone has not sent) is titled
  * "New GRN" / "નવી આવક પાવતી"; a sent one is "GRN A0299".
- * WH-471 (27c8d7bc): under the title a second line, the date and the customer; the title and the line are one heading,
- * spoken "title, date in words, customer". Loading, not found and failed keep a one-line title.
+ * WH-471 (rework cb6c94d5): the first line is the title and the date, "GRN A0090 · 06/04/26", breaking only after the
+ * "·"; the customer alone is on a second line, one line, cut with "…". Both are one heading, spoken
+ * "title, date in words, customer". Loading, not found and failed keep a one-line title.
  * The real details screen runs; the header is drawn from the page's own `Stack.Screen` options, merged as the
  * navigator merges them. Fictional data only.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, render, screen, within } from '@testing-library/react-native';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import { setLanguage } from '@/i18n';
+import { typography } from '@/theme/tokens';
 
 const mockGetGRNDetails = jest.fn();
 // The navigator keeps the options a screen set before and lays the new ones over them.
@@ -131,6 +134,12 @@ const open = async (grNo: string | null | undefined, over?: Parameters<typeof de
 const heading = (label: string) => screen.findByRole('header', { name: label });
 /** The texts drawn inside the heading, in order, exactly as written (no-break spaces kept). */
 const lines = (element: Awaited<ReturnType<typeof heading>>) => within(element).getAllByText(/./).map((text) => text.props.children);
+/**
+ * The first line as the bar writes it: a no-break space inside the title and before the "·", so that when the two do
+ * not fit only the date goes below.
+ */
+const NBSP = String.fromCharCode(160);
+const dated = (title: string, date: string) => `${title.split(' ').join(NBSP)}${NBSP}· ${date}`;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -147,44 +156,57 @@ afterEach(() => {
 describe('GRN details title', () => {
   it.each([[null], [undefined], [''], ['   ']])('titles a GRN with no number (%p) "New GRN"', async grNo => {
     await open(grNo);
-    expect(lines(await heading('New GRN, 1 Oct 2026'))).toEqual(['New GRN', '01/10/26']);
+    expect(lines(await heading('New GRN, 1 Oct 2026'))).toEqual([dated('New GRN', '01/10/26')]);
     expect(screen.queryByText(/^GRN /)).not.toBeOnTheScreen();
   });
 
   it('titles a sent GRN with its number', async () => {
     await open('A0299');
-    expect(lines(await heading('GRN A0299, 1 Oct 2026'))).toEqual(['GRN A0299', '01/10/26']);
-    expect(screen.queryByText('New GRN')).not.toBeOnTheScreen();
+    expect(lines(await heading('GRN A0299, 1 Oct 2026'))).toEqual([dated('GRN A0299', '01/10/26')]);
+    expect(screen.queryByText(/New GRN/)).not.toBeOnTheScreen();
   });
 
   it('in Gujarati, a GRN with no number is "નવી આવક પાવતી"', async () => {
     setLanguage('gu');
     await open(null);
-    expect(lines(await heading('નવી આવક પાવતી, ૧ ઑક્ટો ૨૦૨૬'))).toEqual(['નવી આવક પાવતી', '૦૧/૧૦/૨૬']);
+    expect(lines(await heading('નવી આવક પાવતી, ૧ ઑક્ટો ૨૦૨૬'))).toEqual([dated('નવી આવક પાવતી', '૦૧/૧૦/૨૬')]);
   });
 
   it('in Gujarati, a sent GRN keeps its number in 0-9', async () => {
     setLanguage('gu');
     await open('A0299');
-    expect(lines(await heading('આવક પાવતી A0299, ૧ ઑક્ટો ૨૦૨૬'))).toEqual(['આવક પાવતી A0299', '૦૧/૧૦/૨૬']);
+    expect(lines(await heading('આવક પાવતી A0299, ૧ ઑક્ટો ૨૦૨૬'))).toEqual([dated('આવક પાવતી A0299', '૦૧/૧૦/૨૬')]);
   });
 });
 
-describe('GRN details title: the date and the customer under it (WH-471)', () => {
-  it('shows the date and the customer on a second line, the "·" tied to the date', async () => {
+describe('GRN details title: the date beside it and the customer under it (WH-471)', () => {
+  it('shows the number and the date on the first line, the customer alone on the second', async () => {
     await open('A0090', { date: '2026-04-06', customer: '  Sample Traders  ' });
     const title = await heading('GRN A0090, 6 Apr 2026, Sample Traders');
-    // A no-break space before the "·": a long name wraps after it, never between the date and the "·".
-    expect(lines(title)).toEqual(['GRN A0090', '06/04/26 · Sample Traders']);
+    // One break point only, after the "·": never inside the number or the date.
+    expect(lines(title)).toEqual([dated('GRN A0090', '06/04/26'), 'Sample Traders']);
   });
 
-  it('gives the second line two lines at most, centred, with the font scale limited to 1.5', async () => {
+  it('keeps a long customer name on one line cut at the end, with the whole name spoken', async () => {
     const name = 'Sample Traders and Cold Chain Suppliers Private Limited';
     await open('A0090', { date: '2026-04-06', customer: name });
-    const second = within(await heading(`GRN A0090, 6 Apr 2026, ${name}`)).getByText(/Sample Traders/);
-    expect(second.props.numberOfLines).toBe(2);
+    const title = await heading(`GRN A0090, 6 Apr 2026, ${name}`);
+    const second = within(title).getByText(name);
+    expect(second.props.numberOfLines).toBe(1);
+    expect(second.props.ellipsizeMode).toBe('tail');
     expect(second.props.maxFontSizeMultiplier).toBe(1.5);
-    expect(second).toHaveStyle({ textAlign: 'center', maxWidth: 220 });
+    expect(second).toHaveStyle({ textAlign: 'center', fontSize: typography.caption1.fontSize });
+    // The full width between Back and Edit: no maximum width, and the block shrinks with the navigator's slot.
+    expect(StyleSheet.flatten(second.props.style).maxWidth).toBeUndefined();
+    expect(title).toHaveStyle({ flexShrink: 1 });
+  });
+
+  it('writes the first line in the title type, on two lines at most, with the font scale limited to 1.5', async () => {
+    await open('A0090', { date: '2026-04-06', customer: 'Sample Traders' });
+    const first = within(await heading('GRN A0090, 6 Apr 2026, Sample Traders')).getByText(/A0090/);
+    expect(first.props.numberOfLines).toBe(2);
+    expect(first.props.maxFontSizeMultiplier).toBe(1.5);
+    expect(first).toHaveStyle({ textAlign: 'center', fontSize: typography.headline.fontSize, fontWeight: typography.headline.fontWeight });
   });
 
   it('speaks the title and the line as one heading element', async () => {
@@ -198,12 +220,12 @@ describe('GRN details title: the date and the customer under it (WH-471)', () =>
     setLanguage('gu');
     await open('A0090', { date: '2026-04-06', customer: 'નમૂના ટ્રેડર્સ' });
     const title = await heading('આવક પાવતી A0090, ૬ એપ્રિલ ૨૦૨૬, નમૂના ટ્રેડર્સ');
-    expect(lines(title)).toEqual(['આવક પાવતી A0090', '૦૬/૦૪/૨૬ · નમૂના ટ્રેડર્સ']);
+    expect(lines(title)).toEqual([dated('આવક પાવતી A0090', '૦૬/૦૪/૨૬'), 'નમૂના ટ્રેડર્સ']);
   });
 
-  it.each([[null], [''], ['   ']])('shows the date alone when the customer name is %p', async customer => {
+  it.each([[null], [''], ['   ']])('has no second line when the customer name is %p', async customer => {
     await open('A0090', { date: '2026-04-06', customer });
-    expect(lines(await heading('GRN A0090, 6 Apr 2026'))).toEqual(['GRN A0090', '06/04/26']);
+    expect(lines(await heading('GRN A0090, 6 Apr 2026'))).toEqual([dated('GRN A0090', '06/04/26')]);
   });
 
   it('shows the customer alone when the GRN has no date', async () => {
