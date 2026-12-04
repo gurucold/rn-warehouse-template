@@ -69,7 +69,7 @@ export const horizon = {
     positive: { text: '#97DD40', element: '#6DAD1F', background: '#11331A', border: '#6DAD1F' },
     informative: { text: '#4DB1FF', element: '#4DB1FF', background: '#00144A', border: '#4DB1FF' },
     neutral: { text: '#A9B4BE', element: '#A9B4BE', background: '#242E38', border: '#A9B4BE' },
-    stockPartial: '#4A2A00',
+    stockPartial: '#422400', // label (#8396A8) keeps 4.5:1 on it
   },
 } as const;
 
