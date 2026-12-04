@@ -97,6 +97,9 @@ import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentAc
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
 const log = createLogger('grn');
+/** Width of the card's edge line (the summary's top line is the same width, in GRNHeroHeader). */
+const CARD_EDGE = 1;
+
 /** A theme shadow level as a box shadow: the token's offset, blur and colour at the token's opacity. */
 function boxShadowOf(level: ThemeTokens['shadow'][number]): BoxShadowValue {
   const alpha = Math.round(Math.max(0, Math.min(1, level.shadowOpacity)) * 255).toString(16).padStart(2, '0');
@@ -141,8 +144,6 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     paddingHorizontal: space.sm,
     paddingTop: space.xs,
-    // Drawn after the summary, so the tab's last pixel covers the summary's edge line where the two join.
-    zIndex: 1,
   },
   pill: {
     height: space.huge,
@@ -169,17 +170,19 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     marginHorizontal: space.sm,
-    marginBottom: -1,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
     // Where a shadow cannot show (dark theme), this edge line still raises the card off the ground.
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
+    borderTopWidth: CARD_EDGE,
+    borderLeftWidth: CARD_EDGE,
+    borderRightWidth: CARD_EDGE,
     borderColor: t.border.separator,
   },
+  // Inside the summary's own tree, over its top edge line between the tab's two side lines: head and body join with
+  // no line. Taller than the line, in the summary's own colour, so pixel rounding cannot leave a sliver of it.
+  joinCover: { position: 'absolute' as const, top: 0, height: space.xxs },
   headerTitleText: { textAlign: 'center' as const },
   // The card's shadow, drawn behind both its parts so that neither part's shadow falls on the other.
   cardShadow: {
@@ -1064,6 +1067,17 @@ function GRNDetailScreen() {
   const stockTint = getGRNStockTint(statistics.total_qty, statistics.total_stock, statistics.total_dispatched);
   const tabColor = stockTint ? t.status[stockTint].background : t.surface.card;
   const editOffered = canEdit && grn.imported !== true;
+  // Where the tab stands on the summary (no age strip or notice between them), the summary's top line goes from
+  // under the tab's left side line to under its right one; it stays beside the tab and meets the side lines.
+  const tabLeft = headRowFrame && tabFrame ? headRowFrame.x + tabFrame.x : null;
+  const tabJoinsSummary =
+    headRowFrame && tabFrame && summaryFrame
+      ? Math.abs(headRowFrame.y + tabFrame.y + tabFrame.height - summaryFrame.y) <= CARD_EDGE
+      : false;
+  const joinCover =
+    tabJoinsSummary && tabFrame && summaryFrame && tabLeft !== null
+      ? { left: tabLeft - summaryFrame.x + CARD_EDGE, width: Math.max(tabFrame.width - 2 * CARD_EDGE, 0) }
+      : null;
 
   return (
     <>
@@ -1151,6 +1165,9 @@ function GRNDetailScreen() {
               total_dispatched={statistics.total_dispatched}
               imported={grn.imported === true}
             />
+            {joinCover ? (
+              <View pointerEvents="none" style={[styles.joinCover, { left: joinCover.left, width: joinCover.width, backgroundColor: tabColor }]} />
+            ) : null}
           </View>
         </View>
         {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
