@@ -25,6 +25,8 @@ interface DispatchTabNavigatorProps {
   grn_count?: number;
   image_count?: number;
   invoice_count?: number;
+  /** A strip is drawn between the dispatch's card and the tabs. */
+  belowStrip?: boolean;
 }
 
 // ============================================================================
@@ -38,6 +40,7 @@ export const DispatchTabNavigator: React.FC<DispatchTabNavigatorProps> = ({
   grn_count = 0,
   image_count = 0,
   invoice_count = 0,
+  belowStrip,
 }) => {
   const tabs = useMemo<TabConfig<TabKey>[]>(() => [
     {
@@ -77,6 +80,7 @@ export const DispatchTabNavigator: React.FC<DispatchTabNavigatorProps> = ({
       activeTab={activeTab}
       onTabChange={onTabChange}
       documentKind="dispatch"
+      belowStrip={belowStrip}
     />
   );
 };

@@ -63,11 +63,17 @@ export interface GenericDetailTabNavigatorProps<T extends string = string> {
   iconSize?: number;
   /**
    * On a document's details screen the selected tab is a filled pill in the document's colour, with no underline
-   * (style guide, documentTint), hanging from the card above: square at the row's top edge, rounded below. The row
+   * (style guide, documentTint), hanging from the card above: square at the row's top edge, rounded below (see
+   * `belowStrip` for when something stands between them). The row
    * has no line under it: only the change of ground divides it from the content. Without it the selected tab is
    * brand-tinted and underlined, and a divider closes the row.
    */
   documentKind?: DocumentKind;
+  /**
+   * Something is drawn between the document's card and this row (a strip): the selected pill then does not hang from
+   * it, but stands inset from the row's top with all four corners rounded.
+   */
+  belowStrip?: boolean;
 }
 
 // ============================================================================
@@ -104,6 +110,7 @@ export function GenericDetailTabNavigator<T extends string>({
   onTabChange,
   iconSize = DEFAULT_TAB_ICON_SIZE,
   documentKind,
+  belowStrip = false,
 }: GenericDetailTabNavigatorProps<T>) {
   const t = useTokens();
   const dynamicStyles = useThemedStyles(makeStyles);
@@ -181,7 +188,7 @@ export function GenericDetailTabNavigator<T extends string>({
               }`}
             >
               {/* Drawn first, so it lies behind the icon, the badge and the label; it takes no room in the cell. */}
-              {pill && <View style={[styles.pill, { backgroundColor: pill.background }]} />}
+              {pill && <View style={[styles.pill, belowStrip ? styles.pillInset : styles.pillHanging, { backgroundColor: pill.background }]} />}
               <View style={styles.iconContainer}>
                 <Icon
                   name={iconName}
@@ -307,16 +314,22 @@ const styles = StyleSheet.create({
     position: 'relative',
     marginBottom: space.xs,
   },
-  // From the cell's top, which is the row's top (no padding or margin above the cells), so the card's colour runs
-  // straight down into the selected tab.
   pill: {
     position: 'absolute',
-    top: 0,
     bottom: space.xs,
     left: space.xs,
     right: space.xs,
     borderBottomLeftRadius: radius.field,
     borderBottomRightRadius: radius.field,
+  },
+  // From the cell's top, which is the row's top (no padding or margin above the cells), so the card's colour runs
+  // straight down into the selected tab.
+  pillHanging: { top: 0 },
+  // Under a strip there is no card to hang from.
+  pillInset: {
+    top: space.xs,
+    borderTopLeftRadius: radius.field,
+    borderTopRightRadius: radius.field,
   },
   // The icon stands space.sm below the cell's top at its closest (large text): the selected badge rises no
   // higher than space.xs below that top, so it stays well on the fill.

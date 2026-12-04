@@ -134,6 +134,8 @@ function DispatchDetailScreenOnline() {
   // The delete got no answer and the server is asked whether the dispatch is gone (owner rule D22): the page is locked,
   // and the Back key and button ask before they leave. Stopped when the person leaves.
   const [isCheckingDelete, setIsCheckingDelete] = useState(false);
+  // The height of the strip between the card and the tab row: none when nothing is drawn there.
+  const [stripHeight, setStripHeight] = useState(0);
   const deleteAbortRef = useRef<AbortController | null>(null);
   // The first tap on Edit until this screen is in front again: a second tap would open the edit form twice.
   const isOpeningEdit = useRef(false);
@@ -650,10 +652,14 @@ function DispatchDetailScreenOnline() {
         style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
         pointerEvents={isCheckingDelete ? 'none' : 'auto'}
       >
-        {isCheckingDelete ? <LostAnswerStrip kind="delete" testID="dispatch-details-checking-delete" /> : null}
+        {/* Measured: with anything drawn here the selected tab does not hang from the card. */}
+        <View onLayout={e => setStripHeight(e.nativeEvent.layout.height)}>
+          {isCheckingDelete ? <LostAnswerStrip kind="delete" testID="dispatch-details-checking-delete" /> : null}
+        </View>
 
         {/* Tab Navigator */}
         <DispatchTabNavigator
+          belowStrip={stripHeight > 0}
           activeTab={activeTab}
           onTabChange={setActiveTab}
           item_count={items.length}

@@ -230,6 +230,8 @@ function GRNDetailScreen() {
   const unsentOverlay = useUnsentOverlay();
   // WH-303: marking the replaced entries as checked (administrators), and whether that is being sent.
   const [markingChecked, setMarkingChecked] = useState(false);
+  // The height of the strips between the card and the tab row: strips that show nothing have none.
+  const [stripsHeight, setStripsHeight] = useState(0);
   // WH-303: with a server that takes the edit as field changes, Edit works with no connection (the form reads the phone copy).
   const editNeedsConnection = newDocument.isNew || (phoneNeedsConnection && !(hasCapability('sync') && backendHasFeature('grnFieldChanges')));
   // Edit of an unsent GRN works offline while waiting, and is disabled while being sent (Design 10.3, 10.6 DQ4).
@@ -1035,24 +1037,28 @@ function GRNDetailScreen() {
         />
         {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
         <View style={styles.lockedPage} pointerEvents={deleteChecking ? 'none' : 'auto'}>
-        {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
-        <ReplacedStrip
-          entries={grn.replacements ?? []}
-          canMarkChecked={userProfile?.role === 'admin'}
-          needsConnection={needsConnection}
-          onMarkChecked={ids => void handleMarkChecked(ids)}
-          busy={markingChecked}
-          repeatedItemNames={repeatedItemNames(items)}
-        />
-        <UnsentDetailsStrip kind="grn" id={String(id)} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
-        {unsentEditState === 'being-sent' ? (
-          <View style={styles.editNote}>
-            <NeedsConnectionLine testID="grn-details-edit-needs-connection" text={tr('offline.offlineNew.beingSent')} />
-          </View>
-        ) : null}
+        {/* Measured as one: with anything drawn here the selected tab does not hang from the card. */}
+        <View onLayout={e => setStripsHeight(e.nativeEvent.layout.height)}>
+          {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
+          <ReplacedStrip
+            entries={grn.replacements ?? []}
+            canMarkChecked={userProfile?.role === 'admin'}
+            needsConnection={needsConnection}
+            onMarkChecked={ids => void handleMarkChecked(ids)}
+            busy={markingChecked}
+            repeatedItemNames={repeatedItemNames(items)}
+          />
+          <UnsentDetailsStrip kind="grn" id={String(id)} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
+          {unsentEditState === 'being-sent' ? (
+            <View style={styles.editNote}>
+              <NeedsConnectionLine testID="grn-details-edit-needs-connection" text={tr('offline.offlineNew.beingSent')} />
+            </View>
+          ) : null}
+        </View>
 
         {/* Tab Navigator */}
         <GRNTabNavigator
+          belowStrip={stripsHeight > 0}
           activeTab={activeTab}
           onTabChange={setActiveTab}
           item_count={items.length}
