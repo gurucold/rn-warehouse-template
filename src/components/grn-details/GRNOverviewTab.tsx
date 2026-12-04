@@ -10,7 +10,7 @@ import { useTokens } from '@/hooks/useTheme';
 import {
   useOverviewStyles,
   useOverviewColors,
-  ContactCard,
+  ParticipantsCard,
   InfoChip,
   NotesSection,
   ActionsSection,
@@ -116,28 +116,30 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
           {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
           <SectionHeader title={tr('grn.overview.participants')} inset={false} style={FIRST_HEADING} />
 
-          {customer_details && (
-            <ContactCard
-              type={tr('common.customer')}
-              name={customer_details.name}
-              phone={customer_details.mobile || undefined}
-              email={customer_details.email || undefined}
-              iconName="account-outline"
-              iconColor={t.brand.tint}
-              iconBgColor={t.brand.subtle}
-            />
-          )}
-
-          {supervisor_details && (
-            <ContactCard
-              type={tr('grn.header.supervisor')}
-              name={supervisor_details.name}
-              phone={supervisor_details.mobile || undefined}
-              iconName="account-supervisor-outline"
-              iconColor={t.status.neutral.text}
-              iconBgColor={t.status.neutral.background}
-            />
-          )}
+          <ParticipantsCard
+            testID="grn-overview-participants"
+            people={[
+              ...(customer_details
+                ? [{
+                    key: 'customer',
+                    type: tr('common.customer'),
+                    name: customer_details.name,
+                    phone: customer_details.mobile,
+                    email: customer_details.email,
+                    iconName: 'account-outline' as const,
+                  }]
+                : []),
+              ...(supervisor_details
+                ? [{
+                    key: 'supervisor',
+                    type: tr('grn.header.supervisor'),
+                    name: supervisor_details.name,
+                    phone: supervisor_details.mobile,
+                    iconName: 'account-supervisor-outline' as const,
+                  }]
+                : []),
+            ]}
+          />
         </>
       )}
 

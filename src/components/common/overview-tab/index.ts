@@ -9,5 +9,7 @@ export { useOverviewStyles, useOverviewColors } from './FioriStyles';
 export { ContactCard } from './ContactCard';
 export type { ContactDetails } from './ContactCard';
 export { InfoChip } from './InfoChip';
+export { ParticipantsCard } from './ParticipantsCard';
+export type { Participant } from './ParticipantsCard';
 export { NotesSection } from './NotesSection';
 export { ActionsSection } from './ActionsSection';
