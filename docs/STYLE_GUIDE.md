@@ -296,9 +296,9 @@ The card colour of a document's details screen, by document type (owner decision
 
 | Token | Orange light | Orange dark | Sample light | Sample dark |
 |---|---|---|---|---|
-| `documentTint.grn.background` | `#FFA94D` | `#8F4700` | `#FFA94D` | `#8F4700` |
-| `documentTint.grn.text` | `#131E29` | `#F5F6F7` | `#131E29` | `#F5F6F7` |
-| `documentTint.grn.textSecondary` | `#334150` | `#E1E5E8` | `#334150` | `#E1E5E8` |
+| `documentTint.grn.background` | `#ED6C02` | `#ED6C02` | `#ED6C02` | `#ED6C02` |
+| `documentTint.grn.text` | `#131E29` | `#131E29` | `#131E29` | `#131E29` |
+| `documentTint.grn.textSecondary` | `#131E29` | `#131E29` | `#131E29` | `#131E29` |
 | `documentTint.dispatch.background` | `#A8DDB0` | `#14532D` | `#A8DDB0` | `#14532D` |
 | `documentTint.dispatch.text` | `#131E29` | `#F5F6F7` | `#131E29` | `#F5F6F7` |
 | `documentTint.dispatch.textSecondary` | `#334150` | `#E1E5E8` | `#334150` | `#E1E5E8` |
