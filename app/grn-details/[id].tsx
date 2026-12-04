@@ -75,7 +75,7 @@ import { deleteGRNImage, uploadGRNImage } from '@/features/grn/services/imageUpl
 
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
-import { formatCount } from '@/utils/formatters';
+import { formatCount, formatDate, formatSpokenDate } from '@/utils/formatters';
 import { sharedPackaging } from '@/utils/packagingWord';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { serverText, failureText } from '@/utils/serverText';
@@ -119,6 +119,15 @@ const makeStyles = (t: ThemeTokens) => ({
     fontSize: typography.headline.fontSize,
     fontWeight: typography.headline.fontWeight,
     color: t.text.primary,
+  },
+  // The loaded page's own title block: the title with the date and the customer under it, as on invoice details.
+  headerTitleContainer: { alignItems: 'center' as const, justifyContent: 'center' as const },
+  headerTitleText: { textAlign: 'center' as const },
+  headerSubtitle: {
+    ...typography.caption1,
+    color: t.text.secondary,
+    textAlign: 'center' as const,
+    maxWidth: 220,
   },
   editNote: {
     paddingHorizontal: space.lg,
@@ -858,6 +867,8 @@ function GRNDetailScreen() {
         <Stack.Screen
           options={{
             title: !loading && !displayError ? tr('grn.details.notFoundTitle') : tr('common.grn'),
+            // Options merge: the loaded page's two-line title must not stay when a later read ends here.
+            headerTitle: undefined,
             headerBackTitle: tr('common.back'),
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
@@ -968,6 +979,16 @@ function GRNDetailScreen() {
     ? tr('grn.details.titleWithNumber', { number: formatIdentifier(grn.gr_no) })
     : tr('offline.unsent.whatNewGrn');
 
+  // The line under the title: the date as the summary writes it, then the customer; either alone if the other is missing.
+  const writtenDate = formatDate(grn.date);
+  const shownDate = writtenDate === '—' ? '' : writtenDate;
+  const customerName = grn.customer_details?.name?.trim() ?? '';
+  // The "·" is tied to the date (no-break space), so a long name wraps after it and the date stays whole.
+  const subtitle = shownDate && customerName
+    ? tr('grn.details.subtitleWithCustomer', { date: shownDate, customer: customerName }).replace(' · ', ' · ')
+    : shownDate || customerName;
+  const headingLabel = [screenTitle, shownDate ? formatSpokenDate(grn.date) : '', customerName].filter(Boolean).join(', ');
+
   return (
     <>
       <Stack.Screen
@@ -980,9 +1001,16 @@ function GRNDetailScreen() {
           headerTitleAlign: 'center',
           title: screenTitle,
           headerTitle: () => (
-            <Text style={styles.headerTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
-              {screenTitle}
-            </Text>
+            <View style={styles.headerTitleContainer} accessible accessibilityRole="header" accessibilityLabel={headingLabel}>
+              <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
+                {screenTitle}
+              </Text>
+              {subtitle ? (
+                <Text style={styles.headerSubtitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
           ),
           // Custom back button so Back always returns, even after a deep link. It does nothing while the GRN is being deleted.
           headerLeft: () => (
