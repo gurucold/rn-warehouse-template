@@ -9,6 +9,7 @@
 
 import React, { createContext, useContext, useMemo } from 'react';
 import type { ViewStyle } from 'react-native';
+import { useTokens } from '@/hooks/useTheme';
 import type { ThemeTokens } from '@/theme/tokens';
 
 const InDocumentContent = createContext(false);
@@ -30,6 +31,16 @@ export function useInDocumentContent(): boolean {
 export function useDocumentGround(): ViewStyle | undefined {
   const ground = useContext(DocumentGround);
   return useMemo(() => (ground ? { backgroundColor: ground } : undefined), [ground]);
+}
+
+/**
+ * The colour of a fill that lies on the screen's own ground and is `brand.subtle` elsewhere: `brand.subtleStrong`, so
+ * that it shows against the ground; undefined where the screen has no ground of its own.
+ */
+export function useFillOnGround(): string | undefined {
+  const ground = useContext(DocumentGround);
+  const t = useTokens();
+  return ground ? t.brand.subtleStrong : undefined;
 }
 
 /** A flat card's edge, laid over a card style that has a shadow: the edge, and no shadow. */

@@ -117,7 +117,7 @@ export function GenericDetailTabNavigator<T extends string>({
   const t = useTokens();
   const dynamicStyles = useThemedStyles(makeStyles);
   const ground = useDocumentGround();
-  const tint =documentKind ? t.documentTint[documentKind] : undefined;
+  const tint = documentKind ? t.documentTint[documentKind] : undefined;
   const pillBadgeNumber = tint ? badgeNumberColor(t, tint) : undefined;
 
   // Keep the selected tab fully visible: with many tabs or large text the row scrolls,

@@ -286,7 +286,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // Initial loading state
   if (loading && items.length === 0) {
     return (
-      <View style={[own.loadingContainer, ground]}accessibilityRole="progressbar" accessibilityLabel={tr('grn.itemsTab.loadingLabel')}>
+      <View style={[own.loadingContainer, ground]} accessibilityRole="progressbar" accessibilityLabel={tr('grn.itemsTab.loadingLabel')}>
         <ActivityIndicator size="large" color={t.brand.tint} />
         <Text style={own.loadingText}>{tr('grn.itemsTab.loading')}</Text>
       </View>

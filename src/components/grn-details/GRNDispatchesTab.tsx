@@ -41,7 +41,7 @@ import {
   useStackedWhen,
   useTableLayout,
 } from '@/components/common/DetailTable';
-import { useDocumentGround } from '@/components/common/documentContent';
+import { useDocumentGround, useFillOnGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
@@ -218,6 +218,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const ground = useDocumentGround();
+  const onGround = useFillOnGround();
   const t = useTokens();
   const screen = useTableLayout();
 
@@ -322,7 +323,11 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
             accessibilityRole="button"
             accessibilityLabel={tr('grn.dispatches.retryLabel')}
             onPress={onRetry}
-            style={({ pressed }) => [own.retryButton, pressed && own.retryButtonPressed]}
+            style={({ pressed }) => [
+              own.retryButton,
+              pressed && own.retryButtonPressed,
+              pressed && onGround !== undefined && { backgroundColor: onGround },
+            ]}
           >
             <Text style={own.retryText}>{tr('common.retry')}</Text>
           </Pressable>

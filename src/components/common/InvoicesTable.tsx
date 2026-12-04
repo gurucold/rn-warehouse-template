@@ -209,7 +209,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   const countText = tr('components.invoiceTable.invoiceCount', { count: invoices.count });
 
   return (
-    <ScrollView style={[own.container, ground]}contentContainerStyle={own.content} showsVerticalScrollIndicator={false}>
+    <ScrollView style={[own.container, ground]} contentContainerStyle={own.content} showsVerticalScrollIndicator={false}>
       <Text style={own.count} accessibilityRole="header" testID={`${testIDPrefix}-invoices-count`}>{countText}</Text>
       <DataTable
         table={grid}
