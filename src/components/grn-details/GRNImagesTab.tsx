@@ -70,17 +70,19 @@ const makeStyles = (t: ThemeTokens) => ({
   missingLine: { ...typography.footnote, color: t.text.secondary, flexShrink: 1 },
 
   // Quick filter chips (style guide §13.5), on the content's ground with no line under them: under the document's tab
-  // row nothing but the grounds divides.
+  // row nothing but the grounds divides. The chips start space.md under that row, like every tab's first element, at
+  // any text size and with or without the add button: so they hang from the row's top and are not centred in it.
   filterRow: {
     flexDirection: 'row' as const,
-    alignItems: 'center' as const,
+    alignItems: 'flex-start' as const,
     gap: space.sm,
     paddingLeft: space.lg,
     paddingRight: space.xs,
-    paddingVertical: space.xxs,
+    paddingBottom: space.xxs,
     backgroundColor: t.background.base,
   },
   filterChip: {
+    marginTop: space.md,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.xs,
@@ -96,6 +98,7 @@ const makeStyles = (t: ThemeTokens) => ({
   filterText: { ...typography.caption1, color: t.text.primary },
   filterTextSelected: { color: t.brand.tint, fontWeight: fontWeight.semibold },
   addIconButton: {
+    marginTop: space.xxs,
     marginLeft: 'auto' as const,
     width: touchTarget,
     height: touchTarget,
