@@ -310,7 +310,7 @@ Each type also has `accent` (bars, dots and marks on the fill, 3:1: GRN `#FFFFFF
 
 Named exception (owner decision, 2026-12-04, on trial): white text on the GRN orange is about 3.1:1. It meets 3:1 for the large bold title and figures and is below 4.5:1 for the small labels. The contrast test lists these pairs as the exception; no other pair may go below its minimum.
 
-On a details screen the selected tab of the tab row is a filled pill in the document's colour: fill `documentTint.<type>.background`, icon and label `documentTint.<type>.text`, no underline. The other tabs keep their ordinary colours.
+On a details screen the selected tab of the tab row is a filled pill in the document's colour: fill `documentTint.<type>.background`, icon and label `documentTint.<type>.text`, no underline. It hangs from the card: its fill starts at the row's top edge with square top corners and `radius.field` lower corners (an inset pill with four rounded corners when a strip sits between the card and the row). The tab row has no ground of its own: it sits on `background.base`, the same ground as the tab's content, with no line above or below it, so the screen is the document's card on one ground. The other tabs are `text.secondary`; their count badges are solid `status.neutral.text` with `text.inverse` numbers, so the document's colour appears in the row only on the selected tab (its badge: `accent` fill, dark number). The content under the tabs keeps its ordinary cards and colours; the document's colour is not used there.
 
 #### control
 
