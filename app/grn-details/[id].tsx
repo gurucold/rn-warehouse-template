@@ -1050,12 +1050,9 @@ function GRNDetailScreen() {
 
         {/* Hero Header - Quick Stats */}
         <GRNHeroHeader
-          gr_no={grn.gr_no}
-          date={grn.date}
           total_qty={statistics.total_qty}
           total_stock={statistics.total_stock}
           total_dispatched={statistics.total_dispatched}
-          customer_name={grn.customer_details?.name}
           imported={grn.imported === true}
         />
         {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}

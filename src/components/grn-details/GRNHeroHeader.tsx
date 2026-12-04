@@ -1,9 +1,10 @@
 /**
  * GRNHeroHeader: the object page header of a GRN (style guide §13.8, §14.2).
  *
- * Sits on surface.card: document type, GRN number, customer and date, a stock
- * status tag (icon plus word), the three key quantities, and a segmented bar
- * showing how the received quantity splits into stock and dispatched.
+ * Sits on surface.card: a stock status tag (icon plus word), the three key
+ * quantities, and a segmented bar showing how the received quantity splits into
+ * stock and dispatched. The number, date and customer are in the title bar,
+ * which is the screen's heading.
  */
 
 import React from 'react';
@@ -12,23 +13,20 @@ import { FioriSegmentedProgress } from '@/components/FioriLinearProgress';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { formatDate, formatNumber, formatSpokenDate } from '@/utils/formatters';
+import { formatNumber } from '@/utils/formatters';
 import { StatusTag } from '@/components/ui';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
-import { t as tr, formatIdentifier } from '@/i18n';
+import { t as tr } from '@/i18n';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 interface GRNHeroHeaderProps {
-  gr_no: string | null | undefined;
-  date: string;
   total_qty: number;
   total_stock: number;
   total_dispatched: number;
-  customer_name?: string;
-  /** Imported from the previous system (migration 191): an Imported tag under the title. */
+  /** Imported from the previous system (migration 191): an Imported tag under the status tag. */
   imported?: boolean;
 }
 
@@ -50,24 +48,12 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.border.divider,
   },
-  titleRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    justifyContent: 'space-between' as const,
-    gap: space.sm,
-  },
-  titleBlock: { flex: 1 },
-  docType: { ...typography.footnote, color: t.text.secondary },
-  number: { ...typography.title2, color: t.text.primary },
-  numberPending: { color: t.text.secondary },
-  meta: { ...typography.subhead, color: t.text.secondary, marginTop: space.xxs },
-  tag: { marginTop: space.xs },
   importedTag: { marginTop: space.sm },
   facts: {
     flexDirection: 'row' as const,
-    marginTop: space.lg,
     gap: space.sm,
   },
+  factsBelowTag: { marginTop: space.sm },
   fact: { flex: 1 },
   factLabel: { ...typography.footnote, color: t.text.secondary },
   factValue: {
@@ -76,9 +62,7 @@ const makeStyles = (t: ThemeTokens) => ({
     fontVariant: ['tabular-nums' as const],
   },
   progressSection: { marginTop: space.md },
-  metaCompact: { marginTop: 0 },
   containerCompact: { paddingTop: space.sm, paddingBottom: space.sm },
-  factsCompact: { marginTop: space.sm },
   progressCompact: { marginTop: space.xs },
   legendRowCompact: { marginBottom: 0 },
   legendRow: {
@@ -107,20 +91,13 @@ const makeStyles = (t: ThemeTokens) => ({
 // COMPONENT
 // ============================================================================
 export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
-  gr_no,
-  date,
   total_qty,
   total_stock,
   total_dispatched,
-  customer_name,
   imported = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
-  // A GRN not sent yet has no number: say so instead of leaving it blank (design 10.3).
-  const numberPending = !gr_no?.trim();
-  const pendingText = tr('offline.offlineNew.heroNumberPending');
-  const pendingSpoken = tr('offline.offlineNew.heroNumberPendingSpoken');
   const compact = useWindowDimensions().fontScale >= COMPACT_FONT_SCALE;
 
   // Ensure all numeric values are valid numbers (handle null/undefined)
@@ -134,10 +111,6 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   // Fully dispatched is neutral; otherwise the app-wide low-stock rule.
   const stockStatus = getGRNStockStatus(safeStock, safeQty);
 
-  const shownDate = formatDate(date);
-  const formattedDate = shownDate === '—' ? null : shownDate;
-  const meta = [customer_name, formattedDate].filter(Boolean).join(' · ');
-
   const stockSegmentColor = t.chart[0];
   const dispatchSegmentColor = t.chart[1];
 
@@ -149,39 +122,14 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
 
   return (
     <View style={[styles.container, compact && styles.containerCompact]}>
-      <View style={styles.titleRow}>
-        <View
-          style={styles.titleBlock}
-          accessible
-          accessibilityRole="header"
-          accessibilityLabel={[numberPending ? `${tr('common.grn')}, ${pendingSpoken}` : tr('grn.details.titleWithNumber', { number: formatIdentifier(gr_no) }), customer_name, formattedDate ? formatSpokenDate(date) : null].filter(Boolean).join(', ')}
-        >
-          {/* From the compact scale the title bar ("GRN <number>") already shows these two. */}
-          {!compact && <Text style={styles.docType} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{tr('common.grn')}</Text>}
-          {!compact && (
-            <Text style={[styles.number, numberPending && styles.numberPending]} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
-              {numberPending ? pendingText : formatIdentifier(gr_no)}
-            </Text>
-          )}
-          {meta ? (
-            <Text style={[styles.meta, compact && styles.metaCompact]} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{meta}</Text>
-          ) : null}
-        </View>
+      {stockStatus && (
+        <StatusTag status={stockStatus.status} label={stockStatus.label} icon={stockStatus.icon} />
+      )}
 
-        {stockStatus && (
-          <StatusTag
-            status={stockStatus.status}
-            label={stockStatus.label}
-            icon={stockStatus.icon}
-            style={styles.tag}
-          />
-        )}
-      </View>
-
-      {imported ? <ImportedTag style={styles.importedTag} testID="grn-imported-tag" /> : null}
+      {imported ? <ImportedTag style={stockStatus ? styles.importedTag : undefined} testID="grn-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.facts, compact && styles.factsCompact]}>
+      <View style={[styles.facts, (stockStatus !== null || imported) && styles.factsBelowTag]}>
         {facts.map(fact => (
           <View
             key={fact.key}
