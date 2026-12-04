@@ -63,7 +63,8 @@ export interface GenericDetailTabNavigatorProps<T extends string = string> {
   iconSize?: number;
   /**
    * On a document's details screen the selected tab is a filled pill in the document's colour, with no underline
-   * (style guide, documentTint). Without it the selected tab is brand-tinted and underlined.
+   * (style guide, documentTint), and the row has no line under it: only the change of ground divides it from the
+   * content. Without it the selected tab is brand-tinted and underlined, and a divider closes the row.
    */
   documentKind?: DocumentKind;
 }
@@ -148,7 +149,7 @@ export function GenericDetailTabNavigator<T extends string>({
   };
 
   return (
-    <View style={dynamicStyles.container} accessibilityRole="tablist">
+    <View style={[dynamicStyles.container, !tint && dynamicStyles.containerDivided]} accessibilityRole="tablist">
       <ScrollView
         ref={scrollRef}
         onLayout={handleViewportLayout}
@@ -235,6 +236,8 @@ function badgeNumberColor(t: ThemeTokens, tint: ThemeTokens['documentTint'][Docu
 const makeStyles = (t: ThemeTokens) => ({
   container: {
     backgroundColor: t.surface.header,
+  },
+  containerDivided: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },

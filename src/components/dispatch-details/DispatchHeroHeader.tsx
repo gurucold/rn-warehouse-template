@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, useWindowDimensions } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, layout, radius, space, typography } from '@/theme/tokens';
@@ -45,11 +45,10 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingTop: space.md,
     paddingBottom: space.lg,
     // The body of a card whose head, a tab in the same colour, holds the screen's title above it (DocumentCardTop).
-    // No top edge line here: DocumentCardTop draws it outside the tab.
+    // No top edge line here (DocumentCardTop draws it outside the tab) and none at the bottom, where the card meets
+    // the tab row.
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.border.divider,
   },
   tag: { marginBottom: space.sm },
   statsContainer: {

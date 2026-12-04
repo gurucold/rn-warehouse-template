@@ -47,12 +47,10 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.md,
     paddingBottom: space.lg,
-    // The body of a card whose head, a tab in the same colour, holds the screen's title above it. No top edge line here:
-    // DocumentCardTop draws it outside the tab.
+    // The body of a card whose head, a tab in the same colour, holds the screen's title above it. No top edge line here
+    // (DocumentCardTop draws it outside the tab) and none at the bottom, where the card meets the tab row.
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderBottomWidth: 1,
-    borderBottomColor: t.border.divider,
   },
   pending: { ...typography.footnote, color: t.documentTint.grn.textSecondary },
   /** Space above a row of the summary that has another row over it. */

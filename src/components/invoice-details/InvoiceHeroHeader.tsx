@@ -57,10 +57,9 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingBottom: space.md,
     // The body of a card whose head, a tab in the same colour, holds the screen's title above it (DocumentCardTop).
     // No top edge line here: DocumentCardTop draws it outside the tab (it shows the black card on the dark ground).
+    // None at the bottom either, where the card meets the tab row.
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.border.divider,
   },
   // One key-value row per fact: a long money figure gets the whole row width and stays on
   // one line, instead of sharing a third of the width and breaking mid-number.
