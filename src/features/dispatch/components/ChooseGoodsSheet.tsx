@@ -1733,6 +1733,14 @@ function GoodsPicker({
     router.push(`/grn-details/${entry.id}` as Href);
   };
 
+  // A memoised row (WH-466) keeps the closures of the render that drew it, and `toggle` and `viewGrn` read state its
+  // comparator does not watch (pad or keyboard, typed text, the search and its sole match, loading): the row calls them
+  // through this ref, so a press uses the latest ones (WH-469). The other handlers a row calls read only refs and props.
+  const latest = useRef({ toggle, viewGrn });
+  useEffect(() => {
+    latest.current = { toggle, viewGrn };
+  });
+
   const drawRow = (item: Row): React.ReactElement => {
     if (item.kind === 'grn') {
       const read = lotsOf[item.entry.gr_no];
@@ -1762,8 +1770,8 @@ function GoodsPicker({
             hasChevron={Boolean(read)}
             quickAdd={solo}
             stacked={stacked}
-            onToggle={() => toggle(item.entry)}
-            onViewGrn={() => viewGrn(item.entry)}
+            onToggle={() => latest.current.toggle(item.entry)}
+            onViewGrn={() => latest.current.viewGrn(item.entry)}
             onQuickAddLayout={markDrawn}
             onQuickAddPressIn={fingerDown}
             onQuickAddPressOut={fingerUp}
@@ -1800,7 +1808,7 @@ function GoodsPicker({
         <View style={[styles.lotCard, styles.cardBottom, styles.cardOpenEnd]}>
           <ViewGrnRow
             label={tr('dispatch.grnSheet.viewGrnNumbered', { number: formatIdentifier(entry.gr_no) })}
-            onPress={() => viewGrn(entry)}
+            onPress={() => latest.current.viewGrn(entry)}
           />
         </View>
       );
