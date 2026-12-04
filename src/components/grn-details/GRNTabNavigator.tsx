@@ -78,6 +78,7 @@ export const GRNTabNavigator: React.FC<GRNTabNavigatorProps> = ({
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={onTabChange}
+      documentKind="grn"
     />
   );
 };

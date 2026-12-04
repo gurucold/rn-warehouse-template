@@ -64,6 +64,7 @@ export const InvoiceTabNavigator: React.FC<InvoiceTabNavigatorProps> = ({
       activeTab={active_tab}
       onTabChange={on_tab_change}
       iconSize={iconSize.lg}
+      documentKind="invoice"
     />
   );
 };

@@ -18,8 +18,9 @@ import {
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize as iconSizes, layout, radius, space, touchTarget, typography, singleLineText } from '@/theme/tokens';
+import { AA, contrastRatio, fontWeight, iconSize as iconSizes, layout, radius, space, touchTarget, typography, singleLineText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+import type { DocumentKind } from '@/components/common/DocumentCardTop';
 import { formatNumber } from '@/utils/formatters';
 import { localizeDigits } from '@/i18n';
 import type { ScrollViewRef } from '@/types/nativeRefs';
@@ -60,6 +61,11 @@ export interface GenericDetailTabNavigatorProps<T extends string = string> {
   onTabChange: (tab: T) => void;
   /** Optional icon size override (default: iconSize.md, 20) */
   iconSize?: number;
+  /**
+   * On a document's details screen the selected tab is a filled pill in the document's colour, with no underline
+   * (style guide, documentTint). Without it the selected tab is brand-tinted and underlined.
+   */
+  documentKind?: DocumentKind;
 }
 
 // ============================================================================
@@ -95,9 +101,12 @@ export function GenericDetailTabNavigator<T extends string>({
   activeTab,
   onTabChange,
   iconSize = DEFAULT_TAB_ICON_SIZE,
+  documentKind,
 }: GenericDetailTabNavigatorProps<T>) {
   const t = useTokens();
   const dynamicStyles = useThemedStyles(makeStyles);
+  const tint = documentKind ? t.documentTint[documentKind] : undefined;
+  const pillBadgeNumber = tint ? badgeNumberColor(t, tint) : undefined;
 
   // Keep the selected tab fully visible: with many tabs or large text the row scrolls,
   // and the last tab would otherwise be clipped at the screen edge ("Invoic").
@@ -151,6 +160,7 @@ export function GenericDetailTabNavigator<T extends string>({
         {tabs.map((tab) => {
           const isActive = tab.key === activeTab;
           const iconName = getIconName(tab.icon, isActive);
+          const pill = isActive ? tint : undefined;
 
           return (
             <Pressable
@@ -168,15 +178,20 @@ export function GenericDetailTabNavigator<T extends string>({
                 tab.badgeCount ? `, ${formatNumber(tab.badgeCount)}` : ''
               }`}
             >
+              {/* Drawn first, so it lies behind the icon, the badge and the label; it takes no room in the cell. */}
+              {pill && <View style={[styles.pill, { backgroundColor: pill.background }]} />}
               <View style={styles.iconContainer}>
                 <Icon
                   name={iconName}
                   size={iconSize}
-                  color={isActive ? t.brand.tint : t.icon.secondary}
+                  color={pill ? pill.text : isActive ? t.brand.tint : t.icon.secondary}
                 />
                 {tab.badgeCount !== undefined && tab.badgeCount > 0 && (
-                  <View style={dynamicStyles.badge}>
-                    <Text style={dynamicStyles.badgeText} maxFontSizeMultiplier={1.6}>
+                  <View style={[dynamicStyles.badge, pill && [styles.pillBadge, { backgroundColor: pill.accent }]]}>
+                    <Text
+                      style={[dynamicStyles.badgeText, pill && { color: pillBadgeNumber }]}
+                      maxFontSizeMultiplier={1.6}
+                    >
                       {formatBadge(tab.badgeCount)}
                     </Text>
                   </View>
@@ -184,7 +199,7 @@ export function GenericDetailTabNavigator<T extends string>({
               </View>
 
               <Text
-                style={[dynamicStyles.label, isActive && dynamicStyles.labelActive]}
+                style={[dynamicStyles.label, isActive && dynamicStyles.labelActive, pill && { color: pill.text }]}
                 numberOfLines={1}
                 {...singleLineText()}
                 maxFontSizeMultiplier={TAB_LABEL_FONT_CAP}
@@ -192,7 +207,7 @@ export function GenericDetailTabNavigator<T extends string>({
                 {tab.label}
               </Text>
 
-              {isActive && <View style={dynamicStyles.activeIndicator} />}
+              {isActive && !tint && <View style={dynamicStyles.activeIndicator} />}
             </Pressable>
           );
         })}
@@ -204,6 +219,18 @@ export function GenericDetailTabNavigator<T extends string>({
 // ============================================================================
 // STYLES
 // ============================================================================
+
+/**
+ * The count on the selected pill's badge (filled with the document's `accent`): the document's own fill where it
+ * reads as small text on the accent, else the theme's ink that does (`text.primary` in light, `text.inverse` in
+ * dark, where `text.primary` is light and would vanish on a white badge).
+ */
+function badgeNumberColor(t: ThemeTokens, tint: ThemeTokens['documentTint'][DocumentKind]): string {
+  if (contrastRatio(tint.background, tint.accent) >= AA.text) return tint.background;
+  return contrastRatio(t.text.primary, tint.accent) >= contrastRatio(t.text.inverse, tint.accent)
+    ? t.text.primary
+    : t.text.inverse;
+}
 
 const makeStyles = (t: ThemeTokens) => ({
   container: {
@@ -275,6 +302,19 @@ const styles = StyleSheet.create({
   iconContainer: {
     position: 'relative',
     marginBottom: space.xs,
+  },
+  pill: {
+    position: 'absolute',
+    top: space.xs,
+    bottom: space.xs,
+    left: space.xs,
+    right: space.xs,
+    borderRadius: radius.field,
+  },
+  // The icon stands space.sm below the cell's top at its closest (large text): the selected badge rises no
+  // further than the pill's edge, so none of it lies off the fill.
+  pillBadge: {
+    top: space.xs - space.sm,
   },
 });
 

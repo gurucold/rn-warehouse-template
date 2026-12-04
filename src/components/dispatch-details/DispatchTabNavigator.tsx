@@ -76,6 +76,7 @@ export const DispatchTabNavigator: React.FC<DispatchTabNavigatorProps> = ({
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={onTabChange}
+      documentKind="dispatch"
     />
   );
 };
