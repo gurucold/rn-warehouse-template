@@ -1,7 +1,10 @@
 /**
  * HeaderBackButton: the back control for screens that draw their own header
  * (style guide §8): the platform glyph (chevron-left on iOS, arrow-left on
- * Android) and the word "Back" in brand.tint, at least touchTarget high.
+ * Android) in brand.tint, alone, in a pressable at least touchTarget wide and
+ * high; its screen-reader label is the translated "Back". Only a control that
+ * does something other than go back passes `label` (e.g. "Close"), and that word
+ * shows beside the glyph.
  * Defaults to router.back(); pass onPress to override (e.g. unsaved-changes checks).
  */
 import React from 'react';
@@ -16,7 +19,7 @@ export const BACK_GLYPH = Platform.OS === 'ios' ? 'chevron-left' : 'arrow-left';
 
 export interface HeaderBackButtonProps {
   onPress?: () => void;
-  /** Visible word; "Back" unless the screen needs another verb ("Close"). */
+  /** Word shown beside the glyph and spoken, for a control that is not "Back" ("Close"). Omit to go back. */
   label?: string;
   /** Colour for headers drawn over photos or brand fills. Defaults to brand.tint. */
   color?: string;
@@ -52,9 +55,11 @@ export function HeaderBackButton({ onPress, label: labelProp, color, style, test
       testID={testID}
     >
       <Icon name={BACK_GLYPH} size={iconSize.lg} color={tint} />
-      <Text style={[styles.label, { color: tint }]} maxFontSizeMultiplier={1.6} {...singleLineText()}>
-        {label}
-      </Text>
+      {labelProp === undefined ? null : (
+        <Text style={[styles.label, { color: tint }]} maxFontSizeMultiplier={1.6} {...singleLineText()}>
+          {labelProp}
+        </Text>
+      )}
     </Pressable>
   );
 }

@@ -454,7 +454,7 @@ function DispatchDetailScreenOnline() {
             title: !loading && !error ? tr('dispatch.details.notFoundTitle') : tr('common.dispatch'),
             // Options merge: the loaded page's two-line title must not stay when a later read ends here.
             headerTitle: undefined,
-            headerBackTitle: tr('common.back'),
+            headerLeft: () => <HeaderBackButton />,
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
             headerShadowVisible: false,

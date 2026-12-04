@@ -423,7 +423,7 @@ const makeStyles = (t: ThemeTokens) => ({
 
   // Navigation bar - back button
   // Custom back button (same on every headerless screen): platform glyph,
-  // brand.tint, the word "Back", at least touchTarget in size (§8)
+  // brand.tint, no word beside it, at least touchTarget in size (§8)
   backButton: {
     alignSelf: 'flex-start' as const,
     marginLeft: space.xs,

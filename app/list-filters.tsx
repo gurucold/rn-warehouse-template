@@ -11,6 +11,7 @@ import { AccessibilityInfo, BackHandler, KeyboardAvoidingView, Pressable, Scroll
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { BACK_GLYPH } from '@/components/ui/HeaderBackButton';
 import { ApplyFiltersButton } from '@/features/filters/components/ApplyFiltersButton';
 import { pickerText } from '@/features/filters/components/editors/OptionPicker';
 import { SortEditor } from '@/features/filters/components/editors/SortEditor';
@@ -158,7 +159,7 @@ function SortAndFilterPage({ config }: { config: CountableFilterList }) {
           accessibilityRole="button"
           accessibilityLabel={translate('filters.page.back')}
         >
-          <Icon name="arrow-left" size={iconSize.lg} color={t.brand.tint} />
+          <Icon name={BACK_GLYPH} size={iconSize.lg} color={t.brand.tint} />
         </Pressable>
       ) : (
         <Pressable

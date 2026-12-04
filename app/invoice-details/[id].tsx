@@ -519,7 +519,7 @@ function InvoiceDetailScreenOnline() {
         <Stack.Screen
           options={{
             title: loading ? tr('common.invoice') : loadFailed ? tr('common.invoice') : gone ? tr('invoice.details.deletedGoneTitle') : tr('invoice.details.notFoundTitle'),
-            headerBackTitle: tr('common.back'),
+            headerLeft: () => <HeaderBackButton />,
             headerShown: true,
             headerStyle: styles.navBar,
             headerTintColor: t.brand.tint,

@@ -114,7 +114,7 @@ const makeStyles = (t: ThemeTokens) => ({
   // Full-screen error and not-found states (style guide §13.6)
   // Header back button
   // Custom back button (same on every headerless screen): platform glyph,
-  // brand.tint, the word "Back", at least touchTarget in size (§8)
+  // brand.tint, no word beside it, at least touchTarget in size (§8)
   // Native stack titles accept only font size, weight and colour.
   headerTitle: {
     fontSize: typography.headline.fontSize,
@@ -871,7 +871,7 @@ function GRNDetailScreen() {
             title: !loading && !displayError ? tr('grn.details.notFoundTitle') : tr('common.grn'),
             // Options merge: the loaded page's two-line title must not stay when a later read ends here.
             headerTitle: undefined,
-            headerBackTitle: tr('common.back'),
+            headerLeft: () => <HeaderBackButton />,
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
             headerTintColor: t.brand.tint,
