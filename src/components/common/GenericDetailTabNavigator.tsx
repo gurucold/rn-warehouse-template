@@ -63,8 +63,9 @@ export interface GenericDetailTabNavigatorProps<T extends string = string> {
   iconSize?: number;
   /**
    * On a document's details screen the selected tab is a filled pill in the document's colour, with no underline
-   * (style guide, documentTint), and the row has no line under it: only the change of ground divides it from the
-   * content. Without it the selected tab is brand-tinted and underlined, and a divider closes the row.
+   * (style guide, documentTint), hanging from the card above: square at the row's top edge, rounded below. The row
+   * has no line under it: only the change of ground divides it from the content. Without it the selected tab is
+   * brand-tinted and underlined, and a divider closes the row.
    */
   documentKind?: DocumentKind;
 }
@@ -306,16 +307,19 @@ const styles = StyleSheet.create({
     position: 'relative',
     marginBottom: space.xs,
   },
+  // From the cell's top, which is the row's top (no padding or margin above the cells), so the card's colour runs
+  // straight down into the selected tab.
   pill: {
     position: 'absolute',
-    top: space.xs,
+    top: 0,
     bottom: space.xs,
     left: space.xs,
     right: space.xs,
-    borderRadius: radius.field,
+    borderBottomLeftRadius: radius.field,
+    borderBottomRightRadius: radius.field,
   },
   // The icon stands space.sm below the cell's top at its closest (large text): the selected badge rises no
-  // further than the pill's edge, so none of it lies off the fill.
+  // higher than space.xs below that top, so it stays well on the fill.
   pillBadge: {
     top: space.xs - space.sm,
   },
