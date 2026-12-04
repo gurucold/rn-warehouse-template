@@ -6,12 +6,11 @@
 
 import React from 'react';
 import { View, ScrollView } from 'react-native';
-import { useTokens } from '@/hooks/useTheme';
 import {
   useOverviewStyles,
   useOverviewColors,
   ParticipantsCard,
-  InfoChip,
+  LabelValueCard,
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
@@ -101,7 +100,6 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
 }) => {
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
-  const t = useTokens();
   const isOneTime = pricing_mode?.toUpperCase() === 'ONE_TIME';
 
   return (
@@ -143,33 +141,19 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
         </>
       )}
 
-      {/* SECTION: VEHICLE INFORMATION */}
-      {registration && (
-        <>
-          <SectionHeader title={tr('grn.overview.vehicle')} inset={false} />
-          <View style={overviewStyles.chipsCard}>
-            <InfoChip
-              icon="truck-outline"
-              label={registration}
-              iconColor={t.status.neutral.text}
-            />
-          </View>
-        </>
-      )}
-
-      {/* SECTION: BILLING TYPE */}
-      {pricing_mode && (
-        <>
-          <SectionHeader title={tr('grn.overview.billing')} inset={false} />
-          <View style={overviewStyles.chipsCard}>
-            <InfoChip
-              icon={isOneTime ? 'calendar-check' : 'calendar-sync'}
-              label={isOneTime ? tr('grn.overview.oneTimeCharge') : tr('grn.overview.monthlyRecurring')}
-              iconColor={t.status.neutral.text}
-            />
-          </View>
-        </>
-      )}
+      {/* SECTION: VEHICLE AND BILLING (one card; a row with no value is left out, and the card when both are) */}
+      <LabelValueCard
+        testID="grn-overview-facts"
+        rows={[
+          { key: 'vehicle', icon: 'truck-outline', label: tr('grn.overview.vehicle'), value: registration },
+          {
+            key: 'billing',
+            icon: isOneTime ? 'calendar-check' : 'calendar-sync',
+            label: tr('grn.overview.billing'),
+            value: pricing_mode ? (isOneTime ? tr('grn.overview.oneTimeCharge') : tr('grn.overview.monthlyRecurring')) : null,
+          },
+        ]}
+      />
 
       {/* SECTION: RATES (the rate each item is invoiced at; the GRN-only rates on a server without migration 88) */}
       {ratesNeedConnection ? (
