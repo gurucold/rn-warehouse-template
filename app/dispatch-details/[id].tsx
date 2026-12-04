@@ -12,8 +12,8 @@
  * - 44pt minimum touch targets
  */
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { View, Text, Platform, Pressable } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Platform } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
@@ -23,7 +23,7 @@ import { useFocusEffect } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
-import { Button } from '@/components/ui/Button';
+import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
@@ -95,17 +95,10 @@ const makeStyles = (t: ThemeTokens) => ({
   tabContent: {
     flex: 1,
   },
+  // The native bar's title on the loading, not found and failed pages.
   headerTitle: {
     ...typography.headline,
     color: t.text.primary,
-    textAlign: 'center' as const,
-  },
-  // The loaded page's own title block: the title and date, and the customer under them. The navigator's centre slot
-  // shrinks to the room between Back and Edit; the block shrinks with it, so a long name ends in "…".
-  headerTitleContainer: { flexShrink: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
-  headerSubtitle: {
-    ...typography.caption1,
-    color: t.text.secondary,
     textAlign: 'center' as const,
   },
 });
@@ -618,58 +611,45 @@ function DispatchDetailScreenOnline() {
     <>
       <Stack.Screen
         options={{
-          headerShown: true,
-          headerStyle: { backgroundColor: t.surface.header },
-          headerShadowVisible: false,
-          headerTintColor: t.brand.tint,
-          headerTitleAlign: 'center',
+          // The page draws its own top (DocumentCardTop); the loading, not found and failed pages set the bar back.
+          headerShown: false,
+          title: screenTitle,
           // Not while a delete runs (the swipe back, and the button below)
           gestureEnabled: !isDeleting,
-          // Custom back button to ensure it always works; while a delete runs it does nothing, or warns first when
-          // the server is asked what became of a delete that got no answer
-          headerLeft: () => (
-            <HeaderBackButton onPress={isCheckingDelete ? leaveWhileChecking : isDeleting ? () => {} : undefined} />
-          ),
-          // Edit is at the end of the header, so it can be reached from any tab.
-          headerRight: () =>
-            canUpdate && !isDeleted && dispatch.imported !== true ? (
-              <Button
-                type="tertiary"
-                onPress={handleEditDispatch}
-                disabled={isDeleting || isCheckingDelete}
-              >
-                {tr('common.edit')}
-              </Button>
-            ) : null,
-          headerTitle: () => (
-            <View style={styles.headerTitleContainer} accessible accessibilityRole="header" accessibilityLabel={headingLabel}>
-              <Text style={styles.headerTitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                {titleLine}
-              </Text>
-              {customerName ? (
-                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
-                  {customerName}
-                </Text>
-              ) : null}
-            </View>
-          ),
         }}
       />
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
+
+      {/* Outside the locked page, so Back still asks while the answer of a delete is being checked. */}
+      <DocumentCardTop
+        kind="dispatch"
+        // Back always works; while a delete runs it does nothing, or warns first when the server is asked what became
+        // of a delete that got no answer
+        onBack={isCheckingDelete ? leaveWhileChecking : isDeleting ? () => {} : undefined}
+        titleLine={titleLine}
+        subtitle={customerName}
+        headingLabel={headingLabel}
+        // Edit is at the end of the top, so it can be reached from any tab.
+        endAction={
+          canUpdate && !isDeleted && dispatch.imported !== true
+            ? { label: tr('common.edit'), onPress: handleEditDispatch, disabled: isDeleting || isCheckingDelete }
+            : null
+        }
+        summary={
+          <DispatchHeroHeader
+            total_items={statistics.total_items}
+            total_quantity={statistics.total_dispatched_qty}
+            packaging={itemTotals(items).packaging}
+            imported={dispatch.imported === true}
+          />
+        }
+      />
 
       {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
       <View
         style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
         pointerEvents={isCheckingDelete ? 'none' : 'auto'}
       >
-        {/* Hero Header - Quick Stats Only */}
-        <DispatchHeroHeader
-          total_items={statistics.total_items}
-          total_quantity={statistics.total_dispatched_qty}
-          packaging={itemTotals(items).packaging}
-          imported={dispatch.imported === true}
-        />
-
         {isCheckingDelete ? <LostAnswerStrip kind="delete" testID="dispatch-details-checking-delete" /> : null}
 
         {/* Tab Navigator */}

@@ -1,10 +1,10 @@
 /**
  * DispatchHeroHeader Component (SAP Fiori object header)
  *
- * Object page header on surface.card (docs/STYLE_GUIDE.md §13.8):
- * the status tag, then key facts (items and bags). The number, date and
- * customer are in the top bar, whose title is the screen's heading.
- * Never brand-filled.
+ * Object page header on the dispatch's card colour (documentTint.dispatch,
+ * docs/STYLE_GUIDE.md §13.8): the status tag, then key facts (items and bags)
+ * in their own chips. The number, date and customer are on the card's tab
+ * above it, the screen's heading. Never brand-filled.
  */
 
 import React from 'react';
@@ -19,6 +19,7 @@ import { t as tr } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
+import { CARD_EDGE } from '@/components/common/DocumentCardTop';
 
 // ============================================================================
 // TYPES - Using snake_case to match backend
@@ -40,10 +41,16 @@ export const HEADER_TEXT_CAP = 1.5;
 
 const makeStyles = (t: ThemeTokens) => ({
   surface: {
-    backgroundColor: t.surface.card,
+    backgroundColor: t.documentTint.dispatch.background,
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.md,
     paddingBottom: space.lg,
+    // The body of a card whose head, a tab in the same colour, holds the screen's title above it (DocumentCardTop).
+    // Its top edge carries the card's edge line; the tab covers it where the two join.
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    borderTopWidth: CARD_EDGE,
+    borderTopColor: t.border.separator,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
