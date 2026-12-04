@@ -19,7 +19,7 @@ import {
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { flatCardEdge, useDocumentGround, useFillOnGround, useInDocumentContent } from '@/components/common/documentContent';
+import { flatCardEdge, useContentStyles, useDocumentGround, useFillOnGround, useInDocumentContent } from '@/components/common/documentContent';
 
 
 // =============================================================================
@@ -260,7 +260,7 @@ const makeOverviewColorStyles = (t: ThemeTokens) => ({
  * flat card; elsewhere (the customer page) it keeps its shadow.
  */
 export function useOverviewColors() {
-  const styles = useThemedStyles(makeOverviewColorStyles);
+  const styles = useContentStyles(makeOverviewColorStyles);
   const t = useTokens();
   const flat = useInDocumentContent();
   const ground = useDocumentGround();

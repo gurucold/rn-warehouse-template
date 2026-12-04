@@ -30,7 +30,7 @@ import {
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { HeaderCell, OpenBar, RowChevron, makeTableStyles } from '@/components/common/DetailTable';
-import { useDocumentGround, useInDocumentContent } from '@/components/common/documentContent';
+import { useContentStyles, useDocumentGround, useInDocumentContent } from '@/components/common/documentContent';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t } from '@/i18n';
 import { iconSize, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
@@ -171,7 +171,7 @@ export function DataTable<TData extends RowData>({
   flatListProps,
   bodyScroll = false,
 }: DataTableProps<TData>) {
-  const styles = useThemedStyles(makeTableStyles);
+  const styles = useContentStyles(makeTableStyles);
   // Under a document's tabs every card is flat: the one-piece card loses its shadow there.
   const flatCard = useInDocumentContent();
   const ground = useDocumentGround();

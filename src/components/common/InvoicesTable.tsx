@@ -25,7 +25,7 @@ import { formatCurrency, formatDate, formatSpokenDate, toDate } from '@/utils/fo
 import { t as tr, formatIdentifier } from '@/i18n';
 import type { InvoiceRow, InvoiceTable } from './invoiceTable';
 import { makeTableStyles, useTableLayout, ONE_LINE, numberColumnWidth } from './DetailTable';
-import { useDocumentGround } from '@/components/common/documentContent';
+import { useContentStyles, useDocumentGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { invoiceLabelOf } from '@/utils/invoiceLabel';
@@ -112,7 +112,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   loadingText,
   testIDPrefix,
 }) => {
-  const styles = useThemedStyles(makeTableStyles);
+  const styles = useContentStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const ground = useDocumentGround();
   const t = useTokens();

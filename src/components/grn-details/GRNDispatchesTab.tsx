@@ -41,7 +41,7 @@ import {
   useStackedWhen,
   useTableLayout,
 } from '@/components/common/DetailTable';
-import { useDocumentGround, useFillOnGround } from '@/components/common/documentContent';
+import { useContentStyles, useDocumentGround, useFillOnGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
@@ -150,7 +150,7 @@ interface DispatchLinesProps {
 
 /** The lines under an open item: Dispatch | Date | Bags (the date under the number when stacked), each opens the dispatch. */
 const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, widths, onViewDispatch }) => {
-  const styles = useThemedStyles(makeTableStyles);
+  const styles = useContentStyles(makeTableStyles);
   const { date: dateWidth, lineBags: lineBagsWidth, nestedStacked } = widths;
 
   const columns = useMemo(
@@ -215,7 +215,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   onRetry,
   onViewDispatch = openDispatch,
 }) => {
-  const styles = useThemedStyles(makeTableStyles);
+  const styles = useContentStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const ground = useDocumentGround();
   const onGround = useFillOnGround();

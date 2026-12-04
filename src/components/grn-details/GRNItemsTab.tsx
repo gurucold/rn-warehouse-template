@@ -40,7 +40,7 @@ import {
   useStackedWhen,
   useTableLayout,
 } from '@/components/common/DetailTable';
-import { useDocumentGround } from '@/components/common/documentContent';
+import { useContentStyles, useDocumentGround, useFillOnGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
@@ -204,9 +204,10 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   removedLotIds = [],
   grnNumber,
 }) => {
-  const styles = useThemedStyles(makeTableStyles);
+  const styles = useContentStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const ground = useDocumentGround();
+  const onGround = useFillOnGround();
   const t = useTokens();
   const screen = useTableLayout();
   // The dispatches of a lot need the server (WH-381): the button stays, disabled, with its reason under it.
@@ -355,7 +356,13 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             <Pressable
               onPress={() => onViewItemDispatches(item)}
               disabled={needsConnection}
-              style={({ pressed }) => [own.action, pressed && !needsConnection && own.actionPressed, needsConnection && own.actionOff]}
+              style={({ pressed }) => [
+                own.action,
+                pressed && !needsConnection && own.actionPressed,
+                // The open lot's panel is the ground's colour here.
+                pressed && !needsConnection && onGround !== undefined && { backgroundColor: onGround },
+                needsConnection && own.actionOff,
+              ]}
               accessibilityRole="button"
               accessibilityLabel={needsConnection ? needsConnectionLabel(tr('grn.detailsTable.viewDispatches')) : tr('grn.detailsTable.viewDispatches')}
               accessibilityHint={tr('grn.detailsTable.viewDispatchesHint')}

@@ -26,7 +26,7 @@ import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { useInDocumentContent } from '@/components/common/documentContent';
+import { useContentStyles, useInDocumentContent } from '@/components/common/documentContent';
 import {
   DotLine,
   HeaderCell,
@@ -126,7 +126,7 @@ export interface GrnItemRatesProps {
 }
 
 export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEdit = false, imported = false, fallbackRates, packaging, packagingByLot }: GrnItemRatesProps) {
-  const table = useThemedStyles(makeTableStyles);
+  const table = useContentStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const th = useTokens();
   // On GRN details the card is flat; on the GRN review step it keeps its shadow.
