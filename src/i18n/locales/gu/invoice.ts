@@ -388,7 +388,7 @@ export const invoice: Translation<typeof source> = {
     // Gujarati draft (glossary): under a discount or zero-charge reason, who set it and when.
     setBy: 'નક્કી કરનાર: {{name}}, {{date}}',
     titleNumber: 'ઇન્વૉઇસ {{number}}',
-    subtitleWithGrn: '{{date}} · આવક પાવતી {{number}}',
+    titleWithDate: '{{title}} · {{date}}',
     notFoundTitle: 'ઇન્વૉઇસ મળ્યું નથી',
     notFoundMessage: 'આ ઇન્વૉઇસ ડિલીટ થયું હશે, અથવા તમને તે જોવાની પરવાનગી નહીં હોય.',
     loadFailedTitle: 'ઇન્વૉઇસ લોડ કરી શકાયું નથી',

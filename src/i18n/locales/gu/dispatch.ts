@@ -439,6 +439,7 @@ export const dispatch: Translation<typeof source> = {
   },
   // The page of one saved dispatch
   details: {
+    titleWithDate: '{{title}} · {{date}}',
     notFoundTitle: 'જાવક મળી નથી',
     notFoundMessage: 'કદાચ તે ડિલીટ થઈ ગઈ છે. જાવકની યાદી પર પાછા જાઓ.',
     loadFailedTitle: 'જાવક લોડ કરી શકાઈ નથી',

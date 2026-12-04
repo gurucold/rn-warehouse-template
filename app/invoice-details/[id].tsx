@@ -58,7 +58,7 @@ import type { ThemeTokens } from '@/theme/tokens';
 
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
-import { formatDate } from '@/utils/formatters';
+import { formatDate, formatSpokenDate } from '@/utils/formatters';
 import { parseChargingRule } from '@/features/charging/chargingRule';
 import { buildInvoiceLineItems, relatedDispatchDocuments } from '@/features/invoice/utils/invoiceLineItems';
 import { t as tr, formatIdentifier } from '@/i18n';
@@ -70,13 +70,6 @@ import { PaymentsTab } from '@/features/payments/PaymentsTab';
 // ============================================================================
 // STYLES
 // ============================================================================
-
-/** "29 Sep 2026 · GRN WMWM8881" breaks only after "·": a date or "GRN <number>" never splits. */
-const keepParts = (text: string): string =>
-  text
-    .split(' · ')
-    .map((part) => part.replace(/ /g, '\u00A0'))
-    .join('\u00A0· ');
 const makeStyles = (t: ThemeTokens) => ({
   container: { flex: 1, backgroundColor: t.background.base },
   centerContainer: {
@@ -87,13 +80,14 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   tabContent: { flex: 1 },
   navBar: { backgroundColor: t.surface.header },
-  headerTitleContainer: { alignItems: 'center' as const, justifyContent: 'center' as const },
+  // The title and date, and the customer under them. The navigator's centre slot shrinks to the room between Back
+  // and Edit; the block shrinks with it, so a long name ends in "…".
+  headerTitleContainer: { flexShrink: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
   headerTitle: { ...typography.headline, color: t.text.primary, textAlign: 'center' as const },
   headerSubtitle: {
     ...typography.caption1,
     color: t.text.secondary,
     textAlign: 'center' as const,
-    maxWidth: 220,
   },
 });
 
@@ -529,6 +523,8 @@ function InvoiceDetailScreenOnline() {
             headerShown: true,
             headerStyle: styles.navBar,
             headerTintColor: t.brand.tint,
+            // Options merge: the loaded page's two-line title must not stay when a later read ends here.
+            headerTitle: undefined,
           }}
         />
         <View style={styles.container}>
@@ -594,15 +590,23 @@ function InvoiceDetailScreenOnline() {
     invoice.summary?.total_items ??
     lineItems.length;
 
-  // Date per style guide §12.3, e.g. "09/10/26"
-  const formattedDate = formatDate(invoice.invoice_date || new Date());
-
-
-  const grnNumber = invoice.gr_no || invoice.grn?.number;
   const customerName = invoice.customer?.name || invoice.invoice_customer_name;
   const isCancelled = !!invoice.cancelled_at;
   // WH-180: an imported invoice is read-only: no Edit, Cancel or Delete. Recording a payment stays.
   const isImported = invoice.imported === true;
+
+  // The bar's first line is the title and the invoice date; the customer is on the line under it.
+  const screenTitle = tr('invoice.details.titleNumber', { number: formatIdentifier(invoiceLabelOf(invoice.invoice_label, invoice.invoice_number)) });
+  // Date per style guide §12.3, e.g. "09/10/26"
+  const writtenDate = formatDate(invoice.invoice_date);
+  const shownDate = writtenDate === '—' ? '' : writtenDate;
+  const barCustomerName = customerName?.trim() ?? '';
+  // No-break spaces inside the title and before the "·": when both do not fit, the date alone goes below.
+  const noBreak = String.fromCharCode(160);
+  const titleLine = shownDate
+    ? tr('invoice.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
+    : screenTitle;
+  const headingLabel = [screenTitle, shownDate ? formatSpokenDate(invoice.invoice_date) : '', barCustomerName].filter(Boolean).join(', ');
 
   return (
     <>
@@ -635,15 +639,16 @@ function InvoiceDetailScreenOnline() {
               style={styles.headerTitleContainer}
               accessible
               accessibilityRole="header"
-              accessibilityLabel={tr('invoice.details.titleNumber', { number: formatIdentifier(invoiceLabelOf(invoice.invoice_label, invoice.invoice_number)) })}
+              accessibilityLabel={headingLabel}
             >
               <Text style={styles.headerTitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                {tr('invoice.details.titleNumber', { number: formatIdentifier(invoiceLabelOf(invoice.invoice_label, invoice.invoice_number)) })}
+                {titleLine}
               </Text>
-              {/* Two lines when the date and the GRN number do not fit on one: the number is never cut. */}
-              <Text style={styles.headerSubtitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                {keepParts(grnNumber ? tr('invoice.details.subtitleWithGrn', { date: formattedDate, number: formatIdentifier(grnNumber) }) : formattedDate)}
-              </Text>
+              {barCustomerName ? (
+                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
+                  {barCustomerName}
+                </Text>
+              ) : null}
             </View>
           ),
         }}

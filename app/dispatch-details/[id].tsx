@@ -61,6 +61,7 @@ import { deleteDispatchImage, uploadDispatchImage } from '@/features/dispatch/se
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
 import { t as tr, formatIdentifier } from '@/i18n';
+import { formatDate, formatSpokenDate } from '@/utils/formatters';
 import { serverText } from '@/utils/serverText';
 import { loadFailureText } from '@/utils/loadFailureText';
 import { photoAddFailure } from '@/utils/photoUploadError';
@@ -97,6 +98,14 @@ const makeStyles = (t: ThemeTokens) => ({
   headerTitle: {
     ...typography.headline,
     color: t.text.primary,
+    textAlign: 'center' as const,
+  },
+  // The loaded page's own title block: the title and date, and the customer under them. The navigator's centre slot
+  // shrinks to the room between Back and Edit; the block shrinks with it, so a long name ends in "…".
+  headerTitleContainer: { flexShrink: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
+  headerSubtitle: {
+    ...typography.caption1,
+    color: t.text.secondary,
     textAlign: 'center' as const,
   },
 });
@@ -443,6 +452,8 @@ function DispatchDetailScreenOnline() {
         <Stack.Screen
           options={{
             title: !loading && !error ? tr('dispatch.details.notFoundTitle') : tr('common.dispatch'),
+            // Options merge: the loaded page's two-line title must not stay when a later read ends here.
+            headerTitle: undefined,
             headerBackTitle: tr('common.back'),
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
@@ -591,6 +602,18 @@ function DispatchDetailScreenOnline() {
     needsConnection: img.needs_connection === true,
   }));
 
+  // The bar's first line is the title and the dispatch date; the customer is on the line under it.
+  const screenTitle = [tr('common.dispatch'), formatIdentifier(dispatch.disp_no)].filter(Boolean).join(' ');
+  const writtenDate = formatDate(dispatch.disp_date);
+  const shownDate = writtenDate === '—' ? '' : writtenDate;
+  const customerName = dispatch.customer_details?.name?.trim() ?? '';
+  // No-break spaces inside the title and before the "·": when both do not fit, the date alone goes below.
+  const noBreak = String.fromCharCode(160);
+  const titleLine = shownDate
+    ? tr('dispatch.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
+    : screenTitle;
+  const headingLabel = [screenTitle, shownDate ? formatSpokenDate(dispatch.disp_date) : '', customerName].filter(Boolean).join(', ');
+
   return (
     <>
       <Stack.Screen
@@ -619,9 +642,16 @@ function DispatchDetailScreenOnline() {
               </Button>
             ) : null,
           headerTitle: () => (
-            <Text style={styles.headerTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
-              {[tr('common.dispatch'), formatIdentifier(dispatch.disp_no)].filter(Boolean).join(' ')}
-            </Text>
+            <View style={styles.headerTitleContainer} accessible accessibilityRole="header" accessibilityLabel={headingLabel}>
+              <Text style={styles.headerTitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>
+                {titleLine}
+              </Text>
+              {customerName ? (
+                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
+                  {customerName}
+                </Text>
+              ) : null}
+            </View>
           ),
         }}
       />

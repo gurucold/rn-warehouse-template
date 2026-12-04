@@ -440,6 +440,7 @@ export const dispatch = {
   },
   // The page of one saved dispatch
   details: {
+    titleWithDate: '{{title}} · {{date}}',
     notFoundTitle: 'Dispatch not found',
     notFoundMessage: 'It may have been deleted. Go back to the dispatch list.',
     loadFailedTitle: "Couldn't load the dispatch",
