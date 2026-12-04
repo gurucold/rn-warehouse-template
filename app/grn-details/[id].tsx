@@ -1050,6 +1050,7 @@ function GRNDetailScreen() {
 
         {/* Hero Header - Quick Stats */}
         <GRNHeroHeader
+          gr_no={grn.gr_no}
           total_qty={statistics.total_qty}
           total_stock={statistics.total_stock}
           total_dispatched={statistics.total_dispatched}

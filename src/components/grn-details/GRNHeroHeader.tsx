@@ -4,7 +4,8 @@
  * Sits on surface.card: a stock status tag (icon plus word), the three key
  * quantities, and a segmented bar showing how the received quantity splits into
  * stock and dispatched. The number, date and customer are in the title bar,
- * which is the screen's heading.
+ * which is the screen's heading; a GRN not sent yet also says here that its
+ * number comes when it is sent.
  */
 
 import React from 'react';
@@ -23,6 +24,8 @@ import { t as tr } from '@/i18n';
 // TYPES
 // ============================================================================
 interface GRNHeroHeaderProps {
+  /** Empty for a GRN not sent yet; the number itself is shown by the title bar. */
+  gr_no: string | null | undefined;
   total_qty: number;
   total_stock: number;
   total_dispatched: number;
@@ -48,12 +51,13 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.border.divider,
   },
-  importedTag: { marginTop: space.sm },
+  pending: { ...typography.footnote, color: t.text.secondary },
+  /** Space above a row of the summary that has another row over it. */
+  belowRow: { marginTop: space.sm },
   facts: {
     flexDirection: 'row' as const,
     gap: space.sm,
   },
-  factsBelowTag: { marginTop: space.sm },
   fact: { flex: 1 },
   factLabel: { ...typography.footnote, color: t.text.secondary },
   factValue: {
@@ -91,6 +95,7 @@ const makeStyles = (t: ThemeTokens) => ({
 // COMPONENT
 // ============================================================================
 export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
+  gr_no,
   total_qty,
   total_stock,
   total_dispatched,
@@ -111,6 +116,9 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   // Fully dispatched is neutral; otherwise the app-wide low-stock rule.
   const stockStatus = getGRNStockStatus(safeStock, safeQty);
 
+  // A GRN not sent yet has no number: say when it gets one (design 10.3).
+  const numberPending = !gr_no?.trim();
+
   const stockSegmentColor = t.chart[0];
   const dispatchSegmentColor = t.chart[1];
 
@@ -122,14 +130,25 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
 
   return (
     <View style={[styles.container, compact && styles.containerCompact]}>
+      {numberPending ? (
+        <Text style={styles.pending} accessibilityLabel={tr('offline.offlineNew.heroNumberPendingSpoken')} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
+          {tr('offline.offlineNew.heroNumberPending')}
+        </Text>
+      ) : null}
+
       {stockStatus && (
-        <StatusTag status={stockStatus.status} label={stockStatus.label} icon={stockStatus.icon} />
+        <StatusTag
+          status={stockStatus.status}
+          label={stockStatus.label}
+          icon={stockStatus.icon}
+          style={numberPending ? styles.belowRow : undefined}
+        />
       )}
 
-      {imported ? <ImportedTag style={stockStatus ? styles.importedTag : undefined} testID="grn-imported-tag" /> : null}
+      {imported ? <ImportedTag style={numberPending || stockStatus ? styles.belowRow : undefined} testID="grn-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.facts, (stockStatus !== null || imported) && styles.factsBelowTag]}>
+      <View style={[styles.facts, (numberPending || stockStatus !== null || imported) && styles.belowRow]}>
         {facts.map(fact => (
           <View
             key={fact.key}
