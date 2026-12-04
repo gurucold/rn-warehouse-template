@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, Platform, type BoxShadowValue, type LayoutRectangle } from 'react-native';
+import { View, Platform } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
@@ -63,10 +63,10 @@ import {
 } from '@/components/grn-details';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { parseOrderEffects, previewDeleteGrn, withOrderEffects } from '@/services/orderEffects';
-import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { Button } from '@/components/ui/Button';
 import { subscribeCopyChanges } from '@/features/phone-copy/copyChanges';
 import type { EntityName } from '@/features/phone-copy/copySchema';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
@@ -96,19 +96,6 @@ import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentAc
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
 const log = createLogger('grn');
-/** Width of the card's edge line (the summary's top line is the same width, in GRNHeroHeader). */
-const CARD_EDGE = 1;
-
-/** A theme shadow level as a box shadow: the token's offset, blur and colour at the token's opacity. */
-function boxShadowOf(level: ThemeTokens['shadow'][number]): BoxShadowValue {
-  const alpha = Math.round(Math.max(0, Math.min(1, level.shadowOpacity)) * 255).toString(16).padStart(2, '0');
-  return {
-    offsetX: level.shadowOffset.width,
-    offsetY: level.shadowOffset.height,
-    blurRadius: level.shadowRadius,
-    color: `${level.shadowColor}${alpha}`,
-  };
-}
 
 const makeStyles = (t: ThemeTokens) => ({
   container: {
@@ -134,73 +121,7 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: typography.headline.fontWeight,
     color: t.text.primary,
   },
-  // The loaded page draws its own top (the native bar cannot let the summary's shadow reach up beside the title):
-  // two equal flat squares on the page's ground, and between them the title's tab, the head of one raised card whose
-  // body is the summary. The tab keeps space.sm from each square and starts space.xs under the status bar.
-  cardTop: { backgroundColor: t.background.base },
-  headRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    paddingHorizontal: space.sm,
-    paddingTop: space.xs,
-  },
-  // The side of both squares is set where they are drawn (see squareSide).
-  square: {
-    paddingRight: 0,
-    paddingHorizontal: 0,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-    borderRadius: radius.field,
-    backgroundColor: t.surface.card,
-  },
-  emptySquareRoom: { width: touchTarget },
-  editSquareButton: {
-    paddingHorizontal: space.xs,
-    borderRadius: radius.field,
-  },
-  // An unseen copy of the Edit word in the button's own text style, free to take its natural width.
-  editWordProbe: {
-    position: 'absolute' as const,
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row' as const,
-    opacity: 0,
-  },
-  editWord: { ...typography.callout, fontWeight: fontWeight.medium },
-  headerTab: {
-    flex: 1,
-    alignSelf: 'stretch' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    marginHorizontal: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderTopLeftRadius: radius.card,
-    borderTopRightRadius: radius.card,
-    // Where a shadow cannot show (dark theme), this edge line still raises the card off the ground.
-    borderTopWidth: CARD_EDGE,
-    borderLeftWidth: CARD_EDGE,
-    borderRightWidth: CARD_EDGE,
-    borderColor: t.border.separator,
-    backgroundColor: t.documentTint.grn.background,
-  },
-  // Inside the summary's own tree, over its top edge line between the tab's two side lines: head and body join with
-  // no line. Taller than the line, in the summary's own colour, so pixel rounding cannot leave a sliver of it.
-  joinCover: { position: 'absolute' as const, top: 0, height: space.xxs, backgroundColor: t.documentTint.grn.background },
-  headerTitleText: { textAlign: 'center' as const, color: t.documentTint.grn.text },
-  // The card's shadow, drawn behind both its parts so that neither part's shadow falls on the other.
-  cardShadow: {
-    position: 'absolute' as const,
-    borderTopLeftRadius: radius.card,
-    borderTopRightRadius: radius.card,
-    boxShadow: [boxShadowOf(t.shadow[3])],
-  },
-  headerSubtitle: {
-    ...typography.caption1,
-    color: t.documentTint.grn.textSecondary,
-    textAlign: 'center' as const,
-  },
+  // The loaded page draws its own top (DocumentCardTop); the loading, not found and failed pages keep the native bar.
   editNote: {
     paddingHorizontal: space.lg,
   },
@@ -237,12 +158,6 @@ function GRNDetailScreen() {
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
-  // The natural width of the Edit word, which can make the two top squares larger than touchTarget.
-  const [editWordWidth, setEditWordWidth] = useState(0);
-  // Where the card's two parts are drawn, so its shadow can be laid behind both.
-  const [headRowFrame, setHeadRowFrame] = useState<LayoutRectangle | null>(null);
-  const [tabFrame, setTabFrame] = useState<LayoutRectangle | null>(null);
-  const [summaryFrame, setSummaryFrame] = useState<LayoutRectangle | null>(null);
 
   // State
   const [activeTab, setActiveTab] = useGRNDetailTab(id, tab);
@@ -1068,20 +983,6 @@ function GRNDetailScreen() {
     : screenTitle;
   const headingLabel = [screenTitle, shownDate ? formatSpokenDate(grn.date) : '', customerName].filter(Boolean).join(', ');
   const editOffered = canEdit && grn.imported !== true;
-  // Back and Edit stand in equal squares: touchTarget, or the Edit word with space.xs each side where that is wider.
-  const squareSide = editOffered ? Math.max(touchTarget, Math.ceil(editWordWidth) + 2 * space.xs) : touchTarget;
-  const squareSize = { width: squareSide, height: squareSide, minWidth: squareSide, minHeight: squareSide };
-  // Where the tab stands on the summary (no age strip or notice between them), the summary's top line goes from
-  // under the tab's left side line to under its right one; it stays beside the tab and meets the side lines.
-  const tabLeft = headRowFrame && tabFrame ? headRowFrame.x + tabFrame.x : null;
-  const tabJoinsSummary =
-    headRowFrame && tabFrame && summaryFrame
-      ? Math.abs(headRowFrame.y + tabFrame.y + tabFrame.height - summaryFrame.y) <= CARD_EDGE
-      : false;
-  const joinCover =
-    tabJoinsSummary && tabFrame && summaryFrame && tabLeft !== null
-      ? { left: tabLeft - summaryFrame.x + CARD_EDGE, width: Math.max(tabFrame.width - 2 * CARD_EDGE, 0) }
-      : null;
 
   return (
     <>
@@ -1099,76 +1000,28 @@ function GRNDetailScreen() {
         style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
         pointerEvents={deleteChecking ? 'none' : 'auto'}
       >
-        <View style={[styles.cardTop, { paddingTop: insets.top }]}>
-          {/* The card's shadow, behind both of its parts. */}
-          {headRowFrame && tabFrame ? (
-            <View
-              pointerEvents="none"
-              style={[styles.cardShadow, { left: headRowFrame.x + tabFrame.x, top: headRowFrame.y + tabFrame.y, width: tabFrame.width, height: tabFrame.height }]}
-            />
-          ) : null}
-          {summaryFrame ? (
-            <View
-              pointerEvents="none"
-              style={[styles.cardShadow, { left: summaryFrame.x, top: summaryFrame.y, width: summaryFrame.width, height: summaryFrame.height }]}
-            />
-          ) : null}
-          <View style={styles.headRow} onLayout={e => setHeadRowFrame(e.nativeEvent.layout)}>
-            {/* Back always returns, even after a deep link. It does nothing while the GRN is being deleted. */}
-            <HeaderBackButton
-              style={[styles.square, squareSize]}
-              onPress={() => {
-                if (deleteChecking) askToLeaveDuringCheck();
-                else if (!deleteRunningRef.current) router.back();
-              }}
-            />
-            <View
-              style={styles.headerTab}
-              onLayout={e => setTabFrame(e.nativeEvent.layout)}
-              accessible
-              accessibilityRole="header"
-              accessibilityLabel={headingLabel}
-            >
-              <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                {titleLine}
-              </Text>
-              {customerName ? (
-                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
-                  {customerName}
-                </Text>
-              ) : null}
-            </View>
-            {/* Edit is at the end of the top, so it can be reached from any tab. Without it, an empty square's room keeps the tab centred. */}
-            {editOffered ? (
-              <View style={[styles.square, squareSize]}>
-                <Button
-                  type="tertiary"
-                  testID="grn-details-edit"
-                  onPress={handleEditGRN}
-                  disabled={editDisabled}
-                  accessibilityLabel={editA11yLabel}
-                  style={{ ...styles.editSquareButton, ...squareSize }}
-                >
-                  {tr('common.edit')}
-                </Button>
-              </View>
-            ) : (
-              <View style={styles.emptySquareRoom} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />
-            )}
-          </View>
-          {/* Measured apart from the squares, so their side never feeds back into the measure. */}
-          {editOffered ? (
-            <View style={styles.editWordProbe} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-              <Text style={styles.editWord} numberOfLines={1} onLayout={e => setEditWordWidth(e.nativeEvent.layout.width)}>
-                {tr('common.edit')}
-              </Text>
-            </View>
-          ) : null}
-          <CustomerAgeStrip />
-          {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
-
-          {/* Hero Header - Quick Stats: the card's body */}
-          <View onLayout={e => setSummaryFrame(e.nativeEvent.layout)}>
+        <DocumentCardTop
+          kind="grn"
+          // Back always returns, even after a deep link. It does nothing while the GRN is being deleted.
+          onBack={() => {
+            if (deleteChecking) askToLeaveDuringCheck();
+            else if (!deleteRunningRef.current) router.back();
+          }}
+          titleLine={titleLine}
+          subtitle={customerName}
+          headingLabel={headingLabel}
+          endAction={
+            editOffered
+              ? { label: tr('common.edit'), onPress: handleEditGRN, disabled: editDisabled, accessibilityLabel: editA11yLabel, testID: 'grn-details-edit' }
+              : null
+          }
+          between={
+            <>
+              <CustomerAgeStrip />
+              {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
+            </>
+          }
+          summary={
             <GRNHeroHeader
               gr_no={grn.gr_no}
               total_qty={statistics.total_qty}
@@ -1176,11 +1029,8 @@ function GRNDetailScreen() {
               total_dispatched={statistics.total_dispatched}
               imported={grn.imported === true}
             />
-            {joinCover ? (
-              <View pointerEvents="none" style={[styles.joinCover, { left: joinCover.left, width: joinCover.width }]} />
-            ) : null}
-          </View>
-        </View>
+          }
+        />
         {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
         <ReplacedStrip
           entries={grn.replacements ?? []}
