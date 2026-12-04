@@ -2,17 +2,17 @@
  * GRNHeroHeader: the object page header of a GRN (style guide §13.8, §14.2).
  *
  * Sits on the GRN's card colour (documentTint.grn, the same for every stock
- * state): the three key quantities, and, in a light panel in ordinary colours,
- * the legend and a segmented bar showing how the received quantity splits into
- * stock and dispatched (the percentages say the state; no stock tag). The number, date and customer are in the title bar, which is the
+ * state) and uses only the card's own colours: the three key quantities, a bar
+ * showing how the received quantity splits into stock (accent) and dispatched
+ * (track), and under it a label at each end (the percentages say the state; no
+ * stock tag). The number, date and customer are in the title bar, which is the
  * screen's heading; a GRN not sent yet also says here that its number comes when
  * it is sent.
  */
 
 import React from 'react';
 import { View, Text, useWindowDimensions } from 'react-native';
-import { FioriSegmentedProgress } from '@/components/FioriLinearProgress';
-import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber } from '@/utils/formatters';
@@ -68,34 +68,43 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
   },
-  // The legend line and the bar in one light panel across the summary, flat, in their ordinary colours.
-  progressSection: {
-    marginTop: space.md,
-    padding: space.sm,
-    borderRadius: radius.field,
-    backgroundColor: t.surface.card,
-  },
+  // The bar and its two labels, drawn straight on the card in the card's own colours.
+  progressSection: { marginTop: space.sm },
   containerCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   progressCompact: { marginTop: space.xs },
-  legendRowCompact: { marginBottom: 0 },
+  bar: {
+    flexDirection: 'row' as const,
+    height: space.sm,
+    borderRadius: radius.pill,
+    overflow: 'hidden' as const,
+    backgroundColor: t.documentTint.grn.track,
+    marginBottom: space.xs,
+  },
+  barStock: { backgroundColor: t.documentTint.grn.accent },
+  // One line with a label under each end of the bar. Labels too long to share it wrap onto two lines, whole words, the
+  // second still at the end.
   legendRow: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
-    columnGap: space.lg,
+    justifyContent: 'space-between' as const,
+    columnGap: space.sm,
     rowGap: space.xs,
-    marginBottom: space.sm,
   },
   legendItem: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
+    flexShrink: 1,
     gap: space.xs,
   },
+  legendItemEnd: { marginStart: 'auto' as const },
   legendDot: { width: space.sm, height: space.sm, borderRadius: radius.pill },
-  legendText: { ...typography.footnote, color: t.text.secondary },
+  stockDot: { backgroundColor: t.documentTint.grn.accent },
+  dispatchDot: { backgroundColor: t.documentTint.grn.track, borderWidth: 1, borderColor: t.documentTint.grn.text },
+  legendText: { ...typography.footnote, color: t.documentTint.grn.text, flexShrink: 1 },
   legendValue: {
     ...typography.footnote,
     fontWeight: fontWeight.semibold,
-    color: t.text.primary,
+    color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
   },
 });
@@ -111,7 +120,6 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   imported = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
-  const t = useTokens();
   const compact = useWindowDimensions().fontScale >= COMPACT_FONT_SCALE;
 
   // Ensure all numeric values are valid numbers (handle null/undefined)
@@ -124,9 +132,6 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
 
   // A GRN not sent yet has no number: say when it gets one (design 10.3).
   const numberPending = !gr_no?.trim();
-
-  const stockSegmentColor = t.chart[0];
-  const dispatchSegmentColor = t.chart[1];
 
   const facts = [
     { key: 'qty', label: tr('grn.stock.received'), value: safeQty },
@@ -170,33 +175,29 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
           accessible
           accessibilityLabel={tr('grn.stock.splitLabel', { stock: stockPercentage, dispatched: dispatchPercentage })}
         >
-          <View style={[styles.legendRow, compact && styles.legendRowCompact]}>
+          {/* The bar repeats the figures above; from the compact scale only the legend text stays. The part in stock
+              fills from the start, and what was dispatched is left as track. */}
+          {!compact && (
+            <View style={styles.bar} accessible accessibilityRole="progressbar" accessibilityLabel={tr('components.progress.segmented')}>
+              {safeStock > 0 && <View style={[styles.barStock, { flex: safeStock }]} />}
+              {safeDispatched > 0 && <View style={{ flex: safeDispatched }} />}
+            </View>
+          )}
+
+          <View style={styles.legendRow}>
             <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: stockSegmentColor }]} />
+              <View style={[styles.legendDot, styles.stockDot]} />
               <Text style={styles.legendText} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
                 {tr('grn.stock.inStock')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{formatNumber(stockPercentage)}%</Text>
               </Text>
             </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: dispatchSegmentColor }]} />
+            <View style={[styles.legendItem, styles.legendItemEnd]}>
+              <View style={[styles.legendDot, styles.dispatchDot]} />
               <Text style={styles.legendText} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
                 {tr('grn.stock.dispatched')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{formatNumber(dispatchPercentage)}%</Text>
               </Text>
             </View>
           </View>
-
-          {/* The bar repeats the figures above; from the compact scale only the legend text stays. */}
-          {!compact && (
-            <FioriSegmentedProgress
-              segments={[
-                { value: safeStock, color: stockSegmentColor },
-                { value: safeDispatched, color: dispatchSegmentColor },
-              ]}
-              total={safeQty}
-              size="prominent"
-              showLabels={false}
-            />
-          )}
         </View>
       )}
     </View>
