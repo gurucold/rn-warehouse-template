@@ -6,13 +6,12 @@
 
 import React from 'react';
 import { View, ScrollView } from 'react-native';
-import { useTokens } from '@/hooks/useTheme';
 import { t as tr } from '@/i18n';
 import {
   useOverviewStyles,
   useOverviewColors,
   ParticipantsCard,
-  InfoChip,
+  LabelValueCard,
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
@@ -70,7 +69,6 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
 }) => {
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
-  const t = useTokens();
 
   return (
     <ScrollView
@@ -111,26 +109,17 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
         </>
       )}
 
-      {/* SECTION: ADDITIONAL INFORMATION */}
-      {(Boolean(registration) || Boolean(source_order_no)) && (
+      {/* SECTION: ADDITIONAL INFORMATION (one card; a row with no value is left out, and heading and card when both are) */}
+      {(Boolean(registration?.trim()) || Boolean(source_order_no?.trim())) && (
         <>
           <SectionHeader title={tr('dispatch.details.additionalInfo')} inset={false} />
-          <View style={overviewStyles.chipsCard}>
-            {registration && (
-              <InfoChip
-                icon="truck-outline"
-                label={registration}
-                iconColor={t.icon.secondary}
-              />
-            )}
-            {source_order_no && (
-              <InfoChip
-                icon="file-document-outline"
-                label={source_order_no}
-                iconColor={t.icon.secondary}
-              />
-            )}
-          </View>
+          <LabelValueCard
+            testID="dispatch-overview-facts"
+            rows={[
+              { key: 'vehicle', icon: 'truck-outline', label: tr('dispatch.review.vehicle'), value: registration },
+              { key: 'order', icon: 'file-document-outline', label: tr('common.order'), value: source_order_no },
+            ]}
+          />
         </>
       )}
 
