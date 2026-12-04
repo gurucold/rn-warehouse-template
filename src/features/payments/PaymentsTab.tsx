@@ -50,7 +50,7 @@ const MODE_LABEL = {
 
 const makeStyles = (th: ThemeTokens) => ({
   container: { flex: 1, backgroundColor: th.background.base },
-  content: { paddingHorizontal: layout.marginCompact, paddingTop: space.lg, paddingBottom: space.xxxl, gap: space.md },
+  content: { paddingHorizontal: layout.marginCompact, paddingTop: space.md,paddingBottom: space.xxxl, gap: space.md },
   summary: { backgroundColor: th.surface.card, borderRadius: radius.card, padding: space.lg, gap: space.sm, ...th.shadow[2] },
   summaryText: { ...typography.subhead, color: th.text.primary },
   row: { backgroundColor: th.surface.card, borderRadius: radius.card, padding: space.lg, gap: space.xs, ...th.shadow[2] },

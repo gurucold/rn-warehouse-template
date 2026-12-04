@@ -65,8 +65,9 @@ export interface GenericDetailTabNavigatorProps<T extends string = string> {
    * On a document's details screen the selected tab is a filled pill in the document's colour, with no underline
    * (style guide, documentTint), hanging from the card above: square at the row's top edge, rounded below (see
    * `belowStrip` for when something stands between them). The row
-   * has no line under it: only the change of ground divides it from the content. Without it the selected tab is
-   * brand-tinted and underlined, and a divider closes the row.
+   * stands on the content's ground (`background.base`) with no line under it; the other tabs are `text.secondary`
+   * with neutral count badges. Without it the row is on `surface.header`, the selected tab is brand-tinted and
+   * underlined, and a divider closes the row.
    */
   documentKind?: DocumentKind;
   /**
@@ -157,7 +158,7 @@ export function GenericDetailTabNavigator<T extends string>({
   };
 
   return (
-    <View style={[dynamicStyles.container, !tint && dynamicStyles.containerDivided]} accessibilityRole="tablist">
+    <View style={[dynamicStyles.container, tint ? dynamicStyles.containerOnContent : dynamicStyles.containerDivided]} accessibilityRole="tablist">
       <ScrollView
         ref={scrollRef}
         onLayout={handleViewportLayout}
@@ -193,12 +194,12 @@ export function GenericDetailTabNavigator<T extends string>({
                 <Icon
                   name={iconName}
                   size={iconSize}
-                  color={pill ? pill.text : isActive ? t.brand.tint : t.icon.secondary}
+                  color={pill ? pill.text : isActive ? t.brand.tint : tint ? t.text.secondary : t.icon.secondary}
                 />
                 {tab.badgeCount !== undefined && tab.badgeCount > 0 && (
-                  <View style={[dynamicStyles.badge, pill && [styles.pillBadge, { backgroundColor: pill.accent }]]}>
+                  <View style={[dynamicStyles.badge, tint && dynamicStyles.quietBadge, pill && [styles.pillBadge, { backgroundColor: pill.accent }]]}>
                     <Text
-                      style={[dynamicStyles.badgeText, pill && { color: pillBadgeNumber }]}
+                      style={[dynamicStyles.badgeText, tint && dynamicStyles.quietBadgeText, pill && { color: pillBadgeNumber }]}
                       maxFontSizeMultiplier={1.6}
                     >
                       {formatBadge(tab.badgeCount)}
@@ -244,6 +245,18 @@ function badgeNumberColor(t: ThemeTokens, tint: ThemeTokens['documentTint'][Docu
 const makeStyles = (t: ThemeTokens) => ({
   container: {
     backgroundColor: t.surface.header,
+  },
+  // A document's row has the ground of the content under it.
+  containerOnContent: {
+    backgroundColor: t.background.base,
+  },
+  // The count of a tab that is not selected, on a document's screen: quiet, so only the selected tab has the
+  // document's colour.
+  quietBadge: {
+    backgroundColor: t.status.neutral.text,
+  },
+  quietBadgeText: {
+    color: t.text.inverse,
   },
   containerDivided: {
     borderBottomWidth: StyleSheet.hairlineWidth,

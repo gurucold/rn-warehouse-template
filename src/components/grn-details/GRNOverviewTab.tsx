@@ -71,6 +71,8 @@ interface GRNOverviewTabProps {
   packagingByLot?: Record<string, string | null | undefined>;
 }
 
+const FIRST_HEADING = { paddingTop: 0 } as const;
+
 export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   customer_details,
   supervisor_details,
@@ -111,7 +113,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
       {/* SECTION: PARTICIPANTS */}
       {(customer_details || supervisor_details) && (
         <>
-          <SectionHeader title={tr('grn.overview.participants')} inset={false} />
+          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          <SectionHeader title={tr('grn.overview.participants')} inset={false} style={FIRST_HEADING} />
 
           {customer_details && (
             <ContactCard

@@ -49,6 +49,8 @@ interface DispatchOverviewTabProps {
   is_print_loading?: boolean;
 }
 
+const FIRST_HEADING = { paddingTop: 0 } as const;
+
 export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
   customer_details,
   supervisor_details,
@@ -79,7 +81,8 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
       {/* SECTION: PARTICIPANTS */}
       {(customer_details || supervisor_details) && (
         <>
-          <SectionHeader title={tr('dispatch.details.participants')} inset={false} />
+          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          <SectionHeader title={tr('dispatch.details.participants')} inset={false} style={FIRST_HEADING} />
 
           {customer_details && (
             <ContactCard

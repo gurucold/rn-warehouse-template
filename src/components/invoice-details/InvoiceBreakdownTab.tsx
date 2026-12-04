@@ -53,6 +53,8 @@ const makeStyles = (t: ThemeTokens) => ({
   content: { paddingHorizontal: layout.marginCompact, paddingTop: space.md },
   bottomSpacer: { height: space.xxxl },
   sectionHeader: { paddingTop: space.lg, paddingBottom: space.sm },
+  // The tab's first heading: the content's own space.md already stands under the tab row.
+  sectionHeaderFirst: { paddingTop: 0 },
   sectionHeaderText: {
     ...typography.footnote,
     color: t.text.secondary,
@@ -155,8 +157,8 @@ type Styles = ReturnType<typeof makeStyles>;
 // ============================================================================
 // SUB-COMPONENTS
 // ============================================================================
-const SectionHeader = ({ title, styles }: { title: string; styles: Styles }) => (
-  <View style={styles.sectionHeader}>
+const SectionHeader = ({ title, styles, first = false }: { title: string; styles: Styles; first?: boolean }) => (
+  <View style={[styles.sectionHeader, first && styles.sectionHeaderFirst]}>
     <Text style={styles.sectionHeaderText} accessibilityRole="header">{title}</Text>
   </View>
 );
@@ -254,7 +256,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* SECTION: CHARGES BREAKDOWN */}
-      <SectionHeader title={tr('invoice.breakdown.chargesBreakdown')} styles={styles} />
+      <SectionHeader title={tr('invoice.breakdown.chargesBreakdown')} styles={styles} first />
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.avatar}>

@@ -192,6 +192,8 @@ const makeStyles = (t: ThemeTokens) => ({
 // ============================================================================
 // COMPONENT
 // ============================================================================
+const FIRST_HEADING = { paddingTop: 0 } as const;
+
 export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   customer_details,
   grn_details,
@@ -475,7 +477,8 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
       {/* SECTION: CUSTOMER */}
       {customer_details && (
         <>
-          <SectionHeader title={tr('common.customer')} inset={false} />
+          {/* Without the cancelled card this is the tab's first heading: content's space.md already stands under the tab row. */}
+          <SectionHeader title={tr('common.customer')} inset={false} style={cancelled_at ? undefined : FIRST_HEADING} />
           {renderCustomerCard()}
         </>
       )}
