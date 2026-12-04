@@ -11,6 +11,7 @@ import { View, Text, Pressable, FlatList, useWindowDimensions, ActivityIndicator
 import { Image } from 'expo-image';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { useDocumentGround } from '@/components/common/documentContent';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -410,6 +411,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
   missingCount = 0,
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const ground = useDocumentGround();
   const t = useTokens();
   // Adding a photo needs the server: with no connection the button is disabled and one line says why (WH-299, 2.5).
   const needsConnection = useNeedsConnection();
@@ -440,7 +442,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
 
   if (images.length === 0) {
     return (
-      <View style={styles.emptyContainer}>
+      <View style={[styles.emptyContainer, ground]}>
         <Icon name="image-off-outline" size={iconSize.hero} color={t.icon.secondary} importantForAccessibility="no" />
         {missingSentence ? (
           <Text style={styles.emptyTitle} testID="grn-photos-missing">
@@ -497,10 +499,10 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, ground]}>
       {missingLine}
       {/* Quick filters and add action */}
-      <View style={styles.filterRow}>
+      <View style={[styles.filterRow, ground]}>
         <FilterButton label={tr('common.all')} count={images.length} selected={filter === 'all'} onSelect={() => setFilter('all')} styles={styles} t={t} />
         <FilterButton label={tr('grn.images.filterHeader')} count={headerCount} selected={filter === 'header'} onSelect={() => setFilter('header')} styles={styles} t={t} />
         <FilterButton label={tr('common.items')} count={itemCount} selected={filter === 'item'} onSelect={() => setFilter('item')} styles={styles} t={t} />

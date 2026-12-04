@@ -19,7 +19,7 @@ import {
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { flatCardEdge, useInDocumentContent } from '@/components/common/documentContent';
+import { flatCardEdge, useDocumentGround, useInDocumentContent } from '@/components/common/documentContent';
 
 
 // =============================================================================
@@ -263,11 +263,13 @@ export function useOverviewColors() {
   const styles = useThemedStyles(makeOverviewColorStyles);
   const t = useTokens();
   const flat = useInDocumentContent();
+  const ground = useDocumentGround();
 
   return useMemo(
     () => ({
       ...styles,
-      card: flat ? styles.cardFlat : styles.card,
+      container: ground ? { ...styles.container, ...ground } : styles.container,
+      card:flat ? styles.cardFlat : styles.card,
       // Raw colours for icon props
       iconTertiary: t.icon.secondary,
       iconSuccess: t.brand.tint,
@@ -278,6 +280,6 @@ export function useOverviewColors() {
       iconBrand: t.brand.tint,
       iconNeutral: t.status.neutral.text,
     }),
-    [styles, t, flat]
+    [styles, t, flat, ground]
   );
 }

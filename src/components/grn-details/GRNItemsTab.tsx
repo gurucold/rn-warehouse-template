@@ -40,6 +40,7 @@ import {
   useStackedWhen,
   useTableLayout,
 } from '@/components/common/DetailTable';
+import { useDocumentGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
@@ -205,6 +206,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
+  const ground = useDocumentGround();
   const t = useTokens();
   const screen = useTableLayout();
   // The dispatches of a lot need the server (WH-381): the button stays, disabled, with its reason under it.
@@ -284,7 +286,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // Initial loading state
   if (loading && items.length === 0) {
     return (
-      <View style={own.loadingContainer} accessibilityRole="progressbar" accessibilityLabel={tr('grn.itemsTab.loadingLabel')}>
+      <View style={[own.loadingContainer, ground]}accessibilityRole="progressbar" accessibilityLabel={tr('grn.itemsTab.loadingLabel')}>
         <ActivityIndicator size="large" color={t.brand.tint} />
         <Text style={own.loadingText}>{tr('grn.itemsTab.loading')}</Text>
       </View>
@@ -293,7 +295,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   if (items.length === 0) {
     return (
-      <View style={own.emptyContainer}>
+      <View style={[own.emptyContainer, ground]}>
         <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={own.emptyTitle} accessibilityRole="header">
           {tr('grn.itemsTab.emptyTitle')}

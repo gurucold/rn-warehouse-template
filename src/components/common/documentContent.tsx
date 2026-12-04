@@ -7,19 +7,29 @@
  * document's card above is the only raised thing on the screen. Elsewhere they look as before.
  */
 
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import type { ViewStyle } from 'react-native';
 import type { ThemeTokens } from '@/theme/tokens';
 
 const InDocumentContent = createContext(false);
+const DocumentGround = createContext<string | undefined>(undefined);
 
-export const DocumentContent: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <InDocumentContent.Provider value={true}>{children}</InDocumentContent.Provider>
+/** `ground`: a screen's own colour for the ground of the tab row and the tabs, in place of `background.base`. */
+export const DocumentContent: React.FC<{ ground?: string; children: React.ReactNode }> = ({ ground, children }) => (
+  <InDocumentContent.Provider value={true}>
+    <DocumentGround.Provider value={ground}>{children}</DocumentGround.Provider>
+  </InDocumentContent.Provider>
 );
 
 /** Whether this is drawn under the tabs of a document's details screen. */
 export function useInDocumentContent(): boolean {
   return useContext(InDocumentContent);
+}
+
+/** The screen's own ground, laid over a style that paints `background.base`; undefined where it has none. */
+export function useDocumentGround(): ViewStyle | undefined {
+  const ground = useContext(DocumentGround);
+  return useMemo(() => (ground ? { backgroundColor: ground } : undefined), [ground]);
 }
 
 /** A flat card's edge, laid over a card style that has a shadow: the edge, and no shadow. */

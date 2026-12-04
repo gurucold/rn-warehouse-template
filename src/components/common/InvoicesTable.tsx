@@ -25,6 +25,7 @@ import { formatCurrency, formatDate, formatSpokenDate, toDate } from '@/utils/fo
 import { t as tr, formatIdentifier } from '@/i18n';
 import type { InvoiceRow, InvoiceTable } from './invoiceTable';
 import { makeTableStyles, useTableLayout, ONE_LINE, numberColumnWidth } from './DetailTable';
+import { useDocumentGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { invoiceLabelOf } from '@/utils/invoiceLabel';
@@ -113,6 +114,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
 }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
+  const ground = useDocumentGround();
   const t = useTokens();
   const table = useTableLayout();
 
@@ -188,7 +190,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
 
   if (invoices.count === 0) {
     return (
-      <View style={own.centered}>
+      <View style={[own.centered, ground]}>
         <Icon name="file-document-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={own.emptyTitle} accessibilityRole="header">{emptyText}</Text>
       </View>
@@ -197,7 +199,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
 
   if (loading) {
     return (
-      <View style={own.centered} accessibilityRole="progressbar" accessibilityLabel={loadingText} testID={`${testIDPrefix}-invoices-loading`}>
+      <View style={[own.centered, ground]} accessibilityRole="progressbar" accessibilityLabel={loadingText} testID={`${testIDPrefix}-invoices-loading`}>
         <ActivityIndicator size="large" color={t.brand.tint} />
         {loadingText ? <Text style={own.loadingText}>{loadingText}</Text> : null}
       </View>
@@ -207,7 +209,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   const countText = tr('components.invoiceTable.invoiceCount', { count: invoices.count });
 
   return (
-    <ScrollView style={own.container} contentContainerStyle={own.content} showsVerticalScrollIndicator={false}>
+    <ScrollView style={[own.container, ground]}contentContainerStyle={own.content} showsVerticalScrollIndicator={false}>
       <Text style={own.count} accessibilityRole="header" testID={`${testIDPrefix}-invoices-count`}>{countText}</Text>
       <DataTable
         table={grid}

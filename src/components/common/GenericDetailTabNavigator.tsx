@@ -21,6 +21,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { AA, contrastRatio, fontWeight, iconSize as iconSizes, layout, radius, space, touchTarget, typography, singleLineText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import type { DocumentKind } from '@/components/common/DocumentCardTop';
+import { useDocumentGround } from '@/components/common/documentContent';
 import { formatNumber } from '@/utils/formatters';
 import { localizeDigits } from '@/i18n';
 import type { ScrollViewRef } from '@/types/nativeRefs';
@@ -115,7 +116,8 @@ export function GenericDetailTabNavigator<T extends string>({
 }: GenericDetailTabNavigatorProps<T>) {
   const t = useTokens();
   const dynamicStyles = useThemedStyles(makeStyles);
-  const tint = documentKind ? t.documentTint[documentKind] : undefined;
+  const ground = useDocumentGround();
+  const tint =documentKind ? t.documentTint[documentKind] : undefined;
   const pillBadgeNumber = tint ? badgeNumberColor(t, tint) : undefined;
 
   // Keep the selected tab fully visible: with many tabs or large text the row scrolls,
@@ -158,7 +160,7 @@ export function GenericDetailTabNavigator<T extends string>({
   };
 
   return (
-    <View style={[dynamicStyles.container, tint ? dynamicStyles.containerOnContent : dynamicStyles.containerDivided]} accessibilityRole="tablist">
+    <View style={[dynamicStyles.container, tint ? dynamicStyles.containerOnContent : dynamicStyles.containerDivided, ground]} accessibilityRole="tablist">
       <ScrollView
         ref={scrollRef}
         onLayout={handleViewportLayout}

@@ -41,6 +41,7 @@ import {
   useStackedWhen,
   useTableLayout,
 } from '@/components/common/DetailTable';
+import { useDocumentGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
@@ -216,6 +217,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
+  const ground = useDocumentGround();
   const t = useTokens();
   const screen = useTableLayout();
 
@@ -300,7 +302,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   if (loading) {
     return (
-      <View style={own.centered} accessibilityLabel={tr('grn.dispatches.loadingLabel')}>
+      <View style={[own.centered, ground]} accessibilityLabel={tr('grn.dispatches.loadingLabel')}>
         <ActivityIndicator size="large" color={t.brand.tint} />
         <Text style={own.loadingText}>{tr('grn.dispatches.loading')}</Text>
       </View>
@@ -309,7 +311,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   if (error) {
     return (
-      <View style={own.centered}>
+      <View style={[own.centered, ground]}>
         <Icon name="alert-circle-outline" size={iconSize.hero} color={t.status.negative.text} style={own.emptyIcon} />
         <Text style={own.emptyTitle} accessibilityRole="header">
           {tr('grn.dispatches.loadFailedTitle')}
@@ -331,7 +333,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   if (firstWithDispatches === undefined) {
     return (
-      <View style={own.centered}>
+      <View style={[own.centered, ground]}>
         <Icon name="truck-delivery-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
         <Text style={own.emptyTitle}>{tr('grn.dispatches.emptyTitle')}</Text>
         <Text style={own.emptyMessage}>{tr('grn.dispatches.emptyMessage')}</Text>
