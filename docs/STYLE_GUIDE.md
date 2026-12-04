@@ -297,8 +297,8 @@ The card colour of a document's details screen, by document type (owner decision
 | Token | Orange light | Orange dark | Sample light | Sample dark |
 |---|---|---|---|---|
 | `documentTint.grn.background` | `#ED6C02` | `#ED6C02` | `#ED6C02` | `#ED6C02` |
-| `documentTint.grn.text` | `#131E29` | `#131E29` | `#131E29` | `#131E29` |
-| `documentTint.grn.textSecondary` | `#131E29` | `#131E29` | `#131E29` | `#131E29` |
+| `documentTint.grn.text` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| `documentTint.grn.textSecondary` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
 | `documentTint.dispatch.background` | `#A8DDB0` | `#14532D` | `#A8DDB0` | `#14532D` |
 | `documentTint.dispatch.text` | `#131E29` | `#F5F6F7` | `#131E29` | `#F5F6F7` |
 | `documentTint.dispatch.textSecondary` | `#334150` | `#E1E5E8` | `#334150` | `#E1E5E8` |
@@ -307,6 +307,10 @@ The card colour of a document's details screen, by document type (owner decision
 | `documentTint.invoice.textSecondary` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` |
 
 Each type also has `accent` (bars, dots and marks on the fill, 3:1: GRN `#FFFFFF`; dispatch `#131E29` light, `#F5F6F7` dark; invoice `#F5F6F7`) and `track` (the unfilled part of a bar: the type's text colour at 20 to 28% opacity). On a document card use only the card's own colours: its fill, its texts, `accent` and `track`. No white panels, status colours or chart colours on the fill.
+
+Named exception (owner decision, 2026-12-04, on trial): white text on the GRN orange is about 3.1:1. It meets 3:1 for the large bold title and figures and is below 4.5:1 for the small labels. The contrast test lists these pairs as the exception; no other pair may go below its minimum.
+
+On a details screen the selected tab of the tab row is a filled pill in the document's colour: fill `documentTint.<type>.background`, icon and label `documentTint.<type>.text`, no underline. The other tabs keep their ordinary colours.
 
 #### control
 
