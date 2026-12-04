@@ -7,14 +7,13 @@
  * a missing GRN get their own full-screen states.
  */
 
-import React, { useState, useEffect, useRef, useCallback, useContext } from 'react';
-import { View, Text, Platform } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Text, Platform, type BoxShadowValue, type LayoutRectangle } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router, Stack, useFocusEffect } from 'expo-router';
-import { HeaderHeightContext } from 'expo-router/react-navigation';
 import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -66,7 +65,7 @@ import {
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { parseOrderEffects, previewDeleteGrn, withOrderEffects } from '@/services/orderEffects';
-import { iconSize, radius, space, typography } from '@/theme/tokens';
+import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { Button } from '@/components/ui/Button';
 import { subscribeCopyChanges } from '@/features/phone-copy/copyChanges';
@@ -98,6 +97,17 @@ import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentAc
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
 const log = createLogger('grn');
+/** A theme shadow level as a box shadow: the token's offset, blur and colour at the token's opacity. */
+function boxShadowOf(level: ThemeTokens['shadow'][number]): BoxShadowValue {
+  const alpha = Math.round(Math.max(0, Math.min(1, level.shadowOpacity)) * 255).toString(16).padStart(2, '0');
+  return {
+    offsetX: level.shadowOffset.width,
+    offsetY: level.shadowOffset.height,
+    blurRadius: level.shadowRadius,
+    color: `${level.shadowColor}${alpha}`,
+  };
+}
+
 const makeStyles = (t: ThemeTokens) => ({
   container: {
     flex: 1,
@@ -122,25 +132,62 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: typography.headline.fontWeight,
     color: t.text.primary,
   },
-  // The loaded page's own title block: the title and date, and the customer under them. The navigator's centre slot
-  // is a row as wide as its content that shrinks to the room between Back and Edit; the block has to shrink with it,
-  // or a long name runs past that room instead of ending in "…".
-  // The loaded page's title stands on a tab, the top of the card the summary under the bar continues. With the title
-  // aligned to the start, the navigator gives it all the room between Back and Edit; the tab keeps space.sm from each,
-  // starts space.xs under the status bar and reaches the bar's bottom edge, where the summary begins.
-  headerTabArea: { marginHorizontal: space.sm, paddingTop: space.xs },
+  // The loaded page draws its own top (the native bar cannot let the summary's shadow reach up beside the title):
+  // two equal flat pills on the page's ground, and between them the title's tab, the head of one raised card whose
+  // body is the summary. The tab keeps space.sm from each pill and starts space.xs under the status bar.
+  cardTop: { backgroundColor: t.background.base },
+  headRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    paddingHorizontal: space.sm,
+    paddingTop: space.xs,
+    // Drawn after the summary, so the tab's last pixel covers the summary's edge line where the two join.
+    zIndex: 1,
+  },
+  pill: {
+    height: space.huge,
+    minHeight: space.huge,
+    minWidth: space.max,
+    paddingRight: 0,
+    paddingHorizontal: 0,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    borderRadius: radius.pill,
+    backgroundColor: t.surface.card,
+  },
+  emptyPillRoom: { width: space.max },
+  editPillButton: {
+    height: space.huge,
+    minHeight: space.huge,
+    minWidth: space.max,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+  },
   headerTab: {
-    flexGrow: 1,
+    flex: 1,
+    alignSelf: 'stretch' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
+    marginHorizontal: space.sm,
+    marginBottom: -1,
     paddingHorizontal: space.md,
+    paddingVertical: space.sm,
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    ...t.shadow[2],
+    // Where a shadow cannot show (dark theme), this edge line still raises the card off the ground.
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: t.border.separator,
   },
   headerTitleText: { textAlign: 'center' as const },
-  // Behind the summary's rounded top corners: the bar's colour, so the tab and the summary read as one card on it.
-  summaryBackdrop: { backgroundColor: t.surface.header },
+  // The card's shadow, drawn behind both its parts so that neither part's shadow falls on the other.
+  cardShadow: {
+    position: 'absolute' as const,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    boxShadow: [boxShadowOf(t.shadow[3])],
+  },
   headerSubtitle: {
     ...typography.caption1,
     color: t.text.secondary,
@@ -182,10 +229,12 @@ function GRNDetailScreen() {
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
-  // The bar's height under the status bar, so the title's tab reaches the bar's bottom edge. The navigator measures it;
-  // without one (tests) the tab is as tall as its text.
-  const headerHeight = useContext(HeaderHeightContext);
-  const headerTabAreaHeight = headerHeight ? Math.max(headerHeight - insets.top, 0) : undefined;
+  // The two pills are as wide as each other: the Edit pill's measured width, at least space.max.
+  const [editPillWidth, setEditPillWidth] = useState<number | null>(null);
+  // Where the card's two parts are drawn, so its shadow can be laid behind both.
+  const [headRowFrame, setHeadRowFrame] = useState<LayoutRectangle | null>(null);
+  const [tabFrame, setTabFrame] = useState<LayoutRectangle | null>(null);
+  const [summaryFrame, setSummaryFrame] = useState<LayoutRectangle | null>(null);
 
   // State
   const [activeTab, setActiveTab] = useGRNDetailTab(id, tab);
@@ -1014,60 +1063,15 @@ function GRNDetailScreen() {
   // own colour when it has no tint.
   const stockTint = getGRNStockTint(statistics.total_qty, statistics.total_stock, statistics.total_dispatched);
   const tabColor = stockTint ? t.status[stockTint].background : t.surface.card;
+  const editOffered = canEdit && grn.imported !== true;
 
   return (
     <>
       <Stack.Screen
         options={{
-          headerShown: true,
-          headerStyle: { backgroundColor: t.surface.header },
-          headerTintColor: t.brand.tint,
-          headerTitleStyle: styles.headerTitle,
-          headerShadowVisible: false,
-          // Start-aligned, the title fills the room between Back and Edit (a centred title is only as wide as its text).
-          headerTitleAlign: 'left',
+          // The page draws its own top (see cardTop); the loading, not found and failed pages set the bar back.
+          headerShown: false,
           title: screenTitle,
-          headerTitle: () => (
-            <View style={[styles.headerTabArea, { minHeight: headerTabAreaHeight }]}>
-              <View
-                style={[styles.headerTab, { backgroundColor: tabColor }]}
-                accessible
-                accessibilityRole="header"
-                accessibilityLabel={headingLabel}
-              >
-                <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                  {titleLine}
-                </Text>
-                {customerName ? (
-                  <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
-                    {customerName}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-          ),
-          // Custom back button so Back always returns, even after a deep link. It does nothing while the GRN is being deleted.
-          headerLeft: () => (
-            <HeaderBackButton
-              onPress={() => {
-                if (deleteChecking) askToLeaveDuringCheck();
-                else if (!deleteRunningRef.current) router.back();
-              }}
-            />
-          ),
-          // Edit is at the end of the header, so it can be reached from any tab.
-          headerRight: () =>
-            canEdit && grn.imported !== true ? (
-              <Button
-                type="tertiary"
-                testID="grn-details-edit"
-                onPress={handleEditGRN}
-                disabled={editDisabled}
-                accessibilityLabel={editA11yLabel}
-              >
-                {tr('common.edit')}
-              </Button>
-            ) : null,
           gestureEnabled: !isDeleting,
         }}
       />
@@ -1077,18 +1081,77 @@ function GRNDetailScreen() {
         style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
         pointerEvents={deleteChecking ? 'none' : 'auto'}
       >
-        <CustomerAgeStrip />
-        {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
+        <View style={[styles.cardTop, { paddingTop: insets.top }]}>
+          {/* The card's shadow, behind both of its parts. */}
+          {headRowFrame && tabFrame ? (
+            <View
+              pointerEvents="none"
+              style={[styles.cardShadow, { left: headRowFrame.x + tabFrame.x, top: headRowFrame.y + tabFrame.y, width: tabFrame.width, height: tabFrame.height }]}
+            />
+          ) : null}
+          {summaryFrame ? (
+            <View
+              pointerEvents="none"
+              style={[styles.cardShadow, { left: summaryFrame.x, top: summaryFrame.y, width: summaryFrame.width, height: summaryFrame.height }]}
+            />
+          ) : null}
+          <View style={styles.headRow} onLayout={e => setHeadRowFrame(e.nativeEvent.layout)}>
+            {/* Back always returns, even after a deep link. It does nothing while the GRN is being deleted. */}
+            <HeaderBackButton
+              style={[styles.pill, { width: editOffered ? editPillWidth ?? space.max : space.max }]}
+              onPress={() => {
+                if (deleteChecking) askToLeaveDuringCheck();
+                else if (!deleteRunningRef.current) router.back();
+              }}
+            />
+            <View
+              style={[styles.headerTab, { backgroundColor: tabColor }]}
+              onLayout={e => setTabFrame(e.nativeEvent.layout)}
+              accessible
+              accessibilityRole="header"
+              accessibilityLabel={headingLabel}
+            >
+              <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
+                {titleLine}
+              </Text>
+              {customerName ? (
+                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
+                  {customerName}
+                </Text>
+              ) : null}
+            </View>
+            {/* Edit is at the end of the top, so it can be reached from any tab. Without it, an empty pill's room keeps the tab centred. */}
+            {editOffered ? (
+              <View style={styles.pill} onLayout={e => setEditPillWidth(e.nativeEvent.layout.width)}>
+                <Button
+                  type="tertiary"
+                  testID="grn-details-edit"
+                  onPress={handleEditGRN}
+                  disabled={editDisabled}
+                  accessibilityLabel={editA11yLabel}
+                  style={styles.editPillButton}
+                  hitSlop={{ top: (touchTarget - space.huge) / 2, bottom: (touchTarget - space.huge) / 2, left: 0, right: 0 }}
+                >
+                  {tr('common.edit')}
+                </Button>
+              </View>
+            ) : (
+              <View style={styles.emptyPillRoom} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />
+            )}
+          </View>
+          <CustomerAgeStrip />
+          {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
 
-        {/* Hero Header - Quick Stats */}
-        <View style={styles.summaryBackdrop}>
-          <GRNHeroHeader
-            gr_no={grn.gr_no}
-            total_qty={statistics.total_qty}
-            total_stock={statistics.total_stock}
-            total_dispatched={statistics.total_dispatched}
-            imported={grn.imported === true}
-          />
+          {/* Hero Header - Quick Stats: the card's body */}
+          <View onLayout={e => setSummaryFrame(e.nativeEvent.layout)}>
+            <GRNHeroHeader
+              gr_no={grn.gr_no}
+              total_qty={statistics.total_qty}
+              total_stock={statistics.total_stock}
+              total_dispatched={statistics.total_dispatched}
+              imported={grn.imported === true}
+            />
+          </View>
         </View>
         {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
         <ReplacedStrip
