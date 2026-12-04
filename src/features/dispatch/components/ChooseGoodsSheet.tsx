@@ -556,7 +556,7 @@ const lotTexts = (lots: GRNDetailItem[]): LotText[] => {
     const rack = rackOf(lot) ?? NONE;
     out.push({ style: 'rack', text: rack });
     rackSplits(rack).forEach(([before, after]) => out.push({ style: 'rack', text: before }, { style: 'rack', text: after }));
-    out.push({ style: 'recd', text: formatNumber(lot.quantity) });
+    out.push({ style: 'number', text: formatNumber(lot.quantity) });
     out.push({ style: 'number', text: leftNumber(lot) });
   }
   return out;
@@ -628,7 +628,7 @@ const lotSizes = (
       return Math.max(max, best);
     }, widthOf('head', heads.rack)),
     left: widest('number', lots.map(leftNumber), widthOf('head', heads.left)),
-    recd: widest('recd', lots.map((lot) => formatNumber(lot.quantity)), widthOf('head', heads.recd)),
+    recd: widest('number', lots.map((lot) => formatNumber(lot.quantity)), widthOf('head', heads.recd)),
   };
   sizes.pending = pending;
   return sizes;
@@ -651,7 +651,6 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
     head: table.headerCell,
     item: table.primary,
     rack: styles.rack,
-    recd: [styles.rack, styles.recd],
     number: table.number,
   };
   useEffect(() => {
@@ -794,7 +793,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
                 header: tr('dispatch.items.lotsReceived'),
                 meta: { width: recdWidth, numeric: true },
                 cell: ({ row: r }) => (
-                  <Text style={[styles.rack, styles.recd]} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
+                  <Text style={table.number} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
                 ),
               }),
             ]),
@@ -1994,10 +1993,8 @@ const makeStyles = (t: ThemeTokens) => {
   lotChosen: { backgroundColor: t.surface.selected },
   lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
   leftUnder: { alignSelf: 'flex-end' as const },
-  // The smaller size: the unit under Left's size, fixed (no auto-shrink). The second lines (weight, rack) are
-  // text.secondary; Recd takes the same size in text.primary.
+  // The second lines (weight, rack): the smaller size, fixed (no auto-shrink), text.secondary.
   rack: { ...typography.footnote, color: t.text.secondary },
-  recd: { color: t.text.primary, textAlign: 'right' as const, fontVariant: ['tabular-nums' as const] },
   // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
   lotBar: {
     position: 'absolute' as const,
