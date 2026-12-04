@@ -51,8 +51,12 @@ function pairs(brand: (typeof BRANDS)[number], mode: Mode) {
   for (const s of STATUS) text(`status.${s}.text on its background`, t.status[s].text, t.status[s].background);
   for (const k of ['grn', 'dispatch', 'invoice'] as const) {
     const d = t.documentTint[k];
-    text(`documentTint.${k}.text on its background`, d.text, d.background);
-    text(`documentTint.${k}.textSecondary on its background`, d.textSecondary, d.background);
+    // Named exception (owner decision, 2026-12-04; STYLE_GUIDE documentTint): white text on the
+    // GRN orange is held to 3:1 only. No other pair may use the lower floor.
+    const onTint = k === 'grn' ? ui : text;
+    onTint(`documentTint.${k}.text on its background`, d.text, d.background);
+    onTint(`documentTint.${k}.textSecondary on its background`, d.textSecondary, d.background);
+    ui(`documentTint.${k}.accent on its background`, d.accent, d.background);
   }
   return list;
 }
