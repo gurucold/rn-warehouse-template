@@ -134,6 +134,12 @@ export interface ThemeTokens {
     informative: StatusTokens;
     neutral: StatusTokens;
   };
+  /** Card tint of a GRN by its stock: nothing dispatched, partly dispatched, nothing left. Text on it is text.primary and text.secondary. */
+  stockTint: {
+    full: string;
+    partial: string;
+    empty: string;
+  };
   /** Switches, sliders and similar controls. */
   control: {
     /** Switch thumb and slider knob. */
@@ -295,6 +301,11 @@ export function buildTokens(brand: Brand, mode: Mode): ThemeTokens {
       positive: { ...h.positive },
       informative: { ...h.informative },
       neutral: { ...h.neutral },
+    },
+    stockTint: {
+      full: h.positive.background,
+      partial: h.stockPartial,
+      empty: h.negative.background,
     },
     control: {
       thumb: '#FFFFFF',

@@ -40,6 +40,7 @@ export const horizon = {
     positive: { text: '#256F3A', element: '#30914C', background: '#F5FAE5', border: '#30914C' }, // sapPositive*, sapSuccess*
     informative: { text: '#0064D9', element: '#0070F2', background: '#E1F4FF', border: '#0070F2' }, // sapContent_Selected_ForegroundColor (text, 4.5:1), sapInformative*, sapInformation*
     neutral: { text: '#556B82', element: '#788FA6', background: '#EFF1F2', border: '#788FA6' }, // sapContent_LabelColor (text, 4.5:1), sapNeutral*
+    stockPartial: '#FFE6C7', // orange tint of a partly dispatched GRN's card; label (#556B82) keeps 4.5:1 on it
   },
   dark: {
     background: '#12171C',
@@ -68,6 +69,7 @@ export const horizon = {
     positive: { text: '#97DD40', element: '#6DAD1F', background: '#11331A', border: '#6DAD1F' },
     informative: { text: '#4DB1FF', element: '#4DB1FF', background: '#00144A', border: '#4DB1FF' },
     neutral: { text: '#A9B4BE', element: '#A9B4BE', background: '#242E38', border: '#A9B4BE' },
+    stockPartial: '#4A2A00',
   },
 } as const;
 
