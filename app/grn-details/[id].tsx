@@ -120,14 +120,15 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: typography.headline.fontWeight,
     color: t.text.primary,
   },
-  // The loaded page's own title block: the title with the date and the customer under it, as on invoice details.
-  headerTitleContainer: { alignItems: 'center' as const, justifyContent: 'center' as const },
+  // The loaded page's own title block: the title and date, and the customer under them. The navigator's centre slot
+  // is a row as wide as its content that shrinks to the room between Back and Edit; the block has to shrink with it,
+  // or a long name runs past that room instead of ending in "…".
+  headerTitleContainer: { flexShrink: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
   headerTitleText: { textAlign: 'center' as const },
   headerSubtitle: {
     ...typography.caption1,
     color: t.text.secondary,
     textAlign: 'center' as const,
-    maxWidth: 220,
   },
   editNote: {
     paddingHorizontal: space.lg,
@@ -979,14 +980,15 @@ function GRNDetailScreen() {
     ? tr('grn.details.titleWithNumber', { number: formatIdentifier(grn.gr_no) })
     : tr('offline.unsent.whatNewGrn');
 
-  // The line under the title: the date as the summary writes it, then the customer; either alone if the other is missing.
+  // The bar's first line is the title and the date as the summary writes it; the customer is on the line under it.
   const writtenDate = formatDate(grn.date);
   const shownDate = writtenDate === '—' ? '' : writtenDate;
   const customerName = grn.customer_details?.name?.trim() ?? '';
-  // The "·" is tied to the date (no-break space), so a long name wraps after it and the date stays whole.
-  const subtitle = shownDate && customerName
-    ? tr('grn.details.subtitleWithCustomer', { date: shownDate, customer: customerName }).replace(' · ', ' · ')
-    : shownDate || customerName;
+  // No-break spaces inside the title and before the "·": when both do not fit, the date alone goes below.
+  const noBreak = String.fromCharCode(160);
+  const titleLine = shownDate
+    ? tr('grn.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
+    : screenTitle;
   const headingLabel = [screenTitle, shownDate ? formatSpokenDate(grn.date) : '', customerName].filter(Boolean).join(', ');
 
   return (
@@ -1003,11 +1005,11 @@ function GRNDetailScreen() {
           headerTitle: () => (
             <View style={styles.headerTitleContainer} accessible accessibilityRole="header" accessibilityLabel={headingLabel}>
               <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                {screenTitle}
+                {titleLine}
               </Text>
-              {subtitle ? (
-                <Text style={styles.headerSubtitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-                  {subtitle}
+              {customerName ? (
+                <Text style={styles.headerSubtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
+                  {customerName}
                 </Text>
               ) : null}
             </View>

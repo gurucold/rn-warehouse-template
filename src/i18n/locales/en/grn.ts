@@ -587,7 +587,7 @@ export const grn = {
   // GRN details screen
   details: {
     titleWithNumber: 'GRN {{number}}',
-    subtitleWithCustomer: '{{date}} · {{customer}}',
+    titleWithDate: '{{title}} · {{date}}',
     loadFailedTitle: "Couldn't load the GRN",
     loadFailed: "Couldn't load the GRN. Try again.",
     loadFailedConnection: "Couldn't load the GRN. Check your connection and try again.",
