@@ -1994,8 +1994,8 @@ const makeStyles = (t: ThemeTokens) => {
   lotChosen: { backgroundColor: t.surface.selected },
   lotRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.table.divider },
   leftUnder: { alignSelf: 'flex-end' as const },
-  // The rack one step smaller than the item and mark: the unit under Left's size, fixed (no auto-shrink), text.primary.
-  rack: { ...typography.footnote, color: t.text.primary },
+  // The smaller lines (weight, rack, Recd): the unit under Left's size, fixed (no auto-shrink), text.secondary.
+  rack: { ...typography.footnote, color: t.text.secondary },
   recd: { textAlign: 'right' as const, fontVariant: ['tabular-nums' as const] },
   // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
   lotBar: {
