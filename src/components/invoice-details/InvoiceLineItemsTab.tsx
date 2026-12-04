@@ -32,6 +32,7 @@ import { formatNumber, formatWeightEach } from '@/utils/formatters';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { t as tr, formatIdentifier } from '@/i18n';
 import {
+  DotLine,
   ONE_LINE,
   RowChevron,
   crowded,
@@ -386,14 +387,13 @@ const DispatchLines = React.memo(function DispatchLines({ group, lines, layout, 
   return (
     <>
       <ReadOnlyLineTable groupKey={group.grn_item_id} lines={lines} oneTime={group.one_time} layout={layout} onViewDispatch={onViewDispatch} />
-      <Text style={styles.secondary}>
-        {nb(
-          tr('invoice.detailsTable.baseAndTax', {
-            base: group.all_unrecorded ? NOT_RECORDED : formatInvoiceAmount(group.total_base_amount),
-            tax: group.all_unrecorded ? NOT_RECORDED : formatInvoiceAmount(group.total_tax_amount),
-          })
-        )}
-      </Text>
+      <DotLine
+        style={styles.secondary}
+        text={tr('invoice.detailsTable.baseAndTax', {
+          base: group.all_unrecorded ? NOT_RECORDED : formatInvoiceAmount(group.total_base_amount),
+          tax: group.all_unrecorded ? NOT_RECORDED : formatInvoiceAmount(group.total_tax_amount),
+        })}
+      />
     </>
   );
 });
@@ -450,9 +450,9 @@ export const InvoiceLineItemsTab: React.FC<InvoiceLineItemsTabProps> = ({
             return (
               <>
                 <Text style={styles.primary}>{group.item_name}</Text>
-                {details !== null ? <Text style={styles.secondary}>{nb(details)}</Text> : null}
+                {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
                 {table.stacked || rates !== '' ? (
-                  <Text style={styles.secondary}>{nb(table.stacked ? [rates, group.all_unrecorded ? NOT_RECORDED : formatPackages(group.total_dispatch_qty, group.packaging)].filter(Boolean).join(' · ') : rates)}</Text>
+                  <DotLine style={styles.secondary} text={table.stacked ? [rates, group.all_unrecorded ? NOT_RECORDED : formatPackages(group.total_dispatch_qty, group.packaging)].filter(Boolean).join(' · ') : rates} />
                 ) : null}
                 {amountUnder ? <Text style={styles.number} {...ONE_LINE}>{group.all_unrecorded ? NOT_RECORDED : formatInvoiceAmount(group.total_amount)}</Text> : null}
               </>
@@ -522,7 +522,7 @@ export const InvoiceLineItemsTab: React.FC<InvoiceLineItemsTabProps> = ({
         <RowChevron expandable={false} expanded={false} />
         <View style={styles.grow}>
           <Text style={styles.primaryStrong}>{tr('invoice.detailsTable.total')}</Text>
-          <Text style={styles.secondary}>{nb(`${groupCount} · ${lineCount}`)}</Text>
+          <DotLine style={styles.secondary} text={`${groupCount} · ${lineCount}`} />
           {table.stacked ? <Text style={styles.secondary}>{nb(noneRecorded ? NOT_RECORDED : totalCount(totalBags))}</Text> : null}
           {amountUnder ? <Text style={styles.numberStrong} {...ONE_LINE}>{noneRecorded ? NOT_RECORDED : formatInvoiceAmount(totalAmount)}</Text> : null}
         </View>

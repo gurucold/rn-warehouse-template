@@ -29,6 +29,7 @@ import { grnDateText } from './DispatchItemsTab';
 import {
   ONE_LINE,
   RowChevron,
+  DotLine,
   crowded,
   makeTableStyles,
   nb,
@@ -159,7 +160,7 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
             return (
               <>
                 <Text style={styles.primary}>{line.item_name}</Text>
-                {under ? <Text style={styles.secondary}>{nb(under)}</Text> : null}
+                {under ? <DotLine style={styles.secondary} text={under} /> : null}
               </>
             );
           },
@@ -316,7 +317,7 @@ export const DispatchGRNsTab: React.FC<DispatchGRNsTabProps> = ({
         <RowChevron expandable={false} expanded={false} />
         <View style={styles.grow}>
           <Text style={styles.primaryStrong}>{tr('dispatch.details.table.total')}</Text>
-          <Text style={styles.secondary}>{nb(table.stacked ? `${grnCount} · ${lineCount}` : grnCount)}</Text>
+          <DotLine style={styles.secondary} text={table.stacked ? `${grnCount} · ${lineCount}` : grnCount} />
         </View>
         {!table.stacked ? (
           <Text style={[styles.numberStrong, { width: linesWidth }]} {...ONE_LINE}>{formatNumber(totals.lines)}</Text>

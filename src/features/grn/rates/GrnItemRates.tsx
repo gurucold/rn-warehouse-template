@@ -26,7 +26,9 @@ import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { useInDocumentContent } from '@/components/common/documentContent';
 import {
+  DotLine,
   HeaderCell,
   ONE_LINE,
   crowded,
@@ -127,6 +129,8 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
   const table = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const th = useTokens();
+  // On GRN details the card is flat; on the GRN review step it keeps its shadow.
+  const flatCard = useInDocumentContent();
   const screen = useTableLayout();
   const { rates, priceType, status, retry } = useGrnItemRates(grnId);
   // Offline, the row that opens this GRN's rate step is a plain row: GRN details' Edit needs the server (WH-348, Design DQ-R1).
@@ -201,7 +205,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
             return (
               <View style={table.grow}>
                 <Text style={link ? table.link : table.primary}>{row.original.item_name}</Text>
-                {under ? <Text style={table.secondary}>{nb(under)}</Text> : null}
+                {under ? (flatCard ? <DotLine style={table.secondary} text={under} /> : <Text style={table.secondary}>{nb(under)}</Text>) : null}
                 {!priced ? (
                   <View style={own.tags}>
                     <StatusTag status="critical" label={t('grn.rates.noRateSet')} />
@@ -244,7 +248,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
             ]
           : []),
       ]),
-    [describe, table, own, stacked, oneTime, rentWidth, labourWidth, taxWidth],
+    [describe, table, own, stacked, oneTime, rentWidth, labourWidth, taxWidth, flatCard],
   );
   const tanstack = useAppTable({ columns, data: groups, getRowId: group => group.key });
 
@@ -256,7 +260,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
   return (
     <>
       <SectionHeader title={t('grn.rates.title')} inset={false} />
-      <View style={[table.card, own.card]} testID="grn-item-rates">
+      <View style={[table.card, flatCard && table.cardFlat, own.card]} testID="grn-item-rates">
         {status === 'loading' ? (
           <View style={own.state} testID="grn-item-rates-loading">
             <ActivityIndicator size="small" color={th.brand.tint} />

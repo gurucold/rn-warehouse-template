@@ -53,6 +53,7 @@ import {
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
+import { DocumentContent } from '@/components/common/documentContent';
 import { iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
@@ -657,6 +658,7 @@ function InvoiceDetailScreenOnline() {
         />
 
         {/* Tab Content */}
+        <DocumentContent>
         <View style={styles.tabContent}>
           {activeTab === 'overview' && (
             <InvoiceOverviewTab
@@ -722,6 +724,7 @@ function InvoiceDetailScreenOnline() {
             />
           )}
         </View>
+        </DocumentContent>
       </View>
 
       <CancelInvoiceDialog

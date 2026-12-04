@@ -30,6 +30,7 @@ import {
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { HeaderCell, OpenBar, RowChevron, makeTableStyles } from '@/components/common/DetailTable';
+import { useInDocumentContent } from '@/components/common/documentContent';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t } from '@/i18n';
 import { iconSize, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
@@ -171,6 +172,8 @@ export function DataTable<TData extends RowData>({
   bodyScroll = false,
 }: DataTableProps<TData>) {
   const styles = useThemedStyles(makeTableStyles);
+  // Under a document's tabs every card is flat: the one-piece card loses its shadow there.
+  const flatCard = useInDocumentContent();
   const own = useThemedStyles(makeStyles);
   const th = useTokens();
   const rows = table.getRowModel().rows;
@@ -324,7 +327,7 @@ export function DataTable<TData extends RowData>({
   if (map) {
     // One piece: the card draws the outline and the shadow; its parts draw none of their own.
     return (
-      <View style={[styles.card, style]} testID={testID}>
+      <View style={[styles.card, flatCard && styles.cardFlat, style]} testID={testID}>
         {above}
         {header}
         {bodyScroll ? (

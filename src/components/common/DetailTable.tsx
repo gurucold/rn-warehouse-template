@@ -17,8 +17,9 @@
  * `content` (padding only).
  */
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import type { StyleProp, TextLayoutEvent, TextStyle } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { getLanguage } from '@/i18n/language';
@@ -170,6 +171,54 @@ export const nb = (text: string): string =>
     // "50 kg each" stays whole.
     .replace(/ (?=each\b)/g, NBSP);
 
+/** A " · " between two parts of a line, with any spaces round it (a mark's own trailing space included). */
+const PART_SEPARATOR = /\s+·\s+/;
+/** A drawn separator ("·" kept with the part before it), for counting them in the laid-out lines. */
+const DRAWN_SEPARATOR = new RegExp(`${NBSP}·(?= |$)`, 'g');
+const NO_BREAKS: ReadonlySet<number> = new Set();
+
+/**
+ * A second line of parts joined by " · " ("S.C nagar · 30 kg each"), each part kept whole as `nb` does. The " · "
+ * never ends a line: where the line wraps at a separator, that dot is dropped and the next part starts the new line.
+ * Unwrapped, the text is exactly `nb(text)` with each part's own spaces trimmed.
+ */
+export const DotLine: React.FC<{ text: string; style?: StyleProp<TextStyle>; testID?: string }> = ({ text, style, testID }) => {
+  const { width, fontScale } = useWindowDimensions();
+  const parts = useMemo(() => text.split(PART_SEPARATOR).map(part => part.trim()).filter(Boolean).map(nb), [text]);
+  // The separators that wrapped, for this text at this width and text size; any change starts again unbroken.
+  const layoutKey = `${text}|${width}|${fontScale}`;
+  const [wrapped, setWrapped] = useState<{ key: string; at: ReadonlySet<number> }>({ key: layoutKey, at: NO_BREAKS });
+  const breaks = wrapped.key === layoutKey ? wrapped.at : NO_BREAKS;
+  const shown = parts.reduce((line, part, i) => (i === 0 ? part : `${line}${breaks.has(i - 1) ? '\n' : `${NBSP}· `}${part}`), '');
+
+  const onTextLayout = useCallback(
+    (e: TextLayoutEvent) => {
+      if (parts.length < 2) return;
+      // The separators still drawn, in order: the n-th "·" in the laid-out text is open[n].
+      const open = parts.slice(1).map((_, i) => i).filter(i => !breaks.has(i));
+      const lines = e.nativeEvent.lines;
+      const found: number[] = [];
+      let drawn = 0;
+      lines.forEach((line, n) => {
+        drawn += (line.text.match(DRAWN_SEPARATOR) ?? []).length;
+        if (n < lines.length - 1 && line.text.trimEnd().endsWith('·') && drawn > 0) {
+          const at = open[drawn - 1];
+          if (at !== undefined) found.push(at);
+        }
+      });
+      if (found.length === 0) return;
+      setWrapped({ key: layoutKey, at: new Set([...breaks, ...found]) });
+    },
+    [parts, breaks, layoutKey]
+  );
+
+  return (
+    <Text style={style} onTextLayout={onTextLayout} testID={testID}>
+      {shown}
+    </Text>
+  );
+};
+
 export const makeTableStyles = (t: ThemeTokens) => ({
   list: {
     flex: 1,
@@ -223,6 +272,10 @@ export const makeTableStyles = (t: ThemeTokens) => ({
     borderColor: t.table.outline,
     overflow: 'hidden' as const,
     ...t.shadow[2],
+  },
+  /** Laid over `card` under a document's tabs (`documentContent`): flat, its outline the only edge. */
+  cardFlat: {
+    ...t.shadow[0],
   },
   headerRow: {
     flexDirection: 'row' as const,

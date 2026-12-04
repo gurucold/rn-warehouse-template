@@ -4,11 +4,12 @@
  * what the server sent (`get_invoice_detail`); nothing is added up here. The tab is shown only while payments are on.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { flatCardEdge } from '@/components/common/documentContent';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t } from '@/i18n';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
@@ -51,9 +52,10 @@ const MODE_LABEL = {
 const makeStyles = (th: ThemeTokens) => ({
   container: { flex: 1, backgroundColor: th.background.base },
   content: { paddingHorizontal: layout.marginCompact, paddingTop: space.md,paddingBottom: space.xxxl, gap: space.md },
-  summary: { backgroundColor: th.surface.card, borderRadius: radius.card, padding: space.lg, gap: space.sm, ...th.shadow[2] },
+  // Flat cards under the invoice's tabs: the card above is the only raised thing on the screen.
+  summary: { backgroundColor: th.surface.card, borderRadius: radius.card, padding: space.lg, gap: space.sm, ...flatCardEdge(th) },
   summaryText: { ...typography.subhead, color: th.text.primary },
-  row: { backgroundColor: th.surface.card, borderRadius: radius.card, padding: space.lg, gap: space.xs, ...th.shadow[2] },
+  row: { backgroundColor: th.surface.card, borderRadius: radius.card, padding: space.lg, gap: space.xs, ...flatCardEdge(th) },
   rowTop: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'flex-start' as const, gap: space.md },
   rowDate: { ...typography.subhead, color: th.text.primary, fontWeight: fontWeight.semibold },
   rowAmount: { ...typography.headline, color: th.text.primary, fontVariant: ['tabular-nums' as const] },

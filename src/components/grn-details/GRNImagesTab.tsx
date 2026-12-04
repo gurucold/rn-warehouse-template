@@ -25,6 +25,8 @@ const LOG_PREFIX = '[GRNImagesTab]';
 
 const NUM_COLUMNS = 3;
 const GRID_PADDING = space.sm;
+/** The grid's sides: the same margin as all other content under the tabs. */
+const GRID_SIDE = layout.marginCompact;
 const IMAGE_GAP = space.xs;
 /** Visible circle of the remove button; its touch area is touchTarget. */
 const REMOVE_CIRCLE = 28;
@@ -105,7 +107,7 @@ const makeStyles = (t: ThemeTokens) => ({
   addIconButtonPressed: { backgroundColor: t.brand.subtle },
 
   // Grid
-  grid: { padding: GRID_PADDING },
+  grid: { paddingVertical: GRID_PADDING, paddingHorizontal: GRID_SIDE },
   row: { gap: IMAGE_GAP, marginBottom: IMAGE_GAP },
   imageWrapper: {
     borderRadius: radius.card,
@@ -218,7 +220,7 @@ interface NeedsConnectionTileProps {
  */
 function NeedsConnectionTile({ item, styles, t }: NeedsConnectionTileProps) {
   const { width } = useWindowDimensions();
-  const imageSize = (width - GRID_PADDING * 2 - IMAGE_GAP * (NUM_COLUMNS - 1)) / NUM_COLUMNS;
+  const imageSize = (width - GRID_SIDE * 2 - IMAGE_GAP * (NUM_COLUMNS - 1)) / NUM_COLUMNS;
   const label = imageLabel(item);
   return (
     <View
@@ -261,7 +263,7 @@ const RemoteImageTile: React.FC<ImageTileProps> = props => {
 
 const ImageTileView: React.FC<ImageTileProps & { uri: string | undefined }> = ({ item, onPress, onDelete, needsConnection, styles, t, uri: imageUri }) => {
   const { width } = useWindowDimensions();
-  const imageSize = (width - GRID_PADDING * 2 - IMAGE_GAP * (NUM_COLUMNS - 1)) / NUM_COLUMNS;
+  const imageSize = (width - GRID_SIDE * 2 - IMAGE_GAP * (NUM_COLUMNS - 1)) / NUM_COLUMNS;
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   // The load failed with a connection: the file is gone. With none the tile shows only the broken icon.

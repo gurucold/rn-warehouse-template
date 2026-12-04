@@ -17,6 +17,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+import { flatCardEdge } from '@/components/common/documentContent';
 import { savedInvoiceAmounts, formatInvoiceAmount, formatInvoiceDeduction } from '@/utils/invoiceCalculations';
 import { formatDate, formatSpokenDate, toDate, formatFinancialYear, formatMobile } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
@@ -101,7 +102,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRadius: radius.card,
     marginBottom: space.md,
     overflow: 'hidden' as const,
-    ...t.shadow[2],
+    // Flat under the document's tabs: the card above is the only raised thing on the screen.
+    ...flatCardEdge(t),
   },
   cardPressed: { backgroundColor: t.surface.cardPressed },
   objectCellHeader: {
