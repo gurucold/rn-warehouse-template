@@ -458,7 +458,33 @@ export interface ChooseGoodsSheetProps {
   addedLotIds: string[];
   /** Lots listed although their stock is 0 (an edit holds bags on them). */
   keepLotIds: string[];
+  /**
+   * "View GRN" closed the sheet to show a GRN (WH-469): the screen opens the sheet again when it is back in front, and the
+   * sheet then shows what it showed when it was left.
+   */
+  onLeftForGrn?: () => void;
 }
+
+/** What the sheet showed when "View GRN" left it, so the next opening shows it again as it was (WH-469). */
+interface KeptPicker {
+  customerId?: string;
+  entries: GRNAutocompleteItem[];
+  defaults: GRNAutocompleteItem[];
+  lotsOf: Record<string, GrnLots>;
+  prefixes: GRNPrefixWithStock[];
+  open: Record<string, boolean>;
+  query: string;
+  anchor: string;
+  letters: boolean;
+  text: string;
+  /** The list's scroll offset. */
+  offset: number;
+  /** The list had been read (not loading, not failed): the kept list is shown as it is, with no new read. */
+  settled: boolean;
+}
+
+/** The restored scroll offset counts as reached within this many points. */
+const RESTORE_EPS = 1;
 
 const stockText = (lots: GRNDetailItem[]): string => {
   const total = lots.reduce((sum, lot) => sum + lot.stock, 0);
@@ -1034,14 +1060,42 @@ function GrnHeaderRow({
 }
 
 export function ChooseGoodsSheet(props: ChooseGoodsSheetProps) {
+  // An RN Modal is drawn above the navigation stack, so the GRN details cannot open over the sheet: "View GRN" keeps what
+  // the sheet shows here, closes it, and the next opening (Back from the details) starts from it (WH-469).
+  const [kept, setKept] = useState<KeptPicker | null>(null);
+  const forgetKept = useCallback(() => setKept(null), []);
   return (
     <Modal visible={props.isVisible} animationType="slide" onRequestClose={props.onClose} statusBarTranslucent navigationBarTranslucent>
-      {props.isVisible ? <GoodsPicker {...props} /> : null}
+      {props.isVisible ? <GoodsPicker {...props} kept={kept} onKeep={setKept} onKeptUsed={forgetKept} /> : null}
     </Modal>
   );
 }
 
-function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds, keepLotIds }: ChooseGoodsSheetProps) {
+interface GoodsPickerProps extends ChooseGoodsSheetProps {
+  /** What the sheet showed when "View GRN" left it, or null for a fresh start. */
+  kept: KeptPicker | null;
+  onKeep: (kept: KeptPicker) => void;
+  /** The picker has taken `kept` as its starting state: the next opening starts fresh. */
+  onKeptUsed: () => void;
+}
+
+function GoodsPicker({
+  onClose,
+  onSelect,
+  customerId,
+  currentLotId,
+  addedLotIds,
+  keepLotIds,
+  onLeftForGrn,
+  kept,
+  onKeep,
+  onKeptUsed,
+}: GoodsPickerProps) {
+  // The kept state applies only to the customer it was read for, and only at mount (WH-469).
+  const [back] = useState(() => (kept && kept.customerId === customerId ? kept : null));
+  useEffect(() => {
+    onKeptUsed();
+  }, [onKeptUsed]);
   const insets = useWindowInsets();
   const router = useRouter();
   const styles = useThemedStyles(makeStyles);
@@ -1087,18 +1141,20 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   const rowsRef = useRef<Row[]>([]);
   const lotsOfRef = useRef<Record<string, GrnLots>>({});
 
-  const [entries, setEntries] = useState<GRNAutocompleteItem[]>([]);
-  const [lotsOf, setLotsOf] = useState<Record<string, GrnLots>>({});
-  const [loading, setLoading] = useState(!!customerId);
+  const [entries, setEntries] = useState<GRNAutocompleteItem[]>(back?.entries ?? []);
+  const [lotsOf, setLotsOf] = useState<Record<string, GrnLots>>(back?.lotsOf ?? {});
+  const [loading, setLoading] = useState(back ? !back.settled : !!customerId);
   const [failed, setFailed] = useState(false);
-  const [prefixes, setPrefixes] = useState<GRNPrefixWithStock[]>([]);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [prefixes, setPrefixes] = useState<GRNPrefixWithStock[]>(back?.prefixes ?? []);
+  const [open, setOpen] = useState<Record<string, boolean>>(back?.open ?? {});
   // What the pad typed (digits and a tapped prefix) and what the phone's keyboard typed.
-  const [query, setQuery] = useState('');
-  const [anchor, setAnchor] = useState('');
-  const [letters, setLetters] = useState(false);
-  const [text, setText] = useState('');
-  const [defaults, setDefaults] = useState<GRNAutocompleteItem[]>([]);
+  const [query, setQuery] = useState(back?.query ?? '');
+  const [anchor, setAnchor] = useState(back?.anchor ?? '');
+  const [letters, setLetters] = useState(back?.letters ?? false);
+  const [text, setText] = useState(back?.text ?? '');
+  const [defaults, setDefaults] = useState<GRNAutocompleteItem[]>(back?.defaults ?? []);
+  // The kept scroll offset still to reach once the list is drawn tall enough (WH-469); null when there is none.
+  const restoreOffset = useRef<number | null>(back && back.offset > 0 ? back.offset : null);
   const request = useRef(0);
   const keepLots = useRef(keepLotIds);
   useEffect(() => {
@@ -1213,12 +1269,6 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     request.current++;
   }, []);
 
-  // The picker is mounted when the sheet opens, so it starts fresh (closed GRNs, nothing typed, loading) and reads now.
-  useEffect(() => {
-    void read(++request.current);
-    return stopReading;
-  }, [read, stopReading]);
-
   // The phone's keyboard going away brings the pad back, and clears the text filter so it never filters invisibly.
   // A hide only counts once the keyboard has been shown since "abc" was tapped: a hide that arrives while the
   // keyboard is still coming up (a late one from before, or focus settling) must not put the pad back.
@@ -1272,6 +1322,27 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     },
     [customerId, defaults, lotsOf, readLots]
   );
+
+  // The picker is mounted when the sheet opens, so it starts fresh (closed GRNs, nothing typed, loading) and reads now.
+  // Back from "View GRN" (WH-469) it starts from the kept state instead: a list that had been read is shown as it was and
+  // only its lots not read yet are read; a list still being read then is read again for the kept search.
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+  useEffect(() => {
+    if (back?.settled) {
+      void readLots(
+        back.entries.filter((entry) => !back.lotsOf[entry.gr_no]),
+        ++request.current
+      );
+    } else if (back?.query) {
+      void searchRef.current(back.query, back.anchor);
+    } else {
+      void read(++request.current);
+    }
+    return stopReading;
+  }, [back, read, readLots, stopReading]);
 
   const typeKey = (key: string) => {
     void search(query + key, anchor && (query + key).startsWith(anchor) ? anchor : '');
@@ -1455,11 +1526,13 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   /** A tap on an edge arrow: one page (80 % of the visible list) down or up, stopping at the list's end or start. */
   /** The held scroll bar asks for this offset: the list follows at once, no animation. */
   const scrollListTo = useCallback((offset: number) => {
+    restoreOffset.current = null;
     listRef.current?.scrollToOffset({ offset, animated: false });
   }, []);
 
   const scrollByPage = useCallback(
     (direction: 1 | -1) => {
+      restoreOffset.current = null;
       const maxOffset = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
       const target = scrollOffsetRef.current + direction * viewportHeightRef.current * EDGE_PAGE_SHARE;
       clearPendingReveal();
@@ -1467,6 +1540,22 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
     },
     [clearPendingReveal]
   );
+
+  /**
+   * Back from "View GRN" (WH-469): moves the list to its kept offset, or as near as the list drawn so far reaches; done once
+   * the offset is reached, or as soon as the person scrolls or taps an edge arrow.
+   */
+  const continueRestore = useCallback(() => {
+    const wantedOffset = restoreOffset.current;
+    const viewportHeight = viewportHeightRef.current;
+    if (wantedOffset === null || viewportHeight <= 0 || contentHeightRef.current <= 0) return;
+    const reachable = Math.min(wantedOffset, Math.max(0, contentHeightRef.current - viewportHeight));
+    if (reachable >= wantedOffset - RESTORE_EPS) restoreOffset.current = null;
+    listRef.current?.scrollToOffset({ offset: reachable, animated: false });
+  }, []);
+  const stopRestore = useCallback(() => {
+    restoreOffset.current = null;
+  }, []);
 
   const scheduleReveal = useCallback(() => {
     if (!pendingReveal.current) return;
@@ -1519,7 +1608,8 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
 
   const toggle = (entry: GRNAutocompleteItem) => {
     // A tap on a GRN header never chooses a lot (WH-459). Before the lots are read it is remembered as "open"; a failed
-    // read is tried again.
+    // read is tried again. A kept offset not reached yet is given up: the reveal of this card moves the list now.
+    restoreOffset.current = null;
     const read = lotsOf[entry.gr_no];
     const wasOpen = open[entry.id] ?? onlyMatch === entry.id;
     if (!read) {
@@ -1542,6 +1632,22 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
   };
 
   const viewGrn = (entry: GRNAutocompleteItem) => {
+    // Kept before the sheet closes: closing hides the keyboard, which would clear the typed text (WH-469).
+    onKeep({
+      customerId,
+      entries,
+      defaults,
+      lotsOf,
+      prefixes,
+      open,
+      query,
+      anchor,
+      letters,
+      text,
+      offset: scrollOffsetRef.current,
+      settled: !loading && !failed,
+    });
+    onLeftForGrn?.();
     onClose();
     router.push(`/grn-details/${entry.id}` as Href);
   };
@@ -1763,16 +1869,21 @@ function GoodsPicker({ onClose, onSelect, customerId, currentLotId, addedLotIds,
                     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
                     updateEdges();
                   }}
-                  onScrollBeginDrag={clearPendingReveal}
+                  onScrollBeginDrag={() => {
+                    stopRestore();
+                    clearPendingReveal();
+                  }}
                   showsVerticalScrollIndicator={false}
                   onLayout={(e) => {
                     viewportHeightRef.current = e.nativeEvent.layout.height;
                     updateEdges();
+                    continueRestore();
                     if (pendingReveal.current) scheduleReveal();
                   }}
                   onContentSizeChange={(_w, h) => {
                     contentHeightRef.current = h;
                     updateEdges();
+                    continueRestore();
                     if (pendingReveal.current) scheduleReveal();
                   }}
                 />

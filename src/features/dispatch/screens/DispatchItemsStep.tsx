@@ -566,10 +566,16 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         retryStockRef.current = lotStock.retry;
     });
     const focusedBefore = useRef(false);
+    // Back from a GRN opened by "View GRN" in "Choose goods": the sheet opens again as it was left (WH-469).
+    const reopenGoodsSheet = useRef(false);
     useFocusEffect(
         useCallback(() => {
             if (focusedBefore.current && !isCreateMode) retryStockRef.current();
             focusedBefore.current = true;
+            if (reopenGoodsSheet.current) {
+                reopenGoodsSheet.current = false;
+                setShowGoodsSheet(true);
+            }
         }, [isCreateMode])
     );
 
@@ -875,6 +881,9 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                 currentLotId={currentItem.grnItems_id === '' ? undefined : currentItem.grnItems_id}
                 addedLotIds={addedLotIds}
                 keepLotIds={keepLotIds}
+                onLeftForGrn={() => {
+                    reopenGoodsSheet.current = true;
+                }}
             />
 
             {/* The header's number dialog and date picker, and the dialogs of the save */}
