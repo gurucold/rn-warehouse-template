@@ -111,6 +111,8 @@ const makeStyles = (t: ThemeTokens) => ({
   tabContent: {
     flex: 1,
   },
+  // Everything under the card top: locked while a delete's answer is checked.
+  lockedPage: { flex: 1 },
   // Full-screen error and not-found states (style guide §13.6)
   // Header back button
   // Custom back button (same on every headerless screen): platform glyph,
@@ -995,11 +997,9 @@ function GRNDetailScreen() {
         }}
       />
 
-      {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
-      <View
-        style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
-        pointerEvents={deleteChecking ? 'none' : 'auto'}
-      >
+      <View style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}>
+        {/* Back and Edit stay as the native bar had them while a delete's answer is checked (Back asks first, Edit is
+            disabled); the strips and the summary under the tab are locked with the page. */}
         <DocumentCardTop
           kind="grn"
           // Back always returns, even after a deep link. It does nothing while the GRN is being deleted.
@@ -1016,21 +1016,25 @@ function GRNDetailScreen() {
               : null
           }
           between={
-            <>
+            <View pointerEvents={deleteChecking ? 'none' : 'auto'}>
               <CustomerAgeStrip />
               {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
-            </>
+            </View>
           }
           summary={
-            <GRNHeroHeader
-              gr_no={grn.gr_no}
-              total_qty={statistics.total_qty}
-              total_stock={statistics.total_stock}
-              total_dispatched={statistics.total_dispatched}
-              imported={grn.imported === true}
-            />
+            <View pointerEvents={deleteChecking ? 'none' : 'auto'}>
+              <GRNHeroHeader
+                gr_no={grn.gr_no}
+                total_qty={statistics.total_qty}
+                total_stock={statistics.total_stock}
+                total_dispatched={statistics.total_dispatched}
+                imported={grn.imported === true}
+              />
+            </View>
           }
         />
+        {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
+        <View style={styles.lockedPage} pointerEvents={deleteChecking ? 'none' : 'auto'}>
         {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
         <ReplacedStrip
           entries={grn.replacements ?? []}
@@ -1146,6 +1150,7 @@ function GRNDetailScreen() {
               creatingInvoice={preparingInvoice}
             />
           )}
+        </View>
         </View>
       </View>
 
