@@ -1,11 +1,13 @@
 /**
  * GRNHeroHeader: the object page header of a GRN (style guide §13.8, §14.2).
  *
- * Sits on surface.card: a stock status tag (icon plus word), the three key
- * quantities, and a segmented bar showing how the received quantity splits into
- * stock and dispatched. The number, date and customer are in the title bar,
- * which is the screen's heading; a GRN not sent yet also says here that its
- * number comes when it is sent.
+ * The background says the stock state (a status background; surface.card when
+ * nothing was received). On it: the three key quantities and a segmented bar
+ * showing how the received quantity splits into stock and dispatched. A screen
+ * reader hears the summary as one element that starts with the state in words.
+ * The number, date and customer are in the title bar, which is the screen's
+ * heading; a GRN not sent yet also says here that its number comes when it is
+ * sent.
  */
 
 import React from 'react';
@@ -15,7 +17,6 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber } from '@/utils/formatters';
-import { StatusTag } from '@/components/ui';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { t as tr } from '@/i18n';
@@ -51,6 +52,9 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.border.divider,
   },
+  nothingDispatched: { backgroundColor: t.status.positive.background },
+  partlyDispatched: { backgroundColor: t.status.critical.background },
+  nothingLeft: { backgroundColor: t.status.negative.background },
   pending: { ...typography.footnote, color: t.text.secondary },
   /** Space above a row of the summary that has another row over it. */
   belowRow: { marginTop: space.sm },
@@ -113,8 +117,13 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   const stockPercentage = safeQty > 0 ? Math.round((safeStock / safeQty) * 100) : 0;
   const dispatchPercentage = safeQty > 0 ? Math.round((safeDispatched / safeQty) * 100) : 0;
 
-  // Fully dispatched is neutral; otherwise the app-wide low-stock rule.
+  // The state in words, for the screen reader: the same words as the stock tags elsewhere.
   const stockStatus = getGRNStockStatus(safeStock, safeQty);
+  // The background has three states of its own; none when nothing was received.
+  const tint = safeQty <= 0 ? null
+    : safeStock <= 0 ? styles.nothingLeft
+    : safeDispatched > 0 ? styles.partlyDispatched
+    : styles.nothingDispatched;
 
   // A GRN not sent yet has no number: say when it gets one (design 10.3).
   const numberPending = !gr_no?.trim();
@@ -128,34 +137,32 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
     { key: 'dispatched', label: tr('grn.stock.dispatched'), value: safeDispatched },
   ];
 
+  const spokenSummary = [
+    stockStatus?.label,
+    numberPending ? tr('offline.offlineNew.heroNumberPendingSpoken') : null,
+    imported ? tr('common.importedTag') : null,
+    ...facts.map(fact => `${fact.label}: ${formatNumber(fact.value)}`),
+    safeQty > 0 ? tr('grn.stock.splitLabel', { stock: stockPercentage, dispatched: dispatchPercentage }) : null,
+  ].filter(Boolean).join(', ');
+
   return (
-    <View style={[styles.container, compact && styles.containerCompact]}>
+    <View
+      style={[styles.container, tint, compact && styles.containerCompact]}
+      accessible
+      accessibilityLabel={spokenSummary}
+    >
       {numberPending ? (
         <Text style={styles.pending} accessibilityLabel={tr('offline.offlineNew.heroNumberPendingSpoken')} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
           {tr('offline.offlineNew.heroNumberPending')}
         </Text>
       ) : null}
 
-      {stockStatus && (
-        <StatusTag
-          status={stockStatus.status}
-          label={stockStatus.label}
-          icon={stockStatus.icon}
-          style={numberPending ? styles.belowRow : undefined}
-        />
-      )}
-
-      {imported ? <ImportedTag style={numberPending || stockStatus ? styles.belowRow : undefined} testID="grn-imported-tag" /> : null}
+      {imported ? <ImportedTag style={numberPending ? styles.belowRow : undefined} testID="grn-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.facts, (numberPending || stockStatus !== null || imported) && styles.belowRow]}>
+      <View style={[styles.facts, (numberPending || imported) && styles.belowRow]}>
         {facts.map(fact => (
-          <View
-            key={fact.key}
-            style={styles.fact}
-            accessible
-            accessibilityLabel={`${fact.label}: ${formatNumber(fact.value)}`}
-          >
+          <View key={fact.key} style={styles.fact}>
             <Text style={styles.factLabel} numberOfLines={1} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
               {fact.label}
             </Text>
@@ -168,11 +175,7 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
 
       {/* Stock and dispatch split */}
       {safeQty > 0 && (
-        <View
-          style={[styles.progressSection, compact && styles.progressCompact]}
-          accessible
-          accessibilityLabel={tr('grn.stock.splitLabel', { stock: stockPercentage, dispatched: dispatchPercentage })}
-        >
+        <View style={[styles.progressSection, compact && styles.progressCompact]}>
           <View style={[styles.legendRow, compact && styles.legendRowCompact]}>
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: stockSegmentColor }]} />
