@@ -65,7 +65,7 @@ import {
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { parseOrderEffects, previewDeleteGrn, withOrderEffects } from '@/services/orderEffects';
-import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { Button } from '@/components/ui/Button';
 import { subscribeCopyChanges } from '@/features/phone-copy/copyChanges';
@@ -136,8 +136,8 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.text.primary,
   },
   // The loaded page draws its own top (the native bar cannot let the summary's shadow reach up beside the title):
-  // two equal flat pills on the page's ground, and between them the title's tab, the head of one raised card whose
-  // body is the summary. The tab keeps space.sm from each pill and starts space.xs under the status bar.
+  // two equal flat squares on the page's ground, and between them the title's tab, the head of one raised card whose
+  // body is the summary. The tab keeps space.sm from each square and starts space.xs under the status bar.
   cardTop: { backgroundColor: t.background.base },
   headRow: {
     flexDirection: 'row' as const,
@@ -145,25 +145,30 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: space.sm,
     paddingTop: space.xs,
   },
-  pill: {
-    height: space.huge,
-    minHeight: space.huge,
-    minWidth: space.max,
+  // The side of both squares is set where they are drawn (see squareSide).
+  square: {
     paddingRight: 0,
     paddingHorizontal: 0,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
-    borderRadius: radius.pill,
+    borderRadius: radius.field,
     backgroundColor: t.surface.card,
   },
-  emptyPillRoom: { width: space.max },
-  editPillButton: {
-    height: space.huge,
-    minHeight: space.huge,
-    minWidth: space.max,
-    paddingHorizontal: space.md,
-    borderRadius: radius.pill,
+  emptySquareRoom: { width: touchTarget },
+  editSquareButton: {
+    paddingHorizontal: space.xs,
+    borderRadius: radius.field,
   },
+  // An unseen copy of the Edit word in the button's own text style, free to take its natural width.
+  editWordProbe: {
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row' as const,
+    opacity: 0,
+  },
+  editWord: { ...typography.callout, fontWeight: fontWeight.medium },
   headerTab: {
     flex: 1,
     alignSelf: 'stretch' as const,
@@ -232,8 +237,8 @@ function GRNDetailScreen() {
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
-  // The two pills are as wide as each other: the Edit pill's measured width, at least space.max.
-  const [editPillWidth, setEditPillWidth] = useState<number | null>(null);
+  // The natural width of the Edit word, which can make the two top squares larger than touchTarget.
+  const [editWordWidth, setEditWordWidth] = useState(0);
   // Where the card's two parts are drawn, so its shadow can be laid behind both.
   const [headRowFrame, setHeadRowFrame] = useState<LayoutRectangle | null>(null);
   const [tabFrame, setTabFrame] = useState<LayoutRectangle | null>(null);
@@ -1067,6 +1072,9 @@ function GRNDetailScreen() {
   const stockTint = getGRNStockTint(statistics.total_qty, statistics.total_stock, statistics.total_dispatched);
   const tabColor = stockTint ? t.status[stockTint].background : t.surface.card;
   const editOffered = canEdit && grn.imported !== true;
+  // Back and Edit stand in equal squares: touchTarget, or the Edit word with space.xs each side where that is wider.
+  const squareSide = editOffered ? Math.max(touchTarget, Math.ceil(editWordWidth) + 2 * space.xs) : touchTarget;
+  const squareSize = { width: squareSide, height: squareSide, minWidth: squareSide, minHeight: squareSide };
   // Where the tab stands on the summary (no age strip or notice between them), the summary's top line goes from
   // under the tab's left side line to under its right one; it stays beside the tab and meets the side lines.
   const tabLeft = headRowFrame && tabFrame ? headRowFrame.x + tabFrame.x : null;
@@ -1112,7 +1120,7 @@ function GRNDetailScreen() {
           <View style={styles.headRow} onLayout={e => setHeadRowFrame(e.nativeEvent.layout)}>
             {/* Back always returns, even after a deep link. It does nothing while the GRN is being deleted. */}
             <HeaderBackButton
-              style={[styles.pill, { width: editOffered ? editPillWidth ?? space.max : space.max }]}
+              style={[styles.square, squareSize]}
               onPress={() => {
                 if (deleteChecking) askToLeaveDuringCheck();
                 else if (!deleteRunningRef.current) router.back();
@@ -1134,25 +1142,32 @@ function GRNDetailScreen() {
                 </Text>
               ) : null}
             </View>
-            {/* Edit is at the end of the top, so it can be reached from any tab. Without it, an empty pill's room keeps the tab centred. */}
+            {/* Edit is at the end of the top, so it can be reached from any tab. Without it, an empty square's room keeps the tab centred. */}
             {editOffered ? (
-              <View style={styles.pill} onLayout={e => setEditPillWidth(e.nativeEvent.layout.width)}>
+              <View style={[styles.square, squareSize]}>
                 <Button
                   type="tertiary"
                   testID="grn-details-edit"
                   onPress={handleEditGRN}
                   disabled={editDisabled}
                   accessibilityLabel={editA11yLabel}
-                  style={styles.editPillButton}
-                  hitSlop={{ top: (touchTarget - space.huge) / 2, bottom: (touchTarget - space.huge) / 2, left: 0, right: 0 }}
+                  style={{ ...styles.editSquareButton, ...squareSize }}
                 >
                   {tr('common.edit')}
                 </Button>
               </View>
             ) : (
-              <View style={styles.emptyPillRoom} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />
+              <View style={styles.emptySquareRoom} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />
             )}
           </View>
+          {/* Measured apart from the squares, so their side never feeds back into the measure. */}
+          {editOffered ? (
+            <View style={styles.editWordProbe} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <Text style={styles.editWord} numberOfLines={1} onLayout={e => setEditWordWidth(e.nativeEvent.layout.width)}>
+                {tr('common.edit')}
+              </Text>
+            </View>
+          ) : null}
           <CustomerAgeStrip />
           {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
 
