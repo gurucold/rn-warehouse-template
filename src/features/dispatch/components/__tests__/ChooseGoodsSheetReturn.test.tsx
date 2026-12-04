@@ -628,4 +628,42 @@ describe('reading again after the return', () => {
     expect(card('A0299')).toBeOnTheScreen();
     expect(await findLotRow('Apple', 226)).toBeOnTheScreen();
   });
+
+  it('left while a tapped prefix was still being searched, searches again from the start of the number', async () => {
+    await openedA0298();
+    const releaseFirst = mockServer.hold('search');
+    await press(/^Use GRN prefix D,/);
+    await viewGrn('A0298');
+    await releaseFirst();
+    mockServer.log = [];
+    const release = mockServer.hold('search');
+
+    await comeBack();
+
+    expect(screen.getByRole('search', { name: 'Search GRN number, D' })).toBeOnTheScreen();
+    expect(asked('search:D%')).toBe(1);
+    await release();
+    await waitFor(() => expect(card('A0298')).not.toBeOnTheScreen());
+    expect(card('D0102')).toBeOnTheScreen();
+  });
+});
+
+describe('a card tap while a pad search is still being read', () => {
+  it('opens and closes the card, and a return shows it as last left', async () => {
+    await openedA0298();
+    const releaseFirst = mockServer.hold('search');
+    await press('Enter GRN digit 9');
+
+    await openCard('A0299');
+    expect(await findLotRow('Mango', 40)).toBeOnTheScreen();
+    await openCard('A0298');
+    expect(lotRow('Apple', 226)).not.toBeOnTheScreen();
+
+    await viewGrn('A0299');
+    await releaseFirst();
+    await comeBack();
+
+    expect(lotRow('Mango', 40)).toBeOnTheScreen();
+    expect(lotRow('Apple', 226)).not.toBeOnTheScreen();
+  });
 });
