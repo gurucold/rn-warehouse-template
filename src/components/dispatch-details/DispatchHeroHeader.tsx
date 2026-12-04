@@ -19,7 +19,6 @@ import { t as tr } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
-import { CARD_EDGE } from '@/components/common/DocumentCardTop';
 
 // ============================================================================
 // TYPES - Using snake_case to match backend
@@ -46,11 +45,9 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingTop: space.md,
     paddingBottom: space.lg,
     // The body of a card whose head, a tab in the same colour, holds the screen's title above it (DocumentCardTop).
-    // Its top edge carries the card's edge line; the tab covers it where the two join.
+    // No top edge line here: DocumentCardTop draws it outside the tab.
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderTopWidth: CARD_EDGE,
-    borderTopColor: t.border.separator,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },

@@ -47,12 +47,10 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.md,
     paddingBottom: space.lg,
-    // The body of a card whose head, a tab in the same colour, holds the screen's title above it. Its top edge carries
-    // the card's edge line; the tab covers it where the two join.
+    // The body of a card whose head, a tab in the same colour, holds the screen's title above it. No top edge line here:
+    // DocumentCardTop draws it outside the tab.
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderTopWidth: 1,
-    borderTopColor: t.border.separator,
     borderBottomWidth: 1,
     borderBottomColor: t.border.divider,
   },

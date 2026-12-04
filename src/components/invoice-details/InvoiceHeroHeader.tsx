@@ -10,7 +10,6 @@ import React from 'react';
 import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, radius, space, typography } from '@/theme/tokens';
-import { CARD_EDGE } from '@/components/common/DocumentCardTop';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatInvoiceAmount } from '@/utils/invoiceCalculations';
 import { formatCount, formatNumber } from '@/utils/formatters';
@@ -57,12 +56,9 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingTop: space.md,
     paddingBottom: space.md,
     // The body of a card whose head, a tab in the same colour, holds the screen's title above it (DocumentCardTop).
-    // Its top edge carries the card's edge line (it shows the black card on the dark ground); the tab covers it where
-    // the two join.
+    // No top edge line here: DocumentCardTop draws it outside the tab (it shows the black card on the dark ground).
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderTopWidth: CARD_EDGE,
-    borderTopColor: t.border.separator,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },

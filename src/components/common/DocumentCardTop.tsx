@@ -8,6 +8,10 @@
  * from each square and starts space.xs under the status bar. Anything passed as `between` (a strip, a notice) sits
  * between the tab and the summary; the card's edge then stays closed under the tab.
  *
+ * The summary has no top edge line of its own: it is drawn here, outside the tab only, so no line can exist where
+ * the tab joins the summary, and a strip in the card's colour straddles the join, so pixel rounding cannot leave a
+ * gap there that shows the ground.
+ *
  * The page keeps its own Back guards (`onBack`), `gestureEnabled` and hardware Back. The tab is the screen's heading.
  */
 
@@ -23,8 +27,8 @@ import type { ThemeTokens } from '@/theme/tokens';
 /** Which document's colour the card takes. */
 export type DocumentKind = keyof ThemeTokens['documentTint'];
 
-/** Width of the card's edge line (the summary's top line is the same width, in each hero header). */
-export const CARD_EDGE = 1;
+/** Width of the card's edge line: the tab's top and sides, and the summary's top outside the tab. */
+const CARD_EDGE = 1;
 
 /** A theme shadow level as a box shadow: the token's offset, blur and colour at the token's opacity. */
 export function boxShadowOf(level: ThemeTokens['shadow'][number]): BoxShadowValue {
@@ -113,9 +117,25 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRightWidth: CARD_EDGE,
     borderColor: t.border.separator,
   },
-  // Inside the summary's own tree, over its top edge line between the tab's two side lines: head and body join with
-  // no line. Taller than the line, in the summary's own colour, so pixel rounding cannot leave a sliver of it.
-  joinCover: { position: 'absolute' as const, top: 0, height: space.xxs },
+  // The tab's width and side lines, in the card's colour, reaching space.xxs into the tab and into the summary while
+  // taking no room: whatever the pixel rounding of those two, the ground never shows between them.
+  join: {
+    height: 2 * space.xxs,
+    marginVertical: -space.xxs,
+    borderLeftWidth: CARD_EDGE,
+    borderRightWidth: CARD_EDGE,
+    borderColor: t.border.separator,
+  },
+  // The summary's top edge line, laid over its top; each end follows the card's rounded corner there.
+  summaryEdge: {
+    position: 'absolute' as const,
+    top: 0,
+    height: radius.card,
+    borderTopWidth: CARD_EDGE,
+    borderTopColor: t.border.separator,
+  },
+  summaryEdgeStart: { left: 0, borderTopLeftRadius: radius.card },
+  summaryEdgeEnd: { right: 0, borderTopRightRadius: radius.card },
   headerTitle: {
     fontSize: typography.headline.fontSize,
     fontWeight: typography.headline.fontWeight,
@@ -137,7 +157,7 @@ const makeStyles = (t: ThemeTokens) => ({
 export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabel, endAction, between, summary }: DocumentCardTopProps) {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
-  // The document's colour: the tab and the join are filled with it, the tab's text uses its text colours.
+  // The document's colour: the tab and its join with the summary are filled with it, the tab's text uses its text colours.
   const tint = useTokens().documentTint[kind];
   const tabFill = { backgroundColor: tint.background };
   // The natural width of the end action's word, which can make the two squares larger than touchTarget.
@@ -146,21 +166,16 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
   const [headRowFrame, setHeadRowFrame] = useState<LayoutRectangle | null>(null);
   const [tabFrame, setTabFrame] = useState<LayoutRectangle | null>(null);
   const [summaryFrame, setSummaryFrame] = useState<LayoutRectangle | null>(null);
+  // The height of what stands between the tab and the summary; a strip that shows nothing has none.
+  const [betweenHeight, setBetweenHeight] = useState(0);
 
   // Back and the end action stand in equal squares: touchTarget, or the word with space.xs each side where that is wider.
   const squareSide = endAction ? Math.max(touchTarget, Math.ceil(endWordWidth) + 2 * space.xs) : touchTarget;
   const squareSize = { width: squareSide, height: squareSide, minWidth: squareSide, minHeight: squareSide };
-  // Where the tab stands on the summary (nothing between them), the summary's top line goes from under the tab's left
-  // side line to under its right one; it stays beside the tab and meets the side lines.
-  const tabLeft = headRowFrame && tabFrame ? headRowFrame.x + tabFrame.x : null;
-  const tabJoinsSummary =
-    headRowFrame && tabFrame && summaryFrame
-      ? Math.abs(headRowFrame.y + tabFrame.y + tabFrame.height - summaryFrame.y) <= CARD_EDGE
-      : false;
-  const joinCover =
-    tabJoinsSummary && tabFrame && summaryFrame && tabLeft !== null
-      ? { left: tabLeft - summaryFrame.x + CARD_EDGE, width: Math.max(tabFrame.width - 2 * CARD_EDGE, 0) }
-      : null;
+  const separated = Boolean(between) && betweenHeight > 0;
+  // Where the tab stands on the summary: the summary's top line stops at the tab's side lines and meets them. Until
+  // the tab is measured the summary has no top line, so there is never one under the tab.
+  const tabSpan = !separated && headRowFrame && tabFrame ? { left: headRowFrame.x + tabFrame.x, width: tabFrame.width } : null;
 
   return (
     <View style={[styles.cardTop, { paddingTop: insets.top }]}>
@@ -221,11 +236,17 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
           </Text>
         </View>
       ) : null}
-      {between}
+      {between ? <View onLayout={e => setBetweenHeight(e.nativeEvent.layout.height)}>{between}</View> : null}
+      {/* After the head row, so it is drawn over the tab's foot. */}
+      {tabSpan ? <View pointerEvents="none" style={[styles.join, tabFill, { marginLeft: tabSpan.left, width: tabSpan.width }]} /> : null}
       <View onLayout={e => setSummaryFrame(e.nativeEvent.layout)}>
         {summary}
-        {joinCover ? (
-          <View pointerEvents="none" style={[styles.joinCover, tabFill, { left: joinCover.left, width: joinCover.width }]} />
+        {separated ? <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeStart, styles.summaryEdgeEnd]} /> : null}
+        {tabSpan ? (
+          <>
+            <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeStart, { width: tabSpan.left + CARD_EDGE }]} />
+            <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeEnd, { left: tabSpan.left + tabSpan.width - CARD_EDGE }]} />
+          </>
         ) : null}
       </View>
     </View>
