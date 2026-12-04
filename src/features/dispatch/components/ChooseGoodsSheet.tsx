@@ -557,7 +557,7 @@ const lotTexts = (lots: GRNDetailItem[]): LotText[] => {
     out.push({ style: 'rack', text: rack });
     rackSplits(rack).forEach(([before, after]) => out.push({ style: 'rack', text: before }, { style: 'rack', text: after }));
     out.push({ style: 'recd', text: formatNumber(lot.quantity) });
-    out.push({ style: 'number', text: leftNumber(lot) });
+    out.push({ style: 'number', text: leftNumber(lot) }, { style: 'leftPill', text: leftNumber(lot) });
   }
   return out;
 };
@@ -587,6 +587,9 @@ interface LotSizes {
   rackNarrow: number;
   left: number;
   recd: number;
+  /** The one width of every Left pill, and of every Recd pill, of the GRN: its widest figure and the pill's padding. */
+  leftPill: number;
+  recdPill: number;
 }
 
 /** The widths the five columns need, from measured text (a text not measured yet is estimated). */
@@ -629,6 +632,8 @@ const lotSizes = (
     }, widthOf('head', heads.rack)),
     left: widest('number', lots.map(leftNumber), widthOf('head', heads.left)),
     recd: widest('recd', lots.map((lot) => formatNumber(lot.quantity)), widthOf('head', heads.recd)),
+    leftPill: widest('leftPill', lots.map(leftNumber), 0) + 2 * space.sm,
+    recdPill: widest('recd', lots.map((lot) => formatNumber(lot.quantity)), 0) + 2 * space.sm,
   };
   sizes.pending = pending;
   return sizes;
@@ -653,6 +658,7 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
     rack: styles.rack,
     recd: [styles.rack, styles.recd],
     number: table.number,
+    leftPill: table.numberStrong,
   };
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -713,7 +719,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
   // invisible (same rows, no flicker of a wrong layout).
   const estimate = useCallback(
     (style: MeasureStyle, text: string) =>
-      numberColumnWidth(screen, 0, [text], [], style === 'item' || style === 'number' ? undefined : typography.footnote.fontSize),
+      numberColumnWidth(screen, 0, [text], [], style === 'item' || style === 'number' || style === 'leftPill' ? undefined : typography.footnote.fontSize),
     [screen]
   );
   const sizes = useMemo(
@@ -721,17 +727,21 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `measured` signals new widths in the module's store
     [all, screen.scale, estimate, measured]
   );
-  const leftWidth = sizes.left;
-  const recdWidth = sizes.recd;
+  // In columns the Recd and Left figures sit in pills (a trial), so those columns also hold the pill's padding.
+  const leftPilled = Math.max(sizes.left, sizes.leftPill);
+  const recdPilled = Math.max(sizes.recd, sizes.recdPill);
   // Item keeps its longest word (at most 30 % of the row); Mark (with the rack under it) takes all the rest, never less
   // than its longest mark word and its rack in two lines broken after a "/"; the table stacks when the rest is less than
   // that (step 7). Four columns have three gaps of exactly `space.sm`.
   const gaps = 3 * space.sm;
   const itemLeast = Math.min(sizes.itemWord, Math.ceil(row * ITEM_WORD_SHARE));
-  const room = Math.max(0, row - gaps - leftWidth - recdWidth - itemLeast);
+  const room = Math.max(0, row - gaps - leftPilled - recdPilled - itemLeast);
   const markLeast = Math.max(sizes.markWord, sizes.rackNarrow);
   const stacked = screen.stacked || room < markLeast;
   const markWidth = Math.max(markLeast, room);
+  // The stacked layout has no pills.
+  const leftWidth = stacked ? sizes.left : leftPilled;
+  const recdWidth = stacked ? sizes.recd : recdPilled;
   // Stacked: Item | Recd | Left stay columns if they fit beside the item, else Recd goes under the item as text.
   const recdUnder = stacked && crowded(row, [recdWidth, leftWidth], 0, screen.scale);
   const leftUnder = recdUnder && lastColumnAlone(row, leftWidth, screen.scale);
@@ -793,9 +803,15 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
                 id: 'recd',
                 header: tr('dispatch.items.lotsReceived'),
                 meta: { width: recdWidth, numeric: true },
-                cell: ({ row: r }) => (
-                  <Text style={[styles.rack, styles.recd]} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
-                ),
+                cell: ({ row: r }) => {
+                  const received = formatNumber(r.original.quantity);
+                  if (stacked) return <Text style={[styles.rack, styles.recd]} numberOfLines={1}>{received}</Text>;
+                  return (
+                    <View style={[styles.figurePill, { width: sizes.recdPill }]}>
+                      <Text style={[styles.rack, styles.recd, styles.figurePillText]} numberOfLines={1}>{received}</Text>
+                    </View>
+                  );
+                },
               }),
             ]),
         lotHelper.display({
@@ -803,11 +819,16 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
           header: tr('dispatch.items.lotsLeft'),
           meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder },
           cell: ({ row: r }) => {
-            return <Text style={table.number} numberOfLines={1}>{leftNumber(r.original)}</Text>;
+            if (stacked) return <Text style={table.number} numberOfLines={1}>{leftNumber(r.original)}</Text>;
+            return (
+              <View style={[styles.figurePill, { width: sizes.leftPill }]}>
+                <Text style={[table.numberStrong, styles.figurePillText]} numberOfLines={1}>{leftNumber(r.original)}</Text>
+              </View>
+            );
           },
         }),
       ]),
-    [stacked, recdUnder, leftUnder, markWidth, recdWidth, leftWidth, needle, added, table, styles]
+    [stacked, recdUnder, leftUnder, markWidth, recdWidth, leftWidth, sizes.leftPill, sizes.recdPill, needle, added, table, styles]
   );
   const data = useMemo(() => (part === 'row' && lot ? [lot] : []), [part, lot]);
   const grid = useAppTable({ data, columns, getRowId: (one) => one.id });
@@ -1998,6 +2019,15 @@ const makeStyles = (t: ThemeTokens) => {
   // text.secondary; Recd takes the same size in text.primary.
   rack: { ...typography.footnote, color: t.text.secondary },
   recd: { color: t.text.primary, textAlign: 'right' as const, fontVariant: ['tabular-nums' as const] },
+  // A Recd or Left figure in columns: the neutral tag's colours (as InfoChip), a value and not a button.
+  figurePill: {
+    alignSelf: 'flex-end' as const,
+    paddingVertical: space.xs,
+    paddingHorizontal: space.sm,
+    borderRadius: radius.pill,
+    backgroundColor: t.status.neutral.background,
+  },
+  figurePillText: { color: t.status.neutral.text },
   // The chosen lot's bar, at the card's left edge, over the row's padding so the text stays where it is.
   lotBar: {
     position: 'absolute' as const,

@@ -5,7 +5,7 @@
  */
 
 /** Which text style a string is drawn in; the screen maps each to its real style. */
-export type MeasureStyle = 'head' | 'item' | 'rack' | 'recd' | 'number';
+export type MeasureStyle = 'head' | 'item' | 'rack' | 'recd' | 'number' | 'leftPill';
 
 export interface MeasureJob {
   key: string;
