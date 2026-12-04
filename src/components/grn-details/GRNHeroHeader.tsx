@@ -127,7 +127,8 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   const numberPending = !gr_no?.trim();
 
   const stockSegmentColor = t.chart[0];
-  const dispatchSegmentColor = t.chart[1];
+  // The second series colour merges with the card's own, so this part takes the card's text colour.
+  const dispatchSegmentColor = t.documentTint.grn.text;
 
   const facts = [
     { key: 'qty', label: tr('grn.stock.received'), value: safeQty },
