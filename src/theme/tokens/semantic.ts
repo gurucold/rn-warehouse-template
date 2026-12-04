@@ -44,6 +44,10 @@ export interface DocumentTintTokens {
   text: string;
   /** Labels and second lines on the fill (4.5:1). */
   textSecondary: string;
+  /** Bars, dots and marks on the fill (3:1). */
+  accent: string;
+  /** The unfilled part of a bar on the fill. */
+  track: string;
 }
 
 export interface ShadowToken {

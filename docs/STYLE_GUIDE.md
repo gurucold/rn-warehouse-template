@@ -306,6 +306,8 @@ The card colour of a document's details screen, by document type (owner decision
 | `documentTint.invoice.text` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` |
 | `documentTint.invoice.textSecondary` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` |
 
+Each type also has `accent` (bars, dots and marks on the fill, 3:1: GRN `#FFFFFF`; dispatch `#131E29` light, `#F5F6F7` dark; invoice `#F5F6F7`) and `track` (the unfilled part of a bar: the type's text colour at 20 to 28% opacity). On a document card use only the card's own colours: its fill, its texts, `accent` and `track`. No white panels, status colours or chart colours on the fill.
+
 #### control
 
 | Token | Orange light | Orange dark | Sample light | Sample dark |
