@@ -1,7 +1,7 @@
 /**
  * GRNHeroHeader: the object page header of a GRN (style guide §13.8, §14.2).
  *
- * The background says the stock state (a status background; surface.card when
+ * The background says the stock state (a stockTint colour; surface.card when
  * nothing was received). On it: the three key quantities and a segmented bar
  * showing how the received quantity splits into stock and dispatched. A screen
  * reader hears the summary as one element that starts with the state in words.
@@ -124,7 +124,7 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   const stockStatus = getGRNStockStatus(safeStock, safeQty);
   // The background has three states of its own; the screen's top bar takes the same one.
   const tintKind = getGRNStockTint(safeQty, safeStock, safeDispatched);
-  const tint = tintKind ? { backgroundColor: t.status[tintKind].background } : null;
+  const tint = tintKind ? { backgroundColor: t.stockTint[tintKind] } : null;
 
   // A GRN not sent yet has no number: say when it gets one (design 10.3).
   const numberPending = !gr_no?.trim();

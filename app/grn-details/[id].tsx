@@ -1070,7 +1070,7 @@ function GRNDetailScreen() {
   // The title's tab takes the summary's colour for the stock state, so the two read as one card; the summary's
   // own colour when it has no tint.
   const stockTint = getGRNStockTint(statistics.total_qty, statistics.total_stock, statistics.total_dispatched);
-  const tabColor = stockTint ? t.status[stockTint].background : t.surface.card;
+  const tabColor = stockTint ? t.stockTint[stockTint] : t.surface.card;
   const editOffered = canEdit && grn.imported !== true;
   // Back and Edit stand in equal squares: touchTarget, or the Edit word with space.xs each side where that is wider.
   const squareSide = editOffered ? Math.max(touchTarget, Math.ceil(editWordWidth) + 2 * space.xs) : touchTarget;

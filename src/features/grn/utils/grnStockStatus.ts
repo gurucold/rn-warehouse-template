@@ -7,6 +7,7 @@
  * received quantity is critical "Low stock", otherwise positive "In stock".
  */
 import type { StatusKind } from '@/components/ui';
+import type { ThemeTokens } from '@/theme/tokens';
 import type { IconName } from '@/types/icon.types';
 
 import { LOW_STOCK_RATIO } from '@/utils/stockStatus';
@@ -21,14 +22,14 @@ export interface GRNStockStatus {
 }
 
 /**
- * The status colour behind a GRN's summary and top bar on its details screen: positive while
- * nothing is dispatched, critical once some is and stock is left, negative with nothing left;
+ * The `stockTint` colour behind a GRN's summary and title tab on its details screen: full while
+ * nothing is dispatched, partial once some is and stock is left, empty with nothing left;
  * null when nothing was received (no tint). These are not the words of `getGRNStockStatus`.
  */
-export function getGRNStockTint(qty: number, stock: number, dispatched: number): Extract<StatusKind, 'positive' | 'critical' | 'negative'> | null {
+export function getGRNStockTint(qty: number, stock: number, dispatched: number): keyof ThemeTokens['stockTint'] | null {
   if ((Number(qty) || 0) <= 0) return null;
-  if ((Number(stock) || 0) <= 0) return 'negative';
-  return (Number(dispatched) || 0) > 0 ? 'critical' : 'positive';
+  if ((Number(stock) || 0) <= 0) return 'empty';
+  return (Number(dispatched) || 0) > 0 ? 'partial' : 'full';
 }
 
 /** Status for a received quantity and what is still in stock; null when nothing was received. */
