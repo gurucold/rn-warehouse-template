@@ -36,7 +36,6 @@ import { downloadAndSharePDF } from '@/utils/shareDocument';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import { useAppDispatch, useAppSelector, useAppStore } from '@/store/hooks';
 import { resetForm as resetInvoiceForm } from '@/store/slices/invoiceFormSlice';
-import { getGRNStockTint } from '@/features/grn/utils/grnStockStatus';
 import { openFormBlocking } from '@/features/invoice/utils/openInvoiceForms';
 import { startInvoiceFromGrn } from '@/features/invoice/utils/invoiceFormOrigin';
 import { prepareInvoiceFromGrn } from '@/features/invoice/utils/prepareInvoiceFromGrn';
@@ -184,11 +183,12 @@ const makeStyles = (t: ThemeTokens) => ({
     borderLeftWidth: CARD_EDGE,
     borderRightWidth: CARD_EDGE,
     borderColor: t.border.separator,
+    backgroundColor: t.documentTint.grn.background,
   },
   // Inside the summary's own tree, over its top edge line between the tab's two side lines: head and body join with
   // no line. Taller than the line, in the summary's own colour, so pixel rounding cannot leave a sliver of it.
-  joinCover: { position: 'absolute' as const, top: 0, height: space.xxs },
-  headerTitleText: { textAlign: 'center' as const },
+  joinCover: { position: 'absolute' as const, top: 0, height: space.xxs, backgroundColor: t.documentTint.grn.background },
+  headerTitleText: { textAlign: 'center' as const, color: t.documentTint.grn.text },
   // The card's shadow, drawn behind both its parts so that neither part's shadow falls on the other.
   cardShadow: {
     position: 'absolute' as const,
@@ -198,7 +198,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   headerSubtitle: {
     ...typography.caption1,
-    color: t.text.secondary,
+    color: t.documentTint.grn.textSecondary,
     textAlign: 'center' as const,
   },
   editNote: {
@@ -1067,10 +1067,6 @@ function GRNDetailScreen() {
     ? tr('grn.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
     : screenTitle;
   const headingLabel = [screenTitle, shownDate ? formatSpokenDate(grn.date) : '', customerName].filter(Boolean).join(', ');
-  // The title's tab takes the summary's colour for the stock state, so the two read as one card; the summary's
-  // own colour when it has no tint.
-  const stockTint = getGRNStockTint(statistics.total_qty, statistics.total_stock, statistics.total_dispatched);
-  const tabColor = stockTint ? t.stockTint[stockTint] : t.surface.card;
   const editOffered = canEdit && grn.imported !== true;
   // Back and Edit stand in equal squares: touchTarget, or the Edit word with space.xs each side where that is wider.
   const squareSide = editOffered ? Math.max(touchTarget, Math.ceil(editWordWidth) + 2 * space.xs) : touchTarget;
@@ -1127,7 +1123,7 @@ function GRNDetailScreen() {
               }}
             />
             <View
-              style={[styles.headerTab, { backgroundColor: tabColor }]}
+              style={styles.headerTab}
               onLayout={e => setTabFrame(e.nativeEvent.layout)}
               accessible
               accessibilityRole="header"
@@ -1181,7 +1177,7 @@ function GRNDetailScreen() {
               imported={grn.imported === true}
             />
             {joinCover ? (
-              <View pointerEvents="none" style={[styles.joinCover, { left: joinCover.left, width: joinCover.width, backgroundColor: tabColor }]} />
+              <View pointerEvents="none" style={[styles.joinCover, { left: joinCover.left, width: joinCover.width }]} />
             ) : null}
           </View>
         </View>
