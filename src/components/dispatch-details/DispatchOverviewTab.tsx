@@ -11,7 +11,7 @@ import { t as tr } from '@/i18n';
 import {
   useOverviewStyles,
   useOverviewColors,
-  ContactCard,
+  ParticipantsCard,
   InfoChip,
   NotesSection,
   ActionsSection,
@@ -79,38 +79,40 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* SECTION: PARTICIPANTS */}
-      {(customer_details || supervisor_details) && (
+      {(customer_details ?? supervisor_details) && (
         <>
           {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
           <SectionHeader title={tr('dispatch.details.participants')} inset={false} style={FIRST_HEADING} />
 
-          {customer_details && (
-            <ContactCard
-              type={tr('common.customer')}
-              name={customer_details.name}
-              phone={customer_details.mobile || undefined}
-              email={customer_details.email || undefined}
-              iconName="account-outline"
-              iconColor={t.brand.tint}
-              iconBgColor={t.brand.subtle}
-            />
-          )}
-
-          {supervisor_details && (
-            <ContactCard
-              type={tr('dispatch.form.supervisor')}
-              name={supervisor_details.name}
-              phone={supervisor_details.mobile || undefined}
-              iconName="account-tie"
-              iconColor={t.status.informative.text}
-              iconBgColor={t.status.informative.background}
-            />
-          )}
+          <ParticipantsCard
+            testID="dispatch-overview-participants"
+            people={[
+              ...(customer_details
+                ? [{
+                    key: 'customer',
+                    type: tr('common.customer'),
+                    name: customer_details.name,
+                    phone: customer_details.mobile,
+                    email: customer_details.email,
+                    iconName: 'account-outline' as const,
+                  }]
+                : []),
+              ...(supervisor_details
+                ? [{
+                    key: 'supervisor',
+                    type: tr('dispatch.form.supervisor'),
+                    name: supervisor_details.name,
+                    phone: supervisor_details.mobile,
+                    iconName: 'account-tie' as const,
+                  }]
+                : []),
+            ]}
+          />
         </>
       )}
 
       {/* SECTION: ADDITIONAL INFORMATION */}
-      {(registration || source_order_no) && (
+      {(Boolean(registration) || Boolean(source_order_no)) && (
         <>
           <SectionHeader title={tr('dispatch.details.additionalInfo')} inset={false} />
           <View style={overviewStyles.chipsCard}>

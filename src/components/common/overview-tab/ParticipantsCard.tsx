@@ -1,5 +1,5 @@
 /**
- * ParticipantsCard - the people of a document in one card (GRN details' Overview; Design, WH-471).
+ * ParticipantsCard - the people of a document in one card (GRN and dispatch details' Overview; Design, WH-471).
  *
  * One row per person, a `border.separator` line between rows. A row: the person tile (a neutral circle with the
  * person's icon), the label over the name (up to two lines) over the phone number, and at the end a call button.
