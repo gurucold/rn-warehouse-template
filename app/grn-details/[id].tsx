@@ -36,6 +36,7 @@ import { downloadAndSharePDF } from '@/utils/shareDocument';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import { useAppDispatch, useAppSelector, useAppStore } from '@/store/hooks';
 import { resetForm as resetInvoiceForm } from '@/store/slices/invoiceFormSlice';
+import { getGRNStockTint } from '@/features/grn/utils/grnStockStatus';
 import { openFormBlocking } from '@/features/invoice/utils/openInvoiceForms';
 import { startInvoiceFromGrn } from '@/features/invoice/utils/invoiceFormOrigin';
 import { prepareInvoiceFromGrn } from '@/features/invoice/utils/prepareInvoiceFromGrn';
@@ -990,13 +991,16 @@ function GRNDetailScreen() {
     ? tr('grn.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
     : screenTitle;
   const headingLabel = [screenTitle, shownDate ? formatSpokenDate(grn.date) : '', customerName].filter(Boolean).join(', ');
+  // The bar and the summary under it are one block in the stock state's colour. The other states of this
+  // screen set the plain bar again, because options merge. The theme's status bar icons suit both fills.
+  const stockTint = getGRNStockTint(statistics.total_qty, statistics.total_stock, statistics.total_dispatched);
 
   return (
     <>
       <Stack.Screen
         options={{
           headerShown: true,
-          headerStyle: { backgroundColor: t.surface.header },
+          headerStyle: { backgroundColor: stockTint ? t.status[stockTint].background : t.surface.header },
           headerTintColor: t.brand.tint,
           headerTitleStyle: styles.headerTitle,
           headerShadowVisible: false,

@@ -18,7 +18,7 @@ import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber } from '@/utils/formatters';
 import { ImportedTag } from '@/components/ui/ImportedTag';
-import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
+import { getGRNStockStatus, getGRNStockTint } from '@/features/grn/utils/grnStockStatus';
 import { t as tr } from '@/i18n';
 
 // ============================================================================
@@ -52,9 +52,6 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.border.divider,
   },
-  nothingDispatched: { backgroundColor: t.status.positive.background },
-  partlyDispatched: { backgroundColor: t.status.critical.background },
-  nothingLeft: { backgroundColor: t.status.negative.background },
   pending: { ...typography.footnote, color: t.text.secondary },
   /** Space above a row of the summary that has another row over it. */
   belowRow: { marginTop: space.sm },
@@ -119,11 +116,9 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
 
   // The state in words, for the screen reader: the same words as the stock tags elsewhere.
   const stockStatus = getGRNStockStatus(safeStock, safeQty);
-  // The background has three states of its own; none when nothing was received.
-  const tint = safeQty <= 0 ? null
-    : safeStock <= 0 ? styles.nothingLeft
-    : safeDispatched > 0 ? styles.partlyDispatched
-    : styles.nothingDispatched;
+  // The background has three states of its own; the screen's top bar takes the same one.
+  const tintKind = getGRNStockTint(safeQty, safeStock, safeDispatched);
+  const tint = tintKind ? { backgroundColor: t.status[tintKind].background } : null;
 
   // A GRN not sent yet has no number: say when it gets one (design 10.3).
   const numberPending = !gr_no?.trim();

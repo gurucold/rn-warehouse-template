@@ -20,6 +20,17 @@ export interface GRNStockStatus {
   icon: IconName;
 }
 
+/**
+ * The status colour behind a GRN's summary and top bar on its details screen: positive while
+ * nothing is dispatched, critical once some is and stock is left, negative with nothing left;
+ * null when nothing was received (no tint). These are not the words of `getGRNStockStatus`.
+ */
+export function getGRNStockTint(qty: number, stock: number, dispatched: number): Extract<StatusKind, 'positive' | 'critical' | 'negative'> | null {
+  if ((Number(qty) || 0) <= 0) return null;
+  if ((Number(stock) || 0) <= 0) return 'negative';
+  return (Number(dispatched) || 0) > 0 ? 'critical' : 'positive';
+}
+
 /** Status for a received quantity and what is still in stock; null when nothing was received. */
 export function getGRNStockStatus(stock: number, qty: number): GRNStockStatus | null {
   const safeQty = Number(qty) || 0;
