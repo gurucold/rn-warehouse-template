@@ -40,7 +40,13 @@ export const horizon = {
     positive: { text: '#256F3A', element: '#30914C', background: '#F5FAE5', border: '#30914C' }, // sapPositive*, sapSuccess*
     informative: { text: '#0064D9', element: '#0070F2', background: '#E1F4FF', border: '#0070F2' }, // sapContent_Selected_ForegroundColor (text, 4.5:1), sapInformative*, sapInformation*
     neutral: { text: '#556B82', element: '#788FA6', background: '#EFF1F2', border: '#788FA6' }, // sapContent_LabelColor (text, 4.5:1), sapNeutral*
-    stockPartial: '#FFE6C7', // orange tint of a partly dispatched GRN's card; label (#556B82) keeps 4.5:1 on it
+    // Card colour of a document's details screen, by document type (not Horizon; owner decision 2026-12-04).
+    // To change a document's colour, change it here: text and textSecondary must keep 4.5:1 on background.
+    document: {
+      grn: { background: '#FFA94D', text: '#131E29', textSecondary: '#334150' },
+      dispatch: { background: '#A8DDB0', text: '#131E29', textSecondary: '#334150' },
+      invoice: { background: '#1D232A', text: '#F5F6F7', textSecondary: '#A9B4BE' },
+    },
   },
   dark: {
     background: '#12171C',
@@ -69,7 +75,11 @@ export const horizon = {
     positive: { text: '#97DD40', element: '#6DAD1F', background: '#11331A', border: '#6DAD1F' },
     informative: { text: '#4DB1FF', element: '#4DB1FF', background: '#00144A', border: '#4DB1FF' },
     neutral: { text: '#A9B4BE', element: '#A9B4BE', background: '#242E38', border: '#A9B4BE' },
-    stockPartial: '#422400', // label (#8396A8) keeps 4.5:1 on it
+    document: {
+      grn: { background: '#8F4700', text: '#F5F6F7', textSecondary: '#E1E5E8' },
+      dispatch: { background: '#14532D', text: '#F5F6F7', textSecondary: '#E1E5E8' },
+      invoice: { background: '#000000', text: '#F5F6F7', textSecondary: '#A9B4BE' },
+    },
   },
 } as const;
 

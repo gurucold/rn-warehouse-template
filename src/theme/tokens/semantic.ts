@@ -37,6 +37,15 @@ export interface StatusTokens {
   border: string;
 }
 
+export interface DocumentTintTokens {
+  /** Fill of the title tab and the summary card. */
+  background: string;
+  /** Titles and figures on the fill (4.5:1). */
+  text: string;
+  /** Labels and second lines on the fill (4.5:1). */
+  textSecondary: string;
+}
+
 export interface ShadowToken {
   shadowColor: string;
   shadowOffset: { width: number; height: number };
@@ -134,11 +143,11 @@ export interface ThemeTokens {
     informative: StatusTokens;
     neutral: StatusTokens;
   };
-  /** Card tint of a GRN by its stock: nothing dispatched, partly dispatched, nothing left. Text on it is text.primary and text.secondary. */
-  stockTint: {
-    full: string;
-    partial: string;
-    empty: string;
+  /** Card colour of a document's details screen, by document type. Never a status. */
+  documentTint: {
+    grn: DocumentTintTokens;
+    dispatch: DocumentTintTokens;
+    invoice: DocumentTintTokens;
   };
   /** Switches, sliders and similar controls. */
   control: {
@@ -302,10 +311,10 @@ export function buildTokens(brand: Brand, mode: Mode): ThemeTokens {
       informative: { ...h.informative },
       neutral: { ...h.neutral },
     },
-    stockTint: {
-      full: h.positive.background,
-      partial: h.stockPartial,
-      empty: h.negative.background,
+    documentTint: {
+      grn: { ...h.document.grn },
+      dispatch: { ...h.document.dispatch },
+      invoice: { ...h.document.invoice },
     },
     control: {
       thumb: '#FFFFFF',

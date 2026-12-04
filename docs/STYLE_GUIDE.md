@@ -290,6 +290,22 @@ heading row is lighter than its rows rather than darker. `table.accent` is the b
 | `status.neutral.background` | `#EFF1F2` | `#242E38` | `#EFF1F2` | `#242E38` |
 | `status.neutral.border` | `#788FA6` | `#A9B4BE` | `#788FA6` | `#A9B4BE` |
 
+#### documentTint
+
+The card colour of a document's details screen, by document type (owner decision, 2026-12-04): GRN orange, dispatch green, invoice black. The same in both brands. To change a document's colour, change its values in `reference.ts` (`document`), keep `text` and `textSecondary` at 4.5:1 on `background`, and update this table.
+
+| Token | Orange light | Orange dark | Sample light | Sample dark |
+|---|---|---|---|---|
+| `documentTint.grn.background` | `#FFA94D` | `#8F4700` | `#FFA94D` | `#8F4700` |
+| `documentTint.grn.text` | `#131E29` | `#F5F6F7` | `#131E29` | `#F5F6F7` |
+| `documentTint.grn.textSecondary` | `#334150` | `#E1E5E8` | `#334150` | `#E1E5E8` |
+| `documentTint.dispatch.background` | `#A8DDB0` | `#14532D` | `#A8DDB0` | `#14532D` |
+| `documentTint.dispatch.text` | `#131E29` | `#F5F6F7` | `#131E29` | `#F5F6F7` |
+| `documentTint.dispatch.textSecondary` | `#334150` | `#E1E5E8` | `#334150` | `#E1E5E8` |
+| `documentTint.invoice.background` | `#1D232A` | `#000000` | `#1D232A` | `#000000` |
+| `documentTint.invoice.text` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` |
+| `documentTint.invoice.textSecondary` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` |
+
 #### control
 
 | Token | Orange light | Orange dark | Sample light | Sample dark |
@@ -375,6 +391,7 @@ Elevation tokens `shadow[0]` to `shadow[4]`, `interaction.focusWidth` (2), `inte
 | `status.*.element` | Progress bars, dots, chart marks, icons beside a label (3:1) | Body text |
 | `status.*.background` | Tinted container behind status text: banners, message strips, tags | Whole screens |
 | `status.*.border` | Border of a status container, invalid field outline | |
+| `documentTint.<type>.background` / `text` / `textSecondary` | The title tab and summary card of a GRN, dispatch or invoice details screen, and the text on them | Status meaning (the colour says which kind of document, never its state; state stays a `StatusTag` with its word), lists, any other screen |
 | `interaction.focus` | Focus ring, 2 px | |
 | `interaction.pressedOverlay` | Overlay on images and custom fills while pressed | Rows (use `surface.cardPressed`) |
 | `overlay.scrim` | Dim layer behind dialogs and sheets | |
