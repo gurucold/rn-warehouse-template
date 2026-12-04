@@ -11,7 +11,8 @@ import React from 'react';
 import { View, Text, Pressable, Linking } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
-import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { useContentStyles, useDocumentGround } from '@/components/common/documentContent';
+import { useTokens } from '@/hooks/useTheme';
 import { iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { t } from '@/i18n';
@@ -50,6 +51,8 @@ const makeStyles = (th: ThemeTokens) => ({
     justifyContent: 'center' as const,
     backgroundColor: th.status.neutral.background,
   },
+  // On a screen's own ground (GRN details) the tile is warm, its icon `brand.tint`.
+  tileOnGround: { backgroundColor: th.brand.subtle },
   text: { flex: 1 },
   label: { ...typography.footnote, color: th.text.secondary, marginBottom: space.xxs },
   name: { ...typography.headline, color: th.text.primary },
@@ -71,7 +74,8 @@ const present = (value?: string | null): string | undefined => {
 };
 
 const ParticipantRow: React.FC<{ person: Participant; first: boolean }> = ({ person, first }) => {
-  const styles = useThemedStyles(makeStyles);
+  const styles = useContentStyles(makeStyles);
+  const warm = useDocumentGround() !== undefined;
   const th = useTokens();
   const overviewStyles = useOverviewStyles();
   const colorStyles = useOverviewColors();
@@ -86,8 +90,8 @@ const ParticipantRow: React.FC<{ person: Participant; first: boolean }> = ({ per
   return (
     <View style={!first && styles.divided}>
       <View style={styles.row}>
-        <View style={styles.tile} importantForAccessibility="no-hide-descendants">
-          <Icon name={person.iconName} size={iconSize.md} color={th.text.secondary} />
+        <View style={[styles.tile, warm && styles.tileOnGround]} importantForAccessibility="no-hide-descendants">
+          <Icon name={person.iconName} size={iconSize.md} color={warm ? th.brand.tint : th.text.secondary} />
         </View>
         <View
           style={styles.text}

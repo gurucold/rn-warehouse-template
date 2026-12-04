@@ -96,6 +96,16 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   filterChipSelected: { backgroundColor: t.brand.subtle, borderColor: t.brand.subtle },
   filterChipPressed: { backgroundColor: t.surface.cardPressed },
+  // On the screen's own ground: white chips with warm edges; the selected one has a 2 dp orange edge (and its tick).
+  // The padding gives back the edge's extra dp, so the edge does not change the chip's size.
+  filterChipOnGround: { borderColor: t.brand.subtleStrong },
+  filterChipSelectedOnGround: {
+    backgroundColor: t.surface.card,
+    borderColor: t.brand.tint,
+    borderWidth: 2,
+    paddingHorizontal: space.md - 1,
+    paddingVertical: space.s6 - 1,
+  },
   filterText: { ...typography.caption1, color: t.text.primary },
   filterTextSelected: { color: t.brand.tint, fontWeight: fontWeight.semibold },
   addIconButton: {
@@ -383,14 +393,15 @@ const FilterButton: React.FC<{
   styles: Styles;
   t: ThemeTokens;
 }> = ({ label, count, selected, onSelect, styles, t }) => {
-  const onGround = useFillOnGround();
+  const warm = useDocumentGround() !== undefined;
   return (
     <Pressable
       style={({ pressed }) => [
         styles.filterChip,
+        warm && styles.filterChipOnGround,
         pressed && !selected && styles.filterChipPressed,
         selected && styles.filterChipSelected,
-        selected && onGround !== undefined && { backgroundColor: onGround, borderColor: onGround },
+        selected && warm && styles.filterChipSelectedOnGround,
       ]}
       onPress={onSelect}
       hitSlop={{ top: space.sm, bottom: space.sm }}
