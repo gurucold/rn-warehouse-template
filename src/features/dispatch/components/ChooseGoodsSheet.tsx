@@ -1155,6 +1155,27 @@ function GoodsPicker({
   const [defaults, setDefaults] = useState<GRNAutocompleteItem[]>(back?.defaults ?? []);
   // The kept scroll offset still to reach once the list is drawn tall enough (WH-469); null when there is none.
   const restoreOffset = useRef<number | null>(back && back.offset > 0 ? back.offset : null);
+  // Back from "View GRN" the kept lots are shown at once but may be out of date (the GRN edited, stock moved): each GRN
+  // whose lots were kept is "stale" until it is read again. A stale GRN is read quietly (its kept lots stay on show, and a
+  // failed read keeps them); the new lots wait in `incoming` until their texts are measured, so the table is never hidden
+  // again, and then replace the kept ones (WH-469).
+  const staleLots = useRef(new Set(back ? Object.keys(back.lotsOf) : []));
+  // The lots waiting: the ref is what the reads and the measuring pass use, the state what the measuring pass draws.
+  const incomingRef = useRef<Record<string, GrnLots>>({});
+  const [incoming, setIncoming] = useState<Record<string, GrnLots>>({});
+  const measureScaleRef = useRef(1);
+  /** Moves the waiting lots whose texts are all measured (or given up on) to the lots on show. */
+  const settleIncoming = useCallback(() => {
+    const ready = Object.entries(incomingRef.current).filter(
+      ([, value]) => value.status !== 'loaded' || jobsFor([value.lots], measureScaleRef.current, getLanguage()).length === 0
+    );
+    if (ready.length === 0) return;
+    const rest = { ...incomingRef.current };
+    for (const [grNo] of ready) delete rest[grNo];
+    incomingRef.current = rest;
+    setIncoming(rest);
+    setLotsOf((prev) => ({ ...prev, ...Object.fromEntries(ready) }));
+  }, []);
   const request = useRef(0);
   const keepLots = useRef(keepLotIds);
   useEffect(() => {
@@ -1214,7 +1235,10 @@ function GoodsPicker({
     if (armed(guardKey, down)) onSelect(grn, lot);
   };
 
-  /** Reads the lots of the GRNs not read yet, a few at a time; each answer fills its rows when it arrives. */
+  /**
+   * Reads the lots of the GRNs not read yet, a few at a time; each answer fills its rows when it arrives. A stale GRN
+   * (WH-469) is read quietly: its answer waits in `incoming` until measured, and a failed read keeps its kept lots.
+   */
   const readLots = useCallback(async (list: GRNAutocompleteItem[], run: number) => {
     const queue = [...list];
     const worker = async () => {
@@ -1222,19 +1246,28 @@ function GoodsPicker({
         const entry = next;
         const read = await getGRNDetailByNumber(entry.gr_no, true);
         if (run !== request.current) return;
-        const value: GrnLots =
-          read.success && read.data
-            ? {
-                status: 'loaded',
-                grn: read.data.grn,
-                lots: read.data.items.filter((lot) => lot.stock > 0 || keepLots.current.includes(lot.id)),
-              }
-            : { status: 'failed' };
-        setLotsOf((prev) => ({ ...prev, [entry.gr_no]: value }));
+        const quiet = staleLots.current.has(entry.gr_no);
+        if (!(read.success && read.data)) {
+          if (!quiet) setLotsOf((prev) => ({ ...prev, [entry.gr_no]: { status: 'failed' } }));
+          continue;
+        }
+        staleLots.current.delete(entry.gr_no);
+        const value: GrnLots = {
+          status: 'loaded',
+          grn: read.data.grn,
+          lots: read.data.items.filter((lot) => lot.stock > 0 || keepLots.current.includes(lot.id)),
+        };
+        if (quiet) {
+          incomingRef.current = { ...incomingRef.current, [entry.gr_no]: value };
+          setIncoming(incomingRef.current);
+          settleIncoming();
+        } else {
+          setLotsOf((prev) => ({ ...prev, [entry.gr_no]: value }));
+        }
       }
     };
     await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, queue.length) }, worker));
-  }, []);
+  }, [settleIncoming]);
 
   /** Reads the customer's GRNs with stock and the prefix keys; the answer of the run that is still the latest is used. */
   const read = useCallback(async (run: number) => {
@@ -1297,10 +1330,11 @@ function GoodsPicker({
       setQuery(nextQuery);
       setAnchor(nextAnchor);
       if (!nextQuery) {
-        request.current++;
+        const run = ++request.current;
         setEntries(defaults);
         setLoading(false);
         setFailed(false);
+        void readLots(defaults.filter((entry) => staleLots.current.has(entry.gr_no)), run);
         return;
       }
       if (!customerId) return;
@@ -1312,7 +1346,7 @@ function GoodsPicker({
         if (run !== request.current) return;
         setEntries(found);
         setLoading(false);
-        void readLots(found.filter((entry) => !lotsOf[entry.gr_no]), run);
+        void readLots(found.filter((entry) => !lotsOf[entry.gr_no] || staleLots.current.has(entry.gr_no)), run);
       } catch {
         if (run !== request.current) return;
         setEntries([]);
@@ -1324,25 +1358,54 @@ function GoodsPicker({
   );
 
   // The picker is mounted when the sheet opens, so it starts fresh (closed GRNs, nothing typed, loading) and reads now.
-  // Back from "View GRN" (WH-469) it starts from the kept state instead: a list that had been read is shown as it was and
-  // only its lots not read yet are read; a list still being read then is read again for the kept search.
+  // Back from "View GRN" (WH-469) it starts from the kept state instead. A list that had been read is shown as it was, then
+  // read again quietly (no spinner; offline, the kept list stays): the GRN list and the search, then the lots of every GRN
+  // listed or kept, the open cards first. A list still being read when it was left is read again for the kept search.
   const searchRef = useRef(search);
   useEffect(() => {
     searchRef.current = search;
   }, [search]);
   useEffect(() => {
     if (back?.settled) {
-      void readLots(
-        back.entries.filter((entry) => !back.lotsOf[entry.gr_no]),
-        ++request.current
-      );
+      const run = ++request.current;
+      const refresh = async () => {
+        const fresh: GRNAutocompleteItem[] = [];
+        if (customerId) {
+          try {
+            const [grns, prefixList, found] = await Promise.all([
+              getCustomerGRNsWithStock(customerId, LISTED_GRNS, 0),
+              getGRNPrefixesWithStock(customerId).catch((): GRNPrefixWithStock[] | null => null),
+              back.query
+                ? searchGRNNumbers(back.query, customerId, back.anchor ? { startsWith: back.anchor } : undefined)
+                : Promise.resolve(null),
+            ]);
+            if (run !== request.current) return;
+            const list = grns.map((grn) => ({ id: grn.grnId, gr_no: grn.grNo, date: grn.grnDate, customer_name: grn.customerName }));
+            setDefaults(list);
+            setEntries(found ?? list);
+            if (prefixList) setPrefixes(padLetters(prefixList));
+            fresh.push(...(found ?? []), ...list);
+          } catch {
+            if (run !== request.current) return;
+          }
+        }
+        const byNumber = new Map<string, GRNAutocompleteItem>();
+        for (const entry of [...fresh, ...back.entries, ...back.defaults]) {
+          if (!byNumber.has(entry.gr_no)) byNumber.set(entry.gr_no, entry);
+        }
+        const soleMatch = back.query && back.entries.length === 1 ? back.entries[0].id : null;
+        const wasOpen = (entry: GRNAutocompleteItem) => back.open[entry.id] ?? soleMatch === entry.id;
+        const all = [...byNumber.values()];
+        await readLots([...all.filter(wasOpen), ...all.filter((entry) => !wasOpen(entry))], run);
+      };
+      void refresh();
     } else if (back?.query) {
       void searchRef.current(back.query, back.anchor);
     } else {
       void read(++request.current);
     }
     return stopReading;
-  }, [back, read, readLots, stopReading]);
+  }, [back, customerId, read, readLots, stopReading]);
 
   const typeKey = (key: string) => {
     void search(query + key, anchor && (query + key).startsWith(anchor) ? anchor : '');
@@ -1404,12 +1467,29 @@ function GoodsPicker({
   const { fontScale } = useWindowDimensions();
   const measureScale = Math.max(1, fontScale || 1);
   const [measured, setMeasured] = useState(0);
-  const bumpMeasured = useCallback(() => setMeasured((count) => count + 1), []);
-  const wanted = useMemo(
-    () => jobsFor(rows.flatMap((one) => (one.kind === 'head' ? [one.all] : [])), measureScale, getLanguage()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `measured` signals new widths in the module's store, which settle open jobs
-    [rows, measureScale, measured]
+  useEffect(() => {
+    measureScaleRef.current = measureScale;
+  }, [measureScale]);
+  const bumpMeasured = useCallback(() => {
+    setMeasured((count) => count + 1);
+    settleIncoming();
+  }, [settleIncoming]);
+  // Lots read again quietly (WH-469) are measured here too, before they replace the kept ones on show.
+  const incomingLots = useMemo(
+    () => Object.values(incoming).flatMap((value) => (value.status === 'loaded' ? [value.lots] : [])),
+    [incoming]
   );
+  const wanted = useMemo(
+    () =>
+      jobsFor(
+        [...rows.flatMap((one) => (one.kind === 'head' ? [one.all] : [])), ...incomingLots],
+        measureScale,
+        getLanguage()
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `measured` signals new widths in the module's store, which settle open jobs
+    [rows, incomingLots, measureScale, measured]
+  );
+
 
   /** The one lot of a GRN that has exactly one, which the quick add can choose; none while loading, failed, several, or added. */
   const soloOf = (grNo: string): { grn: GRNDetailHeader; lot: GRNDetailItem } | null => {
@@ -1628,7 +1708,8 @@ function GoodsPicker({
       clearPendingReveal();
     }
     setOpen((prev) => ({ ...prev, [entry.id]: !(prev[entry.id] ?? onlyMatch === entry.id) }));
-    if (read.status === 'failed') void readLots([entry], request.current);
+    // A failed read is tried again; so are kept lots not read again yet (WH-469), quietly.
+    if (read.status === 'failed' || staleLots.current.has(entry.gr_no)) void readLots([entry], request.current);
   };
 
   const viewGrn = (entry: GRNAutocompleteItem) => {
