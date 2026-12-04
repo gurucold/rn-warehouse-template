@@ -69,7 +69,8 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   missingLine: { ...typography.footnote, color: t.text.secondary, flexShrink: 1 },
 
-  // Quick filter chips (style guide §13.5)
+  // Quick filter chips (style guide §13.5), on the content's ground with no line under them: under the document's tab
+  // row nothing but the grounds divides.
   filterRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -77,9 +78,7 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingLeft: space.lg,
     paddingRight: space.xs,
     paddingVertical: space.xxs,
-    backgroundColor: t.surface.header,
-    borderBottomWidth: 1,
-    borderBottomColor: t.border.divider,
+    backgroundColor: t.background.base,
   },
   filterChip: {
     flexDirection: 'row' as const,

@@ -178,7 +178,8 @@ export function GenericDetailTabNavigator<T extends string>({
               onLayout={handleTabLayout(tab.key)}
               style={({ pressed }) => [
                 styles.tab,
-                pressed && !isActive && dynamicStyles.tabPressed,
+                // On a document's screen the press shows in the selected tab's shape instead (below).
+                pressed && !isActive && !tint && dynamicStyles.tabPressed,
               ]}
               onPress={() => handleTabPress(tab.key)}
               accessibilityRole="tab"
@@ -188,8 +189,14 @@ export function GenericDetailTabNavigator<T extends string>({
                 tab.badgeCount ? `, ${formatNumber(tab.badgeCount)}` : ''
               }`}
             >
+              {({ pressed }) => (
+              <>
               {/* Drawn first, so it lies behind the icon, the badge and the label; it takes no room in the cell. */}
               {pill && <View style={[styles.pill, belowStrip ? styles.pillInset : styles.pillHanging, { backgroundColor: pill.background }]} />}
+              {/* A pressed tab that is not selected, on a document's screen: the pressed overlay in the selected tab's shape. */}
+              {tint && pressed && !isActive && (
+                <View style={[styles.pill, belowStrip ? styles.pillInset : styles.pillHanging, dynamicStyles.tabPressedShape]} />
+              )}
               <View style={styles.iconContainer}>
                 <Icon
                   name={iconName}
@@ -218,6 +225,8 @@ export function GenericDetailTabNavigator<T extends string>({
               </Text>
 
               {isActive && !tint && <View style={dynamicStyles.activeIndicator} />}
+              </>
+              )}
             </Pressable>
           );
         })}
@@ -264,6 +273,9 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   tabPressed: {
     backgroundColor: t.surface.cardPressed,
+  },
+  tabPressedShape: {
+    backgroundColor: t.interaction.pressedOverlay,
   },
   badge: {
     position: 'absolute' as const,
