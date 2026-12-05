@@ -635,8 +635,11 @@ function GRNDetailScreen() {
     } finally {
       setPreparingInvoice(false);
     }
-    // Stopped before anything was written (a newer tap, the page left or another form opened): the form is not ours to reset.
+    // Dropped (a newer tap, the page left or another form opened): nothing opens. The GRN's preview may already be in the
+    // form (the page left while the number was read), so it is reset while this request is still the latest and no other
+    // invoice form is open; otherwise the form is not ours to reset.
     if ((!prepared.ok && prepared.stale) || !mine()) {
+      if (mine() && !openFormBlocking({ kind: 'create' })) reduxDispatch(resetInvoiceForm());
       openingInvoiceRef.current = false;
       if (mine()) releaseNewBill();
       return;
