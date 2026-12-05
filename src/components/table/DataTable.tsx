@@ -248,10 +248,11 @@ export function DataTable<TData extends RowData>({
           onPressIn={onRowPressIn ? () => onRowPressIn(row) : undefined}
           onPressOut={onRowPressOut ? () => onRowPressOut(row) : undefined}
           disabled={!pressable}
-          accessibilityRole={pressable ? 'button' : undefined}
+          // A row of this table that cannot press is a disabled button (style guide §13.7).
+          accessibilityRole="button"
           accessibilityLabel={rowLabel?.(row)}
           accessibilityHint={pressable ? rowHint?.(row) : undefined}
-          accessibilityState={rowSelected ? { selected: rowSelected(row), disabled: !pressable } : undefined}
+          accessibilityState={rowSelected ? { selected: rowSelected(row), disabled: !pressable } : { disabled: !pressable }}
           testID={rowTestID?.(row)}
         >
           {({ pressed }) => (
