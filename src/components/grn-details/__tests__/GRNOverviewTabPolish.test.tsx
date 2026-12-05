@@ -40,6 +40,28 @@ describe('GRN Overview participants', () => {
     expect(screen.getByText('ડિલીટ થયેલ યુઝર')).toBeOnTheScreen();
   });
 
+  // What Temp1's get_grn_details sent for GRN Z0619: the server's own name and a DEL code of 11 characters.
+  const serverDeleted = { id: 'sup-1', name: 'Deleted User', display_name: 'Deleted User', mobile: 'DEL5546e23990d', role: 'supervisor' };
+
+  it('treats the server\'s deleted-supervisor answer (DEL and 11 characters) as deleted: no number, no DEL code, no Call button', async () => {
+    await render(<GRNOverviewTab grn_id="g1" gr_no="Z0619" customer_details={customer} supervisor_details={serverDeleted} />);
+
+    expect(screen.getByText('Deleted user')).toBeOnTheScreen();
+    expect(screen.queryByText('Deleted User')).not.toBeOnTheScreen();
+    expect(screen.queryByText(/DEL5546e23990d/)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Call Deleted/ })).not.toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: /^Call / })).toHaveLength(1); // the customer's only
+  });
+
+  it('says the server\'s deleted-supervisor answer in Gujarati, with no DEL code and no Call button', async () => {
+    setLanguage('gu');
+    await render(<GRNOverviewTab grn_id="g1" gr_no="Z0619" supervisor_details={serverDeleted} />);
+
+    expect(screen.getByText('ડિલીટ થયેલ યુઝર')).toBeOnTheScreen();
+    expect(screen.queryByText(/DEL5546e23990d/)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^(Call|કૉલ)/ })).not.toBeOnTheScreen();
+  });
+
   it('keeps a live supervisor\'s name and Call button', async () => {
     await render(<GRNOverviewTab grn_id="g1" gr_no="A0301" supervisor_details={{ name: 'Fictional Supervisor', mobile: '9000000102' }} />);
     expect(screen.getByText('Fictional Supervisor')).toBeOnTheScreen();

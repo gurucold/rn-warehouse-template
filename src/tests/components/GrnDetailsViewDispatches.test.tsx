@@ -36,6 +36,8 @@ jest.mock('@/store/hooks', () => {
 jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canUpdate: true, canDelete: true, isCustomer: false }) }));
 jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ canManageOrders: true, assignedCustomerIds: [] }) }));
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: jest.fn() }));
+// The rates card reads the server; the Overview case below is about the supervisor.
+jest.mock('@/features/grn/rates/GrnItemRates', () => ({ GrnItemRates: () => null }));
 jest.mock('@/components/skeletons', () => ({ DetailSkeleton: () => null }));
 jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
@@ -78,7 +80,11 @@ jest.mock('@/components/grn-details', () => ({
       </View>
     );
   },
-  GRNOverviewTab: () => null,
+  // The real Overview: the page hands it the document's own supervisor_details, which the deleted-supervisor case reads.
+  GRNOverviewTab: (props: object) => {
+    const { GRNOverviewTab: RealOverview } = jest.requireActual('@/components/grn-details/GRNOverviewTab');
+    return <RealOverview {...props} />;
+  },
   GRNItemsTab: (props: { items: { id: string; item_name: string }[]; onViewItemDispatches?: (item: unknown) => void }) => {
     const { Pressable, Text, View } = require('react-native');
     return (
