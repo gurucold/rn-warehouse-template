@@ -221,7 +221,7 @@ describe('Items table', () => {
     expect(sourceColumnWidth([{ grn_no: 'Z0004', original_quantity: 1 }], table, [], 'GRN/Received')).toBe(Math.ceil(12 * 13 * 0.6) + 4);
   });
 
-  it('moves the GRN cell under the item when a long GRN/received would squeeze the item names, and cuts a long mark', async () => {
+  it('moves the GRN cell under the item when a long GRN/received would squeeze the item names, and wraps a long mark in full', async () => {
     mockFontScale = 1.3;
     mockWidth = 411;
     const mark = 'BL/STRETCH-LOT-0001/LONG-PACKAGE-MARK-FOR-WRAP-TEST/ABCDEFG';
