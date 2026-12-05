@@ -970,7 +970,11 @@ export function summaryLines(draft: Draft, ctx: EditorContext, packaging?: strin
   // The item's own word, as on the rate card: "per Borry" (WH-71); unknown keeps "per bag".
   const unit = unitText(draft.priceType, packaging);
   const rents = draft.bands.map(b => priceNumber(b.rent, 2));
-  const spans = draft.bands.map((b, i) => [fromOf(draft, i), wholeKg(b.upTo)] as const);
+  const spans = draft.bands.map((b, i) => {
+    // Add rate on a rate in force: the rate's own band is named by its stored weights, as its card is (WH-75).
+    const stored = i < (draft.locked ?? 0) ? ctx.lockedRows?.[i] : undefined;
+    return stored ? ([stored.weight_min, stored.weight_max] as const) : ([fromOf(draft, i), wholeKg(b.upTo)] as const);
+  });
   if (rents.some(r => r === null) || spans.some(([a, b]) => a === null || b === null)) return [];
   const date = dateText(draft.startsOn);
   const kept = keptEnd(draft, ctx);
