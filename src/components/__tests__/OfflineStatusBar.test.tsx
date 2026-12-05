@@ -13,7 +13,8 @@
  * =============================================================
  */
 import React from 'react';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { OfflineStatusBar } from '@/components/OfflineStatusBar';
 import { syncNow } from '@/features/phone-copy/syncEngine';
 import type { SyncSnapshot } from '@/features/phone-copy/syncStore';
@@ -254,5 +255,73 @@ describe('OfflineStatusBar: closing (WH-449)', () => {
     expect(bar().props.accessibilityState).toEqual({ disabled: true });
     await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(bar());
     expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+// WH-483: the content is measured out of flow, so the opening starts once, when first measured.
+describe('OfflineStatusBar: opening movement (WH-483)', () => {
+  const bar = () => screen.getByTestId('offline-status-bar');
+  // The clipping container is the nearest ancestor of the bar that clips.
+  const outer = () => {
+    let node = bar().parent;
+    while (node && StyleSheet.flatten(node.props.style)?.overflow !== 'hidden') node = node.parent;
+    if (!node) throw new Error('clipping container not found');
+    return node;
+  };
+  const outerStyle = () => StyleSheet.flatten(outer().props.style);
+  // onLayout is on the bar's content frame, the bar's parent; layout events do not bubble.
+  const layout = (height: number) => fireEvent(bar().parent!, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
+  const settle = () => act(async () => { jest.advanceTimersByTime(1000); });
+  let timing: jest.SpiedFunction<typeof Animated.timing>;
+
+  beforeEach(() => { timing = jest.spyOn(Animated, 'timing'); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('before the first measurement it holds the status-area height, is invisible and has not started moving', async () => {
+    await show();
+    expect(outerStyle()).toMatchObject({ height: 24, opacity: 0 });
+    expect(timing).not.toHaveBeenCalled();
+  });
+
+  it('opens once when first measured, ending at the measured height', async () => {
+    await show();
+    await layout(60);
+    expect(timing).toHaveBeenCalledTimes(1);
+    expect(timing.mock.calls[0][1]).toMatchObject({ toValue: 1 });
+    await settle();
+    expect(outerStyle().height).toBe(60);
+  });
+
+  it('a second, smaller measurement does not restart the opening and the bar ends at the new height', async () => {
+    await show();
+    await layout(60);
+    await act(async () => { jest.advanceTimersByTime(100); });
+    await layout(40);
+    await settle();
+    expect(timing).toHaveBeenCalledTimes(1);
+    expect(outerStyle().height).toBe(40);
+  });
+
+  it('closing after it opened runs the movement back to zero, ending at the status-area height', async () => {
+    mockUnsent = { count: 1, sendBy: Date.parse('2026-11-25T09:00:00Z'), limitReached: false };
+    try {
+      await render(<OfflineStatusBar unsentOnly />);
+      await layout(60);
+      await settle();
+      await screen.rerender(<OfflineStatusBar unsentOnly closing />);
+      expect(timing.mock.calls.filter(([, config]) => config.toValue === 0)).toHaveLength(1);
+      await settle();
+      expect(outerStyle().height).toBe(24);
+    } finally {
+      mockUnsent = undefined;
+    }
+  });
+
+  it('with Reduce Motion on it holds the measured height and fades in', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    await show();
+    await layout(60);
+    await settle();
+    expect(outerStyle()).toMatchObject({ height: 60, opacity: 1 });
   });
 });
