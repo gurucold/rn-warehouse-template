@@ -659,7 +659,6 @@ function InvoiceDetailScreenOnline() {
                 number: invoice.grn.number || invoice.gr_no || '',
               } : undefined}
               financial_year={invoice.financial_year}
-              reasons={!isCustomer ? reasons ?? undefined : undefined}
               notes={invoice.notes ?? undefined}
               invoice_number={invoiceLabelOf(invoice.invoice_label, invoice.invoice_number)}
               invoice_id={id}
@@ -707,6 +706,7 @@ function InvoiceDetailScreenOnline() {
           {activeTab === 'breakdown' && (
             <InvoiceBreakdownTab
               breakdown={financialSummary}
+              reasons={!isCustomer ? reasons ?? undefined : undefined}
               charging={isImported ? undefined : parseChargingRule(invoice.charging) ?? undefined}
               related_documents={relatedDocuments}
               on_view_grn={handleViewGRN}

@@ -21,7 +21,7 @@
  *   are the read-only sideways line table.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, ActivityIndicator, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -48,6 +48,7 @@ import { createAppColumnHelper, useAppTable } from '@/components/table/appTable'
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { ReadOnlyLineTable, readOnlyLayout, type ReadOnlyLine } from '@/features/invoice/components/items/ReadOnlyLineTable';
 import { invoiceItemKey } from '@/features/invoice/utils/invoiceLineItems';
+import { markLineTableSwiped, useLineTableSwiped } from '@/features/invoice/components/items/swipeHintMemory';
 
 // Legacy interface for backward compatibility
 export interface InvoiceLineItem {
@@ -437,9 +438,8 @@ export const InvoiceLineItemsTab: React.FC<InvoiceLineItemsTabProps> = ({
     (crowded(rowWidth(screen), [amountWidth], undefined, screen.scale) || amountWidth > rowWidth(screen) * LAST_COLUMN_SHARE);
   // A single lot starts open; a tap flips any lot.
   const open = useDefaultOpen(groups.length === 1 ? [groups[0].grn_item_id] : []);
-  // The swipe hint goes once the person has swiped any lot's table (WH-487), for as long as this tab is open.
-  const [swiped, setSwiped] = useState(false);
-  const markSwiped = useCallback(() => setSwiped(true), []);
+  // The swipe hint goes once the person has swiped any lot's table, until the app is closed (WH-487).
+  const swiped = useLineTableSwiped();
 
   const columns = useMemo(
     () =>
@@ -568,7 +568,7 @@ export const InvoiceLineItemsTab: React.FC<InvoiceLineItemsTabProps> = ({
           layout={lineLayout}
           onViewDispatch={on_view_dispatch}
           swiped={swiped}
-          onSwipe={markSwiped}
+          onSwipe={markLineTableSwiped}
         />
       )}
       rowLabel={(row) => {

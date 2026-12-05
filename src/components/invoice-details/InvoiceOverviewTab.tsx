@@ -1,14 +1,15 @@
 /**
  * InvoiceOverviewTab Component
  *
- * Overview of an invoice (style guide §14.2): customer, linked GRN, the
- * financial year and any discount or zero-charge reason, notes and actions
- * (the amounts table is on the Breakdown tab). Uses the shared overview-tab
- * section header, notes and actions components.
+ * Overview of an invoice (style guide §14.2): customer, linked GRN with its
+ * facts and the financial year, notes and actions (the amounts and any
+ * discount or zero-charge reason are on the Breakdown tab). Uses the shared
+ * overview-tab section header, notes and actions components.
  */
 
 import React from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, Pressable } from 'react-native';
+
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   NotesSection,
@@ -25,7 +26,6 @@ import { flatCardEdge } from '@/components/common/documentContent';
 import { formatDate, formatSpokenDate, toDate, formatFinancialYear } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
-import type { InvoiceReasons } from '@/services/invoice-service';
 
 // ============================================================================
 // TYPES
@@ -55,8 +55,6 @@ interface InvoiceOverviewTabProps {
   customer_details?: CustomerDetails;
   grn_details?: GRNDetails;
   financial_year?: string;
-  /** Why the discount or zero charge was given and who set it (staff and up). */
-  reasons?: InvoiceReasons;
   notes?: string;
   invoice_number?: string;
   invoice_id?: string;
@@ -78,7 +76,7 @@ interface InvoiceOverviewTabProps {
   is_share_loading?: boolean;
   on_print?: () => void;
   is_print_loading?: boolean;
-  /** WH-151: the document type and its GST facts, drawn between the reference and the amounts. */
+  /** WH-151: the document type and its GST facts, drawn after the reference. */
   gst_card?: React.ReactNode;
 }
 
@@ -100,34 +98,9 @@ const makeStyles = (t: ThemeTokens) => ({
     ...flatCardEdge(t),
   },
   cardPressed: { backgroundColor: t.surface.cardPressed },
-  objectCellHeader: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    padding: space.lg,
-    minHeight: layout.objectCellMinHeight,
-  },
-  avatar: {
-    width: layout.avatar.md,
-    height: layout.avatar.md,
-    borderRadius: radius.pill,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    marginRight: space.md,
-    // Icon tiles in a details screen's content are neutral: orange there means only a link or a status.
-    backgroundColor: t.status.neutral.background,
-  },
   objectCellContent: { flex: 1 },
   objectCellLabel: { ...typography.footnote, color: t.text.secondary, marginBottom: space.xxs },
   objectCellHeadline: { ...typography.headline, color: t.text.primary },
-  objectCellSubheadline: { ...typography.subhead, color: t.text.secondary, marginTop: space.xxs },
-  detailsContainer: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: t.border.divider,
-    gap: space.sm,
-  },
   detailRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
   taxChipsRow: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.sm },
   taxChip: {
@@ -166,10 +139,6 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
     backgroundColor: t.status.neutral.background,
   },
-  reasonRow: { paddingVertical: space.sm, gap: space.xs },
-  reasonLabel: { ...typography.body, color: t.text.secondary },
-  reasonText: { ...typography.body, color: t.text.primary },
-  reasonMeta: { ...typography.footnote, color: t.text.secondary },
   // The cancelled banner: a critical message strip (style guide §3.5), its icon beside the words.
   cancelledCard: {
     flexDirection: 'row' as const,
@@ -192,7 +161,6 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   customer_details,
   grn_details,
   financial_year,
-  reasons,
   notes,
   invoice_number,
   invoice_id,
@@ -283,12 +251,12 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   };
 
   // The Reference card: the Linked GRN row (the whole row opens the GRN), then the GRN's date, supervisor and vehicle
-  // as label and value rows like the GRN's Vehicle and Billing.
+  // and the invoice's financial year as label and value rows like the GRN's Vehicle and Billing. An invoice without a
+  // linked GRN still shows its financial year. The amounts are on the Breakdown tab only (WH-487).
   const renderGRNReferenceCard = () => {
-    if (!grn_details) return null;
-    const grnDate = formatDisplayDate(grn_details.date);
+    const grnDate = formatDisplayDate(grn_details?.date);
 
-    const linkedGrnRow = (
+    const linkedGrnRow = grn_details ? (
       <Pressable
         style={({ pressed }) => [styles.grnRow, pressed && on_view_grn && styles.cardPressed]}
         onPress={handleGRNPress}
@@ -308,7 +276,7 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
           <Icon name="chevron-right" size={iconSize.lg} color={t.icon.secondary} />
         )}
       </Pressable>
-    );
+    ) : undefined;
 
     return (
       <LabelValueCard
@@ -320,54 +288,15 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
             icon: 'calendar-outline',
             label: tr('invoice.details.grnDate'),
             value: grnDate,
-            spokenValue: grnDate ? formatSpokenDate(grn_details.date) : undefined,
+            spokenValue: grnDate ? formatSpokenDate(grn_details?.date) : undefined,
           },
-          { key: 'supervisor', icon: 'account-supervisor-outline', label: tr('grn.header.supervisor'), value: grn_details.supervisor_name },
-          { key: 'vehicle', icon: 'truck-outline', label: tr('grn.overview.vehicle'), value: grn_details.registration },
+          { key: 'supervisor', icon: 'account-supervisor-outline', label: tr('grn.header.supervisor'), value: grn_details?.supervisor_name },
+          { key: 'vehicle', icon: 'truck-outline', label: tr('grn.overview.vehicle'), value: grn_details?.registration },
+          { key: 'financial-year', icon: 'calendar-range', label: tr('invoice.label.financialYear'), value: formatFinancialYear(financial_year) },
         ]}
       />
     );
   };
-
-  // The reason of a discount or a zero charge, and who set it when (staff and up; nothing when there is none).
-  const renderReason = (label: string, reason?: string | null, by?: string | null, at?: string | null, testID?: string) => {
-    if (!reason) return null;
-    const setBy = by ? tr('invoice.details.setBy', { name: by, date: formatDisplayDate(at ?? undefined) }) : '';
-    const spokenSetBy = by ? tr('invoice.details.setBy', { name: by, date: toDate(at ?? undefined) ? formatSpokenDate(at) : '' }) : '';
-    return (
-      <View style={styles.reasonRow} accessible accessibilityLabel={`${label}, ${reason}${spokenSetBy ? `, ${spokenSetBy}` : ''}`} testID={testID}>
-        <Text style={styles.reasonLabel}>{label}</Text>
-        <Text style={styles.reasonText}>{reason}</Text>
-        {setBy ? <Text style={styles.reasonMeta}>{setBy}</Text> : null}
-      </View>
-    );
-  };
-
-  // The financial year and the reasons. The amounts themselves are on the Breakdown tab only, and the total is in the
-  // summary above the tabs (WH-487).
-  const hasReasons = Boolean(reasons?.discountReason) || Boolean(reasons?.zeroChargeReason);
-  const renderFinancialSummaryCard = () => (
-    <View style={styles.card}>
-      <View style={styles.objectCellHeader}>
-        <View style={styles.avatar}>
-          <Icon name="currency-inr" size={iconSize.lg} color={t.text.secondary} />
-        </View>
-        <View style={styles.objectCellContent}>
-          <Text style={styles.objectCellHeadline}>{tr('invoice.review.amounts')}</Text>
-          {financial_year ? (
-            <Text style={styles.objectCellSubheadline}>{tr('invoice.details.financialYearValue', { year: formatFinancialYear(financial_year) })}</Text>
-          ) : null}
-        </View>
-      </View>
-
-      {hasReasons ? (
-        <View style={styles.detailsContainer}>
-          {renderReason(tr('invoice.label.discountReason'), reasons?.discountReason, reasons?.discountSetByName, reasons?.discountSetAt, 'invoice-discount-reason')}
-          {renderReason(tr('invoice.label.zeroChargeReason'), reasons?.zeroChargeReason, reasons?.zeroChargeSetByName, reasons?.zeroChargeSetAt, 'invoice-zero-charge-reason')}
-        </View>
-      ) : null}
-    </View>
-  );
 
   const cancelledOn = cancelled_at
     ? cancelled_by_name
@@ -405,8 +334,8 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
         </>
       )}
 
-      {/* SECTION: LINKED GRN */}
-      {grn_details && (
+      {/* SECTION: LINKED GRN AND FACTS */}
+      {(grn_details !== undefined || formatFinancialYear(financial_year) !== '') && (
         <>
           <SectionHeader title={tr('invoice.details.reference')} inset={false} />
           {renderGRNReferenceCard()}
@@ -418,14 +347,6 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
         <>
           <SectionHeader title={tr('gst.detail.section')} inset={false} />
           {gst_card}
-        </>
-      ) : null}
-
-      {/* SECTION: FINANCIAL SUMMARY */}
-      {financial_year || hasReasons ? (
-        <>
-          <SectionHeader title={tr('invoice.details.financialSummary')} inset={false} />
-          {renderFinancialSummaryCard()}
         </>
       ) : null}
 

@@ -21,6 +21,7 @@ import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/form
 import { t as tr, formatIdentifier } from '@/i18n';
 import { ChargingRuleLine } from '@/features/charging/ChargingRuleLine';
 import type { ChargingRule } from '@/features/charging/chargingRule';
+import type { InvoiceReasons } from '@/services/invoice-service';
 
 // ============================================================================
 // TYPES
@@ -46,6 +47,8 @@ interface InvoiceBreakdownTabProps {
   related_documents?: RelatedDocument[];
   on_view_grn?: (grn_id: string) => void;
   on_view_dispatch?: (dispatch_id: string) => void;
+  /** Why the discount or zero charge was given and who set it (staff and up). */
+  reasons?: InvoiceReasons;
   /** The charging rule the invoice was made with (migration 164), shown in words under the amounts. */
   charging?: ChargingRule;
 }
@@ -94,6 +97,11 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
+  // A row with a reason under it: the line between rows moves below the reason.
+  breakdownRowNoted: { borderBottomWidth: 0 },
+  reason: { paddingBottom: space.md, gap: space.xxs },
+  reasonUnderRow: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border.divider },
+  reasonText: { ...typography.footnote, color: t.text.secondary },
   breakdownRowTotal: {
     borderBottomWidth: 0,
     borderTopWidth: 1,
@@ -148,15 +156,18 @@ const BreakdownRow = ({
   label,
   value,
   isDiscount = false,
+  noted = false,
   styles,
 }: {
   label: string;
   value: string;
   isDiscount?: boolean;
+  /** A reason follows under the row. */
+  noted?: boolean;
   styles: Styles;
 }) => (
   <View
-    style={styles.breakdownRow}
+    style={[styles.breakdownRow, noted && styles.breakdownRowNoted]}
     accessible
     accessibilityLabel={`${label}, ${value}`}
   >
@@ -164,6 +175,40 @@ const BreakdownRow = ({
     <Text style={[styles.breakdownValue, isDiscount && styles.discountValue]}>{value}</Text>
   </View>
 );
+
+// The reason of a discount or a zero charge under the amounts row it explains, and who set it when (staff and up).
+const ReasonLine = ({
+  label,
+  reason,
+  by,
+  at,
+  underRow = false,
+  testID,
+  styles,
+}: {
+  label: string;
+  reason: string;
+  by?: string | null;
+  at?: string | null;
+  /** Draws the line between rows below the reason (not under the total). */
+  underRow?: boolean;
+  testID: string;
+  styles: Styles;
+}) => {
+  const named = by !== null && by !== undefined && by !== '';
+  const setOn = at ?? undefined;
+  const shownDate = toDate(setOn) ? formatDate(setOn) : '';
+  const spokenDate = toDate(setOn) ? formatSpokenDate(setOn) : '';
+  const text = tr('invoice.breakdown.reasonLine', { label, reason });
+  const setBy = named ? tr('invoice.details.setBy', { name: by, date: shownDate }) : '';
+  const spoken = named ? `${text}, ${tr('invoice.details.setBy', { name: by, date: spokenDate })}` : text;
+  return (
+    <View style={[styles.reason, underRow && styles.reasonUnderRow]} accessible accessibilityLabel={spoken} testID={testID}>
+      <Text style={styles.reasonText}>{text}</Text>
+      {setBy === '' ? null : <Text style={styles.reasonText}>{setBy}</Text>}
+    </View>
+  );
+};
 
 // ============================================================================
 // COMPONENT
@@ -173,6 +218,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
   related_documents = [],
   on_view_grn,
   on_view_dispatch,
+  reasons,
   charging,
 }) => {
   const styles = useThemedStyles(makeStyles);
@@ -191,6 +237,21 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
   const adjustmentValue = isDiscount
     ? formatInvoiceDeduction(saved.adjustmentAmount)
     : `+${formatInvoiceAmount(saved.adjustmentAmount)}`;
+
+  const discountReason = reasons?.discountReason ?? '';
+  const zeroChargeReason = reasons?.zeroChargeReason ?? '';
+  // Under the discount (or surcharge) row; where that row would be when the amounts have none, so a saved reason always shows.
+  const discountReasonLine = discountReason === '' ? null : (
+    <ReasonLine
+      label={tr('invoice.label.discountReason')}
+      reason={discountReason}
+      by={reasons?.discountSetByName}
+      at={reasons?.discountSetAt}
+      underRow
+      testID="invoice-discount-reason"
+      styles={styles}
+    />
+  );
 
   const grnDocs = related_documents.filter(doc => doc.type === 'grn');
   const dispatchDocs = related_documents.filter(doc => doc.type === 'dispatch');
@@ -262,9 +323,11 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
               label={tr(saved.isSurcharge ? 'invoice.label.surchargeIncluded' : 'invoice.label.discountIncluded')}
               value={adjustmentValue}
               isDiscount={isDiscount}
+              noted={discountReasonLine !== null}
               styles={styles}
             />
           )}
+          {discountReasonLine}
 
           {breakdown.labour > 0 && (
             <BreakdownRow
@@ -288,6 +351,16 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
             <Text style={styles.breakdownLabelTotal}>{tr('invoice.label.totalAmount')}</Text>
             <Text style={styles.breakdownValueTotal}>{formatInvoiceAmount(breakdown.total)}</Text>
           </View>
+          {zeroChargeReason === '' ? null : (
+            <ReasonLine
+              label={tr('invoice.label.zeroChargeReason')}
+              reason={zeroChargeReason}
+              by={reasons?.zeroChargeSetByName}
+              at={reasons?.zeroChargeSetAt}
+              testID="invoice-zero-charge-reason"
+              styles={styles}
+            />
+          )}
           <ChargingRuleLine rule={charging} testID="invoice-breakdown-charging" />
         </View>
       </View>
