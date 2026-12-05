@@ -405,9 +405,10 @@ function GRNDetailScreen() {
     setRatesNeedServer(result.needsServer?.includes('rates') === true);
   }, []);
 
-  // WH-490: when what is shown was loaded, and whether a pull has failed since (the strip under the tabs).
-  const [loadedAt, setLoadedAt] = useState(() => Date.now());
-  const [refreshFailed, setRefreshFailed] = useState(false);
+  // WH-490: when what is shown was loaded (a ref: a good read alone draws nothing), and, once a pull has failed since,
+  // the time the strip under the tabs names; null while there is no strip.
+  const loadedAtRef = useRef<number | null>(null);
+  const [staleSince, setStaleSince] = useState<number | null>(null);
 
   // Fetch GRN details
   const fetchGRNDetails = useCallback(async () => {
@@ -433,8 +434,8 @@ function GRNDetailScreen() {
       noteReadSource(result);
       if (result.success && result.data) {
         showGrnRead(result, controller);
-        setLoadedAt(Date.now());
-        setRefreshFailed(false);
+        loadedAtRef.current = Date.now();
+        setStaleSince(null);
       } else if (result.notFound) {
         // The server answered that there is no such GRN: the page says so, not "couldn't load".
         setData(null);
@@ -457,7 +458,7 @@ function GRNDetailScreen() {
         setLoading(false);
       }
     }
-  }, [id, noteReadSource, showGrnRead, setLoadedAt, setRefreshFailed]);
+  }, [id, noteReadSource, showGrnRead, setStaleSince]);
 
   // Reads the dispatches of every lot. `history` is null when the read threw: what was shown stays.
   const readDispatchHistory = async (lots: readonly { id: string }[]): Promise<DispatchHistoryRead> => {
@@ -677,7 +678,7 @@ function GRNDetailScreen() {
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
       log.error('Refresh exception', loggableError(err));
-      setRefreshFailed(true);
+      setStaleSince(loadedAtRef.current ?? Date.now());
       return;
     }
     if (controller.signal.aborted) return;
@@ -687,7 +688,7 @@ function GRNDetailScreen() {
         setData(null);
         setError(null);
       } else {
-        setRefreshFailed(true);
+        setStaleSince(loadedAtRef.current ?? Date.now());
       }
       return;
     }
@@ -725,8 +726,8 @@ function GRNDetailScreen() {
       else if (dispatchError !== null) setDispatchError(history.error);
       else failed = true;
     }
-    setRefreshFailed(failed);
-    if (!failed) setLoadedAt(Date.now());
+    if (!failed) loadedAtRef.current = Date.now();
+    setStaleSince(failed ? (loadedAtRef.current ?? Date.now()) : null);
   };
   const pageRefresh = usePageRefresh(refreshPage);
 
@@ -1200,10 +1201,10 @@ function GRNDetailScreen() {
         {/* Tab Content */}
         <DocumentContent refresh={pageRefresh}>
         <View style={styles.tabContent}>
-          {refreshFailed ? (
+          {staleSince !== null ? (
             <StaleListStrip
               title={tr('grn.details.staleTitle')}
-              text={tr('grn.details.staleText', { time: formatLoadedAt(loadedAt) })}
+              text={tr('grn.details.staleText', { time: formatLoadedAt(staleSince) })}
               retryLabel={tr('grn.details.retryLoad')}
               onRetry={pageRefresh.onRefresh}
               retrying={pageRefresh.refreshing}

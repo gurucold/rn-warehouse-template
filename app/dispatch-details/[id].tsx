@@ -152,9 +152,10 @@ function DispatchDetailScreenOnline() {
     }
   }, [user, session, userProfile]);
 
-  // WH-490: when what is shown was loaded, and whether a pull has failed since (the strip under the tabs).
-  const [loadedAt, setLoadedAt] = useState(() => Date.now());
-  const [refreshFailed, setRefreshFailed] = useState(false);
+  // WH-490: when what is shown was loaded (a ref: a good read alone draws nothing), and, once a pull has failed since,
+  // the time the strip under the tabs names; null while there is no strip.
+  const loadedAtRef = useRef<number | null>(null);
+  const [staleSince, setStaleSince] = useState<number | null>(null);
 
   // Fetch dispatch details. A pull (WH-490) that fails leaves the page as it was and shows the strip.
   const fetchDispatchDetails = useCallback(async ({ pulled = false }: { pulled?: boolean } = {}) => {
@@ -170,7 +171,7 @@ function DispatchDetailScreenOnline() {
     abortControllerRef.current = controller;
 
     const sayFailed = (message: string) => {
-      if (pulled) setRefreshFailed(true);
+      if (pulled) setStaleSince(loadedAtRef.current ?? Date.now());
       else setError(message);
     };
     setError(null);
@@ -186,8 +187,8 @@ function DispatchDetailScreenOnline() {
       if (result.success && result.data) {
         setData(result.data);
         setError(null);
-        setLoadedAt(Date.now());
-        setRefreshFailed(false);
+        loadedAtRef.current = Date.now();
+        setStaleSince(null);
       } else if (result.notFound) {
         // The server answered that there is no such dispatch: the page says so, not "couldn't load".
         setData(null);
@@ -681,10 +682,10 @@ function DispatchDetailScreenOnline() {
         {/* Tab Content */}
         <DocumentContent refresh={pageRefresh}>
         <View style={styles.tabContent}>
-          {refreshFailed ? (
+          {staleSince !== null ? (
             <StaleListStrip
               title={tr('dispatch.details.staleTitle')}
-              text={tr('dispatch.details.staleText', { time: formatLoadedAt(loadedAt) })}
+              text={tr('dispatch.details.staleText', { time: formatLoadedAt(staleSince) })}
               retryLabel={tr('dispatch.details.retryLoad')}
               onRetry={pageRefresh.onRefresh}
               retrying={pageRefresh.refreshing}
