@@ -5,7 +5,7 @@
  * Shows a spinner while the list loads, a clear button (which also closes the
  * keyboard), and the last searches of this session when the field is focused and empty.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -15,6 +15,7 @@ import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, t
 import { SEARCH_MIN_LENGTH, recentSearches, rememberSearch } from '../recentSearches';
 import { hasTooManyWords } from '../searchMatch';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
+import type { TextInputRef } from '@/types/nativeRefs';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 /** The server reads at most this much of a search (search_terms, backend migrations 35 and 36). */
@@ -35,6 +36,12 @@ export interface ListSearchFieldProps {
   testID?: string;
   /** Fewest characters that are searched for. A list that answers from the first letter passes 1. */
   minLength?: number;
+  /**
+   * Told whether the field is in use: it has the focus, or something is typed in it. A field that is given this also
+   * lets go of the focus when the keyboard is closed (the Android Back key closes it and leaves the focus), so
+   * "in use" ends there too (WH-252). Pass a stable function.
+   */
+  onInUseChange?: (inUse: boolean) => void;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -86,12 +93,27 @@ const makeStyles = (t: ThemeTokens) => ({
   recentText: { ...typography.footnote, fontWeight: fontWeight.medium, color: t.text.primary },
 });
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
   const [focused, setFocused] = useState(false);
   const committed = useRef(value);
+  const inputRef = useRef<TextInputRef>(null);
+
+  const inUse = focused || text !== '';
+  useEffect(() => {
+    onInUseChange?.(inUse);
+  }, [inUse, onInUseChange]);
+
+  const blursWithKeyboard = onInUseChange !== undefined;
+  useEffect(() => {
+    if (!blursWithKeyboard) return undefined;
+    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+      if (inputRef.current?.isFocused()) inputRef.current.blur();
+    });
+    return () => subscription.remove();
+  }, [blursWithKeyboard]);
 
   // The search changed from outside (Clear all, a recent search): show it.
   useEffect(() => {
@@ -109,11 +131,14 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, loading
     onSearch(effective);
   };
 
+  // The timer starts when the text changes, and calls the latest `commit` (and so the latest onSearch) when it fires.
+  const latestCommit = useRef(commit);
+  useLayoutEffect(() => {
+    latestCommit.current = commit;
+  });
   useEffect(() => {
-    const timer = setTimeout(() => commit(text), SEARCH_DEBOUNCE_MS);
+    const timer = setTimeout(() => latestCommit.current(text), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-    // `commit` reads refs and the latest onSearch only when the timer fires.
-     
   }, [text]);
 
   const recent = focused && text.trim() === '' ? recentSearches(listKey) : [];
@@ -128,6 +153,7 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, loading
       <View style={styles.field}>
         <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
         <TextInput
+          ref={inputRef}
           style={styles.input}
           testID={testID}
           value={text}

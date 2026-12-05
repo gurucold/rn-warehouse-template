@@ -48,6 +48,8 @@ export interface MasterListHeaderProps {
   refreshError?: { message: string; onRetry: () => void };
   /** The list's refresh: offered to screen readers as a "Refresh" action on the search field, which is there in every state (WH-220). */
   onRefresh?: () => void;
+  /** Told whether the search field has the focus or something typed in it (ListSearchField `onInUseChange`). */
+  onSearchInUseChange?: (inUse: boolean) => void;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -82,12 +84,13 @@ export function MasterListHeader({
   countText,
   refreshError,
   onRefresh,
+  onSearchInUseChange,
 }: MasterListHeaderProps) {
   const styles = useThemedStyles(makeStyles);
 
   return (
     <View style={styles.container}>
-      <ListSearchField listKey={listKey} value={search} onSearch={onSearch} placeholder={placeholder} loading={loading} onRefresh={onRefresh} />
+      <ListSearchField listKey={listKey} value={search} onSearch={onSearch} placeholder={placeholder} loading={loading} onRefresh={onRefresh} onInUseChange={onSearchInUseChange} />
       {countText ? (
         <Text style={styles.count} accessibilityLiveRegion="polite">
           {countText}
