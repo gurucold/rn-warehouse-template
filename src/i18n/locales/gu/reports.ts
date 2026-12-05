@@ -68,6 +68,9 @@ export const reports: Translation<typeof source> = {
     operations: 'કામગીરી',
     pin: '{{title}} સૌથી ઉપર પિન કરો',
     unpin: '{{title}} અનપિન કરો',
+    search: 'અહેવાલ શોધો',
+    searchLabel: 'નામથી અહેવાલ શોધો',
+    noMatch: '"{{search}}" સાથે મળતો કોઈ અહેવાલ નથી',
   },
   sort: {
     grns: 'આવક પાવતી',

@@ -17,11 +17,13 @@ import { useFacilityCapabilities } from '@/hooks/useCapability';
 import { triggerLightTap } from '@/hooks/useHaptics';
 import { layout, space, typography, type ThemeTokens } from '@/theme/tokens';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
+import { ListSearchField } from '@/features/filters/components/ListSearchField';
+import { ListEmptyState } from '@/components/list/ListEmptyState';
 import type { ReportDefinition } from '@/features/reports/reportRegistry';
 import { useReportPrefs } from '@/features/reports/useReportPrefs';
 import { useFacilityName } from '@/features/reports/useFacilityName';
 import { ReportHubRow } from '@/components/reports/ReportHubRow';
-import { reportHubSections, type ReportHubSectionId } from '@/components/reports/reportHubSections';
+import { reportHubSearchSections, reportHubSections, type ReportHubSectionId } from '@/components/reports/reportHubSections';
 import { SectionHeader } from '@/components/ui';
 import { t as translate } from '@/i18n';
 import { isWarehouseUser } from '@/config/roles';
@@ -36,13 +38,14 @@ const makeStyles = (t: ThemeTokens) =>
       flex: 1,
       backgroundColor: t.background.base,
     },
-    // In the title row's slot, which has the header's surface.
-    headerLines: {
-      paddingHorizontal: layout.marginCompact,
-      paddingTop: space.sm,
-      paddingBottom: space.md,
+    // In the title row's slot, which has the header's surface: the lines under the title, then the search.
+    headerSlot: {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: t.border.divider,
+    },
+    headerLines: {
+      paddingHorizontal: layout.marginCompact,
+      paddingVertical: space.sm,
     },
     headerSubtitle: {
       ...typography.subhead,
@@ -105,8 +108,11 @@ export default function ReportsScreen() {
   const role = userProfile?.role;
   // Staff see every customer's reports, like the managers.
   const seesAllCustomers = isWarehouseUser(role);
+  const [search, setSearch] = useState('');
   // Every id, from the registry and from what was stored, passes the role's gate here.
-  const sections = reportHubSections(role, prefs.pinned, held.recent, capabilities);
+  const sections = search
+    ? reportHubSearchSections(role, search, capabilities)
+    : reportHubSections(role, prefs.pinned, held.recent, capabilities);
 
   // A section that appears or changes at the top (Recent when the hub is opened again, Pinned
   // after the first pin) would be out of sight on a tab scrolled down: go back to the top. Only a
@@ -140,15 +146,24 @@ export default function ReportsScreen() {
   return (
     <View style={styles.container}>
       <ListTitleRow title={translate('nav.reports.title')}>
-        <View style={styles.headerLines}>
-          {facility ? (
-            <Text style={styles.headerFacility} accessibilityLabel={translate('reports.shared.facilityLabel', { name: facility })}>
-              {facility}
+        <View style={styles.headerSlot}>
+          <View style={styles.headerLines}>
+            {facility ? (
+              <Text style={styles.headerFacility} accessibilityLabel={translate('reports.shared.facilityLabel', { name: facility })}>
+                {facility}
+              </Text>
+            ) : null}
+            <Text style={styles.headerSubtitle}>
+              {seesAllCustomers ? translate('nav.reports.subtitleStaff') : translate('nav.reports.subtitleCustomer')}
             </Text>
-          ) : null}
-          <Text style={styles.headerSubtitle}>
-            {seesAllCustomers ? translate('nav.reports.subtitleStaff') : translate('nav.reports.subtitleCustomer')}
-          </Text>
+          </View>
+          <ListSearchField
+            listKey="reports-hub"
+            value={search}
+            onSearch={setSearch}
+            placeholder={translate('reports.hub.search')}
+            accessibilityLabel={translate('reports.hub.searchLabel')}
+          />
         </View>
       </ListTitleRow>
 
@@ -158,7 +173,21 @@ export default function ReportsScreen() {
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        // A row or a star answers the first tap while the search's keyboard is open.
+        keyboardShouldPersistTaps="handled"
       >
+        {search && sections.length === 0 ? (
+          <View accessibilityLiveRegion="polite">
+            <ListEmptyState
+              activeFilterCount={1}
+              filteredIcon="magnify"
+              filteredTitle={translate('reports.hub.noMatch', { search })}
+              filteredSubtitle={translate('components.searchSheet.noMatchHint')}
+              clearFiltersLabel={translate('common.clearSearch')}
+              onClearFilters={() => setSearch('')}
+            />
+          </View>
+        ) : null}
         {sections.map((section) => (
           <View key={section.id} testID={`reports-hub-section-${section.id}`}>
             <SectionHeader title={sectionTitle(section.id)} />

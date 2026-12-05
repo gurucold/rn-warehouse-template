@@ -72,6 +72,9 @@ export const reports = {
     operations: 'Operations',
     pin: 'Pin {{title}} to the top',
     unpin: 'Unpin {{title}}',
+    search: 'Search reports',
+    searchLabel: 'Search reports by name',
+    noMatch: 'No reports match "{{search}}"',
   },
   // Sort options and filters of the report screens (src/features/filters/configs/reports)
   sort: {

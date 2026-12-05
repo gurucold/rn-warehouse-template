@@ -13,6 +13,7 @@
 import { backendHasFeature } from '@/config/backendFeatures';
 import { canOpenScreen } from '@/config/roles';
 import type { FacilityCapabilities } from '@/config/facilityCapabilities';
+import { matchesSearch, searchTerms } from '@/features/filters/searchMatch';
 import { REPORTS, reportById, type ReportCategory, type ReportDefinition } from '@/features/reports/reportRegistry';
 
 export type ReportHubSectionId = 'pinned' | 'recent' | ReportCategory;
@@ -51,6 +52,18 @@ function openable(role: string | null | undefined, ids: readonly string[], capab
     if (report && mayOpenReport(role, report, capabilities) && !reports.includes(report)) reports.push(report);
   }
   return reports;
+}
+
+/** The sections while the tab is searched: no Pinned or Recent, and every report the role may open whose name matches. */
+export function reportHubSearchSections(
+  role: string | null | undefined,
+  search: string,
+  capabilities?: FacilityCapabilities
+): ReportHubSection[] {
+  const terms = searchTerms(search);
+  return reportHubSections(role, [], [], capabilities)
+    .map((section) => ({ id: section.id, reports: section.reports.filter((report) => matchesSearch(terms, [report.title])) }))
+    .filter((section) => section.reports.length > 0);
 }
 
 export function reportHubSections(

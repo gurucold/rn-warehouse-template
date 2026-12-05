@@ -28,6 +28,8 @@ export interface ListSearchFieldProps {
   value: string;
   onSearch: (text: string) => void;
   placeholder: string;
+  /** What a screen reader calls the field, when the placeholder is not enough. Without one, the placeholder. */
+  accessibilityLabel?: string;
   /** The list is loading results for the current search. */
   loading?: boolean;
   /** The list's refresh: offered to screen readers as a "Refresh" action on the field itself (WH-220). */
@@ -95,7 +97,7 @@ const makeStyles = (t: ThemeTokens) => ({
   recentText: { ...typography.footnote, fontWeight: fontWeight.medium, color: t.text.primary },
 });
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
@@ -162,7 +164,7 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, loading
           onChangeText={setText}
           placeholder={placeholder}
           placeholderTextColor={t.text.placeholder}
-          accessibilityLabel={placeholder}
+          accessibilityLabel={accessibilityLabel}
           {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}
           returnKeyType="search"
           // Names and numbers are typed here; a number range is put in capitals when it is read.
