@@ -27,6 +27,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { DotLine } from '@/components/common/DetailTable';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { Button } from '@/components/ui/Button';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { fontWeight, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
@@ -66,6 +67,8 @@ export interface DocumentCardTopProps {
   subtitle: string;
   /** What the heading says to a screen reader. */
   headingLabel: string;
+  /** The page's refresh, offered as the heading's "Refresh" action to screen readers, which cannot pull (WH-515). */
+  onRefresh?: () => void;
   /** The action at the end (Edit); without one, an empty room of the same width keeps the tab centred. */
   endAction?: DocumentCardTopAction | null;
   /** Strips or notices between the tab and the summary. */
@@ -160,7 +163,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 });
 
-export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabel, endAction, between, summary }: DocumentCardTopProps) {
+export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabel, onRefresh, endAction, between, summary }: DocumentCardTopProps) {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   // The document's colour: the tab and its join with the summary are filled with it, the tab's text uses its text colours.
@@ -206,6 +209,7 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
           accessible
           accessibilityRole="header"
           accessibilityLabel={headingLabel}
+          {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}
         >
           {/* Where the title and date do not share a line, the " · " is dropped and the date alone goes below. */}
           <DotLine style={[styles.headerTitle, { color: tint.text }]} numberOfLines={2} maxFontSizeMultiplier={1.5} text={titleLine} />

@@ -642,6 +642,8 @@ function DispatchDetailScreenOnline() {
         titleLine={titleLine}
         subtitle={customerName}
         headingLabel={headingLabel}
+        // The heading's actions menu runs the same refresh as the pull (WH-515).
+        onRefresh={pageRefresh.onRefresh}
         // Edit is at the end of the top, so it can be reached from any tab.
         endAction={
           canUpdate && !isDeleted && dispatch.imported !== true

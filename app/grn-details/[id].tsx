@@ -1142,6 +1142,8 @@ function GRNDetailScreen() {
           titleLine={titleLine}
           subtitle={customerName}
           headingLabel={headingLabel}
+          // The heading's actions menu runs the same refresh as the pull (WH-515).
+          onRefresh={pageRefresh.onRefresh}
           endAction={
             editOffered
               ? { label: tr('common.edit'), onPress: handleEditGRN, disabled: editDisabled, accessibilityLabel: editA11yLabel, testID: 'grn-details-edit' }
