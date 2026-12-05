@@ -2,12 +2,14 @@
  * InvoiceHeroHeader: object page header for an invoice (style guide §13.8).
  *
  * On the invoice's card colour (documentTint.invoice): the Imported and
- * Cancelled tags, then the key facts (items, total, tax) as key-value pairs
- * with tabular, right-aligned money, in the tint's text colours. The number,
+ * Cancelled tags, then the key facts as label over figure in the GRN card's
+ * type and the tint's text colours: the total on its own row, then items and
+ * tax side by side (one under the other from the compact scale). The number,
  * date and customer are on the card's tab above it, the screen's heading.
  */
 import React from 'react';
-import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, useWindowDimensions } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -28,6 +30,13 @@ interface InvoiceHeroHeaderProps {
   cancelled?: boolean;
   /** Imported from the previous system (migration 191): an Imported tag above the facts. */
   imported?: boolean;
+}
+
+interface Fact {
+  key: string;
+  label: string;
+  value: string;
+  a11y: string;
 }
 
 /** From this system font scale the header tightens its spacing to leave the table room. */
@@ -61,36 +70,25 @@ const makeStyles = (t: ThemeTokens) => ({
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
   },
-  // One key-value row per fact: a long money figure gets the whole row width and stays on
-  // one line, instead of sharing a third of the width and breaking mid-number.
-  factsRow: {
-    marginTop: space.md,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: t.border.divider,
-    gap: space.xs,
-  },
-  fact: {
-    flexDirection: 'row' as const,
-    alignItems: 'baseline' as const,
-    justifyContent: 'space-between' as const,
-    gap: space.md,
-  },
-  factLabel: { ...typography.footnote, color: t.documentTint.invoice.textSecondary, flexShrink: 0 },
+  // Row 1 the total, row 2 items and tax side by side; label over figure, like the GRN card.
+  facts: { marginTop: space.sm, gap: space.sm },
+  // With no tag above them the facts are the summary's first row.
+  factsFirst: { marginTop: 0 },
+  pair: { flexDirection: 'row' as const, gap: space.sm },
+  // From the compact scale items and tax stand one under the other.
+  pairStacked: { flexDirection: 'column' as const },
+  fact: { flex: 1 },
+  factStacked: { flex: 0 },
+  // The GRN card's type (GRNHeroHeader): labels semibold subhead, figures title3.
+  factLabel: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.invoice.textSecondary },
+  // An amount is never cut: it wraps under its label rather than shrink or end in "…".
   factValue: {
-    ...typography.headline,
-    flexShrink: 1,
-    textAlign: 'right' as const,
+    ...typography.title3,
     color: t.documentTint.invoice.text,
     fontVariant: ['tabular-nums' as const],
   },
-  factValueTotal: { fontWeight: fontWeight.bold },
   containerCompact: { paddingTop: space.sm, paddingBottom: space.sm },
-  factsRowCompact: { marginTop: space.sm, paddingTop: space.sm, gap: space.xxs },
-  // With no tag above them the facts are the summary's first row: no gap or divider over them.
-  factsRowFirst: { marginTop: 0, borderTopWidth: 0, paddingTop: 0 },
-  factsRowOne: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, gap: space.md },
-  factOne: { flexDirection: 'column' as const, alignItems: 'flex-start' as const, justifyContent: 'flex-start' as const, gap: 0, flexShrink: 1 },
+  factsCompact: { gap: space.xs },
   cancelledTag: { marginTop: space.sm },
 });
 
@@ -105,26 +103,24 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
   imported = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
-  const { fontScale, width: windowWidth } = useWindowDimensions();
-  const compact = fontScale >= COMPACT_FONT_SCALE;
+  const compact = useWindowDimensions().fontScale >= COMPACT_FONT_SCALE;
 
   // Ensure all numeric values are valid numbers (handle null/undefined)
   const safeItems = Number(total_items) || 0;
   const safeAmount = Number(total_amount) || 0;
   const safeTax = Number(tax_amount) || 0;
-  const facts = [
+  const total: Fact = {
+    key: 'total',
+    label: t('common.total'),
+    value: formatInvoiceAmount(safeAmount),
+    a11y: t('invoice.details.totalA11y', { amount: formatInvoiceAmount(safeAmount) }),
+  };
+  const pair: Fact[] = [
     {
       key: 'items',
       label: t('common.items'),
       value: formatNumber(safeItems),
       a11y: formatCount(safeItems, 'item'),
-    },
-    {
-      key: 'total',
-      label: t('common.total'),
-      value: formatInvoiceAmount(safeAmount),
-      a11y: t('invoice.details.totalA11y', { amount: formatInvoiceAmount(safeAmount) }),
-      emphasized: true,
     },
     {
       key: 'tax',
@@ -134,8 +130,12 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
     },
   ];
 
-  // From the compact scale the three figures go in one row when they fit, to leave the table room.
-  const oneRow = compact && figuresFitOneRow(facts.map(f => f.value), fontScale, windowWidth - 2 * space.lg);
+  const renderFact = (fact: Fact, style?: ViewStyle) => (
+    <View key={fact.key} style={style} accessible accessibilityLabel={fact.a11y}>
+      <Text style={styles.factLabel} numberOfLines={1} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.label}</Text>
+      <Text style={styles.factValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.value}</Text>
+    </View>
+  );
 
   return (
     <View style={[styles.container, compact && styles.containerCompact]}>
@@ -151,19 +151,11 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
         </View>
       )}
 
-      <View style={[styles.factsRow, compact && styles.factsRowCompact, !imported && !cancelled && styles.factsRowFirst, oneRow && styles.factsRowOne]}>
-        {facts.map(fact => (
-          <View key={fact.key} style={[styles.fact, oneRow && styles.factOne]} accessible accessibilityLabel={fact.a11y}>
-            <Text style={styles.factLabel} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.label}</Text>
-            <Text
-              style={[styles.factValue, fact.emphasized && styles.factValueTotal]}
-              maxFontSizeMultiplier={HEADER_TEXT_CAP}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-            >{fact.value}</Text>
-          </View>
-        ))}
+      <View style={[styles.facts, compact && styles.factsCompact, !imported && !cancelled && styles.factsFirst]}>
+        {renderFact(total)}
+        <View style={[styles.pair, compact && styles.pairStacked]}>
+          {pair.map(fact => renderFact(fact, compact ? styles.factStacked : styles.fact))}
+        </View>
       </View>
     </View>
   );
