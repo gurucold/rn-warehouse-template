@@ -21,7 +21,6 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { StyleProp, TextLayoutEvent, TextStyle } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { useContentStyles } from '@/components/common/documentContent';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { getLanguage } from '@/i18n/language';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
@@ -482,7 +481,7 @@ export const HeaderCell: React.FC<{ children: string; style?: object; numeric?: 
   numeric,
   oneLine,
 }) => {
-  const styles = useContentStyles(makeTableStyles);
+  const styles = useThemedStyles(makeTableStyles);
   return (
     <Text style={[styles.headerCell, numeric && styles.headerNumber, style]} {...(oneLine ? ONE_LINE : {})}>
       {children}

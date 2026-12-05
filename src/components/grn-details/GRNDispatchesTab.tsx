@@ -41,7 +41,6 @@ import {
   useStackedWhen,
   useTableLayout,
 } from '@/components/common/DetailTable';
-import { useContentStyles, useDocumentGround, useFillOnGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
@@ -150,7 +149,7 @@ interface DispatchLinesProps {
 
 /** The lines under an open item: Dispatch | Date | Bags (the date under the number when stacked), each opens the dispatch. */
 const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, widths, onViewDispatch }) => {
-  const styles = useContentStyles(makeTableStyles);
+  const styles = useThemedStyles(makeTableStyles);
   const { date: dateWidth, lineBags: lineBagsWidth, nestedStacked } = widths;
 
   const columns = useMemo(
@@ -215,10 +214,8 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   onRetry,
   onViewDispatch = openDispatch,
 }) => {
-  const styles = useContentStyles(makeTableStyles);
+  const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
-  const ground = useDocumentGround();
-  const onGround = useFillOnGround();
   const t = useTokens();
   const screen = useTableLayout();
 
@@ -303,7 +300,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   if (loading) {
     return (
-      <View style={[own.centered, ground]} accessibilityLabel={tr('grn.dispatches.loadingLabel')}>
+      <View style={own.centered} accessibilityLabel={tr('grn.dispatches.loadingLabel')}>
         <ActivityIndicator size="large" color={t.brand.tint} />
         <Text style={own.loadingText}>{tr('grn.dispatches.loading')}</Text>
       </View>
@@ -312,7 +309,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   if (error) {
     return (
-      <View style={[own.centered, ground]}>
+      <View style={own.centered}>
         <Icon name="alert-circle-outline" size={iconSize.hero} color={t.status.negative.text} style={own.emptyIcon} />
         <Text style={own.emptyTitle} accessibilityRole="header">
           {tr('grn.dispatches.loadFailedTitle')}
@@ -323,11 +320,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
             accessibilityRole="button"
             accessibilityLabel={tr('grn.dispatches.retryLabel')}
             onPress={onRetry}
-            style={({ pressed }) => [
-              own.retryButton,
-              pressed && own.retryButtonPressed,
-              pressed && onGround !== undefined && { backgroundColor: onGround },
-            ]}
+            style={({ pressed }) => [own.retryButton, pressed && own.retryButtonPressed]}
           >
             <Text style={own.retryText}>{tr('common.retry')}</Text>
           </Pressable>
@@ -338,7 +331,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   if (firstWithDispatches === undefined) {
     return (
-      <View style={[own.centered, ground]}>
+      <View style={own.centered}>
         <Icon name="truck-delivery-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
         <Text style={own.emptyTitle}>{tr('grn.dispatches.emptyTitle')}</Text>
         <Text style={own.emptyMessage}>{tr('grn.dispatches.emptyMessage')}</Text>

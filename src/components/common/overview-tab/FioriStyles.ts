@@ -19,7 +19,7 @@ import {
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { flatCardEdge, useContentStyles, useDocumentGround, useFillOnGround, useInDocumentContent } from '@/components/common/documentContent';
+import { flatCardEdge, useInDocumentContent } from '@/components/common/documentContent';
 
 
 // =============================================================================
@@ -260,19 +260,14 @@ const makeOverviewColorStyles = (t: ThemeTokens) => ({
  * flat card; elsewhere (the customer page) it keeps its shadow.
  */
 export function useOverviewColors() {
-  const styles = useContentStyles(makeOverviewColorStyles);
+  const styles = useThemedStyles(makeOverviewColorStyles);
   const t = useTokens();
   const flat = useInDocumentContent();
-  const ground = useDocumentGround();
-  const onGround = useFillOnGround();
 
   return useMemo(
     () => ({
       ...styles,
-      container: ground ? { ...styles.container, ...ground } : styles.container,
       card: flat ? styles.cardFlat : styles.card,
-      // The actions stand on the ground itself, not in a card.
-      secondaryTintButtonPressed: onGround ? { backgroundColor: onGround } : styles.secondaryTintButtonPressed,
       // Raw colours for icon props
       iconTertiary: t.icon.secondary,
       iconSuccess: t.brand.tint,
@@ -283,6 +278,6 @@ export function useOverviewColors() {
       iconBrand: t.brand.tint,
       iconNeutral: t.status.neutral.text,
     }),
-    [styles, t, flat, ground, onGround]
+    [styles, t, flat]
   );
 }

@@ -11,8 +11,7 @@ import React from 'react';
 import { View, Text } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
-import { useContentStyles } from '@/components/common/documentContent';
-import { useTokens } from '@/hooks/useTheme';
+import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, layout, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useOverviewColors, useOverviewStyles } from './FioriStyles';
@@ -48,7 +47,7 @@ const makeStyles = (th: ThemeTokens) => ({
 });
 
 export const LabelValueCard: React.FC<{ rows: LabelValueRow[]; testID?: string }> = ({ rows, testID }) => {
-  const styles = useContentStyles(makeStyles);
+  const styles = useThemedStyles(makeStyles);
   const overviewStyles = useOverviewStyles();
   const colorStyles = useOverviewColors();
   const th = useTokens();

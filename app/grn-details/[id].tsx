@@ -1000,7 +1000,7 @@ function GRNDetailScreen() {
         }}
       />
 
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}>
         {/* Back and Edit stay as the native bar had them while a delete's answer is checked (Back asks first, Edit is
             disabled); the strips and the summary under the tab are locked with the page. */}
         <DocumentCardTop
@@ -1037,12 +1037,7 @@ function GRNDetailScreen() {
           }
         />
         {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
-        {/* Under the card the ground is the GRN's own (a trial, WH-471): the strips' area, the tab row and every tab. */}
-        <View
-          style={[styles.lockedPage, { backgroundColor: t.brand.subtle, paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
-          pointerEvents={deleteChecking ? 'none' : 'auto'}
-        >
-        <DocumentContent ground={t.brand.subtle}>
+        <View style={styles.lockedPage} pointerEvents={deleteChecking ? 'none' : 'auto'}>
         {/* Measured as one: with anything drawn here the selected tab does not hang from the card. */}
         <View onLayout={e => setStripsHeight(e.nativeEvent.layout.height)}>
           {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
@@ -1074,6 +1069,7 @@ function GRNDetailScreen() {
         />
 
         {/* Tab Content */}
+        <DocumentContent>
         <View style={styles.tabContent}>
           {activeTab === 'overview' && (
             <GRNOverviewTab

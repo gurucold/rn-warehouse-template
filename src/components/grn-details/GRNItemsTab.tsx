@@ -40,7 +40,6 @@ import {
   useStackedWhen,
   useTableLayout,
 } from '@/components/common/DetailTable';
-import { useContentStyles, useDocumentGround, useFillOnGround } from '@/components/common/documentContent';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
@@ -204,10 +203,8 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   removedLotIds = [],
   grnNumber,
 }) => {
-  const styles = useContentStyles(makeTableStyles);
+  const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
-  const ground = useDocumentGround();
-  const onGround = useFillOnGround();
   const t = useTokens();
   const screen = useTableLayout();
   // The dispatches of a lot need the server (WH-381): the button stays, disabled, with its reason under it.
@@ -287,7 +284,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // Initial loading state
   if (loading && items.length === 0) {
     return (
-      <View style={[own.loadingContainer, ground]} accessibilityRole="progressbar" accessibilityLabel={tr('grn.itemsTab.loadingLabel')}>
+      <View style={own.loadingContainer} accessibilityRole="progressbar" accessibilityLabel={tr('grn.itemsTab.loadingLabel')}>
         <ActivityIndicator size="large" color={t.brand.tint} />
         <Text style={own.loadingText}>{tr('grn.itemsTab.loading')}</Text>
       </View>
@@ -296,7 +293,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   if (items.length === 0) {
     return (
-      <View style={[own.emptyContainer, ground]}>
+      <View style={own.emptyContainer}>
         <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={own.emptyTitle} accessibilityRole="header">
           {tr('grn.itemsTab.emptyTitle')}
@@ -356,13 +353,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             <Pressable
               onPress={() => onViewItemDispatches(item)}
               disabled={needsConnection}
-              style={({ pressed }) => [
-                own.action,
-                pressed && !needsConnection && own.actionPressed,
-                // The open lot's panel is the ground's colour here.
-                pressed && !needsConnection && onGround !== undefined && { backgroundColor: onGround },
-                needsConnection && own.actionOff,
-              ]}
+              style={({ pressed }) => [own.action, pressed && !needsConnection && own.actionPressed, needsConnection && own.actionOff]}
               accessibilityRole="button"
               accessibilityLabel={needsConnection ? needsConnectionLabel(tr('grn.detailsTable.viewDispatches')) : tr('grn.detailsTable.viewDispatches')}
               accessibilityHint={tr('grn.detailsTable.viewDispatchesHint')}

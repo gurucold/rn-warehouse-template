@@ -11,7 +11,6 @@ import { View, Text, Pressable, FlatList, useWindowDimensions, ActivityIndicator
 import { Image } from 'expo-image';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { useDocumentGround, useFillOnGround } from '@/components/common/documentContent';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -96,16 +95,6 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   filterChipSelected: { backgroundColor: t.brand.subtle, borderColor: t.brand.subtle },
   filterChipPressed: { backgroundColor: t.surface.cardPressed },
-  // On the screen's own ground: white chips with warm edges; the selected one has a 2 dp orange edge (and its tick).
-  // The padding gives back the edge's extra dp, so the edge does not change the chip's size.
-  filterChipOnGround: { borderColor: t.brand.subtleStrong },
-  filterChipSelectedOnGround: {
-    backgroundColor: t.surface.card,
-    borderColor: t.brand.tint,
-    borderWidth: 2,
-    paddingHorizontal: space.md - 1,
-    paddingVertical: space.s6 - 1,
-  },
   filterText: { ...typography.caption1, color: t.text.primary },
   filterTextSelected: { color: t.brand.tint, fontWeight: fontWeight.semibold },
   addIconButton: {
@@ -392,30 +381,25 @@ const FilterButton: React.FC<{
   onSelect: () => void;
   styles: Styles;
   t: ThemeTokens;
-}> = ({ label, count, selected, onSelect, styles, t }) => {
-  const warm = useDocumentGround() !== undefined;
-  return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.filterChip,
-        warm && styles.filterChipOnGround,
-        pressed && !selected && styles.filterChipPressed,
-        selected && styles.filterChipSelected,
-        selected && warm && styles.filterChipSelectedOnGround,
-      ]}
-      onPress={onSelect}
-      hitSlop={{ top: space.sm, bottom: space.sm }}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${formatCount(count, 'image')}`}
-      accessibilityState={{ selected }}
-    >
-      {selected && <Icon name="check" size={iconSize.sm} color={t.brand.tint} />}
-      <Text style={[styles.filterText, selected && styles.filterTextSelected]} maxFontSizeMultiplier={1.6}>
-        {label} ({formatNumber(count)})
-      </Text>
-    </Pressable>
-  );
-};
+}> = ({ label, count, selected, onSelect, styles, t }) => (
+  <Pressable
+    style={({ pressed }) => [
+      styles.filterChip,
+      pressed && !selected && styles.filterChipPressed,
+      selected && styles.filterChipSelected,
+    ]}
+    onPress={onSelect}
+    hitSlop={{ top: space.sm, bottom: space.sm }}
+    accessibilityRole="button"
+    accessibilityLabel={`${label}, ${formatCount(count, 'image')}`}
+    accessibilityState={{ selected }}
+  >
+    {selected && <Icon name="check" size={iconSize.sm} color={t.brand.tint} />}
+    <Text style={[styles.filterText, selected && styles.filterTextSelected]} maxFontSizeMultiplier={1.6}>
+      {label} ({formatNumber(count)})
+    </Text>
+  </Pressable>
+);
 
 export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
   images,
@@ -426,8 +410,6 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
   missingCount = 0,
 }) => {
   const styles = useThemedStyles(makeStyles);
-  const ground = useDocumentGround();
-  const onGround = useFillOnGround();
   const t = useTokens();
   // Adding a photo needs the server: with no connection the button is disabled and one line says why (WH-299, 2.5).
   const needsConnection = useNeedsConnection();
@@ -458,7 +440,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
 
   if (images.length === 0) {
     return (
-      <View style={[styles.emptyContainer, ground]}>
+      <View style={styles.emptyContainer}>
         <Icon name="image-off-outline" size={iconSize.hero} color={t.icon.secondary} importantForAccessibility="no" />
         {missingSentence ? (
           <Text style={styles.emptyTitle} testID="grn-photos-missing">
@@ -515,10 +497,10 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
   );
 
   return (
-    <View style={[styles.container, ground]}>
+    <View style={styles.container}>
       {missingLine}
       {/* Quick filters and add action */}
-      <View style={[styles.filterRow, ground]}>
+      <View style={styles.filterRow}>
         <FilterButton label={tr('common.all')} count={images.length} selected={filter === 'all'} onSelect={() => setFilter('all')} styles={styles} t={t} />
         <FilterButton label={tr('grn.images.filterHeader')} count={headerCount} selected={filter === 'header'} onSelect={() => setFilter('header')} styles={styles} t={t} />
         <FilterButton label={tr('common.items')} count={itemCount} selected={filter === 'item'} onSelect={() => setFilter('item')} styles={styles} t={t} />
@@ -527,12 +509,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
             accessibilityRole="button"
             accessibilityLabel={addA11yLabel}
             accessibilityState={{ disabled: addDisabled, busy: isUploading }}
-            style={({ pressed }) => [
-              styles.addIconButton,
-              pressed && styles.addIconButtonPressed,
-              pressed && onGround !== undefined && { backgroundColor: onGround },
-              needsConnection && styles.addIconButtonDisabled,
-            ]}
+            style={({ pressed }) => [styles.addIconButton, pressed && styles.addIconButtonPressed, needsConnection && styles.addIconButtonDisabled]}
             onPress={onUpload}
             disabled={addDisabled}
           >
