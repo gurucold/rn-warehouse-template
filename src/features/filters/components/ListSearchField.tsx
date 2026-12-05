@@ -81,6 +81,7 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     gap: space.sm,
   },
+  recentRowCentred: { flexWrap: 'wrap' as const, justifyContent: 'center' as const },
   recentTarget: { minHeight: touchTarget, justifyContent: 'center' as const },
   recentLabel: { ...typography.footnote, color: t.text.secondary },
   hint: { ...typography.footnote, color: t.text.secondary, paddingTop: space.xs },
@@ -96,6 +97,45 @@ const makeStyles = (t: ThemeTokens) => ({
   recentChipPressed: { backgroundColor: t.surface.cardPressed },
   recentText: { ...typography.footnote, fontWeight: fontWeight.medium, color: t.text.primary },
 });
+
+interface RecentSearchChipsProps {
+  entries: readonly string[];
+  onPick: (text: string) => void;
+  /** Centred and wrapping, for an empty state; otherwise one row that scrolls sideways. */
+  centred?: boolean;
+}
+
+/** "Recent" and one chip for each of the last searches. */
+export function RecentSearchChips({ entries, onPick, centred = false }: RecentSearchChipsProps) {
+  const styles = useThemedStyles(makeStyles);
+  const row = (
+    <View style={[styles.recentRow, centred && styles.recentRowCentred]}>
+      <Text style={styles.recentLabel}>{translate('filters.search.recent')}</Text>
+      {entries.map(entry => (
+        <Pressable
+          key={entry}
+          // The whole touch target is pressable; the pill is drawn inside it (§11.2).
+          style={styles.recentTarget}
+          onPress={() => onPick(entry)}
+          accessibilityRole="button"
+          accessibilityLabel={translate('filters.search.searchAgain', { text: entry })}
+        >
+          {({ pressed }) => (
+            <View style={[styles.recentChip, pressed && styles.recentChipPressed]}>
+              <Text style={styles.recentText} numberOfLines={1} maxFontSizeMultiplier={1.6}>{entry}</Text>
+            </View>
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+  if (centred) return row;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      {row}
+    </ScrollView>
+  );
+}
 
 export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange }: ListSearchFieldProps) {
   const t = useTokens();
@@ -208,30 +248,13 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
         <Text style={styles.hint} accessibilityLiveRegion="polite">{translate('filters.search.tooManyWords')}</Text>
       ) : null}
       {recent.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <View style={styles.recentRow}>
-            <Text style={styles.recentLabel}>{translate('filters.search.recent')}</Text>
-            {recent.map(entry => (
-              <Pressable
-                key={entry}
-                // The whole touch target is pressable; the pill is drawn inside it (§11.2).
-                style={styles.recentTarget}
-                onPress={() => {
-                  setText(entry);
-                  commit(entry);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={translate('filters.search.searchAgain', { text: entry })}
-              >
-                {({ pressed }) => (
-                  <View style={[styles.recentChip, pressed && styles.recentChipPressed]}>
-                    <Text style={styles.recentText} numberOfLines={1} maxFontSizeMultiplier={1.6}>{entry}</Text>
-                  </View>
-                )}
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
+        <RecentSearchChips
+          entries={recent}
+          onPick={entry => {
+            setText(entry);
+            commit(entry);
+          }}
+        />
       )}
     </View>
   );
