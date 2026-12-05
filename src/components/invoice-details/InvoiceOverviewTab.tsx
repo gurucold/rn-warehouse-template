@@ -1,8 +1,9 @@
 /**
  * InvoiceOverviewTab Component
  *
- * Overview of an invoice (style guide §14.2): customer, linked GRN with its
- * facts and the financial year, notes and actions (the amounts and any
+ * Overview of an invoice (style guide §14.2): any cancelled card, Share PDF and
+ * Print (WH-480), customer, linked GRN with its facts and the financial year,
+ * notes and the destructive actions (the amounts and any
  * discount or zero-charge reason are on the Breakdown tab). Uses the shared
  * overview-tab section header, notes and actions components.
  */
@@ -17,6 +18,7 @@ import {
   ParticipantsCard,
   LabelValueCard,
 } from '@/components/common/overview-tab';
+import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { STATUS_ICONS } from '@/components/ui/StatusTag';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -185,6 +187,8 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   const t = useTokens();
   // Every action of this section needs the server (WH-348, Design 2.5): disabled offline, one line says so.
   const needsConnection = useNeedsConnectionV3();
+  // Share PDF or Print stands at the top (ShareAndPrintActions offers neither without the invoice's number).
+  const hasTopActions = Boolean(invoice_number) && Boolean(on_share_pdf ?? on_print);
 
   const handleGRNPress = () => {
     if (grn_details && on_view_grn) {
@@ -325,11 +329,25 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
         </View>
       ) : null}
 
+      {/* TOP ACTIONS (WH-480): Share PDF and Print, under the cancelled card so the cancellation is read first; the
+          destructive ones stay at the bottom. Offline, its line keeps the testID the one line of the actions had. */}
+      <ShareAndPrintActions
+        entity="invoice"
+        entityNumber={invoice_number}
+        onSharePDF={on_share_pdf}
+        isShareLoading={is_share_loading}
+        onPrint={on_print}
+        isPrintLoading={is_print_loading}
+        testIDPrefix="invoice-details"
+        needsConnectionTestId={needsConnection ? 'invoice-details-actions-needs-connection' : undefined}
+      />
+
       {/* SECTION: CUSTOMER */}
       {customer_details && (
         <>
-          {/* Without the cancelled card this is the tab's first heading: content's space.md already stands under the tab row. */}
-          <SectionHeader title={tr('common.customer')} inset={false} style={cancelled_at ? undefined : FIRST_HEADING} />
+          {/* The tab's first heading: the top actions' own space.lg (or the content's space.md) stands above it. With the
+              cancelled card and no top actions, the heading keeps its own space under the card. */}
+          <SectionHeader title={tr('common.customer')} inset={false} style={cancelled_at && !hasTopActions ? undefined : FIRST_HEADING} />
           {renderCustomerCard()}
         </>
       )}
@@ -353,15 +371,11 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
       {/* SECTION: NOTES */}
       {notes && <NotesSection note={notes} />}
 
-      {/* SECTION: ACTIONS */}
+      {/* SECTION: ACTIONS (the destructive ones only) */}
       <ActionsSection
         entity="invoice"
         entityNumber={invoice_number}
         entityId={invoice_id === undefined || invoice_id === '' ? 'invoice' : invoice_id}
-        onSharePDF={on_share_pdf}
-        isShareLoading={is_share_loading}
-        onPrint={on_print}
-        isPrintLoading={is_print_loading}
         canEdit={can_edit}
         // Cancel invoice (live invoices) and Delete invoice (live and cancelled): the page asks its own question for each
         // (the reason for Cancel, the one confirmation for Delete), so the section asks none.
@@ -377,7 +391,8 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
         deleteBusyLabel={tr('common.deleting')}
         confirmDelete={false}
         testIDPrefix="invoice-details"
-        needsConnectionTestId={needsConnection ? 'invoice-details-actions-needs-connection' : undefined}
+        // A screen away from the top line, so this section says why once more (Design, WH-480 part 5).
+        needsConnectionTestId={needsConnection ? 'invoice-details-destructive-needs-connection' : undefined}
       />
 
       {/* Bottom Spacing */}

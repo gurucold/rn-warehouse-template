@@ -376,7 +376,6 @@ export const components: Translation<typeof source> = {
     deleteThisTitle: 'આ {{entity}} ડિલીટ કરીએ?',
     deleteMessage: 'તે બધા માટે નીકળી જશે. આ પાછું ફેરવી શકાશે નહીં.',
     deleteEntity: '{{entity}} ડિલીટ કરો',
-    printEntity: '{{entity}} પ્રિન્ટ કરો',
     grn: {
       deleteNumberedTitle: 'આવક પાવતી {{number}} ડિલીટ કરવી છે?',
       deleteThisTitle: 'આ આવક પાવતી ડિલીટ કરવી છે?',

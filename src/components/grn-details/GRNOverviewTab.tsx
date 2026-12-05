@@ -14,6 +14,7 @@ import {
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
+import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { t as tr } from '@/i18n';
 import { shownParticipant } from '@/utils/deletedAccount';
@@ -113,10 +114,23 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
       contentContainerStyle={overviewStyles.content}
       showsVerticalScrollIndicator={false}
     >
+      {/* TOP ACTIONS (WH-480): Share PDF and Print first; the destructive one stays at the bottom. Offline, its line keeps
+          the testID the one line of the actions had. */}
+      <ShareAndPrintActions
+        entity="grn"
+        entityNumber={gr_no ?? undefined}
+        onSharePDF={onSharePDF}
+        isShareLoading={is_share_loading}
+        onPrint={onPrint}
+        isPrintLoading={is_print_loading}
+        needsConnectionTestId={needsConnection ? 'grn-details-bottom-bar-needs-connection' : undefined}
+        needsConnectionNote={needsConnectionNote}
+      />
+
       {/* SECTION: PARTICIPANTS */}
       {hasParticipants && (
         <>
-          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          {/* The tab's first heading: the top actions' own space.lg (or the content's space.md) already stands above it. */}
           <SectionHeader title={tr('grn.overview.participants')} inset={false} style={FIRST_HEADING} />
 
           <ParticipantsCard
@@ -174,15 +188,11 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
       {/* SECTION: NOTES */}
       {note && <NotesSection note={note} />}
 
-      {/* SECTION: ACTIONS */}
+      {/* SECTION: ACTIONS (the destructive one only) */}
       <ActionsSection
         entity="grn"
         entityNumber={gr_no ?? undefined}
         entityId={grn_id}
-        onSharePDF={onSharePDF}
-        isShareLoading={is_share_loading}
-        onPrint={onPrint}
-        isPrintLoading={is_print_loading}
         canEdit={can_edit}
         canDelete={can_delete}
         onDelete={onDelete}
@@ -191,7 +201,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
         // The GRN page asks its own, fuller question (the items leave stock; a GRN with dispatches or invoices can't be
         // deleted): the person is asked once, not twice.
         confirmDelete={false}
-        needsConnectionTestId={needsConnection ? 'grn-details-bottom-bar-needs-connection' : undefined}
+        // A screen away from the top line, so this section says why once more (Design, WH-480 part 5).
+        needsConnectionTestId={needsConnection ? 'grn-details-destructive-needs-connection' : undefined}
         needsConnectionNote={needsConnectionNote}
       />
 

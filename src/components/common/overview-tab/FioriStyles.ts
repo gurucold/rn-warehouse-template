@@ -169,22 +169,6 @@ const makeOverviewStyles = () => ({
     ...typography.callout,
   },
 
-  // Secondary tint button
-  secondaryTintButton: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    backgroundColor: 'transparent',
-    minHeight: touchTarget,
-    borderRadius: radius.button,
-    paddingHorizontal: space.lg,
-    borderWidth: 1,
-    gap: space.sm,
-  },
-  secondaryTintButtonText: {
-    ...typography.callout,
-  },
-
   // Secondary negative button
   secondaryNegativeButton: {
     flexDirection: 'row' as const,
@@ -250,9 +234,6 @@ const makeOverviewColorStyles = (t: ThemeTokens) => ({
   primaryButton: { backgroundColor: t.brand.fill } as ViewStyle,
   primaryButtonPressed: { backgroundColor: t.brand.fillPressed } as ViewStyle,
   primaryButtonText: { color: t.brand.onFill } as TextStyle,
-  secondaryTintButton: { borderColor: t.border.button } as ViewStyle,
-  secondaryTintButtonPressed: { backgroundColor: t.brand.subtle } as ViewStyle,
-  secondaryTintButtonText: { color: t.brand.tint } as TextStyle,
   secondaryNormalButton: { borderColor: t.border.button } as ViewStyle,
   secondaryNormalButtonText: { color: t.text.primary } as TextStyle,
   secondaryNegativeButton: { borderColor: t.status.negative.border } as ViewStyle,

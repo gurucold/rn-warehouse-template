@@ -15,6 +15,7 @@ import {
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
+import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { shownParticipant } from '@/utils/deletedAccount';
 
@@ -78,10 +79,20 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
       contentContainerStyle={overviewStyles.content}
       showsVerticalScrollIndicator={false}
     >
+      {/* TOP ACTIONS (WH-480): Share PDF and Print first; the destructive one stays at the bottom. */}
+      <ShareAndPrintActions
+        entity="dispatch"
+        entityNumber={disp_no}
+        onSharePDF={onSharePDF}
+        isShareLoading={is_share_loading}
+        onPrint={onPrint}
+        isPrintLoading={is_print_loading}
+      />
+
       {/* SECTION: PARTICIPANTS */}
       {(customer_details ?? supervisor_details) && (
         <>
-          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          {/* The tab's first heading: the top actions' own space.lg (or the content's space.md) already stands above it. */}
           <SectionHeader title={tr('dispatch.details.participants')} inset={false} style={FIRST_HEADING} />
 
           <ParticipantsCard
@@ -127,15 +138,11 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
       {/* SECTION: NOTES */}
       {note && <NotesSection note={note} />}
 
-      {/* SECTION: ACTIONS */}
+      {/* SECTION: ACTIONS (the destructive one only) */}
       <ActionsSection
         entity="dispatch"
         entityNumber={disp_no}
         entityId={dispatch_id}
-        onSharePDF={onSharePDF}
-        isShareLoading={is_share_loading}
-        onPrint={onPrint}
-        isPrintLoading={is_print_loading}
         canEdit={can_edit}
         canDelete={can_delete}
         onDelete={onDelete}

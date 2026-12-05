@@ -376,8 +376,7 @@ export const components = {
     deleteThisTitle: 'Delete this {{entity}}?',
     deleteMessage: "It will be removed for everyone. You can't undo this.",
     deleteEntity: 'Delete {{entity}}',
-    printEntity: 'Print {{entity}}',
-    // Whole sentences by document (ActionsSection `entity`).
+    // Whole sentences by document (`entity` of ActionsSection, and of ShareAndPrintActions for `print`).
     grn: {
       deleteNumberedTitle: 'Delete GRN {{number}}?',
       deleteThisTitle: 'Delete this GRN?',
