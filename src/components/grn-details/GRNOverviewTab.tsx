@@ -16,6 +16,7 @@ import {
 } from '@/components/common/overview-tab';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { t as tr } from '@/i18n';
+import { isDeletedAccountMobile } from '@/utils/deletedAccount';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { GrnItemRates } from '@/features/grn/rates/GrnItemRates';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
@@ -38,7 +39,8 @@ interface GRNOverviewTabProps {
   supervisor_details?: SupervisorDetails | null;
   registration?: string | null;
   note?: string | null;
-  pricing_mode?: 'monthly' | 'one_time' | 'MONTHLY' | 'ONE_TIME' | string | null;
+  /** 'monthly' or 'one_time', in either case. */
+  pricing_mode?: string | null;
   grn_id?: string;
   gr_no?: string | null;
   can_edit?: boolean;
@@ -101,6 +103,10 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
   const isOneTime = pricing_mode?.toUpperCase() === 'ONE_TIME';
+  // A deleted account keeps its row on the server: it is named as deleted, with no number and so no Call button.
+  const supervisorDeleted = isDeletedAccountMobile(supervisor_details?.mobile);
+  const hasParticipants = Boolean(customer_details ?? supervisor_details);
+  const hasFacts = Boolean(registration?.trim()) || Boolean(pricing_mode);
 
   return (
     <ScrollView
@@ -109,7 +115,7 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* SECTION: PARTICIPANTS */}
-      {(customer_details || supervisor_details) && (
+      {hasParticipants && (
         <>
           {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
           <SectionHeader title={tr('grn.overview.participants')} inset={false} style={FIRST_HEADING} />
@@ -131,8 +137,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
                 ? [{
                     key: 'supervisor',
                     type: tr('grn.header.supervisor'),
-                    name: supervisor_details.name,
-                    phone: supervisor_details.mobile,
+                    name: supervisorDeleted ? tr('common.deletedUser') : supervisor_details.name,
+                    phone: supervisorDeleted ? undefined : supervisor_details.mobile,
                     iconName: 'account-supervisor-outline' as const,
                   }]
                 : []),
@@ -141,7 +147,9 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
         </>
       )}
 
-      {/* SECTION: VEHICLE AND BILLING (one card; a row with no value is left out, and the card when both are) */}
+      {/* SECTION: VEHICLE AND BILLING (one card; a row with no value is left out, and the card and its heading when both
+          are). The heading is the dispatch page's. */}
+      {hasFacts && <SectionHeader title={tr('dispatch.details.additionalInfo')} inset={false} style={hasParticipants ? undefined : FIRST_HEADING} />}
       <LabelValueCard
         testID="grn-overview-facts"
         rows={[

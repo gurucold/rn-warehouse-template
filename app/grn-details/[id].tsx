@@ -165,6 +165,8 @@ function GRNDetailScreen() {
 
   // State
   const [activeTab, setActiveTab] = useGRNDetailTab(id, tab);
+  // The lot "View dispatches" was pressed on: the Dispatches tab opens it.
+  const [dispatchLot, setDispatchLot] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -694,16 +696,16 @@ function GRNDetailScreen() {
     router.push(`/grn-edit/${id}/step1`);
   };
 
-  // Handle item image press
-  const handleViewItemImages = (item: GRNItem) => {
-    if (item.processed_images && item.processed_images.length > 0) {
-      handleImagePress(item.processed_images as ProcessedImage[], 0);
-    }
+  // "View dispatches" on a lot: the Dispatches tab with that lot open.
+  const handleViewItemDispatches = (item: GRNItem) => {
+    setDispatchLot(item.id);
+    setActiveTab('dispatches');
   };
 
-  // Handle item dispatches press
-  const handleViewItemDispatches = () => {
-    setActiveTab('dispatches');
+  // A tab chosen on the tab row starts as it always does: the lot asked for is forgotten.
+  const handleTabChange = (next: TabKey) => {
+    setDispatchLot(undefined);
+    setActiveTab(next);
   };
 
   // Handle delete GRN
@@ -1030,6 +1032,7 @@ function GRNDetailScreen() {
                 total_stock={statistics.total_stock}
                 total_dispatched={statistics.total_dispatched}
                 imported={grn.imported === true}
+                packaging={sharedPackaging(items.map((item) => item.packaging))}
               />
             </View>
           }
@@ -1059,7 +1062,7 @@ function GRNDetailScreen() {
         <GRNTabNavigator
           belowStrip={stripsHeight > 0}
           activeTab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={handleTabChange}
           item_count={items.length}
           dispatch_count={knownDispatches?.total_dispatches}
           image_count={allImages.length}
@@ -1101,7 +1104,6 @@ function GRNDetailScreen() {
             <GRNItemsTab
               items={items}
               loading={loading}
-              onViewItemImages={handleViewItemImages}
               onViewItemDispatches={handleViewItemDispatches}
               grnNumber={grn.gr_no}
               removedLotIds={unsentOverlay.lotsRemoved?.(String(grn.id)) ?? []}
@@ -1124,6 +1126,7 @@ function GRNDetailScreen() {
           {activeTab === 'dispatches' && (
             <GRNDispatchesTab
               items={items}
+              openLotId={dispatchLot}
               dispatchesByItem={dispatchesByItem}
               loading={loadingDispatches}
               error={dispatchError}

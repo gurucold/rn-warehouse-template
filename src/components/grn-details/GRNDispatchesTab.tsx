@@ -60,6 +60,8 @@ interface GRNDispatchesTabProps {
   onRetry?: () => void;
   /** Opens a dispatch; the dispatch page by default. */
   onViewDispatch?: (dispatch_id: string) => void;
+  /** The line the tab was opened for ("View dispatches" on a lot): it starts open in place of the first one. */
+  openLotId?: string;
 }
 
 /** Column widths at font scale 1. */
@@ -213,6 +215,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   error = null,
   onRetry,
   onViewDispatch = openDispatch,
+  openLotId,
 }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
@@ -287,7 +290,9 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   // Which line that is, is settled once: a refresh that puts dispatches on an earlier line does not open it (WH-485).
   const [firstSeen, setFirstSeen] = useState<string>();
   if (firstSeen === undefined && firstWithDispatches !== undefined) setFirstSeen(firstWithDispatches);
-  const startLine = firstSeen ?? firstWithDispatches;
+  // A tab opened for one line starts with that line instead, also when its dispatches arrive after the tab.
+  const [askedLine] = useState(openLotId);
+  const startLine = askedLine ?? firstSeen ?? firstWithDispatches;
   const open = useDefaultOpen(startLine === undefined ? [] : [startLine]);
   const grid = useAppTable({
     data: groups,

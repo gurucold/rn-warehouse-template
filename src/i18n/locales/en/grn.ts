@@ -651,7 +651,10 @@ export const grn = {
     received: 'Received',
     inStock: 'In stock',
     dispatched: 'Dispatched',
-    splitLabel: '{{stock}}% in stock, {{dispatched}}% dispatched',
+    // Each share comes written: "40%", or "less than 1 percent".
+    splitLabel: '{{stock}} in stock, {{dispatched}} dispatched',
+    shareUnderOne: '<1%',
+    shareUnderOneSpoken: 'less than 1 percent',
     receivedCount: '{{quantity}} received',
   },
 

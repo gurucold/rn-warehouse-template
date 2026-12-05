@@ -16,6 +16,8 @@ import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber } from '@/utils/formatters';
+import { MIXED_PACKAGING, formatPackages } from '@/utils/packagingWord';
+import { stockSplit, type Share } from './stockSplit';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { t as tr } from '@/i18n';
 
@@ -30,8 +32,13 @@ interface GRNHeroHeaderProps {
   total_dispatched: number;
   /** Imported from the previous system (migration 191): an Imported tag under the status tag. */
   imported?: boolean;
+  /** What every lot is counted in (sharedPackaging): the figures carry it. None for a GRN of mixed packaging. */
+  packaging?: string;
 }
 
+/** A share as the legend writes it, and as a screen reader says it. */
+const shareText = (share: Share): string => (share === 'underOne' ? tr('grn.stock.shareUnderOne') : `${formatNumber(share)}%`);
+const shareSpoken = (share: Share): string => (share === 'underOne' ? tr('grn.stock.shareUnderOneSpoken') : `${formatNumber(share)}%`);
 
 /** From this system font scale the header tightens its spacing to leave the table room. */
 export const COMPACT_FONT_SCALE = 1.5;
@@ -60,11 +67,15 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.sm,
   },
   fact: { flex: 1 },
+  // Figures that carry a unit are as wide as their words: one that does not fit beside the others goes to a line of
+  // its own instead of losing its unit.
+  factsWithUnit: { flexWrap: 'wrap' as const, rowGap: space.xs },
+  factWithUnit: { flexGrow: 1, flexShrink: 1, flexBasis: 'auto' as const },
   // The card's small white words are its weakest in sunlight (white on the GRN orange), so labels and legend words are
   // semibold subhead.
   factLabel: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.grn.textSecondary },
   factValue: {
-    ...typography.title3,
+    ...typography.title2,
     color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
   },
@@ -99,6 +110,8 @@ const makeStyles = (t: ThemeTokens) => ({
   legendItemEnd: { marginStart: 'auto' as const },
   legendDot: { width: space.sm, height: space.sm, borderRadius: radius.pill },
   stockDot: { backgroundColor: t.documentTint.grn.accent },
+  // Nothing in stock: the dot is as dim as the bar's empty track, so the bright mark does not point at a zero.
+  stockDotEmpty: { backgroundColor: t.documentTint.grn.track },
   dispatchDot: { backgroundColor: t.documentTint.grn.track, borderWidth: 1, borderColor: t.documentTint.grn.text },
   legendText: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.grn.text, flexShrink: 1 },
   legendValue: {
@@ -118,6 +131,7 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   total_stock,
   total_dispatched,
   imported = false,
+  packaging,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const compact = useWindowDimensions().fontScale >= COMPACT_FONT_SCALE;
@@ -127,8 +141,10 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   const safeStock = Number(total_stock) || 0;
   const safeDispatched = Number(total_dispatched) || 0;
 
-  const stockPercentage = safeQty > 0 ? Math.round((safeStock / safeQty) * 100) : 0;
-  const dispatchPercentage = safeQty > 0 ? Math.round((safeDispatched / safeQty) * 100) : 0;
+  const split = stockSplit(safeStock, safeDispatched);
+  // Counted in one thing: every figure says which ("400 boxes").
+  const unit = packaging === MIXED_PACKAGING ? undefined : packaging;
+  const withUnit = unit !== undefined;
 
   // A GRN not sent yet has no number: say when it gets one (design 10.3).
   const numberPending = !gr_no?.trim();
@@ -151,22 +167,25 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
       {imported ? <ImportedTag style={numberPending ? styles.belowRow : undefined} testID="grn-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.facts, (numberPending || imported) && styles.belowRow]}>
-        {facts.map(fact => (
-          <View
-            key={fact.key}
-            style={styles.fact}
-            accessible
-            accessibilityLabel={`${fact.label}: ${formatNumber(fact.value)}`}
-          >
-            <Text style={styles.factLabel} numberOfLines={1} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
-              {fact.label}
-            </Text>
-            <Text style={styles.factValue} maxFontSizeMultiplier={HEADER_TEXT_CAP} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-              {formatNumber(fact.value)}
-            </Text>
-          </View>
-        ))}
+      <View style={[styles.facts, withUnit && styles.factsWithUnit, (numberPending || imported) && styles.belowRow]}>
+        {facts.map(fact => {
+          const figure = withUnit ? formatPackages(fact.value, unit) : formatNumber(fact.value);
+          return (
+            <View
+              key={fact.key}
+              style={withUnit ? styles.factWithUnit : styles.fact}
+              accessible
+              accessibilityLabel={withUnit ? `${fact.label}, ${figure}` : `${fact.label}: ${figure}`}
+            >
+              <Text style={styles.factLabel} numberOfLines={1} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
+                {fact.label}
+              </Text>
+              <Text style={styles.factValue} maxFontSizeMultiplier={HEADER_TEXT_CAP} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+                {figure}
+              </Text>
+            </View>
+          );
+        })}
       </View>
 
       {/* Stock and dispatch split */}
@@ -174,7 +193,7 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
         <View
           style={[styles.progressSection, compact && styles.progressCompact]}
           accessible
-          accessibilityLabel={tr('grn.stock.splitLabel', { stock: stockPercentage, dispatched: dispatchPercentage })}
+          accessibilityLabel={tr('grn.stock.splitLabel', { stock: shareSpoken(split.stock), dispatched: shareSpoken(split.dispatched) })}
         >
           {/* The bar repeats the figures above; from the compact scale only the legend text stays. The part in stock
               fills from the start, and what was dispatched is left as track. A screen reader skips the bar: the legend's
@@ -188,15 +207,15 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
 
           <View style={styles.legendRow}>
             <View style={styles.legendItem}>
-              <View style={[styles.legendDot, styles.stockDot]} />
+              <View style={[styles.legendDot, safeStock > 0 ? styles.stockDot : styles.stockDotEmpty]} />
               <Text style={styles.legendText} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
-                {tr('grn.stock.inStock')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{formatNumber(stockPercentage)}%</Text>
+                {tr('grn.stock.inStock')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{shareText(split.stock)}</Text>
               </Text>
             </View>
             <View style={[styles.legendItem, styles.legendItemEnd]}>
               <View style={[styles.legendDot, styles.dispatchDot]} />
               <Text style={styles.legendText} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
-                {tr('grn.stock.dispatched')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{formatNumber(dispatchPercentage)}%</Text>
+                {tr('grn.stock.dispatched')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{shareText(split.dispatched)}</Text>
               </Text>
             </View>
           </View>

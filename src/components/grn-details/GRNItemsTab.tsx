@@ -63,20 +63,19 @@ export interface GRNItem {
   packaging?: string | null;
   rack?: string | null;
   package_mark?: string | null;
-  processed_images?: Array<{
+  processed_images?: {
     id: string;
     image_url: string;
     file_name?: string;
     file_size?: number;
     mime_type?: string;
     uploaded_at?: string;
-  }>;
+  }[];
 }
 
 interface GRNItemsTabProps {
   items: GRNItem[];
   loading?: boolean;
-  onViewItemImages?: (item: GRNItem) => void;
   onViewItemDispatches?: (item: GRNItem) => void;
   /** Opens the quick change of this lot's rack and mark (WH-302); absent = no button. */
   onQuickChange?: (item: GRNItem) => void;
@@ -117,8 +116,11 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   quickChange: {
     alignSelf: 'flex-start' as const,
-    // The text lines up with the details above.
+    // Starts where "View dispatches" and the details above start.
     marginLeft: iconSize.md,
+  },
+  quickChangeButton: {
+    paddingHorizontal: space.sm,
   },
   actionPressed: {
     backgroundColor: t.brand.subtle,
@@ -186,7 +188,8 @@ export const dispatchedOf = (item: GRNItem): number =>
 
 /** "PM · 50 kg each", or null when the lot has neither (a weight of 0 is none). */
 export function lotLine(item: Pick<GRNItem, 'package_mark' | 'weight'>): string | null {
-  const parts = [item.package_mark || null, formatWeightEach(Number(item.weight))].filter((part): part is string => !!part);
+  // A blank mark is dropped by the filter with the missing ones.
+  const parts = [item.package_mark ?? null,formatWeightEach(Number(item.weight))].filter((part): part is string => !!part);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -242,7 +245,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             const status = getGRNStockStatus(item.stock, item.qty);
             // The In stock column already says "in stock" and "0"; only Low stock, which a number alone
             // does not show, gets a tag (a long "Fully dispatched" tag was cut at font scale 1.3).
-            const tag = status && status.status === 'critical' ? status : null;
+            const tag = status?.status === 'critical' ? status : null;
             const removed = removedLotIds.includes(String(item.id));
             return (
               <>
@@ -308,7 +311,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const rowLabel = (item: GRNItem) => {
     const details = lotLine(item);
     const status = getGRNStockStatus(item.stock, item.qty);
-    const tag = status && status.status === 'critical' ? status : null;
+    const tag = status?.status === 'critical' ? status : null;
     return [
       tr('grn.detailsTable.itemRowLabel', {
         item: item.item_name,
@@ -334,7 +337,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         {item.rack ? (
           <View style={own.detailLine}>
             <Icon name="view-grid-outline" size={iconSize.sm} color={t.icon.secondary} style={own.detailIcon} />
-            <Text style={styles.secondary} accessibilityLabel={tr('grn.item.rackWithValue', { rack: item.rack })}>{item.rack}</Text>
+            <Text style={styles.secondary} accessibilityLabel={tr('grn.item.rackWithValue', { rack: item.rack })}>{tr('grn.item.rackWithValue', { rack: item.rack })}</Text>
           </View>
         ) : null}
         {item.packaging ? (
@@ -345,7 +348,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         ) : null}
         {onQuickChange ? (
           <View style={own.quickChange}>
-            <QuickChangeButton item={item.item_name ?? ''} grn={grnNumber} onPress={() => onQuickChange(item)} testID={`grn-lot-quick-change-${item.id}`} />
+            <QuickChangeButton item={item.item_name ?? ''} grn={grnNumber} onPress={() => onQuickChange(item)} style={own.quickChangeButton} testID={`grn-lot-quick-change-${item.id}`} />
           </View>
         ) : null}
         {dispatched > 0 && onViewItemDispatches ? (

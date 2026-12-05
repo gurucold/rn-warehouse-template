@@ -81,6 +81,14 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.md,
     backgroundColor: t.background.base,
   },
+  /** The empty state centred in the height there is, and scrolled when its words need more than that. */
+  emptyContent: {
+    flexGrow: 1,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    padding: space.xl,
+    gap: space.md,
+  },
   emptyTitle: {
     ...typography.title3,
     color: t.text.primary,
@@ -188,10 +196,10 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   // WH-477: while the rows are read the count may not be known yet: loading wins over "none".
   if (invoices.count === 0 && !loading) {
     return (
-      <View style={own.centered}>
+      <ScrollView style={own.container} contentContainerStyle={own.emptyContent}>
         <Icon name="file-document-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={own.emptyTitle} accessibilityRole="header">{emptyText}</Text>
-      </View>
+      </ScrollView>
     );
   }
 

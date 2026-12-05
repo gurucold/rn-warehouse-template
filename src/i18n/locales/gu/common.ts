@@ -1,6 +1,6 @@
 /** Gujarati text: common. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { common as source } from '../en/common';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const common: Translation<typeof source> = {
   // Actions
@@ -105,6 +105,7 @@ export const common: Translation<typeof source> = {
     payment: 'ચુકવણી',
   },
   mobileNumber: 'મોબાઇલ નંબર',
+  deletedUser: 'ડિલીટ થયેલ યુઝર',
   photo: 'ફોટો',
   photos: 'ફોટો',
   // Messages

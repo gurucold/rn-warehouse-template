@@ -645,7 +645,9 @@ export const grn: Translation<typeof source> = {
     received: 'આવક',
     inStock: 'સ્ટોકમાં',
     dispatched: 'જાવક',
-    splitLabel: '{{stock}}% સ્ટોકમાં, {{dispatched}}% જાવક',
+    splitLabel: '{{stock}} સ્ટોકમાં, {{dispatched}} જાવક',
+    shareUnderOne: '<૧%',
+    shareUnderOneSpoken: '૧ ટકાથી ઓછું',
     receivedCount: 'આવક {{quantity}}',
   },
 

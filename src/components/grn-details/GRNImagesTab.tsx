@@ -76,15 +76,25 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
     gap: space.sm,
+    paddingTop: space.md,
     paddingLeft: space.lg,
     paddingRight: space.xs,
     paddingBottom: space.xxs,
     backgroundColor: t.background.base,
   },
+  // The chips take the row's width less the add button, and go to a further line when they do not fit one.
+  filterChips: {
+    flex: 1,
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    gap: space.sm,
+  },
   filterChip: {
-    marginTop: space.md,
+    minHeight: touchTarget,
+    maxWidth: '100%' as const,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     gap: space.xs,
     paddingHorizontal: space.md,
     paddingVertical: space.s6,
@@ -95,11 +105,9 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   filterChipSelected: { backgroundColor: t.brand.subtle, borderColor: t.brand.subtle },
   filterChipPressed: { backgroundColor: t.surface.cardPressed },
-  filterText: { ...typography.caption1, color: t.text.primary },
+  filterText: { ...typography.caption1, color: t.text.primary, flexShrink: 1 },
   filterTextSelected: { color: t.brand.tint, fontWeight: fontWeight.semibold },
   addIconButton: {
-    marginTop: space.xxs,
-    marginLeft: 'auto' as const,
     width: touchTarget,
     height: touchTarget,
     borderRadius: radius.pill,
@@ -389,7 +397,6 @@ const FilterButton: React.FC<{
       selected && styles.filterChipSelected,
     ]}
     onPress={onSelect}
-    hitSlop={{ top: space.sm, bottom: space.sm }}
     accessibilityRole="button"
     accessibilityLabel={`${label}, ${formatCount(count, 'image')}`}
     accessibilityState={{ selected }}
@@ -501,9 +508,11 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
       {missingLine}
       {/* Quick filters and add action */}
       <View style={styles.filterRow}>
-        <FilterButton label={tr('common.all')} count={images.length} selected={filter === 'all'} onSelect={() => setFilter('all')} styles={styles} t={t} />
-        <FilterButton label={tr('grn.images.filterHeader')} count={headerCount} selected={filter === 'header'} onSelect={() => setFilter('header')} styles={styles} t={t} />
-        <FilterButton label={tr('common.items')} count={itemCount} selected={filter === 'item'} onSelect={() => setFilter('item')} styles={styles} t={t} />
+        <View style={styles.filterChips}>
+          <FilterButton label={tr('common.all')} count={images.length} selected={filter === 'all'} onSelect={() => setFilter('all')} styles={styles} t={t} />
+          <FilterButton label={tr('grn.images.filterHeader')} count={headerCount} selected={filter === 'header'} onSelect={() => setFilter('header')} styles={styles} t={t} />
+          <FilterButton label={tr('common.items')} count={itemCount} selected={filter === 'item'} onSelect={() => setFilter('item')} styles={styles} t={t} />
+        </View>
         {onUpload && (
           <Pressable
             accessibilityRole="button"

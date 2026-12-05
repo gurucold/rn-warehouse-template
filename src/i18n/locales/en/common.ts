@@ -101,6 +101,8 @@ export const common = {
     payment: 'payment',
   },
   mobileNumber: 'Mobile number',
+  // WH-489: the name shown for a participant whose account was deleted.
+  deletedUser: 'Deleted user',
   photo: 'Photo',
   photos: 'Photos',
   // Messages
