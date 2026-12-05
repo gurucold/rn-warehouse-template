@@ -17,6 +17,7 @@ import { recordTermsAccepted } from '@/config/centralTerms';
 import { startAtMyFacilities } from '@/navigation/myFacilities';
 import { currentRootState, liveRootRoute } from '@/navigation/RouteGuard';
 import { showAlert } from '@/utils/alert';
+import { showToast } from '@/utils/toast';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, t as tr } from '@/i18n';
 import { clearSignInDraft } from '@/utils/signInDraft';
@@ -33,6 +34,8 @@ export default function CentralOtpScreen() {
   const phoneNumber = useCentralState().signInPhone ?? '';
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
+  // A wrong code is told under the code boxes.
+  const [codeRefusal, setCodeRefusal] = useState<string | null>(null);
   const { isRateLimited, countdownText, message: rateLimitMessage, triggerRateLimit } = useRateLimitCountdown();
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = localizeDigits(countdownText);
@@ -67,6 +70,7 @@ export default function CentralOtpScreen() {
     const check = { removed };
     runningChecks.add(check);
     setVerifying(true);
+    setCodeRefusal(null);
     try {
       const result = await verifyCentralCode(phoneNumber, code, TERMS_VERSION);
       if (result.ok) {
@@ -100,7 +104,8 @@ export default function CentralOtpScreen() {
           return;
         }
         // Not over the screen the person has gone back to.
-        showAlert(tr('auth.otp.couldNotVerifyTitle'), result.message);
+        if (result.code === 'invalid_code' || result.code === 'too_many_attempts') setCodeRefusal(result.message);
+        else showAlert(tr('auth.otp.couldNotVerifyTitle'), result.message);
       }
     } finally {
       runningChecks.delete(check);
@@ -114,7 +119,9 @@ export default function CentralOtpScreen() {
     try {
       const result = await requestCentralCode(phoneNumber);
       if (result.ok) {
-        showAlert(tr('auth.otp.codeSentTitle'), tr('auth.otp.codeSentMessage', { phone: formatMobile(phoneNumber) }));
+        // The refusal was of the code sent before.
+        setCodeRefusal(null);
+        showToast(tr('auth.otp.codeSentMessage', { phone: formatMobile(phoneNumber) }));
         return true;
       }
       if (result.retryAfterSeconds) triggerRateLimit(result.retryAfterSeconds * 1000, result.message);
@@ -134,6 +141,7 @@ export default function CentralOtpScreen() {
       onVerify={verify}
       onResend={resend}
       onBack={() => { removed.current = true; router.back(); }}
+      refusal={codeRefusal}
     />
   );
 }

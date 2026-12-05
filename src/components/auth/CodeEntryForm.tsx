@@ -18,6 +18,7 @@ import {
   Platform,
   ScrollView,
   Pressable,
+  AccessibilityInfo,
 } from 'react-native';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,7 +37,7 @@ import {
   trackedText,
 } from '@/theme/tokens';
 
-import { showAlert } from '@/utils/alert';
+import { useInlineError } from '@/hooks/useInlineError';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, normalizeDigits, t as tr } from '@/i18n';
 import type { TextInputRef } from '@/types/nativeRefs';
@@ -98,6 +99,14 @@ export function CodeEntryForm({
   const styles = useThemedStyles(makeStyles);
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = rateLimit.countdown;
+  // "Verify code" pressed with fewer than six digits: told in the same line as a refusal.
+  const { error: shortCode, showError: showShortCode, clearError: clearShortCode } = useInlineError();
+  const codeError = shortCode ?? refusal;
+
+  // Android reads the line as a live region; iOS has none.
+  useEffect(() => {
+    if (refusal && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(refusal);
+  }, [refusal]);
 
   useEffect(() => {
     // Start countdown timers
@@ -119,9 +128,10 @@ export function CodeEntryForm({
 
   const submit = (code: string) => {
     if (code.length !== CODE_LENGTH) {
-      showAlert(tr('auth.otp.incompleteTitle'), tr('auth.otp.incompleteMessage'));
+      showShortCode(tr('auth.otp.incompleteMessage'));
       return;
     }
+    clearShortCode();
     // One submit per code: the button must not be followed by the sixth-digit timer.
     if (autoSubmitTimerRef.current) {
       clearTimeout(autoSubmitTimerRef.current);
@@ -135,6 +145,7 @@ export function CodeEntryForm({
     const numericValue = normalizeDigits(value).replace(/[^0-9]/g, '').slice(0, CODE_LENGTH);
     setOtpCode(numericValue);
     setFocusedIndex(numericValue.length);
+    clearShortCode();
 
     if (autoSubmitTimerRef.current) {
       clearTimeout(autoSubmitTimerRef.current);
@@ -166,6 +177,7 @@ export function CodeEntryForm({
       setExpiryTimer(300); // Reset to 5 minutes
       setOtpCode('');
       setFocusedIndex(0);
+      clearShortCode();
     }
   };
 
@@ -273,18 +285,18 @@ export function CodeEntryForm({
               )}
             </View>
 
-            {refusal ? (
+            {codeError ? (
               <View
                 style={styles.messageStrip}
                 accessible={true}
                 accessibilityRole="alert"
-                accessibilityLabel={refusal}
+                accessibilityLabel={codeError}
                 accessibilityLiveRegion="polite"
                 testID="code-refusal"
               >
                 <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
                 <View style={styles.messageStripContent}>
-                  <Text style={styles.messageStripTitle}>{refusal}</Text>
+                  <Text style={styles.messageStripTitle}>{codeError}</Text>
                 </View>
               </View>
             ) : null}

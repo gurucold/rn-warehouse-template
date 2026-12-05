@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { PhoneSignInForm, isValidMobile, toInternationalMobile } from '@/components/auth/PhoneSignInForm';
 import { useRateLimitCountdown } from '@/hooks/useRateLimitCountdown';
+import { useInlineError } from '@/hooks/useInlineError';
 import { useCentralState } from '@/hooks/useCentralState';
 import { setCentralState } from '@/config/centralState';
 import { requestCentralCode } from '@/config/centralSession';
@@ -27,12 +28,17 @@ export default function CentralLoginScreen() {
   // The draft of a half-typed number is kept per sign-in service, as the facility sign-in keeps it per facility.
   const draftKey = getCentralLoginConfig()?.origin ?? 'central';
   const [phoneNumber, setPhoneNumberState] = useState(() => readSignInDraft(draftKey));
+  // What is wrong with the number, said under the field until it is typed in again.
+  const { error: phoneError, showError: showPhoneError, clearError: clearPhoneError } = useInlineError();
   const setPhoneNumber = useCallback((value: string) => {
     setPhoneNumberState(value);
     saveSignInDraft(value, draftKey);
-  }, [draftKey]);
+    clearPhoneError();
+  }, [draftKey, clearPhoneError]);
   const typedNumber = useRef(phoneNumber);
-  typedNumber.current = phoneNumber;
+  useEffect(() => {
+    typedNumber.current = phoneNumber;
+  }, [phoneNumber]);
   useEffect(() => {
     const languageAtMount = getLanguage();
     saveSignInDraft(typedNumber.current, draftKey);
@@ -81,13 +87,14 @@ export default function CentralLoginScreen() {
       return;
     }
     if (!phoneNumber.trim()) {
-      showAlert(tr('auth.login.enterMobileTitle'), tr('auth.login.enterMobileMessage'));
+      showPhoneError(tr('auth.login.enterMobileMessage'));
       return;
     }
     if (!isValidMobile(phoneNumber)) {
-      showAlert(tr('auth.login.checkMobileTitle'), tr('auth.login.checkMobileMessage'));
+      showPhoneError(tr('auth.login.checkMobileMessage'));
       return;
     }
+    clearPhoneError();
     const formattedPhone = toInternationalMobile(phoneNumber);
     setBusy(true);
     try {
@@ -115,9 +122,10 @@ export default function CentralLoginScreen() {
       note={tr('central.signIn.note')}
       phoneNumber={phoneNumber}
       onChangePhone={setPhoneNumber}
+      phoneError={phoneError}
       busy={busy}
       rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
-      onSubmit={sendCode}
+      onSubmit={() => { void sendCode(); }}
       terms={termsNeeded ? {
         accepted: termsAccepted,
         onToggle: () => { setTermsError(false); setTermsAccepted(value => !value); },

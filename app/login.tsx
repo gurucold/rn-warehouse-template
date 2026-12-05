@@ -18,6 +18,7 @@ import { isCentralLoginConfigured } from '@/config/envConfig';
 import { setCentralState } from '@/config/centralState';
 import { PhoneSignInForm, isValidMobile, toInternationalMobile } from '@/components/auth/PhoneSignInForm';
 import { useRateLimitCountdown } from '@/hooks/useRateLimitCountdown';
+import { useInlineError } from '@/hooks/useInlineError';
 
 import { showAlert } from '@/utils/alert';
 import { getLanguage, localizeDigits, t as tr } from '@/i18n';
@@ -37,10 +38,13 @@ export default function LoginScreen() {
   // The language switch below rebuilds every screen (app/_layout.tsx), this one
   // included: the number typed so far is kept outside the component and read back.
   const [phoneNumber, setPhoneNumberState] = useState(() => readSignInDraft(facilityOrigin));
+  // What is wrong with the number, said under the field until it is typed in again.
+  const { error: phoneError, showError: showPhoneError, clearError: clearPhoneError } = useInlineError();
   const setPhoneNumber = useCallback((value: string) => {
     setPhoneNumberState(value);
     saveSignInDraft(value, facilityOrigin);
-  }, [facilityOrigin]);
+    clearPhoneError();
+  }, [facilityOrigin, clearPhoneError]);
   const typedNumber = useRef(phoneNumber);
   useEffect(() => {
     typedNumber.current = phoneNumber;
@@ -80,14 +84,15 @@ export default function LoginScreen() {
     }
 
     if (!phoneNumber.trim()) {
-      showAlert(tr('auth.login.enterMobileTitle'), tr('auth.login.enterMobileMessage'));
+      showPhoneError(tr('auth.login.enterMobileMessage'));
       return;
     }
 
     if (!isValidMobile(phoneNumber)) {
-      showAlert(tr('auth.login.checkMobileTitle'), tr('auth.login.checkMobileMessage'));
+      showPhoneError(tr('auth.login.checkMobileMessage'));
       return;
     }
+    clearPhoneError();
 
     const formattedPhone = toInternationalMobile(phoneNumber);
 
@@ -139,6 +144,7 @@ export default function LoginScreen() {
       }}
       phoneNumber={phoneNumber}
       onChangePhone={setPhoneNumber}
+      phoneError={phoneError}
       busy={isAuthenticating}
       rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
       onSubmit={() => { void handleSendOTP(); }}

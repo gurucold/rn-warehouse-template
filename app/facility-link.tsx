@@ -13,6 +13,7 @@ import { useCentralState } from '@/hooks/useCentralState';
 import { cancelFacilityLink, completeFacilityLink, resendFacilityLinkCode } from '@/config/openFacility';
 import { returnToMyFacilities } from '@/navigation/myFacilities';
 import { showAlert } from '@/utils/alert';
+import { showToast } from '@/utils/toast';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, t as tr } from '@/i18n';
 
@@ -20,6 +21,8 @@ export default function FacilityLinkScreen() {
   const link = useCentralState().pendingLink;
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
+  // A wrong code is told under the code boxes.
+  const [codeRefusal, setCodeRefusal] = useState<string | null>(null);
   const { isRateLimited, countdownText, message: rateLimitMessage, handleRateLimitError } = useRateLimitCountdown();
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = localizeDigits(countdownText);
@@ -61,6 +64,7 @@ export default function FacilityLinkScreen() {
     if (checking.current) return;
     checking.current = true;
     setVerifying(true);
+    setCodeRefusal(null);
     try {
       finished.current = true;
       const outcome = await completeFacilityLink(code);
@@ -71,7 +75,10 @@ export default function FacilityLinkScreen() {
       if (removed.current) return;
       // `login`: the profile is in the store and the route guard enters the facility.
       if (outcome.kind === 'pending') router.replace('/pending-enrollment');
-      else if (outcome.kind === 'failed') showAlert(tr('auth.otp.couldNotVerifyTitle'), outcome.message);
+      else if (outcome.kind === 'failed') {
+        if (outcome.reason === 'invalid_otp') setCodeRefusal(outcome.message);
+        else showAlert(tr('auth.otp.couldNotVerifyTitle'), outcome.message);
+      }
     } finally {
       checking.current = false;
       setVerifying(false);
@@ -83,7 +90,9 @@ export default function FacilityLinkScreen() {
     try {
       const result = await resendFacilityLinkCode();
       if (result.success) {
-        showAlert(tr('auth.otp.codeSentTitle'), tr('auth.otp.codeSentMessage', { phone: formatMobile(link?.phoneNumber) }));
+        // The refusal was of the code sent before.
+        setCodeRefusal(null);
+        showToast(tr('auth.otp.codeSentMessage', { phone: formatMobile(link?.phoneNumber) }));
         return true;
       }
       if (!handleRateLimitError(result)) showAlert(tr('auth.login.couldNotSendTitle'), result.error ?? tr('common.checkConnection'));
@@ -112,6 +121,7 @@ export default function FacilityLinkScreen() {
       onVerify={verify}
       onResend={resend}
       onBack={leave}
+      refusal={codeRefusal}
       leave={{
         label: tr('central.facilities.title'),
         accessibilityLabel: tr('central.link.backLabel'),
