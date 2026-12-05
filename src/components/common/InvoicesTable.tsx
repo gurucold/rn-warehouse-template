@@ -27,6 +27,7 @@ import type { InvoiceRow, InvoiceTable } from './invoiceTable';
 import { makeTableStyles, useTableLayout, ONE_LINE, numberColumnWidth } from './DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
+import { useDocumentRefreshControl } from './documentRefresh';
 import { invoiceLabelOf } from '@/utils/invoiceLabel';
 
 export interface InvoicesTableProps {
@@ -122,6 +123,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
   const table = useTableLayout();
+  const refreshControl = useDocumentRefreshControl();
 
   // A date column only on a wide screen at ordinary text sizes.
   const wide = table.wide && !table.stacked;
@@ -196,7 +198,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   // WH-477: while the rows are read the count may not be known yet: loading wins over "none".
   if (invoices.count === 0 && !loading) {
     return (
-      <ScrollView style={own.container} contentContainerStyle={own.emptyContent}>
+      <ScrollView style={own.container} contentContainerStyle={own.emptyContent} refreshControl={refreshControl}>
         <Icon name="file-document-outline" size={iconSize.hero} color={t.icon.secondary} />
         <Text style={own.emptyTitle} accessibilityRole="header">{emptyText}</Text>
       </ScrollView>
@@ -215,7 +217,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   const countText = tr('components.invoiceTable.invoiceCount', { count: invoices.count });
 
   return (
-    <ScrollView style={own.container} contentContainerStyle={own.content} showsVerticalScrollIndicator={false}>
+    <ScrollView style={own.container} contentContainerStyle={own.content} showsVerticalScrollIndicator={false} refreshControl={refreshControl}>
       <Text style={own.count} accessibilityRole="header" testID={`${testIDPrefix}-invoices-count`}>{countText}</Text>
       <DataTable
         table={grid}

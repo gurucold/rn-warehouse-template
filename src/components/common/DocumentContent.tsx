@@ -10,15 +10,22 @@
 import React, { createContext, useContext } from 'react';
 import type { ViewStyle } from 'react-native';
 import type { ThemeTokens } from '@/theme/tokens';
+import { PageRefreshContext, type PageRefresh } from './documentRefresh';
 
 const InDocumentContent = createContext(false);
 
 interface DocumentContentProps {
   children: React.ReactNode;
+  /** The page's pull to refresh (documentRefresh.tsx), given to what scrolls under the tabs. */
+  refresh?: PageRefresh;
 }
 
-export function DocumentContent({ children }: DocumentContentProps) {
-  return <InDocumentContent.Provider value={true}>{children}</InDocumentContent.Provider>;
+export function DocumentContent({ children, refresh }: DocumentContentProps) {
+  return (
+    <InDocumentContent.Provider value={true}>
+      <PageRefreshContext.Provider value={refresh ?? null}>{children}</PageRefreshContext.Provider>
+    </InDocumentContent.Provider>
+  );
 }
 
 /** Whether this is drawn under the tabs of a document's details screen. */

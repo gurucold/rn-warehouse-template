@@ -18,6 +18,7 @@ import {
 import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { shownParticipant } from '@/utils/deletedAccount';
+import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 
 // Using snake_case to match backend RPC types
 interface CustomerDetails {
@@ -72,12 +73,14 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
 }) => {
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
+  const refreshControl = useDocumentRefreshControl();
 
   return (
     <ScrollView
       style={[overviewStyles.container, colorStyles.container]}
       contentContainerStyle={overviewStyles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
     >
       {/* TOP ACTIONS (WH-480): Share PDF and Print first; the destructive one stays at the bottom. */}
       <ShareAndPrintActions

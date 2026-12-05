@@ -44,6 +44,7 @@ import {
 } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
+import { PullableState } from '@/components/common/documentRefresh';
 
 export type { DispatchItem } from './dispatchDetailsModel';
 
@@ -311,11 +312,13 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
 
   if (items.length === 0) {
     return (
-      <View style={[styles.list, own.emptyContainer]}>
-        <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
-        <Text style={own.emptyTitle}>{tr('dispatch.details.itemsEmptyTitle')}</Text>
-        <Text style={own.emptySubtitle}>{tr('dispatch.details.itemsEmptyMessage')}</Text>
-      </View>
+      <PullableState>
+        <View style={[styles.list, own.emptyContainer]}>
+          <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
+          <Text style={own.emptyTitle}>{tr('dispatch.details.itemsEmptyTitle')}</Text>
+          <Text style={own.emptySubtitle}>{tr('dispatch.details.itemsEmptyMessage')}</Text>
+        </View>
+      </PullableState>
     );
   }
 

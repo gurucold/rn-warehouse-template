@@ -46,6 +46,7 @@ import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { QuickChangeButton } from '@/features/quick-change/QuickChangeButton';
+import { PullableState } from '@/components/common/documentRefresh';
 
 // ============================================================================
 // TYPES - Using snake_case to match backend RPC types
@@ -296,13 +297,15 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   if (items.length === 0) {
     return (
-      <View style={own.emptyContainer}>
-        <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} />
-        <Text style={own.emptyTitle} accessibilityRole="header">
-          {tr('grn.itemsTab.emptyTitle')}
-        </Text>
-        <Text style={own.emptySubtitle}>{tr('grn.itemsTab.emptySubtitle')}</Text>
-      </View>
+      <PullableState>
+        <View style={own.emptyContainer}>
+          <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} />
+          <Text style={own.emptyTitle} accessibilityRole="header">
+            {tr('grn.itemsTab.emptyTitle')}
+          </Text>
+          <Text style={own.emptySubtitle}>{tr('grn.itemsTab.emptySubtitle')}</Text>
+        </View>
+      </PullableState>
     );
   }
 

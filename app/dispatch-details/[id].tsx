@@ -24,6 +24,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
+import { usePageRefresh } from '@/components/common/documentRefresh';
 import { typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
@@ -150,8 +151,8 @@ function DispatchDetailScreenOnline() {
     }
   }, [user, session, userProfile]);
 
-  // Fetch dispatch details
-  const fetchDispatchDetails = useCallback(async () => {
+  // Fetch dispatch details. A pull (WH-490) that fails says so in an alert and leaves the page as it was.
+  const fetchDispatchDetails = useCallback(async ({ pulled = false }: { pulled?: boolean } = {}) => {
     if (!id) return;
 
     // Cancel any pending request before starting new one
@@ -163,6 +164,10 @@ function DispatchDetailScreenOnline() {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    const sayFailed = (message: string) => {
+      if (pulled) showAlert(tr('dispatch.details.loadFailedTitle'), message);
+      else setError(message);
+    };
     setError(null);
     try {
       const result = await getDispatchDetails(id);
@@ -181,7 +186,7 @@ function DispatchDetailScreenOnline() {
         setData(null);
         setError(null);
       } else {
-        setError(loadFailureText(result.error, tr('common.checkConnection')));
+        sayFailed(loadFailureText(result.error, tr('common.checkConnection')));
       }
     } catch (err) {
       // Ignore abort errors - they're expected when navigating away
@@ -190,7 +195,7 @@ function DispatchDetailScreenOnline() {
         return;
       }
       log.error('Exception', loggableError(err));
-      setError(tr('common.checkConnection'));
+      sayFailed(tr('common.checkConnection'));
     } finally {
       // Only update loading state if not aborted
       if (!controller.signal.aborted) {
@@ -425,6 +430,13 @@ function DispatchDetailScreenOnline() {
     setOverlayVisible(true);
   };
 
+  // WH-490: a pull on any tab reads the dispatch again, as Try again does, with no skeleton. Not while a delete runs
+  // or after one went through.
+  const pageRefresh = usePageRefresh(async () => {
+    if (isDeletingRef.current || isDeleted) return;
+    await fetchDispatchDetails({ pulled: true });
+  });
+
   // Prepare data for components
   if (!data) {
     return (
@@ -654,7 +666,7 @@ function DispatchDetailScreenOnline() {
         />
 
         {/* Tab Content */}
-        <DocumentContent>
+        <DocumentContent refresh={pageRefresh}>
         <View style={styles.tabContent}>
           {activeTab === 'overview' && (
             <DispatchOverviewTab

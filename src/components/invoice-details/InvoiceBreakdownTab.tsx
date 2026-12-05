@@ -22,6 +22,7 @@ import { t as tr, formatIdentifier } from '@/i18n';
 import { ChargingRuleLine } from '@/features/charging/ChargingRuleLine';
 import type { ChargingRule } from '@/features/charging/chargingRule';
 import type { InvoiceReasons } from '@/services/invoice-service';
+import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 
 // ============================================================================
 // TYPES
@@ -223,6 +224,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const refreshControl = useDocumentRefreshControl();
 
   const handleDocumentPress = (doc: RelatedDocument) => {
     if (doc.type === 'grn' && on_view_grn) {
@@ -300,6 +302,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
     >
       {/* SECTION: CHARGES BREAKDOWN */}
       <SectionHeader title={tr('invoice.breakdown.chargesBreakdown')} inset={false} style={FIRST_HEADING} />

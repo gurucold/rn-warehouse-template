@@ -53,6 +53,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
+import { PullableState, usePageRefresh } from '@/components/common/documentRefresh';
 import { iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
@@ -160,8 +161,8 @@ function InvoiceDetailScreenOnline() {
     }
   }, [user, session, userProfile]);
 
-  // Fetch invoice details
-  const fetchInvoiceDetails = async () => {
+  // Fetch invoice details. A pull (WH-490) also waits for the reasons and says when the lines could not be read.
+  const fetchInvoiceDetails = async ({ pulled = false }: { pulled?: boolean } = {}) => {
     if (!id) return;
 
     // Handle case where id might be an array (from expo-router)
@@ -199,10 +200,12 @@ function InvoiceDetailScreenOnline() {
         return;
       }
 
-      // The reasons of the discount and zero charge (staff and up; optional)
-      if (!isCustomer) {
-        void getInvoiceReasons(invoiceId).then((found) => setReasons(found));
-      }
+      // The reasons of the discount and zero charge (staff and up; optional). On a pull, no answer keeps the ones shown.
+      const reasonsRead = isCustomer
+        ? Promise.resolve()
+        : getInvoiceReasons(invoiceId).then((found) => {
+            if (found || !pulled) setReasons(found);
+          });
 
       // Fetch detailed line items (optional)
       try {
@@ -210,11 +213,15 @@ function InvoiceDetailScreenOnline() {
 
         if (detailedResult.success && detailedResult.data) {
           setDetailedItems(detailedResult.data.items || []);
+        } else if (pulled) {
+          showAlert(tr('invoice.details.loadFailedTitle'), parseErrorToFriendly(detailedResult.error || detailedResult.message, 'Invoice'));
         }
       } catch (detailedError) {
         console.warn('[InvoiceDetailScreen] Failed to fetch detailed items:', detailedError);
         // Continue without detailed items
+        if (pulled) showAlert(tr('invoice.details.loadFailedTitle'), getUserFriendlyError('invoice', 'load'));
       }
+      if (pulled) await reasonsRead;
     } catch (error) {
       console.error('[InvoiceDetailScreen] Exception:', error);
       if (hadData.current) showAlert(tr('invoice.details.loadFailedTitle'), getUserFriendlyError('invoice', 'load'));
@@ -499,6 +506,13 @@ function InvoiceDetailScreenOnline() {
     [data, detailedItems]
   );
 
+  // WH-490: a pull on any tab reads the invoice again (the Payments tab adds its own read), with no skeleton. Not while
+  // a cancel or a delete is under way.
+  const pageRefresh = usePageRefresh(async () => {
+    if (cancelLock.current || deleteLock.current) return;
+    await fetchInvoiceDetails({ pulled: true });
+  });
+
   // ============================================================================
   // LOADING / ERROR STATES
   // ============================================================================
@@ -519,7 +533,7 @@ function InvoiceDetailScreenOnline() {
         <View style={styles.container}>
           <View style={styles.centerContainer}>
             {loading ? (
-              <DetailSkeleton tabCount={3} cardCount={3} />
+              <DetailSkeleton tabCount={showPayments ? 4 : 3} cardCount={3} />
             ) : loadFailed ? (
               <ErrorStateView
                 title={tr('invoice.details.loadFailedTitle')}
@@ -649,7 +663,7 @@ function InvoiceDetailScreenOnline() {
         />
 
         {/* Tab Content */}
-        <DocumentContent>
+        <DocumentContent refresh={pageRefresh}>
         <View style={styles.tabContent}>
           {activeTab === 'overview' && (
             <InvoiceOverviewTab
@@ -684,7 +698,13 @@ function InvoiceDetailScreenOnline() {
             />
           )}
 
-          {activeTab === 'items' && (
+          {/* With no lines the tab does not scroll by itself: it stands in a pullable state. */}
+          {activeTab === 'items' && lineItems.length === 0 && (
+            <PullableState>
+              <InvoiceLineItemsTab items={lineItems} loading={loading} />
+            </PullableState>
+          )}
+          {activeTab === 'items' && lineItems.length > 0 && (
             <InvoiceLineItemsTab
               items={lineItems}
               loading={loading}

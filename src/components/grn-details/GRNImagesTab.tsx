@@ -13,6 +13,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
+import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useViaCurrentPath } from '@/hooks/useLanStatus';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
@@ -424,6 +425,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
   const addLabel = isUploading ? tr('grn.images.uploadingLabel') : tr('grn.images.addImage');
   const addA11yLabel = needsConnection ? needsConnectionLabel(addLabel) : addLabel;
   const [filter, setFilter] = useState<FilterType>('all');
+  const refreshControl = useDocumentRefreshControl();
 
   const headerCount = useMemo(() => images.filter(img => img.category === 'header').length, [images]);
   const itemCount = useMemo(() => images.filter(img => img.category === 'item').length, [images]);
@@ -447,45 +449,47 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
 
   if (images.length === 0) {
     return (
-      <View style={styles.emptyContainer}>
-        <Icon name="image-off-outline" size={iconSize.hero} color={t.icon.secondary} importantForAccessibility="no" />
-        {missingSentence ? (
-          <Text style={styles.emptyTitle} testID="grn-photos-missing">
-            {missingSentence}
-          </Text>
-        ) : (
-          <>
-            <Text style={styles.emptyTitle} accessibilityRole="header">
-              {tr('grn.images.emptyTitle')}
+      <PullableState>
+        <View style={styles.emptyContainer}>
+          <Icon name="image-off-outline" size={iconSize.hero} color={t.icon.secondary} importantForAccessibility="no" />
+          {missingSentence ? (
+            <Text style={styles.emptyTitle} testID="grn-photos-missing">
+              {missingSentence}
             </Text>
-            <Text style={styles.emptySubtitle}>{onUpload ? tr('grn.images.emptyCanAdd') : tr('grn.images.emptyReadOnly')}</Text>
-          </>
-        )}
-        {onUpload && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={addA11yLabel}
-            accessibilityState={{ disabled: addDisabled, busy: isUploading }}
-            style={({ pressed }) => [
-              styles.uploadButton,
-              pressed && styles.uploadButtonPressed,
-              addDisabled && styles.uploadButtonDisabled,
-            ]}
-            onPress={onUpload}
-            disabled={addDisabled}
-          >
-            {isUploading ? (
-              <ActivityIndicator size="small" color={t.brand.onFill} />
-            ) : (
-              <Icon name="image-plus" size={iconSize.md} color={t.brand.onFill} />
-            )}
-            <Text style={styles.uploadButtonText}>{isUploading ? tr('grn.images.uploading') : tr('grn.images.addImage')}</Text>
-          </Pressable>
-        )}
-        {onUpload && needsConnection ? (
-          <NeedsConnectionLine testID="grn-images-needs-connection" text={tr('components.offlineRead.needsConnection')} />
-        ) : null}
-      </View>
+          ) : (
+            <>
+              <Text style={styles.emptyTitle} accessibilityRole="header">
+                {tr('grn.images.emptyTitle')}
+              </Text>
+              <Text style={styles.emptySubtitle}>{onUpload ? tr('grn.images.emptyCanAdd') : tr('grn.images.emptyReadOnly')}</Text>
+            </>
+          )}
+          {onUpload && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={addA11yLabel}
+              accessibilityState={{ disabled: addDisabled, busy: isUploading }}
+              style={({ pressed }) => [
+                styles.uploadButton,
+                pressed && styles.uploadButtonPressed,
+                addDisabled && styles.uploadButtonDisabled,
+              ]}
+              onPress={onUpload}
+              disabled={addDisabled}
+            >
+              {isUploading ? (
+                <ActivityIndicator size="small" color={t.brand.onFill} />
+              ) : (
+                <Icon name="image-plus" size={iconSize.md} color={t.brand.onFill} />
+              )}
+              <Text style={styles.uploadButtonText}>{isUploading ? tr('grn.images.uploading') : tr('grn.images.addImage')}</Text>
+            </Pressable>
+          )}
+          {onUpload && needsConnection ? (
+            <NeedsConnectionLine testID="grn-images-needs-connection" text={tr('components.offlineRead.needsConnection')} />
+          ) : null}
+        </View>
+      </PullableState>
     );
   }
 
@@ -545,6 +549,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
         contentContainerStyle={styles.grid}
         showsVerticalScrollIndicator={false}
         columnWrapperStyle={styles.row}
+        refreshControl={refreshControl}
       />
     </View>
   );

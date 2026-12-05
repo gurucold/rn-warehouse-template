@@ -45,6 +45,7 @@ import { createAppColumnHelper, useAppTable } from '@/components/table/appTable'
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
+import { PullableState } from '@/components/common/documentRefresh';
 import { lotLine, type GRNItem } from './GRNItemsTab';
 
 interface GRNDispatchesTabProps {
@@ -313,33 +314,37 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   if (error) {
     return (
-      <View style={own.centered}>
-        <Icon name="alert-circle-outline" size={iconSize.hero} color={t.status.negative.text} style={own.emptyIcon} />
-        <Text style={own.emptyTitle} accessibilityRole="header">
-          {tr('grn.dispatches.loadFailedTitle')}
-        </Text>
-        <Text style={own.emptyMessage}>{error}</Text>
-        {onRetry ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tr('grn.dispatches.retryLabel')}
-            onPress={onRetry}
-            style={({ pressed }) => [own.retryButton, pressed && own.retryButtonPressed]}
-          >
-            <Text style={own.retryText}>{tr('common.retry')}</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      <PullableState>
+        <View style={own.centered}>
+          <Icon name="alert-circle-outline" size={iconSize.hero} color={t.status.negative.text} style={own.emptyIcon} />
+          <Text style={own.emptyTitle} accessibilityRole="header">
+            {tr('grn.dispatches.loadFailedTitle')}
+          </Text>
+          <Text style={own.emptyMessage}>{error}</Text>
+          {onRetry ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tr('grn.dispatches.retryLabel')}
+              onPress={onRetry}
+              style={({ pressed }) => [own.retryButton, pressed && own.retryButtonPressed]}
+            >
+              <Text style={own.retryText}>{tr('common.retry')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </PullableState>
     );
   }
 
   if (firstWithDispatches === undefined) {
     return (
-      <View style={own.centered}>
-        <Icon name="truck-delivery-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
-        <Text style={own.emptyTitle}>{tr('grn.dispatches.emptyTitle')}</Text>
-        <Text style={own.emptyMessage}>{tr('grn.dispatches.emptyMessage')}</Text>
-      </View>
+      <PullableState>
+        <View style={own.centered}>
+          <Icon name="truck-delivery-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
+          <Text style={own.emptyTitle}>{tr('grn.dispatches.emptyTitle')}</Text>
+          <Text style={own.emptyMessage}>{tr('grn.dispatches.emptyMessage')}</Text>
+        </View>
+      </PullableState>
     );
   }
 

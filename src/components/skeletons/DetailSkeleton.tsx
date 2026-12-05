@@ -110,6 +110,8 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   tab: {
     width: 60,
+    // Five tabs are wider than a narrow phone: they share the row.
+    flexShrink: 1,
     height: space.xl,
     borderRadius: radius.field,
   },

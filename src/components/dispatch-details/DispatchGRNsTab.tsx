@@ -42,6 +42,7 @@ import {
 } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
+import { PullableState } from '@/components/common/documentRefresh';
 
 export type { GrnGroup } from './dispatchDetailsModel';
 
@@ -303,11 +304,13 @@ export const DispatchGRNsTab: React.FC<DispatchGRNsTabProps> = ({
 
   if (groups.length === 0) {
     return (
-      <View style={own.emptyContainer}>
-        <Icon name="package-down" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
-        <Text style={own.emptyTitle}>{tr('grn.sourceGrns.emptyTitle')}</Text>
-        <Text style={own.emptySubtitle}>{tr('grn.sourceGrns.emptySubtitle')}</Text>
-      </View>
+      <PullableState>
+        <View style={own.emptyContainer}>
+          <Icon name="package-down" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
+          <Text style={own.emptyTitle}>{tr('grn.sourceGrns.emptyTitle')}</Text>
+          <Text style={own.emptySubtitle}>{tr('grn.sourceGrns.emptySubtitle')}</Text>
+        </View>
+      </PullableState>
     );
   }
 
