@@ -72,16 +72,15 @@ afterEach(() => {
 describe.each(THEMES)('%s %s', (brand, mode) => {
   const t = getTokens(brand, mode);
 
-  it('renders DispatchHeroHeader on surface.card with the number as header', async () => {
-    await renderIn(
-      brand,
-      mode,
-      <DispatchHeroHeader disp_no="D42" date="2026-10-09" total_items={2} total_quantity={7} customer_name="Patel" />
-    );
+  it('renders DispatchHeroHeader on the dispatch card colour with its key figures', async () => {
+    await renderIn(brand, mode, <DispatchHeroHeader total_items={2} total_quantity={7} />);
     const bgs = backgrounds();
-    expect(bgs).toContain(t.surface.card);
+    expect(bgs).toContain(t.documentTint.dispatch.background);
     expect(bgs).not.toContain(t.brand.fill);
-    expect(screen.getByRole('header')).toHaveTextContent('D42');
+    expect(screen.getByLabelText('2 items')).toHaveTextContent(/2/);
+    expect(screen.getByText('7')).toHaveStyle({ color: t.documentTint.dispatch.text });
+    // The number is the heading on the page's card top, not here (WH-471).
+    expect(screen.queryByRole('header')).not.toBeOnTheScreen();
   });
 
   it('renders the three tables as token cards on background.base, with the link in brand.tint', async () => {

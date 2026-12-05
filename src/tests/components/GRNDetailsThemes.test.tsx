@@ -43,18 +43,14 @@ function backgroundsExceptOpenBar(): unknown[] {
 describe.each(THEMES)('GRN details in %s %s', (brand, mode) => {
   const t = getTokens(brand, mode);
 
-  it('renders the hero header on surface.card with a worded stock status', async () => {
-    await show(
-      <GRNHeroHeader gr_no="Z0797" date="2026-10-09" total_qty={100} total_stock={10} total_dispatched={90} customer_name="Patel Traders" />,
-      brand,
-      mode
-    );
-    expect(screen.root).toHaveStyle({ backgroundColor: t.surface.card });
-    expect(screen.getByText('Z0797')).toBeOnTheScreen();
-    // A no-break space keeps a number with its unit on screen; a plain space matches it here.
-    expect(screen.getByText('Patel Traders · 09/10/26')).toBeOnTheScreen();
-    expect(screen.getByText('Low stock')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Low stock')).toHaveStyle({ backgroundColor: t.status.critical.background });
+  it('renders the hero header on the GRN card colour with a worded stock split', async () => {
+    await show(<GRNHeroHeader gr_no="Z0797" total_qty={100} total_stock={10} total_dispatched={90} />, brand, mode);
+    expect(screen.root).toHaveStyle({ backgroundColor: t.documentTint.grn.background });
+    expect(screen.getByLabelText('Received: 100')).toBeOnTheScreen();
+    // The percentages say the state: one stop in words, and no stock tag (WH-471).
+    expect(screen.getByLabelText('10% in stock, 90% dispatched')).toBeOnTheScreen();
+    expect(screen.queryByText('Low stock')).not.toBeOnTheScreen();
+    expect(screen.getByText('Received')).toHaveStyle({ color: t.documentTint.grn.textSecondary });
   });
 
   it('renders an item row with tokens and a status word', async () => {

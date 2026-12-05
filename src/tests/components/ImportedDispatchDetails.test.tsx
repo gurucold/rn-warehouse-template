@@ -74,7 +74,6 @@ jest.mock('@/components/dispatch-details', () => ({
     );
     return (
       <View>
-        {button('Edit', props.can_edit)}
         {button('Delete', props.can_delete)}
         {button('Share PDF', true, props.onSharePDF)}
       </View>
@@ -135,7 +134,8 @@ describe('an imported dispatch', () => {
   it('shows the Imported mark and closes Edit and Delete', async () => {
     await open(true);
     expect(screen.getByText('Imported')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    // Edit is at the end of the page's own top (WH-471), and an imported dispatch is not offered it.
+    expect(screen.queryByRole('button', { name: 'Edit', includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
   });
 

@@ -1,14 +1,15 @@
 /**
- * Header figures of the Dispatch, GRN and Invoice pages stay on one line (no mid-number
- * split), and the three pages do not add a second bottom inset: the root stack already
- * pads the Android navigation bar.
+ * Summary figures of the Dispatch, GRN and Invoice pages (style guide §14.2): GRN and dispatch figures stay on one
+ * line (no mid-number split), an invoice amount is never cut or shrunk (WH-472), and the three pages do not add a
+ * second bottom inset: the root stack already pads the Android navigation bar. The number, date and customer are on the
+ * page's card top, not in these summaries (WH-471).
  */
 import fs from 'fs';
 import path from 'path';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
-import { InvoiceHeroHeader, figuresFitOneRow } from '../../invoice-details/InvoiceHeroHeader';
+import { InvoiceHeroHeader } from '../../invoice-details/InvoiceHeroHeader';
 import { GRNHeroHeader } from '../../grn-details/GRNHeroHeader';
 import { DispatchHeroHeader } from '../DispatchHeroHeader';
 
@@ -33,25 +34,28 @@ afterEach(() => {
 });
 
 describe('header figures never split', () => {
-  it('invoice total and tax are one line and shrink-to-fit', async () => {
-    await render(<InvoiceHeroHeader invoice_number={7} date="2026-01-01" total_items={3} total_amount={126800932} tax_amount={192123594} />);
+  it('invoice total and tax are never cut or shrunk', async () => {
+    await render(<InvoiceHeroHeader total_items={3} total_amount={126800932} tax_amount={192123594} />);
     const money = screen.getAllByText(/₹/);
     expect(money).toHaveLength(2);
+    expect(money[0]).toHaveTextContent('₹12,68,00,932.00');
+    expect(money[1]).toHaveTextContent('₹19,21,23,594.00');
     for (const n of money) {
-      expect(n).toHaveProp('numberOfLines', 1);
-      expect(n).toHaveProp('adjustsFontSizeToFit', true);
+      // No line limit: a long amount wraps under its label rather than end in "…" or shrink.
+      expect(n.props.numberOfLines).toBeUndefined();
+      expect(n.props.adjustsFontSizeToFit).toBeUndefined();
     }
   });
 
   it('GRN figures are one line', async () => {
-    await render(<GRNHeroHeader gr_no="G1" date="2026-01-01" total_qty={823662} total_stock={5} total_dispatched={1} />);
+    await render(<GRNHeroHeader gr_no="G1" total_qty={823662} total_stock={5} total_dispatched={1} />);
     const [n] = screen.getAllByText(/662/);
     expect(n).toHaveProp('numberOfLines', 1);
     expect(n).toHaveProp('adjustsFontSizeToFit', true);
   });
 
   it('dispatch figures are one line', async () => {
-    await render(<DispatchHeroHeader disp_no="D1" date="2026-01-01" total_items={2} total_quantity={823662} />);
+    await render(<DispatchHeroHeader total_items={2} total_quantity={823662} />);
     const [n] = screen.getAllByText(/662/);
     expect(n).toHaveProp('numberOfLines', 1);
     expect(n).toHaveProp('adjustsFontSizeToFit', true);
@@ -75,19 +79,11 @@ describe('no doubled bottom inset', () => {
 });
 
 describe('large text', () => {
-  it('subtitles are not cut (no line limit) in all three headers', async () => {
-    const inv = await render(<InvoiceHeroHeader invoice_number={7} date="2026-09-29" total_items={3} total_amount={5} tax_amount={1} customer_name="Cold Chain Agro Exports" />);
-    expect(screen.getAllByText(/Cold Chain/)[0].props.numberOfLines).toBeUndefined();
-    await inv.unmount();
-    await render(<GRNHeroHeader gr_no="G1" date="2026-03-03" total_qty={5} total_stock={5} total_dispatched={0} customer_name="Cold Chain Agro Exports" />);
-    expect(screen.getAllByText(/Cold Chain/)[0].props.numberOfLines).toBeUndefined();
-  });
-
   it('header spacing tightens from font scale 1.5', async () => {
     const heights: Record<string, number> = {};
     for (const scale of [1, 2]) {
       mockFontScale = scale;
-      const view = await render(<GRNHeroHeader gr_no="G1" date="2026-03-03" total_qty={5} total_stock={5} total_dispatched={0} />);
+      const view = await render(<GRNHeroHeader gr_no="G1" total_qty={5} total_stock={5} total_dispatched={0} />);
       // The header's outermost view.
       heights[scale] = StyleSheet.flatten(screen.root!.props.style).paddingTop;
       await view.unmount();
@@ -97,57 +93,55 @@ describe('large text', () => {
 });
 
 describe('header at large text (from font scale 1.5)', () => {
-  const invoice = (amount = 12345, tax = 600) => (
-    <InvoiceHeroHeader invoice_number={10005} date="2026-09-29" total_items={3} total_amount={amount} tax_amount={tax} customer_name="Cold Chain" />
-  );
-  const has = (s: string) => screen.queryAllByText(s).length > 0;
+  const invoice = (amount = 12345, tax = 600) => <InvoiceHeroHeader total_items={3} total_amount={amount} tax_amount={tax} />;
 
   it.each([
-    ['invoice', () => invoice(), 'Invoice', '10005'],
-    ['GRN', () => <GRNHeroHeader gr_no="GRN77" date="2026-03-03" total_qty={5} total_stock={5} total_dispatched={0} customer_name="Cold Chain" />, 'GRN', 'GRN77'],
-    ['dispatch', () => <DispatchHeroHeader disp_no="DSP77" date="2026-03-03" total_items={2} total_quantity={9} customer_name="Cold Chain" />, 'Dispatch', 'DSP77'],
-  ])('%s: identity shown at 1.3, hidden from 1.5, customer line kept, texts capped', async (_n, make, label, number) => {
+    ['invoice', () => invoice(), '₹12,345.00'],
+    ['GRN', () => <GRNHeroHeader gr_no="GRN77" total_qty={5} total_stock={5} total_dispatched={0} />, 'Received'],
+    ['dispatch', () => <DispatchHeroHeader total_items={2} total_quantity={9} />, '9'],
+  ])('%s: the summary keeps its figures at 1.3 and 2, texts capped', async (_n, make, figure) => {
     mockFontScale = 1.3;
     const normal = await render(make());
-    expect(has(label)).toBe(true);
-    expect(has(number)).toBe(true);
+    expect(screen.getByText(figure)).toBeOnTheScreen();
     await normal.unmount();
     mockFontScale = 2;
     await render(make());
-    expect(has(label)).toBe(false);
-    expect(has(number)).toBe(false);
-    expect(screen.getAllByText(/Cold Chain/).length).toBeGreaterThan(0);
+    expect(screen.getByText(figure)).toBeOnTheScreen();
     // The header's own texts are capped at 1.5 (the shared status tag keeps its own 1.6).
     const capped = screen.getAllByText(/./).filter(n => n.props.maxFontSizeMultiplier === 1.5);
     expect(capped.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('invoice: three figures in one row when they fit, stacked rows when they do not', async () => {
+  it('invoice: the total on its own row, items and tax side by side, wrapping only when one does not fit its half', async () => {
     mockFontScale = 2;
     await render(invoice(12345, 600));
-    // The figures' row, found as before: the view that spreads its children and has a line above it.
-    const hostViews = (node: ReturnType<typeof screen.toJSON>): Record<string, any>[] => {
-      if (!node || Array.isArray(node)) return (node ?? []).flatMap(hostViews);
-      return [...(node.type === 'View' ? [node.props] : []), ...(node.children ?? []).flatMap(child => (typeof child === 'string' ? [] : hostViews(child)))];
-    };
-    const row = hostViews(screen.toJSON())
-      .map(props => StyleSheet.flatten(props.style) ?? {})
-      .find(style => style.justifyContent === 'space-between' && style.borderTopWidth !== undefined)!;
-    expect(row.flexDirection).toBe('row');
-    expect(row.flexWrap).toBeUndefined();
-    expect(figuresFitOneRow(['3', '₹12,345.00', '₹600.00'], 2, 379)).toBe(true);
-    expect(figuresFitOneRow(['3', '₹1,26,80,08,932.00', '₹19,21,23,594.00'], 2, 379)).toBe(false);
+    const total = screen.getByLabelText('Total ₹12,345.00');
+    const items = screen.getByLabelText('3 items');
+    const tax = screen.getByLabelText('Tax ₹600.00');
+    // Items and Tax share a wrapping row; the total is not in it.
+    const pair = items.parent!;
+    expect(tax.parent).toBe(pair);
+    expect(total.parent).not.toBe(pair);
+    expect(pair).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(items).toHaveStyle({ minWidth: '50%' });
+    expect(tax).toHaveStyle({ minWidth: '50%' });
   });
 
-  it('GRN: progress bar shown at 1.3, hidden at 2.0 while the legend text stays', async () => {
-    const grn = <GRNHeroHeader gr_no="G1" date="2026-03-03" total_qty={10} total_stock={6} total_dispatched={4} />;
+  it('GRN: stock bar shown at 1.3, hidden at 2.0 while the legend text stays, read as one stop', async () => {
+    const grn = <GRNHeroHeader gr_no="G1" total_qty={10} total_stock={6} total_dispatched={4} />;
+    // The bar is the one part of the split hidden from the screen reader.
+    const bars = () =>
+      screen.getByLabelText('60% in stock, 40% dispatched').queryAll(n => n.props.accessibilityElementsHidden === true);
     mockFontScale = 1.3;
     const normal = await render(grn);
-    expect(screen.getAllByRole('progressbar')).toHaveLength(1);
+    expect(screen.getByLabelText('60% in stock, 40% dispatched')).toHaveProp('accessible', true);
+    expect(bars()).toHaveLength(1);
+    expect(bars()[0]).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
     await normal.unmount();
     mockFontScale = 2;
     await render(grn);
-    expect(screen.queryAllByRole('progressbar')).toHaveLength(0);
+    expect(bars()).toHaveLength(0);
     expect(screen.getAllByText(/60%/).length).toBeGreaterThan(0);
   });
 });

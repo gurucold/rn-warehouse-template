@@ -16,17 +16,19 @@ import { typography } from '@/theme/tokens';
 
 const mockGetGRNDetails = jest.fn();
 // The navigator keeps the options a screen set before and lays the new ones over them.
-let mockHeaderOptions: { title?: string; headerTitle?: () => React.ReactNode } = {};
+let mockHeaderOptions: { title?: string; headerTitle?: () => React.ReactNode; headerShown?: boolean } = {};
 let mockFocus: () => void = () => {};
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'grn-1' }),
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
-  // Draws the header title as the navigator would: the page's own `headerTitle`, else the plain `title`.
+  // Draws the header title as the navigator would: nothing while the bar is hidden (the loaded page draws its own top),
+  // else the page's own `headerTitle`, else the plain `title`.
   Stack: {
     Screen: ({ options }: { options: typeof mockHeaderOptions }) => {
       const { Text } = require('react-native');
       mockHeaderOptions = { ...mockHeaderOptions, ...options };
+      if (mockHeaderOptions.headerShown === false) return null;
       return mockHeaderOptions.headerTitle?.() ?? <Text testID="plain-title" accessibilityRole="header">{mockHeaderOptions.title}</Text>;
     },
   },
@@ -196,9 +198,9 @@ describe('GRN details title: the date beside it and the customer under it (WH-47
     expect(second.props.ellipsizeMode).toBe('tail');
     expect(second.props.maxFontSizeMultiplier).toBe(1.5);
     expect(second).toHaveStyle({ textAlign: 'center', fontSize: typography.caption1.fontSize });
-    // The full width between Back and Edit: no maximum width, and the block shrinks with the navigator's slot.
+    // The full width between Back and Edit: no maximum width, and the card's tab takes (and shrinks to) the room between.
     expect(StyleSheet.flatten(second.props.style).maxWidth).toBeUndefined();
-    expect(title).toHaveStyle({ flexShrink: 1 });
+    expect(title).toHaveStyle({ flex: 1 });
   });
 
   it('writes the first line in the title type, on two lines at most, with the font scale limited to 1.5', async () => {
