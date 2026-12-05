@@ -97,6 +97,7 @@ export function AlphabeticalRail({
                   !hasLoadedCustomers && styles.letterTextDisabled,
                   isActive && styles.letterTextActive,
                 ]}
+                maxFontSizeMultiplier={1.6}
               >
                 {letter}
               </Text>
