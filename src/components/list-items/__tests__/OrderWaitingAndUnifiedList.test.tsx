@@ -208,7 +208,7 @@ describe('WH-439: unified Orders list', () => {
     }
   );
 
-  it('warehouse role: no switch, no With items chip, always passes has_items: true, count badge uses total_count, no Active orders header, Recently dispatched above cards', async () => {
+  it('warehouse role: no switch, no With items chip, always passes has_items: true, count badge uses total_count, no Active orders header, Recently dispatched below the open orders', async () => {
     getOrdersList.mockResolvedValue({
       success: true,
       message: '',
@@ -228,7 +228,8 @@ describe('WH-439: unified Orders list', () => {
     expect(badge).toHaveTextContent('14');
 
     const all = textsInOrder();
-    expect(all.indexOf('Recently dispatched')).toBeLessThan(all.indexOf('Fictional Traders'));
+    expect(all.indexOf('Fictional Traders')).toBeGreaterThanOrEqual(0);
+    expect(all.indexOf('Recently dispatched')).toBeGreaterThan(all.indexOf('Fictional Traders'));
   });
 
   it('customer account: plain card with Active orders header, NO Show items toggle, NO count badge, NO Recently dispatched', async () => {
