@@ -292,25 +292,25 @@ heading row is lighter than its rows rather than darker. `table.accent` is the b
 
 #### documentTint
 
-The card colour of a document's details screen, by document type (owner decision, 2026-12-04): GRN orange, dispatch green, invoice black. The same in both brands. To change a document's colour, change its values in `reference.ts` (`document`), keep `text` and `textSecondary` at 4.5:1 on `background`, and update this table.
+The card colour of a document's details screen, by document type (owner decision, 2026-12-04): GRN orange, dispatch green, invoice near-black. The same in both brands. To change a document's colour, change its values in `reference.ts` (`document`), keep `text` and `textSecondary` at 4.5:1 on `background`, and update this table.
 
 | Token | Orange light | Orange dark | Sample light | Sample dark |
 |---|---|---|---|---|
-| `documentTint.grn.background` | `#ED6C02` | `#C25700` | `#ED6C02` | `#C25700` |
+| `documentTint.grn.background` | `#C25700` | `#C25700` | `#C25700` | `#C25700` |
 | `documentTint.grn.text` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
 | `documentTint.grn.textSecondary` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
 | `documentTint.dispatch.background` | `#A8DDB0` | `#14532D` | `#A8DDB0` | `#14532D` |
 | `documentTint.dispatch.text` | `#131E29` | `#F5F6F7` | `#131E29` | `#F5F6F7` |
 | `documentTint.dispatch.textSecondary` | `#334150` | `#E1E5E8` | `#334150` | `#E1E5E8` |
-| `documentTint.invoice.background` | `#1D232A` | `#000000` | `#1D232A` | `#000000` |
+| `documentTint.invoice.background` | `#1D232A` | `#242E38` | `#1D232A` | `#242E38` |
 | `documentTint.invoice.text` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` |
 | `documentTint.invoice.textSecondary` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` |
 
 Each type also has `accent` (bars, dots and marks on the fill, 3:1: GRN `#FFFFFF`; dispatch `#131E29` light, `#F5F6F7` dark; invoice `#F5F6F7`) and `track` (the unfilled part of a bar: the type's text colour at 20 to 28% opacity). On a document card use only the card's own colours: its fill, its texts, `accent` and `track`. No white panels, status colours or chart colours on the fill.
 
-Named exception (owner decision, 2026-12-04, on trial): in the light theme, white text on the GRN orange is about 3.1:1. It meets 3:1 for the large bold title and figures and is below 4.5:1 for the small labels. The contrast test lists these pairs as the exception; no other pair may go below its minimum.
+The GRN orange is `#C25700` in both themes (owner decisions, 2026-12-05): the website orange `#ED6C02` glares on a dark screen and gives white text only about 3.1:1. White text on `#C25700` is about 4.5:1, so no pair has an exception.
 
-The dark theme's GRN orange is darker, `#C25700` (owner decision, 2026-12-05): the website orange glares on a dark screen. It keeps the hue, and white text on it is about 4.5:1, so the exception does not apply in the dark theme.
+The dark theme's invoice is a very dark grey, `#242E38`, not pure black (owner decision, 2026-12-05): on black the card's edge and a "Cancelled" tag were lost. Pure black stays only for the photo backdrop (`overlay.imageBackdrop`).
 
 On a details screen the selected tab of the tab row is a filled pill in the document's colour: fill `documentTint.<type>.background`, icon and label `documentTint.<type>.text`, no underline. It hangs from the card: its fill starts at the row's top edge with square top corners and `radius.field` lower corners (an inset pill with four rounded corners when a strip sits between the card and the row). The tab row has no ground of its own: it sits on `background.base`, the same ground as the tab's content, with no line above or below it, so the screen is the document's card on one ground. The other tabs are `text.secondary`; their count badges are solid `status.neutral.text` with `text.inverse` numbers, so the document's colour appears in the row only on the selected tab (its badge: `accent` fill, dark number). The content under the tabs keeps its ordinary cards and colours; the document's colour is not used there.
 

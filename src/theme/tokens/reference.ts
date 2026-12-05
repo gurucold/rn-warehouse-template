@@ -44,7 +44,7 @@ export const horizon = {
     // To change a document's colour, change it here: text and textSecondary must keep 4.5:1 on background.
     document: {
       // accent: bars and marks on the fill (3:1); track: the unfilled part of a bar on the fill.
-      grn: { background: '#ED6C02', text: '#FFFFFF', textSecondary: '#FFFFFF', accent: '#FFFFFF', track: 'rgba(19,30,41,0.28)' }, // the website's orange (gurucold.in primary). White text is about 3.1:1 on it: a named exception to 4.5:1 for small text (owner decision 2026-12-04, on trial)
+      grn: { background: '#C25700', text: '#FFFFFF', textSecondary: '#FFFFFF', accent: '#FFFFFF', track: 'rgba(19,30,41,0.28)' }, // the dark theme's orange in both themes; white text about 4.5:1, no exception (owner decision 2026-12-05, WH-479)
       dispatch: { background: '#A8DDB0', text: '#131E29', textSecondary: '#334150', accent: '#131E29', track: 'rgba(19,30,41,0.2)' },
       invoice: { background: '#1D232A', text: '#F5F6F7', textSecondary: '#A9B4BE', accent: '#F5F6F7', track: 'rgba(245,246,247,0.28)' },
     },
@@ -77,9 +77,9 @@ export const horizon = {
     informative: { text: '#4DB1FF', element: '#4DB1FF', background: '#00144A', border: '#4DB1FF' },
     neutral: { text: '#A9B4BE', element: '#A9B4BE', background: '#242E38', border: '#A9B4BE' },
     document: {
-      grn: { background: '#C25700', text: '#FFFFFF', textSecondary: '#FFFFFF', accent: '#FFFFFF', track: 'rgba(19,30,41,0.28)' }, // darker than the light theme's website orange, which glares on a dark screen; white text about 4.5:1 (owner decision 2026-12-05)
+      grn: { background: '#C25700', text: '#FFFFFF', textSecondary: '#FFFFFF', accent: '#FFFFFF', track: 'rgba(19,30,41,0.28)' }, // white text about 4.5:1 (owner decision 2026-12-05)
       dispatch: { background: '#14532D', text: '#F5F6F7', textSecondary: '#E1E5E8', accent: '#F5F6F7', track: 'rgba(245,246,247,0.28)' },
-      invoice: { background: '#000000', text: '#F5F6F7', textSecondary: '#A9B4BE', accent: '#F5F6F7', track: 'rgba(245,246,247,0.28)' },
+      invoice: { background: '#242E38', text: '#F5F6F7', textSecondary: '#A9B4BE', accent: '#F5F6F7', track: 'rgba(245,246,247,0.28)' },
     },
   },
 } as const;
