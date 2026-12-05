@@ -15,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { env } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { rawRows, rawRun, unsentFileNames } from '@/tests/unsent/unsentPhone';
+import { failStatement } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { initUnsent } from '@/features/unsent/unsentStore';
 import { saveFormDraft } from '@/features/unsent/formDrafts';
 import { UnsentItemsScreen } from '@/features/unsent/UnsentItemsScreen';
@@ -267,5 +268,128 @@ describe("another person's items", () => {
     expect(screen.getByText('Dispatch for Bina Fictional Stores')).toBeOnTheScreen();
     expect(screen.getByTestId('unsent-other-person')).toBeOnTheScreen();
     expect(screen.getByTestId('unsent-send-now')).toBeOnTheScreen();
+  });
+});
+
+// WH-506 (Design 2026-12-06): a delete that fails says so, keeps the row, and offers "Try again".
+describe('a delete that fails', () => {
+  const TITLE = "Couldn't delete";
+  const MESSAGE = "It's still in the list. Try again.";
+  const failedAlerts = () => ask.mock.calls.filter(call => call[0] === TITLE);
+  const deleteRow = async (testID: string) => {
+    await act(async () => { screen.getByTestId(testID).props.onAccessibilityAction({ nativeEvent: { actionName: 'delete' } }); });
+    await act(async () => { await new Promise(resolve => setImmediate(resolve)); });
+  };
+
+  it('an item: says "Couldn\'t delete", keeps the row, and "Try again" deletes it', async () => {
+    await insert({ id: 'u1', seq: 1, state: 'saved', what: 'Dispatch for Bina Fictional Stores' });
+    await open();
+    failStatement(/DELETE FROM items/, new Error('disk full'));
+    ask.mockResolvedValueOnce('delete').mockResolvedValueOnce('retry');
+    await deleteRow('unsent-row-u1');
+    expect(failedAlerts()).toHaveLength(1);
+    expect(ask).toHaveBeenLastCalledWith(
+      TITLE,
+      MESSAGE,
+      [
+        { text: 'Cancel', style: 'cancel', value: 'cancel' },
+        { text: 'Try again', value: 'retry' },
+      ],
+      'cancel'
+    );
+    expect(await rawRows('items')).toEqual([]);
+    expect(screen.queryByText('Dispatch for Bina Fictional Stores')).not.toBeOnTheScreen();
+  });
+
+  it('an item: Cancel leaves it in the list and asks nothing more', async () => {
+    await insert({ id: 'u1', seq: 1, state: 'saved', what: 'Dispatch for Bina Fictional Stores' });
+    await open();
+    failStatement(/DELETE FROM items/, new Error('disk full'));
+    ask.mockResolvedValueOnce('delete').mockResolvedValueOnce('cancel');
+    await deleteRow('unsent-row-u1');
+    expect(failedAlerts()).toHaveLength(1);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(await rawRows('items')).toHaveLength(1);
+    expect(screen.getByText('Dispatch for Bina Fictional Stores')).toBeOnTheScreen();
+  });
+
+  it('an item: while it keeps failing the alert comes back each time', async () => {
+    await insert({ id: 'u1', seq: 1, state: 'saved', what: 'Dispatch for Bina Fictional Stores' });
+    await open();
+    failStatement(/DELETE FROM items/, new Error('disk full'));
+    failStatement(/DELETE FROM items/, new Error('disk full'));
+    ask.mockResolvedValueOnce('delete').mockResolvedValueOnce('retry').mockResolvedValueOnce('retry');
+    await deleteRow('unsent-row-u1');
+    expect(failedAlerts()).toHaveLength(2);
+    expect(await rawRows('items')).toEqual([]);
+  });
+
+  it('an unfinished form: says the same, and "Try again" removes it', async () => {
+    await saveFormDraft({ kind: 'grn', state: { header: {}, items: [] }, at: 1_000 });
+    await open();
+    const form = (await rawRows<{ id: string }>('forms'))[0];
+    failStatement(/DELETE FROM forms/, new Error('disk full'));
+    ask.mockResolvedValueOnce('discard').mockResolvedValueOnce('retry');
+    await deleteRow(`unsent-form-${form.id}`);
+    expect(failedAlerts()).toHaveLength(1);
+    expect(await rawRows('forms')).toEqual([]);
+    expect(screen.queryByText('GRN form')).not.toBeOnTheScreen();
+  });
+
+  it('an unfinished form: Cancel keeps it', async () => {
+    await saveFormDraft({ kind: 'grn', state: { header: {}, items: [] }, at: 1_000 });
+    await open();
+    const form = (await rawRows<{ id: string }>('forms'))[0];
+    failStatement(/DELETE FROM forms/, new Error('disk full'));
+    ask.mockResolvedValueOnce('discard').mockResolvedValueOnce('cancel');
+    await deleteRow(`unsent-form-${form.id}`);
+    expect(failedAlerts()).toHaveLength(1);
+    expect(await rawRows('forms')).toHaveLength(1);
+    expect(screen.getByText('GRN form')).toBeOnTheScreen();
+  });
+
+  it('a delete that works shows no failure alert', async () => {
+    await insert({ id: 'u1', seq: 1, state: 'saved', what: 'Dispatch for Bina Fictional Stores' });
+    await open();
+    ask.mockResolvedValueOnce('delete');
+    await deleteRow('unsent-row-u1');
+    expect(failedAlerts()).toHaveLength(0);
+    expect(await rawRows('items')).toEqual([]);
+  });
+
+  it('in Gujarati the title and message are the Gujarati ones', async () => {
+    setLanguage('gu');
+    await insert({ id: 'u1', seq: 1, state: 'saved', what: 'Dispatch for Bina Fictional Stores' });
+    await open();
+    failStatement(/DELETE FROM items/, new Error('disk full'));
+    ask.mockResolvedValueOnce('delete').mockResolvedValueOnce('cancel');
+    await deleteRow('unsent-row-u1');
+    expect(ask).toHaveBeenLastCalledWith('ડિલીટ થઈ શક્યું નહીં', 'તે હજુ યાદીમાં છે. ફરી પ્રયાસ કરો.', expect.any(Array), 'cancel');
+  });
+});
+
+describe('the empty state', () => {
+  it('reads "Nothing to send" with its sentence', async () => {
+    await open();
+    expect(screen.getByText('Nothing to send')).toBeOnTheScreen();
+    expect(screen.getByText('Everything recorded on this phone has been sent.')).toBeOnTheScreen();
+  });
+
+  it('reads the Gujarati words', async () => {
+    setLanguage('gu');
+    await open();
+    expect(screen.getByText('મોકલવાનું કંઈ બાકી નથી')).toBeOnTheScreen();
+    expect(screen.getByText('આ ફોનમાં નોંધેલું બધું મોકલાઈ ગયું છે.')).toBeOnTheScreen();
+  });
+});
+
+describe('a sent photos row with a missing file', () => {
+  it('shows the line and speaks it in the row label', async () => {
+    await insert({ id: 'p1', seq: 1, state: 'sent', what: 'Photos', sentDay: businessDate(Date.now()), result: { number: 'RV15013' } });
+    await rawRun("UPDATE items SET kind = 'photos' WHERE id = 'p1'");
+    await rawRun("INSERT INTO item_photos (item_id, file, client_photo_id, role, done, missing) VALUES ('p1', 'a.jpg', 'c1', 'header', 1, 1)");
+    await open();
+    expect(screen.getByTestId('unsent-row-photo-missing-p1')).toHaveTextContent('A photo file is missing on this phone; the GRN was sent without it.');
+    expect(screen.getByTestId('unsent-row-p1').props.accessibilityLabel).toMatch(/A photo file is missing on this phone; the GRN was sent without it\.$/);
   });
 });
