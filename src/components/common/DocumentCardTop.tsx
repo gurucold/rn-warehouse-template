@@ -19,6 +19,7 @@ import React, { useState } from 'react';
 import { View, Text, type BoxShadowValue, type LayoutRectangle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { DotLine } from '@/components/common/DetailTable';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { Button } from '@/components/ui/Button';
 import { fontWeight, radius, space, touchTarget, typography } from '@/theme/tokens';
@@ -201,9 +202,8 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
           accessibilityRole="header"
           accessibilityLabel={headingLabel}
         >
-          <Text style={[styles.headerTitle, { color: tint.text }]} numberOfLines={2} maxFontSizeMultiplier={1.5}>
-            {titleLine}
-          </Text>
+          {/* Where the title and date do not share a line, the " · " is dropped and the date alone goes below. */}
+          <DotLine style={[styles.headerTitle, { color: tint.text }]} numberOfLines={2} maxFontSizeMultiplier={1.5} text={titleLine} />
           {subtitle ? (
             <Text style={[styles.headerSubtitle, { color: tint.textSecondary }]} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.5}>
               {subtitle}

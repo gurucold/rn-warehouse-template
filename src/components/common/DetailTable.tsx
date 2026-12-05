@@ -178,11 +178,17 @@ const DRAWN_SEPARATOR = new RegExp(`${NBSP}·(?= |$)`, 'g');
 const NO_BREAKS: ReadonlySet<number> = new Set();
 
 /**
- * A second line of parts joined by " · " ("S.C nagar · 30 kg each"), each part kept whole as `nb` does. The " · "
- * never ends a line: where the line wraps at a separator, that dot is dropped and the next part starts the new line.
- * Unwrapped, the text is exactly `nb(text)` with each part's own spaces trimmed.
+ * A line of parts joined by " · " ("S.C nagar · 30 kg each"; a details title and its date), each part kept whole as
+ * `nb` does. The " · " never ends a line: where the line wraps at a separator, that dot is dropped and the next part
+ * starts the new line. Unwrapped, the text is exactly `nb(text)` with each part's own spaces trimmed.
  */
-export const DotLine: React.FC<{ text: string; style?: StyleProp<TextStyle>; testID?: string }> = ({ text, style, testID }) => {
+export const DotLine: React.FC<{
+  text: string;
+  style?: StyleProp<TextStyle>;
+  testID?: string;
+  numberOfLines?: number;
+  maxFontSizeMultiplier?: number;
+}> = ({ text, style, testID, numberOfLines, maxFontSizeMultiplier }) => {
   const { width, fontScale } = useWindowDimensions();
   const parts = useMemo(() => text.split(PART_SEPARATOR).map(part => part.trim()).filter(Boolean).map(nb), [text]);
   // The separators that wrapped, for this text at this width and text size; any change starts again unbroken.
@@ -213,7 +219,7 @@ export const DotLine: React.FC<{ text: string; style?: StyleProp<TextStyle>; tes
   );
 
   return (
-    <Text style={style} onTextLayout={onTextLayout} testID={testID}>
+    <Text style={style} onTextLayout={onTextLayout} testID={testID} numberOfLines={numberOfLines} maxFontSizeMultiplier={maxFontSizeMultiplier}>
       {shown}
     </Text>
   );
