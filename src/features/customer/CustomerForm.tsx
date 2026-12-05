@@ -16,7 +16,7 @@
  * customer page (edit) or replaces the form with the new customer's page
  * (add), so the Customers list is never on the stack twice (G-16).
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -51,7 +51,6 @@ import {
 import { useCustomerEditor } from '@/features/customer/useCustomerEditor';
 import { CustomerStatePicker } from '@/features/gst/CustomerStatePicker';
 import { backendHasFeature } from '@/config/backendFeatures';
-import type { TextInputRef } from '@/types/nativeRefs';
 
 /** Top to bottom: the order errors are scrolled to. */
 const FIELD_ORDER: (keyof CustomerFormFields)[] = [
@@ -77,7 +76,7 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
   const t = useTokens();
   const insets = useSafeAreaInsets();
   const editor = useCustomerEditor(customerId);
-  const { fields, setField, isCreate } = editor;
+  const { fields, setField, isCreate, retry } = editor;
   const [errors, setErrors] = useState<CustomerValidationErrors>({});
   const [saving, setSaving] = useState(false);
   // From the Save tap to the end of the save, validation and the duplicate search included: Back waits for it.
@@ -94,9 +93,11 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
   });
 
   // A different customer is a different form: nothing of the last one's errors stays.
-  useEffect(() => {
+  const [errorsOf, setErrorsOf] = useState(customerId);
+  if (errorsOf !== customerId) {
+    setErrorsOf(customerId);
     setErrors({});
-  }, [customerId]);
+  }
 
   const change = useCallback(
     (field: keyof CustomerFormFields, value: string) => {
@@ -157,7 +158,7 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
             text: tr('customers.save.reload'),
             onPress: () => {
               setErrors({});
-              editor.retry();
+              retry();
             },
           },
         ]);
@@ -168,7 +169,7 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
         serverText(result, tr('customers.save.saveFailed'), { write: true, form: true, code: result.code })
       );
     },
-    [editor.retry, refuseField, showDeactivatedName]
+    [retry, refuseField, showDeactivatedName]
   );
 
   const submit = useCallback(
@@ -503,6 +504,10 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
                 maxLength={300}
                 hardLimit
                 multiline
+                // A long address still wraps; the keyboard's key goes on to City and types no line break (WH-222).
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => inputs.current.city?.focus()}
               />
               <Input
                 label={tr('customers.form.city')}
