@@ -255,6 +255,9 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
     if (!customer_details) return null;
     const hasAddress = [customer_details.address, customer_details.city].some(Boolean);
     const hasTaxIds = [customer_details.gst, customer_details.pan].some(Boolean);
+    const addressText = [customer_details.address, customer_details.city, customer_details.state, customer_details.pincode]
+      .filter(Boolean)
+      .join(', ');
 
     return (
       <ParticipantsCard
@@ -271,21 +274,14 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
         ]}
       >
         {/* Address & Tax Info */}
+        {/* One native view, so the address reads before the tax chips (Android orders a flattened row by left edge).
+            The address is a stop of its own, read as its text. */}
         {(hasAddress || hasTaxIds) && (
-          <View style={styles.addressContainer}>
+          <View style={styles.addressContainer} collapsable={false}>
             {hasAddress && (
-              <View style={styles.detailRow}>
+              <View style={styles.detailRow} accessible accessibilityLabel={addressText}>
                 <Icon name="map-marker-outline" size={iconSize.md} color={t.icon.secondary} />
-                <Text style={styles.addressText}>
-                  {[
-                    customer_details.address,
-                    customer_details.city,
-                    customer_details.state,
-                    customer_details.pincode,
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
-                </Text>
+                <Text style={styles.addressText}>{addressText}</Text>
               </View>
             )}
 
