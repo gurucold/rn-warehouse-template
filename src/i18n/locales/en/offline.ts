@@ -156,7 +156,7 @@ export const offline = {
       duplicateNoRef: 'Look for it in the GRN list to compare; Accept if both are real, or reject.',
       belowDispatched: 'Correct the quantity, or reject.',
       followsHeld: 'Decide the earlier item, then Accept or Reject this one.',
-      waitingPhotos: 'These photos are sent by themselves once the earlier item is accepted. If it is rejected, they stay on this phone.',
+      waitingPhotos: 'These photos are sent by themselves once the earlier item is accepted. If it is rejected, they are kept with the rejected item.',
       moved: 'Accept or reject as usual.',
       other: 'Open the record and check it; Accept if it is right, or reject.',
       othersDecide: 'A supervisor or administrator will accept or reject this from the Holding list.',
