@@ -44,6 +44,8 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
   router: { back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => ({ id: 'dev-1' }),
+  // The Reports tab reads where the app is, to hold Recent still while the hub is open.
+  useSegments: () => ['(tabs)', 'reports'],
   Stack: { Screen: (props: object) => { const { StackScreenMock } = require('@/tests/helpers/stackScreenMock'); return <StackScreenMock {...props} />; } },
 }));
 jest.mock('react-native-gifted-charts', () => ({ LineChart: 'LineChart' }));
