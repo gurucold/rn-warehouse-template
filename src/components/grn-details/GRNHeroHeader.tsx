@@ -177,9 +177,10 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
           accessibilityLabel={tr('grn.stock.splitLabel', { stock: stockPercentage, dispatched: dispatchPercentage })}
         >
           {/* The bar repeats the figures above; from the compact scale only the legend text stays. The part in stock
-              fills from the start, and what was dispatched is left as track. */}
+              fills from the start, and what was dispatched is left as track. A screen reader skips the bar: the legend's
+              one stop already says the split. */}
           {!compact && (
-            <View style={styles.bar} accessible accessibilityRole="progressbar" accessibilityLabel={tr('components.progress.segmented')}>
+            <View style={styles.bar} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
               {safeStock > 0 && <View style={[styles.barStock, { flex: safeStock }]} />}
               {safeDispatched > 0 && <View style={{ flex: safeDispatched }} />}
             </View>
