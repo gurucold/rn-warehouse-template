@@ -88,6 +88,8 @@ export const offline = {
     keep: 'Keep',
     confirm: 'Delete',
     notPassedOn: "The server refused it ({{reason}}) and it couldn't be passed to a supervisor. Note it down or record it again before deleting.",
+    failedTitle: "Couldn't delete",
+    failedMessage: "It's still in the list. Try again.",
   },
   /** The holding list for refused items (WH-304; product/design/offline-capture.md Part 7, 7.9, 7.10, 7.11). */
   holding: {

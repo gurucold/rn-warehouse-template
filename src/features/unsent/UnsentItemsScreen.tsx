@@ -48,8 +48,8 @@ const makeStyles = (t: ThemeTokens) => ({
 async function deleteWithRetry(run: () => Promise<boolean>): Promise<void> {
   while (!(await run())) {
     const answer = await askAlert<'cancel' | 'retry'>(
-      tr('gst.pair.failedTitle'),
-      tr('common.somethingWentWrong'),
+      tr('offline.delete.failedTitle'),
+      tr('offline.delete.failedMessage'),
       [
         { text: tr('common.cancel'), style: 'cancel', value: 'cancel' },
         { text: tr('common.retry'), value: 'retry' },

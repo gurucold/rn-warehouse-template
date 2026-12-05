@@ -91,6 +91,8 @@ export const offline: Translation<typeof source> = {
     keep: 'રાખો',
     confirm: 'ડિલીટ કરો',
     notPassedOn: 'સર્વરે તે સ્વીકાર્યું નથી ({{reason}}) અને તે સુપરવાઇઝરને મોકલી શકાયું નથી. ડિલીટ કરતાં પહેલાં તેની નોંધ કરો અથવા ફરી નોંધો.',
+    failedTitle: 'ડિલીટ થઈ શક્યું નહીં',
+    failedMessage: 'તે હજુ યાદીમાં છે. ફરી પ્રયાસ કરો.',
   },
   /** રોકેલી યાદી: નકારાયેલી એન્ટ્રી (WH-304; Design offline-capture.md Part 7, 7.9, 7.10, 7.11). */
   holding: {
