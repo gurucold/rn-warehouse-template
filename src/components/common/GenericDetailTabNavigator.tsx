@@ -283,8 +283,9 @@ export function GenericDetailTabNavigator<T extends string>({
           );
         })}
       </ScrollView>
-      {moreAtStart && <EdgeFade edge="start" color={t.surface.header} />}
-      {moreAtEnd && <EdgeFade edge="end" color={t.surface.header} />}
+      {/* The fade has the row's own ground: the content's on a document's screen (containerOnContent), else the header's. */}
+      {moreAtStart && <EdgeFade edge="start" color={tint ? t.background.base : t.surface.header} />}
+      {moreAtEnd && <EdgeFade edge="end" color={tint ? t.background.base : t.surface.header} />}
     </View>
   );
 }
