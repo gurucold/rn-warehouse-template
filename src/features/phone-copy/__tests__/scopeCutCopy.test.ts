@@ -494,7 +494,7 @@ describe('5. Kept SQLite readers work with ZERO dispatch/invoice/order/payment t
     expect('readItemDispatches' in grnDetailsMod).toBe(false);
   });
 
-  it('grnDetails: works without dispatch/invoice tables, computes total_dispatched = SUM(MAX(0, qty - stock)), keeps grn_lock.invoice_state, and returns empty dispatch/invoice summaries', async () => {
+  it('grnDetails: works without dispatch/invoice tables, computes total_dispatched = SUM(MAX(0, qty - stock)), keeps grn_lock.invoice_state, and says the dispatch/invoice counts are unknown (WH-477)', async () => {
     const { reader, queries, seedBasicGrn, raw } = makeKeptOnlyDb();
     try {
       seedBasicGrn();
@@ -511,17 +511,8 @@ describe('5. Kept SQLite readers work with ZERO dispatch/invoice/order/payment t
         total_dispatched: 181,
         has_out_of_stock: true,
       });
-      expect(grn.dispatches_summary).toEqual({ total_dispatches: 0, dispatch_numbers: [] });
-      expect(grn.invoices_summary).toEqual({
-        total_invoices: 0,
-        invoice_state: 'partly_invoiced',
-        can_create_invoice: false,
-        invoices: [],
-        cancelled_count: 0,
-        total_amount: 0,
-        invoice_labels: [],
-        invoice_numbers: [],
-      });
+      expect(grn.dispatches_summary).toBeNull();
+      expect(grn.invoices_summary).toStrictEqual({ total_invoices: null, invoice_state: 'partly_invoiced', can_create_invoice: false });
 
       // Customer role receives invoice_state: null (no grn_lock read).
       const customerAnswer = await readGrnDetails(reader('customer'), 'g1');
