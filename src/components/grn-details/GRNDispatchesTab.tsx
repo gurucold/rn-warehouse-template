@@ -17,14 +17,14 @@
  *   nested table of their own.
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, ActivityIndicator, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { DispatchRecord } from '@/services/grn-detail-service';
+import type { DispatchRecord } from '@/services/grn-detail-service';
 import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { formatPackages, packNoun, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
@@ -45,7 +45,7 @@ import { createAppColumnHelper, useAppTable } from '@/components/table/appTable'
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
-import { GRNItem, lotLine } from './GRNItemsTab';
+import { lotLine, type GRNItem } from './GRNItemsTab';
 
 interface GRNDispatchesTabProps {
   /** GRN items array */
@@ -242,54 +242,53 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   const dateWidth = screen.numberWidth(DATE_WIDTH);
   const nestedStacked = table.stacked || crowded(nestedRowWidth(screen), [dateWidth, lineBagsWidth], 0, screen.scale);
   const shownCount = table.stacked ? null : countWidth;
-  const widths = useMemo(
-    () => ({ count: shownCount, bags: bagsWidth, date: dateWidth, lineBags: lineBagsWidth, nestedStacked }),
-    [shownCount, bagsWidth, dateWidth, lineBagsWidth, nestedStacked]
-  );
+  // A plain object: DispatchLines takes its figures out of it, so a new object redraws nothing by itself.
+  const widths: Widths = { count: shownCount, bags: bagsWidth, date: dateWidth, lineBags: lineBagsWidth, nestedStacked };
   const firstWithDispatches = groups.find((group) => group.dispatches.length > 0)?.item.id;
 
-  const columns = useMemo(
-    () =>
-      groupHelper.columns([
-        groupHelper.accessor((group) => group.item.item_name, {
-          id: 'item',
-          header: tr('grn.detailsTable.item'),
-          meta: { width: 'grow' },
-          cell: (info) => {
-            const { item, dispatches } = info.row.original;
-            const details = lotLine(item);
-            const countText = tr('grn.detailsTable.dispatchCount', { count: dispatches.length });
-            const received = tr('grn.stock.receivedCount', { quantity: formatNumber(item.qty) });
-            return (
-              <>
-                <Text style={styles.primary}>{item.item_name}</Text>
-                {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
-                <DotLine style={styles.secondary} text={shownCount === null ? `${received} · ${countText}` : received} />
-              </>
-            );
-          },
-        }),
-        ...(shownCount === null
-          ? []
-          : [
-              groupHelper.accessor((group) => group.dispatches.length, {
-                id: 'dispatches',
-                header: tr('grn.detailsTable.dispatches'),
-                meta: { width: shownCount, numeric: true },
-                cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.dispatches.length)}</Text>,
-              }),
-            ]),
-        groupHelper.accessor('bags', {
-          id: 'bags',
-          header: tr('dispatch.details.table.bagsDispatched', { things: packNounCapital(packaging) }),
-          meta: { width: bagsWidth, numeric: true },
-          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.bags)}</Text>,
-        }),
-      ]),
-    [shownCount, bagsWidth, packaging, styles]
-  );
+  // Built on each render: the React Compiler cannot keep a manual memo of these three columns.
+  const columns = groupHelper.columns([
+    groupHelper.accessor((group) => group.item.item_name, {
+      id: 'item',
+      header: tr('grn.detailsTable.item'),
+      meta: { width: 'grow' },
+      cell: (info) => {
+        const { item, dispatches } = info.row.original;
+        const details = lotLine(item);
+        const countText = tr('grn.detailsTable.dispatchCount', { count: dispatches.length });
+        const received = tr('grn.stock.receivedCount', { quantity: formatNumber(item.qty) });
+        return (
+          <>
+            <Text style={styles.primary}>{item.item_name}</Text>
+            {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
+            <DotLine style={styles.secondary} text={shownCount === null ? `${received} · ${countText}` : received} />
+          </>
+        );
+      },
+    }),
+    ...(shownCount === null
+      ? []
+      : [
+          groupHelper.accessor((group) => group.dispatches.length, {
+            id: 'dispatches',
+            header: tr('grn.detailsTable.dispatches'),
+            meta: { width: shownCount, numeric: true },
+            cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.dispatches.length)}</Text>,
+          }),
+        ]),
+    groupHelper.accessor('bags', {
+      id: 'bags',
+      header: tr('dispatch.details.table.bagsDispatched', { things: packNounCapital(packaging) }),
+      meta: { width: bagsWidth, numeric: true },
+      cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.bags)}</Text>,
+    }),
+  ]);
   // The first line with dispatches starts open; a tap flips any line. A line with no dispatches does not open.
-  const open = useDefaultOpen(firstWithDispatches === undefined ? [] : [firstWithDispatches]);
+  // Which line that is, is settled once: a refresh that puts dispatches on an earlier line does not open it (WH-485).
+  const [firstSeen, setFirstSeen] = useState<string>();
+  if (firstSeen === undefined && firstWithDispatches !== undefined) setFirstSeen(firstWithDispatches);
+  const startLine = firstSeen ?? firstWithDispatches;
+  const open = useDefaultOpen(startLine === undefined ? [] : [startLine]);
   const grid = useAppTable({
     data: groups,
     columns,
