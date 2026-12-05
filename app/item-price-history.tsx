@@ -7,14 +7,15 @@
  * first, 50 at a time. Rows written by one save are one card.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, FlatList, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, RefreshControl, ActivityIndicator } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/Button';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import { iconSize, layout, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { getItemPriceHistory, PRICE_HISTORY_PAGE_SIZE } from '@/services/item-pricing-service';
 import type { ItemPriceHistoryEntry } from '@/types/item-pricing.types';
 import { useAppSelector } from '@/store/hooks';
@@ -38,16 +39,19 @@ type ListRow =
   | { type: 'entry'; key: string; entry: ItemPriceHistoryEntry }
   | { type: 'group'; key: string; entries: ItemPriceHistoryEntry[]; view: GroupView };
 
+/** The first of these that has text; empty when none has. */
+const firstText = (...values: (string | null | undefined)[]): string => values.find((value) => value?.length) ?? '';
+
 const ItemPriceHistoryScreen: React.FC = () => {
   const params = useLocalSearchParams<{ item_id?: string; customer_id?: string; item_name?: string; customer_name?: string }>();
-  const itemId = params.item_id || undefined;
-  const customerId = params.customer_id || undefined;
+  const itemId = params.item_id?.length ? params.item_id : undefined;
+  const customerId = params.customer_id?.length ? params.customer_id : undefined;
   const role = useAppSelector((state) => state.auth.userProfile?.role);
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   // The route guard keeps other roles out; this stops the request for a role the server refuses.
-  const allowed = canOpenScreen(role, 'itemPriceHistory') && Boolean(itemId || customerId);
+  const allowed = canOpenScreen(role, 'itemPriceHistory') && Boolean(itemId ?? customerId);
 
   const [entries, setEntries] = useState<ItemPriceHistoryEntry[]>([]);
   const [nextOffset, setNextOffset] = useState(0);
@@ -104,7 +108,7 @@ const ItemPriceHistoryScreen: React.FC = () => {
         // Left, signed out, or overtaken by a refresh: nothing of this answer is shown.
         if (!current()) return;
         if (!result.success) {
-          const message = result.message || tr('pricing.list.tryAgainInAMoment');
+          const message = firstText(result.message, tr('pricing.list.tryAgainInAMoment'));
           if (kind === 'first') setError(message);
           else if (kind === 'more') setMoreError(message);
           // A failed refresh keeps the entries on screen and says so in a strip; the message is the app's own text (offline, timeout ...).
@@ -143,7 +147,11 @@ const ItemPriceHistoryScreen: React.FC = () => {
   }, [itemId, customerId]);
 
   useEffect(() => {
-    if (allowed) void load('first', 0);
+    let live = true;
+    void Promise.resolve().then(() => (live && allowed ? load('first', 0) : undefined));
+    return () => {
+      live = false;
+    };
   }, [allowed, load]);
 
   const onRefresh = useCallback(() => void load(entries.length === 0 ? 'first' : 'refresh', 0), [load, entries.length]);
@@ -176,8 +184,8 @@ const ItemPriceHistoryScreen: React.FC = () => {
     []
   );
 
-  const itemName = params.item_name || entries[0]?.item_name || '';
-  const customerName = params.customer_name || entries.find((entry) => entry.customer_id === customerId)?.customer_name || '';
+  const itemName = firstText(params.item_name, entries[0]?.item_name);
+  const customerName = firstText(params.customer_name, entries.find((entry) => entry.customer_id === customerId)?.customer_name);
   // A customer's changes for an item name both; an item's changes name the item.
   const title =
     customerId && itemName && customerName
@@ -228,7 +236,14 @@ const ItemPriceHistoryScreen: React.FC = () => {
         headerTitleAlign: 'center',
         title,
         headerTitle: () => (
-          <Text style={styles.title} accessibilityRole="header" numberOfLines={2} maxFontSizeMultiplier={1.5}>
+          <Text
+            style={styles.title}
+            accessibilityRole="header"
+            numberOfLines={2}
+            maxFontSizeMultiplier={1.5}
+            // The title's actions menu runs the list's refresh (WH-515).
+            {...(allowed ? listRefreshAccessibility(onRefresh) : null)}
+          >
             {title}
           </Text>
         ),

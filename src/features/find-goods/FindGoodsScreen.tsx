@@ -21,6 +21,7 @@ import type { GRNItem } from '@/services/grn-service';
 import { iconSize, layout, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { FindGoodsRow } from './FindGoodsRow';
 import { findGoods, FIND_GOODS_PAGE } from './findGoodsService';
 import { useFindGoodsState } from './findGoodsGate';
@@ -350,7 +351,7 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
   return (
     <View style={styles.container}>
       <View style={styles.titleRow}>
-        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} {...listRefreshAccessibility(onRefresh)}>
           {translate('nav.grnView.findGoods')}
         </Text>
         <Pressable
@@ -372,6 +373,7 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
         placeholder={translate('findGoods.searchPlaceholder')}
         loading={searching}
         minLength={1}
+        onRefresh={onRefresh}
       />
       {content}
       {quickChange.sheet}
