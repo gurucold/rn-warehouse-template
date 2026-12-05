@@ -9,7 +9,6 @@ import {
   TAB_ICONS,
   type TabConfig,
 } from '@/components/common/GenericDetailTabNavigator';
-import { iconSize } from '@/theme/tokens';
 import { t } from '@/i18n';
 
 // ============================================================================
@@ -63,7 +62,6 @@ export const InvoiceTabNavigator: React.FC<InvoiceTabNavigatorProps> = ({
       tabs={tabs}
       activeTab={active_tab}
       onTabChange={on_tab_change}
-      iconSize={iconSize.lg}
       documentKind="invoice"
     />
   );
