@@ -581,7 +581,7 @@ Weights: regular 400, medium 500, semibold 600, bold 700. Nothing lighter than 4
 Rules:
 
 - **Spread a style, then set the colour.** `{ ...typography.subhead, color: t.text.secondary }`. Never set a bare `fontSize`.
-- **Allow font scaling.** Never set `allowFontScaling={false}` on reading text. Cap it with `maxFontSizeMultiplier={1.6}` only on tab labels, chips and badges, where space is fixed.
+- **Allow font scaling.** Never set `allowFontScaling={false}` on reading text. Cap it with `maxFontSizeMultiplier={1.6}` only on tab labels, chips, badges and the A-Z index rail (Customers), where space is fixed.
 - **Numbers line up.** Use `fontVariant: ['tabular-nums']` for quantities, weights, money and table columns.
 - **Text wraps rather than clips.** Titles get two lines, then an ellipsis. Values such as amounts and IDs never truncate. Let the label wrap instead.
 - **Section headers** use `footnote`, capitals, `text.secondary`, letter spacing 0.5.
