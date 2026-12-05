@@ -22,7 +22,7 @@
  */
 
 import React from 'react';
-import { View, Pressable, Text, StyleSheet, Platform } from 'react-native';
+import { View, Pressable, Text, StyleSheet } from 'react-native';
 import type { Tabs } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
@@ -40,6 +40,7 @@ import {
   singleLineText,
 } from '@/theme/tokens';
 import { localizeDigits, t as tr } from '@/i18n';
+import { tabBarBottomPadding } from '@/utils/tabBarMetrics';
 
 const BADGE_SIZE = 18;
 
@@ -73,7 +74,7 @@ export default function FioriTabBar({
   const visibleRoutes = state.routes;
 
   // Small extra padding when there is no home indicator inset
-  const bottomPadding = insets.bottom > 0 ? insets.bottom : Platform.OS === 'android' ? space.s6 : space.xs;
+  const bottomPadding = tabBarBottomPadding(insets.bottom);
 
   // Render notification badge
   const renderBadge = (count: number) => {
@@ -95,12 +96,7 @@ export default function FioriTabBar({
       <View style={styles.tabBar} accessibilityRole="tablist">
         {visibleRoutes.map((route) => {
           const { options } = descriptors[route.key];
-          const label =
-            options.tabBarLabel !== undefined
-              ? options.tabBarLabel
-              : options.title !== undefined
-                ? options.title
-                : route.name;
+          const label = options.tabBarLabel ?? options.title ?? route.name;
 
           // Find the actual index in the original state for focus checking
           const actualIndex = state.routes.findIndex(r => r.key === route.key);
