@@ -4,10 +4,11 @@
  * useInvoiceForm({ mode, step: 1 }).
  *
  * The messages of the fields appear when a field is left and when Next is
- * pressed, and go when the field changes.
+ * pressed, and go when the field changes. The financial year, the customer and
+ * the one-time charge are shown once a GRN is chosen (WH-508).
  */
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, type Href } from 'expo-router';
@@ -54,8 +55,17 @@ const makeDetailsStyles = (t: ThemeTokens) => {
   return {
     ...base,
     scrollContent: { ...base.scrollContent, paddingBottom: space.giant },
+    formSection: {
+      backgroundColor: t.surface.card,
+      borderRadius: radius.card,
+      padding: space.lg,
+      gap: base.scrollContent.gap,
+      ...t.shadow[2],
+    },
     // A field's box with the lines under it, inside its group: the group's own gap, so nothing moves.
     fieldBlock: { gap: base.formGroup.gap },
+    picker: { flex: 1, flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm, minHeight: touchTarget },
+    pickerText: { flex: 1, paddingVertical: space.sm },
     retryButton: {
       alignSelf: 'flex-start' as const,
       flexDirection: 'row' as const,
@@ -264,11 +274,7 @@ export function InvoiceDetailsStep({ mode }: InvoiceStepProps) {
 
   // Whether the GRN is priced one-time. The server decides the amounts from
   // the GRN, so this is shown for information and cannot be switched here.
-  const oneTimeChargeText = !header.gr_id
-    ? tr('invoice.form.customerPlaceholder')
-    : header.one_time_charge
-      ? tr('common.yes')
-      : tr('common.no');
+  const oneTimeChargeText = header.one_time_charge ? tr('common.yes') : tr('common.no');
 
   const invDateError = validationErrors.inv_date;
   const invNoError = validationErrors.inv_no;
@@ -326,186 +332,189 @@ export function InvoiceDetailsStep({ mode }: InvoiceStepProps) {
         // WizardBottomBar keeps the focused field above itself (useRevealFocusedField): no automatic scroll, no keyboard room.
         enableAutomaticScroll={false}
       >
+        {/* The form section card of GRN and Dispatch step 1. */}
+        <View style={styles.formSection}>
         {/* Invoice date */}
-        <View style={styles.formGroup}>
-          <Text style={[styles.label, !!invDateError && styles.labelError]}>
-            {tr('invoice.form.invoiceDate')} <Text style={styles.required}>*</Text>
-          </Text>
-          <Pressable
-            style={({ pressed }) => [styles.field, styles.fieldRow, pressed && styles.fieldPressed, !!invDateError && styles.fieldError]}
-            onPress={() => setShowDatePicker(true)}
-            accessibilityRole="button"
-            accessibilityLabel={
-              formatInvoiceDate(header.inv_date)
-                ? tr('invoice.form.invoiceDateA11y', { date: formatSpokenInvoiceDate(header.inv_date) })
-                : tr('invoice.form.invoiceDateNotSetA11y')
-            }
-            accessibilityHint={tr('invoice.form.datePickerHint')}
-          >
-            <Text style={styles.fieldValue}>{formatInvoiceDate(header.inv_date)}</Text>
-            <View style={styles.fieldIconButton}>
-              <Icon name="calendar-outline" size={iconSize.md} color={t.icon.secondary} />
-            </View>
-          </Pressable>
-          {renderError(invDateError)}
-        </View>
-
-        {/* Date Picker Modal */}
-        <DatePickerModal
-          locale={getLanguage()}
-          mode="single"
-          visible={showDatePicker}
-          onDismiss={handleDateDismiss}
-          date={header.inv_date ? new Date(header.inv_date) : new Date()}
-          onConfirm={handleDateConfirm}
-          onChange={handleDateConfirm}
-          validRange={{ endDate: new Date() }}
-          label={tr('invoice.form.selectInvoiceDate')}
-          saveLabel={tr('common.save')}
-        />
-
-        {/* Financial year (read-only, calculated) */}
-        <View style={styles.formGroup}>
-          <Text style={styles.label}>{tr('invoice.label.financialYear')}</Text>
-          <View style={styles.readOnlyField}>
-            <Text style={[styles.readOnlyText, styles.numeric]}>{formatFinancialYear(header.inv_fin_year)}</Text>
-          </View>
-          <Text style={styles.helperText}>{tr('invoice.form.financialYearHelp')}</Text>
-        </View>
-
-        {/* Invoice number */}
-        <View style={styles.formGroup}>
-          <Text style={[styles.label, !!invNoError && styles.labelError]}>
-            {tr('common.invoiceNumber')} <Text style={styles.required}>*</Text>
-          </Text>
-          {/* The box, its error and its help line: the block the wizard bar keeps above itself (Retry stays outside). */}
-          <View style={styles.fieldBlock} nativeID={FIELD_BLOCK_ID}>
-            <View style={[styles.field, styles.fieldRow, !!invNoError && styles.fieldError]}>
-              {/* The prefix is fixed text in front; only the digits are typed (WH-139). */}
-              {!!header.inv_prefix && (
-                <Text style={[styles.fieldValue, styles.numeric, styles.prefixText]} accessibilityLabel={header.inv_prefix} testID="invoice-number-prefix">
-                  {header.inv_prefix}
-                </Text>
-              )}
-              <TextInput
-                style={[styles.fieldValue, styles.numeric]}
-                {...identifierInput(header.inv_no > 0 ? header.inv_no : '', handleInvoiceNumberChange)}
-                placeholder={isGettingNumber ? tr('invoice.form.generating') : tr('common.invoiceNumber')}
-                placeholderTextColor={t.text.placeholder}
-                keyboardType="number-pad"
-                returnKeyType="done"
-                maxLength={isEdit ? EDIT_NUMBER_DIGITS : INVOICE_NUMBER_DIGITS}
-                // Stays editable while the number is asked for: a typed number is kept and ends the wait.
-                editable={!isLoading}
-                // An emptied field of a new invoice that is left gets the suggestion again; any other is checked.
-                onBlur={() => { if (!suggestNumberIfEmpty()) void validateField('inv_no'); }}
-                accessibilityLabel={tr('common.invoiceNumber')}
-              />
-              {isGettingNumber && (
-                <View style={styles.fieldSpinner}>
-                  <ActivityIndicator size="small" color={t.brand.tint} />
-                </View>
-              )}
-            </View>
-            {renderError(invNoError)}
-            {!!numberHint && <Text style={styles.helperText}>{numberHint}</Text>}
-          </View>
-          {nextNumberFailed && !isGettingNumber && !isEdit && (
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, !!invDateError && styles.labelError]}>
+              {tr('invoice.form.invoiceDate')} <Text style={styles.required}>*</Text>
+            </Text>
             <Pressable
-              style={({ pressed }) => [styles.retryButton, pressed && styles.fieldPressed]}
-              onPress={retryNextNumber}
+              style={({ pressed }) => [styles.field, styles.fieldRow, pressed && styles.fieldPressed, !!invDateError && styles.fieldError]}
+              onPress={() => setShowDatePicker(true)}
               accessibilityRole="button"
-              accessibilityLabel={tr('invoice.form.numberRetryA11y')}
-              testID="invoice-number-retry"
+              accessibilityLabel={
+                formatInvoiceDate(header.inv_date)
+                  ? tr('invoice.form.invoiceDateA11y', { date: formatSpokenInvoiceDate(header.inv_date) })
+                  : tr('invoice.form.invoiceDateNotSetA11y')
+              }
+              accessibilityHint={tr('invoice.form.datePickerHint')}
             >
-              <Icon name="refresh" size={iconSize.md} color={t.brand.tint} />
-              <Text style={styles.retryButtonText}>{tr('common.retry')}</Text>
-            </Pressable>
-          )}
-        </View>
-
-        {/* GRN selection */}
-        <View style={styles.formGroup}>
-          <Text style={[styles.label, !!grError && styles.labelError]}>
-            {tr('common.grn')} <Text style={styles.required}>*</Text>
-          </Text>
-          <View style={[styles.field, styles.fieldRow, !!grError && styles.fieldError]}>
-            <Pressable
-              style={styles.fieldValue}
-              onPress={() => setShowGRNBottomSheet(true)}
-              disabled={isLoadingItems}
-              accessibilityRole="button"
-              accessibilityLabel={header.gr_no ? tr('invoice.form.grnChangeA11y', { number: formatIdentifier(header.gr_no) }) : tr('invoice.form.selectGrn')}
-              accessibilityState={{ disabled: isLoadingItems, busy: isLoadingItems }}
-            >
-              {/* The number wraps: it is never cut to one line. */}
-              <Text
-                style={[styles.readOnlyText, !header.gr_no && styles.fieldPlaceholder]}
-                testID="invoice-grn-value"
-              >
-                {header.gr_no ? tr('invoice.label.grnNumber', { number: formatIdentifier(header.gr_no) }) : tr('invoice.form.grnPlaceholder')}
-              </Text>
-            </Pressable>
-
-            {isLoadingItems ? (
-              <View style={styles.fieldSpinner}>
-                <ActivityIndicator size="small" color={t.brand.tint} />
+              <Text style={styles.fieldValue}>{formatInvoiceDate(header.inv_date)}</Text>
+              <View style={styles.fieldIconButton}>
+                <Icon name="calendar-outline" size={iconSize.md} color={t.icon.secondary} />
               </View>
-            ) : (
-              <>
-                {!!header.gr_id && (
-                  <Pressable
-                    onPress={handleViewGRNDetails}
-                    style={styles.fieldIconButton}
-                    accessibilityRole="button"
-                    accessibilityLabel={tr('invoice.form.viewGrnDetails')}
-                  >
-                    <Icon name="eye-outline" size={iconSize.md} color={t.brand.tint} />
-                  </Pressable>
+            </Pressable>
+            {renderError(invDateError)}
+          </View>
+
+          {/* Financial year (read-only, calculated): shown once a GRN is chosen, as are the customer and the charge */}
+          {!!header.gr_id && (
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>{tr('invoice.label.financialYear')}</Text>
+              <View style={styles.readOnlyField}>
+                <Text style={[styles.readOnlyText, styles.numeric]}>{formatFinancialYear(header.inv_fin_year)}</Text>
+              </View>
+              <Text style={styles.helperText}>{tr('invoice.form.financialYearHelp')}</Text>
+            </View>
+          )}
+
+          {/* Invoice number */}
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, !!invNoError && styles.labelError]}>
+              {tr('common.invoiceNumber')} <Text style={styles.required}>*</Text>
+            </Text>
+            {/* The box, its error and its help line: the block the wizard bar keeps above itself (Retry stays outside). */}
+            <View style={styles.fieldBlock} nativeID={FIELD_BLOCK_ID}>
+              <View style={[styles.field, styles.fieldRow, !!invNoError && styles.fieldError]}>
+                {/* The prefix is fixed text in front; only the digits are typed (WH-139). */}
+                {!!header.inv_prefix && (
+                  <Text style={[styles.fieldValue, styles.numeric, styles.prefixText]} accessibilityLabel={header.inv_prefix} testID="invoice-number-prefix">
+                    {header.inv_prefix}
+                  </Text>
                 )}
-                <Pressable
-                  onPress={() => setShowGRNBottomSheet(true)}
-                  style={styles.fieldIconButton}
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('invoice.form.searchGrns')}
-                >
-                  <Icon name="magnify" size={iconSize.md} color={t.icon.primary} />
-                </Pressable>
-              </>
+                <TextInput
+                  style={[styles.fieldValue, styles.numeric]}
+                  {...identifierInput(header.inv_no > 0 ? header.inv_no : '', handleInvoiceNumberChange)}
+                  placeholder={isGettingNumber ? tr('invoice.form.generating') : tr('common.invoiceNumber')}
+                  placeholderTextColor={t.text.placeholder}
+                  keyboardType="number-pad"
+                  returnKeyType="done"
+                  maxLength={isEdit ? EDIT_NUMBER_DIGITS : INVOICE_NUMBER_DIGITS}
+                  // Stays editable while the number is asked for: a typed number is kept and ends the wait.
+                  editable={!isLoading}
+                  // An emptied field of a new invoice that is left gets the suggestion again; any other is checked.
+                  onBlur={() => { if (!suggestNumberIfEmpty()) void validateField('inv_no'); }}
+                  accessibilityLabel={tr('common.invoiceNumber')}
+                />
+                {isGettingNumber && (
+                  <View style={styles.fieldSpinner}>
+                    <ActivityIndicator size="small" color={t.brand.tint} />
+                  </View>
+                )}
+              </View>
+              {renderError(invNoError)}
+              {!!numberHint && <Text style={styles.helperText}>{numberHint}</Text>}
+            </View>
+            {nextNumberFailed && !isGettingNumber && !isEdit && (
+              <Pressable
+                style={({ pressed }) => [styles.retryButton, pressed && styles.fieldPressed]}
+                onPress={retryNextNumber}
+                accessibilityRole="button"
+                accessibilityLabel={tr('invoice.form.numberRetryA11y')}
+                testID="invoice-number-retry"
+              >
+                <Icon name="refresh" size={iconSize.md} color={t.brand.tint} />
+                <Text style={styles.retryButtonText}>{tr('common.retry')}</Text>
+              </Pressable>
             )}
           </View>
-          {renderError(grError)}
-          {isEdit && !!savedGrId && header.gr_id !== savedGrId && (
-            <View style={styles.messageRow}>
-              <Icon name="alert" size={iconSize.sm} color={t.status.critical.text} />
-              <Text style={styles.warningText}>{tr('invoice.form.grnChangedWarning')}</Text>
+
+          {/* GRN selection */}
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, !!grError && styles.labelError]}>
+              {tr('common.grn')} <Text style={styles.required}>*</Text>
+            </Text>
+            <View style={[styles.field, styles.fieldRow, !!grError && styles.fieldError]}>
+              {/* The one GRN picker: the value and its search icon are one button. */}
+              <Pressable
+                style={styles.picker}
+                onPress={() => setShowGRNBottomSheet(true)}
+                disabled={isLoadingItems}
+                accessibilityRole="button"
+                accessibilityLabel={header.gr_no ? tr('invoice.form.grnChangeA11y', { number: formatIdentifier(header.gr_no) }) : tr('invoice.form.selectGrn')}
+                accessibilityState={{ disabled: isLoadingItems, busy: isLoadingItems }}
+              >
+                {/* The number wraps: it is never cut to one line. */}
+                <Text
+                  style={[styles.readOnlyText, styles.pickerText, !header.gr_no && styles.fieldPlaceholder]}
+                  testID="invoice-grn-value"
+                >
+                  {header.gr_no ? tr('invoice.label.grnNumber', { number: formatIdentifier(header.gr_no) }) : tr('invoice.form.grnPlaceholder')}
+                </Text>
+                {isLoadingItems ? (
+                  <View style={styles.fieldSpinner}>
+                    <ActivityIndicator size="small" color={t.brand.tint} />
+                  </View>
+                ) : (
+                  <View style={styles.fieldIconButton}>
+                    <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
+                  </View>
+                )}
+              </Pressable>
+
+              {!isLoadingItems && !!header.gr_id && (
+                <Pressable
+                  onPress={handleViewGRNDetails}
+                  style={styles.fieldIconButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('invoice.form.viewGrnDetails')}
+                >
+                  <Icon name="eye-outline" size={iconSize.md} color={t.brand.tint} />
+                </Pressable>
+              )}
             </View>
+            {renderError(grError)}
+            {isEdit && !!savedGrId && header.gr_id !== savedGrId && (
+              <View style={styles.messageRow}>
+                <Icon name="alert" size={iconSize.sm} color={t.status.critical.text} />
+                <Text style={styles.warningText}>{tr('invoice.form.grnChangedWarning')}</Text>
+              </View>
+            )}
+          </View>
+
+          {!!header.gr_id && (
+            <>
+              {/* Customer (filled from the GRN, read-only) */}
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>{tr('common.customer')}</Text>
+                <View style={styles.readOnlyField}>
+                  <Text style={[styles.readOnlyText, !header.customer_name && styles.readOnlyPlaceholder]}>
+                    {header.customer_name || tr('invoice.form.customerPlaceholder')}
+                  </Text>
+                </View>
+              </View>
+
+              {/* One-time charge: the GRN's pricing mode, shown, not chosen here */}
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>{tr('invoice.label.oneTimeCharge')}</Text>
+                <View
+                  style={styles.readOnlyField}
+                  accessible
+                  accessibilityLabel={`${tr('invoice.label.oneTimeCharge')}, ${oneTimeChargeText}`}
+                >
+                  <Text style={styles.readOnlyText}>{oneTimeChargeText}</Text>
+                </View>
+                <Text style={styles.helperText}>{tr('invoice.form.oneTimeChargeHelp')}</Text>
+              </View>
+            </>
           )}
         </View>
-
-        {/* Customer (filled from the GRN, read-only) */}
-        <View style={styles.formGroup}>
-          <Text style={styles.label}>{tr('common.customer')}</Text>
-          <View style={styles.readOnlyField}>
-            <Text style={[styles.readOnlyText, !header.customer_name && styles.readOnlyPlaceholder]}>
-              {header.customer_name || tr('invoice.form.customerPlaceholder')}
-            </Text>
-          </View>
-        </View>
-
-        {/* One-time charge: the GRN's pricing mode, shown, not chosen here */}
-        <View style={styles.formGroup}>
-          <Text style={styles.label}>{tr('invoice.label.oneTimeCharge')}</Text>
-          <View
-            style={styles.readOnlyField}
-            accessible
-            accessibilityLabel={`${tr('invoice.label.oneTimeCharge')}, ${oneTimeChargeText}`}
-          >
-            <Text style={[styles.readOnlyText, !header.gr_id && styles.readOnlyPlaceholder]}>{oneTimeChargeText}</Text>
-          </View>
-          <Text style={styles.helperText}>{tr('invoice.form.oneTimeChargeHelp')}</Text>
-        </View>
       </KeyboardAwareScrollView>
+
+      {/* Date Picker Modal */}
+      <DatePickerModal
+        locale={getLanguage()}
+        mode="single"
+        visible={showDatePicker}
+        onDismiss={handleDateDismiss}
+        date={header.inv_date ? new Date(header.inv_date) : new Date()}
+        onConfirm={handleDateConfirm}
+        onChange={handleDateConfirm}
+        validRange={{ endDate: new Date() }}
+        label={tr('invoice.form.selectInvoiceDate')}
+        saveLabel={tr('common.save')}
+      />
 
       {/* Bottom action bar: no Back on step 1. It is busy while the invoice number is asked for, which Next would otherwise find empty. */}
       <WizardBottomBar

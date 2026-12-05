@@ -87,7 +87,6 @@ export const invoice: Translation<typeof source> = {
     grnChangeA11y: 'આવક પાવતી {{number}}. આવક પાવતી બદલો',
     grnPlaceholder: 'આવક પાવતી શોધો અને પસંદ કરો',
     viewGrnDetails: 'આવક પાવતીની વિગતો જુઓ',
-    searchGrns: 'આવક પાવતી શોધો',
     grnChangedWarning: 'આવક પાવતી બદલાઈ છે. આઇટમ હવે નવી આવક પાવતીમાંથી આવે છે.',
     changeGrnTitle: 'આવક પાવતી બદલવી છે?',
     changeGrnMessage:

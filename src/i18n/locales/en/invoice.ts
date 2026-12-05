@@ -86,7 +86,6 @@ export const invoice = {
     grnChangeA11y: 'GRN {{number}}. Change GRN',
     grnPlaceholder: 'Search and select a GRN',
     viewGrnDetails: 'View GRN details',
-    searchGrns: 'Search GRNs',
     grnChangedWarning: 'GRN changed. The items now come from the new GRN.',
     changeGrnTitle: 'Change the GRN?',
     changeGrnMessage:
