@@ -121,7 +121,8 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     marginRight: space.md,
-    backgroundColor: t.brand.subtle,
+    // Icon tiles in a details screen's content are neutral: orange there means only a link or a status.
+    backgroundColor: t.status.neutral.background,
   },
   objectCellContent: { flex: 1 },
   objectCellLabel: { ...typography.footnote, color: t.text.secondary, marginBottom: space.xxs },
@@ -389,7 +390,7 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
     <View style={styles.card}>
       <View style={styles.objectCellHeader}>
         <View style={styles.avatar}>
-          <Icon name="currency-inr" size={iconSize.lg} color={t.brand.tint} />
+          <Icon name="currency-inr" size={iconSize.lg} color={t.text.secondary} />
         </View>
         <View style={styles.objectCellContent}>
           <Text style={styles.objectCellHeadline}>{tr('invoice.review.amounts')}</Text>

@@ -84,7 +84,8 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     marginRight: space.md,
-    backgroundColor: t.brand.subtle,
+    // Icon tiles in a details screen's content are neutral: orange there means only a link or a status.
+    backgroundColor: t.status.neutral.background,
   },
   cardTitle: { ...typography.headline, color: t.text.primary, flex: 1 },
   breakdownContainer: { paddingHorizontal: space.lg, paddingVertical: space.sm },
@@ -262,7 +263,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.avatar}>
-            <Icon name="chart-pie" size={iconSize.lg} color={t.brand.tint} />
+            <Icon name="chart-pie" size={iconSize.lg} color={t.text.secondary} />
           </View>
           <Text style={styles.cardTitle}>{tr('invoice.breakdown.savedAmounts')}</Text>
         </View>

@@ -18,6 +18,7 @@ import type { ThemeTokens } from '@/theme/tokens';
 import { t } from '@/i18n';
 import { formatContactPhone } from './ContactCard';
 import { useOverviewColors, useOverviewStyles } from './FioriStyles';
+import { useInDocumentContent } from '@/components/common/documentContent';
 
 export interface Participant {
   key: string;
@@ -63,6 +64,8 @@ const makeStyles = (th: ThemeTokens) => ({
     justifyContent: 'center' as const,
   },
   callPressed: { backgroundColor: th.surface.cardPressed },
+  // Under a document's tabs the email row's tile is neutral like the person tile (orange there means a link or a status).
+  emailTileNeutral: { backgroundColor: th.status.neutral.background },
 });
 
 /** The trimmed text, or undefined for none or a blank. */
@@ -76,6 +79,7 @@ const ParticipantRow: React.FC<{ person: Participant; first: boolean }> = ({ per
   const th = useTokens();
   const overviewStyles = useOverviewStyles();
   const colorStyles = useOverviewColors();
+  const inDocument = useInDocumentContent();
 
   // A blank is not a number (the server leaves the number out for some viewers).
   const phone = present(person.phone);
@@ -126,8 +130,8 @@ const ParticipantRow: React.FC<{ person: Participant; first: boolean }> = ({ per
           accessibilityRole="button"
           accessibilityLabel={t('components.contact.email', { name: actionName, email })}
         >
-          <View style={[overviewStyles.contactActionIcon, colorStyles.contactActionIcon]}>
-            <Icon name="email-outline" size={iconSize.md} color={colorStyles.iconBrand} />
+          <View style={[overviewStyles.contactActionIcon, colorStyles.contactActionIcon, inDocument && styles.emailTileNeutral]}>
+            <Icon name="email-outline" size={iconSize.md} color={inDocument ? th.text.secondary : colorStyles.iconBrand} />
           </View>
           <Text style={[overviewStyles.contactActionText, colorStyles.contactActionText]}>{email}</Text>
           <Icon name="chevron-right" size={iconSize.md} color={colorStyles.iconTertiary} />
