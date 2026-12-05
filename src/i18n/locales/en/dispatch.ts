@@ -109,7 +109,9 @@ export const dispatch = {
     // Choose goods and the lines list (WH-444)
     chooseGoods: 'Choose goods',
     searchGoods: 'GRN no., item or mark',
-    grnHolds: '{{items}} · {{stock}} left',
+    grnHolds: '{{items}} · {{lots}} · {{stock}} left',
+    quickAdd: 'Add {{item}} from GRN {{number}}',
+    quickAddLabel: 'Quick add',
     inStock: '{{count}} in stock',
     all: 'All {{count}}',
     allSpoken: 'Dispatch all {{count}}',
@@ -122,7 +124,7 @@ export const dispatch = {
     lineAdded: '{{item}}, {{quantity}} added',
     lineChanged: '{{item}}, {{quantity}} saved',
     lineRemoved: '{{item}} removed',
-    goodsHint: 'Tap a GRN to see its lots. Swipe left to view the GRN.',
+    goodsHint: 'Tap a GRN to see its lots.',
     finishOpenItem: 'Add or close the open item first.',
     saveItem: 'Save item',
     saveItemChanges: 'Save item changes',
@@ -157,6 +159,11 @@ export const dispatch = {
     maxPacksAvailable: 'Enter {{packs}} or fewer. That is the available stock.',
     lotDetails: 'Lot details',
     lotReceived: '{{quantity}} received',
+    // The heading of the stock-left column in the lots table of an open GRN card in "Choose goods" (Item, Mark and Rack reuse common.item, the Dispatch table's mark and common.rack).
+    lotsLeft: 'Left',
+    // The heading of the received-quantity column of that table (read as "Received"), and the line that replaces the column at large text.
+    lotsReceived: 'Recd',
+    grnReceived: '{{count}} received',
     backToDetails: 'Back to dispatch details',
     nextReview: 'Next, review dispatch',
     clearItemTitle: 'Clear this item?',
@@ -433,6 +440,7 @@ export const dispatch = {
   },
   // The page of one saved dispatch
   details: {
+    titleWithDate: '{{title}} · {{date}}',
     notFoundTitle: 'Dispatch not found',
     notFoundMessage: 'It may have been deleted. Go back to the dispatch list.',
     loadFailedTitle: "Couldn't load the dispatch",

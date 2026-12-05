@@ -6,13 +6,12 @@
 
 import React from 'react';
 import { View, ScrollView } from 'react-native';
-import { useTokens } from '@/hooks/useTheme';
 import { t as tr } from '@/i18n';
 import {
   useOverviewStyles,
   useOverviewColors,
-  ContactCard,
-  InfoChip,
+  ParticipantsCard,
+  LabelValueCard,
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
@@ -49,6 +48,8 @@ interface DispatchOverviewTabProps {
   is_print_loading?: boolean;
 }
 
+const FIRST_HEADING = { paddingTop: 0 } as const;
+
 export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
   customer_details,
   supervisor_details,
@@ -68,7 +69,6 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
 }) => {
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
-  const t = useTokens();
 
   return (
     <ScrollView
@@ -77,55 +77,49 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* SECTION: PARTICIPANTS */}
-      {(customer_details || supervisor_details) && (
+      {(customer_details ?? supervisor_details) && (
         <>
-          <SectionHeader title={tr('dispatch.details.participants')} inset={false} />
+          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          <SectionHeader title={tr('dispatch.details.participants')} inset={false} style={FIRST_HEADING} />
 
-          {customer_details && (
-            <ContactCard
-              type={tr('common.customer')}
-              name={customer_details.name}
-              phone={customer_details.mobile || undefined}
-              email={customer_details.email || undefined}
-              iconName="account-outline"
-              iconColor={t.brand.tint}
-              iconBgColor={t.brand.subtle}
-            />
-          )}
-
-          {supervisor_details && (
-            <ContactCard
-              type={tr('dispatch.form.supervisor')}
-              name={supervisor_details.name}
-              phone={supervisor_details.mobile || undefined}
-              iconName="account-tie"
-              iconColor={t.status.informative.text}
-              iconBgColor={t.status.informative.background}
-            />
-          )}
+          <ParticipantsCard
+            testID="dispatch-overview-participants"
+            people={[
+              ...(customer_details
+                ? [{
+                    key: 'customer',
+                    type: tr('common.customer'),
+                    name: customer_details.name,
+                    phone: customer_details.mobile,
+                    email: customer_details.email,
+                    iconName: 'account-outline' as const,
+                  }]
+                : []),
+              ...(supervisor_details
+                ? [{
+                    key: 'supervisor',
+                    type: tr('dispatch.form.supervisor'),
+                    name: supervisor_details.name,
+                    phone: supervisor_details.mobile,
+                    iconName: 'account-tie' as const,
+                  }]
+                : []),
+            ]}
+          />
         </>
       )}
 
-      {/* SECTION: ADDITIONAL INFORMATION */}
-      {(registration || source_order_no) && (
+      {/* SECTION: ADDITIONAL INFORMATION (one card; a row with no value is left out, and heading and card when both are) */}
+      {(Boolean(registration?.trim()) || Boolean(source_order_no?.trim())) && (
         <>
           <SectionHeader title={tr('dispatch.details.additionalInfo')} inset={false} />
-          <View style={overviewStyles.chipsCard}>
-            {registration && (
-              <InfoChip
-                icon="truck-outline"
-                label={registration}
-                iconColor={t.icon.secondary}
-              />
-            )}
-            {source_order_no && (
-              <InfoChip
-                icon="file-document-outline"
-                label={source_order_no}
-                iconColor={t.icon.secondary}
-              />
-            )}
-          </View>
+          <LabelValueCard
+            testID="dispatch-overview-facts"
+            rows={[
+              { key: 'vehicle', icon: 'truck-outline', label: tr('dispatch.review.vehicle'), value: registration },
+              { key: 'order', icon: 'file-document-outline', label: tr('common.order'), value: source_order_no },
+            ]}
+          />
         </>
       )}
 

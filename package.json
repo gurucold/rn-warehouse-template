@@ -122,14 +122,14 @@
     "typescript": "~6.0.3"
   },
   "overrides": {
-    "node-forge": "1.4.3",
+    "node-forge": "1.4.4",
     "postcss": "8.5.28",
     "compression": "1.8.2",
     "source-map-js": "1.2.2",
     "shell-quote": "1.11.0",
-    "minimatch@>=7.0.0 <11.0.1": "11.0.1",
+    "minimatch@>=7.0.0 <11.0.10": "11.0.10",
     "test-exclude@^7.0.0": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.10"
     },
     "glob@^9.0.0": {
       "minimatch": "8.0.7"

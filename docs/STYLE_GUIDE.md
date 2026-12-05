@@ -290,6 +290,32 @@ heading row is lighter than its rows rather than darker. `table.accent` is the b
 | `status.neutral.background` | `#EFF1F2` | `#242E38` | `#EFF1F2` | `#242E38` |
 | `status.neutral.border` | `#788FA6` | `#A9B4BE` | `#788FA6` | `#A9B4BE` |
 
+#### documentTint
+
+The card colour of a document's details screen, by document type (owner decision, 2026-12-04): GRN orange, dispatch green, invoice black. The same in both brands. To change a document's colour, change its values in `reference.ts` (`document`), keep `text` and `textSecondary` at 4.5:1 on `background`, and update this table.
+
+| Token | Orange light | Orange dark | Sample light | Sample dark |
+|---|---|---|---|---|
+| `documentTint.grn.background` | `#ED6C02` | `#C25700` | `#ED6C02` | `#C25700` |
+| `documentTint.grn.text` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| `documentTint.grn.textSecondary` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| `documentTint.dispatch.background` | `#A8DDB0` | `#14532D` | `#A8DDB0` | `#14532D` |
+| `documentTint.dispatch.text` | `#131E29` | `#F5F6F7` | `#131E29` | `#F5F6F7` |
+| `documentTint.dispatch.textSecondary` | `#334150` | `#E1E5E8` | `#334150` | `#E1E5E8` |
+| `documentTint.invoice.background` | `#1D232A` | `#000000` | `#1D232A` | `#000000` |
+| `documentTint.invoice.text` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` | `#F5F6F7` |
+| `documentTint.invoice.textSecondary` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` | `#A9B4BE` |
+
+Each type also has `accent` (bars, dots and marks on the fill, 3:1: GRN `#FFFFFF`; dispatch `#131E29` light, `#F5F6F7` dark; invoice `#F5F6F7`) and `track` (the unfilled part of a bar: the type's text colour at 20 to 28% opacity). On a document card use only the card's own colours: its fill, its texts, `accent` and `track`. No white panels, status colours or chart colours on the fill.
+
+Named exception (owner decision, 2026-12-04, on trial): in the light theme, white text on the GRN orange is about 3.1:1. It meets 3:1 for the large bold title and figures and is below 4.5:1 for the small labels. The contrast test lists these pairs as the exception; no other pair may go below its minimum.
+
+The dark theme's GRN orange is darker, `#C25700` (owner decision, 2026-12-05): the website orange glares on a dark screen. It keeps the hue, and white text on it is about 4.5:1, so the exception does not apply in the dark theme.
+
+On a details screen the selected tab of the tab row is a filled pill in the document's colour: fill `documentTint.<type>.background`, icon and label `documentTint.<type>.text`, no underline. It hangs from the card: its fill starts at the row's top edge with square top corners and `radius.field` lower corners (an inset pill with four rounded corners when a strip sits between the card and the row). The tab row has no ground of its own: it sits on `background.base`, the same ground as the tab's content, with no line above or below it, so the screen is the document's card on one ground. The other tabs are `text.secondary`; their count badges are solid `status.neutral.text` with `text.inverse` numbers, so the document's colour appears in the row only on the selected tab (its badge: `accent` fill, dark number). The content under the tabs keeps its ordinary cards and colours; the document's colour is not used there.
+
+All three details screens use `background.base` under the card (owner decision, 2026-12-05, after a peach ground was tried and dropped): a tinted ground puts the whole screen in the document's hue and leaves nothing neutral to frame the card. The document's colour marks only the card and the selected tab; orange in the content means a link or a status, as everywhere else. So icon tiles in the content (people, linked documents, amounts) are `status.neutral.background` with a `text.secondary` icon, and a phone number is `text.secondary` text with a call button at the row's end, not an orange link row. The card's summary uses one type set on every document: labels semibold one step above `footnote`, figures as on the GRN card, label over figure.
+
 #### control
 
 | Token | Orange light | Orange dark | Sample light | Sample dark |
@@ -375,6 +401,7 @@ Elevation tokens `shadow[0]` to `shadow[4]`, `interaction.focusWidth` (2), `inte
 | `status.*.element` | Progress bars, dots, chart marks, icons beside a label (3:1) | Body text |
 | `status.*.background` | Tinted container behind status text: banners, message strips, tags | Whole screens |
 | `status.*.border` | Border of a status container, invalid field outline | |
+| `documentTint.<type>.background` / `text` / `textSecondary` | The title tab and summary card of a GRN, dispatch or invoice details screen, and the text on them | Status meaning (the colour says which kind of document, never its state; state stays a `StatusTag` with its word), lists, any other screen |
 | `interaction.focus` | Focus ring, 2 px | |
 | `interaction.pressedOverlay` | Overlay on images and custom fills while pressed | Rows (use `surface.cardPressed`) |
 | `overlay.scrim` | Dim layer behind dialogs and sheets | |
@@ -652,7 +679,7 @@ Rules:
 - **Labels.** Every icon-only button has an `accessibilityLabel` that names the action ("Delete item", not "Trash").
 - **Style.** Outline glyphs by default, filled glyphs for the selected tab and for a selected state.
 - **Tags.** Icons inside caption-sized tags and badges use `iconSize.xs` (12).
-- **Back on headerless screens.** Screens that hide the stack header (OTP, customer order page, object pages with hero headers) draw their own back control: the platform glyph (`chevron-left` on iOS, `arrow-left` on Android) in `brand.tint` with the word "Back", at least `touchTarget` in size. Screens with a stack header put `HeaderBackButton` (`ui/HeaderBackButton.tsx`) in `headerLeft`, so the word Back shows and is translated; never the icon-only native back.
+- **Back on headerless screens.** Screens that hide the stack header (OTP, customer order page, object pages with hero headers) draw their own back control: the platform glyph (`chevron-left` on iOS, `arrow-left` on Android) in `brand.tint` and `iconSize.lg`, alone, with no word beside it (owner decision, 2026-12-04, which replaces the earlier rule that the word "Back" shows), in a pressable at least `touchTarget` in each direction. Its screen-reader label is the translated word "Back". Screens with a stack header put `HeaderBackButton` (`ui/HeaderBackButton.tsx`) in `headerLeft`, never the native back, so every screen has the same glyph, size, colour and spoken label. Only a screen whose control does something other than go back (it passes its own word, such as "Close") shows that word beside the glyph.
 - **One icon set.** Ionicons is not used; the lint guard rejects `react-native-vector-icons` and every `@expo/vector-icons` import except `@expo/vector-icons/MaterialCommunityIcons`.
 
 Standard glyphs:
@@ -1242,7 +1269,7 @@ Customers, Items and Users: the stack header carries the title only; `common/Mas
 
 For one order, GRN, dispatch, invoice, customer, item or sensor.
 
-1. The stack header (`Stack.Screen`) on every object page: `HeaderBackButton` at the start, the title in `headline` (two lines, then "…"), and **Edit** at the end as a text button, for the roles that may edit. The other actions (print, share, create invoice, cancel, deactivate, delete) stay in the Overview tab's actions section. A document (GRN, dispatch, invoice) adds a hero header under it: document type, number, status tag, and two to four key facts.
+1. The stack header (`Stack.Screen`) on every object page: `HeaderBackButton` at the start, the title in `headline` (two lines, then "…"), and **Edit** at the end as a text button, for the roles that may edit. The other actions (print, share, create invoice, cancel, deactivate, delete) stay in the Overview tab's actions section. A document (GRN, dispatch, invoice) uses its own card top instead (`common/DocumentCardTop`, owner decisions 2026-12-04 and 05): the back arrow and **Edit** sit straight on the screen's top, with no squares; between them a title tab in the document's colour (`documentTint`) carries the type and number with the date (" · " between them, dropped at a wrap: number on line 1, date on line 2) and the customer under it (one line, then "…"). The tab joins the summary card below with no line at the join. The summary holds the document's figures as label over figure: GRN "Received", "In stock", "Dispatched", then the stock bar with its legend (the bar hidden at font scale 1.5 and above); dispatch its status tag, then "Items" and "katta"; invoice "Total", then "Items" and "Tax" side by side, stacking only when one does not fit. Screen-reader order: Back, the title (a heading), Edit, the summary in reading order, then the tabs; the stock bar is hidden from the screen reader and its legend speaks for it.
 2. Detail tabs: Overview first, then Items, related documents (GRNs, Dispatches, Invoices), Images, History.
 3. Overview: key-value sections, contact card, notes, actions section.
 4. Edits open the form flow. After saving, return to the object page with a success snackbar.

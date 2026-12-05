@@ -5,7 +5,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { space, typography, type ThemeTokens } from '@/theme/tokens';
 import { useAppDispatch } from '@/store/hooks';
 import { loadGRNData, resetForm } from '@/store/slices/grnFormSlice';
-import { loadGRNData as loadGRNDataService } from '@/features/grn/services/grnFormService';
+import { loadGRNDataForEdit } from '@/features/grn/services/grnFormService';
 import { nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
 import { heldIdOfRoute } from '@/features/holding/heldForm';
 import { loadHeldGrnOf } from '@/features/holding/heldGrn';
@@ -117,7 +117,7 @@ export default function GRNEditLayout() {
         return;
       }
 
-      const result = await loadGRNDataService(id);
+      const result = await loadGRNDataForEdit(id);
       if (request !== loadRequest.current) return;
 
       if (result.success && result.data) {

@@ -25,8 +25,11 @@ export const acceptedAdvisories = {
 // other than a package in `toolingParents`, and, for the root project, by the app itself. See
 // docs/DEPENDENCY_SECURITY.md for who the parents are and the evidence that none of it is in the bundle.
 export const acceptedWithoutRepair = {
-  'GHSA-3g3m-2fjr-6pw4': { package: 'glob', range: '>=9.0.0<=14.0.1', reviewBy: '2026-12-15', reason: 'build and dev tooling only (Expo CLI, config plugins, fingerprint, Metro config, Sentry bundler plugin, Jest, ESLint); not in the app bundle; fixed release 14.0.2 is not reachable through the Expo and Jest versions in use' },
+  'GHSA-3g3m-2fjr-6pw4': { package: 'glob', range: '>=9.0.0<13.0.7', reviewBy: '2026-12-15', reason: 'build and dev tooling only (Expo CLI, config plugins, fingerprint, Metro config, Sentry bundler plugin, Jest, ESLint); not in the app bundle; the dependents ask for glob ^7, ^9, ^10 and ^13 and no fixed release is reachable through the Expo and Jest versions in use' },
+  'GHSA-qxr8-q827-836c': { package: 'glob', range: '>=13.0.5<=14.0.5', reviewBy: '2026-12-15', reason: 'build and dev tooling only, as GHSA-3g3m-2fjr-6pw4; fixed only from glob 14.0.6, a major the dependents do not accept' },
+  'GHSA-c6wh-w8c3-cv3g': { package: 'glob', range: '<=14.0.5', reviewBy: '2026-12-15', reason: 'build and dev tooling only, as GHSA-3g3m-2fjr-6pw4; fixed only from glob 14.0.6, a major the dependents do not accept' },
   'GHSA-g3hv-75wg-m249': { package: 'minimatch', range: '>=7.0.0<11.0.1', nodesEndWith: '/glob/node_modules/minimatch', reviewBy: '2026-12-15', reason: 'only the copies under glob 9 and glob 10 (minimatch 8.0.7 and 9.0.9), which package.json overrides keep because minimatch 11 breaks their RegExp check; build and test tooling only, not in the app bundle; glob itself is accepted; the gate refuses any copy of the package that is not installed under a glob (nodesEndWith)' },
+  'GHSA-c859-jr93-m5j4': { package: 'minimatch', range: '>=7.4.0<=11.0.7', nodesEndWith: '/glob/node_modules/minimatch', reviewBy: '2026-12-15', reason: 'only the copies under glob 9 and glob 10 (minimatch 8.0.7 and 9.0.9), as GHSA-g3hv-75wg-m249; no fixed 8.x or 9.x release, and minimatch 11 breaks their RegExp check; build and test tooling only, not in the app bundle; every other copy is 11.0.10 (package.json overrides)' },
 };
 // The packages that may declare glob or minimatch in the production tree. Each uses it in build, prebuild or
 // tooling code that the app's bundle never imports.

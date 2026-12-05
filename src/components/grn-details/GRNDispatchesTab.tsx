@@ -31,6 +31,7 @@ import { formatPackages, packNoun, packNounCapital, sharedPackaging } from '@/ut
 import {
   ONE_LINE,
   RowChevron,
+  DotLine,
   crowded,
   makeTableStyles,
   nb,
@@ -262,8 +263,8 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
             return (
               <>
                 <Text style={styles.primary}>{item.item_name}</Text>
-                {details !== null ? <Text style={styles.secondary}>{nb(details)}</Text> : null}
-                <Text style={styles.secondary}>{nb(shownCount === null ? `${received} · ${countText}` : received)}</Text>
+                {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
+                <DotLine style={styles.secondary} text={shownCount === null ? `${received} · ${countText}` : received} />
               </>
             );
           },

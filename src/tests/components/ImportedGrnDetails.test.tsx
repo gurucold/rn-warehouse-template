@@ -91,7 +91,6 @@ jest.mock('@/components/grn-details', () => ({
     return (
       <View>
         <Text>{`Overview: ${mockMark(props.imported)}`}</Text>
-        {button('Edit', props.can_edit)}
         {button('Delete', props.can_delete)}
         {button('Edit rates', props.can_edit_rates)}
       </View>
@@ -158,7 +157,8 @@ describe('an imported GRN', () => {
     await mount(grn(true));
     expect(screen.getByText('Hero: imported')).toBeOnTheScreen();
     expect(screen.getByText('Overview: imported')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    // Edit is at the end of the page's own top (WH-471), and an imported GRN is not offered it.
+    expect(screen.queryByRole('button', { name: 'Edit', ...anywhere })).not.toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit rates' })).toBeEnabled();
   });

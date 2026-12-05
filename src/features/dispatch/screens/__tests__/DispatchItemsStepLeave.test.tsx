@@ -7,7 +7,7 @@
  * "Create dispatch" is disabled while an item panel is open.
  */
 import React from 'react';
-import { Platform } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
 import type { MutableRefObject } from 'react';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -213,6 +213,13 @@ const call = async (how: () => unknown) => {
   await act(async () => { await how(); });
 };
 
+// The on-screen keyboard: the step listens to the keyboard's own events (useKeyboardShown), so the tests raise and
+// lower it the way the phone does. Down is the starting state.
+let showHandlers: Array<() => void> = [];
+let hideHandlers: Array<() => void> = [];
+const keyboardUp = () => act(async () => { showHandlers.forEach((h) => h()); });
+const keyboardDown = () => act(async () => { hideHandlers.forEach((h) => h()); });
+
 let back: ReturnType<typeof installHardwareBack>;
 const mount = async (element: React.ReactElement) => {
   await render(element);
@@ -228,6 +235,14 @@ beforeEach(() => {
   mockForm.isChanged = false;
   mockForm.navigateToStep.mockImplementation(async () => true);
   back = installHardwareBack();
+  showHandlers = [];
+  hideHandlers = [];
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: () => void) => {
+    if (name === 'keyboardDidShow') showHandlers.push(handler);
+    if (name === 'keyboardDidHide') hideHandlers.push(handler);
+    return { remove: jest.fn() };
+  }) as never);
   jest.mocked(getGRNDetailByNumber).mockImplementation(async () => {
     const line = mockForm.items[0] ?? saved();
     return {
@@ -284,9 +299,16 @@ describe('saving a line on step 2 (keyboard Next or strip Add/Save)', () => {
     await screen.rerender(<DispatchItemsStep mode="create" />);
     expect(screen.getByTestId('dispatch-review-submit')).toBeEnabled();
 
+    // A panel is open and the keyboard is down: the bar holds that line's Save alone (WH-460, design point 25), so
+    // Create dispatch is not offered at all, and the old note is gone.
     await correct(mockForm.items[0]);
-    expect(screen.getByTestId('dispatch-review-submit')).toBeDisabled();
-    shows('Add or close the open item first.');
+    expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('dispatch-items-bar-add')).toBeOnTheScreen();
+    hides('Add or close the open item first.');
+
+    // With the keyboard up the bar is hidden too: still no Create dispatch to press while the panel is open.
+    await keyboardUp();
+    expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
   });
 
   it('strip Add/Save button saves a new or edited line when quantity is focused', async () => {
@@ -294,6 +316,9 @@ describe('saving a line on step 2 (keyboard Next or strip Add/Save)', () => {
     await mount(<DispatchItemsStep mode="create" />);
     await pickGoods(grnHeader(), lotDetail());
     await fireEvent(bags(), 'focus');
+    // The strip shows only while the on-screen keyboard is up (WH-460): focus alone is not enough.
+    expect(screen.queryByTestId('dispatch-quantity-strip-add')).not.toBeOnTheScreen();
+    await keyboardUp();
     expect(screen.getByTestId('dispatch-quantity-strip-add')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
 
@@ -306,8 +331,10 @@ describe('saving a line on step 2 (keyboard Next or strip Add/Save)', () => {
 
     mockForm.items = [saved()];
     await screen.rerender(<DispatchItemsStep mode="create" />);
+    await keyboardDown();
     await correct(mockForm.items[0]);
     await fireEvent(bags(), 'focus');
+    await keyboardUp();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     await type('8');
     await user.press(screen.getByTestId('dispatch-quantity-strip-add'));

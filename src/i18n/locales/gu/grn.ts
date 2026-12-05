@@ -582,6 +582,7 @@ export const grn: Translation<typeof source> = {
 
   details: {
     titleWithNumber: 'આવક પાવતી {{number}}',
+    titleWithDate: '{{title}} · {{date}}',
     loadFailedTitle: 'આવક પાવતી લોડ કરી શકાઈ નથી',
     loadFailed: 'આવક પાવતી લોડ થઈ શકી નથી. ફરી પ્રયાસ કરો.',
     loadFailedConnection: 'આવક પાવતી લોડ થઈ શકી નથી. તમારું કનેક્શન તપાસો અને ફરી પ્રયાસ કરો.',

@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { LanImage } from '@/components/LanImage';
-import { KeyboardStrip, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
+import { KeyboardStrip, type KeyboardStripHandle, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { useKeyboardShown } from '@/hooks/useKeyboardShown';
 import {
   RemoteAutocompleteInput,
@@ -28,7 +28,7 @@ import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/
 import type { ThemeTokens } from '@/theme/tokens';
 import type { GRNImageData } from '@/store/slices/grnFormSlice';
 import { searchItems } from '@/services/item-search-service';
-import { parseReceiptQuantity } from '@/features/grn/schemas/grnValidation';
+import { parseReceiptQuantity, parseReceiptWeight } from '@/features/grn/schemas/grnValidation';
 
 import { showAlert } from '@/utils/alert';
 import { buildRackValue, parseRackValue, type RackPresets } from '../rackPresets';
@@ -315,8 +315,8 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const [itemStrip, setItemStrip] = useState<AutocompleteStripState<FoundItem>>(NO_ITEM_STRIP);
         const [rackPart, setRackPart] = useState<RackPart>('rack');
         const pendingRackPart = useRef<RackPart | null>(null);
-        // Where the chosen chip of a part sits in the strip's row (see renderChip).
-        const [chosenChipX, setChosenChipX] = useState<{ part: 'floor' | 'chamber'; x: number } | null>(null);
+        // The Floor / Chamber strip's row, told where the chosen chip sits (see renderChip).
+        const rackStripRef = useRef<KeyboardStripHandle>(null);
 
         // A field's border: the error colour while it has an error, also with
         // the cursor in it (the worker is sent there to fix it), else the focus
@@ -361,8 +361,11 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         useEffect(() => {
             requiredErrorsRef.current = () => {
                 const errors: Record<string, string> = {};
-                // A locked weight cannot be changed here, so it is not asked for.
-                if (!isWeightLocked && !(Number(currentItem.weight) > 0)) {
+                // A locked weight cannot be changed here, so it is not asked for. Only a blank or a zero weight is
+                // "required"; a negative, a decimal or text gets the schema's own message.
+                const weightText = String(currentItem.weight ?? '').trim();
+                const weightMissing = weightText === '' || parseReceiptWeight(weightText) === 0 || Number(weightText) === 0;
+                if (!isWeightLocked && weightMissing) {
                     errors.weight = tr('validation.required', { field: tr('common.weightEach') });
                 }
                 const missing: 'floor' | 'chamber' | null =
@@ -450,13 +453,10 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             ) : null;
 
         // The chosen chip tells where it sits in the strip's row, so the strip opens with it in view.
-        const renderChip = (option: string, selected: boolean, onPress: () => void, group: string, part: 'floor' | 'chamber') => (
+        const renderChip = (option: string, selected: boolean, onPress: () => void, group: string) => (
             <Pressable
                 key={option}
-                onLayout={selected ? (e) => {
-                    const x = Math.round(e.nativeEvent.layout.x);
-                    setChosenChipX((prev) => (prev?.part === part && prev.x === x ? prev : { part, x }));
-                } : undefined}
+                onLayout={selected ? (e) => rackStripRef.current?.revealX(Math.round(e.nativeEvent.layout.x)) : undefined}
                 style={({ pressed }) => [
                     styles.chip,
                     styles.stripChip,
@@ -531,14 +531,14 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     key={stripPart}
                     caption={floorPart ? tr('grn.item.floor') : tr('common.chamber')}
                     singleChoice
-                    revealX={chosenChipX?.part === stripPart ? chosenChipX.x : undefined}
+                    ref={rackStripRef}
                     testID="grn-keyboard-strip"
                 >
                     {floorPart
                         ? rackPresets.floor.map((floor) =>
-                            renderChip(floor, selectedFloor === floor, () => handleFloorSelect(floor), tr('grn.item.floor'), 'floor'))
+                            renderChip(floor, selectedFloor === floor, () => handleFloorSelect(floor), tr('grn.item.floor')))
                         : rackPresets.chamber.map((chamber) =>
-                            renderChip(chamber, selectedChamber === chamber, () => handleChamberSelect(chamber), tr('common.chamber'), 'chamber'))}
+                            renderChip(chamber, selectedChamber === chamber, () => handleChamberSelect(chamber), tr('common.chamber')))}
                 </KeyboardStrip>
             );
         } else if (!blockedNotice && focusedField === 'package_mark' && !!currentItem.package_mark?.trim()) {

@@ -14,6 +14,7 @@ import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+import { flatCardEdge } from '@/components/common/documentContent';
 import { savedInvoiceAmounts, formatInvoiceAmount, formatInvoiceDeduction } from '@/utils/invoiceCalculations';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { ChargingRuleLine } from '@/features/charging/ChargingRuleLine';
@@ -53,6 +54,8 @@ const makeStyles = (t: ThemeTokens) => ({
   content: { paddingHorizontal: layout.marginCompact, paddingTop: space.md },
   bottomSpacer: { height: space.xxxl },
   sectionHeader: { paddingTop: space.lg, paddingBottom: space.sm },
+  // The tab's first heading: the content's own space.md already stands under the tab row.
+  sectionHeaderFirst: { paddingTop: 0 },
   sectionHeaderText: {
     ...typography.footnote,
     color: t.text.secondary,
@@ -64,7 +67,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRadius: radius.card,
     marginBottom: space.md,
     overflow: 'hidden' as const,
-    ...t.shadow[2],
+    // Flat under the document's tabs: the card above is the only raised thing on the screen.
+    ...flatCardEdge(t),
   },
   cardHeader: {
     flexDirection: 'row' as const,
@@ -80,7 +84,8 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     marginRight: space.md,
-    backgroundColor: t.brand.subtle,
+    // Icon tiles in a details screen's content are neutral: orange there means only a link or a status.
+    backgroundColor: t.status.neutral.background,
   },
   cardTitle: { ...typography.headline, color: t.text.primary, flex: 1 },
   breakdownContainer: { paddingHorizontal: space.lg, paddingVertical: space.sm },
@@ -155,8 +160,8 @@ type Styles = ReturnType<typeof makeStyles>;
 // ============================================================================
 // SUB-COMPONENTS
 // ============================================================================
-const SectionHeader = ({ title, styles }: { title: string; styles: Styles }) => (
-  <View style={styles.sectionHeader}>
+const SectionHeader = ({ title, styles, first = false }: { title: string; styles: Styles; first?: boolean }) => (
+  <View style={[styles.sectionHeader, first && styles.sectionHeaderFirst]}>
     <Text style={styles.sectionHeaderText} accessibilityRole="header">{title}</Text>
   </View>
 );
@@ -254,11 +259,11 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* SECTION: CHARGES BREAKDOWN */}
-      <SectionHeader title={tr('invoice.breakdown.chargesBreakdown')} styles={styles} />
+      <SectionHeader title={tr('invoice.breakdown.chargesBreakdown')} styles={styles} first />
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.avatar}>
-            <Icon name="chart-pie" size={iconSize.lg} color={t.brand.tint} />
+            <Icon name="chart-pie" size={iconSize.lg} color={t.text.secondary} />
           </View>
           <Text style={styles.cardTitle}>{tr('invoice.breakdown.savedAmounts')}</Text>
         </View>

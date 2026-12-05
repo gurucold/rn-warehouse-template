@@ -1,19 +1,20 @@
 /**
  * DispatchHeroHeader Component (SAP Fiori object header)
  *
- * Object page header on surface.card (docs/STYLE_GUIDE.md §13.8):
- * document type, number, customer and date, then key facts
- * (items and bags), and the status tag. Never brand-filled.
+ * Object page header on the dispatch's card colour (documentTint.dispatch,
+ * docs/STYLE_GUIDE.md §13.8): the status tag, then the key facts (items and
+ * bags) straight on the card as label over figure, in the GRN card's type and
+ * the tint's own colours. The number, date and customer are on the card's tab
+ * above it, the screen's heading. Never brand-filled.
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
-import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, layout, radius, space, typography } from '@/theme/tokens';
+import { View, Text, useWindowDimensions } from 'react-native';
+import { useThemedStyles } from '@/hooks/useTheme';
+import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatPackages, packLabel } from '@/utils/packagingWord';
-import { formatCount, formatDate, formatNumber, toDate } from '@/utils/formatters';
+import { formatCount, formatNumber } from '@/utils/formatters';
 import { t as tr } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { StatusTag } from '@/components/ui/StatusTag';
@@ -24,14 +25,11 @@ import { getDispatchStatus } from '@/utils/dispatchStatus';
 // ============================================================================
 
 interface DispatchHeroHeaderProps {
-  disp_no: string;
-  date: string;
   total_items: number;
   total_quantity: number;
   /** What every line is counted in (Bag, Box, Crate); omitted counts bags. */
   packaging?: string;
-  customer_name?: string;
-  /** Imported from the previous system (migration 191): an Imported tag under the subtitle. */
+  /** Imported from the previous system (migration 191): an Imported tag under the status tag. */
   imported?: boolean;
 }
 
@@ -42,66 +40,34 @@ export const HEADER_TEXT_CAP = 1.5;
 
 const makeStyles = (t: ThemeTokens) => ({
   surface: {
-    backgroundColor: t.surface.card,
+    backgroundColor: t.documentTint.dispatch.background,
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.md,
     paddingBottom: space.lg,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.border.divider,
+    // The body of a card whose head, a tab in the same colour, holds the screen's title above it (DocumentCardTop).
+    // No top edge line here (DocumentCardTop draws it outside the tab) and none at the bottom, where the card meets
+    // the tab row.
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
   },
-  titleRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    justifyContent: 'space-between' as const,
-    gap: space.sm,
-  },
-  titleBlock: { flex: 1 },
-  tag: { marginTop: space.xs },
-  docType: {
-    ...typography.footnote,
-    color: t.text.secondary,
-  },
-  number: {
-    ...typography.title2,
-    color: t.text.primary,
-    fontVariant: ['tabular-nums' as const],
-  },
-  importedTag: { marginTop: space.sm },
-  subtitle: {
-    ...typography.subhead,
-    color: t.text.secondary,
-    marginTop: space.xxs,
-  },
+  tag: { marginBottom: space.sm },
   statsContainer: {
     flexDirection: 'row' as const,
     gap: space.sm,
     marginTop: space.md,
   },
-  statChip: {
-    flex: 1,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: space.sm,
-    backgroundColor: t.background.base,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.button,
-  },
-  statContent: {
-    flex: 1,
-  },
+  stat: { flex: 1 },
+  // The GRN card's type (GRNHeroHeader): labels semibold subhead, figures title3, label over figure.
+  statLabel: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.dispatch.textSecondary },
   statValue: {
-    ...typography.headline,
-    color: t.text.primary,
+    ...typography.title3,
+    color: t.documentTint.dispatch.text,
     fontVariant: ['tabular-nums' as const],
   },
-  subtitleCompact: { marginTop: 0 },
   surfaceCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   statsCompact: { marginTop: space.sm },
-  statLabel: {
-    ...typography.caption1,
-    color: t.text.secondary,
-  },
+  // Right under the status tag, whose own bottom margin is the gap.
+  statsUnderStatus: { marginTop: 0 },
 });
 
 // ============================================================================
@@ -109,71 +75,48 @@ const makeStyles = (t: ThemeTokens) => ({
 // ============================================================================
 
 export const DispatchHeroHeader: React.FC<DispatchHeroHeaderProps> = ({
-  disp_no,
-  date,
   total_items,
   total_quantity,
   packaging,
-  customer_name,
   imported = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
-  const t = useTokens();
   const compact = useWindowDimensions().fontScale >= COMPACT_FONT_SCALE;
 
   // Ensure all numeric values are valid numbers (handle null/undefined)
   const safeItems = Number(total_items) || 0;
   const safeQuantity = Number(total_quantity) || 0;
-  const dateLabel = toDate(date) ? formatDate(date) : '';
   const status = getDispatchStatus({ total_qty: safeQuantity });
-  const subtitle = [customer_name, dateLabel].filter(Boolean).join(' · ');
 
   return (
-    <View style={[styles.surface, compact && styles.surfaceCompact]}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleBlock}>
-          {/* From the compact scale the title bar ("Dispatch <number>") already shows these two. */}
-          {!compact && <Text style={styles.docType} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{tr('common.dispatch')}</Text>}
-          {!compact && !!disp_no && (
-            <Text style={styles.number} accessibilityRole="header" maxFontSizeMultiplier={HEADER_TEXT_CAP}>
-              {disp_no}
-            </Text>
-          )}
-          {!!subtitle && <Text style={[styles.subtitle, compact && styles.subtitleCompact]} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{subtitle}</Text>}
-        </View>
-        <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
-      </View>
+    // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
+    <View style={[styles.surface, compact && styles.surfaceCompact]} collapsable={false}>
+      <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
 
-      {imported ? <ImportedTag style={styles.importedTag} testID="dispatch-imported-tag" /> : null}
+      {imported ? <ImportedTag testID="dispatch-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.statsContainer, compact && styles.statsCompact]}>
+      <View style={[styles.statsContainer, compact && styles.statsCompact, !imported && styles.statsUnderStatus]}>
         <View
-          style={styles.statChip}
+          style={styles.stat}
           accessible
           accessibilityLabel={formatCount(safeItems, 'item')}
         >
-          <Icon name="cube-outline" size={iconSize.md} color={t.icon.secondary} />
-          <View style={styles.statContent}>
-            <Text style={styles.statValue} maxFontSizeMultiplier={HEADER_TEXT_CAP} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-              {formatNumber(safeItems)}
-            </Text>
-            <Text style={styles.statLabel} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{tr('dispatch.count.itemsLabel', { count: safeItems })}</Text>
-          </View>
+          <Text style={styles.statLabel} numberOfLines={1} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{tr('dispatch.count.itemsLabel', { count: safeItems })}</Text>
+          <Text style={styles.statValue} maxFontSizeMultiplier={HEADER_TEXT_CAP} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+            {formatNumber(safeItems)}
+          </Text>
         </View>
 
         <View
-          style={styles.statChip}
+          style={styles.stat}
           accessible
           accessibilityLabel={tr('dispatch.details.bagsDispatched', { bags: formatPackages(safeQuantity, packaging) })}
         >
-          <Icon name="truck-delivery-outline" size={iconSize.md} color={t.icon.secondary} />
-          <View style={styles.statContent}>
-            <Text style={styles.statValue} maxFontSizeMultiplier={HEADER_TEXT_CAP} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-              {formatNumber(safeQuantity)}
-            </Text>
-            <Text style={styles.statLabel} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{packLabel(safeQuantity, packaging)}</Text>
-          </View>
+          <Text style={styles.statLabel} numberOfLines={1} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{packLabel(safeQuantity, packaging)}</Text>
+          <Text style={styles.statValue} maxFontSizeMultiplier={HEADER_TEXT_CAP} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+            {formatNumber(safeQuantity)}
+          </Text>
         </View>
       </View>
     </View>

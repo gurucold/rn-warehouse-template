@@ -29,6 +29,7 @@ import { formatPackages } from '@/utils/packagingWord';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { t as tr } from '@/i18n';
 import {
+  DotLine,
   ONE_LINE,
   RowChevron,
   crowded,
@@ -246,7 +247,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             return (
               <>
                 <Text style={removed ? [styles.primary, { color: t.text.secondary }] : styles.primary}>{item.item_name}</Text>
-                {details !== null ? <Text style={styles.secondary}>{nb(details)}</Text> : null}
+                {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
                 {stacked ? <Text style={styles.secondary}>{nb(tr('grn.stock.receivedCount', { quantity: formatNumber(item.qty) }))}</Text> : null}
                 {tag ? <StatusTag status={tag.status} label={tag.label} icon={tag.icon} style={own.tag} /> : null}
                 <UnsentLotLines lotId={String(item.id)} removed={removed} />
@@ -388,9 +389,10 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         <RowChevron expandable={false} expanded={false} />
         <View style={styles.grow}>
           <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
-          <Text style={styles.secondary}>
-            {nb(stacked ? `${lineCount} · ${tr('grn.stock.receivedCount', { quantity: formatNumber(totals.received) })}` : lineCount)}
-          </Text>
+          <DotLine
+            style={styles.secondary}
+            text={stacked ? `${lineCount} · ${tr('grn.stock.receivedCount', { quantity: formatNumber(totals.received) })}` : lineCount}
+          />
         </View>
         {!stacked ? <Text style={[styles.numberStrong, { width }]} {...ONE_LINE}>{formatNumber(totals.received)}</Text> : null}
         <Text style={[styles.numberStrong, { width }]} {...ONE_LINE}>{formatNumber(totals.stock)}</Text>

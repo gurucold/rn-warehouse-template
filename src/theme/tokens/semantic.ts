@@ -37,6 +37,19 @@ export interface StatusTokens {
   border: string;
 }
 
+export interface DocumentTintTokens {
+  /** Fill of the title tab and the summary card. */
+  background: string;
+  /** Titles and figures on the fill (4.5:1). */
+  text: string;
+  /** Labels and second lines on the fill (4.5:1). */
+  textSecondary: string;
+  /** Bars, dots and marks on the fill (3:1). */
+  accent: string;
+  /** The unfilled part of a bar on the fill. */
+  track: string;
+}
+
 export interface ShadowToken {
   shadowColor: string;
   shadowOffset: { width: number; height: number };
@@ -133,6 +146,12 @@ export interface ThemeTokens {
     positive: StatusTokens;
     informative: StatusTokens;
     neutral: StatusTokens;
+  };
+  /** Card colour of a document's details screen, by document type. Never a status. */
+  documentTint: {
+    grn: DocumentTintTokens;
+    dispatch: DocumentTintTokens;
+    invoice: DocumentTintTokens;
   };
   /** Switches, sliders and similar controls. */
   control: {
@@ -295,6 +314,11 @@ export function buildTokens(brand: Brand, mode: Mode): ThemeTokens {
       positive: { ...h.positive },
       informative: { ...h.informative },
       neutral: { ...h.neutral },
+    },
+    documentTint: {
+      grn: { ...h.document.grn },
+      dispatch: { ...h.document.dispatch },
+      invoice: { ...h.document.invoice },
     },
     control: {
       thumb: '#FFFFFF',

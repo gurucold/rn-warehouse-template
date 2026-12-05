@@ -29,6 +29,7 @@ import { itemTotals, type DispatchItem } from './dispatchDetailsModel';
 import {
   CUT_LINE,
   ONE_LINE,
+  DotLine,
   crowded,
   makeTableStyles,
   nb,
@@ -241,7 +242,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
       >
         <View style={styles.grow}>
           <Text style={styles.primaryStrong}>{tr('dispatch.details.table.total')}</Text>
-          <Text style={styles.secondary}>{nb(stacked ? `${lineCount} · ${grnCount}` : lineCount)}</Text>
+          <DotLine style={styles.secondary} text={stacked ? `${lineCount} · ${grnCount}` : lineCount} />
         </View>
         {!stacked ? (
           <View style={{ width: grnWidth }}>

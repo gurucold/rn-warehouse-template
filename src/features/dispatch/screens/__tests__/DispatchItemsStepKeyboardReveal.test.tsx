@@ -111,19 +111,24 @@ it('Dispatch Items: shows the over-stock error line under the quantity field', a
   expect(screen.getByText(/^Enter 40 bags or fewer/)).toBeOnTheScreen();
 });
 
-it('Dispatch Items: hides the bottom bar and open-item note while the keyboard is up, and restores them on hide', async () => {
-  expect(screen.getByTestId('dispatch-review-submit')).toBeOnTheScreen();
-  expect(screen.getByTestId('dispatch-items-finish-open')).toBeOnTheScreen();
+it('Dispatch Items: shows the open item\'s Add alone in the bottom bar while the keyboard is down, hides the bar while it is up, and restores it on hide', async () => {
+  // WH-460 (design point 25): panel open, keyboard down: the bar holds the item's Add alone. Create dispatch and the
+  // old "Add or close the open item first." note are gone.
+  expect(screen.getByTestId('dispatch-items-bar-add')).toBeOnTheScreen();
+  expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('dispatch-items-finish-open')).not.toBeOnTheScreen();
 
   await act(async () => { showHandlers.forEach((h) => h({ endCoordinates: { screenY: 1350, height: 800 } })); });
 
+  expect(screen.queryByTestId('dispatch-items-bar-add')).not.toBeOnTheScreen();
   expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
   expect(screen.queryByTestId('dispatch-items-finish-open')).not.toBeOnTheScreen();
 
   await act(async () => { hideHandlers.forEach((h) => h({})); });
 
-  expect(screen.getByTestId('dispatch-review-submit')).toBeOnTheScreen();
-  expect(screen.getByTestId('dispatch-items-finish-open')).toBeOnTheScreen();
+  expect(screen.getByTestId('dispatch-items-bar-add')).toBeOnTheScreen();
+  expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('dispatch-items-finish-open')).not.toBeOnTheScreen();
 });
 
 it('Dispatch Items: notes a drag on its scroll view (useRevealScrollRef), so a moved bar does not scroll back', () => {

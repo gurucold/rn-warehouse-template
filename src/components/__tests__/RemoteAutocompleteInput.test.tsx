@@ -160,3 +160,38 @@ it('gives its text field the cursor through a ref (focus), and lets go of it (bl
   await act(() => ref.current!.blur());
   expect(proto.blur).toHaveBeenCalledTimes(1);
 });
+
+describe('WH-451: text follows the value prop, and the strip callback lives in a ref', () => {
+  const fieldWith = (value: string, extra: Partial<React.ComponentProps<typeof RemoteAutocompleteInput<Item>>> = {}) => (
+    <RemoteAutocompleteInput<Item> value={value} fetchData={async () => []} onSelect={jest.fn()}
+      renderItem={item => <Text>{item.name}</Text>} keyExtractor={item => item.id} {...extra} />
+  );
+
+  it('shows the new value when it changes, and A -> B -> A after typing shows A, not the old typed text', async () => {
+    const user = newUser();
+    await render(fieldWith('Alpha'));
+    expect(field()).toHaveDisplayValue('Alpha');
+    await user.type(field(), 'x');
+    expect(field()).toHaveDisplayValue('Alphax');
+
+    await screen.rerender(fieldWith('Beta'));
+    expect(field()).toHaveDisplayValue('Beta');
+    await screen.rerender(fieldWith('Alpha'));
+    expect(field()).toHaveDisplayValue('Alpha');
+  });
+
+  it('on leaving, tells the callback of the latest render that the strip is empty, and not the first one', async () => {
+    const first = jest.fn();
+    const second = jest.fn();
+    await render(fieldWith('', { suggestionPlacement: 'strip', onStripChange: first }));
+    await screen.rerender(fieldWith('', { suggestionPlacement: 'strip', onStripChange: second }));
+    const firstCalls = first.mock.calls.length;
+    const secondCalls = second.mock.calls.length;
+
+    await screen.unmount();
+
+    expect(first).toHaveBeenCalledTimes(firstCalls);
+    expect(second).toHaveBeenCalledTimes(secondCalls + 1);
+    expect(second.mock.calls[secondCalls][0]).toMatchObject({ active: false, loading: false, items: [], query: '' });
+  });
+});

@@ -7,6 +7,7 @@
 import React from 'react';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { MemoizedOrderItem } from '@/components/list-items/MemoizedOrderItem';
+import { OrderItemsPanel } from '@/components/list-items/OrderItemsPanel';
 import { OrderService } from '@/services/order-service';
 import { t } from '@/i18n';
 import type { Order } from '@/types/order.types';
@@ -48,9 +49,14 @@ async function draw(expanded = true) {
   for (let i = 0; i < 5; i += 1) await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
 }
 
+let warned: jest.SpyInstance;
+let errored: jest.SpyInstance;
+
 beforeEach(() => {
   jest.clearAllMocks();
-  for (const method of ['log', 'warn', 'error'] as const) jest.spyOn(console, method).mockImplementation(() => {});
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  warned = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  errored = jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -127,5 +133,47 @@ describe('Unified order card of a deactivated business', () => {
     expect(texts()).not.toContain('Deactivated');
     await screen.rerender(<MemoizedOrderItem order={withActive(false)} onPress={onPress} onToggleExpand={onToggleExpand} expanded={false} />);
     expect(texts()).toContain('Deactivated');
+  });
+});
+
+describe('WH-450: a late answer after the panel is gone', () => {
+  const panel = (onShortItems: jest.Mock) => <OrderItemsPanel order={order} onShortItems={onShortItems} />;
+  const flush = async () => { for (let i = 0; i < 3; i += 1) await act(async () => new Promise(resolve => setTimeout(resolve, 0))); };
+
+  it('a late answer reports no short items and logs nothing', async () => {
+    let answer!: (value: unknown) => void;
+    getOrderWithItems.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const onShortItems = jest.fn();
+    await render(panel(onShortItems));
+    expect(getOrderWithItems).toHaveBeenCalledTimes(1);
+    await screen.unmount();
+    await act(async () => { answer({ success: true, data: { ...order, items: lines } }); });
+    await flush();
+    expect(onShortItems).not.toHaveBeenCalled();
+    expect(warned).not.toHaveBeenCalled();
+    expect(errored).not.toHaveBeenCalled();
+  });
+
+  it('a late failure logs nothing and reports nothing', async () => {
+    let fail!: (reason: unknown) => void;
+    getOrderWithItems.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    const onShortItems = jest.fn();
+    await render(panel(onShortItems));
+    await screen.unmount();
+    await act(async () => { fail(new Error('Network request failed')); });
+    await flush();
+    expect(onShortItems).not.toHaveBeenCalled();
+    expect(warned).not.toHaveBeenCalled();
+    expect(errored).not.toHaveBeenCalled();
+  });
+
+  it('while mounted the lines show, the spinner ends and the short count is reported', async () => {
+    getOrderWithItems.mockResolvedValue({ success: true, data: { ...order, items: lines } });
+    const onShortItems = jest.fn();
+    await render(panel(onShortItems));
+    await flush();
+    expect(screen.getByText('Example Potatoes')).toBeOnTheScreen();
+    expect(onShortItems).toHaveBeenCalledWith('order-1', 0);
+    expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
   });
 });

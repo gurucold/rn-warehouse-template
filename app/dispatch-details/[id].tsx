@@ -12,8 +12,8 @@
  * - 44pt minimum touch targets
  */
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { View, Text, Platform, Pressable } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Platform } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
@@ -23,7 +23,8 @@ import { useFocusEffect } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
-import { Button } from '@/components/ui/Button';
+import { DocumentCardTop } from '@/components/common/DocumentCardTop';
+import { DocumentContent } from '@/components/common/documentContent';
 import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
@@ -61,6 +62,7 @@ import { deleteDispatchImage, uploadDispatchImage } from '@/features/dispatch/se
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
 import { t as tr, formatIdentifier } from '@/i18n';
+import { formatDate, formatSpokenDate } from '@/utils/formatters';
 import { serverText } from '@/utils/serverText';
 import { loadFailureText } from '@/utils/loadFailureText';
 import { photoAddFailure } from '@/utils/photoUploadError';
@@ -94,6 +96,7 @@ const makeStyles = (t: ThemeTokens) => ({
   tabContent: {
     flex: 1,
   },
+  // The native bar's title on the loading, not found and failed pages.
   headerTitle: {
     ...typography.headline,
     color: t.text.primary,
@@ -132,6 +135,8 @@ function DispatchDetailScreenOnline() {
   // The delete got no answer and the server is asked whether the dispatch is gone (owner rule D22): the page is locked,
   // and the Back key and button ask before they leave. Stopped when the person leaves.
   const [isCheckingDelete, setIsCheckingDelete] = useState(false);
+  // The height of the strip between the card and the tab row: none when nothing is drawn there.
+  const [stripHeight, setStripHeight] = useState(0);
   const deleteAbortRef = useRef<AbortController | null>(null);
   // The first tap on Edit until this screen is in front again: a second tap would open the edit form twice.
   const isOpeningEdit = useRef(false);
@@ -443,7 +448,9 @@ function DispatchDetailScreenOnline() {
         <Stack.Screen
           options={{
             title: !loading && !error ? tr('dispatch.details.notFoundTitle') : tr('common.dispatch'),
-            headerBackTitle: tr('common.back'),
+            // Options merge: the loaded page's two-line title must not stay when a later read ends here.
+            headerTitle: undefined,
+            headerLeft: () => <HeaderBackButton />,
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
             headerShadowVisible: false,
@@ -591,62 +598,69 @@ function DispatchDetailScreenOnline() {
     needsConnection: img.needs_connection === true,
   }));
 
+  // The bar's first line is the title and the dispatch date; the customer is on the line under it.
+  const screenTitle = [tr('common.dispatch'), formatIdentifier(dispatch.disp_no)].filter(Boolean).join(' ');
+  const writtenDate = formatDate(dispatch.disp_date);
+  const shownDate = writtenDate === '—' ? '' : writtenDate;
+  const customerName = dispatch.customer_details?.name?.trim() ?? '';
+  // No-break spaces inside the title and before the "·": when both do not fit, the date alone goes below.
+  const noBreak = String.fromCharCode(160);
+  const titleLine = shownDate
+    ? tr('dispatch.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
+    : screenTitle;
+  const headingLabel = [screenTitle, shownDate ? formatSpokenDate(dispatch.disp_date) : '', customerName].filter(Boolean).join(', ');
+
   return (
     <>
       <Stack.Screen
         options={{
-          headerShown: true,
-          headerStyle: { backgroundColor: t.surface.header },
-          headerShadowVisible: false,
-          headerTintColor: t.brand.tint,
-          headerTitleAlign: 'center',
+          // The page draws its own top (DocumentCardTop); the loading, not found and failed pages set the bar back.
+          headerShown: false,
+          title: screenTitle,
           // Not while a delete runs (the swipe back, and the button below)
           gestureEnabled: !isDeleting,
-          // Custom back button to ensure it always works; while a delete runs it does nothing, or warns first when
-          // the server is asked what became of a delete that got no answer
-          headerLeft: () => (
-            <HeaderBackButton onPress={isCheckingDelete ? leaveWhileChecking : isDeleting ? () => {} : undefined} />
-          ),
-          // Edit is at the end of the header, so it can be reached from any tab.
-          headerRight: () =>
-            canUpdate && !isDeleted && dispatch.imported !== true ? (
-              <Button
-                type="tertiary"
-                onPress={handleEditDispatch}
-                disabled={isDeleting || isCheckingDelete}
-              >
-                {tr('common.edit')}
-              </Button>
-            ) : null,
-          headerTitle: () => (
-            <Text style={styles.headerTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
-              {[tr('common.dispatch'), formatIdentifier(dispatch.disp_no)].filter(Boolean).join(' ')}
-            </Text>
-          ),
         }}
       />
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
+
+      {/* Outside the locked page, so Back still asks while the answer of a delete is being checked. */}
+      <DocumentCardTop
+        kind="dispatch"
+        // Back always works; while a delete runs it does nothing, or warns first when the server is asked what became
+        // of a delete that got no answer
+        onBack={isCheckingDelete ? leaveWhileChecking : isDeleting ? () => {} : undefined}
+        titleLine={titleLine}
+        subtitle={customerName}
+        headingLabel={headingLabel}
+        // Edit is at the end of the top, so it can be reached from any tab.
+        endAction={
+          canUpdate && !isDeleted && dispatch.imported !== true
+            ? { label: tr('common.edit'), onPress: handleEditDispatch, disabled: isDeleting || isCheckingDelete }
+            : null
+        }
+        summary={
+          <DispatchHeroHeader
+            total_items={statistics.total_items}
+            total_quantity={statistics.total_dispatched_qty}
+            packaging={itemTotals(items).packaging}
+            imported={dispatch.imported === true}
+          />
+        }
+      />
 
       {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
       <View
         style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
         pointerEvents={isCheckingDelete ? 'none' : 'auto'}
       >
-        {/* Hero Header - Quick Stats Only */}
-        <DispatchHeroHeader
-          disp_no={dispatch.disp_no}
-          date={dispatch.disp_date}
-          total_items={statistics.total_items}
-          total_quantity={statistics.total_dispatched_qty}
-          packaging={itemTotals(items).packaging}
-          customer_name={dispatch.customer_details?.name}
-          imported={dispatch.imported === true}
-        />
-
-        {isCheckingDelete ? <LostAnswerStrip kind="delete" testID="dispatch-details-checking-delete" /> : null}
+        {/* Measured: with anything drawn here the selected tab does not hang from the card. */}
+        <View onLayout={e => setStripHeight(e.nativeEvent.layout.height)}>
+          {isCheckingDelete ? <LostAnswerStrip kind="delete" testID="dispatch-details-checking-delete" /> : null}
+        </View>
 
         {/* Tab Navigator */}
         <DispatchTabNavigator
+          belowStrip={stripHeight > 0}
           activeTab={activeTab}
           onTabChange={setActiveTab}
           item_count={items.length}
@@ -656,6 +670,7 @@ function DispatchDetailScreenOnline() {
         />
 
         {/* Tab Content */}
+        <DocumentContent>
         <View style={styles.tabContent}>
           {activeTab === 'overview' && (
             <DispatchOverviewTab
@@ -707,6 +722,7 @@ function DispatchDetailScreenOnline() {
             <DispatchInvoicesTab invoices={invoiceTable} onViewInvoice={handleViewInvoice} amountsNeedConnection={amountsNeedServer} />
           )}
         </View>
+        </DocumentContent>
       </View>
 
       {/* Image Overlay */}

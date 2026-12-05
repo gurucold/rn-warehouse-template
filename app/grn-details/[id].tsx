@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, Platform } from 'react-native';
+import { View, Platform } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
@@ -28,6 +28,7 @@ import {
   photoPathsOf,
   removeGRNPhotoFiles,
   RpcGrnDetails,
+  withPhotoLink,
 } from '@/services/grn-detail-service';
 import { generateGRNPDF, pdfRefusalText } from '@/services/pdf-service';
 import { printGRNRange, printFailureMessage } from '@/services/print-service';
@@ -62,10 +63,11 @@ import {
 } from '@/components/grn-details';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { DocumentCardTop } from '@/components/common/DocumentCardTop';
+import { DocumentContent } from '@/components/common/documentContent';
 import { parseOrderEffects, previewDeleteGrn, withOrderEffects } from '@/services/orderEffects';
-import { iconSize, radius, space, typography } from '@/theme/tokens';
+import { space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { Button } from '@/components/ui/Button';
 import { subscribeCopyChanges } from '@/features/phone-copy/copyChanges';
 import type { EntityName } from '@/features/phone-copy/copySchema';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
@@ -74,7 +76,7 @@ import { deleteGRNImage, uploadGRNImage } from '@/features/grn/services/imageUpl
 
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
-import { formatCount } from '@/utils/formatters';
+import { formatCount, formatDate, formatSpokenDate } from '@/utils/formatters';
 import { sharedPackaging } from '@/utils/packagingWord';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { serverText, failureText } from '@/utils/serverText';
@@ -95,6 +97,7 @@ import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentAc
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
 const log = createLogger('grn');
+
 const makeStyles = (t: ThemeTokens) => ({
   container: {
     flex: 1,
@@ -109,16 +112,19 @@ const makeStyles = (t: ThemeTokens) => ({
   tabContent: {
     flex: 1,
   },
+  // Everything under the card top: locked while a delete's answer is checked.
+  lockedPage: { flex: 1 },
   // Full-screen error and not-found states (style guide §13.6)
   // Header back button
   // Custom back button (same on every headerless screen): platform glyph,
-  // brand.tint, the word "Back", at least touchTarget in size (§8)
+  // brand.tint, no word beside it, at least touchTarget in size (§8)
   // Native stack titles accept only font size, weight and colour.
   headerTitle: {
     fontSize: typography.headline.fontSize,
     fontWeight: typography.headline.fontWeight,
     color: t.text.primary,
   },
+  // The loaded page draws its own top (DocumentCardTop); the loading, not found and failed pages keep the native bar.
   editNote: {
     paddingHorizontal: space.lg,
   },
@@ -225,6 +231,8 @@ function GRNDetailScreen() {
   const unsentOverlay = useUnsentOverlay();
   // WH-303: marking the replaced entries as checked (administrators), and whether that is being sent.
   const [markingChecked, setMarkingChecked] = useState(false);
+  // The height of the strips between the card and the tab row: strips that show nothing have none.
+  const [stripsHeight, setStripsHeight] = useState(0);
   // WH-303: with a server that takes the edit as field changes, Edit works with no connection (the form reads the phone copy).
   const editNeedsConnection = newDocument.isNew || (phoneNeedsConnection && !(hasCapability('sync') && backendHasFeature('grnFieldChanges')));
   // Edit of an unsent GRN works offline while waiting, and is disabled while being sent (Design 10.3, 10.6 DQ4).
@@ -378,6 +386,16 @@ function GRNDetailScreen() {
       if (result.success && result.data) {
         setData(result.data);
         setError(null);
+        // WH-456: a photo not kept on the phone is a frame now; its link fills it when it arrives. A refresh, another
+        // GRN or leaving the page aborts this controller, and a link for a photo this page does not hold changes nothing.
+        result.photoLinks?.((imageId, url) => {
+          if (controller.signal.aborted) return;
+          setData(prev => {
+            if (!prev) return prev;
+            const grn = withPhotoLink(prev.grn, imageId, url);
+            return grn === prev.grn ? prev : { ...prev, grn };
+          });
+        });
       } else if (result.notFound) {
         // The server answered that there is no such GRN: the page says so, not "couldn't load".
         setData(null);
@@ -847,7 +865,9 @@ function GRNDetailScreen() {
         <Stack.Screen
           options={{
             title: !loading && !displayError ? tr('grn.details.notFoundTitle') : tr('common.grn'),
-            headerBackTitle: tr('common.back'),
+            // Options merge: the loaded page's two-line title must not stay when a later read ends here.
+            headerTitle: undefined,
+            headerLeft: () => <HeaderBackButton />,
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
             headerTintColor: t.brand.tint,
@@ -957,84 +977,89 @@ function GRNDetailScreen() {
     ? tr('grn.details.titleWithNumber', { number: formatIdentifier(grn.gr_no) })
     : tr('offline.unsent.whatNewGrn');
 
+  // The bar's first line is the title and the date as the summary writes it; the customer is on the line under it.
+  const writtenDate = formatDate(grn.date);
+  const shownDate = writtenDate === '—' ? '' : writtenDate;
+  const customerName = grn.customer_details?.name?.trim() ?? '';
+  // No-break spaces inside the title and before the "·": when both do not fit, the date alone goes below.
+  const noBreak = String.fromCharCode(160);
+  const titleLine = shownDate
+    ? tr('grn.details.titleWithDate', { title: screenTitle.replace(/ /g, noBreak), date: shownDate }).replace(' · ', `${noBreak}· `)
+    : screenTitle;
+  const headingLabel = [screenTitle, shownDate ? formatSpokenDate(grn.date) : '', customerName].filter(Boolean).join(', ');
+  const editOffered = canEdit && grn.imported !== true;
+
   return (
     <>
       <Stack.Screen
         options={{
-          headerShown: true,
-          headerStyle: { backgroundColor: t.surface.header },
-          headerTintColor: t.brand.tint,
-          headerTitleStyle: styles.headerTitle,
-          headerShadowVisible: false,
-          headerTitleAlign: 'center',
+          // The page draws its own top (see cardTop); the loading, not found and failed pages set the bar back.
+          headerShown: false,
           title: screenTitle,
-          headerTitle: () => (
-            <Text style={styles.headerTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
-              {screenTitle}
-            </Text>
-          ),
-          // Custom back button so Back always returns, even after a deep link. It does nothing while the GRN is being deleted.
-          headerLeft: () => (
-            <HeaderBackButton
-              onPress={() => {
-                if (deleteChecking) askToLeaveDuringCheck();
-                else if (!deleteRunningRef.current) router.back();
-              }}
-            />
-          ),
-          // Edit is at the end of the header, so it can be reached from any tab.
-          headerRight: () =>
-            canEdit && grn.imported !== true ? (
-              <Button
-                type="tertiary"
-                testID="grn-details-edit"
-                onPress={handleEditGRN}
-                disabled={editDisabled}
-                accessibilityLabel={editA11yLabel}
-              >
-                {tr('common.edit')}
-              </Button>
-            ) : null,
           gestureEnabled: !isDeleting,
         }}
       />
 
-      {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
-      <View
-        style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}
-        pointerEvents={deleteChecking ? 'none' : 'auto'}
-      >
-        <CustomerAgeStrip />
-        {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
-
-        {/* Hero Header - Quick Stats */}
-        <GRNHeroHeader
-          gr_no={grn.gr_no}
-          date={grn.date}
-          total_qty={statistics.total_qty}
-          total_stock={statistics.total_stock}
-          total_dispatched={statistics.total_dispatched}
-          customer_name={grn.customer_details?.name}
-          imported={grn.imported === true}
+      <View style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }]}>
+        {/* Back and Edit stay as the native bar had them while a delete's answer is checked (Back asks first, Edit is
+            disabled); the strips and the summary under the tab are locked with the page. */}
+        <DocumentCardTop
+          kind="grn"
+          // Back always returns, even after a deep link. It does nothing while the GRN is being deleted.
+          onBack={() => {
+            if (deleteChecking) askToLeaveDuringCheck();
+            else if (!deleteRunningRef.current) router.back();
+          }}
+          titleLine={titleLine}
+          subtitle={customerName}
+          headingLabel={headingLabel}
+          endAction={
+            editOffered
+              ? { label: tr('common.edit'), onPress: handleEditGRN, disabled: editDisabled, accessibilityLabel: editA11yLabel, testID: 'grn-details-edit' }
+              : null
+          }
+          between={
+            <View pointerEvents={deleteChecking ? 'none' : 'auto'}>
+              <CustomerAgeStrip />
+              {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
+            </View>
+          }
+          summary={
+            <View pointerEvents={deleteChecking ? 'none' : 'auto'}>
+              <GRNHeroHeader
+                gr_no={grn.gr_no}
+                total_qty={statistics.total_qty}
+                total_stock={statistics.total_stock}
+                total_dispatched={statistics.total_dispatched}
+                imported={grn.imported === true}
+              />
+            </View>
+          }
         />
-        {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
-        <ReplacedStrip
-          entries={grn.replacements ?? []}
-          canMarkChecked={userProfile?.role === 'admin'}
-          needsConnection={needsConnection}
-          onMarkChecked={ids => void handleMarkChecked(ids)}
-          busy={markingChecked}
-          repeatedItemNames={repeatedItemNames(items)}
-        />
-        <UnsentDetailsStrip kind="grn" id={String(id)} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
-        {unsentEditState === 'being-sent' ? (
-          <View style={styles.editNote}>
-            <NeedsConnectionLine testID="grn-details-edit-needs-connection" text={tr('offline.offlineNew.beingSent')} />
-          </View>
-        ) : null}
+        {/* While the answer of the delete is being checked nothing on the page can be pressed (no link to another screen, no photo upload, no print). */}
+        <View style={styles.lockedPage} pointerEvents={deleteChecking ? 'none' : 'auto'}>
+        {/* Measured as one: with anything drawn here the selected tab does not hang from the card. */}
+        <View onLayout={e => setStripsHeight(e.nativeEvent.layout.height)}>
+          {/* The strip of replaced entries sits above the unsent strip (Design 6.2); a customer account never gets entries. */}
+          <ReplacedStrip
+            entries={grn.replacements ?? []}
+            canMarkChecked={userProfile?.role === 'admin'}
+            needsConnection={needsConnection}
+            onMarkChecked={ids => void handleMarkChecked(ids)}
+            busy={markingChecked}
+            repeatedItemNames={repeatedItemNames(items)}
+          />
+          <UnsentDetailsStrip kind="grn" id={String(id)} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
+          {unsentEditState === 'being-sent' ? (
+            <View style={styles.editNote}>
+              <NeedsConnectionLine testID="grn-details-edit-needs-connection" text={tr('offline.offlineNew.beingSent')} />
+            </View>
+          ) : null}
+        </View>
 
         {/* Tab Navigator */}
         <GRNTabNavigator
+          belowStrip={stripsHeight > 0}
           activeTab={activeTab}
           onTabChange={setActiveTab}
           item_count={items.length}
@@ -1044,6 +1069,7 @@ function GRNDetailScreen() {
         />
 
         {/* Tab Content */}
+        <DocumentContent>
         <View style={styles.tabContent}>
           {activeTab === 'overview' && (
             <GRNOverviewTab
@@ -1132,6 +1158,8 @@ function GRNDetailScreen() {
               creatingInvoice={preparingInvoice}
             />
           )}
+        </View>
+        </DocumentContent>
         </View>
       </View>
 

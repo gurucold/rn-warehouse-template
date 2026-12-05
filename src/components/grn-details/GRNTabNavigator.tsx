@@ -25,6 +25,8 @@ interface GRNTabNavigatorProps {
   dispatch_count?: number;
   image_count?: number;
   invoice_count?: number;
+  /** A strip is drawn between the GRN's card and the tabs. */
+  belowStrip?: boolean;
 }
 
 // ============================================================================
@@ -38,6 +40,7 @@ export const GRNTabNavigator: React.FC<GRNTabNavigatorProps> = ({
   dispatch_count = 0,
   image_count = 0,
   invoice_count = 0,
+  belowStrip,
 }) => {
   // Dispatches and invoices need the server (WH-381): offline their tabs stay, with no count.
   const needsConnection = useNeedsConnection();
@@ -78,6 +81,8 @@ export const GRNTabNavigator: React.FC<GRNTabNavigatorProps> = ({
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={onTabChange}
+      documentKind="grn"
+      belowStrip={belowStrip}
     />
   );
 };

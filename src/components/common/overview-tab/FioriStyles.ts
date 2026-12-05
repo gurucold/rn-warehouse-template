@@ -6,20 +6,20 @@
  * tokens for the current brand and mode (docs/STYLE_GUIDE.md §13.6).
  */
 
-import { StyleSheet, TextStyle, ViewStyle } from 'react-native';
+import { StyleSheet } from 'react-native';
+import type { TextStyle, ViewStyle } from 'react-native';
 import { useMemo } from 'react';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
   fontWeight,
-  iconSize,
   layout,
   radius,
   space,
   touchTarget,
-  trackedText,
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+import { flatCardEdge, useInDocumentContent } from '@/components/common/documentContent';
 
 
 // =============================================================================
@@ -28,7 +28,7 @@ import type { ThemeTokens } from '@/theme/tokens';
 
 // A factory, not a sheet built when the file is loaded: the type styles follow the
 // language (Gujarati has taller lines and no letter spacing).
-const makeOverviewStyles = (_t: ThemeTokens) => ({
+const makeOverviewStyles = () => ({
   container: {
     flex: 1,
   },
@@ -229,6 +229,8 @@ export function useOverviewStyles() {
 const makeOverviewColorStyles = (t: ThemeTokens) => ({
   container: { backgroundColor: t.background.base } as ViewStyle,
   card: { backgroundColor: t.surface.card, ...t.shadow[2] } as ViewStyle,
+  /** The card under a document's tabs: flat, with an edge (see `documentContent`). */
+  cardFlat: { backgroundColor: t.surface.card, ...flatCardEdge(t) } as ViewStyle,
   cardPressed: { backgroundColor: t.surface.cardPressed } as ViewStyle,
   objectCellLabel: { color: t.text.secondary } as TextStyle,
   objectCellHeadline: { color: t.text.primary } as TextStyle,
@@ -253,14 +255,19 @@ const makeOverviewColorStyles = (t: ThemeTokens) => ({
   detailText: { color: t.text.primary } as TextStyle,
 });
 
-/** Theme colours for the overview tab building blocks, plus raw icon colours. */
+/**
+ * Theme colours for the overview tab building blocks, plus raw icon colours. Under a document's tabs `card` is the
+ * flat card; elsewhere (the customer page) it keeps its shadow.
+ */
 export function useOverviewColors() {
   const styles = useThemedStyles(makeOverviewColorStyles);
   const t = useTokens();
+  const flat = useInDocumentContent();
 
   return useMemo(
     () => ({
       ...styles,
+      card: flat ? styles.cardFlat : styles.card,
       // Raw colours for icon props
       iconTertiary: t.icon.secondary,
       iconSuccess: t.brand.tint,
@@ -271,6 +278,6 @@ export function useOverviewColors() {
       iconBrand: t.brand.tint,
       iconNeutral: t.status.neutral.text,
     }),
-    [styles, t]
+    [styles, t, flat]
   );
 }

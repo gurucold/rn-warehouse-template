@@ -1,34 +1,34 @@
 /**
  * GRNHeroHeader: the object page header of a GRN (style guide §13.8, §14.2).
  *
- * Sits on surface.card: document type, GRN number, customer and date, a stock
- * status tag (icon plus word), the three key quantities, and a segmented bar
- * showing how the received quantity splits into stock and dispatched.
+ * Sits on the GRN's card colour (documentTint.grn, the same for every stock
+ * state) and uses only the card's own colours: the three key quantities, a bar
+ * showing how the received quantity splits into stock (accent) and dispatched
+ * (track), and under it a label at each end (the percentages say the state; no
+ * stock tag). The number, date and customer are in the title bar, which is the
+ * screen's heading; a GRN not sent yet also says here that its number comes when
+ * it is sent.
  */
 
 import React from 'react';
 import { View, Text, useWindowDimensions } from 'react-native';
-import { FioriSegmentedProgress } from '@/components/FioriLinearProgress';
-import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { formatDate, formatNumber, formatSpokenDate } from '@/utils/formatters';
-import { StatusTag } from '@/components/ui';
+import { formatNumber } from '@/utils/formatters';
 import { ImportedTag } from '@/components/ui/ImportedTag';
-import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
-import { t as tr, formatIdentifier } from '@/i18n';
+import { t as tr } from '@/i18n';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 interface GRNHeroHeaderProps {
+  /** Empty for a GRN not sent yet; the number itself is shown by the title bar. */
   gr_no: string | null | undefined;
-  date: string;
   total_qty: number;
   total_stock: number;
   total_dispatched: number;
-  customer_name?: string;
-  /** Imported from the previous system (migration 191): an Imported tag under the title. */
+  /** Imported from the previous system (migration 191): an Imported tag under the status tag. */
   imported?: boolean;
 }
 
@@ -43,62 +43,68 @@ export const HEADER_TEXT_CAP = 1.5;
 // ============================================================================
 const makeStyles = (t: ThemeTokens) => ({
   container: {
-    backgroundColor: t.surface.card,
+    backgroundColor: t.documentTint.grn.background,
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.md,
     paddingBottom: space.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: t.border.divider,
+    // The body of a card whose head, a tab in the same colour, holds the screen's title above it. No top edge line here
+    // (DocumentCardTop draws it outside the tab) and none at the bottom, where the card meets the tab row.
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
   },
-  titleRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    justifyContent: 'space-between' as const,
-    gap: space.sm,
-  },
-  titleBlock: { flex: 1 },
-  docType: { ...typography.footnote, color: t.text.secondary },
-  number: { ...typography.title2, color: t.text.primary },
-  numberPending: { color: t.text.secondary },
-  meta: { ...typography.subhead, color: t.text.secondary, marginTop: space.xxs },
-  tag: { marginTop: space.xs },
-  importedTag: { marginTop: space.sm },
+  pending: { ...typography.footnote, color: t.documentTint.grn.textSecondary },
+  /** Space above a row of the summary that has another row over it. */
+  belowRow: { marginTop: space.sm },
   facts: {
     flexDirection: 'row' as const,
-    marginTop: space.lg,
     gap: space.sm,
   },
   fact: { flex: 1 },
-  factLabel: { ...typography.footnote, color: t.text.secondary },
+  // The card's small white words are its weakest in sunlight (white on the GRN orange), so labels and legend words are
+  // semibold subhead.
+  factLabel: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.grn.textSecondary },
   factValue: {
     ...typography.title3,
-    color: t.text.primary,
+    color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
   },
-  progressSection: { marginTop: space.md },
-  metaCompact: { marginTop: 0 },
+  // The bar and its two labels, drawn straight on the card in the card's own colours.
+  progressSection: { marginTop: space.sm },
   containerCompact: { paddingTop: space.sm, paddingBottom: space.sm },
-  factsCompact: { marginTop: space.sm },
   progressCompact: { marginTop: space.xs },
-  legendRowCompact: { marginBottom: 0 },
+  bar: {
+    flexDirection: 'row' as const,
+    height: space.sm,
+    borderRadius: radius.pill,
+    overflow: 'hidden' as const,
+    backgroundColor: t.documentTint.grn.track,
+    marginBottom: space.xs,
+  },
+  barStock: { backgroundColor: t.documentTint.grn.accent },
+  // One line with a label under each end of the bar. Labels too long to share it wrap onto two lines, whole words, the
+  // second still at the end.
   legendRow: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
-    columnGap: space.lg,
+    justifyContent: 'space-between' as const,
+    columnGap: space.sm,
     rowGap: space.xs,
-    marginBottom: space.sm,
   },
   legendItem: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
+    flexShrink: 1,
     gap: space.xs,
   },
+  legendItemEnd: { marginStart: 'auto' as const },
   legendDot: { width: space.sm, height: space.sm, borderRadius: radius.pill },
-  legendText: { ...typography.footnote, color: t.text.secondary },
+  stockDot: { backgroundColor: t.documentTint.grn.accent },
+  dispatchDot: { backgroundColor: t.documentTint.grn.track, borderWidth: 1, borderColor: t.documentTint.grn.text },
+  legendText: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.grn.text, flexShrink: 1 },
   legendValue: {
-    ...typography.footnote,
+    ...typography.subhead,
     fontWeight: fontWeight.semibold,
-    color: t.text.primary,
+    color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
   },
 });
@@ -108,19 +114,12 @@ const makeStyles = (t: ThemeTokens) => ({
 // ============================================================================
 export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   gr_no,
-  date,
   total_qty,
   total_stock,
   total_dispatched,
-  customer_name,
   imported = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
-  const t = useTokens();
-  // A GRN not sent yet has no number: say so instead of leaving it blank (design 10.3).
-  const numberPending = !gr_no?.trim();
-  const pendingText = tr('offline.offlineNew.heroNumberPending');
-  const pendingSpoken = tr('offline.offlineNew.heroNumberPendingSpoken');
   const compact = useWindowDimensions().fontScale >= COMPACT_FONT_SCALE;
 
   // Ensure all numeric values are valid numbers (handle null/undefined)
@@ -131,15 +130,8 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   const stockPercentage = safeQty > 0 ? Math.round((safeStock / safeQty) * 100) : 0;
   const dispatchPercentage = safeQty > 0 ? Math.round((safeDispatched / safeQty) * 100) : 0;
 
-  // Fully dispatched is neutral; otherwise the app-wide low-stock rule.
-  const stockStatus = getGRNStockStatus(safeStock, safeQty);
-
-  const shownDate = formatDate(date);
-  const formattedDate = shownDate === '—' ? null : shownDate;
-  const meta = [customer_name, formattedDate].filter(Boolean).join(' · ');
-
-  const stockSegmentColor = t.chart[0];
-  const dispatchSegmentColor = t.chart[1];
+  // A GRN not sent yet has no number: say when it gets one (design 10.3).
+  const numberPending = !gr_no?.trim();
 
   const facts = [
     { key: 'qty', label: tr('grn.stock.received'), value: safeQty },
@@ -148,40 +140,18 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   ];
 
   return (
-    <View style={[styles.container, compact && styles.containerCompact]}>
-      <View style={styles.titleRow}>
-        <View
-          style={styles.titleBlock}
-          accessible
-          accessibilityRole="header"
-          accessibilityLabel={[numberPending ? `${tr('common.grn')}, ${pendingSpoken}` : tr('grn.details.titleWithNumber', { number: formatIdentifier(gr_no) }), customer_name, formattedDate ? formatSpokenDate(date) : null].filter(Boolean).join(', ')}
-        >
-          {/* From the compact scale the title bar ("GRN <number>") already shows these two. */}
-          {!compact && <Text style={styles.docType} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{tr('common.grn')}</Text>}
-          {!compact && (
-            <Text style={[styles.number, numberPending && styles.numberPending]} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
-              {numberPending ? pendingText : formatIdentifier(gr_no)}
-            </Text>
-          )}
-          {meta ? (
-            <Text style={[styles.meta, compact && styles.metaCompact]} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{meta}</Text>
-          ) : null}
-        </View>
+    // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
+    <View style={[styles.container, compact && styles.containerCompact]} collapsable={false}>
+      {numberPending ? (
+        <Text style={styles.pending} accessibilityLabel={tr('offline.offlineNew.heroNumberPendingSpoken')} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
+          {tr('offline.offlineNew.heroNumberPending')}
+        </Text>
+      ) : null}
 
-        {stockStatus && (
-          <StatusTag
-            status={stockStatus.status}
-            label={stockStatus.label}
-            icon={stockStatus.icon}
-            style={styles.tag}
-          />
-        )}
-      </View>
-
-      {imported ? <ImportedTag style={styles.importedTag} testID="grn-imported-tag" /> : null}
+      {imported ? <ImportedTag style={numberPending ? styles.belowRow : undefined} testID="grn-imported-tag" /> : null}
 
       {/* Key facts */}
-      <View style={[styles.facts, compact && styles.factsCompact]}>
+      <View style={[styles.facts, (numberPending || imported) && styles.belowRow]}>
         {facts.map(fact => (
           <View
             key={fact.key}
@@ -206,33 +176,30 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
           accessible
           accessibilityLabel={tr('grn.stock.splitLabel', { stock: stockPercentage, dispatched: dispatchPercentage })}
         >
-          <View style={[styles.legendRow, compact && styles.legendRowCompact]}>
+          {/* The bar repeats the figures above; from the compact scale only the legend text stays. The part in stock
+              fills from the start, and what was dispatched is left as track. A screen reader skips the bar: the legend's
+              one stop already says the split. */}
+          {!compact && (
+            <View style={styles.bar} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              {safeStock > 0 && <View style={[styles.barStock, { flex: safeStock }]} />}
+              {safeDispatched > 0 && <View style={{ flex: safeDispatched }} />}
+            </View>
+          )}
+
+          <View style={styles.legendRow}>
             <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: stockSegmentColor }]} />
+              <View style={[styles.legendDot, styles.stockDot]} />
               <Text style={styles.legendText} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
                 {tr('grn.stock.inStock')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{formatNumber(stockPercentage)}%</Text>
               </Text>
             </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: dispatchSegmentColor }]} />
+            <View style={[styles.legendItem, styles.legendItemEnd]}>
+              <View style={[styles.legendDot, styles.dispatchDot]} />
               <Text style={styles.legendText} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
                 {tr('grn.stock.dispatched')}{' '}<Text style={styles.legendValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{formatNumber(dispatchPercentage)}%</Text>
               </Text>
             </View>
           </View>
-
-          {/* The bar repeats the figures above; from the compact scale only the legend text stays. */}
-          {!compact && (
-            <FioriSegmentedProgress
-              segments={[
-                { value: safeStock, color: stockSegmentColor },
-                { value: safeDispatched, color: dispatchSegmentColor },
-              ]}
-              total={safeQty}
-              size="prominent"
-              showLabels={false}
-            />
-          )}
         </View>
       )}
     </View>

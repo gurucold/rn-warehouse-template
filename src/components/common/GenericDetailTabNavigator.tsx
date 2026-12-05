@@ -13,13 +13,15 @@ import {
   Text,
   StyleSheet,
   Pressable,
+  useWindowDimensions,
   type LayoutChangeEvent,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize as iconSizes, layout, radius, space, touchTarget, typography, singleLineText } from '@/theme/tokens';
+import { AA, contrastRatio, fontWeight, iconSize as iconSizes, layout, radius, space, touchTarget, typography, singleLineText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+import type { DocumentKind } from '@/components/common/DocumentCardTop';
 import { formatNumber } from '@/utils/formatters';
 import { localizeDigits } from '@/i18n';
 import type { ScrollViewRef } from '@/types/nativeRefs';
@@ -32,6 +34,12 @@ const DEFAULT_TAB_ICON_SIZE = iconSizes.md;
  * "Needs action" counts use destructive.fill / destructive.onFill instead.
  */
 const BADGE_SIZE = 18;
+/** The badge's number stops growing past this system font scale; the badge grows with it up to the same point. */
+const BADGE_FONT_CAP = 1.6;
+/** How far a badge of BADGE_SIZE reaches past the icon's end. A larger badge reaches further, so it covers no more of the icon. */
+const BADGE_OVERHANG = 10;
+/** The room a badge is laid out in, in badge sides: wider than its longest number ("99+"), so the icon's width never limits it. */
+const BADGE_ROOM_SIDES = 3;
 /** Tab labels stop growing past this system font scale, so the bar keeps its height at large text. */
 export const TAB_LABEL_FONT_CAP = 1.5;
 
@@ -60,6 +68,20 @@ export interface GenericDetailTabNavigatorProps<T extends string = string> {
   onTabChange: (tab: T) => void;
   /** Optional icon size override (default: iconSize.md, 20) */
   iconSize?: number;
+  /**
+   * On a document's details screen the selected tab is a filled pill in the document's colour, with no underline
+   * (style guide, documentTint), hanging from the card above: square at the row's top edge, rounded below (see
+   * `belowStrip` for when something stands between them). The row
+   * stands on the content's ground (`background.base`) with no line under it; the other tabs are `text.secondary`
+   * with neutral count badges. Without it the row is on `surface.header`, the selected tab is brand-tinted and
+   * underlined, and a divider closes the row.
+   */
+  documentKind?: DocumentKind;
+  /**
+   * Something is drawn between the document's card and this row (a strip): the selected pill then does not hang from
+   * it, but stands inset from the row's top with all four corners rounded.
+   */
+  belowStrip?: boolean;
 }
 
 // ============================================================================
@@ -95,9 +117,18 @@ export function GenericDetailTabNavigator<T extends string>({
   activeTab,
   onTabChange,
   iconSize = DEFAULT_TAB_ICON_SIZE,
+  documentKind,
+  belowStrip = false,
 }: GenericDetailTabNavigatorProps<T>) {
   const t = useTokens();
   const dynamicStyles = useThemedStyles(makeStyles);
+  const tint = documentKind ? t.documentTint[documentKind] : undefined;
+  const pillBadgeNumber = tint ? badgeNumberColor(t, tint) : undefined;
+  // The count badge's height and least width follow its number's text size.
+  const { fontScale } = useWindowDimensions();
+  const badgeSide = BADGE_SIZE * Math.min(Math.max(1, fontScale), BADGE_FONT_CAP);
+  const badgeSize = { minWidth: badgeSide, height: badgeSide };
+  const badgeRoom = { right: -(BADGE_OVERHANG + badgeSide - BADGE_SIZE), width: BADGE_ROOM_SIDES * badgeSide };
 
   // Keep the selected tab fully visible: with many tabs or large text the row scrolls,
   // and the last tab would otherwise be clipped at the screen edge ("Invoic").
@@ -139,7 +170,7 @@ export function GenericDetailTabNavigator<T extends string>({
   };
 
   return (
-    <View style={dynamicStyles.container} accessibilityRole="tablist">
+    <View style={[dynamicStyles.container, tint ? dynamicStyles.containerOnContent : dynamicStyles.containerDivided]} accessibilityRole="tablist">
       <ScrollView
         ref={scrollRef}
         onLayout={handleViewportLayout}
@@ -151,6 +182,7 @@ export function GenericDetailTabNavigator<T extends string>({
         {tabs.map((tab) => {
           const isActive = tab.key === activeTab;
           const iconName = getIconName(tab.icon, isActive);
+          const pill = isActive ? tint : undefined;
 
           return (
             <Pressable
@@ -158,7 +190,8 @@ export function GenericDetailTabNavigator<T extends string>({
               onLayout={handleTabLayout(tab.key)}
               style={({ pressed }) => [
                 styles.tab,
-                pressed && !isActive && dynamicStyles.tabPressed,
+                // On a document's screen the press shows in the selected tab's shape instead (below).
+                pressed && !isActive && !tint && dynamicStyles.tabPressed,
               ]}
               onPress={() => handleTabPress(tab.key)}
               accessibilityRole="tab"
@@ -168,23 +201,36 @@ export function GenericDetailTabNavigator<T extends string>({
                 tab.badgeCount ? `, ${formatNumber(tab.badgeCount)}` : ''
               }`}
             >
+              {({ pressed }) => (
+              <>
+              {/* Drawn first, so it lies behind the icon, the badge and the label; it takes no room in the cell. */}
+              {pill && <View style={[styles.pill, belowStrip ? styles.pillInset : styles.pillHanging, { backgroundColor: pill.background }]} />}
+              {/* A pressed tab that is not selected, on a document's screen: the pressed overlay in the selected tab's shape. */}
+              {tint && pressed && !isActive && (
+                <View style={[styles.pill, belowStrip ? styles.pillInset : styles.pillHanging, dynamicStyles.tabPressedShape]} />
+              )}
               <View style={styles.iconContainer}>
                 <Icon
                   name={iconName}
                   size={iconSize}
-                  color={isActive ? t.brand.tint : t.icon.secondary}
+                  color={pill ? pill.text : isActive ? t.brand.tint : tint ? t.text.secondary : t.icon.secondary}
                 />
                 {tab.badgeCount !== undefined && tab.badgeCount > 0 && (
-                  <View style={dynamicStyles.badge}>
-                    <Text style={dynamicStyles.badgeText} maxFontSizeMultiplier={1.6}>
-                      {formatBadge(tab.badgeCount)}
-                    </Text>
+                  <View style={[styles.badgeRoom, pill && styles.pillBadgeRoom, badgeRoom]}>
+                    <View style={[dynamicStyles.badge, badgeSize, tint && dynamicStyles.quietBadge, pill && { backgroundColor: pill.accent }]}>
+                      <Text
+                        style={[dynamicStyles.badgeText, tint && dynamicStyles.quietBadgeText, pill && { color: pillBadgeNumber }]}
+                        maxFontSizeMultiplier={BADGE_FONT_CAP}
+                      >
+                        {formatBadge(tab.badgeCount)}
+                      </Text>
+                    </View>
                   </View>
                 )}
               </View>
 
               <Text
-                style={[dynamicStyles.label, isActive && dynamicStyles.labelActive]}
+                style={[dynamicStyles.label, isActive && dynamicStyles.labelActive, pill && { color: pill.text }]}
                 numberOfLines={1}
                 {...singleLineText()}
                 maxFontSizeMultiplier={TAB_LABEL_FONT_CAP}
@@ -192,7 +238,9 @@ export function GenericDetailTabNavigator<T extends string>({
                 {tab.label}
               </Text>
 
-              {isActive && <View style={dynamicStyles.activeIndicator} />}
+              {isActive && !tint && <View style={dynamicStyles.activeIndicator} />}
+              </>
+              )}
             </Pressable>
           );
         })}
@@ -205,23 +253,47 @@ export function GenericDetailTabNavigator<T extends string>({
 // STYLES
 // ============================================================================
 
+/**
+ * The count on the selected pill's badge (filled with the document's `accent`): the document's own fill where it
+ * reads as small text on the accent, else the theme's ink that does (`text.primary` in light, `text.inverse` in
+ * dark, where `text.primary` is light and would vanish on a white badge).
+ */
+function badgeNumberColor(t: ThemeTokens, tint: ThemeTokens['documentTint'][DocumentKind]): string {
+  if (contrastRatio(tint.background, tint.accent) >= AA.text) return tint.background;
+  return contrastRatio(t.text.primary, tint.accent) >= contrastRatio(t.text.inverse, tint.accent)
+    ? t.text.primary
+    : t.text.inverse;
+}
+
 const makeStyles = (t: ThemeTokens) => ({
   container: {
     backgroundColor: t.surface.header,
+  },
+  // A document's row has the ground of the content under it.
+  containerOnContent: {
+    backgroundColor: t.background.base,
+  },
+  // The count of a tab that is not selected, on a document's screen: quiet, so only the selected tab has the
+  // document's colour.
+  quietBadge: {
+    backgroundColor: t.status.neutral.text,
+  },
+  quietBadgeText: {
+    color: t.text.inverse,
+  },
+  containerDivided: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
   tabPressed: {
     backgroundColor: t.surface.cardPressed,
   },
+  tabPressedShape: {
+    backgroundColor: t.interaction.pressedOverlay,
+  },
   badge: {
-    position: 'absolute' as const,
-    top: -6,
-    right: -10,
     backgroundColor: t.brand.fill,
     borderRadius: radius.pill,
-    minWidth: BADGE_SIZE,
-    height: BADGE_SIZE,
     paddingHorizontal: space.xs,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
@@ -275,6 +347,34 @@ const styles = StyleSheet.create({
   iconContainer: {
     position: 'relative',
     marginBottom: space.xs,
+  },
+  pill: {
+    position: 'absolute',
+    bottom: space.xs,
+    left: space.xs,
+    right: space.xs,
+    borderBottomLeftRadius: radius.field,
+    borderBottomRightRadius: radius.field,
+  },
+  // From the cell's top, which is the row's top (no padding or margin above the cells), so the card's colour runs
+  // straight down into the selected tab.
+  pillHanging: { top: 0 },
+  // Under a strip there is no card to hang from.
+  pillInset: {
+    top: space.xs,
+    borderTopLeftRadius: radius.field,
+    borderTopRightRadius: radius.field,
+  },
+  // Holds the badge at its end, over the icon's top corner; it takes no room in the cell.
+  badgeRoom: {
+    position: 'absolute',
+    top: -6,
+    alignItems: 'flex-end',
+  },
+  // The icon stands space.sm below the cell's top at its closest (large text): the selected badge rises no
+  // higher than space.xs below that top, so it stays well on the fill.
+  pillBadgeRoom: {
+    top: space.xs - space.sm,
   },
 });
 

@@ -135,7 +135,7 @@ async function openForEdit(row: Record<string, unknown>) {
   mockStore = makeStore();
   const loaded = await loadGRNData(GRN_ID);
   expect(loaded.success).toBe(true);
-  await act(async () => { mockStore.dispatch(loadIntoForm({ ...(loaded.data as any), grnId: GRN_ID })); });
+  await act(async () => { mockStore.dispatch(loadIntoForm({ ...((loaded as { data?: unknown }).data as any), grnId: GRN_ID })); });
   // The photo the review step needs, as a worker would have it on an app-made GRN.
   await act(async () => { mockStore.dispatch(updateHeader({ gr_images: [PHOTO] as any })); });
   const hook = await renderHook(() => useGRNForm({ mode: 'edit', grnIdParam: GRN_ID }));

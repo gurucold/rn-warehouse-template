@@ -7,7 +7,7 @@
  *   dispatch after GRN stock drops during a GRN visit still submits and handles server stock refusal cleanly (point 17).
  */
 import React from 'react';
-import { Platform } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { DispatchHeaderStep } from '@/features/dispatch/screens/DispatchHeaderStep';
@@ -100,7 +100,7 @@ jest.mock('expo-router', () => {
     useNavigation: () => ({
       addListener: (_type: string, cb: (event: { data?: { closing?: boolean } }) => void) => {
         mockTransitionListeners.push(cb);
-        return () => {};
+        return () => { mockTransitionListeners = mockTransitionListeners.filter((listener) => listener !== cb); };
       },
     }),
   };
@@ -223,6 +223,29 @@ describe('Step 1 (DispatchHeaderStep)', () => {
     expect(mockOpenSheet).not.toHaveBeenCalled();
   });
 
+  it('opens the customer sheet once; a rerender, a later customer pick or a fresh transition does not open it again (WH-451)', async () => {
+    await render(<DispatchHeaderStep mode="create" />);
+    await act(async () => { mockTransitionListeners.forEach((cb) => cb({ data: { closing: false } })); });
+    expect(mockOpenSheet).toHaveBeenCalledTimes(1);
+
+    // A rerender (the mocked navigation object is new on every render), then a customer chosen, then another transition.
+    await screen.rerender(<DispatchHeaderStep mode="create" />);
+    (mockForm.header as Record<string, unknown>).customer_id = 'c1';
+    (mockForm.header as Record<string, unknown>).customer_name = 'Fictional Traders';
+    await screen.rerender(<DispatchHeaderStep mode="create" />);
+    await act(async () => { mockTransitionListeners.forEach((cb) => cb({ data: { closing: false } })); });
+    expect(mockOpenSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('a customer chosen before the step has opened does not cancel the sheet that the empty step decided on (WH-451)', async () => {
+    await render(<DispatchHeaderStep mode="create" />);
+    (mockForm.header as Record<string, unknown>).customer_id = 'c1';
+    await screen.rerender(<DispatchHeaderStep mode="create" />);
+    expect(mockOpenSheet).not.toHaveBeenCalled();
+    await act(async () => { mockTransitionListeners.forEach((cb) => cb({ data: { closing: false } })); });
+    expect(mockOpenSheet).toHaveBeenCalledTimes(1);
+  });
+
   it('vehicle strip omits "—", chip tap fills field without advancing, shows Next on strip and hides bottom bar', async () => {
     jest.mocked(getRecentVehicles).mockResolvedValue(['—', 'GJ01AB1111', 'GJ01CD2222']);
     resetForm({
@@ -273,11 +296,20 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
 
   it('quantity strip Add button is disabled when empty, enabled when non-empty, and double-tap saves once', async () => {
     resetForm({ header: { ...(mockForm.header as object), customer_id: CUST_UUID, customer_name: 'Fictional Traders' } });
+    // The strip shows only while the on-screen keyboard is up (WH-460): raise it the way the phone does.
+    const showHandlers: Array<() => void> = [];
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: () => void) => {
+      if (name === 'keyboardDidShow') showHandlers.push(handler);
+      return { remove: jest.fn() };
+    }) as never);
     await render(<DispatchItemsStep mode="create" />);
 
     await act(async () => { mockGoodsSelect!(sampleGrn, sampleLot); });
     const qtyInput = screen.getByLabelText('Boxes to dispatch');
     await fireEvent(qtyInput, 'focus');
+    expect(screen.queryByTestId('dispatch-quantity-strip-add')).not.toBeOnTheScreen();
+    await act(async () => { showHandlers.forEach((h) => h()); });
 
     expect(screen.getByTestId('dispatch-quantity-strip-add')).toBeDisabled();
 
@@ -386,8 +418,8 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
         | undefined;
     await act(async () => { focusStockCb()?.(); });
 
-    await user.press(screen.getByTestId('dispatch-items-line-u1'));
-    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    await user.press(screen.getByRole('button', { name: /^GRN A0298, Received 50 boxes/ }));
+    await user.press(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByText('45 in stock')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Dispatch all 45' })).toBeOnTheScreen();
 
@@ -415,8 +447,8 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
     expect(await screen.findByText('45 in stock')).toBeOnTheScreen();
 
     const qtyInput = screen.getByLabelText('Boxes to dispatch');
-    await fireEvent.changeText(qtyInput, '30');
-    await act(async () => { qtyInput.props.onSubmitEditing(); });
+    await user.clear(qtyInput);
+    await user.type(qtyInput, '30', { submitEditing: true });
     expect(mockForm.updateFormItem).toHaveBeenCalledWith('u1', expect.objectContaining({ disp_quantity: 30, grnItems_stock: 40 }));
 
     // 2. Live stock lower than stale (10 stale + 5 held = 15 old max; 2 live + 5 held = 7 new max)
@@ -435,15 +467,89 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
 
     await render(<DispatchItemsStep mode="edit" />);
     await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
-    await user.press(screen.getByTestId('dispatch-items-line-u1'));
-    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    await user.press(screen.getByRole('button', { name: /^GRN A0298, Received 50 boxes/ }));
+    await user.press(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByText('7 in stock')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Dispatch all 7' })).toBeOnTheScreen();
 
     const lowerQtyInput = screen.getByLabelText('Boxes to dispatch');
-    await fireEvent.changeText(lowerQtyInput, '10');
+    await user.clear(lowerQtyInput);
+    await user.type(lowerQtyInput, '10', { submitEditing: true });
     expect(screen.getByText('Enter 7 boxes or fewer. That is the original stock.')).toBeOnTheScreen();
-    await act(async () => { lowerQtyInput.props.onSubmitEditing(); });
     expect(mockForm.updateFormItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dispatch Edit: a slow line read against a live stock read (WH-452)', () => {
+  const GRN_UUID = '11111111-2222-4333-8444-555555555555';
+  const ITEM_UUID = '33333333-4444-4555-8666-777777777777';
+  const LOT_UUID = '44444444-5555-4666-8777-888888888888';
+  const CUST_UUID = '22222222-3333-4444-8555-666666666666';
+  const sampleGrn: GRNDetailHeader = { id: GRN_UUID, gr_no: 'A0298', date: '2026-10-01', customer_id: CUST_UUID, customer_name: 'Fictional Traders' };
+  const sampleLot: GRNDetailItem = { id: LOT_UUID, item_id: ITEM_UUID, item_name: 'Apple', quantity: 50, stock: 20, package_mark: 'G/4', packaging: 'boxes', rack: 'F2', weight: 14 };
+  const savedLine: DispatchItemData = {
+    unique_id: 'u1',
+    grns_id: GRN_UUID,
+    grns_gr_no: 'A0298',
+    grns_date: '2026-10-01',
+    grns_customer_name: 'Fictional Traders',
+    grns_customer_id: CUST_UUID,
+    grnItems_id: LOT_UUID,
+    grnItems_item_id: ITEM_UUID,
+    grnItems_item_name: 'Apple',
+    grnItems_quantity: 50,
+    grnItems_stock: 10,
+    grnItems_package_mark: 'G/4',
+    grnItems_packaging: 'boxes',
+    grnItems_rack: 'F2',
+    grnItems_weight: 14,
+    disp_quantity: 5,
+  };
+  const answer = (stock: number) => ({ success: true, data: { grn: sampleGrn, items: [{ ...sampleLot, stock }] } });
+
+  /** Opens the saved line for Edit while its own detail read is held back; the screen's first read says 40. */
+  const openEditWithSlowRead = async () => {
+    jest.mocked(getGRNDetailByNumber).mockResolvedValue(answer(40) as never);
+    resetForm({
+      isCreateMode: false,
+      header: { ...(mockForm.header as object), customer_id: CUST_UUID, customer_name: 'Fictional Traders' },
+      items: [savedLine],
+      heldBags: { [LOT_UUID]: 5 },
+    });
+    const user = userEvent.setup({ delay: 0 });
+    await render(<DispatchItemsStep mode="edit" />);
+    await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
+    const focusStock = () =>
+      jest.mocked(useFocusEffect).mock.calls.map(([cb]) => cb).find((cb) => String(cb).includes('retryStockRef')) as () => void;
+    await act(async () => { focusStock()(); }); // first focus only marks the screen as focused once
+
+    let resolveSlow!: (value: unknown) => void;
+    jest.mocked(getGRNDetailByNumber).mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }) as never);
+    await user.press(screen.getByTestId('dispatch-items-line-u1'));
+    await user.press(screen.getByTestId('dispatch-items-edit-u1'));
+    expect(await screen.findByText('45 in stock')).toBeOnTheScreen(); // the live figure 40 plus the 5 bags held
+    return { focusStock, resolveSlow: (value: unknown) => resolveSlow(value) };
+  };
+
+  it('a live read that started and finished before the slow answer keeps its figure', async () => {
+    const { focusStock, resolveSlow } = await openEditWithSlowRead();
+    jest.mocked(getGRNDetailByNumber).mockResolvedValueOnce(answer(12) as never);
+    await act(async () => { focusStock()(); });
+    expect(await screen.findByText('17 in stock')).toBeOnTheScreen();
+
+    await act(async () => { resolveSlow(answer(33)); });
+
+    expect(screen.getByText('17 in stock')).toBeOnTheScreen();
+    expect(screen.queryByText('38 in stock')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dispatch all 17' })).toBeOnTheScreen();
+  });
+
+  it('with no live read since, the slow answer sets the figure as before', async () => {
+    const { resolveSlow } = await openEditWithSlowRead();
+
+    await act(async () => { resolveSlow(answer(33)); });
+
+    expect(await screen.findByText('38 in stock')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dispatch all 38' })).toBeOnTheScreen();
   });
 });

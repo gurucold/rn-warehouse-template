@@ -11,7 +11,7 @@ import React from 'react';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import { router } from 'expo-router';
-import { loadGRNData as loadGRN } from '@/features/grn/services/grnFormService';
+import { loadGRNDataForEdit as loadGRN } from '@/features/grn/services/grnFormService';
 import { currentGrnFormSession } from '@/features/grn/utils/grnFormSession';
 import grnFormReducer, { loadGRNData, removeHeaderImage, setTakenNumberError, type GRNHeaderData } from '@/store/slices/grnFormSlice';
 import GRNEditLayout from '../../../app/grn-edit/[id]/_layout';
@@ -46,7 +46,7 @@ jest.mock('expo-router', () => {
     useNavigation: () => ({ getParent: () => ({ setOptions: jest.fn() }) }),
   };
 });
-jest.mock('@/features/grn/services/grnFormService', () => ({ loadGRNData: jest.fn() }));
+jest.mock('@/features/grn/services/grnFormService', () => ({ loadGRNDataForEdit: jest.fn() }));
 jest.mock('@/utils/localPhotoFiles', () => ({
   LOCAL_PHOTO_OWNERS: { grnForm: 'grn-form' },
   releaseLocalPhotosOwnedBy: jest.fn(async () => 0),

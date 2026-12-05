@@ -179,7 +179,7 @@ describe('User page', () => {
 
 describe('Dispatch hero status tag', () => {
   const hero = async (quantity: number) =>
-    mount(<DispatchHeroHeader disp_no="D0010" date="2026-10-01" total_items={1} total_quantity={quantity} />);
+    mount(<DispatchHeroHeader total_items={1} total_quantity={quantity} />);
   const tag = () => testIds('dispatch-status-tag');
 
   it('says Complete once something has been dispatched, and Pending before that (English)', async () => {

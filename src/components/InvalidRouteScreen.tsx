@@ -14,6 +14,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { StateActionButton } from '@/components/ErrorBoundary';
+import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { t as tr } from '@/i18n';
 
 export interface InvalidRouteScreenProps {
@@ -80,7 +81,7 @@ export function InvalidRouteScreen({
       <Stack.Screen
         options={{
           title,
-          headerBackTitle: tr('common.back'),
+          headerLeft: () => <HeaderBackButton />,
           headerShown: true,
         }}
       />

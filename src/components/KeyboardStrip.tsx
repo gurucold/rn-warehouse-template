@@ -8,7 +8,7 @@
  * (`useKeyboardCoverLift`, as the wizard bar is lifted), in the screen's column above its bottom bar while it is not
  * (a hardware keyboard). A form hands its row to the slot with `show`.
  */
-import React, { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import React, { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
@@ -25,20 +25,34 @@ interface KeyboardStripProps {
   children?: ReactNode;
   /** The chips are one single-choice group (the row's accessibility role becomes a radio group). */
   singleChoice?: boolean;
-  /** Where the chosen chip starts in the row; the row opens scrolled so it is in view. */
-  revealX?: number;
+  /** `revealX` scrolls the row so the chosen chip, which starts at that x, is in view. */
+  ref?: Ref<KeyboardStripHandle>;
   /** One fixed control at the right end, outside the scrolling chips (a primary "Add" button). */
   trailing?: ReactNode;
   testID?: string;
 }
 
-export function KeyboardStrip({ caption, loading = false, children, singleChoice = false, revealX, trailing, testID }: KeyboardStripProps) {
+export interface KeyboardStripHandle {
+  /** Scrolls the row so a chip that starts at `x` is in view; the same `x` again does nothing. */
+  revealX: (x: number) => void;
+}
+
+export function KeyboardStrip({ caption, loading = false, children, singleChoice = false, ref, trailing, testID }: KeyboardStripProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const scrollRef = useRef<ScrollViewRef>(null);
-  useEffect(() => {
-    if (revealX !== undefined) scrollRef.current?.scrollTo({ x: Math.max(0, revealX - space.lg), animated: false });
-  }, [revealX]);
+  const revealedX = useRef<number | null>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      revealX: (x: number) => {
+        if (revealedX.current === x) return;
+        revealedX.current = x;
+        scrollRef.current?.scrollTo({ x: Math.max(0, x - space.lg), animated: false });
+      },
+    }),
+    []
+  );
   return (
     <View style={styles.strip} accessibilityRole="toolbar" testID={testID}>
       <ScrollView

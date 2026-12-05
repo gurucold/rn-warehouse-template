@@ -136,6 +136,11 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // Tracks live-stock load cycles (`lotStock`) vs per-edit `getGRNDetailByNumber` / `handleGoodsPick` reads, so
     // an older cached `stockOf` never overwrites fresher stock while a later `stockOf` refresh updates the panel.
     const [stockEpoch, setStockEpoch] = useState(0);
+    // The latest epoch for an edit read that resolves later (its closure holds the epoch of its own render).
+    const stockEpochRef = useRef(stockEpoch);
+    useEffect(() => {
+        stockEpochRef.current = stockEpoch;
+    });
     const [detailStockSync, setDetailStockSync] = useState<{ uniqueId: string; lotId: string; epoch: number } | null>(null);
 
     // Quantity text that is not a whole number ("12.5", "-5"): shown as typed until it is corrected.
@@ -409,15 +414,18 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         scrollViewRef.current?.scrollToPosition(0, 0, true);
         focusQuantitySoon();
 
+        const startedEpoch = stockEpochRef.current;
         try {
             // Now the GRN's customer and current lot stock are known, so editing and saving check fresh stock.
             const result = await getGRNDetailByNumber(item.grns_gr_no, true);
             if (requestId !== editRequestRef.current) return;
             if (result.success && result.data) {
                 const customerId = result.data.grn.customer_id;
-                const lot = result.data.items.find((entry) => entry.id === item.grnItems_id);
+                const found = result.data.items.find((entry) => entry.id === item.grnItems_id);
+                // A live stock read started since this one began: its figure is newer than this answer and stays.
+                const lot = stockEpochRef.current > startedEpoch ? undefined : found;
                 if (lot !== undefined) {
-                    setDetailStockSync({ uniqueId: item.unique_id, lotId: item.grnItems_id, epoch: stockEpoch });
+                    setDetailStockSync({ uniqueId: item.unique_id, lotId: item.grnItems_id, epoch: stockEpochRef.current });
                 }
                 setCurrentItem((prev) =>
                     prev.unique_id === item.unique_id
@@ -511,7 +519,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     const lotWeightEach = formatWeightEach(currentItem.grnItems_weight);
     const packaging = currentItem.grnItems_packaging;
 
-    // The lines as a table, newest first (Item | GRN/Received | Qty), and the total row pinned above the bottom bar
+    // The lines as a table, newest first (Item | GRN/Received | Qty), with sticky Total at the card's bottom (hidden while the keyboard is up)
     const { dataTable: linesTable, stock: lotStock } = useDispatchLinesTable({
         items: savedItems,
         isCreateMode,
@@ -519,6 +527,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         onEdit: (item) => void handleEditItem(item),
         onRemove: handleDeleteItem,
         disabled: stepsLocked,
+        hideTotal: keyboardShown,
     });
     const [prevStockStatus, setPrevStockStatus] = useState(lotStock.status);
     const [prevStockOf, setPrevStockOf] = useState(() => lotStock.stockOf);
@@ -557,10 +566,16 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         retryStockRef.current = lotStock.retry;
     });
     const focusedBefore = useRef(false);
+    // Back from a GRN opened by "View GRN" in "Choose goods": the sheet opens again as it was left (WH-469).
+    const reopenGoodsSheet = useRef(false);
     useFocusEffect(
         useCallback(() => {
             if (focusedBefore.current && !isCreateMode) retryStockRef.current();
             focusedBefore.current = true;
+            if (reopenGoodsSheet.current) {
+                reopenGoodsSheet.current = false;
+                setShowGoodsSheet(true);
+            }
         }, [isCreateMode])
     );
 
@@ -709,21 +724,29 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // The keyboard strip while the quantity has the cursor: one primary button at its right end does what the keyboard's
     // "Next" does (an iPhone's number pad has no such key). Disabled while the quantity is empty.
     const quantityEmpty = (currentItem.disp_quantity ?? 0) <= 0 && rejectedQuantityText === null;
-    const stripContent =
-        panelOpen && quantityFocused ? (
+    // The open item's action, one source for the strip's button and the bottom bar's button (WH-460): the same label,
+    // handler and disabled state, so the two cannot differ.
+    const itemActionLabel = editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save');
+    const itemActionDisabled = quantityEmpty || isAddingItem;
+    const runItemAction = () => void handleAddItem();
+    // Exactly one of the two shows while a panel is open: the strip while the on-screen keyboard is up with the cursor in
+    // the quantity, the bottom bar's button whenever the keyboard is down (a hardware keyboard included).
+    const stripShown = panelOpen && quantityFocused && keyboardShown;
+    const barItemAction = panelOpen && !keyboardShown;
+    const stripContent = stripShown ? (
             <KeyboardStrip
                 testID="dispatch-quantity-strip"
                 trailing={
                     <Pressable
-                        style={({ pressed }) => [styles.stripAdd, pressed && styles.stripAddPressed, (quantityEmpty || isAddingItem) && styles.disabled]}
-                        onPress={() => void handleAddItem()}
-                        disabled={quantityEmpty || isAddingItem}
+                        style={({ pressed }) => [styles.stripAdd, pressed && styles.stripAddPressed, itemActionDisabled && styles.disabled]}
+                        onPress={runItemAction}
+                        disabled={itemActionDisabled}
                         accessibilityRole="button"
-                        accessibilityLabel={editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save')}
-                        accessibilityState={{ disabled: quantityEmpty || isAddingItem }}
+                        accessibilityLabel={itemActionLabel}
+                        accessibilityState={{ disabled: itemActionDisabled }}
                         testID="dispatch-quantity-strip-add"
                     >
-                        <Text style={styles.stripAddText}>{editingItemId === null ? tr('dispatch.items.addLine') : tr('common.save')}</Text>
+                        <Text style={styles.stripAddText}>{itemActionLabel}</Text>
                     </Pressable>
                 }
             />
@@ -817,14 +840,20 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                 </View>
             </SwipeableFormStep>
 
-            {panelOpen && !keyboardShown ? (
-                <Text style={styles.finishNote} accessibilityLiveRegion="polite" testID="dispatch-items-finish-open">
-                    {tr('dispatch.items.finishOpenItem')}
-                </Text>
-            ) : null}
-
-            {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. Not while a line is open: it is saved with "Add" on the keyboard strip or the keyboard's Next key, or given up with its X. */}
-            {keyboardShown ? null : (
+            {/* Bottom bar (guide §13.8): Back secondary, "Create dispatch" primary. While a line is open and the keyboard is down it holds that line's "Add" / "Save" alone (design section 9, point 25); with the keyboard up the strip has the button and the bar is hidden. */}
+            {barItemAction ? (
+            <WizardBottomBar
+                currentStep={DISPATCH_STEP_NUMBERS.ITEMS}
+                totalSteps={DISPATCH_STEP_COUNT}
+                // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
+                scrollRef={scrollViewRef}
+                showPrevious={false}
+                onNext={runItemAction}
+                nextTestID="dispatch-items-bar-add"
+                nextLabel={itemActionLabel}
+                nextDisabled={itemActionDisabled}
+            />
+            ) : keyboardShown ? null : (
             <WizardBottomBar
                 currentStep={DISPATCH_STEP_NUMBERS.ITEMS}
                 totalSteps={DISPATCH_STEP_COUNT}
@@ -844,9 +873,6 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
             />
             )}
 
-            {/* Drawn over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
-            <KeyboardStripSlot ref={stripSlotRef} />
-
             <ChooseGoodsSheet
                 isVisible={showGoodsSheet}
                 onClose={() => setShowGoodsSheet(false)}
@@ -855,6 +881,9 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                 currentLotId={currentItem.grnItems_id === '' ? undefined : currentItem.grnItems_id}
                 addedLotIds={addedLotIds}
                 keepLotIds={keepLotIds}
+                onLeftForGrn={() => {
+                    reopenGoodsSheet.current = true;
+                }}
             />
 
             {/* The header's number dialog and date picker, and the dialogs of the save */}
@@ -903,6 +932,10 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                 variant="warning"
                 icon="alert-circle-outline"
             />
+
+            {/* Drawn over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2).
+                Keep it LAST (WH-464: a zIndex sibling before a Modal re-creates the dialog). */}
+            <KeyboardStripSlot ref={stripSlotRef} />
         </View>
     );
 }
@@ -925,12 +958,13 @@ const makeStyles = (t: ThemeTokens) => ({
         paddingBottom: space.sm,
         gap: space.lg,
     },
-    // The card shrinks first (before the panel), down to nothing
+    // Fills remaining height down to space.sm above the bottom bar; shrinks first (before the panel) down to 0
     tableArea: {
+        flexGrow: 1,
         flexShrink: 1000,
         minHeight: 0,
         paddingHorizontal: layout.marginCompact,
-        paddingBottom: space.lg,
+        paddingBottom: space.sm,
     },
     orderEmptyStrip: {
         marginHorizontal: space.lg,

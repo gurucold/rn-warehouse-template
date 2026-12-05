@@ -609,7 +609,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     }
 
     // An edit asks the server again which orders it changes, so the question names what is true now.
-    if (!isCreateMode && !grnImported) await refreshOrderEffects();
+    // WH-456: a form opened from the phone copy asks without naming orders, as offline; the server checks at send.
+    if (!isCreateMode && !grnImported && loadedFrom !== 'copy') await refreshOrderEffects();
 
     // "Accept with changes" is the decision itself: no "Save GRN" question first.
     if (heldId !== null) {
@@ -1249,7 +1250,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
   // tapped. An older server has no preview: null, and the question is asked as it always was.
   const effectsGrnId = Array.isArray(id) ? id[0] : id || grnId;
   const { effects: orderEffects, refresh: refreshOrderEffects } = useOrderEffectsPreview(
-    !isCreateMode && !grnImported && !editingUnsent && !!effectsGrnId && items.length > 0,
+    !isCreateMode && !grnImported && !editingUnsent && loadedFrom !== 'copy' && !!effectsGrnId && items.length > 0,
     JSON.stringify([header.customer_id, header.date, items.map((item) => [item.grn_trl_id, item.item_table_id, item.qty, item.stock])]),
     () => previewUpdateGrn(buildUpdateGRNRequest(effectsGrnId as string, buildUpdateRequest(), removedImages).rpcRequest)
   );

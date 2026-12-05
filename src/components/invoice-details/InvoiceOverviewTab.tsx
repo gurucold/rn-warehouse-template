@@ -7,18 +7,21 @@
  */
 
 import React from 'react';
-import { View, Text, ScrollView, Pressable, Linking, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   NotesSection,
   ActionsSection,
+  ParticipantsCard,
+  LabelValueCard,
 } from '@/components/common/overview-tab';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+import { flatCardEdge } from '@/components/common/documentContent';
 import { savedInvoiceAmounts, formatInvoiceAmount, formatInvoiceDeduction } from '@/utils/invoiceCalculations';
-import { formatDate, formatSpokenDate, toDate, formatFinancialYear, formatMobile } from '@/utils/formatters';
+import { formatDate, formatSpokenDate, toDate, formatFinancialYear } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
 import type { InvoiceReasons } from '@/services/invoice-service';
@@ -101,7 +104,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRadius: radius.card,
     marginBottom: space.md,
     overflow: 'hidden' as const,
-    ...t.shadow[2],
+    // Flat under the document's tabs: the card above is the only raised thing on the screen.
+    ...flatCardEdge(t),
   },
   cardPressed: { backgroundColor: t.surface.cardPressed },
   objectCellHeader: {
@@ -117,7 +121,8 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     marginRight: space.md,
-    backgroundColor: t.brand.subtle,
+    // Icon tiles in a details screen's content are neutral: orange there means only a link or a status.
+    backgroundColor: t.status.neutral.background,
   },
   objectCellContent: { flex: 1 },
   objectCellLabel: { ...typography.footnote, color: t.text.secondary, marginBottom: space.xxs },
@@ -132,7 +137,6 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.sm,
   },
   detailRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
-  detailText: { ...typography.subhead, color: t.text.primary, flex: 1 },
   taxChipsRow: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.sm },
   taxChip: {
     flexDirection: 'row' as const,
@@ -145,17 +149,31 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   taxChipLabel: { ...typography.caption1, color: t.status.neutral.text, fontWeight: fontWeight.semibold },
   taxChipValue: { ...typography.caption1, color: t.text.primary, fontVariant: ['tabular-nums' as const] },
-  contactAction: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
+  // The Customer card's address row, under the person row (a line between rows, as in the Participants card).
+  addressContainer: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    minHeight: touchTarget,
-    gap: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: t.border.divider,
+    borderTopWidth: 1,
+    borderTopColor: t.border.separator,
+    gap: space.sm,
   },
-  contactActionText: { ...typography.body, color: t.brand.tint, flex: 1 },
+  addressText: { ...typography.subhead, color: t.text.secondary, flex: 1 },
+  // The Reference card's Linked GRN row: the whole row opens the GRN.
+  grnRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.md,
+    padding: space.lg,
+    minHeight: layout.objectCellMinHeight,
+  },
+  tile: {
+    width: space.huge,
+    height: space.huge,
+    borderRadius: radius.pill,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: t.status.neutral.background,
+  },
   financialRow: {
     flexDirection: 'row' as const,
     justifyContent: 'space-between' as const,
@@ -192,6 +210,8 @@ const makeStyles = (t: ThemeTokens) => ({
 // ============================================================================
 // COMPONENT
 // ============================================================================
+const FIRST_HEADING = { paddingTop: 0 } as const;
+
 export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   customer_details,
   grn_details,
@@ -223,56 +243,49 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   // Every action of this section needs the server (WH-348, Design 2.5): disabled offline, one line says so.
   const needsConnection = useNeedsConnectionV3();
 
-  const handlePhonePress = (phone: string) => {
-    Linking.openURL(`tel:${phone}`);
-  };
-
-  const handleEmailPress = (email: string) => {
-    Linking.openURL(`mailto:${email}`);
-  };
-
   const handleGRNPress = () => {
     if (grn_details && on_view_grn) {
       on_view_grn(grn_details.id);
     }
   };
 
-  // Invoice-specific Customer Card with address and tax details
+  // The Customer card, built like the GRN's Participants card (the person row with its call button and any email row),
+  // then the address and tax details as the card's next row.
   const renderCustomerCard = () => {
     if (!customer_details) return null;
+    const hasAddress = [customer_details.address, customer_details.city].some(Boolean);
+    const hasTaxIds = [customer_details.gst, customer_details.pan].some(Boolean);
+    const addressText = [customer_details.address, customer_details.city, customer_details.state, customer_details.pincode]
+      .filter(Boolean)
+      .join(', ');
 
     return (
-      <View style={styles.card}>
-        <View style={styles.objectCellHeader} accessible accessibilityLabel={`${tr('common.customer')}, ${customer_details.name}`}>
-          <View style={styles.avatar}>
-            <Icon name="account-outline" size={iconSize.lg} color={t.brand.tint} />
-          </View>
-          <View style={styles.objectCellContent}>
-            <Text style={styles.objectCellLabel}>{tr('common.customer')}</Text>
-            <Text style={styles.objectCellHeadline} numberOfLines={2}>{customer_details.name}</Text>
-          </View>
-        </View>
-
+      <ParticipantsCard
+        testID="invoice-overview-customer"
+        people={[
+          {
+            key: 'customer',
+            type: tr('common.customer'),
+            name: customer_details.name,
+            phone: customer_details.mobile,
+            email: customer_details.email,
+            iconName: 'account-outline',
+          },
+        ]}
+      >
         {/* Address & Tax Info */}
-        {(customer_details.address || customer_details.city || customer_details.gst || customer_details.pan) && (
-          <View style={styles.detailsContainer}>
-            {(customer_details.address || customer_details.city) && (
-              <View style={styles.detailRow}>
+        {/* One native view, so the address reads before the tax chips (Android orders a flattened row by left edge).
+            The address is a stop of its own, read as its text. */}
+        {(hasAddress || hasTaxIds) && (
+          <View style={styles.addressContainer} collapsable={false}>
+            {hasAddress && (
+              <View style={styles.detailRow} accessible accessibilityLabel={addressText}>
                 <Icon name="map-marker-outline" size={iconSize.md} color={t.icon.secondary} />
-                <Text style={styles.detailText}>
-                  {[
-                    customer_details.address,
-                    customer_details.city,
-                    customer_details.state,
-                    customer_details.pincode,
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
-                </Text>
+                <Text style={styles.addressText}>{addressText}</Text>
               </View>
             )}
 
-            {(customer_details.gst || customer_details.pan) && (
+            {hasTaxIds && (
               <View style={styles.taxChipsRow}>
                 {customer_details.gst && (
                   <View style={styles.taxChip} accessible accessibilityLabel={`${tr('invoice.label.gst')} ${customer_details.gst}`}>
@@ -290,87 +303,54 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
             )}
           </View>
         )}
-
-        {/* Contact Actions */}
-        {customer_details.mobile && (
-          <Pressable
-            style={({ pressed }) => [styles.contactAction, pressed && styles.cardPressed]}
-            onPress={() => handlePhonePress(customer_details.mobile!)}
-            accessibilityRole="button"
-            accessibilityLabel={tr('invoice.details.callA11y', { name: customer_details.name, mobile: formatMobile(customer_details.mobile) })}
-          >
-            <Icon name="phone-outline" size={iconSize.md} color={t.brand.tint} />
-            <Text style={styles.contactActionText}>{formatMobile(customer_details.mobile)}</Text>
-            <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
-          </Pressable>
-        )}
-
-        {customer_details.email && (
-          <Pressable
-            style={({ pressed }) => [styles.contactAction, pressed && styles.cardPressed]}
-            onPress={() => handleEmailPress(customer_details.email!)}
-            accessibilityRole="button"
-            accessibilityLabel={tr('invoice.details.emailA11y', { name: customer_details.name, email: customer_details.email })}
-          >
-            <Icon name="email-outline" size={iconSize.md} color={t.brand.tint} />
-            <Text style={styles.contactActionText}>{customer_details.email}</Text>
-            <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
-          </Pressable>
-        )}
-      </View>
+      </ParticipantsCard>
     );
   };
 
-  // GRN Reference Card with navigation
+  // The Reference card: the Linked GRN row (the whole row opens the GRN), then the GRN's date, supervisor and vehicle
+  // as label and value rows like the GRN's Vehicle and Billing.
   const renderGRNReferenceCard = () => {
     if (!grn_details) return null;
     const grnDate = formatDisplayDate(grn_details.date);
 
-    return (
+    const linkedGrnRow = (
       <Pressable
-        style={({ pressed }) => [styles.card, pressed && on_view_grn && styles.cardPressed]}
+        style={({ pressed }) => [styles.grnRow, pressed && on_view_grn && styles.cardPressed]}
         onPress={handleGRNPress}
         disabled={!on_view_grn}
         accessibilityRole={on_view_grn ? 'button' : undefined}
         accessibilityLabel={`${tr('invoice.label.grnNumber', { number: formatIdentifier(grn_details.number) })}${grnDate ? `, ${formatSpokenDate(grn_details.date)}` : ''}`}
         accessibilityHint={on_view_grn ? tr('invoice.details.opensGrnHint') : undefined}
       >
-        <View style={styles.objectCellHeader}>
-          <View style={styles.avatar}>
-            <Icon name="package-down" size={iconSize.lg} color={t.brand.tint} />
-          </View>
-          <View style={styles.objectCellContent}>
-            <Text style={styles.objectCellLabel}>{tr('invoice.details.linkedGrn')}</Text>
-            <Text style={styles.objectCellHeadline}>{tr('invoice.label.grnNumber', { number: formatIdentifier(grn_details.number) })}</Text>
-          </View>
-          {on_view_grn && (
-            <Icon name="chevron-right" size={iconSize.lg} color={t.icon.secondary} />
-          )}
+        <View style={styles.tile}>
+          <Icon name="package-down" size={iconSize.md} color={t.text.secondary} />
         </View>
-
-        {(grnDate || grn_details.supervisor_name || grn_details.registration) && (
-          <View style={styles.detailsContainer}>
-            {grnDate ? (
-              <View style={styles.detailRow}>
-                <Icon name="calendar-outline" size={iconSize.md} color={t.icon.secondary} />
-                <Text style={styles.detailText}>{grnDate}</Text>
-              </View>
-            ) : null}
-            {grn_details.supervisor_name && (
-              <View style={styles.detailRow}>
-                <Icon name="account-tie-outline" size={iconSize.md} color={t.icon.secondary} />
-                <Text style={styles.detailText}>{grn_details.supervisor_name}</Text>
-              </View>
-            )}
-            {grn_details.registration && (
-              <View style={styles.detailRow}>
-                <Icon name="truck-outline" size={iconSize.md} color={t.icon.secondary} />
-                <Text style={styles.detailText}>{grn_details.registration}</Text>
-              </View>
-            )}
-          </View>
+        <View style={styles.objectCellContent}>
+          <Text style={styles.objectCellLabel}>{tr('invoice.details.linkedGrn')}</Text>
+          <Text style={styles.objectCellHeadline}>{tr('invoice.label.grnNumber', { number: formatIdentifier(grn_details.number) })}</Text>
+        </View>
+        {on_view_grn && (
+          <Icon name="chevron-right" size={iconSize.lg} color={t.icon.secondary} />
         )}
       </Pressable>
+    );
+
+    return (
+      <LabelValueCard
+        testID="invoice-overview-reference"
+        header={linkedGrnRow}
+        rows={[
+          {
+            key: 'date',
+            icon: 'calendar-outline',
+            label: tr('common.date'),
+            value: grnDate,
+            spokenValue: grnDate ? formatSpokenDate(grn_details.date) : undefined,
+          },
+          { key: 'supervisor', icon: 'account-tie-outline', label: tr('grn.header.supervisor'), value: grn_details.supervisor_name },
+          { key: 'vehicle', icon: 'truck-outline', label: tr('grn.overview.vehicle'), value: grn_details.registration },
+        ]}
+      />
     );
   };
 
@@ -406,7 +386,7 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
     <View style={styles.card}>
       <View style={styles.objectCellHeader}>
         <View style={styles.avatar}>
-          <Icon name="currency-inr" size={iconSize.lg} color={t.brand.tint} />
+          <Icon name="currency-inr" size={iconSize.lg} color={t.text.secondary} />
         </View>
         <View style={styles.objectCellContent}>
           <Text style={styles.objectCellHeadline}>{tr('invoice.review.amounts')}</Text>
@@ -475,7 +455,8 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
       {/* SECTION: CUSTOMER */}
       {customer_details && (
         <>
-          <SectionHeader title={tr('common.customer')} inset={false} />
+          {/* Without the cancelled card this is the tab's first heading: content's space.md already stands under the tab row. */}
+          <SectionHeader title={tr('common.customer')} inset={false} style={cancelled_at ? undefined : FIRST_HEADING} />
           {renderCustomerCard()}
         </>
       )}
@@ -507,7 +488,7 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
       <ActionsSection
         entity="invoice"
         entityNumber={invoice_number}
-        entityId={invoice_id || 'invoice'}
+        entityId={invoice_id === undefined || invoice_id === '' ? 'invoice' : invoice_id}
         onSharePDF={on_share_pdf}
         isShareLoading={is_share_loading}
         onPrint={on_print}

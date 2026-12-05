@@ -168,16 +168,29 @@ test('audit refuses a changed deepmerge range and an overdue review', () => {
 });
 
 // Accepted without a local repair: build and dev tooling only, never in the shipped dependency tree.
-const globAdvisory = { name: 'glob', url: 'https://github.com/advisories/GHSA-3g3m-2fjr-6pw4', range: '>=9.0.0 <=14.0.1', severity: 'moderate' };
-const minimatchAdvisory = { name: 'minimatch', url: 'https://github.com/advisories/GHSA-g3hv-75wg-m249', range: '>=7.0.0 <11.0.1', severity: 'moderate' };
+// The ranges are written as npm reports them.
+const tooling = (name, id, range) => ({ name, url: `https://github.com/advisories/${id}`, range, severity: 'moderate' });
+const globAdvisories = [
+  tooling('glob', 'GHSA-3g3m-2fjr-6pw4', '>=9.0.0 <13.0.7'),
+  tooling('glob', 'GHSA-qxr8-q827-836c', '>=13.0.5 <=14.0.5'),
+  tooling('glob', 'GHSA-c6wh-w8c3-cv3g', '<=14.0.5'),
+];
+const minimatchAdvisories = [
+  tooling('minimatch', 'GHSA-g3hv-75wg-m249', '>=7.0.0 <11.0.1'),
+  tooling('minimatch', 'GHSA-c859-jr93-m5j4', '>=7.4.0 <=11.0.7'),
+];
+const toolingAdvisories = [...globAdvisories, ...minimatchAdvisories];
+const idOf = entry => entry.url.split('/').pop();
+const toolingIds = toolingAdvisories.map(idOf).sort();
 const withTooling = () => {
   const input = report({
-    glob: { severity: 'moderate', nodes: ['node_modules/glob', 'node_modules/foo/node_modules/glob'], via: [globAdvisory, 'minimatch'] },
-    minimatch: { severity: 'moderate', nodes: ['node_modules/glob/node_modules/minimatch', 'node_modules/foo/node_modules/glob/node_modules/minimatch'], via: [minimatchAdvisory] },
+    glob: { severity: 'moderate', nodes: ['node_modules/glob', 'node_modules/foo/node_modules/glob'], via: [...globAdvisories, 'minimatch'] },
+    minimatch: { severity: 'moderate', nodes: ['node_modules/glob/node_modules/minimatch', 'node_modules/foo/node_modules/glob/node_modules/minimatch'], via: [...minimatchAdvisories] },
     '@expo/cli': { severity: 'moderate', nodes: ['node_modules/@expo/cli'], via: ['glob'] },
   });
   return input;
 };
+const reasonsFor = (result, name) => result.unresolved.find(entry => entry.package === name)?.reasons ?? [];
 const noShipped = { shipped: [] };
 
 test('glob and minimatch are accepted without a repair while nothing shipped declares them', () => {
@@ -185,7 +198,7 @@ test('glob and minimatch are accepted without a repair while nothing shipped dec
   assert.equal(result.status, 'PASS_WITH_VERIFIED_BACKPORTS');
   assert.deepEqual(result.unresolved, []);
   const cli = result.covered.find(entry => entry.package === '@expo/cli');
-  assert.deepEqual(cli.advisories, ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249']);
+  assert.deepEqual(cli.advisories, toolingIds);
   assert.equal(result.reviewByWithoutRepair, '2026-12-15');
   // Alone, without a backported advisory, the status says what was accepted.
   const only = withTooling();
@@ -198,25 +211,22 @@ test('the gate fails when an accepted-without-repair package is in the shipped d
   const shipped = [{ package: 'minimatch', path: 'rn-warehouse-template > some-runtime-lib > minimatch' }];
   const result = assess(withTooling(), verified, { ...beforeReview, shipped });
   assert.equal(result.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
-  assert.ok(result.unresolved.some(entry => entry.package === 'minimatch' && entry.reasons.includes('SHIPPED:GHSA-g3hv-75wg-m249')));
+  for (const entry of minimatchAdvisories) assert.ok(reasonsFor(result, 'minimatch').includes(`SHIPPED:${idOf(entry)}`), idOf(entry));
   const globShipped = assess(withTooling(), verified, { ...beforeReview, shipped: [{ package: 'glob', path: 'rn-warehouse-template > some-runtime-lib > glob' }] });
   assert.equal(globShipped.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
-  assert.ok(globShipped.unresolved.some(entry => entry.package === 'glob' && entry.reasons.includes('SHIPPED:GHSA-3g3m-2fjr-6pw4')));
+  for (const entry of globAdvisories) assert.ok(reasonsFor(globShipped, 'glob').includes(`SHIPPED:${idOf(entry)}`), idOf(entry));
   // Its consumers carry the refusal with it.
-  assert.ok(result.unresolved.some(entry => entry.package === 'glob' && entry.reasons.includes('SHIPPED:GHSA-g3hv-75wg-m249')));
+  for (const entry of minimatchAdvisories) assert.ok(reasonsFor(result, 'glob').includes(`SHIPPED:${idOf(entry)}`), idOf(entry));
 });
 
 test('a minimatch copy outside glob is refused, alone or mixed with glob-nested copies', () => {
-  const outside = withTooling();
-  outside.vulnerabilities.minimatch.nodes = ['node_modules/minimatch'];
-  const result = assess(outside, verified, { ...beforeReview, ...noShipped });
-  assert.equal(result.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
-  assert.ok(result.unresolved.some(entry => entry.package === 'minimatch' && entry.reasons.includes(`UNREPAIRED:${minimatchAdvisory.url}`)));
-  const mixed = withTooling();
-  mixed.vulnerabilities.minimatch.nodes = ['node_modules/glob/node_modules/minimatch', 'node_modules/other/node_modules/minimatch'];
-  const mixedResult = assess(mixed, verified, { ...beforeReview, ...noShipped });
-  assert.equal(mixedResult.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
-  assert.ok(mixedResult.unresolved.some(entry => entry.package === 'minimatch' && entry.reasons.includes(`UNREPAIRED:${minimatchAdvisory.url}`)));
+  for (const nodes of [['node_modules/minimatch'], ['node_modules/glob/node_modules/minimatch', 'node_modules/other/node_modules/minimatch']]) {
+    const input = withTooling();
+    input.vulnerabilities.minimatch.nodes = nodes;
+    const result = assess(input, verified, { ...beforeReview, ...noShipped });
+    assert.equal(result.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
+    for (const entry of minimatchAdvisories) assert.ok(reasonsFor(result, 'minimatch').includes(`UNREPAIRED:${entry.url}`), `${idOf(entry)} ${nodes}`);
+  }
 });
 
 test('the production dependency paths are required, never assumed empty', () => {
@@ -224,17 +234,26 @@ test('the production dependency paths are required, never assumed empty', () => 
 });
 
 test('accepting without a repair ends on the review date, and only for the named package and range', () => {
-  const [year, month, day] = acceptedWithoutRepair['GHSA-3g3m-2fjr-6pw4'].reviewBy.split('-').map(Number);
-  const nextDay = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-  assert.equal(assess(withTooling(), verified, { ...on(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`), ...noShipped }).status, 'PASS_WITH_VERIFIED_BACKPORTS');
-  const late = assess(withTooling(), verified, { ...on(nextDay), ...noShipped });
+  const reviewBy = '2026-12-15';
+  assert.equal(assess(withTooling(), verified, { ...on(reviewBy), ...noShipped }).status, 'PASS_WITH_VERIFIED_BACKPORTS');
+  const late = assess(withTooling(), verified, { ...on('2026-12-16'), ...noShipped });
   assert.equal(late.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
-  assert.ok(late.unresolved.some(entry => entry.reasons.includes('REVIEW_OVERDUE:GHSA-3g3m-2fjr-6pw4')));
-  for (const change of [{ range: '<=99.0.0' }, { name: 'other-package' }, { url: 'https://evil.invalid/GHSA-3g3m-2fjr-6pw4' }]) {
-    const input = withTooling(); input.vulnerabilities.glob.via = [{ ...globAdvisory, ...change }, 'minimatch'];
-    const result = assess(input, verified, { ...beforeReview, ...noShipped });
-    assert.equal(result.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
+  for (const entry of toolingAdvisories) assert.ok(reasonsFor(late, entry.name).includes(`REVIEW_OVERDUE:${idOf(entry)}`), idOf(entry));
+  for (const accepted of toolingAdvisories) {
+    for (const change of [{ range: '<=99.0.0' }, { name: 'other-package' }, { url: `https://evil.invalid/${idOf(accepted)}` }, { url: idOf(accepted) }, { url: 'https://github.com/advisories/GHSA-fict-ional-0004' }]) {
+      const changed = { ...accepted, ...change };
+      const input = withTooling();
+      const via = input.vulnerabilities[accepted.name].via;
+      via[via.findIndex(entry => entry.url === accepted.url)] = changed;
+      const result = assess(input, verified, { ...beforeReview, ...noShipped });
+      assert.equal(result.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
+      assert.ok(reasonsFor(result, accepted.name).includes(`UNREPAIRED:${changed.url}`), `${idOf(accepted)} ${JSON.stringify(change)}`);
+    }
   }
+  // The range GHSA-3g3m-2fjr-6pw4 had before it was republished is no longer accepted.
+  const old = withTooling();
+  old.vulnerabilities.glob.via[0] = { ...globAdvisories[0], range: '>=9.0.0 <=14.0.1' };
+  assert.ok(reasonsFor(assess(old, verified, { ...beforeReview, ...noShipped }), 'glob').includes(`UNREPAIRED:${globAdvisories[0].url}`));
 });
 
 test('shippedPaths allows tooling parents only', () => {
@@ -270,7 +289,16 @@ test('the accepted-without-repair list is separate from the backported one and f
     assert.equal(new Date(`${entry.reviewBy}T00:00:00Z`).toISOString().slice(0, 10), entry.reviewBy);
     assert.ok(entry.package && entry.range && entry.reason);
   }
-  assert.deepEqual(Object.keys(acceptedWithoutRepair).sort(), ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249']);
+  // The whole list, so that adding, widening or re-dating an acceptance is a deliberate change here too.
+  const underGlob = '/glob/node_modules/minimatch';
+  const withoutReason = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== 'reason'));
+  assert.deepEqual(Object.fromEntries(Object.entries(acceptedWithoutRepair).map(([id, entry]) => [id, withoutReason(entry)])), {
+    'GHSA-3g3m-2fjr-6pw4': { package: 'glob', range: '>=9.0.0<13.0.7', reviewBy: '2026-12-15' },
+    'GHSA-qxr8-q827-836c': { package: 'glob', range: '>=13.0.5<=14.0.5', reviewBy: '2026-12-15' },
+    'GHSA-c6wh-w8c3-cv3g': { package: 'glob', range: '<=14.0.5', reviewBy: '2026-12-15' },
+    'GHSA-g3hv-75wg-m249': { package: 'minimatch', range: '>=7.0.0<11.0.1', nodesEndWith: underGlob, reviewBy: '2026-12-15' },
+    'GHSA-c859-jr93-m5j4': { package: 'minimatch', range: '>=7.4.0<=11.0.7', nodesEndWith: underGlob, reviewBy: '2026-12-15' },
+  });
 });
 
 // WH-273: @testing-library/react-native is an optional peer of expo-router and a root devDependency. npm keeps it in

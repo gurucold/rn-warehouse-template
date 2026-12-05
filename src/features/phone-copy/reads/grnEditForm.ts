@@ -26,11 +26,11 @@ export interface GrnEditFormAnswer {
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
-async function photoOf(p: Row): Promise<GRNImageData> {
+async function photoOf(q: CopyReader, p: Row): Promise<GRNImageData> {
   const storagePath = textOf(p.storage_path) ?? undefined;
   const createdAt = textOf(p.created_at);
   // A photo kept on this phone is shown; any other is a frame the form cannot fill (Design 2.5).
-  const kept = storagePath ? await photoFile(storagePath) : null;
+  const kept = storagePath ? await photoFile(storagePath, q) : null;
   return {
     id: String(p.id),
     fileName: textOf(p.original_filename) ?? 'image.jpg',
@@ -79,9 +79,9 @@ export async function readGrnEditForm(q: CopyReader, grnId: string): Promise<Grn
   const lots = lotsOfGrn(copyLots, grnId, overlay, false);
 
   const photos = parseRows(await q.all<{ row: string }>('SELECT row FROM grn_images WHERE grn_id = ?', [grnId])).sort(comparePhotos);
-  const headerPhotos = await Promise.all(photos.filter(p => p.image_type === 'header').map(photoOf));
+  const headerPhotos = await Promise.all(photos.filter(p => p.image_type === 'header').map(p => photoOf(q, p)));
   const photosOf = async (lotId: string): Promise<GRNImageData[]> =>
-    Promise.all(photos.filter(p => p.image_type === 'item' && p.grn_item_id === lotId).map(photoOf));
+    Promise.all(photos.filter(p => p.image_type === 'item' && p.grn_item_id === lotId).map(p => photoOf(q, p)));
 
   const invoice = invoiceRefOf(lockRow.invoice);
   const grnInvoiced = g.invoiced === true || invoice !== null || lockRow.invoice_state === 'invoiced';

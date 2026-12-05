@@ -6,12 +6,11 @@
 
 import React from 'react';
 import { View, ScrollView } from 'react-native';
-import { useTokens } from '@/hooks/useTheme';
 import {
   useOverviewStyles,
   useOverviewColors,
-  ContactCard,
-  InfoChip,
+  ParticipantsCard,
+  LabelValueCard,
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
@@ -71,6 +70,8 @@ interface GRNOverviewTabProps {
   packagingByLot?: Record<string, string | null | undefined>;
 }
 
+const FIRST_HEADING = { paddingTop: 0 } as const;
+
 export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   customer_details,
   supervisor_details,
@@ -99,7 +100,6 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
 }) => {
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
-  const t = useTokens();
   const isOneTime = pricing_mode?.toUpperCase() === 'ONE_TIME';
 
   return (
@@ -111,60 +111,49 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
       {/* SECTION: PARTICIPANTS */}
       {(customer_details || supervisor_details) && (
         <>
-          <SectionHeader title={tr('grn.overview.participants')} inset={false} />
+          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          <SectionHeader title={tr('grn.overview.participants')} inset={false} style={FIRST_HEADING} />
 
-          {customer_details && (
-            <ContactCard
-              type={tr('common.customer')}
-              name={customer_details.name}
-              phone={customer_details.mobile || undefined}
-              email={customer_details.email || undefined}
-              iconName="account-outline"
-              iconColor={t.brand.tint}
-              iconBgColor={t.brand.subtle}
-            />
-          )}
-
-          {supervisor_details && (
-            <ContactCard
-              type={tr('grn.header.supervisor')}
-              name={supervisor_details.name}
-              phone={supervisor_details.mobile || undefined}
-              iconName="account-supervisor-outline"
-              iconColor={t.status.neutral.text}
-              iconBgColor={t.status.neutral.background}
-            />
-          )}
+          <ParticipantsCard
+            testID="grn-overview-participants"
+            people={[
+              ...(customer_details
+                ? [{
+                    key: 'customer',
+                    type: tr('common.customer'),
+                    name: customer_details.name,
+                    phone: customer_details.mobile,
+                    email: customer_details.email,
+                    iconName: 'account-outline' as const,
+                  }]
+                : []),
+              ...(supervisor_details
+                ? [{
+                    key: 'supervisor',
+                    type: tr('grn.header.supervisor'),
+                    name: supervisor_details.name,
+                    phone: supervisor_details.mobile,
+                    iconName: 'account-supervisor-outline' as const,
+                  }]
+                : []),
+            ]}
+          />
         </>
       )}
 
-      {/* SECTION: VEHICLE INFORMATION */}
-      {registration && (
-        <>
-          <SectionHeader title={tr('grn.overview.vehicle')} inset={false} />
-          <View style={overviewStyles.chipsCard}>
-            <InfoChip
-              icon="truck-outline"
-              label={registration}
-              iconColor={t.status.neutral.text}
-            />
-          </View>
-        </>
-      )}
-
-      {/* SECTION: BILLING TYPE */}
-      {pricing_mode && (
-        <>
-          <SectionHeader title={tr('grn.overview.billing')} inset={false} />
-          <View style={overviewStyles.chipsCard}>
-            <InfoChip
-              icon={isOneTime ? 'calendar-check' : 'calendar-sync'}
-              label={isOneTime ? tr('grn.overview.oneTimeCharge') : tr('grn.overview.monthlyRecurring')}
-              iconColor={t.status.neutral.text}
-            />
-          </View>
-        </>
-      )}
+      {/* SECTION: VEHICLE AND BILLING (one card; a row with no value is left out, and the card when both are) */}
+      <LabelValueCard
+        testID="grn-overview-facts"
+        rows={[
+          { key: 'vehicle', icon: 'truck-outline', label: tr('grn.overview.vehicle'), value: registration },
+          {
+            key: 'billing',
+            icon: isOneTime ? 'calendar-check' : 'calendar-sync',
+            label: tr('grn.overview.billing'),
+            value: pricing_mode ? (isOneTime ? tr('grn.overview.oneTimeCharge') : tr('grn.overview.monthlyRecurring')) : null,
+          },
+        ]}
+      />
 
       {/* SECTION: RATES (the rate each item is invoiced at; the GRN-only rates on a server without migration 88) */}
       {ratesNeedConnection ? (

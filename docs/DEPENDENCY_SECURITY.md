@@ -1,5 +1,25 @@
 # Dependency security review — 2026-09-14
 
+## New advisories on cross-spawn, ws, terser, minimatch and glob — 2026-12-05
+
+- **What failed.** `npm run audit:dependencies` reported `FAIL_UNREPAIRED_DEPENDENCIES` (7 high or critical, 22 moderate) on
+  advisories published after 2026-11-30: cross-spawn (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f), ws
+  (GHSA-37g9-w4hg-h9qr), terser (GHSA-6jpm-p5cq-9q44), minimatch (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w),
+  glob (GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g, and GHSA-3g3m-2fjr-6pw4 republished with the range `>=9.0.0 <13.0.7`) and
+  node-forge (GHSA-w73w-hhm4-q25p, low).
+- **Fixed by updates in range.** cross-spawn 7.1.2, ws 7.5.14 and 8.23.1, terser 5.51.4 (lockfile only). The `overrides` now
+  pin `"minimatch@>=7.0.0 <11.0.10": "11.0.10"` and `"test-exclude@^7.0.0": { "minimatch": "11.0.10" }`, so every minimatch 11
+  copy (including ESLint's, which were 11.0.9) is 11.0.10, and `node-forge` 1.4.4. The glob 9 and glob 10 copies keep minimatch
+  8.0.7 and 9.0.9 as before. No Expo, React Native, Jest or ESLint version moved.
+- **Accepted without a repair, build and dev tooling only (owner decision 2026-12-05, review by 2026-12-15).** Four entries in
+  `acceptedWithoutRepair`, in the same way as the 2026-10-31 acceptance below: glob GHSA-3g3m-2fjr-6pw4 with its new range,
+  GHSA-qxr8-q827-836c (`>=13.0.5 <=14.0.5`) and GHSA-c6wh-w8c3-cv3g (`<=14.0.5`), fixed only from glob 14.0.6 while the
+  dependents ask for ^7, ^9, ^10 and ^13 (Jest 30.5.2, `test-exclude` 7.0.2, `babel-plugin-module-resolver` 5.0.3,
+  `@sentry/bundler-plugins` 10.78.0); and minimatch GHSA-c859-jr93-m5j4 (`>=7.4.0 <=11.0.7`), limited like GHSA-g3hv-75wg-m249
+  to copies installed under a glob (`nodesEndWith`), since 8.x and 9.x have no fixed release and 11 breaks glob 9 and 10. The
+  shipped-tree guard and `toolingParents` are unchanged; on 2026-12-05 it found no shipped path. The gate reports
+  `PASS_WITH_ACCEPTED_TOOLING_ADVISORIES`. At the 2026-12-15 review, check all four with the two older entries.
+
 ## Expo SDK 58 — 2026-10-31
 
 - **What moved.** Expo SDK 57 to 58 (React Native 0.86.3 to 0.88.1, React 19.2.3 to 19.3.0, Expo Router 58 with React
@@ -100,14 +120,14 @@ Wherever the sections below describe the zod repair, they are superseded by this
 
 ## node-forge 1.4.1 — 2026-10-27
 
-- **What moved.** `package.json` `overrides` pinned `node-forge` to 1.4.1 on 2026-10-27; it now pins 1.4.3. Both consumers then (`@expo/cli` through `expo`, and
+- **What moved.** `package.json` `overrides` pinned `node-forge` to 1.4.1 on 2026-10-27; it now pins 1.4.4 (2026-12-05). Both consumers then (`@expo/cli` through `expo`, and
   `@expo/code-signing-certificates` through `expo-updates`, since removed from the app, WH-105) resolved the one copy. Today only `@expo/cli` through `expo` reaches `@expo/code-signing-certificates` and `node-forge` (`npm ls`). 1.4.1 was published on 2026-10-27 with fixes
   for about ten high advisories, so the audit would otherwise have listed them as `UNREPAIRED`.
 - **The local GHSA-86w9-cpqp-85rv repair is retired.** It copied upstream PR 1152, which was closed unmerged. 1.4.1 instead
   re-encodes the DigestInfo canonically and compares the bytes (`lib/rsa.js`), which rejects the same forgery and more.
   `scripts/security-backports.json` now declares node-forge `unaffected` from 1.4.1 (the same mechanism the zod entry used, since removed) and no
   longer patches it; the patch script refuses any other node-forge version. The regression test in
-  `scripts/security-backports.test.mjs` is unchanged and now runs against the installed, unpatched copy (1.4.3 today): a signature whose
+  `scripts/security-backports.test.mjs` is unchanged and now runs against the installed, unpatched copy (1.4.4 today): a signature whose
   DigestInfo carries an extra nested DigestAlgorithm element must fail `verify`.
 - **Accepted set now.** Three advisories, each repaired locally: braces (GHSA-vfj7-8cjw-p6xm, review by 2027-01-10), sprintf-js
   (GHSA-hp3w-g68c-fv3c, 2027-01-10) and zod (GHSA-mrhx-c7xc-m3w5, 2027-01-24; removed again, see the SDK 58 section). `npm run audit:dependencies` reports
@@ -157,8 +177,11 @@ repair (a package of the shipped tree makes the gate fail):
 
 | Advisory            | Package and range             | Why it is accepted                                                          | Review by  |
 | ------------------- | ----------------------------- | --------------------------------------------------------------------------- | ---------- |
-| GHSA-3g3m-2fjr-6pw4 | glob `>=9.0.0 <=14.0.1`       | Build and dev tooling only; not in the app bundle; 14.0.2 not reachable     | 2026-12-15 |
+| GHSA-3g3m-2fjr-6pw4 | glob `>=9.0.0 <13.0.7`        | Build and dev tooling only; not in the app bundle; no fixed release in the majors the dependents accept | 2026-12-15 |
+| GHSA-qxr8-q827-836c | glob `>=13.0.5 <=14.0.5`      | Build and dev tooling only; fixed only from glob 14.0.6 (2026-12-05)        | 2026-12-15 |
+| GHSA-c6wh-w8c3-cv3g | glob `<=14.0.5`               | Build and dev tooling only; fixed only from glob 14.0.6 (2026-12-05)        | 2026-12-15 |
 | GHSA-g3hv-75wg-m249 | minimatch `>=7.0.0 <11.0.1`   | Only the copies under glob 9 and 10 (8.0.7, 9.0.9); build and test tooling; 11 breaks their RegExp check | 2026-12-15 |
+| GHSA-c859-jr93-m5j4 | minimatch `>=7.4.0 <=11.0.7`  | Only the copies under glob 9 and 10 (8.0.7, 9.0.9); no fixed 8.x or 9.x; build and test tooling (2026-12-05) | 2026-12-15 |
 
 - Every entry of the npm report at **moderate, high or critical** must resolve
   to advisories on this list, with the same package and affected range, and

@@ -362,6 +362,22 @@ items.sort(byDate);          // mutates a prop
 countRef.current += 1;       // writes a ref during render
 ```
 
+**One exception: resetting state when a prop changes.** A component may call its own state
+setter during render when the call sits behind a comparison with the value it stored on the
+previous render, so it runs once per change and never on a settled render. Use it only when
+the state cannot be derived from the prop (a field's typed text that must follow a new
+`value`, including a return to an earlier one) and a `key` on the parent cannot do the
+reset. Never set another component's state this way.
+
+```tsx
+// Do: guarded reset on a prop change
+const [syncedValue, setSyncedValue] = useState(value);
+if (value !== syncedValue) {
+  setSyncedValue(value);
+  setQuery(value);
+}
+```
+
 **Enforced by:** `react-hooks/purity`, `react-hooks/immutability`, `react-hooks/refs`,
 `react-hooks/globals`, `react-hooks/set-state-in-render` (proposed; plugin installed).
 **Source:** [S2](#sources), [S5](#sources).

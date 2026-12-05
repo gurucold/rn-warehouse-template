@@ -68,9 +68,10 @@ describe('Edit item frame', () => {
   it('puts Save item in a bottom bar, not in the header', async () => {
     await renderEdit();
     await screen.findByDisplayValue('Garlic');
-    expect(inside('item-header').getByLabelText('Back')).toBeOnTheScreen();
+    expect(inside('item-header').getByRole('button', { name: 'Back' })).toBeOnTheScreen();
     expect(inside('item-header').queryByLabelText('Save item', hidden)).not.toBeOnTheScreen();
-    expect(inside('item-header').getByText('Back')).toBeOnTheScreen();
+    // The arrow alone: no word "Back" (WH-473).
+    expect(inside('item-header').queryByText('Back', hidden)).not.toBeOnTheScreen();
     expect(inside('item-header').getByText('Edit item')).toBeOnTheScreen();
     expect(inside('item-bottom-bar').getByLabelText('Save item')).toBeOnTheScreen();
   });

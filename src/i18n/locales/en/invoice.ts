@@ -377,7 +377,7 @@ export const invoice = {
   },
   details: {
     titleNumber: 'Invoice {{number}}',
-    subtitleWithGrn: '{{date}} · GRN {{number}}',
+    titleWithDate: '{{title}} · {{date}}',
     // Under a discount or zero-charge reason: who set it and when.
     setBy: 'Set by {{name}}, {{date}}',
     notFoundTitle: 'Invoice not found',

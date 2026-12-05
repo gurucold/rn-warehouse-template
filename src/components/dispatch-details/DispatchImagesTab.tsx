@@ -40,6 +40,8 @@ import { t as tr } from '@/i18n';
 const NUM_COLUMNS = 3;
 const REMOVE_CIRCLE = 28;
 const GRID_PADDING = space.sm;
+/** The grid's sides: the same margin as all other content under the tabs. */
+const GRID_SIDE = layout.marginCompact;
 const IMAGE_GAP = space.xs;
 
 // Using snake_case to match backend RPC types
@@ -157,7 +159,8 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.brand.tint,
   },
   grid: {
-    padding: GRID_PADDING,
+    paddingVertical: GRID_PADDING,
+    paddingHorizontal: GRID_SIDE,
   },
   row: {
     gap: IMAGE_GAP,
@@ -254,7 +257,7 @@ export const DispatchImagesTab: React.FC<DispatchImagesTabProps> = ({
 }) => {
   const styles = useThemedStyles(makeStyles);
   const { width } = useWindowDimensions();
-  const imageSize = (width - GRID_PADDING * 2 - IMAGE_GAP * (NUM_COLUMNS - 1)) / NUM_COLUMNS;
+  const imageSize = (width - GRID_SIDE * 2 - IMAGE_GAP * (NUM_COLUMNS - 1)) / NUM_COLUMNS;
   const t = useTokens();
   // Adding a photo needs the server: with no connection the button is disabled and one line says why (WH-299, 2.5).
   const needsConnection = useNeedsConnection();

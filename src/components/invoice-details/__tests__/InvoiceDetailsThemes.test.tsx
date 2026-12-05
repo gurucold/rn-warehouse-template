@@ -35,17 +35,11 @@ describe.each(THEMES)('invoice details in %s %s', (brand, mode) => {
   });
 
   it('renders the hero header with Indian-grouped money', async () => {
-    await render(
-      <InvoiceHeroHeader
-        invoice_number={2555}
-        date="2026-10-09"
-        total_items={3}
-        total_amount={123456.5}
-        tax_amount={1250}
-        customer_name="Fictional Traders"
-      />
-    );
-    expect(texts()).toEqual(expect.arrayContaining(['Invoice', '2555', '₹1,23,456.50', '₹1,250.00']));
+    await render(<InvoiceHeroHeader total_items={3} total_amount={123456.5} tax_amount={1250} />);
+    // The number, date and customer are on the page's card top, not in this summary (WH-471).
+    expect(texts()).toEqual(expect.arrayContaining(['Total', '₹1,23,456.50', 'Items', '3', 'Tax', '₹1,250.00']));
+    // The summary sits on the invoice's card colour (WH-471, documentTint).
+    expect(screen.root).toHaveStyle({ backgroundColor: getTokens(brand, mode).documentTint.invoice.background });
   });
 
   it('shows the discount as a positive deduction with a minus sign', async () => {
