@@ -531,3 +531,39 @@ describe('Invoices table, sorting', () => {
     expect(rowIds('dispatch-invoice-row-')).toEqual(['number:97:1', 'number:241:0']);
   });
 });
+
+// WH-485: an open source GRN stays open when the dispatch's lines are read again.
+describe('GRNs table keeps its open rows when the lines are read again (WH-485)', () => {
+  const again = (items: DispatchItem[]) => screen.rerender(<DispatchGRNsTab items={items.map((i) => ({ ...i }))} />);
+
+  it('the one source GRN stays open', async () => {
+    await render(<DispatchGRNsTab items={[rice, wheat]} />);
+    await again([rice, wheat]);
+    expect(has('dispatch-grn-lines-grn-161')).toBe(true);
+  });
+
+  it('a GRN the person opened among several stays open, and the others stay shut', async () => {
+    await render(<DispatchGRNsTab items={[rice, older]} />);
+    await press('dispatch-grn-row-grn-159');
+    await again([rice, older, wheat]);
+    expect(has('dispatch-grn-lines-grn-159')).toBe(true);
+    expect(has('dispatch-grn-lines-grn-161')).toBe(false);
+  });
+
+  it('a GRN the person shut stays shut, also when a second GRN comes and goes', async () => {
+    await render(<DispatchGRNsTab items={[rice]} />);
+    await press('dispatch-grn-row-grn-161');
+    await again([rice]);
+    expect(has('dispatch-grn-lines-grn-161')).toBe(false);
+    await again([rice, older]);
+    await again([rice]);
+    expect(has('dispatch-grn-lines-grn-161')).toBe(false);
+  });
+
+  it('when one GRN becomes two, the first stays open and the new one is shut', async () => {
+    await render(<DispatchGRNsTab items={[rice]} />);
+    await again([rice, older]);
+    expect(has('dispatch-grn-lines-grn-161')).toBe(true);
+    expect(has('dispatch-grn-lines-grn-159')).toBe(false);
+  });
+});

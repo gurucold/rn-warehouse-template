@@ -336,3 +336,58 @@ describe('invoice Items table counts in the lots\' packaging (D18)', () => {
     expect(byTestId('invoice-lines-total')).toHaveAccessibleName(new RegExp('10 bags'));
   });
 });
+
+// WH-485: invoice details draws basic lines first and the detailed ones later; a lot that should be open stays so.
+describe('invoice Items table keeps its lots as they were when rows load or refresh (WH-485)', () => {
+  const again = (items: InvoiceLineItem[]) => screen.rerender(<GestureHandlerRootView><InvoiceLineItemsTab items={items.map((i) => ({ ...i }))} /></GestureHandlerRootView>);
+  const lotOpen = (id = 'lot-cumin') => has(`invoice-group-lines-${id}`);
+
+  it('a single lot is open when the detailed lines arrive late', async () => {
+    await draw(<InvoiceLineItemsTab items={[]} />);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(true);
+    expect(byTestId('invoice-group-row-lot-cumin')).toBeExpanded();
+  });
+
+  it('an open lot stays open when the lines are read again', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1]} />);
+    expect(lotOpen()).toBe(true);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(true);
+  });
+
+  it('a lot opened among several stays open when the lines are read again', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, pepper, cumin2]} />);
+    await press('invoice-group-row-lot-pepper');
+    await again([cumin1, pepper, cumin2]);
+    expect(lotOpen('lot-pepper')).toBe(true);
+    expect(lotOpen()).toBe(false);
+  });
+
+  it('a shut single lot stays shut after a refresh, also when a second lot comes and goes', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, cumin2]} />);
+    await press('invoice-group-row-lot-cumin');
+    expect(lotOpen()).toBe(false);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(false);
+    await again([cumin1, cumin2, pepper]);
+    expect(lotOpen()).toBe(false);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(false);
+  });
+
+  it('when one lot becomes two, the first stays open and the new one is shut', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, cumin2]} />);
+    expect(lotOpen()).toBe(true);
+    await again([cumin1, cumin2, pepper]);
+    expect(lotOpen()).toBe(true);
+    expect(lotOpen('lot-pepper')).toBe(false);
+  });
+
+  it('a lot the person opened stays open when it becomes the only one', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, pepper, cumin2]} />);
+    await press('invoice-group-row-lot-cumin');
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(true);
+  });
+});
