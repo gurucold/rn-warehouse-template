@@ -86,7 +86,14 @@ export interface OrderFlashListProps {
   customerId?: string;
   /** Custom press handler (overrides default navigation) */
   onItemPress?: (order: Order) => void;
+  /** The screen still waits to draw something above the list (WH-497): the list loads, and shows only the skeleton. */
+  held?: boolean;
+  /** The first load has answered, or there is nothing to load (offline). */
+  onFirstAnswer?: () => void;
 }
+
+/** The loading state of a first load, alone while the list is held (WH-497). */
+const HeldOrderList = () => <ListSkeleton count={5} metricsCount={3} />;
 
 // ============================================================================
 // SECTION HEADER COMPONENT (Memoized)
@@ -124,6 +131,8 @@ OrderSectionHeader.displayName = 'OrderSectionHeader';
 const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   customerId,
   onItemPress,
+  held = false,
+  onFirstAnswer,
 }) => {
   const fetchInProgressRef = useRef(false);
   const liveRefreshPendingRef = useRef(false);
@@ -175,6 +184,9 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   const words = useMemo(() => searchWords(searchText), [searchText]);
   // The first answer has arrived: later loads keep the rows on screen.
   const [hasLoaded, setHasLoaded] = useState(false);
+  useEffect(() => {
+    if (hasLoaded) onFirstAnswer?.();
+  }, [hasLoaded, onFirstAnswer]);
   // The next page failed: the list's last row offers "Try again".
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   // The rows came from the phone copy: the status bar tells their time.
@@ -675,6 +687,9 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     );
   }
 
+  // Nothing that can be tapped is drawn while held: what comes above the list would move it.
+  if (held) return <HeldOrderList />;
+
   // Keep the bottom sheets outside the keyboard-lifted list container so opening or dismissing the
   // search keyboard never shrinks and re-expands their BottomSheet container mid-close (WH-444).
   return (
@@ -754,7 +769,12 @@ const makeStyles = (t: ThemeTokens) => ({
 /** Offline the list is only its title row and the needs-a-connection state: nothing is fetched or kept (WH-381). */
 const OrderFlashList: React.FC<OrderFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
+  const { held, onFirstAnswer } = props;
+  useEffect(() => {
+    if (needsConnection) onFirstAnswer?.();
+  }, [needsConnection, onFirstAnswer]);
   if (needsConnection) {
+    if (held) return <HeldOrderList />;
     return <ListNeedsConnection title={translate('lists.order.title')} testID="orders-needs-connection" />;
   }
   return <OrderFlashListOnline {...props} />;

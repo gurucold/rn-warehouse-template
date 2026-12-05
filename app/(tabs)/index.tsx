@@ -8,7 +8,7 @@
 
 import 'react-native-gesture-handler';
 import 'react-native-reanimated';
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -28,22 +28,23 @@ const makeStyles = (t: ThemeTokens) => ({
 export default function OrdersTab() {
   const styles = useThemedStyles(makeStyles);
   const gstStrip = useGstStripState();
+  // A screen that opened waiting for the GST answer draws the strip and the list together, when both have answered,
+  // so the list never moves under a finger (WH-497). The list is mounted at once: its load runs at the same time.
+  const [waits] = useState(() => gstStrip === 'pending');
+  const [listAnswered, setListAnswered] = useState(false);
+  const onFirstAnswer = useCallback(() => setListAnswered(true), []);
+  const held = gstStrip === 'pending' || (waits && !listAnswered);
 
   return (
     <View style={styles.container}>
       {/* Alerts of a facility on its local network only, for administrators (WH-146) */}
       <ServerAlertBanner />
-      {/* The strip's space is decided before the list shows, so the list never moves under a finger (WH-497) */}
-      {gstStrip === 'pending' ? null : (
-        <>
-          {/* WH-151: administrators are asked for the GST details until they are saved. */}
-          <GstStrip state={gstStrip} />
-          {/* A list that fails to draw shows "Try again" */}
-          <ListErrorBoundary listName="orders">
-            <OrderFlashList />
-          </ListErrorBoundary>
-        </>
-      )}
+      {/* WH-151: administrators are asked for the GST details until they are saved. */}
+      <GstStrip state={held ? 'pending' : gstStrip} />
+      {/* A list that fails to draw shows "Try again" */}
+      <ListErrorBoundary listName="orders">
+        <OrderFlashList held={held} onFirstAnswer={onFirstAnswer} />
+      </ListErrorBoundary>
     </View>
   );
 }
