@@ -78,7 +78,8 @@ import { deleteGRNImage, uploadGRNImage } from '@/features/grn/services/imageUpl
 
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
-import { formatCount, formatDate, formatSpokenDate } from '@/utils/formatters';
+import { formatCount, formatDate, formatLoadedAt, formatSpokenDate } from '@/utils/formatters';
+import { StaleListStrip } from '@/components/lists/ListLoadErrors';
 import { sharedPackaging } from '@/utils/packagingWord';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { serverText, failureText } from '@/utils/serverText';
@@ -404,6 +405,10 @@ function GRNDetailScreen() {
     setRatesNeedServer(result.needsServer?.includes('rates') === true);
   }, []);
 
+  // WH-490: when what is shown was loaded, and whether a pull has failed since (the strip under the tabs).
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
+  const [refreshFailed, setRefreshFailed] = useState(false);
+
   // Fetch GRN details
   const fetchGRNDetails = useCallback(async () => {
     if (!id) return;
@@ -428,6 +433,8 @@ function GRNDetailScreen() {
       noteReadSource(result);
       if (result.success && result.data) {
         showGrnRead(result, controller);
+        setLoadedAt(Date.now());
+        setRefreshFailed(false);
       } else if (result.notFound) {
         // The server answered that there is no such GRN: the page says so, not "couldn't load".
         setData(null);
@@ -450,7 +457,7 @@ function GRNDetailScreen() {
         setLoading(false);
       }
     }
-  }, [id, noteReadSource, showGrnRead]);
+  }, [id, noteReadSource, showGrnRead, setLoadedAt, setRefreshFailed]);
 
   // Reads the dispatches of every lot. `history` is null when the read threw: what was shown stays.
   const readDispatchHistory = async (lots: readonly { id: string }[]): Promise<DispatchHistoryRead> => {
@@ -655,14 +662,14 @@ function GRNDetailScreen() {
 
   // WH-490: a pull on any tab reads again what the page shows: the details, the server's counts, and the invoice rows
   // and lot dispatches once they have been asked for. All is read first and shown at once, with no skeleton and nothing
-  // cleared; what could not be read stays as it was, and an alert says so. It starts no sync of the phone copy.
+  // cleared; what could not be read stays as it was, and the strip under the tabs says so. It starts no sync of the
+  // phone copy.
   const refreshPage = async () => {
     // An unsent GRN has nothing on the server: it keeps showing from the phone. Nothing is read while a delete runs.
     if (!id || !data?.grn || newDocument.isNew || deleteRunningRef.current) return;
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const sayFailed = (message: string) => showAlert(tr('grn.details.loadFailedTitle'), message);
 
     let result: GRNDetailsResponse;
     try {
@@ -670,7 +677,7 @@ function GRNDetailScreen() {
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
       log.error('Refresh exception', loggableError(err));
-      sayFailed(tr('grn.details.loadFailedConnection'));
+      setRefreshFailed(true);
       return;
     }
     if (controller.signal.aborted) return;
@@ -680,7 +687,7 @@ function GRNDetailScreen() {
         setData(null);
         setError(null);
       } else {
-        sayFailed(loadFailureText(result.error, tr('common.checkConnection')));
+        setRefreshFailed(true);
       }
       return;
     }
@@ -699,7 +706,7 @@ function GRNDetailScreen() {
     ]);
     if (controller.signal.aborted) return;
 
-    let failure = carried === null && asked === null ? tr('common.checkConnection') : null;
+    let failed = carried === null && asked === null;
     if (history) pulledDataRef.current = result.data;
     noteReadSource(result);
     showGrnRead(result, controller);
@@ -710,15 +717,16 @@ function GRNDetailScreen() {
         key: invoiceRowsKey(grn.id, known.invoices_summary),
         invoices: rows.success ? rows.invoices : (grnInvoices?.invoices ?? null),
       });
-      if (!rows.success) failure ??= tr('common.checkConnection');
+      if (!rows.success) failed = true;
     }
     if (history) {
       if (history.error === null) showDispatchHistory(history);
       // The Dispatches tab already shows its error: it takes the new one. Otherwise its rows stay.
       else if (dispatchError !== null) setDispatchError(history.error);
-      else failure ??= history.error;
+      else failed = true;
     }
-    if (failure !== null) sayFailed(failure);
+    setRefreshFailed(failed);
+    if (!failed) setLoadedAt(Date.now());
   };
   const pageRefresh = usePageRefresh(refreshPage);
 
@@ -1192,6 +1200,16 @@ function GRNDetailScreen() {
         {/* Tab Content */}
         <DocumentContent refresh={pageRefresh}>
         <View style={styles.tabContent}>
+          {refreshFailed ? (
+            <StaleListStrip
+              title={tr('grn.details.staleTitle')}
+              text={tr('grn.details.staleText', { time: formatLoadedAt(loadedAt) })}
+              retryLabel={tr('grn.details.retryLoad')}
+              onRetry={pageRefresh.onRefresh}
+              retrying={pageRefresh.refreshing}
+              testID="grn-details-stale-strip"
+            />
+          ) : null}
           {activeTab === 'overview' && (
             <GRNOverviewTab
               customer_details={grn.customer_details}

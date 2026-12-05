@@ -444,6 +444,8 @@ export const dispatch = {
     notFoundTitle: 'Dispatch not found',
     notFoundMessage: 'It may have been deleted. Go back to the dispatch list.',
     loadFailedTitle: "Couldn't load the dispatch",
+    staleTitle: "Couldn't refresh this dispatch.",
+    staleText: 'Showing what was loaded at {{time}}.',
     retryLoad: 'Try loading the dispatch again',
     unknownItem: 'Unknown Item',
     deletedTitle: 'Dispatch deleted',

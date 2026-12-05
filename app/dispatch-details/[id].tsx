@@ -62,7 +62,8 @@ import { deleteDispatchImage, uploadDispatchImage } from '@/features/dispatch/se
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
 import { t as tr, formatIdentifier } from '@/i18n';
-import { formatDate, formatSpokenDate } from '@/utils/formatters';
+import { formatDate, formatLoadedAt, formatSpokenDate } from '@/utils/formatters';
+import { StaleListStrip } from '@/components/lists/ListLoadErrors';
 import { serverText } from '@/utils/serverText';
 import { loadFailureText } from '@/utils/loadFailureText';
 import { photoAddFailure } from '@/utils/photoUploadError';
@@ -151,7 +152,11 @@ function DispatchDetailScreenOnline() {
     }
   }, [user, session, userProfile]);
 
-  // Fetch dispatch details. A pull (WH-490) that fails says so in an alert and leaves the page as it was.
+  // WH-490: when what is shown was loaded, and whether a pull has failed since (the strip under the tabs).
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
+  const [refreshFailed, setRefreshFailed] = useState(false);
+
+  // Fetch dispatch details. A pull (WH-490) that fails leaves the page as it was and shows the strip.
   const fetchDispatchDetails = useCallback(async ({ pulled = false }: { pulled?: boolean } = {}) => {
     if (!id) return;
 
@@ -165,7 +170,7 @@ function DispatchDetailScreenOnline() {
     abortControllerRef.current = controller;
 
     const sayFailed = (message: string) => {
-      if (pulled) showAlert(tr('dispatch.details.loadFailedTitle'), message);
+      if (pulled) setRefreshFailed(true);
       else setError(message);
     };
     setError(null);
@@ -181,6 +186,8 @@ function DispatchDetailScreenOnline() {
       if (result.success && result.data) {
         setData(result.data);
         setError(null);
+        setLoadedAt(Date.now());
+        setRefreshFailed(false);
       } else if (result.notFound) {
         // The server answered that there is no such dispatch: the page says so, not "couldn't load".
         setData(null);
@@ -674,6 +681,16 @@ function DispatchDetailScreenOnline() {
         {/* Tab Content */}
         <DocumentContent refresh={pageRefresh}>
         <View style={styles.tabContent}>
+          {refreshFailed ? (
+            <StaleListStrip
+              title={tr('dispatch.details.staleTitle')}
+              text={tr('dispatch.details.staleText', { time: formatLoadedAt(loadedAt) })}
+              retryLabel={tr('dispatch.details.retryLoad')}
+              onRetry={pageRefresh.onRefresh}
+              retrying={pageRefresh.refreshing}
+              testID="dispatch-details-stale-strip"
+            />
+          ) : null}
           {activeTab === 'overview' && (
             <DispatchOverviewTab
               customer_details={dispatch.customer_details}
