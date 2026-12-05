@@ -15,7 +15,6 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
-import type { IconName } from '@/types/icon.types';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 import { formatDate, formatSpokenDate, formatCount, formatNumber, formatWeightEach } from '@/utils/formatters';
 import { t as translate, formatIdentifier } from '@/i18n';
@@ -27,7 +26,6 @@ import { HighlightedText, matchesAnyWord } from '@/features/filters/components/H
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
-  fontWeight,
   iconSize,
   layout,
   radius,
@@ -165,6 +163,10 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.headline,
     color: t.text.primary,
     fontVariant: ['tabular-nums' as const],
+  },
+  attributeTags: {
+    alignItems: 'flex-end' as const,
+    gap: space.xxs,
   },
   statusTag: {
     alignSelf: 'flex-end' as const,
@@ -368,7 +370,7 @@ export const DispatchLinesTable = React.memo<{ items: DispatchLine[]; words: str
             cell: ({ row }) => {
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
-              const mark = item.package_mark || null;
+              const mark = item.package_mark ?? null;
               return (
                 <>
                   <HighlightedText style={table.primary} numberOfLines={2} ellipsizeMode="tail" text={item.item_name ?? ''} words={words} />
@@ -459,9 +461,11 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
 
   // Calculate totals (using snake_case properties). No total weight: a lot stores
   // the weight of one bag, and total weights are not shown (style guide 12.3).
-  const totalQty = dispatch.total_qty || 0;
-  const totalItems = dispatch.total_items || (dispatch.items?.length ?? 0);
-  const hasItems = dispatch.items && dispatch.items.length > 0;
+  const totalQty = dispatch.total_qty ?? 0;
+  // A total of 0 or none is counted from the lines.
+  const totalItems = Number(dispatch.total_items) || (dispatch.items?.length ?? 0);
+  const lines = dispatch.items ?? [];
+  const hasItems = lines.length > 0;
   const itemsLabel = formatCount(totalItems, 'item');
   const bagsLabel = formatPackages(totalQty, sharedPackaging((dispatch.items ?? []).map((item) => item.packaging)));
   const dateLabel = formatDate(dispatch.disp_date);
@@ -484,6 +488,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
     bagsLabel,
     dispatch.registration ? translate('lists.card.vehicle', { number: formatIdentifier(dispatch.registration) }) : null,
     formatSpokenDate(dispatch.disp_date),
+    dispatch.imported ? translate('common.importedTag') : null,
     statusConfig.label,
     matched.length > 0 ? translate('lists.card.matched', { matches: matched.join(', ') }) : null,
     unsentMarker === null ? null : markerText(unsentMarker),
@@ -543,8 +548,11 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
           {/* Attribute stack (right): main value, status tag */}
           <View style={styles.attributeStack}>
             <Text style={styles.quantityValue}>{bagsLabel}</Text>
-            {dispatch.imported ? <ImportedTag style={{ alignSelf: 'flex-end' }} /> : null}
-            <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} style={styles.statusTag} />
+            {/* The card's own label says every tag, so the tags add no stops for a screen reader. */}
+            <View style={styles.attributeTags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              {dispatch.imported ? <ImportedTag style={{ alignSelf: 'flex-end' }} /> : null}
+              <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} style={styles.statusTag} />
+            </View>
           </View>
         </View>
       </Pressable>
@@ -554,7 +562,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
         // No `entering` animation here: `animateExpand` already fades the section in, and a second opacity animation
         // on a recycled list cell left the first expand blank (device re-test 2026-11-01).
         <View style={styles.expandedSection}>
-          <DispatchLinesTable items={dispatch.items!} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} />
+          <DispatchLinesTable items={lines}words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} />
         </View>
       )}
 
