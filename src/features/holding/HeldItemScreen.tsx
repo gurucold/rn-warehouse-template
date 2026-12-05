@@ -316,7 +316,8 @@ function OwnHeldFacts({ canDecide }: { canDecide: boolean }) {
 
 /**
  * The reason strip (Design 7.3 item 2) or, for a rejected item, the neutral strip with the rejecter's reason. `hint` replaces the
- * reason's own hint.
+ * reason's own hint. Waiting photos (photos with no decision of their own: they are settled with the item they go with) say what
+ * happens to them instead, to every reader (WH-516).
  */
 function ItemReason({ row, styles, follower, hint }: FactsProps & { follower: boolean; hint?: string }) {
   const rejected = rejectedText(row);
@@ -329,6 +330,7 @@ function ItemReason({ row, styles, follower, hint }: FactsProps & { follower: bo
   }
   if (row.state !== 'held') return null;
   const words = describeReason(row.reason, { kind: row.kind, what: row.what, customer: row.customerName, data: row.reasonData, followsWhat: null });
+  const waitingPhotos = row.kind === 'photos' && !row.needsDecision;
   return (
     <View style={styles.strip}>
       <View testID="held-item-reason">
@@ -336,7 +338,7 @@ function ItemReason({ row, styles, follower, hint }: FactsProps & { follower: bo
       </View>
       {follower ? null : (
         <Text testID="held-item-hint" style={styles.hint}>
-          {hint ?? words.hint}
+          {waitingPhotos ? tr('offline.holding.hint.waitingPhotos') : (hint ?? words.hint)}
         </Text>
       )}
     </View>
