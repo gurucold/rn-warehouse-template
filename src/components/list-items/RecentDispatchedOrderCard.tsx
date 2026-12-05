@@ -30,7 +30,6 @@ import { t as translate, formatIdentifier } from '@/i18n';
 import type { RecentDispatchedOrder } from '@/types/dispatch.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
-  fontWeight,
   iconSize,
   layout,
   radius,
@@ -142,6 +141,10 @@ const makeStyles = (t: ThemeTokens) => ({
   itemCountText: {
     ...typography.footnote,
     color: t.text.secondary,
+  },
+  // Holds the tag where it was: the full width of the attribute stack.
+  statusTagSlot: {
+    alignSelf: 'stretch' as const,
   },
   statusTag: {
     marginTop: space.xs,
@@ -270,7 +273,10 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
           <View style={styles.attributeStack}>
             <Text style={styles.quantityValue}>{bagsLabel}</Text>
             <Text style={styles.itemCountText}>{itemsLabel}</Text>
-            <StatusTag status="positive" label={translate('lists.order.statusDispatched')} style={styles.statusTag} />
+            {/* The card's own label says the status, so the tag adds no stop for a screen reader. */}
+            <View style={styles.statusTagSlot} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status="positive" label={translate('lists.order.statusDispatched')} style={styles.statusTag} />
+            </View>
           </View>
         </View>
       </Pressable>

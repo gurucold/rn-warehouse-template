@@ -229,7 +229,10 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
                 {bagsUnder ? <Text style={table.secondary} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
                 {/* The line's status only when it is not In stock: a word under the item, never a cut figure. */}
                 {status.status !== 'positive' ? (
-                  <StatusTag status={status.status} label={status.label} icon={status.icon} wrap style={styles.lineTag} />
+                  // The row's own label says the status, so the tag adds no stop for a screen reader.
+                  <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                    <StatusTag status={status.status} label={status.label} icon={status.icon} wrap style={styles.lineTag} />
+                  </View>
                 ) : null}
                 {stockUnder ? <Text style={table.number} numberOfLines={1}>{formatNumber(item.stock || 0)}</Text> : null}
               </>
@@ -475,6 +478,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
             stock,
             badgeLabel,
             weightText,
+            group.imported ? translate('common.importedTag') : null,
             invoiceState === 'partly_invoiced' ? invoiceStateLabel('partly_invoiced') : null,
             filteredNote,
             matched.length > 0 ? translate('lists.card.matched', { matches: matched.join(', ') }) : null,
@@ -518,7 +522,8 @@ const GRNCardFiori = memo<GRNCardProps>(({
               </View>
             </View>
             {invoiceState === 'partly_invoiced' || group.imported ? (
-              <View style={{ alignItems: 'flex-start', marginTop: space.xs, gap: space.xs }}>
+              // The card's own label says every tag, so the tags add no stops for a screen reader.
+              <View style={{ alignItems: 'flex-start', marginTop: space.xs, gap: space.xs }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                 {group.imported ? <ImportedTag testID={`grn-card-imported-${group.grnId}`} /> : null}
                 {invoiceState === 'partly_invoiced' ? <StatusTag status={invoiceStateKind('partly_invoiced')} label={invoiceStateLabel('partly_invoiced')} testID={`grn-card-invoice-state-${group.grnId}`} /> : null}
               </View>
@@ -541,7 +546,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
           {/* Right of the main text; from large text it is the end of the main text instead */}
           {stackedStock ? null : stockColumn}
         </Pressable>
-        <UnsentFootnote marker={unsentMarker} testID={`grn-card-unsent-${group.grnId}`} />
+        <UnsentFootnote saidByRow marker={unsentMarker} testID={`grn-card-unsent-${group.grnId}`} />
 
         {/* The receipt's lines */}
         {expanded && group.items.length > 0 && (

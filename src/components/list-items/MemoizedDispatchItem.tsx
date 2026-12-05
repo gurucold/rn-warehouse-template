@@ -566,7 +566,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
         </View>
       )}
 
-      <UnsentFootnote marker={unsentMarker} testID={`dispatch-row-unsent-${dispatchId}`} />
+      <UnsentFootnote saidByRow marker={unsentMarker} testID={`dispatch-row-unsent-${dispatchId}`} />
 
       {/* Expand/Collapse Button */}
       {hasItems && (
