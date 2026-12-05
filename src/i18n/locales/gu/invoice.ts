@@ -1,6 +1,6 @@
 /** Gujarati text: invoice. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { invoice as source } from '../en/invoice';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const invoice: Translation<typeof source> = {
   // Words used on several invoice screens
@@ -28,7 +28,6 @@ export const invoice: Translation<typeof source> = {
     // The same words as baseAndTax (WH-104).
     beforeTax: 'ટેક્સ પહેલાં',
     totalAmount: 'કુલ રકમ',
-    percent: '{{value}}%',
     gst: 'GST',
     pan: 'PAN',
     loadingInvoice: 'ઇન્વૉઇસ લોડ થઈ રહ્યું છે…',
@@ -433,7 +432,6 @@ export const invoice: Translation<typeof source> = {
   breakdown: {
     chargesBreakdown: 'રકમનો હિસાબ',
     savedAmounts: 'ઇન્વૉઇસમાં સચવાયેલી રકમ',
-    percentOfTotalA11y: 'કુલના {{percent}}%',
     relatedDocuments: 'સંબંધિત દસ્તાવેજ',
     grns: 'આવક પાવતી',
     dispatches: 'જાવક',

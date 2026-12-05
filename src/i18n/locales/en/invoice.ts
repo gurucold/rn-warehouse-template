@@ -25,7 +25,6 @@ export const invoice = {
     // The Invoices list card's word for the same figure (WH-104; the form's "Subtotal (storage)" is a different figure).
     beforeTax: 'Before tax',
     totalAmount: 'Total amount',
-    percent: '{{value}}%',
     gst: 'GST',
     pan: 'PAN',
     loadingInvoice: 'Loading invoice…',
@@ -423,7 +422,6 @@ export const invoice = {
   breakdown: {
     chargesBreakdown: 'Charges breakdown',
     savedAmounts: 'Saved invoice amounts',
-    percentOfTotalA11y: '{{percent}}% of total',
     relatedDocuments: 'Related documents',
     grns: 'GRNs',
     dispatches: 'Dispatches',

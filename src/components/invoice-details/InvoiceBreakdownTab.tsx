@@ -105,13 +105,6 @@ const makeStyles = (t: ThemeTokens) => ({
     borderTopColor: t.border.separator,
   },
   breakdownLabel: { ...typography.body, color: t.text.secondary, flex: 1 },
-  breakdownRight: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.md },
-  breakdownPercent: {
-    ...typography.subhead,
-    color: t.text.secondary,
-    textAlign: 'right' as const,
-    fontVariant: ['tabular-nums' as const],
-  },
   breakdownValue: {
     ...typography.body,
     color: t.text.primary,
@@ -168,13 +161,11 @@ const SectionHeader = ({ title, styles, first = false }: { title: string; styles
 
 const BreakdownRow = ({
   label,
-  percent,
   value,
   isDiscount = false,
   styles,
 }: {
   label: string;
-  percent?: number;
   value: string;
   isDiscount?: boolean;
   styles: Styles;
@@ -182,13 +173,10 @@ const BreakdownRow = ({
   <View
     style={styles.breakdownRow}
     accessible
-    accessibilityLabel={`${label}, ${value}${percent !== undefined ? `, ${tr('invoice.breakdown.percentOfTotalA11y', { percent })}` : ''}`}
+    accessibilityLabel={`${label}, ${value}`}
   >
     <Text style={styles.breakdownLabel}>{label}</Text>
-    <View style={styles.breakdownRight}>
-      {percent !== undefined && <Text style={styles.breakdownPercent}>{tr('invoice.label.percent', { value: percent })}</Text>}
-      <Text style={[styles.breakdownValue, isDiscount && styles.discountValue]}>{value}</Text>
-    </View>
+    <Text style={[styles.breakdownValue, isDiscount && styles.discountValue]}>{value}</Text>
   </View>
 );
 
@@ -205,11 +193,6 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
 
-  const calculatePercentage = (amount: number, total: number) => {
-    if (total === 0) return 0;
-    return Math.round((amount / total) * 100);
-  };
-
   const handleDocumentPress = (doc: RelatedDocument) => {
     if (doc.type === 'grn' && on_view_grn) {
       on_view_grn(doc.id);
@@ -218,10 +201,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
     }
   };
 
-  // Calculate percentages
   const saved = savedInvoiceAmounts(breakdown);
-  const subtotalPercent = calculatePercentage(saved.netBeforeTax, breakdown.total);
-  const taxPercent = calculatePercentage(breakdown.tax_amount, breakdown.total);
   const isDiscount = breakdown.discount > 0;
   const adjustmentValue = isDiscount
     ? formatInvoiceDeduction(saved.adjustmentAmount)
@@ -271,7 +251,6 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
         <View style={styles.breakdownContainer}>
           <BreakdownRow
             label={tr('invoice.label.netBeforeTax')}
-            percent={subtotalPercent}
             value={formatInvoiceAmount(saved.netBeforeTax)}
             styles={styles}
           />
@@ -295,7 +274,6 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
 
           <BreakdownRow
             label={tr('invoice.label.tax')}
-            percent={taxPercent}
             value={formatInvoiceAmount(breakdown.tax_amount)}
             styles={styles}
           />
