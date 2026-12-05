@@ -6,7 +6,11 @@
  * another waits: Accept and Correct are disabled under one line, and Reject stays enabled (DQ7). It needs the server.
  *
  * For the person who recorded it (`own=1`, from "Unsent items"): the same facts read from the phone's copy, with no actions and
- * working offline; a rejection is marked seen when it is opened, and then leaves the person's lists (Product, 2026-11-25).
+ * working offline; a rejection is marked seen when it is opened, and then leaves the person's lists (Product, 2026-11-25). The
+ * hint says a supervisor or administrator decides it (WH-514).
+ *
+ * An administrator or supervisor opening their own item gets the first view, with its actions (WH-514). Offline it shows the
+ * phone's facts and says the actions need a connection. An item already rejected when opened is always the recorder's view.
  */
 import React, { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -24,7 +28,9 @@ import { ScreenNeedsConnection } from '@/features/phone-copy/components/ScreenNe
 import { syncNow } from '@/features/phone-copy/syncEngine';
 import { useCopyOffline } from '@/features/phone-copy/useCopyOffline';
 import { isLotChangeBody } from '@/features/unsent/lotChangeKind';
+import { isManager } from '@/config/roles';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { useAppSelector } from '@/store/hooks';
 import { formatIdentifier, t as tr } from '@/i18n';
 import type { TranslationKey } from '@/i18n';
 import { queryKeys } from '@/lib/queryClient';
@@ -34,7 +40,8 @@ import type { ThemeTokens } from '@/theme/tokens';
 import { formatDate, formatLoadedAt, formatNumber } from '@/utils/formatters';
 import { showToast } from '@/utils/toast';
 import { QuickChangeSheet } from '@/features/quick-change/QuickChangeSheet';
-import { acceptToast, acceptWithChanges, heldRouteId } from './heldForm';
+import { holdingOn } from './handOver';
+import { acceptToast, acceptWithChanges, heldRouteId, setHeldReturn } from './heldForm';
 import { correctedLotBody, heldLotTarget } from './heldLot';
 import { decideHeldItem, getHeldItem, phoneNameOf, type HeldCurrent, type HeldItemDetail, type HeldListRow } from './holdingApi';
 import { describeReason } from './heldReason';
@@ -220,14 +227,33 @@ function rejectedText(row: HeldListRow): string | null {
 }
 
 export function HeldItemScreen() {
-  const { own } = useLocalSearchParams<{ id: string; own?: string }>();
-  return own === '1' ? <OwnHeldItem /> : <ManagerHeldItem />;
+  const { id, own } = useLocalSearchParams<{ id: string; own?: string }>();
+  const manager = useAppSelector(state => isManager(state.auth.userProfile?.role));
+  // Read once, as the page opens: a decision made here must not turn the page into the other view when the copy catches up.
+  const [openedRejected] = useState(() => heldCopyRows().some(row => row.id === id && row.own && row.state === 'rejected'));
+  if (own !== '1') return <ManagerHeldItem own={false} />;
+  return manager && holdingOn() && !openedRejected ? <ManagerHeldItem own /> : <OwnHeldItem />;
 }
 
 /** The recorder's own view: read from the copy, no actions, no connection needed. */
 function OwnHeldItem() {
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
+  return (
+    <View testID="held-item-screen" style={styles.screen}>
+      <Stack.Screen options={{ title: tr('offline.holding.itemTitle'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }} />
+      <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
+      <OwnHeldFacts canDecide={false} />
+    </View>
+  );
+}
+
+/**
+ * What the phone's copy holds of the person's own item. `canDecide`: an administrator or supervisor with no connection, who keeps
+ * the reason's own hint and is told the actions need a connection; anyone else is told who decides.
+ */
+function OwnHeldFacts({ canDecide }: { canDecide: boolean }) {
+  const styles = useThemedStyles(makeStyles);
   const { id } = useLocalSearchParams<{ id: string }>();
   // The row as it was when it was opened: marking a rejection seen takes it out of the lists, not off this page.
   const [found] = useState(() => heldCopyRows().find(row => row.id === id && row.own));
@@ -264,32 +290,35 @@ function OwnHeldItem() {
         }
       : null;
 
+  if (row === null) return <ReportEmptyState icon="cloud-alert-outline" message={tr('common.couldNotLoad')} />;
   return (
-    <View testID="held-item-screen" style={styles.screen}>
-      <Stack.Screen options={{ title: tr('offline.holding.itemTitle'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }} />
-      <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
-      {row === null ? (
-        <ReportEmptyState icon="cloud-alert-outline" message={tr('common.couldNotLoad')} />
-      ) : (
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <Hero row={row} styles={styles} />
-          <ItemReason row={row} styles={styles} follower={false} />
-          <View testID="held-item-record" style={styles.record}>
-            {keyedLines(recordLines(row, isFields(raw) ? raw.body : null)).map(({ key, text }) => (
-              <Text key={key} style={styles.recordLine}>
-                {text}
-              </Text>
-            ))}
-          </View>
-          <LineGroups body={isFields(raw) ? raw.body : null} server={null} styles={styles} />
-        </ScrollView>
-      )}
-    </View>
+    <ScrollView contentContainerStyle={styles.scroll}>
+      <Hero row={row} styles={styles} />
+      <ItemReason row={row} styles={styles} follower={false} hint={canDecide ? undefined : tr('offline.holding.hint.othersDecide')} />
+      {canDecide && row.state === 'held' && row.needsDecision ? (
+        <View style={styles.strip}>
+          <Text testID="held-item-decide-needs-connection" style={styles.hint}>
+            {tr('components.offlineRead.needsConnection')}
+          </Text>
+        </View>
+      ) : null}
+      <View testID="held-item-record" style={styles.record}>
+        {keyedLines(recordLines(row, isFields(raw) ? raw.body : null)).map(({ key, text }) => (
+          <Text key={key} style={styles.recordLine}>
+            {text}
+          </Text>
+        ))}
+      </View>
+      <LineGroups body={isFields(raw) ? raw.body : null} server={null} styles={styles} />
+    </ScrollView>
   );
 }
 
-/** The reason strip (Design 7.3 item 2) or, for a rejected item, the neutral strip with the rejecter's reason. */
-function ItemReason({ row, styles, follower }: FactsProps & { follower: boolean }) {
+/**
+ * The reason strip (Design 7.3 item 2) or, for a rejected item, the neutral strip with the rejecter's reason. `hint` replaces the
+ * reason's own hint.
+ */
+function ItemReason({ row, styles, follower, hint }: FactsProps & { follower: boolean; hint?: string }) {
   const rejected = rejectedText(row);
   if (rejected !== null) {
     return (
@@ -307,7 +336,7 @@ function ItemReason({ row, styles, follower }: FactsProps & { follower: boolean 
       </View>
       {follower ? null : (
         <Text testID="held-item-hint" style={styles.hint}>
-          {words.hint}
+          {hint ?? words.hint}
         </Text>
       )}
     </View>
@@ -324,8 +353,11 @@ function acceptedToast(item: HeldItemDetail, result: unknown): string {
   return change ? tr('offline.holding.acceptedChange', { number: formatIdentifier(number) }) : tr('offline.holding.accepted', { number: formatIdentifier(number) });
 }
 
-/** An administrator's or supervisor's view: the item from the server, and Reject, Correct and Accept. */
-function ManagerHeldItem() {
+/**
+ * An administrator's or supervisor's view: the item from the server, and Reject, Correct and Accept. `own`: opened from "Unsent
+ * items" by the person who recorded it; offline it then shows the phone's facts, and Correct leads back there.
+ */
+function ManagerHeldItem({ own }: { own: boolean }) {
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
   const { fontScale } = useWindowDimensions();
@@ -434,8 +466,10 @@ function ManagerHeldItem() {
 
   const correct = (item: HeldItemDetail) => {
     // A held edit of a GRN opens the same wizard on the held item's id; its layout reads the GRN and puts the held changes on top.
-    if (item.kind === 'newGrn' || item.kind === 'grnEdit') router.push({ pathname: '/grn-edit/[id]/step1', params: { id: heldRouteId(item.id) } });
-    else if (item.kind === 'lotChange') {
+    if (item.kind === 'newGrn' || item.kind === 'grnEdit') {
+      setHeldReturn(own ? '/unsent-items' : '/holding-list');
+      router.push({ pathname: '/grn-edit/[id]/step1', params: { id: heldRouteId(item.id) } });
+    } else if (item.kind === 'lotChange') {
       setSheetRefusal(null);
       setCorrecting(true);
     }
@@ -444,7 +478,10 @@ function ManagerHeldItem() {
   const item = query.data;
   let loaded = false;
   let body: React.ReactNode;
-  if (offline) {
+  if (offline && own) {
+    loaded = true;
+    body = <OwnHeldFacts canDecide />;
+  } else if (offline) {
     body = <ScreenNeedsConnection testID="held-item-needs-connection" />;
   } else if (query.isPending) {
     body = <DetailSkeleton />;

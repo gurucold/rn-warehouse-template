@@ -20,6 +20,17 @@ export function heldIdOfRoute(routeId: string | null | undefined): string | null
   return typeof routeId === 'string' && routeId.startsWith(ROUTE_PREFIX) && routeId.length > ROUTE_PREFIX.length ? routeId.slice(ROUTE_PREFIX.length) : null;
 }
 
+/** The list a corrected Accept returns to: the one the held item was opened from. */
+export type HeldReturn = '/holding-list' | '/unsent-items';
+let heldReturn: HeldReturn = '/holding-list';
+
+/** Set by the held item page as it opens a form. */
+export function setHeldReturn(route: HeldReturn): void {
+  heldReturn = route;
+}
+
+export const heldReturnRoute = (): HeldReturn => heldReturn;
+
 /** How long the "It replaced a newer entry" toast stays: twice the normal time (the sentence is longer). */
 const REPLACED_TOAST_MS = TOAST_DURATION_MS * 2;
 

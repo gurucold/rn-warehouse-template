@@ -139,7 +139,7 @@ import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConne
 import { isCopyOffline, waitForSyncAfterWrite } from '@/features/phone-copy/syncEngine';
 import { offlineEditOf } from '@/features/grn/offline-edit/grnEditSave';
 import { saveGrnEditAndWait, saveGrnEditOffline } from '@/features/grn/offline-edit/grnEditKind';
-import { acceptWithChanges, heldIdOfRoute } from '@/features/holding/heldForm';
+import { acceptWithChanges, heldIdOfRoute, heldReturnRoute } from '@/features/holding/heldForm';
 import { correctedGrnBody, loadHeldGrnOf } from '@/features/holding/heldGrn';
 import { correctedGrnEditBody } from '@/features/holding/heldGrnEdit';
 import { getHeldItem, type HeldItemDetail } from '@/features/holding/holdingApi';
@@ -1387,7 +1387,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
           if (decided.kind === 'accepted' && decided.durationMs !== undefined) showToast(decided.toast, { durationMs: decided.durationMs });
           else showToast(decided.toast);
           resetFormState();
-          router.dismissTo('/holding-list');
+          router.dismissTo(heldReturnRoute());
         } else {
           void triggerError();
           showAlert(saveFailedTitle(), decided.kind === 'refused' ? decided.message : connectionHint());

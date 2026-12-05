@@ -158,6 +158,7 @@ export const offline = {
       followsHeld: 'Decide the earlier item, then Accept or Reject this one.',
       moved: 'Accept or reject as usual.',
       other: 'Open the record and check it; Accept if it is right, or reject.',
+      othersDecide: 'A supervisor or administrator will accept or reject this from the Holding list.',
     },
   },
   moveHolding: {
