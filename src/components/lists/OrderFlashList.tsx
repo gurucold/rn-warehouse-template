@@ -86,14 +86,16 @@ export interface OrderFlashListProps {
   customerId?: string;
   /** Custom press handler (overrides default navigation) */
   onItemPress?: (order: Order) => void;
-  /** The screen still waits to draw something above the list (WH-497): the list loads, and shows only the skeleton. */
+  /** Drawn under the search field, above the list (the GST strip). */
+  belowSearch?: React.ReactNode;
+  /**
+   * The screen does not yet know what goes under the search field (WH-497): the title, search and create button show,
+   * the list loads, and the skeleton stands under the search, so nothing drawn moves when the answer arrives.
+   */
   held?: boolean;
-  /** The first load has answered, or there is nothing to load (offline). */
+  /** The first load has answered. */
   onFirstAnswer?: () => void;
 }
-
-/** The loading state of a first load, alone while the list is held (WH-497). */
-const HeldOrderList = () => <ListSkeleton count={5} metricsCount={3} />;
 
 // ============================================================================
 // SECTION HEADER COMPONENT (Memoized)
@@ -131,6 +133,7 @@ OrderSectionHeader.displayName = 'OrderSectionHeader';
 const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   customerId,
   onItemPress,
+  belowSearch,
   held = false,
   onFirstAnswer,
 }) => {
@@ -687,9 +690,6 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     );
   }
 
-  // Nothing that can be tapped is drawn while held: what comes above the list would move it.
-  if (held) return <HeldOrderList />;
-
   // Keep the bottom sheets outside the keyboard-lifted list container so opening or dismissing the
   // search keyboard never shrinks and re-expands their BottomSheet container mid-close (WH-444).
   return (
@@ -712,7 +712,14 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     >
       <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
         {header}
-        {content}
+        {held ? (
+          <ListSkeleton count={5} metricsCount={3} />
+        ) : (
+          <>
+            {belowSearch}
+            {content}
+          </>
+        )}
 
         {/* Not while the keyboard is up: lifted with the list it would ride over the cards (WH-497) */}
         {keyboardShown ? null : <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />}
@@ -769,12 +776,7 @@ const makeStyles = (t: ThemeTokens) => ({
 /** Offline the list is only its title row and the needs-a-connection state: nothing is fetched or kept (WH-381). */
 const OrderFlashList: React.FC<OrderFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
-  const { held, onFirstAnswer } = props;
-  useEffect(() => {
-    if (needsConnection) onFirstAnswer?.();
-  }, [needsConnection, onFirstAnswer]);
   if (needsConnection) {
-    if (held) return <HeldOrderList />;
     return <ListNeedsConnection title={translate('lists.order.title')} testID="orders-needs-connection" />;
   }
   return <OrderFlashListOnline {...props} />;
