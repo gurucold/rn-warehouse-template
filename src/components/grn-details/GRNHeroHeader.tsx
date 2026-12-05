@@ -101,11 +101,8 @@ const makeStyles = (t: ThemeTokens) => ({
   stockDot: { backgroundColor: t.documentTint.grn.accent },
   dispatchDot: { backgroundColor: t.documentTint.grn.track, borderWidth: 1, borderColor: t.documentTint.grn.text },
   legendText: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.grn.text, flexShrink: 1 },
-  // The percentage is nested in the legend words, so they share a baseline; it takes their line height so the line has
-  // one height.
   legendValue: {
-    ...typography.footnote,
-    lineHeight: typography.subhead.lineHeight,
+    ...typography.subhead,
     fontWeight: fontWeight.semibold,
     color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
