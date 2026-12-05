@@ -87,6 +87,14 @@ describe('stock trend, full screen', () => {
     expect(modal.visible).toBe(true);
     expect(modal.animationType).toBe('fade');
   });
+
+  it('keeps a screen reader on the full screen: it is a modal view (WH-494)', async () => {
+    await openFullScreen();
+    // The view that holds the switch, or one above it, tells the reader that nothing behind it can be reached.
+    let node = tableRadio().parent;
+    while (node && node.props.accessibilityViewIsModal !== true) node = node.parent;
+    expect(node).not.toBeNull();
+  });
 });
 
 // Only the calendar is set; timers run as usual.

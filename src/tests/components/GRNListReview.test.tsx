@@ -11,7 +11,7 @@
  *  - The header's busy line while new results load over the rows on screen.
  */
 import React from 'react';
-import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { grnListElement } from '../helpers/grnListElement';
@@ -162,7 +162,7 @@ const refresh = () => act(async () => { await list().props.refreshControl.props.
 /** The Swipeable around a card, or null when the card is not in one (read from the fiber; Testing Library shows host views only). */
 const swipeableOf = (n: number) => {
   let fiber = host(`grn-card-g${n}`).unstable_fiber;
-  while (fiber && fiber.type !== Swipeable) fiber = fiber.return;
+  while (fiber && fiber.type !== AccessibleSwipeable) fiber = fiber.return;
   return fiber;
 };
 
@@ -171,7 +171,7 @@ const swipeableCount = () => {
   const found = new Set<unknown>();
   for (const node of allHosts()) {
     for (let fiber = node.unstable_fiber; fiber; fiber = fiber.return) {
-      if (fiber.type === Swipeable && !found.has(fiber.alternate)) found.add(fiber);
+      if (fiber.type === AccessibleSwipeable && !found.has(fiber.alternate)) found.add(fiber);
     }
   }
   return found.size;

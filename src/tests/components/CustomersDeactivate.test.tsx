@@ -28,13 +28,16 @@ jest.mock('@/services/customer-service', () => ({
 
 // The REAL ReanimatedSwipeable, wrapped only to count calls of the close() the row makes through its ref.
 const mockClose = jest.fn();
+// What the library tells the row when a drag opens it: openRight() cannot measure under Jest, so the open callback it would fire is called.
+const mockSwipeables: { onSwipeableWillOpen: () => void }[] = [];
 jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
   const mockReact = require('react');
   const Actual = jest.requireActual('react-native-gesture-handler/ReanimatedSwipeable').default;
   return {
     __esModule: true,
-    default: mockReact.forwardRef((props: Record<string, unknown>, ref: unknown) =>
-      mockReact.createElement(Actual, {
+    default: mockReact.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+      mockSwipeables.push(props as unknown as { onSwipeableWillOpen: () => void });
+      return mockReact.createElement(Actual, {
         ...props,
         ref: (methods: { close: () => void } | null) => {
           if (methods && !(methods as { wrapped?: boolean }).wrapped) {
@@ -44,7 +47,8 @@ jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
           if (typeof ref === 'function') ref(methods);
           else if (ref) (ref as { current: unknown }).current = methods;
         },
-      })),
+      });
+    }),
   };
 });
 
@@ -56,6 +60,7 @@ const rowOf = (name: string) => screen.getByRole('button', { name: new RegExp(`^
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSwipeables.length = 0;
   jest.mocked(customerService.getCustomerList).mockResolvedValue({ success: true, data: rows, pagination: { total_count: 2 } } as never);
 });
 const mount = async () => {
@@ -75,9 +80,20 @@ it('asks with the title and a message that says what deactivating does', async (
   expect(customerService.inactivateCustomer).not.toHaveBeenCalled();
 });
 
+it('a closed row hides its Deactivate button from a screen reader, and swiping the row open brings it back', async () => {
+  await mount();
+  expect(screen.queryByRole('button', { name: 'Deactivate Hilltop Fresh Mart' })).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Deactivate Hilltop Fresh Mart', includeHiddenElements: true })).toBeOnTheScreen();
+
+  await act(async () => { mockSwipeables[0].onSwipeableWillOpen(); });
+  expect(await screen.findByRole('button', { name: 'Deactivate Hilltop Fresh Mart' })).toBeOnTheScreen();
+});
+
 it('the visible Deactivate button of the swipe closes the row and opens the same confirmation', async () => {
   await mount();
-  const button = screen.getByRole('button', { name: 'Deactivate Hilltop Fresh Mart' });
+  // Swiped open, as a person does: the button is then in the reader's reach.
+  await act(async () => { mockSwipeables[0].onSwipeableWillOpen(); });
+  const button = await screen.findByRole('button', { name: 'Deactivate Hilltop Fresh Mart' });
   // The swipe actions take no touch until the row is swiped open (pointerEvents none), and a swipe cannot be made here, so the
   // button's own click is called, which is what its press does.
   await act(async () => { (button.props.onClick as (event: unknown) => void)({}); });
