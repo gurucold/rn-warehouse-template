@@ -19,7 +19,7 @@ import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { KeyValueCell, KeyValueGroup } from '@/components/fiori/KeyValueCell';
 import { StepperInput } from '@/components/fiori/StepperInput';
 import StockIndicator from '@/components/StockIndicator';
-import { FioriLinearProgress, FioriSegmentedProgress } from '@/components/FioriLinearProgress';
+import { FioriLinearProgress } from '@/components/FioriLinearProgress';
 import StepIndicator from '@/components/StepIndicator';
 import { GenericStepIndicatorHeader } from '@/components/GenericStepIndicatorHeader';
 import FormFieldWrapper from '@/components/FormFieldWrapper';
@@ -115,7 +115,6 @@ function Gallery() {
       <StockIndicator currentStock={20} originalStock={200} flashRed />
       <FioriLinearProgress progress={0.4} showPercentage label="Upload" />
       <FioriLinearProgress progress={0.4} variant="error" coloredTrack size="prominent" />
-      <FioriSegmentedProgress total={10} showLabels segments={[{ value: 4, label: 'Dispatched' }, { value: 6, label: 'In stock' }]} />
       <StepIndicator steps={steps} currentStep={2} completedSteps={[1]} onStepPress={jest.fn()} />
       <GenericStepIndicatorHeader steps={steps} currentStep={2} completedSteps={[1]} onCancel={jest.fn()} entityName="GRN"
         entityId="Z0813" onStepPress={jest.fn()} />
