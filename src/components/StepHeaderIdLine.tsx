@@ -5,12 +5,18 @@
  * A part that can be changed ends in a pencil (WH-508); a locked one starts with a lock instead. A part without
  * `onPress` is plain `text.secondary` (a number or a date that may not be changed). The number can also be a small
  * spinner (the next number is being fetched).
+ *
+ * A number or a date never breaks inside itself (WH-508): the date wraps under the number, and if a part still cannot
+ * be laid out on one line, the line asks the header (`StepDotsBelowContext`) to move the step dots under it.
  */
-import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import React, { useContext, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View, useWindowDimensions, type TextProps } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+
+/** Given by the header that draws the step dots beside this line: `true` moves them to their own line under it. */
+export const StepDotsBelowContext = React.createContext<((below: boolean) => void) | null>(null);
 
 export interface StepHeaderIdLineProps {
   /** The number as it is shown (already formatted); leave out to show no number. */
@@ -45,7 +51,7 @@ const makeStyles = (tokens: ThemeTokens) => ({
   button: {
     minHeight: touchTarget,
     minWidth: touchTarget,
-    // A part wider than the whole line (a long text at a large font size) wraps its words, never runs under the dots.
+    // A part wider than the whole line is held to it, so its text breaks and the dots are asked to move below.
     maxWidth: '100%' as const,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -95,6 +101,22 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
 
+  // A part that the layout broke in two has too little room beside the dots. The answer holds until the window, the
+  // font size or the texts change (with the dots below, the part fits, so its layout cannot say it again).
+  const { width, fontScale } = useWindowDimensions();
+  const layoutKey = [width, fontScale, numberText, numberLocked, dateText, dateLocked].join('|');
+  const [brokenFor, setBrokenFor] = useState<string | null>(null);
+  const broken = brokenFor === layoutKey;
+  const setDotsBelow = useContext(StepDotsBelowContext);
+  useEffect(() => {
+    if (!broken || !setDotsBelow) return undefined;
+    setDotsBelow(true);
+    return () => setDotsBelow(false);
+  }, [broken, setDotsBelow]);
+  const onTextLayout: NonNullable<TextProps['onTextLayout']> = (event) => {
+    if (event.nativeEvent.lines.length > 1) setBrokenFor(layoutKey);
+  };
+
   let numberPart: React.ReactNode = null;
   if (numberLoadingLabel) {
     numberPart = (
@@ -120,11 +142,11 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         testID={numberTestID}
       >
         {numberLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
-        <Text style={numberLocked ? styles.plainText : styles.buttonText}>{numberText}</Text>
+        <Text style={numberLocked ? styles.plainText : styles.buttonText} onTextLayout={onTextLayout}>{numberText}</Text>
         {numberLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
       </Pressable>
     ) : (
-      <Text style={styles.plainText} testID={numberTestID}>
+      <Text style={styles.plainText} testID={numberTestID} onTextLayout={onTextLayout}>
         {numberText}
       </Text>
     );
@@ -141,11 +163,11 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         testID={dateTestID}
       >
         {dateLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
-        <Text style={dateLocked ? styles.plainText : styles.buttonText}>{dateText}</Text>
+        <Text style={dateLocked ? styles.plainText : styles.buttonText} onTextLayout={onTextLayout}>{dateText}</Text>
         {dateLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
       </Pressable>
     ) : (
-      <Text style={styles.plainText} testID={dateTestID}>
+      <Text style={styles.plainText} testID={dateTestID} onTextLayout={onTextLayout}>
         {dateText}
       </Text>
     )

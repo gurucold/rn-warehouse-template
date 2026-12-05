@@ -33,6 +33,7 @@ import {
   type ThemeTokens,
 } from '@/theme/tokens';
 import type { StepConfig } from '@/components/StepIndicator';
+import { StepDotsBelowContext } from '@/components/StepHeaderIdLine';
 
 import { showAlert } from '@/utils/alert';
 import { useFirstStepBack } from '@/hooks/useFirstStepBack';
@@ -186,6 +187,8 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   leaveWarning,
 }) => {
   const insets = useSafeAreaInsets();
+  // Asked for by the id line when a number or a date cannot stay whole beside the dots (a large font on a narrow phone).
+  const [dotsBelow, setDotsBelow] = useState(false);
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const cancelMessage = cancelMessageProp ?? tr('components.steps.cancelMessage');
@@ -382,7 +385,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
       {backOnFirstStep && <FirstStepBackKey {...backOnFirstStep} askToDiscard={handleCancelPress} />}
       <View style={[styles.container, { paddingTop: insets.top + space.sm }]}>
         {/* With an entity icon the row is aligned at the top: a date that wraps under the number leaves the rest in place */}
-        <View style={[styles.headerRow, !!entityIcon && styles.headerRowTop]}>
+        <View style={[styles.headerRow, !!entityIcon && styles.headerRowTop, dotsBelow && styles.headerRowWrap]}>
           {/* Cancel: icon button, then the document being created */}
           <Pressable
             style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed, cancelDisabled && styles.cancelButtonDisabled]}
@@ -402,7 +405,9 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
                 <View style={styles.entityIconBox} accessible accessibilityRole="header" accessibilityLabel={entityName}>
                   <Icon name={entityIcon} size={iconSize.md} color={t.icon.secondary} />
                 </View>
-                <View style={styles.entityIdColumn}>{idLines}</View>
+                <View style={styles.entityIdColumn}>
+                  <StepDotsBelowContext.Provider value={setDotsBelow}>{idLines}</StepDotsBelowContext.Provider>
+                </View>
               </>
             ) : (
               <>
@@ -417,7 +422,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
 
           {/* Step circles with connectors */}
           {/* The last circle ends on the page margin (space.lg: the container's padding and the row's), as the cards below */}
-          <View style={[styles.stepsRow, !!entityIcon && styles.stepsRowBesideIcon]}>
+          <View style={[styles.stepsRow, !!entityIcon && styles.stepsRowBesideIcon, dotsBelow && styles.stepsRowBelow]} testID="step-header-dots">
             {steps.map((step, index) => (
               <React.Fragment key={index}>
                 {renderStepCircle(step, index, getStepState(index))}
@@ -482,6 +487,9 @@ const makeStyles = (t: ThemeTokens) => ({
   headerRowTop: {
     alignItems: 'flex-start' as const,
   },
+  headerRowWrap: {
+    flexWrap: 'wrap' as const,
+  },
   cancelButton: {
     width: touchTarget,
     height: touchTarget,
@@ -533,6 +541,11 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   stepsRowBesideIcon: {
     minHeight: touchTarget,
+  },
+  // A line of its own under the number and date: the full width takes it there, and the circles stay at the end.
+  stepsRowBelow: {
+    width: '100%' as const,
+    justifyContent: 'flex-end' as const,
   },
   stepCircle: {
     width: STEP_SIZE,
