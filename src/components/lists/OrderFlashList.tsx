@@ -497,7 +497,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // its strip instead.
   const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  const { ref: listAreaRef, lift: keyboardLift, keyboardShown, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
   // Rows of the phone copy have no time line of their own: the status bar's time is the only one (Design 2.10b).
   const offlineUpdatedAt = isOffline && !error && !fromPhoneCopy ? refreshTimestamp : undefined;
 
@@ -525,14 +525,17 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     );
   }, [handleOrderPress, words, hasMore, offlineUpdatedAt, warehouse, handleToggleExpand, handleShortItems, expandedOrders]);
 
-  // Warehouse roles: "Recently dispatched" above the cards. An element, not a component: the offline line comes and
-  // goes without remounting the section (a remount reloads it, and offline that load fails).
-  const listHeader = useMemo(() => (
-    <>
-      {offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="orders-last-updated" /> : null}
-      <RecentDispatchedOrdersSection refreshTrigger={refreshTrigger} quietRefreshTrigger={returnTrigger} limit={10} />
-    </>
-  ), [refreshTrigger, returnTrigger, offlineUpdatedAt]);
+  // Warehouse roles: the offline line above the cards, "Recently dispatched" below them, so open work comes first
+  // (WH-497). Elements, not components: the offline line and the page footer come and go without remounting the
+  // section (a remount reloads it, and offline that load fails).
+  const offlineLine = useMemo(
+    () => (offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="orders-last-updated" /> : null),
+    [offlineUpdatedAt]
+  );
+  const recentDispatched = useMemo(
+    () => <RecentDispatchedOrdersSection refreshTrigger={refreshTrigger} quietRefreshTrigger={returnTrigger} limit={10} />,
+    [refreshTrigger, returnTrigger]
+  );
 
   // ============================================================================
   // LIST FOOTER
@@ -627,7 +630,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
             keyExtractor={keyExtractor}
             getItemType={getItemType}
             extraData={{ handleOrderPress, words, hasMore, offlineUpdatedAt, expandedOrders, warehouse }}
-            ListHeaderComponent={warehouse ? listHeader : undefined}
+            ListHeaderComponent={warehouse ? offlineLine : undefined}
             contentContainerStyle={styles.listContent}
             contentInsetAdjustmentBehavior="never"
             automaticallyAdjustContentInsets={false}
@@ -640,7 +643,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
                 progressBackgroundColor={t.surface.card}
               />
             }
-            ListFooterComponent={ListFooter}
+            ListFooterComponent={warehouse ? <>{ListFooter}{recentDispatched}</> : ListFooter}
             onEndReached={onRetryLoadMore}
             onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
             showsVerticalScrollIndicator={false}
@@ -661,7 +664,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     content = (
       <>
         {/* Recently dispatched orders stay in view when there is no open order */}
-        {warehouse ? listHeader : null}
+        {warehouse ? <>{offlineLine}{recentDispatched}</> : null}
         <ListEmptyState
           {...filteredEmptyProps(filters, 'orders')}
           emptyIcon="clipboard-list-outline"
@@ -696,7 +699,8 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         {header}
         {content}
 
-        <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />
+        {/* Not while the keyboard is up: lifted with the list it would ride over the cards (WH-497) */}
+        {keyboardShown ? null : <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />}
       </View>
     </SheetScreen>
   );

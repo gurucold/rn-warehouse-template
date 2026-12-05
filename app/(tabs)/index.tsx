@@ -16,6 +16,7 @@ import { OrderFlashList } from '@/components/lists';
 import { ListErrorBoundary } from '@/components/list/ListErrorBoundary';
 import { ServerAlertBanner } from '@/components/ServerAlertBanner';
 import { GstStrip } from '@/features/gst/GstStrip';
+import { useGstStripState } from '@/features/gst/useGstSaved';
 
 const makeStyles = (t: ThemeTokens) => ({
   container: {
@@ -26,17 +27,23 @@ const makeStyles = (t: ThemeTokens) => ({
 
 export default function OrdersTab() {
   const styles = useThemedStyles(makeStyles);
+  const gstStrip = useGstStripState();
 
   return (
     <View style={styles.container}>
       {/* Alerts of a facility on its local network only, for administrators (WH-146) */}
       <ServerAlertBanner />
-      {/* WH-151: administrators are asked for the GST details until they are saved. */}
-      <GstStrip />
-      {/* A list that fails to draw shows "Try again" */}
-      <ListErrorBoundary listName="orders">
-        <OrderFlashList />
-      </ListErrorBoundary>
+      {/* The strip's space is decided before the list shows, so the list never moves under a finger (WH-497) */}
+      {gstStrip === 'pending' ? null : (
+        <>
+          {/* WH-151: administrators are asked for the GST details until they are saved. */}
+          <GstStrip state={gstStrip} />
+          {/* A list that fails to draw shows "Try again" */}
+          <ListErrorBoundary listName="orders">
+            <OrderFlashList />
+          </ListErrorBoundary>
+        </>
+      )}
     </View>
   );
 }

@@ -45,7 +45,7 @@ export const gst = {
     invalidSac: 'A SAC is 4 to 8 digits.',
   },
   strip: {
-    text: "Add your GST details. Bills can't be made until then.",
+    text: "Add your GST details. New bills can't be made until then.",
     add: 'Add',
   },
   billsBlocked: {
