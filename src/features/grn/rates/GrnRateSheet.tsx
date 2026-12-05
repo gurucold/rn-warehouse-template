@@ -483,7 +483,7 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
       {/* Edge to edge, a Modal is not resized for the keyboard: it pads itself by the insets and lets
           KeyboardAvoidingView count the keyboard once (style guide §5.2). */}
       <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent onRequestClose={requestClose}>
-        <View style={[styles.screen, { paddingTop: insets.top }]} testID="rate-screen">
+        <View style={[styles.screen, { paddingTop: insets.top }]} accessibilityViewIsModal testID="rate-screen">
           <View style={styles.header}>
             <Pressable style={styles.close} onPress={requestClose} accessibilityRole="button" accessibilityLabel={t('common.close')} testID="rate-close">
               <Icon name="close" size={iconSize.md} color={th.icon.primary} />

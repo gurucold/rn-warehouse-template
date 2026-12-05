@@ -62,6 +62,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import PrintJobsBottomSheet, { PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { printDispatchRange, printFailureMessage } from '@/services/print-service';
 import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
@@ -601,11 +602,16 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   }
 
   return (
-    <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
+    <SheetScreen
+      ref={listAreaRef}
+      onLayout={measureKeyboardLift}
+      style={[styles.container, { marginBottom: keyboardLift }]}
+      overlays={<PrintJobsBottomSheet ref={printJobsSheetRef} />}
+    >
       {header}
       {content}
 
-      {/* Print dialog and jobs sheet */}
+      {/* Print dialog; its jobs sheet is among the overlays */}
       <PrintRangeDialog
         visible={showPrintDialog}
         onDismiss={() => setShowPrintDialog(false)}
@@ -619,8 +625,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           printJobsSheetRef.current?.open();
         }}
       />
-      <PrintJobsBottomSheet ref={printJobsSheetRef} />
-    </View>
+    </SheetScreen>
   );
 };
 

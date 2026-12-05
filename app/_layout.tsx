@@ -68,6 +68,7 @@ import { store, persistor } from '@/store';
 import { queryClient } from '@/lib/queryClient';
 import { getTokens, radius, typography, type ThemeTokens } from '@/theme/tokens';
 import { DocumentStateBar } from '@/components/common/DocumentStateBar';
+import { BehindSheet, SheetLayer } from '@/components/common/sheetBehind';
 import { useTheme, useTokens } from '@/hooks/useTheme';
 import ConfigService from '@/services/configService';
 import { initializeSupabase } from '@/config/supabaseConfig';
@@ -625,16 +626,24 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
           <SafeAreaProvider>
             <GestureHandlerRootView style={{ flex: 1 }}>
               <ForceUpdateModal />
-              {/* The phone copy's bar where the feature is on (WH-298), today's banner elsewhere. */}
-              {copyBar ? copyBarShown ? <OfflineStatusBar mode={copyBarDisplay.mode} closing={copyBarDisplay.closing} /> : null : <OfflineBanner />}
-              {unsentOnlyBar ? <OfflineStatusBar unsentOnly /> : null}
-              {copySession ? <PhoneCopyLifecycle /> : null}
-              <UpgradingBanner belowCopyBar={copyBarShown || unsentOnlyBar} />
-              <BottomSheetModalProvider>
-                <BelowOfflineBanner>
-                  <NavigationStack key={language} screenBackground={screenBackground} />
-                </BelowOfflineBanner>
-              </BottomSheetModalProvider>
+              {/* A BottomSheetModal is drawn at the provider, over the banners and the screens: both are
+                  hidden from screen readers while one is open (WH-494). */}
+              <SheetLayer>
+                <BehindSheet>
+                  {/* The phone copy's bar where the feature is on (WH-298), today's banner elsewhere. */}
+                  {copyBar ? copyBarShown ? <OfflineStatusBar mode={copyBarDisplay.mode} closing={copyBarDisplay.closing} /> : null : <OfflineBanner />}
+                  {unsentOnlyBar ? <OfflineStatusBar unsentOnly /> : null}
+                  {copySession ? <PhoneCopyLifecycle /> : null}
+                  <UpgradingBanner belowCopyBar={copyBarShown || unsentOnlyBar} />
+                </BehindSheet>
+                <BottomSheetModalProvider>
+                  <BehindSheet style={{ flex: 1 }}>
+                    <BelowOfflineBanner>
+                      <NavigationStack key={language} screenBackground={screenBackground} />
+                    </BelowOfflineBanner>
+                  </BehindSheet>
+                </BottomSheetModalProvider>
+              </SheetLayer>
             </GestureHandlerRootView>
           </SafeAreaProvider>
         </PaperProvider>

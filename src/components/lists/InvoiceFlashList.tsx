@@ -51,6 +51,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import PrintJobsBottomSheet, { PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { printInvoiceRange, printFailureMessage } from '@/services/print-service';
 import { printSkippedNote } from '@/features/gst/printSkipped';
 import { showToast } from '@/utils/toast';
@@ -536,12 +537,17 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   }
 
   return (
-    <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
+    <SheetScreen
+      ref={listAreaRef}
+      onLayout={measureKeyboardLift}
+      style={[styles.container, { marginBottom: keyboardLift }]}
+      overlays={<PrintJobsBottomSheet ref={printJobsSheetRef} />}
+    >
       {/* The header, search field and filter bar are shown in every state. */}
       <FilteredListHeader title={translate('lists.invoice.title')} config={INVOICE_FILTERS} filters={filters} loading={isLoading} onRefresh={handleRefresh} />
       {content}
 
-      {/* Print dialog and jobs sheet */}
+      {/* Print dialog; its jobs sheet is among the overlays */}
       <PrintRangeDialog
         visible={showPrintDialog}
         onDismiss={() => setShowPrintDialog(false)}
@@ -555,8 +561,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
           printJobsSheetRef.current?.open();
         }}
       />
-      <PrintJobsBottomSheet ref={printJobsSheetRef} />
-    </View>
+    </SheetScreen>
   );
 };
 

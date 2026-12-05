@@ -4,8 +4,9 @@
  */
 import React, { memo, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { StatusTag, type StatusKind } from '@/components/ui/StatusTag';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t as tr, type TranslationKey } from '@/i18n';
@@ -140,7 +141,9 @@ export const UnsentRow = memo(function UnsentRow({ row, divider, onOpen, onDelet
   return (
     <View>
       {deletable ? (
-        <ReanimatedSwipeable
+        <AccessibleSwipeable
+          // One open state per row: the list reuses this cell for another row.
+          key={row.id}
           ref={swipeable}
           renderRightActions={() => (
             <Pressable
@@ -164,7 +167,7 @@ export const UnsentRow = memo(function UnsentRow({ row, divider, onOpen, onDelet
           rightThreshold={40}
         >
           {content}
-        </ReanimatedSwipeable>
+        </AccessibleSwipeable>
       ) : (
         content
       )}

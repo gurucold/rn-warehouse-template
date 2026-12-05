@@ -11,7 +11,8 @@
  */
 
 import React, { useCallback, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
-import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import {
   View,
   Text,
@@ -735,7 +736,7 @@ function FioriCustomerCard({ customer, busy, onPress, onToggleActive }: FioriCus
   );
 
   return (
-    <ReanimatedSwipeable
+    <AccessibleSwipeable
       ref={swipeableRef}
       renderRightActions={renderRightActions}
       overshootRight={false}
@@ -798,7 +799,7 @@ function FioriCustomerCard({ customer, busy, onPress, onToggleActive }: FioriCus
           <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
         )}
       </Pressable>
-    </ReanimatedSwipeable>
+    </AccessibleSwipeable>
   );
 }
 

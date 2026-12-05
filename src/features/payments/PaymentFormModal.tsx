@@ -194,7 +194,7 @@ export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, e
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={requestClose} presentationStyle="fullScreen">
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={[styles.screen, { paddingTop: insets.top }]} accessibilityViewIsModal>
         <View style={styles.header}>
           <Pressable style={styles.close} onPress={requestClose} accessibilityRole="button" accessibilityLabel={t('common.close')} testID="payment-form-close">
             <Icon name="close" size={iconSize.lg} color={th.icon.primary} />

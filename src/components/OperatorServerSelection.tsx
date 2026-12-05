@@ -223,7 +223,7 @@ export function OperatorServerSelection({
     </KeyboardAvoidingView>
     <FacilityCodeScanner visible={pairing} onClose={() => setPairing(false)} onAppTooOld={info => { setPairing(false); setTooOld(info); }} />
     <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
-      <SafeAreaView style={styles.cameraContainer}>
+      <SafeAreaView style={styles.cameraContainer} accessibilityViewIsModal>
         <CameraView style={styles.camera} barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
           onBarcodeScanned={({ data }) => {
             if (scanLocked.current) return;

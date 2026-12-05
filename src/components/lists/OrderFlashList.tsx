@@ -33,6 +33,7 @@ import { ErrorStateView } from '@/components/ErrorBoundary';
 import { formatCount, formatNumber, formatTime } from '@/utils/formatters';
 import { t as translate } from '@/i18n';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { OrderBusinessSheet } from '@/components/OrderBusinessSheet';
 import RecentDispatchedOrdersSection from '@/components/RecentDispatchedOrdersSection';
 
@@ -674,25 +675,30 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // Keep the bottom sheets outside the keyboard-lifted list container so opening or dismissing the
   // search keyboard never shrinks and re-expands their BottomSheet container mid-close (WH-444).
   return (
-    <View style={styles.container}>
+    <SheetScreen
+      style={styles.container}
+      overlays={
+        <>
+          {/* Customer Search Bottom Sheet */}
+          <CustomerSearchBottomSheet
+            ref={customerSearchRef}
+            onSelect={handleCustomerSelect}
+            title={translate('lists.order.selectCustomer')}
+            includeInactive
+          />
+
+          {/* A customer account's own businesses, to pick the one to order for */}
+          <OrderBusinessSheet visible={businessSheetOpen} onClose={closeBusinessSheet} onPick={handleBusinessPick} />
+        </>
+      }
+    >
       <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
         {header}
         {content}
 
         <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />
       </View>
-
-      {/* Customer Search Bottom Sheet */}
-      <CustomerSearchBottomSheet
-        ref={customerSearchRef}
-        onSelect={handleCustomerSelect}
-        title={translate('lists.order.selectCustomer')}
-        includeInactive
-      />
-
-      {/* A customer account's own businesses, to pick the one to order for */}
-      <OrderBusinessSheet visible={businessSheetOpen} onClose={closeBusinessSheet} onPick={handleBusinessPick} />
-    </View>
+    </SheetScreen>
   );
 };
 

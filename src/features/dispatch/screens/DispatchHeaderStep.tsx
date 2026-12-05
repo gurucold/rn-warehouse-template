@@ -20,6 +20,7 @@ import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/
 import type { ThemeTokens } from '@/theme/tokens';
 import { useDispatchForm } from '@/hooks/useDispatchForm';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { SupervisorBottomSheet } from '@/features/grn/components/SupervisorBottomSheet';
 import { DispatchStepIndicator, dispatchSteps } from '@/components/DispatchStepIndicator';
 import SwipeableFormStep from '@/components/SwipeableFormStep';
@@ -447,7 +448,37 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     const showNumberError = !numberDate.numberDialogOpen && isCreateMode ? validationErrors.disp_no : undefined;
 
     return (
-        <View style={styles.container}>
+        <SheetScreen
+            style={styles.container}
+            overlays={
+                <>
+                    {/* Bottom Sheets */}
+                    <CustomerSearchBottomSheet
+                        ref={customerBottomSheetRef}
+                        onSelect={handleCustomerSelect}
+                        title={tr('dispatch.form.chooseCustomer')}
+                        includeInactive
+                    />
+
+                    <SupervisorBottomSheet
+                        isVisible={showSupervisorBottomSheet}
+                        onClose={() => setShowSupervisorBottomSheet(false)}
+                        onSelect={handleSupervisorSelect}
+                        currentValue={
+                            header.supervisor_id
+                                ? { id: header.supervisor_id, name: header.supervisor_name }
+                                : undefined
+                        }
+                    />
+
+                    {/* The number's dialog and the date picker, opened by the header's two buttons */}
+                    <DispatchNumberDateDialogs control={numberDate} />
+
+                    {/* Drawn last, so it is over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
+                    <KeyboardStripSlot ref={stripSlotRef} />
+                </>
+            }
+        >
             {/* Step Indicator with Cancel Pill; the number and the date are buttons under the title */}
             <DispatchStepIndicator
                 steps={dispatchSteps()}
@@ -656,32 +687,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                     onNext={goNext}
                 />
             )}
-
-            {/* Bottom Sheets */}
-            <CustomerSearchBottomSheet
-                ref={customerBottomSheetRef}
-                onSelect={handleCustomerSelect}
-                title={tr('dispatch.form.chooseCustomer')}
-                includeInactive
-            />
-
-            <SupervisorBottomSheet
-                isVisible={showSupervisorBottomSheet}
-                onClose={() => setShowSupervisorBottomSheet(false)}
-                onSelect={handleSupervisorSelect}
-                currentValue={
-                    header.supervisor_id
-                        ? { id: header.supervisor_id, name: header.supervisor_name }
-                        : undefined
-                }
-            />
-
-            {/* The number's dialog and the date picker, opened by the header's two buttons */}
-            <DispatchNumberDateDialogs control={numberDate} />
-
-            {/* Drawn last, so it is over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
-            <KeyboardStripSlot ref={stripSlotRef} />
-        </View>
+        </SheetScreen>
     );
 }
 

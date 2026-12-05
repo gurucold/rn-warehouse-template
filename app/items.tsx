@@ -31,7 +31,8 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { useIsFocused } from 'expo-router';
 import { router, Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -780,7 +781,7 @@ function FioriItemCard({ item, noRate, busy = false, onPress, onToggleActive, on
   );
 
   return (
-    <ReanimatedSwipeable
+    <AccessibleSwipeable
       ref={swipeableRef}
       renderRightActions={renderRightActions}
       overshootRight={false}
@@ -838,7 +839,7 @@ function FioriItemCard({ item, noRate, busy = false, onPress, onToggleActive, on
         {/* Fiori Object Cell: Chevron */}
         <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
       </Pressable>
-    </ReanimatedSwipeable>
+    </AccessibleSwipeable>
   );
 }
 

@@ -1168,7 +1168,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
         onRequestClose={closeCustomerSearch}
         statusBarTranslucent
       >
-        <View style={styles.modalOverlay}>
+        <View style={styles.modalOverlay} accessibilityViewIsModal>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={closeCustomerSearch}

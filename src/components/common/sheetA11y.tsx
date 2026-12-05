@@ -1,6 +1,7 @@
 import React, { memo, type ComponentProps } from 'react';
 import { View } from 'react-native';
 import { BottomSheetHandle, type BottomSheetBackgroundProps } from '@gorhom/bottom-sheet';
+import { useReportOpenSheet } from '@/components/common/sheetBehind';
 
 /**
  * Screen-reader settings shared by every @gorhom/bottom-sheet the app opens.
@@ -16,6 +17,8 @@ import { BottomSheetHandle, type BottomSheetBackgroundProps } from '@gorhom/bott
  *   "Bottom Sheet" label (the second one).
  * - `handleComponent` is the library's own handle with its label, role and hint off.
  * - `SHEET_BACKDROP_A11Y` goes on every BottomSheetBackdrop.
+ * - The background also reports whether the sheet is on screen, so that what is behind it is
+ *   hidden from a screen reader (sheetBehind.tsx, WH-494).
  */
 
 // The library's own default background style, copied from
@@ -23,7 +26,8 @@ import { BottomSheetHandle, type BottomSheetBackgroundProps } from '@gorhom/bott
 // default, not a design value), so the replacement looks identical.
 const LIBRARY_BACKGROUND_DEFAULT = { backgroundColor: 'white', borderRadius: 15 } as const;
 
-function SheetBackgroundComponent({ pointerEvents, style }: BottomSheetBackgroundProps) {
+function SheetBackgroundComponent({ pointerEvents, style, animatedIndex }: BottomSheetBackgroundProps) {
+  useReportOpenSheet(animatedIndex);
   return (
     <View
       pointerEvents={pointerEvents}

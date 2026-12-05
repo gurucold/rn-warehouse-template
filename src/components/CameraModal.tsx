@@ -182,6 +182,7 @@ export const CameraModal: React.FC<CameraModalProps> = ({
             <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={handleClose}>
                 <View
                     style={styles.loadingContainer}
+                    accessibilityViewIsModal
                     accessible
                     accessibilityLabel={tr('components.camera.opening')}
                     accessibilityState={{ busy: true }}
@@ -197,7 +198,7 @@ export const CameraModal: React.FC<CameraModalProps> = ({
         return (
             <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={handleClose}>
                 <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} active={visible} />
-                <SafeAreaView style={styles.permissionContainer}>
+                <SafeAreaView style={styles.permissionContainer} accessibilityViewIsModal>
                     <Icon name="camera-off-outline" size={iconSize.hero} color={t.icon.secondary} />
                     <Text style={styles.permissionTitle} accessibilityRole="header">
                         {tr('components.camera.permissionTitle')}
@@ -231,7 +232,7 @@ export const CameraModal: React.FC<CameraModalProps> = ({
         return (
             <Modal visible={visible} animationType="fade" statusBarTranslucent onRequestClose={handleRetake}>
                 <EdgeToEdgeStatusBar barStyle={PHOTO_STATUS_BAR} active={visible} />
-                <View style={styles.container}>
+                <View style={styles.container} accessibilityViewIsModal>
                     <Image
                         source={{ uri: previewUri }}
                         style={styles.previewImage}
@@ -271,7 +272,7 @@ export const CameraModal: React.FC<CameraModalProps> = ({
     return (
         <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={handleClose}>
             <EdgeToEdgeStatusBar barStyle={PHOTO_STATUS_BAR} active={visible} />
-            <View style={styles.container}>
+            <View style={styles.container} accessibilityViewIsModal>
                 <CameraView
                     ref={cameraRef}
                     style={styles.camera}

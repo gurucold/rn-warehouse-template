@@ -106,7 +106,7 @@ export function FacilityCodeScanner({ visible, onClose, onAppTooOld }: FacilityC
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => { if (!working) onClose(); }} onShow={open}>
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView style={styles.container} accessibilityViewIsModal>
         {permission?.granted ? (
           <CameraView
             style={styles.camera}

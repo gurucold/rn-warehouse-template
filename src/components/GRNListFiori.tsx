@@ -20,7 +20,9 @@ import {
 } from '@/components/lists/types';
 import { router, useFocusEffect } from 'expo-router';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
-import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   countReceipts,
@@ -569,7 +571,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   // A role with no action to offer gets a plain card: no swipe that would show only "View".
   if (actions.length === 0) return card;
   return (
-    <ReanimatedSwipeable
+    <AccessibleSwipeable
       // One swipe state per GRN: FlashList reuses this cell for another GRN, which must not appear already swiped open.
       key={group.grnId}
       ref={swipeableRef}
@@ -579,7 +581,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
       rightThreshold={40}
     >
       {card}
-    </ReanimatedSwipeable>
+    </AccessibleSwipeable>
   );
 });
 
@@ -1222,7 +1224,12 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   }
 
   return (
-    <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
+    <SheetScreen
+      ref={listAreaRef}
+      onLayout={measureKeyboardLift}
+      style={[styles.container, { marginBottom: keyboardLift }]}
+      overlays={<PrintJobsBottomSheet ref={printJobsBottomSheetRef} />}
+    >
       {header}
       {content}
 
@@ -1245,10 +1252,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           printJobsBottomSheetRef.current?.open();
         }}
       />
-
-      {/* Print jobs sheet */}
-      <PrintJobsBottomSheet ref={printJobsBottomSheetRef} />
-    </View>
+    </SheetScreen>
   );
 };
 
