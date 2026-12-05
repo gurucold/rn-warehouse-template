@@ -8,9 +8,11 @@
  *
  * A number or a date never breaks inside itself (WH-508): the date wraps under the number, and if a part still cannot
  * be laid out on one line, the line asks the header (`StepDotsBelowContext`) to move the step dots under it.
+ * The " · " between them is drawn only while they share a line. It keeps its width when it is not drawn, so that
+ * leaving it out cannot pull the date back up and flip the line to and fro.
  */
 import React, { useContext, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View, useWindowDimensions, type TextProps } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View, useWindowDimensions, type TextProps, type ViewProps } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
@@ -80,6 +82,9 @@ const makeStyles = (tokens: ThemeTokens) => ({
     ...typography.subhead,
     color: tokens.text.secondary,
   },
+  separatorWrapped: {
+    opacity: 0,
+  },
 });
 
 /** The line, or null when there is neither a number nor a date to show. */
@@ -117,6 +122,17 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
     if (event.nativeEvent.lines.length > 1) setBrokenFor(layoutKey);
   };
 
+  // Where the two parts landed in the line: the date has wrapped when it starts at or under the number's lower edge.
+  const [numberBottom, setNumberBottom] = useState<number | null>(null);
+  const [dateTop, setDateTop] = useState<number | null>(null);
+  const dateWrapped = numberBottom !== null && dateTop !== null && dateTop >= numberBottom;
+  const onNumberLayout: NonNullable<ViewProps['onLayout']> = (event) => {
+    setNumberBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
+  };
+  const onDateLayout: NonNullable<ViewProps['onLayout']> = (event) => {
+    setDateTop(event.nativeEvent.layout.y);
+  };
+
   let numberPart: React.ReactNode = null;
   if (numberLoadingLabel) {
     numberPart = (
@@ -127,6 +143,7 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         accessibilityLabel={numberLoadingLabel}
         accessibilityState={{ busy: true }}
         testID={numberTestID}
+        onLayout={onNumberLayout}
       >
         <ActivityIndicator size="small" color={t.brand.tint} />
       </View>
@@ -140,13 +157,14 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         accessibilityLabel={numberLabel}
         accessibilityHint={numberHint}
         testID={numberTestID}
+        onLayout={onNumberLayout}
       >
         {numberLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
         <Text style={numberLocked ? styles.plainText : styles.buttonText} onTextLayout={onTextLayout}>{numberText}</Text>
         {numberLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
       </Pressable>
     ) : (
-      <Text style={styles.plainText} testID={numberTestID} onTextLayout={onTextLayout}>
+      <Text style={styles.plainText} testID={numberTestID} onLayout={onNumberLayout} onTextLayout={onTextLayout}>
         {numberText}
       </Text>
     );
@@ -161,13 +179,14 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         accessibilityLabel={dateLabel}
         accessibilityHint={dateHint}
         testID={dateTestID}
+        onLayout={onDateLayout}
       >
         {dateLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
         <Text style={dateLocked ? styles.plainText : styles.buttonText} onTextLayout={onTextLayout}>{dateText}</Text>
         {dateLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
       </Pressable>
     ) : (
-      <Text style={styles.plainText} testID={dateTestID} onTextLayout={onTextLayout}>
+      <Text style={styles.plainText} testID={dateTestID} onLayout={onDateLayout} onTextLayout={onTextLayout}>
         {dateText}
       </Text>
     )
@@ -177,7 +196,7 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
   return (
     <View style={styles.line}>
       {numberPart}
-      {numberPart && datePart ? <Text style={styles.separator}>·</Text> : null}
+      {numberPart && datePart ? <Text style={[styles.separator, dateWrapped && styles.separatorWrapped]}>·</Text> : null}
       {datePart}
     </View>
   );
