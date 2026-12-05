@@ -449,7 +449,7 @@ describe('the dialogs hand over only after the first has closed (iOS)', () => {
   it('shows "Change the GRN?" only after the picker has finished closing', async () => {
     open('edit');
     await open_('edit');
-    await tap('Search GRNs');
+    await user().press(screen.getByRole('button', { name: /^GRN .+\. Change GRN$/ }));
     expect(screen.getByText('Picker is open')).toBeOnTheScreen();
 
     await pick();
@@ -483,7 +483,7 @@ describe('the dialogs hand over only after the first has closed (iOS)', () => {
     it('asks "Change the GRN?" as soon as the picker is hidden', async () => {
       open('edit');
       await open_('edit');
-      await tap('Search GRNs');
+      await user().press(screen.getByRole('button', { name: /^GRN .+\. Change GRN$/ }));
 
       await pick();
 

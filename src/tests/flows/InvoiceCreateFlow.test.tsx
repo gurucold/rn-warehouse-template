@@ -10,7 +10,7 @@ import { newFlowStore } from '@/tests/helpers/invoiceFlowStore';
 import { makeFlowServer, type FlowServer } from '@/tests/helpers/invoiceFlowServer';
 import { startFlowApp, type FlowApp } from '@/tests/helpers/invoiceFlowHarness';
 import { IDS, flowLines } from '@/tests/helpers/invoiceFixtures';
-import { DISCOUNT, DISCOUNT_REASON, NUMBER_FIELD, cell, groupField, openNewInvoice, pickGrn, reviewRow } from '@/tests/helpers/invoiceFlowSteps';
+import { DISCOUNT, DISCOUNT_REASON, GRN_PICKER, NUMBER_FIELD, cell, groupField, openNewInvoice, pickGrn, reviewRow } from '@/tests/helpers/invoiceFlowSteps';
 import { textOf } from '@/tests/helpers/invoiceFlowHarness';
 import { Platform } from 'react-native';
 
@@ -94,16 +94,22 @@ describe('a new invoice, from the Invoices tab to the saved invoice', () => {
     expect(app.pathname()).toBe('/invoice-form/step1');
     expect(app.valueOf(NUMBER_FIELD)).toBe('55');
     expect(server.callsOf('get_next_invoice_number').map((call) => call.args)).toEqual([{ p_fin_year: 2026 }]);
-    expect(app.texts()).toContain('2026-27');
-    // Nothing is chosen yet: the customer and the one-time charge wait for the GRN.
-    expect(app.texts().filter((text) => text === 'Filled in when you select a GRN')).toHaveLength(2);
+    // WH-508: nothing is chosen yet, so the GRN facts (financial year, customer, one-time charge) are not on the screen,
+    // and the one picker is the only way to a GRN.
+    expect(app.texts()).not.toContain('2026-27');
+    expect(app.texts()).not.toContain('Financial year');
+    expect(app.texts()).not.toContain('Customer');
+    expect(app.texts()).not.toContain('One-time charge');
+    expect(app.controls(GRN_PICKER)).toHaveLength(1);
+    expect(app.controls('Select GRN')).toHaveLength(1);
+    expect(app.controls('Search GRNs')).toHaveLength(0);
     expect(form().header.gr_id).toBe('');
   });
 
   it('picks a GRN from the picker: its search is sent as typed, and the customer and the pricing mode are filled in', async () => {
     await open();
     await openNewInvoice(app);
-    await app.tap('Search GRNs');
+    await app.tap(GRN_PICKER);
     // Opened empty: both GRNs are listed.
     expect(server.callsOf('get_invoiceable_grns').map((call) => call.args)).toEqual([{ p_search_grn_no: null }]);
     expect(app.controls(/^GRN A00\d\d,/).map((control) => control.props.accessibilityLabel)).toEqual([
@@ -123,6 +129,9 @@ describe('a new invoice, from the Invoices tab to the saved invoice', () => {
     expect(textOf(app.byTestID('invoice-grn-value'))).toBe('GRN A0011');
     expect(form().header.gr_id).toBe(IDS.otherGrn);
     expect(form().header.customer_name).toBe('Example Traders');
+    // WH-508: the GRN facts appear once the GRN is chosen, and the picker now offers to change it.
+    expect(app.texts()).toEqual(expect.arrayContaining(['Financial year', '2026-27', 'Customer', 'Example Traders', 'One-time charge']));
+    expect(app.controls('GRN A0011. Change GRN')).toHaveLength(1);
     expect(form().items).toHaveLength(1);
     expect(app.texts()).toContain('No'); // not a one-time GRN
   });
