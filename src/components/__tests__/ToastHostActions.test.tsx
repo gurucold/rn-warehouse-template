@@ -3,13 +3,13 @@
  * screen change ends it), and the position above the tab bar or the keyboard on tab screens.
  */
 import React from 'react';
-import { AccessibilityInfo, Keyboard, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Keyboard, Platform, StyleSheet } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ToastHost } from '../ToastHost';
 import { showToast } from '@/utils/toast';
 import { resetScreenReaderKnown } from '@/hooks/useScreenReader';
-import { layout, motion, space } from '@/theme/tokens';
+import { layout, motion, space, touchTarget } from '@/theme/tokens';
 
 let mockPathname = '/grn';
 let mockSegments: string[] = ['(tabs)', 'grn'];
@@ -229,6 +229,47 @@ describe('where the toast sits', () => {
     await show('Could not load.');
     expect(bottom()).toBe(BOTTOM_INSET + space.xl);
     await act(() => keyboard.keyboardDidShow({ endCoordinates: { height: 400 } }));
-    expect(bottom()).toBe(400 + space.xl);
+    expect(bottom()).toBe(400 + space.md);
+  });
+
+  describe.each([
+    ['without tabs', ['grn', '[id]'], '/grn/1'],
+    ['on a tab screen', ['(tabs)', 'grn'], '/grn'],
+  ])('with the keyboard open, %s', (_name, segments, path) => {
+    const originalOS = Platform.OS;
+    afterEach(() => {
+      Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
+    });
+
+    it('on Android, sits space.md above the keyboard plus the navigation bar inset', async () => {
+      Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+      mockSegments = segments;
+      mockPathname = path;
+      await mount();
+      await show('Could not load.');
+      await act(() => keyboard.keyboardDidShow({ endCoordinates: { height: 400 } }));
+      expect(bottom()).toBe(400 + BOTTOM_INSET + space.md);
+    });
+
+    it('on iOS, sits space.md above the keyboard height alone', async () => {
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+      mockSegments = segments;
+      mockPathname = path;
+      await mount();
+      await show('Could not load.');
+      await act(() => keyboard.keyboardDidShow({ endCoordinates: { height: 400 } }));
+      expect(bottom()).toBe(400 + space.md);
+    });
+  });
+});
+
+describe('the action button', () => {
+  it('is at least touchTarget high, and its label is not underlined', async () => {
+    await mount();
+    await show('Could not load.');
+    const button = screen.getByRole('button', { name: 'Retry' });
+    expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(touchTarget);
+    const label = screen.getByText('Retry');
+    expect(StyleSheet.flatten(label.props.style).textDecorationLine).not.toBe('underline');
   });
 });
