@@ -1,5 +1,6 @@
 /** G-50: the A–Z rail scrubs: a finger drawn down it calls the letters it passes over, once each. */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { AlphabeticalRail, letterAtOffset } from '@/features/customer/AlphabeticalRail';
 import { railLetters } from '@/features/customer/railKey';
@@ -38,8 +39,9 @@ const letters = railLetters(available);
 const onLetterPress = jest.fn();
 const mount = async () => {
   await render(<AlphabeticalRail letters={letters} availableLetters={available} activeLetter={null} onLetterPress={onLetterPress} />);
+  // The rail is hidden from screen readers (WH-495), so the queries say hidden.
   // The rail's own box has no role or label; it is the parent of its letter buttons (the one place a parent is used).
-  const rail = screen.getByRole('button', { name: 'Jump to A' }).parent!;
+  const rail = screen.getByRole('button', { name: 'Jump to A', hidden: true }).parent!;
   await fireEvent(rail, 'layout', { nativeEvent: { layout: { height: LETTER_HEIGHT * letters.length } } });
 };
 
@@ -88,10 +90,21 @@ it('can reach the same letter again after the finger is lifted', async () => {
 it('keeps taps working, and makes letters without customers inactive but visible', async () => {
   await mount();
   const user = userEvent.setup({ delay: 0 });
-  await user.press(screen.getByRole('button', { name: 'Jump to H' }));
+  await user.press(screen.getByRole('button', { name: 'Jump to H', hidden: true }));
   expect(onLetterPress).toHaveBeenCalledWith('H');
   onLetterPress.mockClear();
-  await user.press(screen.getByRole('button', { name: 'Jump to B' }));
+  await user.press(screen.getByRole('button', { name: 'Jump to B', hidden: true }));
   expect(onLetterPress).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Jump to B' }).props.accessibilityState).toEqual({ disabled: true, selected: false });
+  expect(screen.getByRole('button', { name: 'Jump to B', hidden: true }).props.accessibilityState).toEqual({ disabled: true, selected: false });
+});
+
+// WH-495: the rail letters stop growing at font scale 1.6, so the 27 of them do not overlap at the largest setting.
+it('draws the letters at font scale 2.0 no bigger than at 1.6', async () => {
+  await mount();
+  const letter = screen.getByText('A', { includeHiddenElements: true });
+  const base = StyleSheet.flatten(letter.props.style).fontSize as number;
+  // What the platform draws: the size times the font scale, held at the Text's maxFontSizeMultiplier.
+  const drawn = (scale: number) => base * Math.min(scale, letter.props.maxFontSizeMultiplier ?? Infinity);
+  expect(drawn(2)).toBe(drawn(1.6));
+  expect(drawn(2)).toBeGreaterThan(drawn(1));
 });
