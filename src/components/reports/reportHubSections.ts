@@ -4,9 +4,9 @@
  *   pinned      the reports this account pinned, in the order it pinned them
  *   recent      up to three reports it opened last, most recent first, none of them pinned
  *   stock, movement, financial, operations
- *               every report it may open, by the registry's category, in registry order
+ *               every other report it may open, by the registry's category, in registry order
  *
- * A section with no report is left out. A stored id that the registry does not know, or
+ * Each report is listed once. A section with no report is left out. A stored id that the registry does not know, or
  * that names a report this role may not open, is skipped (and does not count toward the
  * three recent ones): the stored lists outlive a role change and an app update.
  */
@@ -63,12 +63,15 @@ export function reportHubSections(
   const recentReports = openable(role, recent, capabilities)
     .filter((report) => !pinnedReports.includes(report))
     .slice(0, HUB_RECENT_LIMIT);
+  const listedAbove = [...pinnedReports, ...recentReports];
   const sections: ReportHubSection[] = [
     { id: 'pinned', reports: pinnedReports },
     { id: 'recent', reports: recentReports },
     ...CATEGORIES.map((category) => ({
       id: category,
-      reports: REPORTS.filter((report) => report.category === category && mayOpenReport(role, report, capabilities)),
+      reports: REPORTS.filter(
+        (report) => report.category === category && !listedAbove.includes(report) && mayOpenReport(role, report, capabilities)
+      ),
     })),
   ];
   return sections.filter((section) => section.reports.length > 0);

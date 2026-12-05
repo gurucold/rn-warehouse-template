@@ -50,7 +50,7 @@ const TAB_ICONS: Record<string, { outline: IconName; filled: IconName }> = {
   grn: { outline: 'package-variant', filled: 'package-variant-closed' },
   dispatch: { outline: 'truck-fast-outline', filled: 'truck-fast' },
   invoices: { outline: 'receipt-text-outline', filled: 'receipt-text' },
-  reports: { outline: 'warehouse', filled: 'warehouse' },
+  reports: { outline: 'chart-box-outline', filled: 'chart-box' },
 };
 
 /** Props Expo Router passes to a custom tabBar. */
