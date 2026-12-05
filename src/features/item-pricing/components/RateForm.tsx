@@ -402,7 +402,7 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
           {ctx.mode === 'correct' && !refusal ? (
             <EditorStrip variant="warning" message={t('pricing.edit.correctWarning', { date: dateText(draft.startsOn ?? '') })} testID="add-rate-correct-warning" />
           ) : null}
-          {editor.strip ? <EditorStrip variant="critical" message={editor.strip} testID="add-rate-error" /> : null}
+          {editor.strip ? <EditorStrip variant="critical" message={editor.strip} takeFocus={addingBand} testID="add-rate-error" /> : null}
           {!customerId && draft.firstBandZeroed ? <Text style={styles.note} testID="add-rate-first-zeroed">{t('pricing.edit.firstBandZeroed')}</Text> : null}
           {editor.rowsChanged ? <EditorStrip variant="warning" message={t('pricing.edit.rowsChanged')} testID="add-rate-rows-changed" /> : null}
           {editor.copiedFrom ? (

@@ -6,7 +6,7 @@
  * The rows are passed in by the caller (useRateEditor's `rows`).
  */
 import { localizeDigits, normalizeDigits, t } from '@/i18n';
-import type { ItemStoragePrice, PriceType, ReplaceRatesInput } from '@/types/item-pricing.types';
+import type { ItemStoragePrice, PriceType, RateErrorCode, ReplaceRatesInput, ReplaceRatesResult } from '@/types/item-pricing.types';
 import type { EditorMode, EditorParams } from './contract';
 import { rateRights } from './rateRights';
 import { addDays, bandText, dateText, money, unitText } from './rateText';
@@ -796,6 +796,37 @@ export function hasChanges(draft: Draft, initial: Draft): boolean {
 // ---------------------------------------------------------------------------------------------
 // The call and the texts
 // ---------------------------------------------------------------------------------------------
+
+/** Mode addBand: true when the rate's own bands, sent as loaded, break the server's rule: they overlap, or (a default rate) do not run from 0 kg without a gap. */
+function lockedBandsBroken(ctx: EditorContext): boolean {
+  const own = [...(ctx.lockedRows ?? [])].sort((a, b) => a.weight_min - b.weight_min);
+  return own.some((row, i) => {
+    const next = i === 0 ? 0 : own[i - 1].weight_max + 1;
+    if (i > 0 && row.weight_min < next) return true;
+    return ctx.customerId === null && row.weight_min !== next;
+  });
+}
+
+/** Refusals whose own text already says what is wrong: it is shown as it is. */
+const OWN_TEXT_REFUSALS: readonly RateErrorCode[] = ['PERMISSION_DENIED', 'SERVER_NEEDS_UPDATE', 'ITEM_NOT_FOUND', 'CUSTOMER_NOT_FOUND'];
+
+/**
+ * Add rate on a rate in force (WH-75): the message at the top of the form for a refused save that no field on the form
+ * can carry. Null when the refusal keeps its usual place: a field of a new band, or a text of its own.
+ */
+export function addBandRefusal(result: ReplaceRatesResult, draft: Draft, ctx: EditorContext): string | null {
+  if (ctx.mode !== 'addBand' || result.outcomeUnknown) return null;
+  const code = result.errorCode;
+  if (code && OWN_TEXT_REFUSALS.includes(code)) return null;
+  if ((code === 'INVALID_BAND' || code === 'INVALID_AMOUNT') && result.bandIndex !== undefined) {
+    if (result.bandIndex >= (draft.locked ?? 0)) return null;
+    // The server counts the bands as sent: the rate's own come first, as loaded.
+    const own = ctx.lockedRows?.[result.bandIndex];
+    if (code === 'INVALID_AMOUNT' && own) return t('pricing.edit.refusedLockedAmount', { band: bandText(own.weight_min, own.weight_max) });
+  }
+  if ((code === 'BANDS_OVERLAP' || code === 'BANDS_GAP') && lockedBandsBroken(ctx)) return t('pricing.edit.refusedOldBands');
+  return t('pricing.edit.refusedOther');
+}
 
 /** The ids of the rows of one scope that the screen loaded (sent as p_seen_rows). */
 export function seenRowIds(rows: ItemStoragePrice[], customerId: string | null, priceType: PriceType): string[] {

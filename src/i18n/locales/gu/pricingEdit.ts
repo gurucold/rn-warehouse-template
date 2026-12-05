@@ -1,6 +1,6 @@
 /** Gujarati text: pricing, rate editor (edit), stop screen (stop) and changes. Drafts for the owner's wording review (docs/I18N.md). */
 import type { pricingEdit as source } from '../en/pricingEdit';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const pricingEdit: Translation<typeof source> = {
   edit: {
@@ -68,6 +68,9 @@ export const pricingEdit: Translation<typeof source> = {
     bandLaterPlanned: '{{date}} થી શરૂ થતો એક દર પણ નક્કી છે. આ મર્યાદા તેમાં ઉમેરાતી નથી.',
     bandLaterBlocked: '{{date}} થી શરૂ થતો દર નક્કી છે, તેથી આ મર્યાદા {{earliest}} થી શરૂ થઈ શકતી નથી. તે ફક્ત આજથી શરૂ થઈ શકે, અને સાચવવાથી તે નક્કી કરેલા દરની જગ્યા લેશે. પહેલાં તમને પૂછવામાં આવશે.',
     bandMoved: 'દર શરૂ થવાની સૌથી વહેલી તારીખ {{date}} છે, તેથી નવી મર્યાદા હવે તે દિવસથી શરૂ થાય છે. તમારા આંકડા એમ જ છે. તપાસીને ફરી સાચવો.',
+    refusedOldBands: 'આ દરની હાલની વજન મર્યાદાઓ એકબીજા પર ચડે છે અથવા ૦ કિલોથી શરૂ થતી નથી, તેથી અહીં નવી મર્યાદા ઉમેરી શકાતી નથી. તેની બધી મર્યાદાઓ નક્કી કરવા "દર બદલો" વાપરો.',
+    refusedLockedAmount: '{{band}} મર્યાદાની રકમ આ રીતે સાચવી શકાતી નથી. તે સુધારવા "દર બદલો" વાપરો.',
+    refusedOther: 'આ દર સાચવી શકાયો નહીં. કંઈ બદલાયું નથી. ફરી પ્રયાસ કરો, અથવા "દર બદલો" વાપરો.',
     correctWarning: 'આ દર {{date}} થી બદલાય છે. ત્યારથી આવેલા અને હજુ ઇન્વૉઇસ ન થયેલા જથ્થા પર સુધારેલો દર લાગશે.',
     managerOnly: 'લાગુ દર ફક્ત એડમિન અથવા સુપરવાઇઝર સુધારી શકે છે.',
     firstBandZeroed: 'પહેલી વજન મર્યાદા હવે ૦ કિલોથી શરૂ થાય છે.',
