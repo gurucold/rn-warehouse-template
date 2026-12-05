@@ -19,7 +19,7 @@ import {
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { flatCardEdge, useInDocumentContent } from '@/components/common/documentContent';
+import { flatCardEdge, useInDocumentContent } from '@/components/common/DocumentContent';
 
 
 // =============================================================================
@@ -217,7 +217,7 @@ export function useOverviewStyles() {
 const makeOverviewColorStyles = (t: ThemeTokens) => ({
   container: { backgroundColor: t.background.base } as ViewStyle,
   card: { backgroundColor: t.surface.card, ...t.shadow[2] } as ViewStyle,
-  /** The card under a document's tabs: flat, with an edge (see `documentContent`). */
+  /** The card under a document's tabs: flat, with an edge (see `DocumentContent`). */
   cardFlat: { backgroundColor: t.surface.card, ...flatCardEdge(t) } as ViewStyle,
   cardPressed: { backgroundColor: t.surface.cardPressed } as ViewStyle,
   objectCellLabel: { color: t.text.secondary } as TextStyle,

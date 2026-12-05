@@ -65,7 +65,7 @@ import {
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
-import { DocumentContent } from '@/components/common/documentContent';
+import { DocumentContent } from '@/components/common/DocumentContent';
 import { parseOrderEffects, previewDeleteGrn, withOrderEffects } from '@/services/orderEffects';
 import { space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';

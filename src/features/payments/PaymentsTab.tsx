@@ -9,7 +9,7 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { flatCardEdge } from '@/components/common/documentContent';
+import { flatCardEdge } from '@/components/common/DocumentContent';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t } from '@/i18n';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';

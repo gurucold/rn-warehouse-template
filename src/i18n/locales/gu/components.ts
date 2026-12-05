@@ -398,6 +398,8 @@ export const components: Translation<typeof source> = {
   contact: {
     call: '{{name}}ને ફોન કરો, {{phone}}',
     email: '{{name}}ને ઇમેઇલ કરો, {{email}}',
+    callFailed: 'આ ફોનથી કૉલ થઈ શકતો નથી. નંબર સ્ક્રીન પર છે.',
+    emailFailed: 'આ ફોનમાં ઇમેઇલ ઍપ નથી. સરનામું સ્ક્રીન પર છે.',
   },
   notes: {
     remarks: 'નોંધ',

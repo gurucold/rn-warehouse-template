@@ -23,7 +23,7 @@ import { useFocusEffect } from 'expo-router';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
-import { DocumentContent } from '@/components/common/documentContent';
+import { DocumentContent } from '@/components/common/DocumentContent';
 import { typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';

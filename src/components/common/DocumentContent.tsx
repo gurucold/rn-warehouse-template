@@ -13,9 +13,13 @@ import type { ThemeTokens } from '@/theme/tokens';
 
 const InDocumentContent = createContext(false);
 
-export const DocumentContent: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <InDocumentContent.Provider value={true}>{children}</InDocumentContent.Provider>
-);
+interface DocumentContentProps {
+  children: React.ReactNode;
+}
+
+export function DocumentContent({ children }: DocumentContentProps) {
+  return <InDocumentContent.Provider value={true}>{children}</InDocumentContent.Provider>;
+}
 
 /** Whether this is drawn under the tabs of a document's details screen. */
 export function useInDocumentContent(): boolean {

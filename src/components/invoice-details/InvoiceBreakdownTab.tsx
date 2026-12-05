@@ -14,7 +14,7 @@ import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { flatCardEdge } from '@/components/common/documentContent';
+import { flatCardEdge } from '@/components/common/DocumentContent';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { savedInvoiceAmounts, formatInvoiceAmount, formatInvoiceDeduction } from '@/utils/invoiceCalculations';
 import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/formatters';

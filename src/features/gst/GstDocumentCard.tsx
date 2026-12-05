@@ -16,7 +16,7 @@ import { formatInvoiceAmount } from '@/utils/invoiceCalculations';
 import { formatIdentifier, t as tr } from '@/i18n';
 import { invoiceLabelOf } from '@/utils/invoiceLabel';
 import { asDocType, docTypeKey } from '@/features/gst/docType';
-import { flatCardEdge } from '@/components/common/documentContent';
+import { flatCardEdge } from '@/components/common/DocumentContent';
 import { stateNameOf } from '@/features/gst/indianStates';
 import type { InvoiceDetail } from '@/services/invoice-service';
 

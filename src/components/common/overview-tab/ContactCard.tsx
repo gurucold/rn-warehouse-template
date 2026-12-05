@@ -6,13 +6,14 @@
  */
 
 import React from 'react';
-import { View, Text, Pressable, Linking } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { iconSize } from '@/theme/tokens';
 import { Avatar } from '@/components/ui/Avatar';
 import { useOverviewStyles, useOverviewColors } from './FioriStyles';
 import { t } from '@/i18n';
+import { callNumber, writeEmail } from '@/utils/contactLinks';
 
 export interface ContactDetails {
   name: string;
@@ -56,14 +57,6 @@ export const ContactCard: React.FC<ContactCardProps> = ({
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
 
-  const handlePhonePress = (phoneNumber: string) => {
-    Linking.openURL(`tel:${phoneNumber}`);
-  };
-
-  const handleEmailPress = (emailAddress: string) => {
-    Linking.openURL(`mailto:${emailAddress}`);
-  };
-
   // No number, no Call action: the server leaves the number out for some viewers (a
   // customer account does not get a supervisor's mobile), and a blank is not a number.
   const phone = phoneProp?.trim() || undefined;
@@ -105,7 +98,7 @@ export const ContactCard: React.FC<ContactCardProps> = ({
                   overviewStyles.contactAction,
                   pressed && colorStyles.contactActionPressed,
                 ]}
-                onPress={() => handlePhonePress(phone)}
+                onPress={() => void callNumber(phone)}
                 accessibilityRole="button"
                 accessibilityLabel={t('components.contact.call', { name: actionName, phone: displayPhone })}
               >
@@ -127,7 +120,7 @@ export const ContactCard: React.FC<ContactCardProps> = ({
                   phone && colorStyles.contactActionBorder,
                   pressed && colorStyles.contactActionPressed,
                 ]}
-                onPress={() => handleEmailPress(email)}
+                onPress={() => void writeEmail(email)}
                 accessibilityRole="button"
                 accessibilityLabel={t('components.contact.email', { name: actionName, email })}
               >

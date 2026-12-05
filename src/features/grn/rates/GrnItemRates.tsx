@@ -27,7 +27,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { useInDocumentContent } from '@/components/common/documentContent';
+import { useInDocumentContent } from '@/components/common/DocumentContent';
 import {
   DotLine,
   HeaderCell,

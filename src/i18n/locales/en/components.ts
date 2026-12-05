@@ -399,6 +399,8 @@ export const components = {
   contact: {
     call: 'Call {{name}}, {{phone}}',
     email: 'Email {{name}}, {{email}}',
+    callFailed: "This phone can't make calls. The number is on screen.",
+    emailFailed: 'This phone has no email app. The address is on screen.',
   },
   notes: {
     remarks: 'Remarks',
