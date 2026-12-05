@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { backendHasFeature } from '@/config/backendFeatures';
 import { canOpenScreen } from '@/config/roles';
+import { waitForSyncAfterWrite } from '@/features/phone-copy/syncEngine';
 import { useAppSelector } from '@/store/hooks';
 import { getGstDetails } from '@/services/gstService';
 
@@ -74,7 +75,10 @@ export function useGstStripState(active = true): GstStripState {
       applyNextRef.current = false;
       setState((shownNow) => (applyNow || shownNow === 'pending' ? stateOf(notSaved) : shownNow));
     };
-    getGstDetails()
+    // Just after the GST details screen saved, the phone copy still holds the old row: let the sync bring the new one.
+    const ready = applyNextRef.current ? waitForSyncAfterWrite() : Promise.resolve();
+    ready
+      .then(getGstDetails)
       .then((details) => {
         receive(backendHasFeature('billsNeedGst') && details.billsAllowed !== null ? !details.billsAllowed : !details.saved);
       })
