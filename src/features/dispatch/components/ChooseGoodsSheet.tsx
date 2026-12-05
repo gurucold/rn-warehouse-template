@@ -54,6 +54,7 @@ import { getLanguage } from '@/i18n/language';
 import {
   giveUp,
   isSettled,
+  measureEpoch,
   measureKey,
   measuredWidth,
   rackSplits,
@@ -594,7 +595,7 @@ const jobsFor = (grns: GRNDetailItem[][], scale: number, language: string): Meas
   for (const lots of grns) {
     for (const { style, text } of lotTexts(lots)) {
       const key = measureKey(scale, language, style, text);
-      if (!isSettled(key)) jobs.set(key, { key, style, text });
+      if (!isSettled(key)) jobs.set(key, { key, style, text, epoch: measureEpoch() });
     }
   }
   return [...jobs.values()];
@@ -681,7 +682,7 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
   };
   useEffect(() => {
     const timer = setTimeout(() => {
-      giveUp(jobs.map((job) => job.key));
+      giveUp(jobs);
       onDone();
     }, MEASURE_GIVE_UP_MS);
     return () => clearTimeout(timer);
@@ -690,10 +691,11 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
     <View style={styles.measurer} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {jobs.map((job) => (
         <Text
-          key={job.key}
+          // Drawn anew after a clear, so the text reports its width again.
+          key={`${job.epoch}|${job.key}`}
           style={styleOf[job.style]}
           onTextLayout={(event) => {
-            storeWidth(job.key, Math.max(0, ...event.nativeEvent.lines.map((line) => line.width)));
+            storeWidth(job, Math.max(0, ...event.nativeEvent.lines.map((line) => line.width)));
             if (jobs.every((one) => measuredWidth(one.key) !== undefined)) onDone();
           }}
         >

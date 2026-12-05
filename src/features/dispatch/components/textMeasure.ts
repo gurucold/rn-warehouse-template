@@ -3,6 +3,7 @@
  * result is kept here per font scale and language, so a column is as wide as its text and no wider. The character-width
  * estimate (`numberColumnWidth`) stays only as the fallback for a text that could not be measured.
  */
+import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
 /** Which text style a string is drawn in; the screen maps each to its real style. */
 export type MeasureStyle = 'head' | 'item' | 'rack' | 'number';
@@ -11,11 +12,25 @@ export interface MeasureJob {
   key: string;
   style: MeasureStyle;
   text: string;
+  /** The `measureEpoch` the job was made in: an answer for a job made before a clear is dropped. */
+  epoch: number;
 }
 
 const widths = new Map<string, number>();
 /** Keys given up on (no layout event came in time): their width is estimated instead. */
 const gaveUp = new Set<string>();
+/** Goes up with every clear. */
+let epoch = 0;
+
+export const measureEpoch = (): number => epoch;
+
+/** The keys hold item names, marks and racks of one facility: forgotten when the session ends. */
+export const clearTextWidths = (): void => {
+  epoch += 1;
+  widths.clear();
+  gaveUp.clear();
+};
+registerSessionScoped('lot-text-widths', clearTextWidths);
 
 /** The key of one measured string: the width changes with the font scale and the language's font. */
 export const measureKey = (scale: number, language: string, style: MeasureStyle, text: string): string =>
@@ -25,12 +40,13 @@ export const measuredWidth = (key: string): number | undefined => widths.get(key
 export const isSettled = (key: string): boolean => widths.has(key) || gaveUp.has(key);
 
 /** Keeps a measured width, rounded up to a whole dp plus one so a subpixel never wraps the text. */
-export const storeWidth = (key: string, width: number): void => {
-  widths.set(key, Math.ceil(width) + 1);
+export const storeWidth = (job: MeasureJob, width: number): void => {
+  if (job.epoch !== epoch) return;
+  widths.set(job.key, Math.ceil(width) + 1);
 };
-export const giveUp = (keys: readonly string[]): void => {
-  keys.forEach((key) => {
-    if (!widths.has(key)) gaveUp.add(key);
+export const giveUp = (jobs: readonly MeasureJob[]): void => {
+  jobs.forEach((job) => {
+    if (job.epoch === epoch && !widths.has(job.key)) gaveUp.add(job.key);
   });
 };
 
