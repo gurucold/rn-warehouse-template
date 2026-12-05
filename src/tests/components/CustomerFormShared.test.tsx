@@ -141,6 +141,30 @@ describe('Customer form on the shared parts (WH-227)', () => {
     expect(focused).toEqual(['Mobile number after plus 91, required', 'Email, optional']);
   });
 
+  // WH-222: the multiline Full address no longer ends the chain: its key is Next and goes on to City.
+  it('Full address offers Next, which submits instead of typing a line break', async () => {
+    await mount();
+    expect(input('Full address')).toHaveProp('returnKeyType', 'next');
+    expect(input('Full address')).toHaveProp('submitBehavior', 'submit');
+  });
+
+  it('Next goes on from Email through Full address, City and State to Pincode, and then GST', async () => {
+    const focused: string[] = [];
+    const spy = jest.spyOn(TextInput.prototype, 'focus').mockImplementation(function (this: { props: { accessibilityLabel?: string } }) {
+      focused.push(String(this.props.accessibilityLabel));
+    });
+    try {
+      await mount();
+      for (const label of ['Email, optional', 'Full address', 'City', 'State', 'Pincode']) {
+        await user.type(input(label), '', { submitEditing: true });
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(focused).toEqual(['Full address', 'City', 'State', 'Pincode', expect.stringMatching(/^GST/)]);
+  });
+
+
   it('asks for the name and the mobile number through the shared fields and does not save', async () => {
     await mount();
     await press('Add customer');
