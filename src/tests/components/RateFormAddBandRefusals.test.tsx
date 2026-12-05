@@ -41,15 +41,16 @@ const sound = () => [R(0, 30)];
 const overlapping = () => [R(0, 30), R(25, 40)];
 const gapped = () => [R(0, 30), R(35, 50)];
 const notFromZero = () => [R(5, 30)];
+const gapBefore = () => [R(0, 50), R(61, 500)];
 
 // Word for word from src/i18n/locales/{en,gu}/pricingEdit.ts and the card's design note.
 const EN = {
-  oldBands: 'This rate\'s current weight bands overlap or don\'t start at 0 kg, so a new band can\'t be added here. Use "Change rate" to set all its bands.',
+  oldBands: 'This rate\'s current weight bands have a gap, overlap, or don\'t start at 0 kg, so a new band can\'t be added here. Use "Change rate" to set all its bands.',
   other: 'This rate couldn\'t be saved. Nothing was changed. Try again, or use "Change rate".',
   lockedAmount: (band: string) => `The amount for the ${band} band can't be saved as it is. Use "Change rate" to correct it.`,
 };
 const GU = {
-  oldBands: 'આ દરની હાલની વજન મર્યાદાઓ એકબીજા પર ચડે છે અથવા ૦ કિલોથી શરૂ થતી નથી, તેથી અહીં નવી મર્યાદા ઉમેરી શકાતી નથી. તેની બધી મર્યાદાઓ નક્કી કરવા "દર બદલો" વાપરો.',
+  oldBands: 'આ દરની હાલની વજન મર્યાદાઓ વચ્ચે ખાલી જગ્યા છે, એકબીજા પર ચડે છે અથવા ૦ કિલોથી શરૂ થતી નથી, તેથી અહીં નવી મર્યાદા ઉમેરી શકાતી નથી. તેની બધી મર્યાદાઓ નક્કી કરવા "દર બદલો" વાપરો.',
   other: 'આ દર સાચવી શકાયો નહીં. કંઈ બદલાયું નથી. ફરી પ્રયાસ કરો, અથવા "દર બદલો" વાપરો.',
   lockedAmount: (band: string) => `${band} મર્યાદાની રકમ આ રીતે સાચવી શકાતી નથી. તે સુધારવા "દર બદલો" વાપરો.`,
 };
@@ -115,6 +116,35 @@ describe('old bands that overlap, have a gap or do not start at 0 kg', () => {
     await refusedSave(sound(), { errorCode: 'BANDS_GAP', message: 'Check the "Up to" weights' });
 
     expect(stripText()).toBe(EN.other);
+  });
+});
+
+describe('a locked band is named by its stored range, even with a gap before it (design recheck 2026-12-06)', () => {
+  it('shows "Band 2 · 61–500 kg" on screen and in its screen-reader label, in English', async () => {
+    await open(gapBefore());
+
+    expect(screen.getByText('Band 1 · 0–50 kg')).toBeOnTheScreen();
+    expect(screen.getByText('Band 2 · 61–500 kg')).toBeOnTheScreen();
+    expect(screen.getByTestId('add-rate-band-1').props.accessibilityLabel).toContain('Band 2 · 61–500 kg');
+    expect(screen.queryByText('Band 2 · 51–500 kg')).not.toBeOnTheScreen();
+  });
+
+  it('shows the stored range in Gujarati digits', async () => {
+    setLanguage('gu');
+    await open(gapBefore());
+
+    expect(screen.getByTestId('add-rate-band-1')).toHaveTextContent(/૬૧–૫૦૦ કિલો/);
+    expect(screen.getByTestId('add-rate-band-1').props.accessibilityLabel).toContain('૬૧–૫૦૦ કિલો');
+  });
+
+  it('"What changes" names the locked band by its stored range, not 51–500 kg', async () => {
+    await open(gapBefore());
+    await typeBand(2, '600', '12');
+
+    const summary = screen.getByTestId('change-summary');
+    expect(summary).toHaveTextContent(/61–500 kg/);
+    expect(summary).toHaveTextContent(/501–600 kg/);
+    expect(summary).not.toHaveTextContent(/51–500 kg/);
   });
 });
 
