@@ -2,8 +2,9 @@
  * The line under a wizard header's title that reads a form's number and date, each its own button in the link colour
  * (WH-444 Dispatch, WH-447 GRN; docs/STYLE_GUIDE.md §14.3). Passed to `GenericStepIndicatorHeader` as `entityIdSlot`.
  *
- * A part without `onPress` is plain `text.secondary` (a number or a date that may not be changed). The number can also be
- * a small spinner (the next number is being fetched) or carry an icon ("Enter GRN number" with a pencil).
+ * A part that can be changed ends in a pencil (WH-508); a locked one starts with a lock instead. A part without
+ * `onPress` is plain `text.secondary` (a number or a date that may not be changed). The number can also be a small
+ * spinner (the next number is being fetched).
  */
 import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
@@ -23,8 +24,6 @@ export interface StepHeaderIdLineProps {
   numberLocked?: boolean;
   /** What a screen reader adds after the label (the reason a locked part is locked). */
   numberHint?: string;
-  /** An icon after the number's text (a button that asks for a number). */
-  numberIcon?: React.ComponentProps<typeof Icon>['name'];
   /** The number is being fetched: a spinner with this spoken label replaces the number. */
   numberLoadingLabel?: string;
   /** The date as it is shown (already formatted); leave out to show no date. */
@@ -82,7 +81,6 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
   numberTestID,
   numberLocked = false,
   numberHint,
-  numberIcon,
   numberLoadingLabel,
   dateText,
   onDatePress,
@@ -120,7 +118,7 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
       >
         {numberLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
         <Text style={numberLocked ? styles.plainText : styles.buttonText}>{numberText}</Text>
-        {numberIcon ? <Icon name={numberIcon} size={iconSize.sm} color={t.brand.tint} /> : null}
+        {numberLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
       </Pressable>
     ) : (
       <Text style={styles.plainText} testID={numberTestID}>
@@ -141,6 +139,7 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
       >
         {dateLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
         <Text style={dateLocked ? styles.plainText : styles.buttonText}>{dateText}</Text>
+        {dateLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
       </Pressable>
     ) : (
       <Text style={styles.plainText} testID={dateTestID}>
