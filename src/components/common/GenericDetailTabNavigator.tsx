@@ -142,9 +142,16 @@ export function GenericDetailTabNavigator<T extends string>({
   const viewportWidth = useRef(0);
   const contentWidth = useRef(0);
   const scrollOffset = useRef(0);
-  // Which edges have tabs past them: each such edge shows a fade.
+  // Which edges have tabs past them: each such edge shows a fade with a chevron.
   const [moreAtStart, setMoreAtStart] = useState(false);
   const [moreAtEnd, setMoreAtEnd] = useState(false);
+  // The height of the tab icons' middle, where the chevrons stand. It moves with the labels' text size; the first
+  // value, an icon at the cell's top padding, holds only until an icon has been laid out.
+  const [iconCentre, setIconCentre] = useState(space.sm + iconSize / 2);
+  const handleIconLayout = (e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    setIconCentre(y + height / 2);
+  };
   const updateEdges = useCallback(() => {
     // How far the row can scroll: nothing until both widths are known, or when every tab fits.
     const max = viewportWidth.current > 0 ? Math.max(0, contentWidth.current - viewportWidth.current) : 0;
@@ -247,7 +254,7 @@ export function GenericDetailTabNavigator<T extends string>({
               {tint && pressed && !isActive && (
                 <View style={[styles.pill, belowStrip ? styles.pillInset : styles.pillHanging, dynamicStyles.tabPressedShape]} />
               )}
-              <View style={styles.iconContainer}>
+              <View style={styles.iconContainer} onLayout={handleIconLayout}>
                 <Icon
                   name={iconName}
                   size={iconSize}
@@ -284,16 +291,28 @@ export function GenericDetailTabNavigator<T extends string>({
         })}
       </ScrollView>
       {/* The fade has the row's own ground: the content's on a document's screen (containerOnContent), else the header's. */}
-      {moreAtStart && <EdgeFade edge="start" color={tint ? t.background.base : t.surface.header} />}
-      {moreAtEnd && <EdgeFade edge="end" color={tint ? t.background.base : t.surface.header} />}
+      {moreAtStart && <EdgeCue edge="start" ground={tint ? t.background.base : t.surface.header} glyphColor={t.text.secondary} centre={iconCentre} />}
+      {moreAtEnd && <EdgeCue edge="end" ground={tint ? t.background.base : t.surface.header} glyphColor={t.text.secondary} centre={iconCentre} />}
     </View>
   );
 }
 
-/** The cue that the row scrolls: a fade over the edge with more tabs. It takes no touch and is not read aloud. */
-function EdgeFade({ edge, color }: { edge: 'start' | 'end'; color: string }) {
+interface EdgeCueProps {
+  edge: 'start' | 'end';
+  /** The row's own ground, which the fade runs into. */
+  ground: string;
+  glyphColor: string;
+  /** The chevron's middle, from the row's top. */
+  centre: number;
+}
+
+/**
+ * The cue that the row scrolls, on an edge with more tabs: a fade and a chevron. The chevron shows also where the
+ * fade covers only empty ground (a row that ends exactly between two tabs). It takes no touch and is not read aloud.
+ */
+function EdgeCue({ edge, ground, glyphColor, centre }: EdgeCueProps) {
   // The theme's colours are six-digit hex; "00" is the same colour, fully clear.
-  const clear = `${color}00`;
+  const clear = `${ground}00`;
   return (
     <View
       testID={`detail-tabs-fade-${edge}`}
@@ -303,11 +322,14 @@ function EdgeFade({ edge, color }: { edge: 'start' | 'end'; color: string }) {
       style={[styles.fade, edge === 'start' ? styles.fadeStart : styles.fadeEnd]}
     >
       <LinearGradient
-        colors={edge === 'start' ? [color, clear] : [clear, color]}
+        colors={edge === 'start' ? [ground, clear] : [clear, ground]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
         style={StyleSheet.absoluteFill}
       />
+      <View style={[styles.chevron, edge === 'start' ? styles.chevronStart : styles.chevronEnd, { top: centre - iconSizes.sm / 2 }]}>
+        <Icon name={edge === 'start' ? 'chevron-left' : 'chevron-right'} size={iconSizes.sm} color={glyphColor} />
+      </View>
     </View>
   );
 }
@@ -436,6 +458,9 @@ const styles = StyleSheet.create({
   },
   fadeStart: { left: 0 },
   fadeEnd: { right: 0 },
+  chevron: { position: 'absolute' },
+  chevronStart: { left: space.xs },
+  chevronEnd: { right: space.xs },
   // Holds the badge at its end, over the icon's top corner; it takes no room in the cell.
   badgeRoom: {
     position: 'absolute',
