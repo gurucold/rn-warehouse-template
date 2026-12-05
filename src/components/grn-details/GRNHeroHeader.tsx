@@ -140,7 +140,8 @@ export const GRNHeroHeader: React.FC<GRNHeroHeaderProps> = ({
   ];
 
   return (
-    <View style={[styles.container, compact && styles.containerCompact]}>
+    // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
+    <View style={[styles.container, compact && styles.containerCompact]} collapsable={false}>
       {numberPending ? (
         <Text style={styles.pending} accessibilityLabel={tr('offline.offlineNew.heroNumberPendingSpoken')} maxFontSizeMultiplier={HEADER_TEXT_CAP}>
           {tr('offline.offlineNew.heroNumberPending')}

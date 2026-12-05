@@ -89,7 +89,8 @@ export const DispatchHeroHeader: React.FC<DispatchHeroHeaderProps> = ({
   const status = getDispatchStatus({ total_qty: safeQuantity });
 
   return (
-    <View style={[styles.surface, compact && styles.surfaceCompact]}>
+    // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
+    <View style={[styles.surface, compact && styles.surfaceCompact]} collapsable={false}>
       <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
 
       {imported ? <ImportedTag testID="dispatch-imported-tag" /> : null}

@@ -13,6 +13,11 @@
  * gap there that shows the ground.
  *
  * The page keeps its own Back guards (`onBack`), `gestureEnabled` and hardware Back. The tab is the screen's heading.
+ *
+ * Reading order: the head row, what stands between, and the summary are each kept as one native view
+ * (`collapsable={false}`). Otherwise their contents are flattened into one parent beside the card's own ground, which
+ * spans them all, and Android orders that one row by left edge alone: the summary's figures came before and around the
+ * title. Kept apart, they read Back, the title, Edit, then the summary (each summary keeps its own contents together).
  */
 
 import React, { useState } from 'react';
@@ -193,7 +198,7 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
           style={[styles.cardShadow, { left: summaryFrame.x, top: summaryFrame.y, width: summaryFrame.width, height: summaryFrame.height }]}
         />
       ) : null}
-      <View style={styles.headRow} onLayout={e => setHeadRowFrame(e.nativeEvent.layout)}>
+      <View style={styles.headRow} collapsable={false} onLayout={e => setHeadRowFrame(e.nativeEvent.layout)}>
         <HeaderBackButton style={[styles.square, squareSize]} onPress={onBack} />
         <View
           style={[styles.headerTab, tabFill]}
@@ -236,10 +241,10 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
           </Text>
         </View>
       ) : null}
-      {between ? <View onLayout={e => setBetweenHeight(e.nativeEvent.layout.height)}>{between}</View> : null}
+      {between ? <View collapsable={false} onLayout={e => setBetweenHeight(e.nativeEvent.layout.height)}>{between}</View> : null}
       {/* After the head row, so it is drawn over the tab's foot. */}
       {tabSpan ? <View pointerEvents="none" style={[styles.join, tabFill, { marginLeft: tabSpan.left, width: tabSpan.width }]} /> : null}
-      <View onLayout={e => setSummaryFrame(e.nativeEvent.layout)}>
+      <View collapsable={false} onLayout={e => setSummaryFrame(e.nativeEvent.layout)}>
         {summary}
         {separated ? <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeStart, styles.summaryEdgeEnd]} /> : null}
         {tabSpan ? (

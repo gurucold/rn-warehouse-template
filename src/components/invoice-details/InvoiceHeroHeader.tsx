@@ -139,7 +139,8 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
   );
 
   return (
-    <View style={[styles.container, compact && styles.containerCompact]}>
+    // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
+    <View style={[styles.container, compact && styles.containerCompact]} collapsable={false}>
       {imported && (
         <View style={styles.cancelledTag}>
           <ImportedTag testID="invoice-imported-tag" />
