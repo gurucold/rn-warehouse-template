@@ -28,6 +28,7 @@ export function letterAtOffset(y: number, railHeight: number, letters: string[])
  * The A–Z rail (style guide §9): a tap jumps to a letter, and a finger drawn
  * down the rail scrubs through the letters, with a selection haptic each time
  * the letter changes. Letters without customers stay visible but do nothing.
+ * Screen readers skip the whole rail: the search above the list does its job (WH-495).
  */
 export function AlphabeticalRail({
   letters,
@@ -69,6 +70,8 @@ export function AlphabeticalRail({
         style={styles.alphabetRail}
         hitSlop={{ left: space.xs, right: space.xs }}
         onLayout={(event: LayoutChangeEvent) => setRailHeight(event.nativeEvent.layout.height)}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
       >
         {letters.map((letter) => {
           const hasLoadedCustomers = availableLetters.has(letter);
@@ -94,7 +97,6 @@ export function AlphabeticalRail({
                   !hasLoadedCustomers && styles.letterTextDisabled,
                   isActive && styles.letterTextActive,
                 ]}
-                maxFontSizeMultiplier={1.2}
               >
                 {letter}
               </Text>

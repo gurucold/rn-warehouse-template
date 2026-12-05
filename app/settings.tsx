@@ -120,7 +120,6 @@ const SettingsScreen: React.FC = () => {
                 icon={entry.icon}
                 label={entry.label}
                 subtitle={entry.summary}
-                subtitleLines={2}
                 value={entry.id === 'people' && entry.features.includes('enrollmentReview') ? waitingText : undefined}
                 onPress={() => router.push(`/settings-group/${entry.id}`)}
                 last={last}

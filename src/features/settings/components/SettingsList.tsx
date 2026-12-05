@@ -127,7 +127,6 @@ export function SettingsRow({
   label,
   subtitle,
   subtitleTestID,
-  subtitleLines,
   value,
   onPress,
   showChevron = true,
@@ -147,8 +146,6 @@ export function SettingsRow({
   subtitle?: string;
   /** testID of the subtitle's text (a refused action's reason, WH-301). */
   subtitleTestID?: string;
-  /** Cut the subtitle at this many lines with an ellipsis; the spoken label keeps the whole text. */
-  subtitleLines?: number;
   /** The current choice, shown before the chevron. */
   value?: string;
   onPress: () => void;
@@ -195,7 +192,7 @@ export function SettingsRow({
             </Text>
           ) : null}
           {subtitle ? (
-            <Text style={styles.rowSubtitle} testID={subtitleTestID} numberOfLines={subtitleLines} ellipsizeMode={subtitleLines ? 'tail' : undefined}>
+            <Text style={styles.rowSubtitle} testID={subtitleTestID}>
               {subtitle}
             </Text>
           ) : null}

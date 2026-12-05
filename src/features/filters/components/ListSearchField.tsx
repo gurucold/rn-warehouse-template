@@ -53,21 +53,23 @@ const makeStyles = (t: ThemeTokens) => ({
   field: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
-    minHeight: 44,
+    minHeight: touchTarget,
     paddingLeft: space.md,
     borderRadius: radius.button,
     backgroundColor: t.background.base,
   },
+  // The input is the node Android measures, so it is a touchTarget tall itself (WH-495).
   input: {
     ...typography.body,
     flex: 1,
+    minHeight: touchTarget,
     color: t.text.primary,
     paddingVertical: space.sm,
     paddingHorizontal: space.sm,
   },
   trailing: {
     width: touchTarget,
-    minHeight: 44,
+    minHeight: touchTarget,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },

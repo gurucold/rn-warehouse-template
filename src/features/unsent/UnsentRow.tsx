@@ -38,7 +38,8 @@ const makeStyles = (t: ThemeTokens) => ({
   stack: { alignItems: 'flex-end' as const, gap: space.xs, flexShrink: 1, maxWidth: '45%' as const },
   chevron: { alignSelf: 'center' as const },
   swipe: {
-    width: 72,
+    minWidth: 76,
+    paddingHorizontal: space.xs,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
     gap: space.xs,

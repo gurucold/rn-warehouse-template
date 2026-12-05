@@ -161,6 +161,16 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     flexShrink: 0,
   },
 
+  // Under the main text at large sizes (WH-495): from the start, across the main text's width.
+  attributeStackBelow: {
+    alignItems: 'flex-start' as const,
+    maxWidth: '100%' as const,
+    marginTop: space.xs,
+  },
+  stockValueContainerBelow: {
+    alignItems: 'flex-start' as const,
+  },
+
   // Solid fill; the colours are set where drawn (status text colour, text.inverse on it).
   statusBadge: {
     borderRadius: radius.pill,

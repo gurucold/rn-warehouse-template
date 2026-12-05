@@ -10,7 +10,7 @@
  */
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo } from 'react';
-import { View, Text, RefreshControl, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
   FlattenedItem,
@@ -97,6 +97,8 @@ import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUns
 import { markerText, onceSentLabel, UnsentFootnote, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 const logger = createLogger('GRNListFiori');
 
+/** From this font scale a card's stock column moves under its main text (WH-495). */
+const STACK_FONT_SCALE = 1.5;
 /** Receipts on the first page and on each later one. A facility that pages lines gets 20, then 80 lines. */
 const PAGE_SIZE = 20;
 const LINE_PAGE_SIZE = 80;
@@ -321,6 +323,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
 }) => {
   const t = useTokens();
   const reduceMotion = useReducedMotion();
+  const stackedStock = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   const matched = hiddenMatches(group, words);
   const swipeableRef = useRef<SwipeableMethods>(null);
   // Edit and Print need the server: with no connection they are disabled and say why (WH-299, Design 2.5).
@@ -433,6 +436,24 @@ const GRNCardFiori = memo<GRNCardProps>(({
     </View>
   );
 
+  // Badge, the number left with STOCK under it, total kg. It grows with the text, with no cap (WH-495).
+  const stockColumn = (
+    <View style={[styles.attributeStack, stackedStock && styles.attributeStackBelow]} testID={`grn-card-stock-${group.grnId}`}>
+      <View style={[styles.statusBadge, { backgroundColor: levelColors.dark }]}>
+        <Text style={[styles.statusBadgeText, { color: t.text.inverse }]} {...singleLineText()}>
+          {badgeLabel}
+        </Text>
+      </View>
+      <View style={[styles.stockValueContainer, stackedStock && styles.stockValueContainerBelow]}>
+        <Text style={[styles.stockValueText, { color: levelColors.dark }]} {...singleLineText()}>
+          {formatNumber(totalStock)}
+        </Text>
+        <Text style={styles.stockLabel}>{translate('lists.grn.stockLabel')}</Text>
+      </View>
+      <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text>
+    </View>
+  );
+
   const card = (
     <View style={styles.card}>
       <View style={styles.cardContentWrapper}>
@@ -510,23 +531,11 @@ const GRNCardFiori = memo<GRNCardProps>(({
                 words={words}
               />
             ) : null}
+            {stackedStock ? stockColumn : null}
           </View>
 
-          {/* Right stack: badge, the number left with STOCK under it, total kg */}
-          <View style={styles.attributeStack} testID={`grn-card-stock-${group.grnId}`}>
-            <View style={[styles.statusBadge, { backgroundColor: levelColors.dark }]}>
-              <Text style={[styles.statusBadgeText, { color: t.text.inverse }]} maxFontSizeMultiplier={1.3} {...singleLineText()}>
-                {badgeLabel}
-              </Text>
-            </View>
-            <View style={styles.stockValueContainer}>
-              <Text style={[styles.stockValueText, { color: levelColors.dark }]} maxFontSizeMultiplier={1.3} {...singleLineText()}>
-                {formatNumber(totalStock)}
-              </Text>
-              <Text style={styles.stockLabel} maxFontSizeMultiplier={1.3}>{translate('lists.grn.stockLabel')}</Text>
-            </View>
-            <Text style={styles.weightText} maxFontSizeMultiplier={1.3} {...singleLineText()}>{weightText}</Text>
-          </View>
+          {/* Right of the main text; from large text it is the end of the main text instead */}
+          {stackedStock ? null : stockColumn}
         </Pressable>
         <UnsentFootnote marker={unsentMarker} testID={`grn-card-unsent-${group.grnId}`} />
 
