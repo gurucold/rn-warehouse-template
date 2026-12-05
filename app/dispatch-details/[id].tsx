@@ -12,7 +12,7 @@
  * - 44pt minimum touch targets
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { View, Platform } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
@@ -204,9 +204,15 @@ function DispatchDetailScreenOnline() {
     }
   }, [id]);
 
+  // The latest render's read, for the load effect below (it runs again for what it names).
+  const fetchDispatchDetailsRef = useRef(fetchDispatchDetails);
+  useLayoutEffect(() => {
+    fetchDispatchDetailsRef.current = fetchDispatchDetails;
+  });
+
   useEffect(() => {
     if (userProfile || (user && session)) {
-      void fetchDispatchDetails();
+      void fetchDispatchDetailsRef.current();
     }
 
     // Cleanup: abort any pending request on unmount

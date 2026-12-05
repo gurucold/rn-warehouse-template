@@ -5,20 +5,19 @@
  * breakdown), share and print actions, and loading and not-found states.
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { View, Platform, BackHandler } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router, Stack, useFocusEffect } from 'expo-router';
-import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   getInvoiceDetails,
   getInvoiceItemsDetailed,
   getInvoiceReasons,
-  InvoiceDetailsResponse,
-  InvoiceItemDetailed,
-  InvoiceReasons,
+  type InvoiceDetailsResponse,
+  type InvoiceItemDetailed,
+  type InvoiceReasons,
   cancelInvoice,
   deleteInvoice,
 } from '@/services/invoice-service';
@@ -46,15 +45,14 @@ import {
   InvoiceOverviewTab,
   InvoiceLineItemsTab,
   InvoiceBreakdownTab,
-  TabKey,
-  InvoiceLineItem,
+  type TabKey,
+  type InvoiceLineItem,
 } from '@/components/invoice-details';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
 import { PullableState, usePageRefresh } from '@/components/common/documentRefresh';
-import { iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
 import { showAlert } from '@/utils/alert';
@@ -68,6 +66,13 @@ import { GstDocumentCard, hasGstContent } from '@/features/gst/GstDocumentCard';
 import { printSkippedNote } from '@/features/gst/printSkipped';
 import { backendHasFeature } from '@/config/backendFeatures';
 import { PaymentsTab } from '@/features/payments/PaymentsTab';
+import { createLogger, loggableError } from '@/utils/logger';
+
+const log = createLogger('invoice');
+
+/** A route parameter as one value (expo-router may give an array). */
+const firstParam = (value: string | string[]): string => (Array.isArray(value) ? (value[0] ?? '') : value);
+
 // ============================================================================
 // STYLES
 // ============================================================================
@@ -165,8 +170,7 @@ function InvoiceDetailScreenOnline() {
   const fetchInvoiceDetails = async ({ pulled = false }: { pulled?: boolean } = {}) => {
     if (!id) return;
 
-    // Handle case where id might be an array (from expo-router)
-    const invoiceId = Array.isArray(id) ? id[0] : id;
+    const invoiceId = firstParam(id);
 
     try {
       // Fetch basic invoice details
@@ -192,7 +196,7 @@ function InvoiceDetailScreenOnline() {
         return;
       } else if (hadData.current) {
         // A refresh of a loaded invoice failed: the figures stay, as before.
-        showAlert(tr('invoice.details.loadFailedTitle'), parseErrorToFriendly(result.error || result.message, 'Invoice'));
+        showAlert(tr('invoice.details.loadFailedTitle'), parseErrorToFriendly(result.error?.length ? result.error : result.message, 'Invoice'));
         return;
       } else {
         // The server says there is no such invoice (or it is not theirs): the not-found page, without an alert.
@@ -214,16 +218,16 @@ function InvoiceDetailScreenOnline() {
         if (detailedResult.success && detailedResult.data) {
           setDetailedItems(detailedResult.data.items || []);
         } else if (pulled) {
-          showAlert(tr('invoice.details.loadFailedTitle'), parseErrorToFriendly(detailedResult.error || detailedResult.message, 'Invoice'));
+          showAlert(tr('invoice.details.loadFailedTitle'), parseErrorToFriendly(detailedResult.error?.length ? detailedResult.error : detailedResult.message, 'Invoice'));
         }
       } catch (detailedError) {
-        console.warn('[InvoiceDetailScreen] Failed to fetch detailed items:', detailedError);
+        log.warn('Failed to fetch detailed items', loggableError(detailedError));
         // Continue without detailed items
         if (pulled) showAlert(tr('invoice.details.loadFailedTitle'), getUserFriendlyError('invoice', 'load'));
       }
       if (pulled) await reasonsRead;
     } catch (error) {
-      console.error('[InvoiceDetailScreen] Exception:', error);
+      log.error('Exception', loggableError(error));
       if (hadData.current) showAlert(tr('invoice.details.loadFailedTitle'), getUserFriendlyError('invoice', 'load'));
       else {
         setLoadFailedText(tr('common.checkConnection'));
@@ -235,9 +239,15 @@ function InvoiceDetailScreenOnline() {
     }
   };
 
+  // The latest render's read, for the effects that run only for what they name.
+  const fetchInvoiceDetailsRef = useRef(fetchInvoiceDetails);
+  useLayoutEffect(() => {
+    fetchInvoiceDetailsRef.current = fetchInvoiceDetails;
+  });
+
   useEffect(() => {
     if (userProfile || (user && session)) {
-      fetchInvoiceDetails();
+      void fetchInvoiceDetailsRef.current();
     }
   }, [id, user, session, userProfile]);
 
@@ -247,8 +257,6 @@ function InvoiceDetailScreenOnline() {
   const focusCountRef = useRef(0);
   // Whether this screen is the one in front: a result that arrives after the person left must not navigate (I7).
   const focusedRef = useRef(true);
-  const fetchInvoiceDetailsRef = useRef(fetchInvoiceDetails);
-  fetchInvoiceDetailsRef.current = fetchInvoiceDetails;
   useFocusEffect(
     useCallback(() => {
       focusedRef.current = true;
@@ -273,7 +281,7 @@ function InvoiceDetailScreenOnline() {
   // Handle Edit Invoice
   const handleEditInvoice = () => {
     if (!id || cancelLock.current || deleteLock.current) return;
-    const invoiceId = Array.isArray(id) ? id[0] : id;
+    const invoiceId = firstParam(id);
     router.push(`/invoice-edit/${invoiceId}/step1`);
   };
 
@@ -291,7 +299,7 @@ function InvoiceDetailScreenOnline() {
 
   const runCancel = async (reason: string) => {
     if (!id || !data?.header || isCancelling) return;
-    const invoiceId = Array.isArray(id) ? id[0] : id;
+    const invoiceId = firstParam(id);
     const invoiceNumber = invoiceLabelOf(data.header.invoice_label, data.header.invoice_number);
     setIsCancelling(true);
     try {
@@ -317,9 +325,9 @@ function InvoiceDetailScreenOnline() {
       } else if (result.reason === REFUSAL.INVOICE_HAS_PAYMENTS) {
         closeCancel();
       }
-      showAlert(tr('invoice.cancel.failedTitle'), result.message || tr('invoice.cancel.failed'));
+      showAlert(tr('invoice.cancel.failedTitle'), result.message?.length ? result.message : tr('invoice.cancel.failed'));
     } catch (error) {
-      console.error('[InvoiceDetailScreen] Cancel error:', error);
+      log.error('Cancel error', loggableError(error));
       showAlert(tr('invoice.cancel.failedTitle'), tr('invoice.cancel.failed'));
     } finally {
       setIsCancelling(false);
@@ -329,13 +337,13 @@ function InvoiceDetailScreenOnline() {
   // Handle Delete Invoice: one question, then delete_invoice is sent with the version this page read. An invoice made
   // together with another (WH-151) asks "Delete both?" instead, and delete_invoice_pair deletes the two in one go: there is
   // no way to delete only one of them.
-  const handleDeleteInvoice = async (pairedWith?: { id: string; inv_no: string; label: string; doc_type: string }) => {
+  const handleDeleteInvoice = (pairedWith?: { id: string; inv_no: string; label: string; doc_type: string }) => {
     if (!id || !data?.header) return;
     // The page's Delete invoice button pressed twice calls this twice: the second call finds the first one's question.
     if (deleteLock.current || cancelLock.current) return;
     deleteLock.current = true;
 
-    const invoiceId = Array.isArray(id) ? id[0] : id;
+    const invoiceId = firstParam(id);
     const invoiceNumber = invoiceLabelOf(data.header.invoice_label, data.header.invoice_number);
     const expectedUpdatedAt = data.header.updated_at;
     const customerName = data.header.customer?.name || data.header.invoice_customer_name;
@@ -403,13 +411,13 @@ function InvoiceDetailScreenOnline() {
           setLostDelete(false);
           setIsDeleting(false);
           deleteLock.current = false;
-          void handleDeleteInvoice(refusedAsPair);
+          handleDeleteInvoice(refusedAsPair);
           return;
         }
         // The worded message: a refusal in the app's words, or the connection failing before the request was sent.
-        showAlert(tr('invoice.details.deleteFailedTitle'), result.message || getUserFriendlyError('invoice', 'delete'));
+        showAlert(tr('invoice.details.deleteFailedTitle'), result.message?.length ? result.message : getUserFriendlyError('invoice', 'delete'));
       } catch (error) {
-        console.error('[InvoiceDetailScreen] Delete error:', error);
+        log.error('Delete error', loggableError(error));
         showAlert(tr('invoice.details.deleteFailedTitle'), getUserFriendlyError('invoice', 'delete'));
       } finally {
         deleteAbort.current = null;
@@ -453,7 +461,7 @@ function InvoiceDetailScreenOnline() {
 
     setIsShareLoading(true);
     try {
-      if (__DEV__) console.log('[InvoiceDetailScreen] Generating PDF for Invoice:', invoiceNo, 'FY:', finYear);
+      log.debug('Generating PDF');
 
       // Extract year from fin_year string (e.g., '2025-26' -> 2025)
       const finYearNum = typeof finYear === 'string'
@@ -473,7 +481,7 @@ function InvoiceDetailScreenOnline() {
         return;
       }
 
-      if (__DEV__) console.log('[InvoiceDetailScreen] PDF generated, downloading and sharing...');
+      log.debug('PDF generated, downloading and sharing');
 
       // Download and share
       const shareResult = await downloadAndSharePDF(
@@ -485,7 +493,7 @@ function InvoiceDetailScreenOnline() {
         showAlert(tr('invoice.details.shareFailedTitle'), shareError);
       }
     } catch (error) {
-      console.error('[InvoiceDetailScreen] Share PDF error:', error);
+      log.error('Share PDF error', loggableError(error));
       showAlert(tr('invoice.details.shareFailedTitle'), shareError);
     } finally {
       setIsShareLoading(false);
@@ -562,7 +570,7 @@ function InvoiceDetailScreenOnline() {
   }
 
 
-  const { header: invoice, items: invoiceItems } = data;
+  const { header: invoice } = data;
 
   // Calculate financial summary
   const total = invoice.total || 0;
@@ -681,13 +689,13 @@ function InvoiceDetailScreenOnline() {
               can_edit={canUpdate && !isCancelled && !isImported}
               can_cancel={canDelete && !isCancelled && !isImported}
               is_cancelling={isCancelling}
-              on_delete_invoice={() => void handleDeleteInvoice()}
+              on_delete_invoice={() => handleDeleteInvoice()}
               can_delete={canDelete && backendHasFeature('deleteInvoice') && !isImported}
               is_deleting={isDeleting}
               cancelled_at={invoice.cancelled_at}
               cancel_reason={invoice.cancel_reason}
               cancelled_by_name={!isCustomer ? invoice.cancelled_by_name : undefined}
-              on_share_pdf={handleSharePDF}
+              on_share_pdf={() => void handleSharePDF()}
               is_share_loading={isShareLoading}
               on_print={canPrint && !isCancelled ? handlePrint : undefined}
               gst_card={
