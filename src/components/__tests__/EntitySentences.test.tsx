@@ -105,7 +105,7 @@ describe('ActionsSection', () => {
 
   it.each([
     ['grn', ['Print GRN', 'Delete GRN'], ['આવક પાવતી પ્રિન્ટ કરો', 'આવક પાવતી ડિલીટ કરો']],
-    ['dispatch', ['Print Dispatch', 'Delete Dispatch'], ['જાવક પ્રિન્ટ કરો', 'જાવક ડિલીટ કરો']],
+    ['dispatch', ['Print Dispatch', 'Delete dispatch'], ['જાવક પ્રિન્ટ કરો', 'જાવક ડિલીટ કરો']],
     ['invoice', ['Print Invoice', 'Delete Invoice'], ['ઇન્વૉઇસ પ્રિન્ટ કરો', 'ઇન્વૉઇસ ડિલીટ કરો']],
   ] as const)('labels the buttons for %s in both languages', async (entity, english, gujarati) => {
     await render(actions({ entity }));

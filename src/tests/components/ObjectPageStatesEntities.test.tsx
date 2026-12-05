@@ -182,20 +182,22 @@ describe('Dispatch hero status tag', () => {
     mount(<DispatchHeroHeader total_items={1} total_quantity={quantity} />);
   const tag = () => testIds('dispatch-status-tag');
 
-  it('says Complete once something has been dispatched, and Pending before that (English)', async () => {
+  it('says no status once something has been dispatched (Complete is not said), and Pending before that (English)', async () => {
     await hero(5);
-    expect(tag().length).toBeGreaterThan(0);
-    has('Complete');
+    expect(tag()).toHaveLength(0);
+    lacks('Complete');
     await screen.unmount();
     await hero(0);
+    expect(tag().length).toBeGreaterThan(0);
     has('Pending');
     lacks('Complete');
   });
 
-  it('says it in Gujarati', async () => {
+  it('says it in Gujarati: no tag when complete, બાકી before that', async () => {
     setLanguage('gu');
     await hero(5);
-    has('પૂર્ણ');
+    expect(tag()).toHaveLength(0);
+    lacks('પૂર્ણ');
     await screen.unmount();
     await hero(0);
     has('બાકી');

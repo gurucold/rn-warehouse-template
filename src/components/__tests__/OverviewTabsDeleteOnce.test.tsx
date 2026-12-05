@@ -74,14 +74,14 @@ describe('the Delete button of the Overview tab', () => {
     const onDelete = jest.fn();
     await render(<DispatchOverviewTab dispatch_id="d1" disp_no="I0042" can_edit can_delete onDelete={onDelete} />);
 
-    await user.press(screen.getByRole('button', { name: 'Delete Dispatch' }));
+    await user.press(screen.getByRole('button', { name: 'Delete dispatch' }));
 
     expect(showAlert).toHaveBeenCalledTimes(1);
     expect(onDelete).not.toHaveBeenCalled();
     const [title, message, buttons] = jest.mocked(showAlert).mock.calls[0];
-    expect(title).toBe('Delete Dispatch I0042?');
+    expect(title).toBe('Delete dispatch I0042?');
     expect(message).toBe("It will be removed for everyone. You can't undo this.");
-    expect(buttons?.map((button) => button.text)).toEqual(['Cancel', 'Delete Dispatch']);
+    expect(buttons?.map((button) => button.text)).toEqual(['Cancel', 'Delete dispatch']);
     buttons?.[1].onPress?.();
     expect(onDelete).toHaveBeenCalledTimes(1);
   });

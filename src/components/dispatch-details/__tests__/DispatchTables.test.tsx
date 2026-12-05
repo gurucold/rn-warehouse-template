@@ -19,6 +19,11 @@ jest.mock('@/store/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: mockTheme }),
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+let mockNeedsConnection = false;
+jest.mock('@/features/phone-copy/useNeedsConnection', () => ({
+  ...jest.requireActual('@/features/phone-copy/useNeedsConnection'),
+  useNeedsConnection: () => mockNeedsConnection,
+}));
 let mockFontScale = 1;
 let mockWidth = 360;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -44,6 +49,7 @@ const older = item({ id: 'o', item_name: 'Sugar', dispatch_quantity: 50, grn_id:
 
 afterEach(() => {
   mockFontScale = 1;
+  mockNeedsConnection = false;
   mockWidth = 360;
   mockTheme = { preference: 'light', brand: 'orange' };
   setLanguage('en');
@@ -166,7 +172,7 @@ describe('Items table', () => {
     await render(<DispatchItemsTab items={[rice]} />);
 
     expect(textOf(byTestId('dispatch-items-table'))).toMatch(/^Item\|Bags dispatched\|/);
-    expect(textOf(byTestId('dispatch-item-row-r'))).toBe('Basmati Rice|50 kg each|0161/100|PM|25');
+    expect(textOf(byTestId('dispatch-item-row-r'))).toBe('Basmati Rice|50 kg each|GRN 0161|Received 100|PM|25');
     expect(textOf(byTestId('dispatch-items-total'))).toBe('Total|1 item line · 1 GRN|25');
   });
 
@@ -224,9 +230,43 @@ describe('Items table', () => {
     // "WMWM8881/9,999" (an 8-character GRN number, the longest allowed) needs about 173 dp: the item
     // column would keep under 5 em at font scale 1.3.
     expect(textOf(byTestId('dispatch-items-table'))).toMatch(/^Item\|Bags dispatched\|/);
-    expect(textOf(byTestId('dispatch-item-row-b'))).toBe(`Basmati Rice|50 kg each|WMWM8881/9,999|${mark}|5,000`);
+    expect(textOf(byTestId('dispatch-item-row-b'))).toBe(`Basmati Rice|50 kg each|GRN WMWM8881|Received 9,999|${mark}|5,000`);
     const markText = within(byTestId('dispatch-item-row-b')).getByText(mark);
-    expect(markText.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
+    // Stacked, the mark wraps in full (WH-488): it is never cut.
+    expect(markText.props.numberOfLines).toBeUndefined();
+    expect(markText.props.ellipsizeMode).toBeUndefined();
+  });
+
+  it('keeps "GRN A0212" on one line and "Received 375" under it when the table stacks, and the mark wrapped in full', async () => {
+    mockFontScale = 2;
+    const mark = 'BL/STRETCH-LOT-0001/LONG-PACKAGE-MARK-FOR-WRAP-TEST/ABCDEFG';
+    await render(<DispatchItemsTab items={[item({ id: 'g', grn_no: 'A0212', original_quantity: 375, package_mark: mark })]} />);
+
+    const grn = screen.getByText('GRN A0212');
+    expect(grn.props.numberOfLines).toBe(1);
+    expect(within(byTestId('dispatch-item-grn-g')).getByText('Received 375')).toBeOnTheScreen();
+    expect(textOf(byTestId('dispatch-item-row-g'))).toBe(`Basmati Rice|50 kg each|GRN A0212|Received 375|${mark}|25`);
+    expect(screen.getByText(mark).props.numberOfLines).toBeUndefined();
+  });
+
+  it('writes the stacked GRN cell in Gujarati, the GRN number staying 0-9', async () => {
+    setLanguage('gu');
+    mockFontScale = 2;
+    await render(<DispatchItemsTab items={[item({ id: 'g', grn_no: 'A0212', original_quantity: 375 })]} />);
+
+    expect(within(byTestId('dispatch-item-grn-g')).getByText('આવક A0212')).toBeOnTheScreen();
+    expect(within(byTestId('dispatch-item-grn-g')).getByText('આવક ૩૭૫')).toBeOnTheScreen();
+  });
+
+  it('starts the dispatched heading with a capital also for a unit of the lots\' own', async () => {
+    await render(<DispatchItemsTab items={[item({ id: 'k', packaging: 'katta' })]} />);
+    expect(textOf(byTestId('dispatch-items-table'))).toMatch(/Katta dispatched/);
+  });
+
+  it('draws the empty Items state without a minimum height of 400', async () => {
+    await render(<DispatchItemsTab items={[]} />);
+    const hosts = allHosts().filter((n) => styleOf(n).minHeight === 400);
+    expect(hosts).toEqual([]);
   });
 
   it('keeps three columns for an ordinary lot at font scale 1.3 on a 411 dp phone', async () => {
@@ -323,6 +363,18 @@ describe('GRNs table', () => {
     expect(onViewGRN).toHaveBeenCalledWith('grn-159');
     await press('dispatch-grn-row-grn-159');
     expect(has('dispatch-grn-lines-grn-159')).toBe(false);
+  });
+
+  it('names the GRN on its View button: "View GRN 0159", and in Gujarati', async () => {
+    await render(<DispatchGRNsTab items={[older, rice]} onViewGRN={jest.fn()} />);
+    await press('dispatch-grn-row-grn-159');
+    expect(within(byTestId('dispatch-grn-view-grn-159')).getByText('View GRN 0159')).toBeOnTheScreen();
+    await screen.unmount();
+
+    setLanguage('gu');
+    await render(<DispatchGRNsTab items={[older, rice]} onViewGRN={jest.fn()} />);
+    await press('dispatch-grn-row-grn-159');
+    expect(within(byTestId('dispatch-grn-view-grn-159')).getByText('આવક પાવતી 0159 જુઓ')).toBeOnTheScreen();
   });
 
   it('keeps lines without a GRN id apart and offers no View GRN for them', async () => {
@@ -423,6 +475,14 @@ describe('Invoices table', () => {
   it('says "No invoices linked to this dispatch." when there are none', async () => {
     await render(<DispatchInvoicesTab invoices={{ detailed: false, count: 0, total: 0, rows: [] }} />);
     expect(textOf()).toBe('No invoices linked to this dispatch.');
+  });
+
+  it('says "This needs a connection." offline, as GRN details does, and never "none" or the table', async () => {
+    mockNeedsConnection = true;
+    await render(<DispatchInvoicesTab invoices={{ detailed: false, count: 0, total: 0, rows: [] }} />);
+    expect(screen.getByText('This needs a connection. It will load when you reconnect.')).toBeOnTheScreen();
+    expect(has('dispatch-details-section-needs-connection-invoice-amounts')).toBe(true);
+    expect(screen.queryByText('No invoices linked to this dispatch.')).not.toBeOnTheScreen();
   });
 
   it('writes the table in Gujarati', async () => {
