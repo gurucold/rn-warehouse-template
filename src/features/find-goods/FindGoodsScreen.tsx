@@ -212,8 +212,8 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
     }, [])
   );
 
-  // While the field is in use it offers the last searches itself; otherwise the empty screen does.
-  const [fieldInUse, setFieldInUse] = useState(false);
+  // The empty screen offers the last searches whenever the field is empty, with or without the focus.
+  const [fieldBlank, setFieldBlank] = useState(query === '');
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -257,7 +257,7 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
       </View>
     );
   } else if (query === '') {
-    const recent = fieldInUse ? [] : recentSearches(RECENT_KEY);
+    const recent = fieldBlank ? recentSearches(RECENT_KEY) : [];
     content = (
       <ScrollView
         style={styles.fill}
@@ -369,7 +369,7 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
         testID="find-goods-search"
         value={text}
         onSearch={setFindGoodsText}
-        onInUseChange={setFieldInUse}
+        onBlankChange={setFieldBlank}
         placeholder={translate('findGoods.searchPlaceholder')}
         loading={searching}
         minLength={1}

@@ -44,6 +44,12 @@ export interface ListSearchFieldProps {
    * "in use" ends there too (WH-252). Pass a stable function.
    */
   onInUseChange?: (inUse: boolean) => void;
+  /**
+   * For a screen that shows the last searches itself: the field draws no row of its own, and tells the screen whether
+   * it is empty, with or without the focus (WH-500). It lets go of the focus with the keyboard, as with
+   * `onInUseChange`. Pass a stable function.
+   */
+  onBlankChange?: (blank: boolean) => void;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -137,7 +143,7 @@ export function RecentSearchChips({ entries, onPick, centred = false }: RecentSe
   );
 }
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onBlankChange }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
@@ -150,7 +156,12 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
     onInUseChange?.(inUse);
   }, [inUse, onInUseChange]);
 
-  const blursWithKeyboard = onInUseChange !== undefined;
+  const blank = text.trim() === '';
+  useEffect(() => {
+    onBlankChange?.(blank);
+  }, [blank, onBlankChange]);
+
+  const blursWithKeyboard = onInUseChange !== undefined || onBlankChange !== undefined;
   useEffect(() => {
     if (!blursWithKeyboard) return undefined;
     const subscription = Keyboard.addListener('keyboardDidHide', () => {
@@ -185,7 +196,7 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
     return () => clearTimeout(timer);
   }, [text]);
 
-  const recent = focused && text.trim() === '' ? recentSearches(listKey) : [];
+  const recent = focused && blank && !onBlankChange ? recentSearches(listKey) : [];
   // One letter is shown in the field but not searched for; say so, or the field and the list disagree.
   const tooShort = text.trim().length > 0 && text.trim().length < minLength;
 
