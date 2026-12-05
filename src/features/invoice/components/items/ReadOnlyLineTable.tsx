@@ -5,7 +5,8 @@
  * of a one-time lot), headings, formats, widths (`itemsLayout`, sized to the widest text of ALL the invoice's lots, so the
  * columns line up from lot to lot, `space.lg` before each column), alignment, heading row (`HeadingRow`), shared sideways
  * offset (`SidewaysViewport`, one `TableScroll` per lot), edge cues and the hint. Every figure is plain text; the pinned
- * Dispatch cell is a link that opens the dispatch.
+ * Dispatch cell is a link that opens the dispatch. Here (WH-487) the hint stands above the heading row and goes once the
+ * person has swiped, and the ◂ / ▸ are drawn over the rows only, at their middle.
  *
  * Structure (lighter than one viewport per row; a lot of 300 lines is two viewports, not 300): the rows are not
  * virtualized (they are drawn inside a `DataTable` detail panel) and each has ONE fixed height, so the pinned column and
@@ -77,6 +78,10 @@ interface Props {
   /** The geometry for ALL the invoice's lots (`readOnlyLayout`), so the columns line up from lot to lot. */
   layout: ItemsLayout;
   onViewDispatch?: (dispatchId: string) => void;
+  /** The person has swiped a line table: the swipe hint is not drawn. */
+  swiped?: boolean;
+  /** A swipe of this lot's table ended. */
+  onSwipe?: () => void;
 }
 
 const NO_LINES: InvoiceItemData[] = [];
@@ -89,6 +94,7 @@ const DASH = '—';
 /** The text of a figure, or the dash when the line has none. */
 const figure = (line: ReadOnlyLine, text: () => string): string => (line.unrecorded ? DASH : text());
 const dateOf = (line: ReadOnlyLine): string => (line.dispatchDate ? tableDateText(line.dispatchDate) : '—');
+const numberOf = (line: ReadOnlyLine): string => (line.dispatchNo !== undefined && line.dispatchNo !== '' ? line.dispatchNo : DASH);
 const distinct = (values: string[]): string[] => Array.from(new Set(values));
 
 /**
@@ -102,7 +108,7 @@ export function readOnlyLayout(screen: TableLayout, lots: readonly ReadOnlyLot[]
   return itemsLayout(
     screen,
     {
-      dispatch: texts(({ line }) => line.dispatchNo || '—'),
+      dispatch: texts(({ line }) => numberOf(line)),
       date: texts(({ line }) => dateOf(line)),
       duration: texts(({ line, oneTime }) => monthsText(line.months, oneTime)),
       days: texts(({ line }) => countText(line.days)),
@@ -127,7 +133,7 @@ export function readOnlyLayout(screen: TableLayout, lots: readonly ReadOnlyLot[]
   );
 }
 
-export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKey, lines, oneTime, layout, onViewDispatch }: Props) {
+export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKey, lines, oneTime, layout, onViewDispatch, swiped = false, onSwipe }: Props) {
   const t = useTokens();
   const styles = useThemedStyles(makeItemsStyles);
   const detail = useThemedStyles(makeTableStyles);
@@ -181,6 +187,8 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
         return figure(line, () => localizeDigits(rateText('tax', line.taxRate)));
       case 'amount':
         return figure(line, () => formatInvoiceAmount(line.amount));
+      // Dispatch is the pinned cell, never a scrolling one.
+      case 'dispatch':
       default:
         return '';
     }
@@ -195,7 +203,7 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
 
   const spoken = (line: ReadOnlyLine): string => {
     const args = {
-      number: formatIdentifier(line.dispatchNo || '—'),
+      number: formatIdentifier(numberOf(line)),
       date: line.dispatchDate && toDate(line.dispatchDate) ? spokenDateText(line.dispatchDate) : '—',
       months: oneTime ? tr('invoice.items.oneTime') : formatCount(Math.round(line.months * 100) / 100, 'month'),
       days: formatCount(line.days, 'day'),
@@ -213,13 +221,13 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
 
   return (
     <View style={detail.nested} testID={`readonly-lines-${groupKey}`}>
+      {sideways && !screenReader && !swiped ? <Text style={styles.hint}>{tr('invoice.items.swipeHint')}</Text> : null}
       <View
         accessibilityElementsHidden={screenReader}
         importantForAccessibility={screenReader ? 'no-hide-descendants' : 'auto'}
       >
-        <HeadingRow groupKey={groupKey} table={table} scroll={scroll} styles={styles} />
+        <HeadingRow groupKey={groupKey} table={table} scroll={scroll} styles={styles} arrows={false} onSwipe={onSwipe} />
       </View>
-      {sideways && !screenReader ? <Text style={styles.hint}>{tr('invoice.items.swipeHint')}</Text> : null}
       <View testID={`invoice-lines-${groupKey}`}>
         <SidewaysViewport
           key={groupKey}
@@ -227,6 +235,7 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
           content={table.content}
           fill={t.surface.card}
           rowStyle={bodyRow}
+          onSwipe={onSwipe}
           pinned={
             <View style={[styles.pinnedBox, { width: pinnedWidth, paddingRight: 0 }]} {...hidden}>
               {shown.map((line, index) => {
@@ -243,7 +252,7 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
                     accessibilityHint={canOpen ? tr('invoice.lineItem.opensDispatchHint') : undefined}
                     testID={`invoice-line-link-${line.id}`}
                   >
-                    <Text style={canOpen ? detail.link : styles.primaryStrong} numberOfLines={1}>{line.dispatchNo || '—'}</Text>
+                    <Text style={canOpen ? detail.link : styles.primaryStrong} numberOfLines={1}>{numberOf(line)}</Text>
                   </Pressable>
                 );
               })}

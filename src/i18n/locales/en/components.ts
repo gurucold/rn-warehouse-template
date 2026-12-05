@@ -391,8 +391,8 @@ export const components = {
       print: 'Print Dispatch',
     },
     invoice: {
-      deleteNumberedTitle: 'Delete Invoice {{number}}?',
-      deleteThisTitle: 'Delete this Invoice?',
+      deleteNumberedTitle: 'Delete invoice {{number}}?',
+      deleteThisTitle: 'Delete this invoice?',
       delete: 'Delete Invoice',
       print: 'Print Invoice',
     },

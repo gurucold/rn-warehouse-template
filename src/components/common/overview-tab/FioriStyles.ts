@@ -150,6 +150,10 @@ const makeOverviewStyles = () => ({
     gap: space.md,
     marginBottom: space.lg,
   },
+  // A button that stands `space.lg` below the one above it (the container's gap and the rest).
+  apartFromAbove: {
+    marginTop: space.lg - space.md,
+  },
 
   // Primary button (§13.1)
   primaryButton: {
@@ -249,6 +253,8 @@ const makeOverviewColorStyles = (t: ThemeTokens) => ({
   secondaryTintButton: { borderColor: t.border.button } as ViewStyle,
   secondaryTintButtonPressed: { backgroundColor: t.brand.subtle } as ViewStyle,
   secondaryTintButtonText: { color: t.brand.tint } as TextStyle,
+  secondaryNormalButton: { borderColor: t.border.button } as ViewStyle,
+  secondaryNormalButtonText: { color: t.text.primary } as TextStyle,
   secondaryNegativeButton: { borderColor: t.status.negative.border } as ViewStyle,
   secondaryNegativeButtonPressed: { backgroundColor: t.status.negative.background } as ViewStyle,
   secondaryNegativeButtonText: { color: t.status.negative.text } as TextStyle,

@@ -33,10 +33,14 @@ interface HeadingRowProps {
   table: LineTable;
   scroll: TableScroll;
   styles: ItemsStyles;
+  /** False: the heading's edges fade without a ◂ / ▸ (the rows carry them). */
+  arrows?: boolean;
+  /** A swipe of the heading ended. */
+  onSwipe?: () => void;
 }
 
 /** The heading row of the line table: the pinned Dispatch heading and the other headings in the card's shared viewport. */
-export const HeadingRow = React.memo(function HeadingRow({ groupKey, table, scroll, styles }: HeadingRowProps) {
+export const HeadingRow = React.memo(function HeadingRow({ groupKey, table, scroll, styles, arrows, onSwipe }: HeadingRowProps) {
   const t = useTokens();
   return (
     // Keyed by the card: a part the list recycles for another card gets that card's scroll.
@@ -46,6 +50,8 @@ export const HeadingRow = React.memo(function HeadingRow({ groupKey, table, scro
       content={table.content}
       fill={t.table.headerFill}
       rowStyle={styles.tableHeader}
+      arrows={arrows}
+      onSwipe={onSwipe}
       pinned={
         <View style={[styles.pinnedHead, { width: table.pinned.width }]}>
           <Text style={styles.headerText} numberOfLines={1}>{table.pinned.header}</Text>

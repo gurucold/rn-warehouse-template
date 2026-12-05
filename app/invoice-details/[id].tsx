@@ -18,7 +18,6 @@ import {
   getInvoiceReasons,
   InvoiceDetailsResponse,
   InvoiceItemDetailed,
-  InvoiceItemsSummary,
   InvoiceReasons,
   cancelInvoice,
   deleteInvoice,
@@ -61,10 +60,10 @@ import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
 import { formatDate, formatSpokenDate } from '@/utils/formatters';
 import { parseChargingRule } from '@/features/charging/chargingRule';
-import { buildInvoiceLineItems, relatedDispatchDocuments } from '@/features/invoice/utils/invoiceLineItems';
+import { buildInvoiceLineItems, countInvoiceItems, relatedDispatchDocuments } from '@/features/invoice/utils/invoiceLineItems';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { usePaymentsVisible } from '@/features/payments/usePaymentsVisible';
-import { GstDocumentCard } from '@/features/gst/GstDocumentCard';
+import { GstDocumentCard, hasGstContent } from '@/features/gst/GstDocumentCard';
 import { printSkippedNote } from '@/features/gst/printSkipped';
 import { backendHasFeature } from '@/config/backendFeatures';
 import { PaymentsTab } from '@/features/payments/PaymentsTab';
@@ -104,7 +103,6 @@ function InvoiceDetailScreenOnline() {
   const [, setRefreshing] = useState(false);
   const [data, setData] = useState<InvoiceDetailsResponse['data'] | null>(null);
   const [detailedItems, setDetailedItems] = useState<InvoiceItemDetailed[]>([]);
-  const [itemsSummary, setItemsSummary] = useState<InvoiceItemsSummary | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   // The cancel question is open or its request is on its way, from the first press to its result. A ref, set before
   // the next render, so a double tap cannot queue a second question, and Edit cannot open over the cancel.
@@ -185,7 +183,6 @@ function InvoiceDetailScreenOnline() {
         setGone(true);
         setData(null);
         setDetailedItems([]);
-        setItemsSummary(null);
         return;
       } else if (!hadData.current && !(result.notFound || result.accessDenied)) {
         // A first load that failed: the page says so and offers Try again. "Invoice not found" is for the server saying so.
@@ -213,7 +210,6 @@ function InvoiceDetailScreenOnline() {
 
         if (detailedResult.success && detailedResult.data) {
           setDetailedItems(detailedResult.data.items || []);
-          setItemsSummary(detailedResult.data.summary || null);
         }
       } catch (detailedError) {
         console.warn('[InvoiceDetailScreen] Failed to fetch detailed items:', detailedError);
@@ -575,13 +571,8 @@ function InvoiceDetailScreenOnline() {
     ...relatedDispatchDocuments(lineItems),
   ];
 
-  // Normalize the two supported summary shapes. The detailed-items service uses
-  // camelCase while get_invoice_data returns snake_case.
-  const totalItems =
-    itemsSummary?.totalItems ??
-    itemsSummary?.total_items ??
-    invoice.summary?.total_items ??
-    lineItems.length;
+  // The items billed: the rows of the Line items table, not its dispatch lines (the summary and the tab's badge).
+  const itemCount = countInvoiceItems(lineItems);
 
   const customerName = invoice.customer?.name || invoice.invoice_customer_name;
   const isCancelled = !!invoice.cancelled_at;
@@ -637,7 +628,7 @@ function InvoiceDetailScreenOnline() {
         between={lostDelete ? <LostAnswerNotice deleting /> : null}
         summary={
           <InvoiceHeroHeader
-            total_items={totalItems}
+            total_items={itemCount}
             total_amount={total}
             tax_amount={tax_amount}
             cancelled={isCancelled}
@@ -653,7 +644,7 @@ function InvoiceDetailScreenOnline() {
         <InvoiceTabNavigator
           active_tab={activeTab}
           on_tab_change={setActiveTab}
-          item_count={lineItems.length}
+          item_count={itemCount}
           show_payments={showPayments}
         />
 
@@ -667,7 +658,6 @@ function InvoiceDetailScreenOnline() {
                 ...invoice.grn,
                 number: invoice.grn.number || invoice.gr_no || '',
               } : undefined}
-              financial_summary={financialSummary}
               financial_year={invoice.financial_year}
               reasons={!isCustomer ? reasons ?? undefined : undefined}
               notes={invoice.notes ?? undefined}
@@ -688,7 +678,7 @@ function InvoiceDetailScreenOnline() {
               is_share_loading={isShareLoading}
               on_print={canPrint && !isCancelled ? handlePrint : undefined}
               gst_card={
-                backendHasFeature('gstDocuments') && invoice.doc_type
+                backendHasFeature('gstDocuments') && invoice.doc_type && hasGstContent(invoice)
                   ? <GstDocumentCard header={invoice} onOpenLinked={(linkedId) => router.push(`/invoice-details/${linkedId}`)} />
                   : undefined
               }

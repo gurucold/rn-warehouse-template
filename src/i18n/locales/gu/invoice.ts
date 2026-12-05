@@ -416,6 +416,7 @@ export const invoice: Translation<typeof source> = {
     linkedGrn: 'જોડાયેલી આવક પાવતી',
     opensGrnHint: 'આવક પાવતી ખોલે છે',
     reference: 'સંદર્ભ',
+    grnDate: 'આવક પાવતીની તારીખ',
     financialSummary: 'રકમનો સારાંશ',
     financialYearValue: 'નાણાકીય વર્ષ {{year}}',
     lineItems: 'આઇટમ',
@@ -435,7 +436,7 @@ export const invoice: Translation<typeof source> = {
     relatedDocuments: 'સંબંધિત દસ્તાવેજ',
     grns: 'આવક પાવતી',
     dispatches: 'જાવક',
-    viewDispatchA11y: 'જાવક {{number}} જુઓ',
+    dispatchRow: 'જાવક {{number}} · {{date}}',
   },
   // A line item and its dispatches on the details screen
   // The Items tab of an invoice as one table (InvoiceLineItemsTab)

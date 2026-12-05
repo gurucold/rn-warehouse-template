@@ -1,9 +1,10 @@
 /**
  * InvoiceOverviewTab Component
  *
- * Overview of an invoice (style guide §14.2): customer, linked GRN, financial
- * summary (§13.11), notes and actions. Uses the shared overview-tab section
- * header, notes and actions components.
+ * Overview of an invoice (style guide §14.2): customer, linked GRN, the
+ * financial year and any discount or zero-charge reason, notes and actions
+ * (the amounts table is on the Breakdown tab). Uses the shared overview-tab
+ * section header, notes and actions components.
  */
 
 import React from 'react';
@@ -16,11 +17,11 @@ import {
   LabelValueCard,
 } from '@/components/common/overview-tab';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { STATUS_ICONS } from '@/components/ui/StatusTag';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { flatCardEdge } from '@/components/common/documentContent';
-import { savedInvoiceAmounts, formatInvoiceAmount, formatInvoiceDeduction } from '@/utils/invoiceCalculations';
 import { formatDate, formatSpokenDate, toDate, formatFinancialYear } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
@@ -50,18 +51,9 @@ interface GRNDetails {
   registration?: string;
 }
 
-interface FinancialSummary {
-  subtotal: number;
-  discount: number;
-  labour: number;
-  tax_amount: number;
-  total: number;
-}
-
 interface InvoiceOverviewTabProps {
   customer_details?: CustomerDetails;
   grn_details?: GRNDetails;
-  financial_summary: FinancialSummary;
   financial_year?: string;
   /** Why the discount or zero charge was given and who set it (staff and up). */
   reasons?: InvoiceReasons;
@@ -174,37 +166,21 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
     backgroundColor: t.status.neutral.background,
   },
-  financialRow: {
-    flexDirection: 'row' as const,
-    justifyContent: 'space-between' as const,
-    alignItems: 'center' as const,
-    gap: space.md,
-    paddingVertical: space.sm,
-  },
-  financialLabel: { ...typography.body, color: t.text.secondary, flexShrink: 1 },
-  financialValue: {
-    ...typography.body,
-    color: t.text.primary,
-    textAlign: 'right' as const,
-    fontVariant: ['tabular-nums' as const],
-  },
-  discountValue: { color: t.status.positive.text },
   reasonRow: { paddingVertical: space.sm, gap: space.xs },
+  reasonLabel: { ...typography.body, color: t.text.secondary },
   reasonText: { ...typography.body, color: t.text.primary },
   reasonMeta: { ...typography.footnote, color: t.text.secondary },
-  financialRowTotal: {
-    paddingTop: space.md,
-    marginTop: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: t.border.separator,
+  // The cancelled banner: a critical message strip (style guide §3.5), its icon beside the words.
+  cancelledCard: {
+    flexDirection: 'row' as const,
+    gap: space.md,
+    padding: space.lg,
+    backgroundColor: t.status.critical.background,
+    borderColor: t.status.critical.border,
   },
-  financialLabelTotal: { ...typography.headline, color: t.text.primary },
-  financialValueTotal: {
-    ...typography.headline,
-    color: t.text.primary,
-    textAlign: 'right' as const,
-    fontVariant: ['tabular-nums' as const],
-  },
+  cancelledTexts: { flex: 1, gap: space.sm },
+  cancelledText: { ...typography.body, color: t.status.critical.text },
+  cancelledMeta: { ...typography.footnote, color: t.status.critical.text },
 });
 
 // ============================================================================
@@ -215,7 +191,6 @@ const FIRST_HEADING = { paddingTop: 0 } as const;
 export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   customer_details,
   grn_details,
-  financial_summary,
   financial_year,
   reasons,
   notes,
@@ -343,29 +318,16 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
           {
             key: 'date',
             icon: 'calendar-outline',
-            label: tr('common.date'),
+            label: tr('invoice.details.grnDate'),
             value: grnDate,
             spokenValue: grnDate ? formatSpokenDate(grn_details.date) : undefined,
           },
-          { key: 'supervisor', icon: 'account-tie-outline', label: tr('grn.header.supervisor'), value: grn_details.supervisor_name },
+          { key: 'supervisor', icon: 'account-supervisor-outline', label: tr('grn.header.supervisor'), value: grn_details.supervisor_name },
           { key: 'vehicle', icon: 'truck-outline', label: tr('grn.overview.vehicle'), value: grn_details.registration },
         ]}
       />
     );
   };
-
-  const saved = savedInvoiceAmounts(financial_summary);
-  const isDiscount = !saved.isSurcharge;
-  const adjustmentText = isDiscount
-    ? formatInvoiceDeduction(saved.adjustmentAmount)
-    : `+${formatInvoiceAmount(saved.adjustmentAmount)}`;
-
-  const renderFinancialRow = (label: string, value: string, valueStyle?: object) => (
-    <View style={styles.financialRow} accessible accessibilityLabel={`${label}, ${value}`}>
-      <Text style={styles.financialLabel}>{label}</Text>
-      <Text style={[styles.financialValue, valueStyle]}>{value}</Text>
-    </View>
-  );
 
   // The reason of a discount or a zero charge, and who set it when (staff and up; nothing when there is none).
   const renderReason = (label: string, reason?: string | null, by?: string | null, at?: string | null, testID?: string) => {
@@ -374,14 +336,16 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
     const spokenSetBy = by ? tr('invoice.details.setBy', { name: by, date: toDate(at ?? undefined) ? formatSpokenDate(at) : '' }) : '';
     return (
       <View style={styles.reasonRow} accessible accessibilityLabel={`${label}, ${reason}${spokenSetBy ? `, ${spokenSetBy}` : ''}`} testID={testID}>
-        <Text style={styles.financialLabel}>{label}</Text>
+        <Text style={styles.reasonLabel}>{label}</Text>
         <Text style={styles.reasonText}>{reason}</Text>
         {setBy ? <Text style={styles.reasonMeta}>{setBy}</Text> : null}
       </View>
     );
   };
 
-  // Financial Summary Card
+  // The financial year and the reasons. The amounts themselves are on the Breakdown tab only, and the total is in the
+  // summary above the tabs (WH-487).
+  const hasReasons = Boolean(reasons?.discountReason) || Boolean(reasons?.zeroChargeReason);
   const renderFinancialSummaryCard = () => (
     <View style={styles.card}>
       <View style={styles.objectCellHeader}>
@@ -390,39 +354,18 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
         </View>
         <View style={styles.objectCellContent}>
           <Text style={styles.objectCellHeadline}>{tr('invoice.review.amounts')}</Text>
-          {financial_year && (
+          {financial_year ? (
             <Text style={styles.objectCellSubheadline}>{tr('invoice.details.financialYearValue', { year: formatFinancialYear(financial_year) })}</Text>
-          )}
+          ) : null}
         </View>
       </View>
 
-      <View style={styles.detailsContainer}>
-        {renderFinancialRow(tr('invoice.label.netBeforeTax'), formatInvoiceAmount(saved.netBeforeTax))}
-
-        {saved.hasAdjustment &&
-          renderFinancialRow(
-            tr(saved.isSurcharge ? 'invoice.label.surchargeIncluded' : 'invoice.label.discountIncluded'),
-            adjustmentText,
-            isDiscount ? styles.discountValue : undefined
-          )}
-
-        {financial_summary.labour > 0 &&
-          renderFinancialRow(tr('invoice.label.labourIncluded'), formatInvoiceAmount(financial_summary.labour))}
-
-        {renderFinancialRow(tr('invoice.label.tax'), formatInvoiceAmount(financial_summary.tax_amount))}
-
-        <View
-          style={[styles.financialRow, styles.financialRowTotal]}
-          accessible
-          accessibilityLabel={`${tr('invoice.label.totalAmount')}, ${formatInvoiceAmount(financial_summary.total)}`}
-        >
-          <Text style={styles.financialLabelTotal}>{tr('invoice.label.totalAmount')}</Text>
-          <Text style={styles.financialValueTotal}>{formatInvoiceAmount(financial_summary.total)}</Text>
+      {hasReasons ? (
+        <View style={styles.detailsContainer}>
+          {renderReason(tr('invoice.label.discountReason'), reasons?.discountReason, reasons?.discountSetByName, reasons?.discountSetAt, 'invoice-discount-reason')}
+          {renderReason(tr('invoice.label.zeroChargeReason'), reasons?.zeroChargeReason, reasons?.zeroChargeSetByName, reasons?.zeroChargeSetAt, 'invoice-zero-charge-reason')}
         </View>
-
-        {renderReason(tr('invoice.label.discountReason'), reasons?.discountReason, reasons?.discountSetByName, reasons?.discountSetAt, 'invoice-discount-reason')}
-        {renderReason(tr('invoice.label.zeroChargeReason'), reasons?.zeroChargeReason, reasons?.zeroChargeSetByName, reasons?.zeroChargeSetAt, 'invoice-zero-charge-reason')}
-      </View>
+      ) : null}
     </View>
   );
 
@@ -443,11 +386,12 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
     >
       {/* SECTION: CANCELLED (migration 134) */}
       {cancelled_at ? (
-        <View style={styles.card} accessible accessibilityLabel={cancelledSpoken} testID="invoice-cancelled-card">
-          <View style={styles.detailsContainer}>
-            <Text style={styles.reasonText}>{tr('invoice.cancel.banner')}</Text>
-            <Text style={styles.reasonMeta}>{cancelledOn}</Text>
-            {cancel_reason ? <Text style={styles.reasonText}>{tr('invoice.cancel.reasonLabel', { reason: cancel_reason })}</Text> : null}
+        <View style={[styles.card, styles.cancelledCard]} accessible accessibilityLabel={cancelledSpoken} testID="invoice-cancelled-card">
+          <Icon name={STATUS_ICONS.critical} size={iconSize.md} color={t.status.critical.text} />
+          <View style={styles.cancelledTexts}>
+            <Text style={styles.cancelledText}>{tr('invoice.cancel.banner')}</Text>
+            <Text style={styles.cancelledMeta}>{cancelledOn}</Text>
+            {cancel_reason ? <Text style={styles.cancelledText}>{tr('invoice.cancel.reasonLabel', { reason: cancel_reason })}</Text> : null}
           </View>
         </View>
       ) : null}
@@ -478,8 +422,12 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
       ) : null}
 
       {/* SECTION: FINANCIAL SUMMARY */}
-      <SectionHeader title={tr('invoice.details.financialSummary')} inset={false} />
-      {renderFinancialSummaryCard()}
+      {financial_year || hasReasons ? (
+        <>
+          <SectionHeader title={tr('invoice.details.financialSummary')} inset={false} />
+          {renderFinancialSummaryCard()}
+        </>
+      ) : null}
 
       {/* SECTION: NOTES */}
       {notes && <NotesSection note={notes} />}
@@ -498,7 +446,7 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
         // (the reason for Cancel, the one confirmation for Delete), so the section asks none.
         secondAction={
           can_cancel && on_cancel_invoice
-            ? { label: tr('invoice.cancel.action'), icon: 'cancel', onPress: on_cancel_invoice, busy: is_cancelling, busyLabel: tr('invoice.cancel.busy') }
+            ? { label: tr('invoice.cancel.action'), icon: 'cancel', neutral: true, onPress: on_cancel_invoice, busy: is_cancelling, busyLabel: tr('invoice.cancel.busy') }
             : undefined
         }
         canDelete={can_delete}

@@ -60,12 +60,14 @@ interface ActionsSectionProps {
   deleteLabel?: string;
   deleteIcon?: IconName;
   /**
-   * A second, destructive action shown just above Delete (invoices: "Cancel invoice" beside "Delete invoice"). The
-   * caller decides whether it is shown (role, state); nothing else on the section is pressable while it is busy.
+   * A second action shown just above Delete (invoices: "Cancel invoice" above "Delete invoice"). The caller decides
+   * whether it is shown (role, state); nothing else on the section is pressable while it is busy.
    */
   secondAction?: {
     label: string;
     icon: IconName;
+    /** Drawn as a neutral secondary button, with Delete set further below it. Default: negative, like Delete. */
+    neutral?: boolean;
     onPress: () => void;
     busy?: boolean;
     busyLabel?: string;
@@ -217,13 +219,13 @@ export const ActionsSection: React.FC<ActionsSectionProps> = ({
           </Pressable>
         )}
 
-        {/* Second action (Cancel invoice) - Secondary Negative */}
+        {/* Second action (Cancel invoice) - Secondary Normal when `neutral`, else Secondary Negative */}
         {showSecondAction && secondAction && (
           <Pressable
             style={({ pressed }) => [
               overviewStyles.secondaryNegativeButton,
-              colorStyles.secondaryNegativeButton,
-              pressed && colorStyles.secondaryNegativeButtonPressed,
+              secondAction.neutral ? colorStyles.secondaryNormalButton : colorStyles.secondaryNegativeButton,
+              pressed && (secondAction.neutral ? colorStyles.cardPressed : colorStyles.secondaryNegativeButtonPressed),
               busyAny && overviewStyles.buttonDisabled,
             ]}
             onPress={secondAction.onPress}
@@ -234,11 +236,11 @@ export const ActionsSection: React.FC<ActionsSectionProps> = ({
             accessibilityState={{ disabled: busyAny, busy: !!secondAction.busy }}
           >
             {secondAction.busy ? (
-              <ActivityIndicator size="small" color={colorStyles.iconError} />
+              <ActivityIndicator size="small" color={secondAction.neutral ? colorStyles.iconPrimary : colorStyles.iconError} />
             ) : (
-              <Icon name={secondAction.icon} size={iconSize.lg} color={colorStyles.iconError} />
+              <Icon name={secondAction.icon} size={iconSize.lg} color={secondAction.neutral ? colorStyles.iconPrimary : colorStyles.iconError} />
             )}
-            <Text style={[overviewStyles.secondaryNegativeButtonText, colorStyles.secondaryNegativeButtonText]}>
+            <Text style={[overviewStyles.secondaryNegativeButtonText, secondAction.neutral ? colorStyles.secondaryNormalButtonText : colorStyles.secondaryNegativeButtonText]}>
               {secondAction.busy ? secondAction.busyLabel ?? secondAction.label : secondAction.label}
             </Text>
           </Pressable>
@@ -252,6 +254,7 @@ export const ActionsSection: React.FC<ActionsSectionProps> = ({
               colorStyles.secondaryNegativeButton,
               pressed && colorStyles.secondaryNegativeButtonPressed,
               busyAny && overviewStyles.buttonDisabled,
+              showSecondAction && secondAction?.neutral && overviewStyles.apartFromAbove,
             ]}
             onPress={handleDeletePress}
             testID={idOf('delete')}

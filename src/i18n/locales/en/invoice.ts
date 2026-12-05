@@ -406,6 +406,7 @@ export const invoice = {
     linkedGrn: 'Linked GRN',
     opensGrnHint: 'Opens the GRN',
     reference: 'Reference',
+    grnDate: 'GRN date',
     financialSummary: 'Financial summary',
     financialYearValue: 'Financial year {{year}}',
     lineItems: 'Line items',
@@ -425,7 +426,7 @@ export const invoice = {
     relatedDocuments: 'Related documents',
     grns: 'GRNs',
     dispatches: 'Dispatches',
-    viewDispatchA11y: 'View Dispatch {{number}}',
+    dispatchRow: 'Dispatch {{number}} · {{date}}',
   },
   // A line item and its dispatches on the details screen
   // The Items tab of an invoice as one table (InvoiceLineItemsTab)

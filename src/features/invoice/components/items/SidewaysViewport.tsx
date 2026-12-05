@@ -22,6 +22,7 @@ import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type Vi
 import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, makeMutable, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDecay, withTiming, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useTokens } from '@/hooks/useTheme';
 import { space, typography } from '@/theme/tokens';
 import { revealOffset } from './sidewaysScroll';
@@ -72,10 +73,12 @@ interface CueProps {
   fill: string;
   glyphColor: string;
   style: React.ComponentProps<typeof Animated.View>['style'];
+  /** The ◂ / ▸ over the fade. */
+  arrow: boolean;
 }
 
 /** The fade and the ◂ / ▸ at one edge; its opacity (0 to 1) is the animated `style`. */
-function EdgeCue({ side, fill, glyphColor, style }: CueProps) {
+function EdgeCue({ side, fill, glyphColor, style, arrow }: CueProps) {
   const left = side === 'left';
   // Hex fills only (the theme's); the alpha is two more digits.
   const colors = (left ? [...FADE_ALPHAS] : [...FADE_ALPHAS].reverse()).map((alpha) => `${fill}${alpha}`) as [string, string, ...string[]];
@@ -87,9 +90,11 @@ function EdgeCue({ side, fill, glyphColor, style }: CueProps) {
       style={[cueStyles.cue, left ? cueStyles.left : cueStyles.right, style]}
     >
       <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-      <Text allowFontScaling={false} style={[typography.caption1, left ? cueStyles.glyphLeft : cueStyles.glyphRight, { color: glyphColor }]}>
-        {left ? '◂' : '▸'}
-      </Text>
+      {arrow ? (
+        <Text allowFontScaling={false} style={[typography.caption1, left ? cueStyles.glyphLeft : cueStyles.glyphRight, { color: glyphColor }]}>
+          {left ? '◂' : '▸'}
+        </Text>
+      ) : null}
     </Animated.View>
   );
 }
@@ -106,10 +111,14 @@ interface Props {
   /** The pinned cell at the left, which stays where it is. */
   pinned: React.ReactNode;
   children: React.ReactNode;
+  /** False: the edge cues are the fade alone, with no ◂ / ▸. */
+  arrows?: boolean;
+  /** Called when a swipe of this row ends. */
+  onSwipe?: () => void;
 }
 
 // Not memoized: `pinned` and `children` are new elements on every render, so a memo would never skip.
-export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinned, children }: Props) {
+export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinned, children, arrows = true, onSwipe }: Props) {
   const t = useTokens();
   const { offset, viewport } = scroll;
   const start = useSharedValue(0);
@@ -142,8 +151,10 @@ export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinn
             // The fling is over (or was cut short): a later touch has nothing to stop, so it cannot cancel a focus reveal.
             flinging.value = false;
           });
+          // After the finger lifts, so what the caller changes in the layout does not move the table under it.
+          if (onSwipe) scheduleOnRN(onSwipe);
         }),
-    [offset, viewport, start, flinging, content]
+    [offset, viewport, start, flinging, content, onSwipe]
   );
   // The content or the viewport shrinks (text size, rotation, a column left out): the offset is held in range. No
   // dependency array: Reanimated tracks `content` through the worklet closure, and warns about an array on native.
@@ -170,8 +181,8 @@ export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinn
         {pinned}
         <View style={styles.viewport} onLayout={onLayout} collapsable={false}>
           <Animated.View style={[styles.cells, { width: content }, slide]}>{children}</Animated.View>
-          <EdgeCue side="left" fill={fill} glyphColor={t.text.secondary} style={leftCue} />
-          <EdgeCue side="right" fill={fill} glyphColor={t.text.secondary} style={rightCue} />
+          <EdgeCue side="left" fill={fill} glyphColor={t.text.secondary} style={leftCue} arrow={arrows} />
+          <EdgeCue side="right" fill={fill} glyphColor={t.text.secondary} style={rightCue} arrow={arrows} />
         </View>
       </View>
     </GestureDetector>

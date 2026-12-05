@@ -12,10 +12,12 @@ import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { flatCardEdge } from '@/components/common/documentContent';
+import { SectionHeader } from '@/components/ui/SectionHeader';
 import { savedInvoiceAmounts, formatInvoiceAmount, formatInvoiceDeduction } from '@/utils/invoiceCalculations';
+import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { ChargingRuleLine } from '@/features/charging/ChargingRuleLine';
 import type { ChargingRule } from '@/features/charging/chargingRule';
@@ -34,6 +36,8 @@ interface ChargesBreakdown {
 interface RelatedDocument {
   id: string;
   number: string;
+  /** A dispatch's date, shown beside its number. */
+  date?: string;
   type: 'grn' | 'dispatch';
 }
 
@@ -53,15 +57,6 @@ const makeStyles = (t: ThemeTokens) => ({
   container: { flex: 1, backgroundColor: t.background.base },
   content: { paddingHorizontal: layout.marginCompact, paddingTop: space.md },
   bottomSpacer: { height: space.xxxl },
-  sectionHeader: { paddingTop: space.lg, paddingBottom: space.sm },
-  // The tab's first heading: the content's own space.md already stands under the tab row.
-  sectionHeaderFirst: { paddingTop: 0 },
-  sectionHeaderText: {
-    ...typography.footnote,
-    color: t.text.secondary,
-    textTransform: 'uppercase' as const,
-    letterSpacing: trackedText(0.5),
-  },
   card: {
     backgroundColor: t.surface.card,
     borderRadius: radius.card,
@@ -120,16 +115,7 @@ const makeStyles = (t: ThemeTokens) => ({
     fontVariant: ['tabular-nums' as const],
   },
   documentsContainer: { paddingVertical: space.xs },
-  docSection: { paddingTop: space.sm },
   docSectionBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border.divider },
-  docSectionTitle: {
-    ...typography.footnote,
-    color: t.text.secondary,
-    textTransform: 'uppercase' as const,
-    letterSpacing: trackedText(0.5),
-    paddingHorizontal: space.lg,
-    paddingBottom: space.xs,
-  },
   docButton: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -150,15 +136,14 @@ const makeStyles = (t: ThemeTokens) => ({
 
 type Styles = ReturnType<typeof makeStyles>;
 
+// The tab's first heading: the content's own space.md already stands under the tab row.
+const FIRST_HEADING = { paddingTop: 0 } as const;
+// A heading inside the related documents card, over its rows.
+const CARD_HEADING = { paddingTop: space.sm, paddingBottom: space.xs } as const;
+
 // ============================================================================
 // SUB-COMPONENTS
 // ============================================================================
-const SectionHeader = ({ title, styles, first = false }: { title: string; styles: Styles; first?: boolean }) => (
-  <View style={[styles.sectionHeader, first && styles.sectionHeaderFirst]}>
-    <Text style={styles.sectionHeaderText} accessibilityRole="header">{title}</Text>
-  </View>
-);
-
 const BreakdownRow = ({
   label,
   value,
@@ -210,27 +195,44 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
   const grnDocs = related_documents.filter(doc => doc.type === 'grn');
   const dispatchDocs = related_documents.filter(doc => doc.type === 'dispatch');
 
+  // A GRN row reads "View GRN N"; a dispatch row shows and reads its number and date.
+  const documentTexts = (doc: RelatedDocument) => {
+    const number = formatIdentifier(doc.number);
+    if (doc.type === 'grn') {
+      return { text: tr('invoice.label.grnNumber', { number }), spoken: tr('invoice.label.viewGrnNumber', { number }) };
+    }
+    const named = tr('invoice.label.dispatchNumber', { number });
+    if (!toDate(doc.date)) return { text: named, spoken: named };
+    return {
+      text: tr('invoice.breakdown.dispatchRow', { number, date: formatDate(doc.date) }),
+      spoken: `${named}, ${formatSpokenDate(doc.date)}`,
+    };
+  };
+
   const renderDocumentButton = (
     doc: RelatedDocument,
     iconName: IconName,
     hasNavigation: boolean,
-  ) => (
-    <Pressable
-      key={doc.id}
-      style={({ pressed }) => [styles.docButton, pressed && hasNavigation && styles.docButtonPressed]}
-      onPress={() => handleDocumentPress(doc)}
-      disabled={!hasNavigation}
-      accessibilityRole="button"
-      accessibilityLabel={tr(doc.type === 'grn' ? 'invoice.label.viewGrnNumber' : 'invoice.breakdown.viewDispatchA11y', { number: formatIdentifier(doc.number) })}
-      accessibilityState={{ disabled: !hasNavigation }}
-    >
-      <Icon name={iconName} size={iconSize.md} color={t.icon.secondary} />
-      <Text style={styles.docNumber}>{tr(doc.type === 'grn' ? 'invoice.label.grnNumber' : 'invoice.label.dispatchNumber', { number: formatIdentifier(doc.number) })}</Text>
-      {hasNavigation && (
-        <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
-      )}
-    </Pressable>
-  );
+  ) => {
+    const { text, spoken } = documentTexts(doc);
+    return (
+      <Pressable
+        key={doc.id}
+        style={({ pressed }) => [styles.docButton, pressed && hasNavigation && styles.docButtonPressed]}
+        onPress={() => handleDocumentPress(doc)}
+        disabled={!hasNavigation}
+        accessibilityRole="button"
+        accessibilityLabel={spoken}
+        accessibilityState={{ disabled: !hasNavigation }}
+      >
+        <Icon name={iconName} size={iconSize.md} color={t.icon.secondary} />
+        <Text style={styles.docNumber}>{text}</Text>
+        {hasNavigation && (
+          <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
+        )}
+      </Pressable>
+    );
+  };
 
   return (
     <ScrollView
@@ -239,7 +241,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* SECTION: CHARGES BREAKDOWN */}
-      <SectionHeader title={tr('invoice.breakdown.chargesBreakdown')} styles={styles} first />
+      <SectionHeader title={tr('invoice.breakdown.chargesBreakdown')} inset={false} style={FIRST_HEADING} />
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.avatar}>
@@ -293,19 +295,24 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
       {/* SECTION: RELATED DOCUMENTS */}
       {related_documents.length > 0 && (
         <>
-          <SectionHeader title={tr('invoice.breakdown.relatedDocuments')} styles={styles} />
+          <SectionHeader title={tr('invoice.breakdown.relatedDocuments')} inset={false} />
           <View style={styles.card}>
             <View style={styles.documentsContainer}>
               {grnDocs.length > 0 && (
-                <View style={styles.docSection}>
-                  <Text style={styles.docSectionTitle} accessibilityRole="header">{tr('invoice.breakdown.grns')}</Text>
+                <View>
+                  <SectionHeader title={tr('invoice.breakdown.grns')} style={CARD_HEADING} />
                   {grnDocs.map(doc => renderDocumentButton(doc, 'package-down', !!on_view_grn))}
                 </View>
               )}
 
               {dispatchDocs.length > 0 && (
-                <View style={[styles.docSection, grnDocs.length > 0 && styles.docSectionBorder]}>
-                  <Text style={styles.docSectionTitle} accessibilityRole="header">{tr('invoice.breakdown.dispatches')}</Text>
+                <View style={grnDocs.length > 0 && styles.docSectionBorder}>
+                  <SectionHeader
+                    title={tr('invoice.breakdown.dispatches')}
+                    count={dispatchDocs.length}
+                    countLabel={formatNumber(dispatchDocs.length)}
+                    style={CARD_HEADING}
+                  />
                   {dispatchDocs.map(doc =>
                     renderDocumentButton(doc, 'truck-delivery-outline', !!on_view_dispatch)
                   )}
