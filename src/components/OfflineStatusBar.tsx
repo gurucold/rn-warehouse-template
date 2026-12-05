@@ -10,6 +10,11 @@
  * separate stop. The text wraps and is never cut off. The bar opens and closes by animating its height (a fade with
  * Reduce Motion on); its top part, the phone's status area, keeps its height, because the screens below pad for it
  * when the bar is away.
+ *
+ * The content is laid out out of flow (absolutely positioned at the top of the clipping container), so its measured
+ * height never depends on the animated height. In flow, Yoga measures a child of a fixed-height container with that
+ * height as its limit and the text is measured to fit it: the bar then measured itself as short as it was drawn and
+ * stopped there, with its text cut or hidden (WH-483, seen on iPhone).
  */
 import React from 'react';
 import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -34,7 +39,12 @@ const makeStyles = (t: ThemeTokens) => ({
   outer: {
     overflow: 'hidden' as const,
   },
+  // Out of flow, so the bar's animated height clips it but never limits its measured height (WH-483).
   frame: {
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row' as const,
     borderBottomWidth: 1,
   },
@@ -137,14 +147,16 @@ export function OfflineStatusBar({
   const [progress] = React.useState(() => new Animated.Value(0));
   const [contentHeight, setContentHeight] = React.useState<number | null>(null);
 
-  // Opens when first measured, closes when the gate says the bar is going.
+  // Opens when first measured, closes when the gate says the bar is going. A later change of the content's height
+  // (new text, a wrap) does not restart the movement: the height follows it through the interpolation below.
   const target = closing ? 0 : 1;
+  const measured = contentHeight !== null;
   React.useEffect(() => {
-    if (contentHeight === null) return undefined;
+    if (!measured) return undefined;
     const animation = Animated.timing(progress, { toValue: target, duration: motion.standard, useNativeDriver: false });
     animation.start();
     return () => animation.stop();
-  }, [progress, target, contentHeight]);
+  }, [progress, target, measured]);
 
   const opening =
     !unsentOnly && (model.openFailed || (model.awaitingOpen && model.gate.openSlow))
@@ -173,11 +185,11 @@ export function OfflineStatusBar({
   const line2 = lineTwoText(view);
   const label = line2 && line1 ? joinSentences(line1, line2) : (line2 ?? line1);
 
-  // Until measured the bar is invisible, so it never shows once at full height; then its height runs from the status
-  // area (what the screens below pad for when the bar is away) to its own.
+  // Until measured the bar is invisible and holds the status area's height, where its opening starts; then its height
+  // runs from the status area (what the screens below pad for when the bar is away) to its own.
   const outerStyle =
     contentHeight === null
-      ? { opacity: 0 }
+      ? { height: insets.top, opacity: 0 }
       : reduceMotion
         ? { height: contentHeight, opacity: progress }
         : { height: progress.interpolate({ inputRange: [0, 1], outputRange: [insets.top, contentHeight] }) };
