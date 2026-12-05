@@ -67,7 +67,7 @@ export const pricingEdit = {
     bandLaterBlocked: "A rate from {{date}} is planned, so this band can't start from {{earliest}}. It can only start today, and saving it replaces that planned rate. You'll be asked first.",
     bandMoved: 'The earliest day a rate can start is {{date}}, so the new band now starts from that day. Your figures are kept. Check and save again.',
     // Add rate on a rate in force: a refused save that no field can carry (WH-75).
-    refusedOldBands: 'This rate\'s current weight bands overlap or don\'t start at 0 kg, so a new band can\'t be added here. Use "Change rate" to set all its bands.',
+    refusedOldBands: 'This rate\'s current weight bands have a gap, overlap, or don\'t start at 0 kg, so a new band can\'t be added here. Use "Change rate" to set all its bands.',
     refusedLockedAmount: 'The amount for the {{band}} band can\'t be saved as it is. Use "Change rate" to correct it.',
     refusedOther: 'This rate couldn\'t be saved. Nothing was changed. Try again, or use "Change rate".',
     correctWarning: "This changes the rate since {{date}}. Lots received since then that aren't invoiced yet will be charged the corrected rate.",
