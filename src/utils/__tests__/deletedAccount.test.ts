@@ -30,7 +30,7 @@ describe('shownParticipant: a live account', () => {
     expect(shownParticipant(person)).toEqual({ name: 'Live Person', phone: person.mobile });
   });
 
-  it.each([
+  it.each<[string, Parameters<typeof shownParticipant>[0]]>([
     ['the flag is false and the mobile is null', { name: 'Live Person', mobile: null, is_deleted: false }],
     ['the flag is absent and there is no mobile', { name: 'Live Person' }],
     ['the mobile is empty', { name: 'Live Person', mobile: '' }],
