@@ -106,6 +106,30 @@ describe('useKeyboardCoverLift', () => {
     expect(lastLift).toBe(200);
   });
 
+  // WH-229: iOS opens the keyboard with two events in a row. The second measures before the first one's lift is drawn,
+  // so it must be measured against the lift that is drawn (0), not the one last asked for: the bar lifts once.
+  it('two keyboard events before the next draw lift the bar once, with no jump past the final lift', async () => {
+    const drawn: number[] = [];
+    function Recording() {
+      const { ref, lift, onLayout } = useKeyboardCoverLift();
+      barRef = ref;
+      lastLift = lift;
+      drawn.push(lift);
+      return <View ref={ref} testID="bar" onLayout={onLayout} />;
+    }
+    await render(<Recording />);
+    attachMeasure();
+    await act(async () => {
+      listeners.keyboardDidShow(show(1350));
+      listeners.keyboardDidChangeFrame(show(1350));
+    });
+    expect(lastLift).toBe(150);
+    expect(Math.max(...drawn)).toBe(150);
+    // A layout after it is drawn measures from the un-lifted place and keeps it.
+    await layout();
+    expect(lastLift).toBe(150);
+  });
+
   it('keyboardDidChangeFrame with the keyboard down changes nothing', async () => {
     await mount();
     await act(async () => { listeners.keyboardDidChangeFrame(show(1300)); });
