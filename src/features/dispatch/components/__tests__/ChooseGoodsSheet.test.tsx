@@ -1,14 +1,15 @@
 /**
  * WH-444 ChooseGoodsSheet tests (design section 8 & section 9 point 9):
- * - GRNs start closed; tapping a multi-lot GRN opens its lots; lot first line shows item · received with unit and
- *   LotFacts mark ("Apple · 227 boxes" + "G/4 self"), spoken with "227 boxes received", second line "F2/C7 · 226 left".
- * - One-lot GRN is chosen by tapping its header directly.
+ * - GRNs start closed; tapping a GRN opens its lots; a lot is a table row (WH-470) showing item, weight, mark, rack,
+ *   received and left, spoken as one sentence with "227 boxes received".
+ * - A closed one-lot GRN has "Quick add" (WH-459); a tap on a header only opens the GRN.
+ * - A tap chooses only when the finger went down 300 ms after the control was drawn (WH-459).
  * - Already-added lots are marked "Already added" and disabled.
  * - Pad digits narrow by GRN number (sole match opens itself), and "abc" / "Number pad" toggles with the text search.
  */
 import React from 'react';
 import { Keyboard } from 'react-native';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
 import {
   getCustomerGRNsWithStock,
@@ -56,7 +57,28 @@ const LOT_SINGLE = {
   package_mark: 'M/2', packaging: 'crates', rack: 'R3', weight: 20,
 };
 
+type Host = ReturnType<typeof screen.getByTestId>;
+
+/** The clock the sheet's 300 ms choose guard reads. */
+let now = 1000;
+
+/** Draws a control (the layout event the guard counts from) and lets the guard's 300 ms pass. */
+const drawnAndArmed = async (from: Host) => {
+  let node = from;
+  while (!node.props.onLayout) node = node.parent!;
+  await fireEvent(node, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 60 } } });
+  now += 300;
+};
+
+const APPLE_ROW = /^Apple, 14 kg each, 227 boxes received, G\/4 self, Rack F2\/C7, 226 boxes left$/;
+const MANGO_ROW = /^Mango, .*40 crates received, M\/2, Rack R3, 40 crates left$/;
+const appleRow = () => screen.queryByRole('button', { name: APPLE_ROW });
+
+afterEach(() => jest.restoreAllMocks());
+
 beforeEach(() => {
+  now = 1000;
+  jest.spyOn(performance, 'now').mockImplementation(() => now);
   jest.clearAllMocks();
   jest.mocked(getCustomerGRNsWithStock).mockResolvedValue([GRN_MULTI, GRN_SINGLE] as never);
   jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'A', count: 2 }] as never);
@@ -90,26 +112,32 @@ it('lists GRNs closed, shows original quantity received and mark on expand, and 
 
   const grnHeader = await screen.findByRole('button', { name: /GRN A0298/ });
   // Initially closed: lots not shown
-  expect(screen.queryByText('Apple · 227 boxes')).not.toBeOnTheScreen();
+  expect(appleRow()).not.toBeOnTheScreen();
+  expect(screen.queryByText('G/4 self')).not.toBeOnTheScreen();
 
   // Multi-lot GRN opens on tap
   await user.press(grnHeader);
-  expect(screen.getByText('Apple · 227 boxes')).toBeOnTheScreen();
-  expect(screen.getByText('G/4 self')).toBeOnTheScreen();
-  expect(screen.getByText('F2/C7 · 226 boxes left')).toBeOnTheScreen();
-
-  const lot1Btn = screen.getByRole('button', { name: /Apple, 227 boxes received, G\/4 self, Rack F2\/C7, 226 boxes left/ });
+  const lot1Btn = screen.getByRole('button', { name: APPLE_ROW });
+  const shown = within(lot1Btn);
+  expect(shown.getByText('Apple')).toBeOnTheScreen();
+  expect(shown.getByText('14 kg')).toBeOnTheScreen();
+  expect(shown.getByText('G/4 self')).toBeOnTheScreen();
+  // The rack may break after the "/" (a zero-width space); received and left are on the row.
+  expect(shown.getByText('F2/​C7')).toBeOnTheScreen();
+  expect(shown.getByText(/227/)).toBeOnTheScreen();
+  expect(shown.getByText('226')).toBeOnTheScreen();
   expect(lot1Btn).toBeEnabled();
 
-  // Already added lot is marked and disabled
-  const lot2Btn = screen.getByRole('button', { name: /Pear, 50 boxes received.*Already added/ });
-  expect(lot2Btn).toBeDisabled();
-
+  await drawnAndArmed(lot1Btn);
   await user.press(lot1Btn);
   expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'g1', gr_no: 'A0298' }), LOT_1);
+
+  // Already added lot is marked and is a disabled button (style guide 13.7, design 9 point 32)
+  expect(screen.getByLabelText(/^Pear, .*50 boxes received.*Already added/)).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Pear, .*50 boxes received.*Already added/ })).toBeDisabled();
 });
 
-it('chooses a one-lot GRN directly from its header', async () => {
+it('chooses a one-lot GRN from its Quick add pill, while a tap on its header only opens it', async () => {
   const onSelect = jest.fn();
   const user = userEvent.setup({ delay: 0 });
   await render(
@@ -123,9 +151,17 @@ it('chooses a one-lot GRN directly from its header', async () => {
     />
   );
 
-  // Wait until lots of A0299 are loaded (holds text appears)
+  // The header says what it holds once the lots of A0299 are loaded
   const singleHeader = await screen.findByRole('button', { name: /GRN A0299.*Mango/ });
   await user.press(singleHeader);
+  expect(screen.getByRole('button', { name: MANGO_ROW })).toBeOnTheScreen();
+  expect(onSelect).not.toHaveBeenCalled();
+
+  // Closed again, the pill is back
+  await user.press(screen.getByRole('button', { name: /GRN A0299.*Mango/ }));
+  const pill = screen.getByRole('button', { name: 'Add Mango from GRN A0299' });
+  await drawnAndArmed(pill);
+  await user.press(pill);
   expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'g2', gr_no: 'A0299' }), LOT_SINGLE);
 });
 
@@ -150,7 +186,7 @@ it('narrows by pad digit (auto-opening a sole match) and toggles between abc tex
 
   await waitFor(() => expect(searchGRNNumbers).toHaveBeenCalledWith('2', 'c1', undefined));
   // Sole match auto-opens its lots
-  expect(await screen.findByText('Apple · 227 boxes')).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: APPLE_ROW })).toBeOnTheScreen();
 
   // Switch to "abc" text search and back to "Number pad"
   await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
@@ -179,13 +215,13 @@ it('clears text filter on dialpad button and keyboardDidHide so hidden GRNs reap
   // Filter by "apple" in abc mode -> A0299 (Mango) is hidden
   await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
   await user.type(screen.getByPlaceholderText('GRN no., item or mark'), 'apple');
-  expect(screen.getByText('Apple · 227 boxes')).toBeOnTheScreen();
+  expect(appleRow()).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
 
   // Tapping dialpad clears text and brings back number pad + A0299
   await user.press(screen.getByRole('button', { name: 'Number pad' }));
   expect(screen.getByRole('button', { name: 'Enter GRN digit 2' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: /GRN A0299/ })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /^GRN A0299,/ })).toBeOnTheScreen();
 
   // Re-open abc -> input is empty; filter again, then emit keyboardDidHide -> pad returns + A0299 reappears
   await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
@@ -194,11 +230,14 @@ it('clears text filter on dialpad button and keyboardDidHide so hidden GRNs reap
   await user.type(searchInput, 'apple');
   expect(screen.queryByRole('button', { name: /GRN A0299/ })).not.toBeOnTheScreen();
 
-  await act(async () => {
-    listen.mock.calls.filter(([name]) => name === 'keyboardDidHide').forEach(([, handler]) => (handler as () => void)());
-  });
+  // The keyboard comes up, then goes away (a hide counts only after a show, WH-464)
+  for (const event of ['keyboardDidShow', 'keyboardDidHide']) {
+    await act(async () => {
+      listen.mock.calls.filter(([name]) => name === event).forEach(([, handler]) => (handler as () => void)());
+    });
+  }
   expect(screen.getByRole('button', { name: 'Enter GRN digit 2' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: /GRN A0299/ })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /^GRN A0299,/ })).toBeOnTheScreen();
 });
 
 it('clears the pad query when tapping abc so text search covers all loaded GRNs (WH-444)', async () => {
@@ -224,5 +263,5 @@ it('clears the pad query when tapping abc so text search covers all loaded GRNs 
 
   await user.press(screen.getByRole('button', { name: 'Type an item or a mark' }));
   await user.type(screen.getByPlaceholderText('GRN no., item or mark'), 'mango');
-  expect(await screen.findByText('Mango · 40 crates')).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: MANGO_ROW })).toBeOnTheScreen();
 });
