@@ -13,6 +13,7 @@ import {
   Text,
   StyleSheet,
   Pressable,
+  useWindowDimensions,
   type LayoutChangeEvent,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -33,6 +34,12 @@ const DEFAULT_TAB_ICON_SIZE = iconSizes.md;
  * "Needs action" counts use destructive.fill / destructive.onFill instead.
  */
 const BADGE_SIZE = 18;
+/** The badge's number stops growing past this system font scale; the badge grows with it up to the same point. */
+const BADGE_FONT_CAP = 1.6;
+/** How far a badge of BADGE_SIZE reaches past the icon's end. A larger badge reaches further, so it covers no more of the icon. */
+const BADGE_OVERHANG = 10;
+/** The room a badge is laid out in, in badge sides: wider than its longest number ("99+"), so the icon's width never limits it. */
+const BADGE_ROOM_SIDES = 3;
 /** Tab labels stop growing past this system font scale, so the bar keeps its height at large text. */
 export const TAB_LABEL_FONT_CAP = 1.5;
 
@@ -117,6 +124,11 @@ export function GenericDetailTabNavigator<T extends string>({
   const dynamicStyles = useThemedStyles(makeStyles);
   const tint = documentKind ? t.documentTint[documentKind] : undefined;
   const pillBadgeNumber = tint ? badgeNumberColor(t, tint) : undefined;
+  // The count badge's height and least width follow its number's text size.
+  const { fontScale } = useWindowDimensions();
+  const badgeSide = BADGE_SIZE * Math.min(Math.max(1, fontScale), BADGE_FONT_CAP);
+  const badgeSize = { minWidth: badgeSide, height: badgeSide };
+  const badgeRoom = { right: -(BADGE_OVERHANG + badgeSide - BADGE_SIZE), width: BADGE_ROOM_SIDES * badgeSide };
 
   // Keep the selected tab fully visible: with many tabs or large text the row scrolls,
   // and the last tab would otherwise be clipped at the screen edge ("Invoic").
@@ -204,13 +216,15 @@ export function GenericDetailTabNavigator<T extends string>({
                   color={pill ? pill.text : isActive ? t.brand.tint : tint ? t.text.secondary : t.icon.secondary}
                 />
                 {tab.badgeCount !== undefined && tab.badgeCount > 0 && (
-                  <View style={[dynamicStyles.badge, tint && dynamicStyles.quietBadge, pill && [styles.pillBadge, { backgroundColor: pill.accent }]]}>
-                    <Text
-                      style={[dynamicStyles.badgeText, tint && dynamicStyles.quietBadgeText, pill && { color: pillBadgeNumber }]}
-                      maxFontSizeMultiplier={1.6}
-                    >
-                      {formatBadge(tab.badgeCount)}
-                    </Text>
+                  <View style={[styles.badgeRoom, pill && styles.pillBadgeRoom, badgeRoom]}>
+                    <View style={[dynamicStyles.badge, badgeSize, tint && dynamicStyles.quietBadge, pill && { backgroundColor: pill.accent }]}>
+                      <Text
+                        style={[dynamicStyles.badgeText, tint && dynamicStyles.quietBadgeText, pill && { color: pillBadgeNumber }]}
+                        maxFontSizeMultiplier={BADGE_FONT_CAP}
+                      >
+                        {formatBadge(tab.badgeCount)}
+                      </Text>
+                    </View>
                   </View>
                 )}
               </View>
@@ -278,13 +292,8 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.interaction.pressedOverlay,
   },
   badge: {
-    position: 'absolute' as const,
-    top: -6,
-    right: -10,
     backgroundColor: t.brand.fill,
     borderRadius: radius.pill,
-    minWidth: BADGE_SIZE,
-    height: BADGE_SIZE,
     paddingHorizontal: space.xs,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
@@ -356,9 +365,15 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.field,
     borderTopRightRadius: radius.field,
   },
+  // Holds the badge at its end, over the icon's top corner; it takes no room in the cell.
+  badgeRoom: {
+    position: 'absolute',
+    top: -6,
+    alignItems: 'flex-end',
+  },
   // The icon stands space.sm below the cell's top at its closest (large text): the selected badge rises no
   // higher than space.xs below that top, so it stays well on the fill.
-  pillBadge: {
+  pillBadgeRoom: {
     top: space.xs - space.sm,
   },
 });
