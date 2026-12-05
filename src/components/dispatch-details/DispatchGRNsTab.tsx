@@ -21,11 +21,12 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { formatPackages, packNounCapital } from '@/utils/packagingWord';
+import { formatPackages } from '@/utils/packagingWord';
 import { formatNumber, formatSpokenDate, formatWeightEach, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { groupBySourceGrn, itemTotals, type DispatchItem, type GrnGroup } from './dispatchDetailsModel';
 import { grnDateText } from './DispatchItemsTab';
+import { dispatchedHeading } from './dispatchedHeading';
 import {
   ONE_LINE,
   RowChevron,
@@ -81,6 +82,7 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.brand.subtle,
   },
   viewGrnText: {
+    flexShrink: 1,
     ...typography.subhead,
     fontWeight: fontWeight.semibold,
     color: t.brand.tint,
@@ -89,8 +91,7 @@ const makeStyles = (t: ThemeTokens) => ({
     flex: 1,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
-    padding: space.xl,
-    minHeight: 400,
+    padding: space.xxxl,
     backgroundColor: t.background.base,
   },
   emptyIcon: {
@@ -110,6 +111,10 @@ const makeStyles = (t: ThemeTokens) => ({
 });
 
 const bags = (qty: number, packaging?: string | null) => formatPackages(qty, packaging);
+
+/** A line's mark, null when it has none (an empty one too). */
+const markOf = (line: Pick<DispatchItem, 'package_mark'>): string | null =>
+  line.package_mark === '' ? null : (line.package_mark ?? null);
 
 function grnSpoken(group: Pick<GrnGroup, 'grn_no' | 'grn_date'>): string {
   if (!group.grn_no) return tr('dispatch.details.table.grnUnavailable');
@@ -154,7 +159,7 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
           cell: (info) => {
             const line = info.row.original;
             const weight = formatWeightEach(line.weight);
-            const mark = line.package_mark || null;
+            const mark = markOf(line);
             // Stacked, the mark joins the weight under the item.
             const under = nestedStacked ? [mark, weight].filter(Boolean).join(' · ') : weight;
             return (
@@ -172,12 +177,12 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
                 id: 'mark',
                 header: tr('dispatch.details.table.mark'),
                 meta: { width: markWidth, marginLeft: space.xs },
-                cell: (info) => <Text style={own.markText}>{info.row.original.package_mark || '—'}</Text>,
+                cell: (info) => <Text style={own.markText}>{markOf(info.row.original) ?? '—'}</Text>,
               }),
             ]),
         lineHelper.accessor('dispatch_quantity', {
           id: 'bags',
-          header: tr('dispatch.details.table.bagsDispatched', { things: packNounCapital(group.packaging) }),
+          header: dispatchedHeading(group.packaging),
           meta: { width: lineBagsWidth, numeric: true },
           cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.dispatch_quantity)}</Text>,
         }),
@@ -196,7 +201,7 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
         rowLabel={(row) => {
           const line = row.original;
           const weight = formatWeightEach(line.weight);
-          const mark = line.package_mark || null;
+          const mark = markOf(line);
           return tr('dispatch.details.table.lineRowLabel', {
             item: line.item_name,
             details: [mark, weight].filter(Boolean).map((part) => `, ${part}`).join(''),
@@ -216,7 +221,9 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
           accessibilityHint={tr('dispatch.details.opensGrn')}
           testID={`dispatch-grn-view-${group.key}`}
         >
-          <Text style={own.viewGrnText}>{tr('dispatch.grnSheet.viewGrn')}</Text>
+          <Text style={own.viewGrnText}>
+            {group.grn_no ? tr('dispatch.grnSheet.viewGrnNumbered', { number: formatIdentifier(group.grn_no) }) : tr('dispatch.grnSheet.viewGrn')}
+          </Text>
           <Icon name="chevron-right" size={iconSize.md} color={t.brand.tint} />
         </Pressable>
       ) : null}
@@ -285,7 +292,7 @@ export const DispatchGRNsTab: React.FC<DispatchGRNsTabProps> = ({
             ]),
         groupHelper.accessor('bags', {
           id: 'bags',
-          header: tr('dispatch.details.table.bagsDispatched', { things: packNounCapital(totals.packaging) }),
+          header: dispatchedHeading(totals.packaging),
           meta: { width: bagsWidth, numeric: true },
           cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.bags)}</Text>,
         }),

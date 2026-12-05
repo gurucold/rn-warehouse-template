@@ -68,6 +68,7 @@ interface DispatchImagesTabProps {
 /** The photo on the address the phone reaches the server by now: it follows a change of path (WS-L review L6). */
 const DispatchPhoto: React.FC<{ url: string; style: React.ComponentProps<typeof Image>['style'] }> = ({ url, style }) => {
   const uri = useViaCurrentPath(url);
+  const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   // 'missing': the load failed with a connection (the file is gone); 'offline': it failed with none, so the tile says nothing about the file.
   const [failure, setFailure] = useState<'missing' | 'offline' | null>(null);
@@ -93,25 +94,10 @@ const DispatchPhoto: React.FC<{ url: string; style: React.ComponentProps<typeof 
       />
       {failure ? (
         // A photo whose file is gone says so, instead of an empty tile; with no connection the tile shows only the broken icon.
-        <View
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: t.surface.cardActive,
-          }}
-        >
+        <View style={styles.failure}>
           <Icon name="image-broken-variant" size={iconSize.lg} color={t.icon.secondary} />
           {missing ? (
-            <Text
-              style={{ ...typography.caption2, color: t.text.secondary, textAlign: 'center', marginTop: space.xs }}
-              maxFontSizeMultiplier={1.4}
-              testID="photo-missing"
-            >
+            <Text style={styles.frameText} maxFontSizeMultiplier={1.4} testID="photo-missing">
               {tr('common.photoMissing')}
             </Text>
           ) : null}
@@ -185,24 +171,36 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
     backgroundColor: t.surface.cardActive,
   },
+  // Empty state, spaced as on GRN details' Images tab (style guide §13.6)
   emptyContainer: {
     flex: 1,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
-    padding: space.xl,
+    padding: space.xxxl,
+    gap: space.sm,
     backgroundColor: t.background.base,
   },
   emptyTitle: {
     ...typography.title3,
     color: t.text.primary,
-    marginTop: space.lg,
+    marginTop: space.sm,
     textAlign: 'center' as const,
   },
   emptySubtitle: {
     ...typography.subhead,
     color: t.text.secondary,
-    marginTop: space.sm,
     textAlign: 'center' as const,
+  },
+  /** Over a photo that could not be loaded. */
+  failure: {
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: t.surface.cardActive,
   },
   removeButton: {
     position: 'absolute' as const,
@@ -228,7 +226,7 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     gap: space.sm,
-    marginTop: space.xl,
+    marginTop: space.lg,
     minHeight: touchTarget,
     minWidth: 120,
     paddingHorizontal: space.lg,

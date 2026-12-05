@@ -2,10 +2,11 @@
  * DispatchHeroHeader Component (SAP Fiori object header)
  *
  * Object page header on the dispatch's card colour (documentTint.dispatch,
- * docs/STYLE_GUIDE.md §13.8): the status tag, then the key facts (items and
- * bags) straight on the card as label over figure, in the GRN card's type and
- * the tint's own colours. The number, date and customer are on the card's tab
- * above it, the screen's heading. Never brand-filled.
+ * docs/STYLE_GUIDE.md §13.8): a status tag only while the dispatch is not
+ * complete (WH-488), then the key facts (items and bags) straight on the card
+ * as label over figure, in the GRN card's type and the tint's own colours. The
+ * number, date and customer are on the card's tab above it, the screen's
+ * heading. Never brand-filled.
  */
 
 import React from 'react';
@@ -66,7 +67,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   surfaceCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   statsCompact: { marginTop: space.sm },
-  // Right under the status tag, whose own bottom margin is the gap.
+  // With no Imported tag above them: the status tag's bottom margin, or the surface's top padding, is the gap.
   statsUnderStatus: { marginTop: 0 },
 });
 
@@ -91,7 +92,10 @@ export const DispatchHeroHeader: React.FC<DispatchHeroHeaderProps> = ({
   return (
     // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
     <View style={[styles.surface, compact && styles.surfaceCompact]} collapsable={false}>
-      <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
+      {/* Complete is the normal state and is not said; every other state keeps its tag. */}
+      {status.kind !== 'positive' ? (
+        <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
+      ) : null}
 
       {imported ? <ImportedTag testID="dispatch-imported-tag" /> : null}
 

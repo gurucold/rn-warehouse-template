@@ -78,7 +78,6 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
     padding: space.xl,
-    minHeight: 400,
     gap: space.md,
     backgroundColor: t.background.base,
   },

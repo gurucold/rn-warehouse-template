@@ -385,9 +385,9 @@ export const components = {
       print: 'Print GRN',
     },
     dispatch: {
-      deleteNumberedTitle: 'Delete Dispatch {{number}}?',
-      deleteThisTitle: 'Delete this Dispatch?',
-      delete: 'Delete Dispatch',
+      deleteNumberedTitle: 'Delete dispatch {{number}}?',
+      deleteThisTitle: 'Delete this dispatch?',
+      delete: 'Delete dispatch',
       print: 'Print Dispatch',
     },
     invoice: {
