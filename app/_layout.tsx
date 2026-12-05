@@ -303,9 +303,14 @@ export const createNavigationTheme = (t: ThemeTokens) => {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const splashImage = require('../assets/splash-icon-1024.png') as ImageSourcePropType;
 
+// Before the store is rehydrated the saved language is not known, and the start does not wait for it:
+// the splash is then spoken in both languages (WH-356).
+const loadingInBothLanguages = () =>
+  [translate('nav.loading', undefined, 'gu'), translate('nav.loading', undefined, 'en')].join(', ');
+
 // Splash/loading screen. Shown before the store is rehydrated, so it matches
 // the build-time native splash rather than a user-chosen brand.
-const SplashScreen = () => (
+const SplashScreen = ({ languageUnread = false }: { languageUnread?: boolean }) => (
   <View
     style={{
       flex: 1,
@@ -314,7 +319,7 @@ const SplashScreen = () => (
       backgroundColor: buildSplashBackground,
     }}
     accessible
-    accessibilityLabel={translate('nav.loading')}
+    accessibilityLabel={languageUnread ? loadingInBothLanguages() : translate('nav.loading')}
   >
     <Image
       source={splashImage}
@@ -1030,7 +1035,7 @@ function RootLayout() {
 
   return (
     <Provider store={store}>
-      <PersistGate loading={<SplashScreen />} persistor={persistor}>
+      <PersistGate loading={<SplashScreen languageUnread />} persistor={persistor}>
         <BootstrapApp />
         {/* Here, not in ThemedContent: the bootstrap screens (config error, server choice) show dialogs too, and the queue must not lose its host. It needs only Redux (theme). */}
         <AlertHost />
