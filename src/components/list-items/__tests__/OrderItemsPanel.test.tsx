@@ -49,9 +49,14 @@ async function draw(expanded = true) {
   for (let i = 0; i < 5; i += 1) await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
 }
 
+let warned: jest.SpyInstance;
+let errored: jest.SpyInstance;
+
 beforeEach(() => {
   jest.clearAllMocks();
-  for (const method of ['log', 'warn', 'error'] as const) jest.spyOn(console, method).mockImplementation(() => {});
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  warned = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  errored = jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -145,8 +150,8 @@ describe('WH-450: a late answer after the panel is gone', () => {
     await act(async () => { answer({ success: true, data: { ...order, items: lines } }); });
     await flush();
     expect(onShortItems).not.toHaveBeenCalled();
-    expect(console.warn).not.toHaveBeenCalled();
-    expect(console.error).not.toHaveBeenCalled();
+    expect(warned).not.toHaveBeenCalled();
+    expect(errored).not.toHaveBeenCalled();
   });
 
   it('a late failure logs nothing and reports nothing', async () => {
@@ -158,8 +163,8 @@ describe('WH-450: a late answer after the panel is gone', () => {
     await act(async () => { fail(new Error('Network request failed')); });
     await flush();
     expect(onShortItems).not.toHaveBeenCalled();
-    expect(console.warn).not.toHaveBeenCalled();
-    expect(console.error).not.toHaveBeenCalled();
+    expect(warned).not.toHaveBeenCalled();
+    expect(errored).not.toHaveBeenCalled();
   });
 
   it('while mounted the lines show, the spinner ends and the short count is reported', async () => {
