@@ -8,6 +8,8 @@ import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { act, render, screen, userEvent, within } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { resetScreenReaderKnown } from '@/hooks/useScreenReader';
+import { Gesture, State } from 'react-native-gesture-handler';
+import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
 import { InvoiceLineItemsTab, type InvoiceLineItem } from '../InvoiceLineItemsTab';
 
 jest.mock('@/store/hooks', () => ({
@@ -104,9 +106,35 @@ describe('invoice Items table', () => {
     expect(textOf(byTestId('invoice-group-lines-lot-cumin'))).toBe(
       // The lines are the Items step's sideways table without editing: the headings and the swipe hint, the pinned
       // Dispatch column, then one row of Date | Months | Days | Qty | Charge | Labour | Tax | Amount per line.
-      'Dispatch|Date|Months|Days|Qty|Charge (₹)|Labour (₹)|Tax (%)|Amount|◂|▸|Swipe the table sideways to see more|BDG001|BDG002|10/05/26|1.5|35|10|9.00|3.00|5|₹173.25|01/06/26|2|57|20|9.00|3.00|5|₹441.00|◂|▸|Before tax ₹585.00 · Tax ₹29.25'
+      'Swipe the table sideways to see more|Dispatch|Date|Months|Days|Qty|Charge (₹)|Labour (₹)|Tax (%)|Amount|BDG001|BDG002|10/05/26|1.5|35|10|9.00|3.00|5|₹173.25|01/06/26|2|57|20|9.00|3.00|5|₹441.00|◂|▸|Before tax ₹585.00 · Tax ₹29.25'
     );
     expect(byTestId('invoice-group-row-lot-cumin')).toBeExpanded();
+  });
+
+  it('shows the swipe hint and takes it away once a lot\'s table is swiped', async () => {
+    // The real pan gesture of the table, taken as it is made, so the test can swipe it.
+    const pans: ReturnType<typeof Gesture.Pan>[] = [];
+    const makePan = Gesture.Pan.bind(Gesture);
+    jest.spyOn(Gesture, 'Pan').mockImplementation(() => {
+      const pan = makePan();
+      pans.push(pan);
+      return pan;
+    });
+    await draw(<InvoiceLineItemsTab items={[cumin1, pepper, cumin2]} />);
+    await press('invoice-group-row-lot-cumin');
+    const hint = 'Swipe the table sideways to see more';
+    expect(screen.getByText(hint)).toBeOnTheScreen();
+
+    expect(pans.length).toBeGreaterThan(0);
+    await act(async () => {
+      fireGestureHandler(pans[pans.length - 1], [
+        { state: State.BEGAN },
+        { state: State.ACTIVE, translationX: -60, velocityX: -200 },
+        { state: State.END, translationX: -60, velocityX: -200 },
+      ]);
+    });
+
+    expect(screen.queryByText(hint)).not.toBeOnTheScreen();
   });
 
   it('starts open when the invoice has one lot', async () => {
@@ -267,7 +295,7 @@ describe('invoice Items table', () => {
     expect(textOf(byTestId('invoice-lines-total'))).toBe('Total|1 item · 2 dispatch lines|99,999 bags|₹12,53,07,357.18');
     // The lines do not stack: each column is as wide as its widest text, and the table scrolls sideways.
     expect(textOf(byTestId('invoice-group-lines-lot-onion'))).toMatch(
-      /^Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|◂\|▸\|Swipe the table sideways to see more\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹6,19,17,550.00\|/
+      /^Swipe the table sideways to see more\|Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹6,19,17,550.00\|/
     );
     const number = within(byTestId('invoice-group-lines-lot-onion')).getByText('WWDG8801');
     expect(number.props.numberOfLines).toBe(1);
@@ -286,7 +314,7 @@ describe('invoice Items table', () => {
     expect(StyleSheet.flatten(amount.props.style)).toMatchObject({ textAlign: 'right' });
     expect(StyleSheet.flatten(amount.props.style).width).toBeUndefined();
     expect(textOf(byTestId('invoice-group-lines-lot-onion'))).toMatch(
-      /^Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|◂\|▸\|Swipe the table sideways to see more\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹35,48,260.00\|/
+      /^Swipe the table sideways to see more\|Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹35,48,260.00\|/
     );
   });
 
@@ -296,7 +324,7 @@ describe('invoice Items table', () => {
 
     expect(textOf(byTestId('invoice-lines-table'))).toMatch(/^Item\|Amount\|/);
     expect(textOf(byTestId('invoice-group-row-lot-cumin'))).toBe('Cumin Seed|CS/1 · 50 kg each|Rate ₹9.00 · Labour ₹3.00 · Tax 5% · 30 bags|₹614.25');
-    expect(textOf(byTestId('invoice-group-lines-lot-cumin'))).toMatch(/^Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|◂\|▸\|Swipe the table sideways to see more\|BDG001\|BDG002\|10\/05\/26\|1.5\|35\|10\|9.00\|3.00\|5\|₹173.25\|/);
+    expect(textOf(byTestId('invoice-group-lines-lot-cumin'))).toMatch(/^Swipe the table sideways to see more\|Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|BDG001\|BDG002\|10\/05\/26\|1.5\|35\|10\|9.00\|3.00\|5\|₹173.25\|/);
   });
 
   it('writes the totals in Gujarati', async () => {

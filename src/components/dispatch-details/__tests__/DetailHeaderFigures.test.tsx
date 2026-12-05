@@ -116,7 +116,7 @@ describe('header at large text (from font scale 1.5)', () => {
     mockFontScale = 2;
     await render(invoice(12345, 600));
     const total = screen.getByLabelText('Total ₹12,345.00');
-    const items = screen.getByLabelText('3 items');
+    const items = screen.getByLabelText('Items, 3');
     const tax = screen.getByLabelText('Tax ₹600.00');
     // Items and Tax share a wrapping row; the total is not in it.
     const pair = items.parent!;

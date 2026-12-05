@@ -57,7 +57,6 @@ describe('the Delete button of the Overview tab', () => {
       <InvoiceOverviewTab
         invoice_id="i1"
         invoice_number="42"
-        financial_summary={{ subtotal: 100, discount: 0, labour: 0, tax_amount: 0, total: 100 }}
         can_edit
         can_cancel
         on_cancel_invoice={onCancel}
