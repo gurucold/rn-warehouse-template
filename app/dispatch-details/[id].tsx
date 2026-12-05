@@ -20,15 +20,14 @@ import { isAbortError } from '@/hooks/useAbortableFetch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router, Stack } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
-import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/documentContent';
-import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
-import { getDispatchDetails, DispatchDetailsResponse } from '@/services/dispatch-detail-service';
+import { getDispatchDetails, type DispatchDetailsResponse } from '@/services/dispatch-detail-service';
 import { deleteDispatch } from '@/services/dispatch-service';
 import { generateDispatchPDF, pdfRefusalText } from '@/services/pdf-service';
 import { printDispatchRange, printFailureMessage } from '@/services/print-service';
@@ -48,13 +47,13 @@ import {
   DispatchGRNsTab,
   DispatchImagesTab,
   DispatchInvoicesTab,
-  TabKey,
-  DispatchImageData,
+  type TabKey,
+  type DispatchImageData,
   mapDispatchItems,
   itemTotals,
   buildInvoiceTable,
 } from '@/components/dispatch-details';
-import { ImageOverlay, ImageData } from '@/components/ImageOverlay';
+import { ImageOverlay, type ImageData } from '@/components/ImageOverlay';
 import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import { deleteDispatchImage, uploadDispatchImage } from '@/features/dispatch/services/dispatchImageService';
@@ -67,13 +66,12 @@ import { serverText } from '@/utils/serverText';
 import { loadFailureText } from '@/utils/loadFailureText';
 import { photoAddFailure } from '@/utils/photoUploadError';
 import { invoiceFileName } from '@/utils/invoiceLabel';
-import { subscribeCopyChanges } from '@/features/phone-copy/copyChanges';
-import type { EntityName } from '@/features/phone-copy/copySchema';
+import { createLogger, loggableError } from '@/utils/logger';
 
-/** The records this page reads from the phone copy: a sync that changed one of them reads the page again. */
-const DISPATCH_PAGE_KINDS: readonly EntityName[] = [
-  'goodsreceived', 'goodsreceived_trl', 'customers', 'items',
-];
+const log = createLogger('dispatch-details');
+
+/** Back while a delete runs: it does nothing. */
+const ignoreBack = (): void => undefined;
 
 /** A photo of the Images tab: it may be a frame, not a picture. */
 interface PhotoRef {
@@ -116,16 +114,12 @@ function DispatchDetailScreenOnline() {
   // State
   const [activeTab, setActiveTab] = useState<TabKey>('items');
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<DispatchDetailsResponse['data'] | null>(null);
   const [isShareLoading, setIsShareLoading] = useState(false);
   const [showPrintDialog, setShowPrintDialog] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const imageUploadRef = useRef(false);
-  // WH-299: the page was read from the phone copy, which has no invoice amounts; offline, every action needs the server.
-  const [amountsNeedServer, setAmountsNeedServer] = useState(false);
-  const fromCopyRef = useRef(false);
   const [isDeletingImage, setIsDeletingImage] = useState(false);
   // A delete is running (the ref is read by the Back key and by a second tap, the state draws the button)
   const [isDeleting, setIsDeleting] = useState(false);
@@ -175,7 +169,7 @@ function DispatchDetailScreenOnline() {
 
       // Check if request was aborted before updating state
       if (controller.signal.aborted) {
-        if (__DEV__) console.log('[DispatchDetailScreen] Request was aborted, skipping state update');
+        log.debug('Request was aborted, skipping state update');
         return;
       }
 
@@ -192,23 +186,22 @@ function DispatchDetailScreenOnline() {
     } catch (err) {
       // Ignore abort errors - they're expected when navigating away
       if (isAbortError(err)) {
-        if (__DEV__) console.log('[DispatchDetailScreen] Request was aborted');
+        log.debug('Request was aborted');
         return;
       }
-      console.error('[DispatchDetailScreen] Exception:', err);
+      log.error('Exception', loggableError(err));
       setError(tr('common.checkConnection'));
     } finally {
       // Only update loading state if not aborted
       if (!controller.signal.aborted) {
         setLoading(false);
-        setRefreshing(false);
       }
     }
   }, [id]);
 
   useEffect(() => {
     if (userProfile || (user && session)) {
-      fetchDispatchDetails();
+      void fetchDispatchDetails();
     }
 
     // Cleanup: abort any pending request on unmount
@@ -234,23 +227,12 @@ function DispatchDetailScreenOnline() {
       focusCountRef.current += 1;
       // Only refetch on subsequent focuses (not initial mount)
       if (focusCountRef.current > 1) {
-        fetchDispatchDetails();
+        void fetchDispatchDetails();
       }
       return () => {
         focusedRef.current = false;
       };
     }, [fetchDispatchDetails])
-  );
-
-  // A sync that changed what this page shows: read it again at once (WH-299, Product's PR9).
-  const fetchDetailsRef = useRef(fetchDispatchDetails);
-  fetchDetailsRef.current = fetchDispatchDetails;
-  useEffect(
-    () =>
-      subscribeCopyChanges(({ kinds }) => {
-        if (fromCopyRef.current && DISPATCH_PAGE_KINDS.some(kind => kinds.has(kind))) void fetchDetailsRef.current();
-      }),
-    []
   );
 
   // Handle GRN navigation
@@ -361,11 +343,12 @@ function DispatchDetailScreenOnline() {
             [{ text: tr('common.close') }]
           );
         } else {
-          showAlert(tr('dispatch.details.deleteFailedTitle'), serverText(result.error || result.message, tr('dispatch.details.tryAgain'), { write: true, form: true, delete: true }));
+          // An empty error text falls back to the message, as before.
+          showAlert(tr('dispatch.details.deleteFailedTitle'), serverText(result.error?.length ? result.error : result.message, tr('dispatch.details.tryAgain'), { write: true, form: true, delete: true }));
         }
       }
     } catch (error) {
-      console.error('[DispatchDetailScreen] Error deleting dispatch:', error);
+      log.error('Error deleting dispatch', loggableError(error));
       showAlert(tr('dispatch.details.deleteFailedTitle'), tr('common.checkConnection'));
     } finally {
       isDeletingRef.current = false;
@@ -380,7 +363,7 @@ function DispatchDetailScreenOnline() {
 
     setIsShareLoading(true);
     try {
-      if (__DEV__) console.log('[DispatchDetailScreen] Generating PDF for Dispatch:', data.dispatch.disp_no);
+      log.debug('Generating PDF for dispatch', data.dispatch.disp_no);
 
       // Generate PDF
       const pdfResult = await generateDispatchPDF(data.dispatch.disp_no, data.dispatch.id);
@@ -395,7 +378,7 @@ function DispatchDetailScreenOnline() {
         return;
       }
 
-      if (__DEV__) console.log('[DispatchDetailScreen] PDF generated, downloading and sharing...');
+      log.debug('PDF generated, downloading and sharing');
 
       // Download and share
       const shareResult = await downloadAndSharePDF(
@@ -407,7 +390,7 @@ function DispatchDetailScreenOnline() {
         showAlert(tr('dispatch.details.shareFailedTitle'), tr('dispatch.details.tryAgain'));
       }
     } catch (error) {
-      console.error('[DispatchDetailScreen] Share PDF error:', error);
+      log.error('Share PDF error', loggableError(error));
       showAlert(tr('dispatch.details.shareFailedTitle'), tr('dispatch.details.tryAgain'));
     } finally {
       setIsShareLoading(false);
@@ -430,7 +413,8 @@ function DispatchDetailScreenOnline() {
     const convertedImages: ImageData[] = shown.map((img) => ({
       id: img.id,
       imageUrl: img.image_url,
-      fileName: img.file_name || 'image.jpg',
+      // An empty file name gets the default too.
+      fileName: img.file_name?.length ? img.file_name : 'image.jpg',
       fileSize: 0,
       mimeType: 'image/jpeg',
       uploadTimestamp: new Date().toISOString(),
@@ -469,7 +453,7 @@ function DispatchDetailScreenOnline() {
                 message={error}
                 onRetry={() => {
                   setLoading(true);
-                  fetchDispatchDetails();
+                  void fetchDispatchDetails();
                 }}
                 retryAccessibilityLabel={tr('dispatch.details.retryLoad')}
                 secondaryActionLabel={tr('common.goBack')}
@@ -591,7 +575,7 @@ function DispatchDetailScreenOnline() {
   };
 
   // Prepare images for DispatchImagesTab (use processed_images with signed URLs)
-  const dispatchImages: DispatchImageData[] = (dispatch.processed_images || []).map((img: { id: string; image_url: string; file_name?: string; needs_connection?: boolean }) => ({
+  const dispatchImages: DispatchImageData[] = (dispatch.processed_images ?? []).map((img: { id: string; image_url: string; file_name?: string; needs_connection?: boolean }) => ({
     id: img.id,
     image_url: img.image_url,
     file_name: img.file_name,
@@ -628,7 +612,7 @@ function DispatchDetailScreenOnline() {
         kind="dispatch"
         // Back always works; while a delete runs it does nothing, or warns first when the server is asked what became
         // of a delete that got no answer
-        onBack={isCheckingDelete ? leaveWhileChecking : isDeleting ? () => {} : undefined}
+        onBack={isCheckingDelete ? leaveWhileChecking : isDeleting ? ignoreBack : undefined}
         titleLine={titleLine}
         subtitle={customerName}
         headingLabel={headingLabel}
@@ -684,9 +668,9 @@ function DispatchDetailScreenOnline() {
               // Once the dispatch is deleted there is nothing left to edit or delete
               can_edit={canUpdate && !isDeleted && dispatch.imported !== true}
               can_delete={canDelete && !isDeleted && dispatch.imported !== true}
-              onDelete={handleDeleteDispatch}
+              onDelete={() => void handleDeleteDispatch()}
               is_deleting={isDeleting}
-              onSharePDF={handleSharePDF}
+              onSharePDF={() => void handleSharePDF()}
               is_share_loading={isShareLoading}
               onPrint={canPrint ? handlePrint : undefined}
             />
@@ -711,7 +695,7 @@ function DispatchDetailScreenOnline() {
             <DispatchImagesTab
               images={dispatchImages}
               onImagePress={handleImagePress}
-              onUpload={canUpdate && dispatch.imported !== true ? handleAddImage : undefined}
+              onUpload={canUpdate && dispatch.imported !== true ? () => void handleAddImage() : undefined}
               isUploading={isUploadingImage}
               onDelete={canUpdate && dispatch.imported !== true ? handleDeleteImage : undefined}
               isDeleting={isDeletingImage}
@@ -719,7 +703,7 @@ function DispatchDetailScreenOnline() {
           )}
 
           {activeTab === 'invoices' && (
-            <DispatchInvoicesTab invoices={invoiceTable} onViewInvoice={handleViewInvoice} amountsNeedConnection={amountsNeedServer} />
+            <DispatchInvoicesTab invoices={invoiceTable} onViewInvoice={handleViewInvoice} />
           )}
         </View>
         </DocumentContent>
