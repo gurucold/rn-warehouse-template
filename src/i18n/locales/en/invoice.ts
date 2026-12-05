@@ -161,6 +161,11 @@ export const invoice = {
     colQty: 'Qty',
     // Under the heading of the line table, which scrolls sideways (owner decision 2026-10-19).
     swipeHint: 'Swipe the table sideways to see more',
+    // WH-511 (Design): at the top of the step when some of the GRN's dispatches went to another customer. {{count}} is a count.
+    otherCustomerDispatches: {
+      one: '{{count}} dispatch from this GRN went to another customer and is not on this invoice.',
+      other: '{{count}} dispatches from this GRN went to another customer and are not on this invoice.',
+    },
     // Placeholder of an (all lines) field when the lines do not all have the same rate.
     mixed: 'Mixed',
     allDispatches: 'All dispatches',
@@ -307,6 +312,8 @@ export const invoice = {
     totalUnmatched: "The server's total is {{current}}. Open the invoice again to see its figures.",
     // D12: a looked-up rate changed since the form opened; the figures on the lines are now the new ones.
     ratesChanged: 'The rates changed since you opened this invoice. Check the new figures.',
+    // WH-511 (Design): the save names one dispatch line it refused. {{dispatch}} is the dispatch number (an identifier).
+    dispatchLineChanged: 'Dispatch {{dispatch}} changed after this invoice was started. Close the invoice and start it again.',
   },
   // The dialog after an invoice is saved
   success: {

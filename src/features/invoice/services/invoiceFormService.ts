@@ -82,6 +82,16 @@ const isOneTime = (pricingMode: unknown): boolean => String(pricingMode ?? '').t
 
 type RpcClient = Awaited<ReturnType<typeof getAuthenticatedClient>>;
 
+/**
+ * WH-511: `other_customer_dispatches` of the invoice form's preview: how many of the GRN's dispatches not billed yet went to
+ * another customer (the server leaves their lines out). 0 when there are none, or the server does not send it.
+ */
+function otherCustomerDispatchesOf(answer: unknown): number {
+  if (typeof answer !== 'object' || answer === null || !('other_customer_dispatches' in answer)) return 0;
+  const count = answer.other_customer_dispatches;
+  return typeof count === 'number' && Number.isInteger(count) && count > 0 ? count : 0;
+}
+
 /** A money value the server sent, as a number; null when it sent none. */
 function serverAmount(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -227,6 +237,8 @@ const ACTED_ON_REASONS: ReadonlySet<string> = new Set([
   REFUSAL.NUMBER_OUT_OF_RANGE,
   // WH-205: no GST details saved yet; the form words it by the person's role.
   REFUSAL.GST_DETAILS_REQUIRED,
+  // WH-511: the save names the dispatch line it refused (`dispatch_no`, `disp_trl_id`).
+  REFUSAL.DISPATCH_LINE_CHANGED,
 ]);
 function actedOnRefusal(answer: unknown): ServerRefusal | undefined {
   const refusal = refusalOf(answer);
@@ -558,6 +570,9 @@ export const loadInvoiceFormData = async (
       'MONTHLY';
     const isOneTimeCharge = isOneTime(rawPricingMode);
 
+    // WH-511: the GRN's dispatches to another customer, whose lines the server left out (absent from an older server).
+    const otherCustomerDispatches = otherCustomerDispatchesOf(responseData);
+
     // Transform header to mobile format
     const header = {
       customer_id: headerData.customer_id,
@@ -566,6 +581,7 @@ export const loadInvoiceFormData = async (
       gr_no: headerData.grn_no,
       one_time_charge: isOneTimeCharge,
       ...(rule ? { charging: rule } : {}),
+      ...(otherCustomerDispatches > 0 ? { other_customer_dispatches: otherCustomerDispatches } : {}),
     };
 
     // Transform items to include temp_id and mobile-specific fields

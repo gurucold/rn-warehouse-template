@@ -166,6 +166,12 @@ export const invoice: Translation<typeof source> = {
     colQty: 'નંગ',
     // Draft for the owner's wording review (tweak 2026-10-19): the line table scrolls sideways.
     swipeHint: 'વધુ જોવા માટે ટેબલને બાજુમાં સરકાવો',
+    // WH-511 (Design): one form for both; {{count}} is a count (Gujarati digits). The customer is વેપારી, as everywhere
+    // (consistency.gu; Design's draft said ગ્રાહકને, and the existing word wins by Design's standing rule).
+    otherCustomerDispatches: {
+      one: 'આ આવક પાવતીની {{count}} જાવક બીજા વેપારીને ગઈ છે; તે આ ઇન્વૉઇસમાં નથી.',
+      other: 'આ આવક પાવતીની {{count}} જાવક બીજા વેપારીને ગઈ છે; તે આ ઇન્વૉઇસમાં નથી.',
+    },
     // Placeholder of an (all lines) field when the lines do not all have the same rate.
     mixed: 'જુદા જુદા',
     allDispatches: 'બધી જાવક',
@@ -316,6 +322,8 @@ export const invoice: Translation<typeof source> = {
     totalUnmatched: 'સર્વર પ્રમાણે કુલ રકમ {{current}} છે. તેની રકમો જોવા ઇન્વૉઇસ ફરી ખોલો.',
     // Gujarati draft (glossary): the rates changed after the invoice was opened; the lines now show the new ones.
     ratesChanged: 'આ ઇન્વૉઇસ ખોલ્યા પછી દર બદલાયા છે. નવી રકમો તપાસો.',
+    // WH-511 (Design): {{dispatch}} is the dispatch number (an identifier, 0-9).
+    dispatchLineChanged: 'જાવક {{dispatch}} આ ઇન્વૉઇસ શરૂ કર્યા પછી બદલાઈ છે. ઇન્વૉઇસ બંધ કરી ફરી શરૂ કરો.',
   },
   // The dialog after an invoice is saved
   success: {
