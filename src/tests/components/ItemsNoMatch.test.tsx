@@ -45,7 +45,7 @@ const ITEMS = [
 ];
 const listOf = (data: unknown[], total = data.length) => ({ success: true, message: '', data, pagination: { total_count: total } });
 const type = async (text: string) => {
-  const field = screen.getByLabelText('Search by name, packaging or description');
+  const field = screen.getByLabelText('Search item or packaging');
   await user.clear(field);
   await user.type(field, text);
   await act(async () => { await jest.advanceTimersByTimeAsync(300); });
