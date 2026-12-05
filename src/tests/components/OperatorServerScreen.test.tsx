@@ -47,7 +47,7 @@ beforeEach(() => {
 it('signed in: header title, Back, the server in use and no language switch', async () => {
   await render(<OperatorServerScreen />);
   expect(screen.getByText('Change warehouse server')).toBeOnTheScreen();
-  expect(screen.getByText('Back')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
   expect(lastProps()).toMatchObject({ current: mockServer, hideLanguage: true, underHeader: true });
   // One Back only: the component gets no cancel handler.
   expect(lastProps().onCancel).toBeUndefined();
@@ -66,6 +66,6 @@ it('signed out: a header with Back but no title, and the component keeps its own
 it('with nothing to go back to: the plain component, no header', async () => {
   jest.mocked(router.canGoBack).mockReturnValue(false);
   await render(<OperatorServerScreen />);
-  expect(screen.queryByText('Back', hidden)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText('Back', hidden)).not.toBeOnTheScreen();
   expect(lastProps().current).toBeUndefined();
 });

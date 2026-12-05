@@ -153,12 +153,17 @@ describe('labels inside bordered controls', () => {
   });
 
   it('the header back button holds its Gujarati label to one line', async () => {
-    await render(<HeaderBackButton />);
-    expect(screen.getByText(/^/).props.numberOfLines).toBeUndefined();
+    // Only a control with its own word shows text; going back is the arrow alone (WH-473).
+    await render(<HeaderBackButton label={t('common.close')} />);
+    expect(screen.getByText(t('common.close')).props.numberOfLines).toBeUndefined();
     await screen.unmount();
     setLanguage('gu');
+    await render(<HeaderBackButton label={t('common.close')} />);
+    expect(screen.getByText(t('common.close')).props.numberOfLines).toBe(1);
+    await screen.unmount();
     await render(<HeaderBackButton />);
-    expect(screen.getByText(/^/).props.numberOfLines).toBe(1);
+    expect(screen.getByRole('button', { name: t('common.back') })).toBeOnTheScreen();
+    expect(screen.queryByText(t('common.back'), { includeHiddenElements: true })).not.toBeOnTheScreen();
   });
 });
 

@@ -177,6 +177,6 @@ describe('G-53: the back control', () => {
     expect(options.headerTitleAlign).toBe('center');
     await screen.unmount();
     await render(<>{options.headerLeft()}</>);
-    expect(screen.getByText('Back')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
   });
 });

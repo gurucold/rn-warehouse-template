@@ -124,7 +124,7 @@ describe('the header and the loading state', () => {
     getUserById.mockReturnValue(new Promise(() => undefined));
     await openScreen();
     expect(screen.getByText('Change name')).toBeOnTheScreen();
-    expect(screen.getByText('Back')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
     // The old header controls are gone.
     expect(screen.queryByText('Cancel')).not.toBeOnTheScreen();
     expect(screen.queryByText('Save')).not.toBeOnTheScreen();

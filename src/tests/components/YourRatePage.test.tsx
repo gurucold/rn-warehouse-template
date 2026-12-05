@@ -54,8 +54,9 @@ describe('Your rate', () => {
     read.mockResolvedValue(answer([lot({ source: 'item' }), RICE]));
     await open();
     expect(read).toHaveBeenCalledWith('g1');
+    // The header's back control is the arrow alone, spoken "Back" (WH-473).
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
     expect(texts()).toEqual([
-      'Back',
       'Fictional Gur',
       'GRN WM0001, goods received on 01/10/26',
       'YOUR RATE',
