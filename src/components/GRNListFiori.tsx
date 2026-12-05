@@ -13,7 +13,7 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMe
 import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
-  FlattenedItem,
+  type FlattenedItem,
   flattenSections,
   getItemType,
   DEFAULT_LIST_CONFIG,
@@ -28,8 +28,8 @@ import {
   countReceipts,
   getGRNListPage,
   withReceiptPages,
-  GRNItem,
-  GRNListResponse,
+  type GRNItem,
+  type GRNListResponse,
 } from '@/services/grn-service';
 import { syncNow } from '@/features/phone-copy/syncEngine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
@@ -42,7 +42,7 @@ import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
 import { useReloadWhenVerified } from '@/hooks/useReloadWhenVerified';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
-import PrintJobsBottomSheet, { PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
+import PrintJobsBottomSheet, { type PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
 import { printGRNRange, printFailureMessage } from '@/services/print-service';
 import { getGRNStockStatus, type GRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { grnLineKey } from '@/features/grn/utils/grnLineKey';
@@ -81,6 +81,8 @@ import { grnLinesHidden } from '@/features/filters/configs/grn';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters/components/HighlightedText';
 
 // Styles
@@ -127,7 +129,7 @@ const stockText = (stock: number, qty: number, packaging?: string | null) =>
     : nb(formatPackages(stock, packaging));
 
 /** Whole kilograms, as the column always showed. A line without a weight has none to show or say. */
-const kgEachOf = (item: GRNItem) => Math.round(item.weight || 0);
+const kgEachOf = (item: GRNItem) => Math.round(item.weight ?? 0);
 
 // Type for grouped GRN data
 interface GRNGroupData {
@@ -216,7 +218,8 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
             const item = row.original;
             const status = stockStatusFor(item.stock, item.qty);
             const weight = kgUnder ? formatWeightEach(kgEachOf(item)) : null;
-            const mark = item.package_mark || null;
+            // An empty mark is no mark: it draws nothing.
+            const mark = item.package_mark ?? null;
             return (
               <>
                 <Text style={table.primary}>{item.item_name}</Text>
@@ -261,10 +264,11 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
           cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.stock || 0)}</Text>,
         }),
       ]),
-    // kgText reads only its argument.
-    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles]
+    // kgText reads only its argument; the bags heading names the packing of these lines.
+    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items]
   );
-  const grid = useAppTable({ data: items, columns, getRowId: (item, index) => item.grn_item_id || `${item.id}-${index}` });
+  // A line with no id of its own (an empty one counts as none) is told apart by its place.
+  const grid = useAppTable({ data: items, columns, getRowId: (item, index) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`) });
 
   return (
     <DataTable
@@ -354,7 +358,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   // the total weight, an exception to style guide 12.3 (WH-58); the open table has each line's "Kg each".
   const totalQty = group.items.reduce((sum, item) => sum + (item.qty || 0), 0);
   const totalStock = group.items.reduce((sum, item) => sum + (item.stock || 0), 0);
-  const totalWeight = group.items.reduce((sum, item) => sum + (item.qty || 0) * (item.weight || 0), 0);
+  const totalWeight = group.items.reduce((sum, item) => sum + (item.qty || 0) * (item.weight ?? 0), 0);
 
   // One level colours the box, the badge and the number (style guide 3.5, WH-57 and WH-58). The lines keep their own tags.
   const valueLevel = getStockValueLevel(totalStock, totalQty);
@@ -599,6 +603,9 @@ GRNCardFiori.displayName = 'GRNCardFiori';
 // ============================================================================
 // MAIN COMPONENT
 // ============================================================================
+/** Loads a page of the list (`fetchGRNItems` in GRNListFiori). */
+type FetchGRNItems = (offset?: number, append?: boolean, keepPlace?: boolean) => Promise<void>;
+
 interface GRNListFioriProps {
   /** Open the list showing this range of GRN numbers (print-range links). Replaces any filters. */
   initialNumberRange?: { from?: string; to?: string };
@@ -616,8 +623,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const isCustomerAccount = userProfile?.role === 'customer';
   const assignedCustomerIds = useMemo(
     () =>
-      userProfile?.assignedCustomerIds ||
-      userProfile?.assignedCustomers?.map(customer => customer.id) ||
+      userProfile?.assignedCustomerIds ??
+      userProfile?.assignedCustomers?.map(customer => customer.id) ??
       [],
     [userProfile]
   );
@@ -676,10 +683,13 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // A print-range link opens the list on exactly that range.
   const initialFrom = initialNumberRange?.from;
   const initialTo = initialNumberRange?.to;
+  // Only when the link's range changes: the latest `apply` is kept in a ref, so a new one does not apply it again.
+  const applyFilters = useRef(filters.apply);
+  useLayoutEffect(() => {
+    applyFilters.current = filters.apply;
+  });
   useEffect(() => {
-    if (initialFrom || initialTo) filters.apply({ numberRange: { from: initialFrom, to: initialTo } });
-    // Only when the link's range changes.
-
+    if (initialFrom || initialTo) applyFilters.current({ numberRange: { from: initialFrom, to: initialTo } });
   }, [initialFrom, initialTo]);
 
   /**
@@ -704,13 +714,13 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const latestRequest = useRef(0);
   // The rows loaded so far, in the unit the facility pages by (receipts or lines): what a refresh asks for.
   const loadedCount = useRef(0);
-  loadedCount.current = currentOffset;
   // What a quiet re-read looks at when it comes to be done, as of the latest render.
   const anchoredRef = useRef(anchored);
   const shownData = useRef(data);
   const phoneCopyShown = useRef(fromPhoneCopy);
   const busy = useRef(true);
   useLayoutEffect(() => {
+    loadedCount.current = currentOffset;
     anchoredRef.current = anchored;
     shownData.current = data;
     phoneCopyShown.current = fromPhoneCopy;
@@ -769,6 +779,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // `keepPlace`: a refresh when the screen comes back into view. The rows on screen stay until the answer, the list
   // is not scrolled to the top (the person was reading it), and it asks for as many rows as are loaded (at least a
   // first page), so the answer replaces them all and the place is not lost when the list is longer than a page.
+  // The newest fetch is also kept in a ref: a fetch that has to ask for the first page again, and the return to the
+  // screen below, call the one in force then.
+  const fetchGRNItemsRef = useRef<FetchGRNItems | null>(null);
   const fetchGRNItems = useCallback(async (offset = 0, append = false, keepPlace = false) => {
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify(request);
@@ -788,7 +801,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       // The next page would come from somewhere else than the first (phone copy or server): drop the pages and ask
       // for the first again, with no error (WH-299, one source per screen).
       if (result.copyRestart) {
-        void fetchGRNItems();
+        void fetchGRNItemsRef.current?.();
         return;
       }
       // The Invoicing filter cannot be answered yet: no rows, and the list says why in their place.
@@ -813,7 +826,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         // arrived while the list was open): the offset means something else now. Start again from the first page.
         if (append && unit !== pageUnit.current) {
           pageUnit.current = unit;
-          void fetchGRNItems();
+          void fetchGRNItemsRef.current?.();
           return;
         }
         pageUnit.current = unit;
@@ -850,7 +863,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         }
       } else {
         // Keep the server message for support; show plain words to the user
-        logger.warn('Load failed:', result.error || result.message);
+        logger.warn('Load failed:', result.error ?? result.message);
         showLoadFailure(append, requestKey);
       }
     } catch (error) {
@@ -865,23 +878,27 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       }
     }
   }, [assignedCustomerIds, request, isCustomerAccount, showLoadFailure, quiet]);
+  useLayoutEffect(() => {
+    fetchGRNItemsRef.current = fetchGRNItems;
+  });
 
   // Any change of filter, search or sort is a new first page; so is the moment the Invoicing filter starts or stops
   // having to wait.
   useEffect(() => {
     setCurrentOffset(0);
-    fetchGRNItems();
+    void fetchGRNItems();
   }, [fetchGRNItems, invoiceFilterWaits]);
 
   // The list reads again when the screen comes back into view (after a GRN was created, edited or deleted, or
   // goods were dispatched): the first focus is the mount, which the effect above loads. A failed refresh keeps
   // the rows on screen under the "last updated" strip.
-  const fetchGRNItemsRef = useRef(fetchGRNItems);
-  fetchGRNItemsRef.current = fetchGRNItems;
   // The filter request of the latest render, and the one in force when the screen was left: a request that changed
   // meanwhile (Sort and filter) was loaded from the first page by the effect above, so it is not read again here.
-  const requestKeyRef = useRef('');
-  requestKeyRef.current = JSON.stringify(request);
+  const requestKey = JSON.stringify(request);
+  const requestKeyRef = useRef(requestKey);
+  useLayoutEffect(() => {
+    requestKeyRef.current = requestKey;
+  });
   const requestWhenLeftRef = useRef<string | null>(null);
   useFocusEffect(
     useCallback(() => {
@@ -890,7 +907,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       if (whenLeft !== null && whenLeft === requestKeyRef.current) {
         // Rows of the phone copy are read again quietly, keeping their place (WH-299).
         if (phoneCopyShown.current) quiet.markDue();
-        else void fetchGRNItemsRef.current(0, false, true);
+        else void fetchGRNItemsRef.current?.(0, false, true);
       }
       quiet.setFocused(true);
       return () => {
@@ -949,19 +966,19 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     if (!fromPhoneCopy) {
-      fetchGRNItems();
+      void fetchGRNItems();
       return;
     }
     // Rows of the phone copy: bring the copy up to date, then read it (a sync that cannot run changes nothing).
     void syncNow('pull-to-refresh')
       .catch(() => undefined)
-      .then(() => fetchGRNItemsRef.current());
+      .then(() => fetchGRNItemsRef.current?.());
   }, [fetchGRNItems, fromPhoneCopy]);
 
   const handleLoadMore = useCallback(() => {
     if (!data?.pagination.has_more || loadingMore || loading) return;
     setLoadMoreFailed(false);
-    fetchGRNItems(currentOffset, true);
+    void fetchGRNItems(currentOffset, true);
   }, [data, loadingMore, loading, fetchGRNItems, currentOffset]);
 
   // Reaching the end of the list asks for the next page, but not again right after one failed: the footer's
@@ -985,11 +1002,12 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   }, []);
 
   // Group items - by date when sorting by date, or flat list when sorting by GRN No
+  const dataItems = data?.items;
   const flattenedData = useMemo((): FlattenedItem<GRNGroupData>[] => {
-    if (!data?.items) return [];
+    if (!dataItems) return [];
 
     // Consolidate items into GRN groups
-    const groups = data.items.reduce((acc, item) => {
+    const groups = dataItems.reduce((acc, item) => {
       // A missing field means a malformed row. An empty number is a real receipt
       // (older data can hold one) and must stay visible so it can be opened and fixed.
       if (item.gr_no == null) {
@@ -998,10 +1016,12 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         }
         return acc;
       }
-      const key = `${item.grn_id || item.id}_${item.gr_no}`;
+      // A line with no GRN id (none, or an empty one) is grouped by its own id.
+      const grnId = item.grn_id?.length ? item.grn_id : item.id;
+      const key = `${grnId}_${item.gr_no}`;
       if (!acc[key]) {
         acc[key] = {
-          grnId: item.grn_id || item.id,
+          grnId,
           grNo: item.gr_no,
           date: item.date,
           registration: item.registration ?? undefined,
@@ -1046,11 +1066,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     });
 
     return flattenSections(sections, (group) => `${group.grnId}_${group.grNo}`);
-  }, [data?.items, sortedByNumber]);
+  }, [dataItems, sortedByNumber]);
 
   const handleRetry = useCallback(() => {
     setLoadError(false);
-    fetchGRNItems();
+    void fetchGRNItems();
   }, [fetchGRNItems]);
 
   const hasMore = Boolean(data?.pagination.has_more);
@@ -1127,6 +1147,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // No rows on screen: a failed first page, new filter, or reload of a request that had none is the error state.
   const showsLoadError = !invoiceFilterWaits && !showsSkeleton && !hasRows && (loadError || refreshError);
   useReloadWhenVerified(showsLoadError, handleRetry);
+  const showsRows = !showsSkeleton && hasRows;
+  // New results load over the rows on screen (a filter, sort or search changed).
+  const reloading = loading && !refreshing && data !== null;
+  // Over the cards the header scrolls away; while new results load it stays (WH-441).
+  const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
   // The header, search field and filter bar are shown in every state, so a search
   // or filter can always be changed or cleared, also while loading or when nothing matches.
@@ -1137,12 +1162,24 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       filters={filters}
       loading={loading}
       onRefresh={onRefresh}
-      busy={loading && !refreshing && data !== null}
+      busy={reloading}
       expand={{ expanded: open.all, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
+      onSearchInUseChange={scrollAway.onSearchInUseChange}
     >
       {subHeader}
     </FilteredListHeader>
   );
+  // A refresh failed: the GRNs loaded before stay, with Try again (§14.9); in view while the header is away.
+  const between = showsRows && refreshError ? (
+    <StaleListStrip
+      title={translate('lists.grn.staleTitle')}
+      text={translate('lists.grn.staleText', { time: formatLoadedAt(loadedAt) })}
+      retryLabel={translate('lists.grn.retryRefresh')}
+      onRetry={onRefresh}
+      retrying={refreshing}
+      testID="grn-stale-strip"
+    />
+  ) : null;
 
   let content: React.ReactNode;
   if (invoiceFilterWaits) {
@@ -1162,22 +1199,10 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
     content = <ListSkeleton count={5} metricsCount={3} />;
-  } else if (hasRows) {
+  } else if (showsRows) {
     content = (
-      <>
-        {/* A refresh failed: the GRNs loaded before stay, with Try again (§14.9) */}
-        {refreshError ? (
-          <StaleListStrip
-            title={translate('lists.grn.staleTitle')}
-            text={translate('lists.grn.staleText', { time: formatLoadedAt(loadedAt) })}
-            retryLabel={translate('lists.grn.retryRefresh')}
-            onRetry={onRefresh}
-            retrying={refreshing}
-            testID="grn-stale-strip"
-          />
-        ) : null}
-        {/* A touch on the list holds a quiet re-read, a press on a row included. */}
-        <View style={styles.listHold} {...quiet.touchHandlers}>
+      // A touch on the list holds a quiet re-read, a press on a row included.
+      <View style={styles.listHold} {...quiet.touchHandlers}>
         <FlashList
           key={listEpoch}
           ref={listRef}
@@ -1186,6 +1211,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           // the rows in view where they are.
           maintainVisibleContentPosition={{ disabled: !anchored }}
           {...quiet.scrollHandlers}
+          onScroll={scrollAway.onScroll}
           renderItem={renderItem}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
           getItemType={getItemType}
@@ -1203,11 +1229,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           }
           onEndReached={handleEndReached}
           onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
-          contentContainerStyle={styles.listContent}
+          // While the header lies over the cards they start that much lower inside, so none moves.
+          contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           showsVerticalScrollIndicator={false}
         />
-        </View>
-      </>
+      </View>
     );
   } else if (showsLoadError) {
     content = (
@@ -1239,7 +1265,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       style={[styles.container, { marginBottom: keyboardLift }]}
       overlays={<PrintJobsBottomSheet ref={printJobsBottomSheetRef} />}
     >
-      {header}
+      <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
       {content}
 
       {/* Create GRN (floating action button, guide 14.1) */}

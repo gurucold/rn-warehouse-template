@@ -18,8 +18,8 @@
  */
 
 import { createLogger } from '@/utils/logger';
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { View, Text, StyleSheet, RefreshControl } from 'react-native';
+import React, { useState, useEffect, useCallback, useLayoutEffect, useRef, useMemo } from 'react';
+import { View, Text, RefreshControl } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { ActivityIndicator } from 'react-native-paper';
 import { router, useFocusEffect } from 'expo-router';
@@ -27,15 +27,15 @@ import { ListSkeleton } from '@/components/skeletons';
 
 // Types and utilities
 import {
-  FlattenedItem,
+  type FlattenedItem,
   flattenSections,
   getItemType,
   DEFAULT_LIST_CONFIG,
-  SectionData,
+  type SectionData,
 } from './types';
 
 // Services
-import { getAssignedCustomerInvoices, getInvoicesList, Invoice } from '@/services/invoice-service';
+import { getAssignedCustomerInvoices, getInvoicesList, type Invoice } from '@/services/invoice-service';
 
 // Components
 import { MemoizedInvoiceItem } from '@/components/list-items';
@@ -50,7 +50,7 @@ import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
-import PrintJobsBottomSheet, { PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
+import PrintJobsBottomSheet, { type PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
 import { SheetScreen } from '@/components/common/sheetBehind';
 import { printInvoiceRange, printFailureMessage } from '@/services/print-service';
 import { printSkippedNote } from '@/features/gst/printSkipped';
@@ -65,6 +65,8 @@ import { INVOICE_FILTERS } from '@/features/filters/configs';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 import { formatCount, formatNumber, formatSectionDate, formatTime } from '@/utils/formatters';
 import { t as translate } from '@/i18n';
@@ -74,7 +76,7 @@ import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from './ListLoad
 
 // Theme
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
+import { fontWeight, layout, radius, space, typography, trackedText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
 import { FAB_CLEARANCE } from '@/components/ui/Fab';
@@ -144,7 +146,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   const showPayment = usePaymentsVisible();
   const { canManageOrders: isWarehouseRole, assignedCustomerIds } = useRoleBasedAccess();
   const assignedCustomerNames = useMemo(
-    () => Object.fromEntries((userProfile?.assignedCustomers || []).map(customer => [customer.id, customer.name])),
+    () => Object.fromEntries((userProfile?.assignedCustomers ?? []).map(customer => [customer.id, customer.name])),
     [userProfile?.assignedCustomers]
   );
   const canCreateInvoice = canCreate;
@@ -210,7 +212,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   }, []);
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
-  const fetchInvoices = useCallback(async (offset: number = 0, append: boolean = false, fresh: boolean = false) => {
+  const fetchInvoices = useCallback(async (offset = 0, append = false, fresh = false) => {
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify(request);
     try {
@@ -262,7 +264,9 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   // whose callback changes while the screen is focused, which would count a filter
   // change as a return to the screen and load twice.
   const fetchInvoicesRef = useRef(fetchInvoices);
-  fetchInvoicesRef.current = fetchInvoices;
+  useLayoutEffect(() => {
+    fetchInvoicesRef.current = fetchInvoices;
+  });
   // The list is mounted by its screen, so it starts focused; a blur says otherwise.
   const screenFocusedRef = useRef(true);
   const blurredRef = useRef(false);
@@ -277,7 +281,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
       return;
     }
     setCurrentOffset(0);
-    fetchInvoices(0, false);
+    void fetchInvoices(0, false);
   }, [fetchInvoices]);
 
   // Set by the first tap on "Create invoice" until the list is in front again:
@@ -317,7 +321,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   const handleLoadMore = useCallback(() => {
     if (!isLoadingMore && hasMore && !isLoading) {
       setLoadMoreFailed(false);
-      fetchInvoices(currentOffset, true);
+      void fetchInvoices(currentOffset, true);
     }
   }, [isLoadingMore, hasMore, isLoading, currentOffset, fetchInvoices]);
 
@@ -341,6 +345,9 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
     dispatch(resetInvoiceForm());
     router.push('/invoice-form/step1');
   }, [dispatch, userProfile?.role]);
+  const onCreateInvoicePress = useCallback(() => {
+    void handleCreateInvoice();
+  }, [handleCreateInvoice]);
 
   // Print: the same dialog as the GRN list. A job sent is a short confirmation; a failure is thrown, so the dialog stays open
   // and shows it; an unconfirmed job closes the dialog with a dialog of its own (never sent again on a guess).
@@ -461,8 +468,23 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   // ============================================================================
 
   const showsSkeleton = isLoading && invoices.length === 0;
+  const showsRows = !showsSkeleton && invoices.length > 0;
   const showsLoadError = !showsSkeleton && invoices.length === 0 && loadError;
   useReloadWhenVerified(showsLoadError, handleRefresh);
+  // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
+  const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
+
+  // A refresh failed: the invoices loaded before stay, with Try again (§14.9); in view while the header is away.
+  const between = showsRows && refreshError ? (
+    <StaleListStrip
+      title={translate('lists.invoice.staleTitle')}
+      text={translate('lists.invoice.staleText', { time: formatTime(new Date(loadedAt)) })}
+      retryLabel={translate('lists.invoice.retryRefresh')}
+      onRetry={handleRefresh}
+      retrying={isRefreshing}
+      testID="invoice-stale-strip"
+    />
+  ) : null;
 
   let content: React.ReactNode;
   if (showsSkeleton) {
@@ -470,48 +492,37 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
     // Later loads keep the rows on screen while the new ones arrive.
     // One wide block under the header stands for the amounts table (ListSkeleton has no table option).
     content = <ListSkeleton count={5} metricsCount={1} showAvatar={false} />;
-  } else if (invoices.length > 0) {
+  } else if (showsRows) {
     content = (
-      <>
-        {/* A refresh failed: the invoices loaded before stay, with Try again (§14.9) */}
-        {refreshError ? (
-          <StaleListStrip
-            title={translate('lists.invoice.staleTitle')}
-            text={translate('lists.invoice.staleText', { time: formatTime(new Date(loadedAt)) })}
-            retryLabel={translate('lists.invoice.retryRefresh')}
-            onRetry={handleRefresh}
-            retrying={isRefreshing}
-            testID="invoice-stale-strip"
-          />
-        ) : null}
       <View style={styles.listHold}>
-      <FlashList
-        ref={listRef}
-        data={flattenedData}
-        // Re-sorted lists must not stay anchored on the row that was on top before.
-        maintainVisibleContentPosition={{ disabled: true }}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        getItemType={getItemType}
-        extraData={{ canPrint, handlePrint, handleInvoicePress, words, offlineUpdatedAt }}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            colors={[t.brand.tint]}
-            tintColor={t.brand.tint}
-            progressBackgroundColor={t.surface.card}
-          />
-        }
-        onEndReached={handleEndReached}
-        onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
-        ListHeaderComponent={listHeader}
-        ListFooterComponent={ListFooter}
-        showsVerticalScrollIndicator={false}
-      />
+        <FlashList
+          ref={listRef}
+          data={flattenedData}
+          // Re-sorted lists must not stay anchored on the row that was on top before.
+          maintainVisibleContentPosition={{ disabled: true }}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          getItemType={getItemType}
+          extraData={{ canPrint, handlePrint, handleInvoicePress, words, offlineUpdatedAt }}
+          // While the header lies over the cards they start that much lower inside, so none moves.
+          contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
+          onScroll={scrollAway.onScroll}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[t.brand.tint]}
+              tintColor={t.brand.tint}
+              progressBackgroundColor={t.surface.card}
+            />
+          }
+          onEndReached={handleEndReached}
+          onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
+          ListHeaderComponent={listHeader}
+          ListFooterComponent={ListFooter}
+          showsVerticalScrollIndicator={false}
+        />
       </View>
-      </>
     );
   } else if (showsLoadError) {
     content = (
@@ -531,7 +542,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
         emptySubtitle={canCreateInvoice ? translate('lists.invoice.emptyCreator') : translate('lists.invoice.emptyViewer')}
         showCreateButton={canCreateInvoice}
         createButtonLabel={translate('lists.invoice.create')}
-        onCreatePress={handleCreateInvoice}
+        onCreatePress={onCreateInvoicePress}
       />
     );
   }
@@ -543,8 +554,21 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
       style={[styles.container, { marginBottom: keyboardLift }]}
       overlays={<PrintJobsBottomSheet ref={printJobsSheetRef} />}
     >
-      {/* The header, search field and filter bar are shown in every state. */}
-      <FilteredListHeader title={translate('lists.invoice.title')} config={INVOICE_FILTERS} filters={filters} loading={isLoading} onRefresh={handleRefresh} />
+      {/* The header, search field and filter bar are shown in every state; over the cards they scroll away. */}
+      <ScrollAwayHeader
+        scrollAway={scrollAway}
+        header={
+          <FilteredListHeader
+            title={translate('lists.invoice.title')}
+            config={INVOICE_FILTERS}
+            filters={filters}
+            loading={isLoading}
+            onRefresh={handleRefresh}
+            onSearchInUseChange={scrollAway.onSearchInUseChange}
+          />
+        }
+        between={between}
+      />
       {content}
 
       {/* Print dialog; its jobs sheet is among the overlays */}

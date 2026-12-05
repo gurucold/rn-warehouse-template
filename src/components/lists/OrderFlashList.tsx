@@ -55,6 +55,8 @@ import type { Order, OrderFilters } from '@/types/order.types';
 import { ORDER_FILTERS } from '@/features/filters/configs';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 
 // Components
@@ -600,6 +602,14 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     </View>
   );
 
+  // The empty and error states follow the list as shown, not the rows received (WH-439).
+  const showsSkeleton = isLoading && (!hasLoaded || activeOrders.length === 0);
+  const showsRows = !showsSkeleton && activeOrders.length > 0;
+  const showsLoadError = !showsSkeleton && activeOrders.length === 0 && Boolean(error);
+  useReloadWhenVerified(showsLoadError, handleRefresh);
+  // Over the cards the header scrolls away; while a search or filter loads it stays (WH-441).
+  const scrollAway = useHeaderScrollAway({ listShown: !held && showsRows, busy: isLoading });
+
   // The header and search field are shown in every state, so the search can always be changed or cleared.
   const header = (
     <FilteredListHeader
@@ -609,34 +619,35 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       loading={isLoading}
       onRefresh={handleRefresh}
       actions={warehouse ? countBadge : undefined}
+      onSearchInUseChange={scrollAway.onSearchInUseChange}
     />
   );
-
-  // The empty and error states follow the list as shown, not the rows received (WH-439).
-  const showsSkeleton = isLoading && (!hasLoaded || activeOrders.length === 0);
-  const showsLoadError = !showsSkeleton && activeOrders.length === 0 && Boolean(error);
-  useReloadWhenVerified(showsLoadError, handleRefresh);
+  // Under the header, in view while it is away: the GST strip, and a failed refresh of the orders on screen.
+  const between = held ? null : (
+    <>
+      {belowSearch}
+      {/* A refresh failed: the orders loaded before stay, with Try again (§13.9) */}
+      {showsRows && error ? (
+        <StaleListStrip
+          title={translate('lists.order.staleTitle')}
+          text={translate('lists.order.staleText', { time: formatTime(new Date(refreshTimestamp)) })}
+          retryLabel={translate('lists.order.retryRefresh')}
+          onRetry={handleRefresh}
+          retrying={isRefreshing}
+          testID="orders-stale-strip"
+        />
+      ) : null}
+    </>
+  );
 
   let content: React.ReactNode;
   if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
     content = <ListSkeleton count={5} metricsCount={3} />;
-  } else if (activeOrders.length > 0) {
+  } else if (showsRows) {
     content = (
       <>
-        {/* A refresh failed: the orders loaded before stay, with Try again (§13.9) */}
-        {error && (
-          <StaleListStrip
-            title={translate('lists.order.staleTitle')}
-            text={translate('lists.order.staleText', { time: formatTime(new Date(refreshTimestamp)) })}
-            retryLabel={translate('lists.order.retryRefresh')}
-            onRetry={handleRefresh}
-            retrying={isRefreshing}
-            testID="orders-stale-strip"
-          />
-        )}
-
         {/* FlashList - The key to performance */}
         <View style={styles.listWrapper}>
           <FlashList
@@ -646,7 +657,9 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
             getItemType={getItemType}
             extraData={{ handleOrderPress, words, hasMore, offlineUpdatedAt, expandedOrders, warehouse }}
             ListHeaderComponent={warehouse ? offlineLine : undefined}
-            contentContainerStyle={styles.listContent}
+            // While the header lies over the cards they start that much lower inside, so none moves.
+            contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: scrollAway.inset }] : styles.listContent}
+            onScroll={scrollAway.onScroll}
             contentInsetAdjustmentBehavior="never"
             automaticallyAdjustContentInsets={false}
             refreshControl={
@@ -711,15 +724,8 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       }
     >
       <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
-        {header}
-        {held ? (
-          <ListSkeleton count={5} metricsCount={3} />
-        ) : (
-          <>
-            {belowSearch}
-            {content}
-          </>
-        )}
+        <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
+        {held ? <ListSkeleton count={5} metricsCount={3} /> : content}
 
         {/* Not while the keyboard is up: lifted with the list it would ride over the cards (WH-497) */}
         {keyboardShown ? null : <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />}
