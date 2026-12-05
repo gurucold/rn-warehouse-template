@@ -5,6 +5,7 @@
  * person's icon), the label over the name (up to two lines) over the phone number, and at the end a call button.
  * The row itself is not pressable; the call button is. A person with no number has no third line and no button.
  * An email, when the record has one, keeps the email row it had on the contact card, under that person.
+ * Also the invoice details' Customer card, whose address rows follow the person (`children`).
  */
 
 import React from 'react';
@@ -136,7 +137,14 @@ const ParticipantRow: React.FC<{ person: Participant; first: boolean }> = ({ per
   );
 };
 
-export const ParticipantsCard: React.FC<{ people: Participant[]; testID?: string }> = ({ people, testID }) => {
+interface ParticipantsCardProps {
+  people: Participant[];
+  /** More rows of the card under the people (the invoice's customer address); they draw their own top line. */
+  children?: React.ReactNode;
+  testID?: string;
+}
+
+export const ParticipantsCard: React.FC<ParticipantsCardProps> = ({ people, children, testID }) => {
   const overviewStyles = useOverviewStyles();
   const colorStyles = useOverviewColors();
   if (people.length === 0) return null;
@@ -146,6 +154,7 @@ export const ParticipantsCard: React.FC<{ people: Participant[]; testID?: string
         {people.map((person, i) => (
           <ParticipantRow key={person.key} person={person} first={i === 0} />
         ))}
+        {children}
       </View>
     </View>
   );

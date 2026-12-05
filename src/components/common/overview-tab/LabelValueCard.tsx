@@ -4,7 +4,8 @@
  *
  * Each row: the fact's icon and label (`text.secondary`) at the start, the value (`text.primary`) at the end, a
  * `border.separator` line between rows. A row with no value is left out, and the card with it when no row has one.
- * A row reads as one element ("Vehicle, MH 6831").
+ * A row reads as one element ("Vehicle, MH 6831"). The invoice details' Reference card puts its Linked GRN row
+ * (`header`) above the rows; the card then stands even with no row.
  */
 
 import React from 'react';
@@ -21,6 +22,15 @@ export interface LabelValueRow {
   icon: IconName;
   label: string;
   value?: string | null;
+  /** What a screen reader says for the value when it differs from the text (a date, as the app speaks dates). */
+  spokenValue?: string;
+}
+
+interface LabelValueCardProps {
+  rows: LabelValueRow[];
+  /** A row drawn above the label and value rows, with its own press and spoken label. */
+  header?: React.ReactNode;
+  testID?: string;
 }
 
 const makeStyles = (th: ThemeTokens) => ({
@@ -46,7 +56,7 @@ const makeStyles = (th: ThemeTokens) => ({
   value: { ...typography.body, color: th.text.primary, flex: 1, textAlign: 'right' as const },
 });
 
-export const LabelValueCard: React.FC<{ rows: LabelValueRow[]; testID?: string }> = ({ rows, testID }) => {
+export const LabelValueCard: React.FC<LabelValueCardProps> = ({ rows, header, testID }) => {
   const styles = useThemedStyles(makeStyles);
   const overviewStyles = useOverviewStyles();
   const colorStyles = useOverviewColors();
@@ -54,16 +64,17 @@ export const LabelValueCard: React.FC<{ rows: LabelValueRow[]; testID?: string }
   const shown = rows
     .map((row) => ({ ...row, value: row.value?.trim() ?? '' }))
     .filter((row) => row.value !== '');
-  if (shown.length === 0) return null;
+  if (shown.length === 0 && !header) return null;
   return (
     <View style={[overviewStyles.card, colorStyles.card]} testID={testID}>
       <View style={overviewStyles.cardClip}>
+        {header}
         {shown.map((row, i) => (
           <View
             key={row.key}
-            style={[styles.row, i > 0 && styles.divided]}
+            style={[styles.row, (i > 0 || Boolean(header)) && styles.divided]}
             accessible
-            accessibilityLabel={`${row.label}, ${row.value}`}
+            accessibilityLabel={`${row.label}, ${row.spokenValue ?? row.value}`}
             testID={testID ? `${testID}-${row.key}` : undefined}
           >
             <View style={styles.labelGroup}>
