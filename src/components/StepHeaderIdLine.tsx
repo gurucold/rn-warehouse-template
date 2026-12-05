@@ -45,6 +45,8 @@ const makeStyles = (tokens: ThemeTokens) => ({
   button: {
     minHeight: touchTarget,
     minWidth: touchTarget,
+    // A part wider than the whole line (a long text at a large font size) wraps its words, never runs under the dots.
+    maxWidth: '100%' as const,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
@@ -57,11 +59,13 @@ const makeStyles = (tokens: ThemeTokens) => ({
     alignItems: 'center' as const,
   },
   buttonText: {
+    flexShrink: 1,
     ...typography.subhead,
     color: tokens.brand.tint,
     fontVariant: ['tabular-nums' as const],
   },
   plainText: {
+    flexShrink: 1,
     ...typography.subhead,
     color: tokens.text.secondary,
     fontVariant: ['tabular-nums' as const],
@@ -69,7 +73,7 @@ const makeStyles = (tokens: ThemeTokens) => ({
   separator: {
     ...typography.subhead,
     color: tokens.text.secondary,
-    marginHorizontal: space.xs,
+    marginHorizontal: space.xxs,
   },
 });
 
