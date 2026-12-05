@@ -68,8 +68,10 @@ const log = createLogger('print-jobs');
 
 /** The sheet's title. Its actions menu runs the list's refresh for screen readers, which cannot pull (WH-515). */
 function RefreshableTitle({ style, title, onRefresh }: { style: StyleProp<TextStyle>; title: string; onRefresh: () => Promise<void> }) {
+  // Kept from one render to the next: a render of the sheet alone must not hand the title a new handler.
+  const refreshAccessibility = useMemo(() => listRefreshAccessibility(() => { void onRefresh(); }), [onRefresh]);
   return (
-    <Text style={style} accessibilityRole="header" {...listRefreshAccessibility(() => { void onRefresh(); })}>
+    <Text style={style} accessibilityRole="header" {...refreshAccessibility}>
       {title}
     </Text>
   );
