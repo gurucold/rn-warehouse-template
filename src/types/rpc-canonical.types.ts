@@ -301,6 +301,17 @@ export interface RpcGrnInvoicesSummary {
 }
 
 /**
+ * WH-477: a GRN's invoices summary as the phone copy gives it. The copy holds no invoice (WH-381): it knows only the state
+ * the phone was last told (null for a customer account) and never offers "Create invoice". How many invoices the GRN has is
+ * not known there: `total_invoices` is null, never 0.
+ */
+export interface CopyGrnInvoicesSummary {
+  invoice_state: string | null;
+  can_create_invoice: false;
+  total_invoices: null;
+}
+
+/**
  * GRN dispatches summary object
  */
 export interface RpcGrnDispatchesSummary {
@@ -383,8 +394,10 @@ export interface RpcGrnDetails {
   sender_details: RpcSenderDetails | null;
   items: RpcGrnItemFull[];
   statistics: RpcGrnStatistics;
-  invoices_summary: RpcGrnInvoicesSummary;
-  dispatches_summary: RpcGrnDispatchesSummary;
+  /** WH-477: from the phone copy, the invoice state only (read the server's with `serverSummariesOf`). */
+  invoices_summary: RpcGrnInvoicesSummary | CopyGrnInvoicesSummary;
+  /** WH-477: null from the phone copy, which holds no dispatch (WH-381): not known, never none. */
+  dispatches_summary: RpcGrnDispatchesSummary | null;
   /** Rates for this GRN only (backend migration 86); absent from an older server. */
   rates?: RpcGrnRate[];
   /** WH-303: entries that replaced someone's newer value and are not checked yet (staff roles only; absent from an older server). */
@@ -618,11 +631,11 @@ export interface RpcDeleteDispatchResponseData {
   dispatch_no: string;
   items_restored: number;
   total_qty_restored: number;
-  restored_items: Array<{
+  restored_items: {
     gr_trl_id: string;
     restored_qty: number;
     new_stock: number;
-  }>;
+  }[];
 }
 
 /**
@@ -753,7 +766,8 @@ export interface RpcEnhancedGrnItem {
   grns_out_of_stock?: boolean;
   grns_note?: string;
   grns_image_url?: string;
-  search_match_type?: 'name' | 'weight' | 'package_mark' | 'combined' | string;
+  /** 'name', 'weight', 'package_mark', 'combined', or another value a newer server sends. */
+  search_match_type?: string;
   total_count?: number;
   grn_details?: {
     gr_no: string;

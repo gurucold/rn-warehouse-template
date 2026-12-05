@@ -48,6 +48,7 @@ import { LostAnswerNotice } from '@/features/grn/components/LostAnswerNotice';
 import { CustomerAgeStrip } from '@/features/phone-copy/components/CustomerAgeStrip';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
 import { useGRNDetailTab } from '@/hooks/useGRNDetailTab';
+import { useGrnServerSummaries } from '@/hooks/useGrnServerSummaries';
 import { ImageOverlay, ImageData } from '@/components/ImageOverlay';
 import {
   GRNHeroHeader,
@@ -572,15 +573,20 @@ function GRNDetailScreen() {
     }
   }, [activeTab, data, phoneNeedsConnection]);
 
+  // WH-477: the GRN's invoices and dispatches as the server gave them, also when its own rows were read from the phone copy;
+  // null while they are read, offline, or with no answer (never 0 from the copy).
+  const summaries = useGrnServerSummaries(data?.grn);
+  const knownInvoices = summaries.state === 'known' ? summaries.summaries.invoices_summary : null;
+  const knownDispatches = summaries.state === 'known' ? summaries.summaries.dispatches_summary : null;
   // The summary the Invoices tab's rows must match; a refetch that changes it reads them again.
-  const invoiceKey = data?.grn
-    ? `${data.grn.id}|${data.grn.invoices_summary?.total_invoices ?? 0}|${data.grn.invoices_summary?.total_amount ?? 0}`
+  const invoiceKey = data?.grn && knownInvoices
+    ? `${data.grn.id}|${knownInvoices.total_invoices ?? 0}|${knownInvoices.total_amount ?? 0}`
     : null;
   useEffect(() => {
     const grn = data?.grn;
     // WH-381: the invoice rows are read from the server only with a connection (the tab says so, DS1).
-    if (activeTab !== 'invoices' || !grn || !invoiceKey || phoneNeedsConnection) return;
-    if ((grn.invoices_summary?.total_invoices ?? 0) === 0) return;
+    if (activeTab !== 'invoices' || !grn || !invoiceKey || !knownInvoices || phoneNeedsConnection) return;
+    if ((knownInvoices.total_invoices ?? 0) === 0) return;
     if (grnInvoices?.key === invoiceKey || invoiceRequestKey.current === invoiceKey) return;
     invoiceRequestKey.current = invoiceKey;
     getGrnInvoiceRows({
@@ -595,7 +601,7 @@ function GRNDetailScreen() {
       invoiceRequestKey.current = null;
       setGrnInvoices({ key: invoiceKey, invoices: result.success ? result.invoices : null });
     });
-  }, [activeTab, data, invoiceKey, grnInvoices, isWarehouseRole, assignedCustomerIds, phoneNeedsConnection]);
+  }, [activeTab, data, invoiceKey, knownInvoices, grnInvoices, isWarehouseRole, assignedCustomerIds, phoneNeedsConnection]);
 
   // WH-162: "Create invoice" opens the invoice form for this GRN straight at Review. The GRN's preview and the suggested
   // number are read first, here: when the preview fails or does not answer nothing opens and this page says why. A step
@@ -925,12 +931,6 @@ function GRNDetailScreen() {
     total_dispatched: 0,
   };
 
-  // Invoices summary (snake_case)
-  const invoiceSummary = grn.invoices_summary || {
-    total_invoices: 0,
-    total_amount: 0,
-    invoice_numbers: [],
-  };
   // Rows only when they were read for this summary; otherwise the summary's numbers.
   const invoiceRows = grnInvoices?.key === invoiceKey ? grnInvoices.invoices : null;
   const invoiceTable = invoiceTableFrom(
@@ -941,15 +941,13 @@ function GRNDetailScreen() {
       invoice_date: invoice.invoice_date,
       total: invoice.total,
     })),
-    invoiceSummary
+    knownInvoices
   );
-  const invoicesLoading = invoiceSummary.total_invoices > 0 && grnInvoices?.key !== invoiceKey;
-
-  // Dispatches summary (snake_case)
-  const dispatchSummary = grn.dispatches_summary || {
-    total_dispatches: 0,
-    dispatch_numbers: [],
-  };
+  // WH-477: while the server is asked for a GRN read from the phone copy, the tab waits: no "No invoices" and no "Create invoice".
+  const invoicesLoading =
+    summaries.state === 'reading' || ((knownInvoices?.total_invoices ?? 0) > 0 && grnInvoices?.key !== invoiceKey);
+  // The state tag: the server's when it answered; while it is asked, the one the phone copy was last told.
+  const invoiceState = parseInvoiceState(knownInvoices ? knownInvoices.invoice_state : grn.invoices_summary?.invoice_state);
 
   // Prepare all images for images tab (using processed_images with signed URLs)
   const allImages: GRNImageData[] = [
@@ -1063,9 +1061,9 @@ function GRNDetailScreen() {
           activeTab={activeTab}
           onTabChange={setActiveTab}
           item_count={items.length}
-          dispatch_count={dispatchSummary.total_dispatches}
+          dispatch_count={knownDispatches?.total_dispatches}
           image_count={allImages.length}
-          invoice_count={invoiceSummary.total_invoices}
+          invoice_count={knownInvoices?.total_invoices}
         />
 
         {/* Tab Content */}
@@ -1149,13 +1147,14 @@ function GRNDetailScreen() {
               invoices={invoiceTable}
               loading={invoicesLoading}
               onViewInvoice={handleViewInvoice}
-              state={parseInvoiceState(grn.invoices_summary?.invoice_state)}
+              state={invoiceState}
               onCreateInvoice={
-                canCreate && backendHasFeature('grnCreateInvoice') && grn.invoices_summary?.can_create_invoice === true
+                canCreate && backendHasFeature('grnCreateInvoice') && knownInvoices?.can_create_invoice === true
                   ? () => void handleCreateInvoice()
                   : undefined
               }
               creatingInvoice={preparingInvoice}
+              serverUnanswered={summaries.state === 'unknown'}
             />
           )}
         </View>

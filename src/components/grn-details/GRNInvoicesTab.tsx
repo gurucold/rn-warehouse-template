@@ -29,6 +29,11 @@ interface GRNInvoicesTabProps {
   onCreateInvoice?: () => void;
   /** WH-162: the form is being filled for "Create invoice" (the button shows its spinner and ignores presses). */
   creatingInvoice?: boolean;
+  /**
+   * WH-477: the GRN was read from the phone copy and the server gave no answer for its invoices: the tab says it needs a
+   * connection, as offline, and never that there are none.
+   */
+  serverUnanswered?: boolean;
 }
 
 const GRNInvoicesTabOnline: React.FC<GRNInvoicesTabProps> = ({ invoices, loading = false, onViewInvoice, state, onCreateInvoice, creatingInvoice = false }) => (
@@ -65,9 +70,9 @@ const GRNInvoicesTabOnline: React.FC<GRNInvoicesTabProps> = ({ invoices, loading
   </>
 );
 
-/** Offline the tab is one line: the invoices need the server and none is kept (WH-381). */
-export const GRNInvoicesTab: React.FC<GRNInvoicesTabProps> = props => {
+/** Offline, or with no answer from the server, the tab is one line: the invoices need the server and none is kept (WH-381, WH-477). */
+export const GRNInvoicesTab: React.FC<GRNInvoicesTabProps> = ({ serverUnanswered = false, ...props }) => {
   const needsConnection = useNeedsConnection();
-  if (needsConnection) return <SectionNeedsConnection testID="grn-details-section-needs-connection-invoices" />;
+  if (needsConnection || serverUnanswered) return <SectionNeedsConnection testID="grn-details-section-needs-connection-invoices" />;
   return <GRNInvoicesTabOnline {...props} />;
 };
