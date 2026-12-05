@@ -45,7 +45,7 @@ interface ErrorUtilsType {
 
 declare const ErrorUtils: ErrorUtilsType | undefined;
 import { Stack, type NativeStackHeaderProps, type NativeStackNavigationOptions } from 'expo-router';
-import { Header, getHeaderTitle } from 'expo-router/react-navigation';
+import { getHeaderTitle } from 'expo-router/react-navigation';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider, useSafeAreaInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context';
@@ -66,7 +66,8 @@ import { PaperProvider, MD3LightTheme, MD3DarkTheme } from 'react-native-paper';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { store, persistor } from '@/store';
 import { queryClient } from '@/lib/queryClient';
-import { getTokens, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { getTokens, radius, typography, type ThemeTokens } from '@/theme/tokens';
+import { DocumentStateBar } from '@/components/common/DocumentStateBar';
 import { useTheme, useTokens } from '@/hooks/useTheme';
 import ConfigService from '@/services/configService';
 import { initializeSupabase } from '@/config/supabaseConfig';
@@ -356,26 +357,18 @@ function BelowOfflineBanner({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Back's place in a bar the app draws: space.sm from the edge, as on the app's other drawn bars. */
-const DOCUMENT_BAR_START = { paddingStart: space.sm };
-
 /**
  * The bar of a GRN, dispatch or invoice page while it loads, or when the document is not found, failed to load or
  * was deleted (WH-482). The loaded page draws its own top (DocumentCardTop) and turns the bar off. On iOS a native bar
  * turned off after it was shown could stay drawn over that top, hiding the title, the date, the customer and Edit:
- * there the bar is drawn by the stack from the page's own options (title, Back, colours), and the native bar stays
- * hidden from the first frame, so it is never turned on or off. Android keeps the native bar.
+ * there the stack draws DocumentStateBar from the page's own title and Back, and the native bar stays hidden from the
+ * first frame, so it is never turned on or off. Android keeps the native bar.
  */
-function documentPageBar({ options, route }: NativeStackHeaderProps) {
+function documentPageBar({ options, route, back }: NativeStackHeaderProps) {
   return (
-    <Header
+    <DocumentStateBar
       title={getHeaderTitle(options, route.name)}
-      headerLeft={options.headerLeft}
-      headerLeftContainerStyle={DOCUMENT_BAR_START}
-      headerStyle={options.headerStyle}
-      headerTintColor={options.headerTintColor}
-      headerTitleStyle={options.headerTitleStyle}
-      headerShadowVisible={options.headerShadowVisible}
+      start={options.headerLeft?.({ tintColor: options.headerTintColor, canGoBack: back !== undefined })}
     />
   );
 }
