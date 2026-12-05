@@ -50,6 +50,7 @@ import { useGRNDetailTab } from '@/hooks/useGRNDetailTab';
 import { useGrnServerSummaries, type GrnSummariesAnswer } from '@/hooks/useGrnServerSummaries';
 import { getGRNServerSummaries, serverSummariesOf } from '@/services/grn-server-summaries';
 import { usePageRefresh } from '@/components/common/documentRefresh';
+import { usePageFold } from '@/components/common/documentFold';
 import { ImageOverlay, type ImageData } from '@/components/ImageOverlay';
 import {
   GRNHeroHeader,
@@ -730,6 +731,8 @@ function GRNDetailScreen() {
     setStaleSince(failed ? (loadedAtRef.current ?? Date.now()) : null);
   };
   const pageRefresh = usePageRefresh(refreshPage);
+  // WH-478: the summary folds away while a tab is read.
+  const pageFold = usePageFold();
 
   // WH-162: "Create invoice" opens the invoice form for this GRN straight at Review. The GRN's preview and the suggested
   // number are read first, here: when the preview fails or does not answer nothing opens and this page says why. A step
@@ -1144,6 +1147,7 @@ function GRNDetailScreen() {
           headingLabel={headingLabel}
           // The heading's actions menu runs the same refresh as the pull (WH-515).
           onRefresh={pageRefresh.onRefresh}
+          fold={pageFold.card}
           endAction={
             editOffered
               ? { label: tr('common.edit'), onPress: handleEditGRN, disabled: editDisabled, accessibilityLabel: editA11yLabel, testID: 'grn-details-edit' }
@@ -1201,7 +1205,7 @@ function GRNDetailScreen() {
         />
 
         {/* Tab Content */}
-        <DocumentContent refresh={pageRefresh}>
+        <DocumentContent refresh={pageRefresh} fold={pageFold.scroll}>
         <View style={styles.tabContent}>
           {staleSince !== null ? (
             <StaleListStrip

@@ -31,6 +31,7 @@ import {
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { HeaderCell, OpenBar, RowChevron, makeTableStyles } from '@/components/common/DetailTable';
 import { useInDocumentContent } from '@/components/common/DocumentContent';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t } from '@/i18n';
@@ -184,6 +185,8 @@ export function DataTable<TData extends RowData>({
   const flatCard = useInDocumentContent();
   // And its long list (`list="flat"`) takes the page's pull to refresh (WH-490).
   const refreshControl = useDocumentRefreshControl();
+  // Its scrolling folds the document's summary (WH-478).
+  const foldScroll = useDocumentScroll();
   const own = useThemedStyles(makeStyles);
   const th = useTokens();
   const rows = table.getRowModel().rows;
@@ -378,6 +381,7 @@ export function DataTable<TData extends RowData>({
       windowSize={10}
       refreshControl={refreshControl}
       testID={testID}
+      {...foldScroll}
       {...flatListProps}
     />
   );

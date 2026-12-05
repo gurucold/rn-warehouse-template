@@ -53,6 +53,8 @@ import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
 import { PullableState, usePageRefresh } from '@/components/common/documentRefresh';
+import { usePageFold } from '@/components/common/documentFold';
+import { InvoiceCancelledTag } from '@/components/invoice-details/InvoiceHeroHeader';
 import type { ThemeTokens } from '@/theme/tokens';
 
 import { showAlert } from '@/utils/alert';
@@ -520,6 +522,8 @@ function InvoiceDetailScreenOnline() {
     if (cancelLock.current || deleteLock.current) return;
     await fetchInvoiceDetails({ pulled: true });
   });
+  // WH-478: the summary folds away while a tab is read.
+  const pageFold = usePageFold();
 
   // ============================================================================
   // LOADING / ERROR STATES
@@ -648,6 +652,8 @@ function InvoiceDetailScreenOnline() {
         }
         // The answer of a delete is lost (W22): what is being done, under the title; nothing on the page can be pressed meanwhile.
         between={lostDelete ? <LostAnswerNotice deleting /> : null}
+        fold={pageFold.card}
+        foldedTag={isCancelled ? <InvoiceCancelledTag /> : null}
         summary={
           <InvoiceHeroHeader
             total_items={itemCount}
@@ -671,7 +677,7 @@ function InvoiceDetailScreenOnline() {
         />
 
         {/* Tab Content */}
-        <DocumentContent refresh={pageRefresh}>
+        <DocumentContent refresh={pageRefresh} fold={pageFold.scroll}>
         <View style={styles.tabContent}>
           {activeTab === 'overview' && (
             <InvoiceOverviewTab

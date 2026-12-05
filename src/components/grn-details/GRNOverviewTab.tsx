@@ -20,6 +20,7 @@ import { t as tr } from '@/i18n';
 import { shownParticipant } from '@/utils/deletedAccount';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { GrnItemRates } from '@/features/grn/rates/GrnItemRates';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
 
@@ -106,12 +107,14 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
   const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
   const isOneTime = pricing_mode?.toUpperCase() === 'ONE_TIME';
   const hasParticipants = Boolean(customer_details ?? supervisor_details);
   const hasFacts = Boolean(registration?.trim()) || Boolean(pricing_mode);
 
   return (
     <ScrollView
+      {...foldScroll}
       style={[overviewStyles.container, colorStyles.container]}
       contentContainerStyle={overviewStyles.content}
       showsVerticalScrollIndicator={false}

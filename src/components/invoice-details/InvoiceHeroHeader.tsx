@@ -85,6 +85,11 @@ const makeStyles = (t: ThemeTokens) => ({
   importedTag: { marginTop: space.sm },
 });
 
+/** The summary's "Cancelled" tag; also the folded summary's band (WH-478). */
+export function InvoiceCancelledTag() {
+  return <StatusTag status="negative" label={t('invoice.cancel.tag')} icon="cancel" testID="invoice-cancelled-tag" />;
+}
+
 // ============================================================================
 // COMPONENT
 // ============================================================================
@@ -131,7 +136,7 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
         <Text style={styles.factValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.value}</Text>
         {tagged ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <StatusTag status="negative" label={t('invoice.cancel.tag')} icon="cancel" testID="invoice-cancelled-tag" />
+            <InvoiceCancelledTag />
           </View>
         ) : null}
       </View>

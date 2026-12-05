@@ -18,6 +18,7 @@ import {
 import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { shownParticipant } from '@/utils/deletedAccount';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 
 // Using snake_case to match backend RPC types
@@ -74,9 +75,11 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
   const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
 
   return (
     <ScrollView
+      {...foldScroll}
       style={[overviewStyles.container, colorStyles.container]}
       contentContainerStyle={overviewStyles.content}
       showsVerticalScrollIndicator={false}

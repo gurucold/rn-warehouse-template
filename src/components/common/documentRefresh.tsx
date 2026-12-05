@@ -13,6 +13,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { getLanStatus } from '@/config/lanTransport';
 import { isOfflineState } from '@/config/netOffline';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
@@ -107,9 +108,10 @@ const GROW = { flexGrow: 1 } as const;
 /** A state that does not scroll by itself, made pullable on a details screen; elsewhere it is drawn as it is. */
 export function PullableState({ children }: { children: React.ReactNode }) {
   const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
   if (!refreshControl) return <>{children}</>;
   return (
-    <ScrollView style={FILL} contentContainerStyle={GROW} refreshControl={refreshControl}>
+    <ScrollView {...foldScroll} style={FILL} contentContainerStyle={GROW} refreshControl={refreshControl}>
       {children}
     </ScrollView>
   );

@@ -22,6 +22,7 @@ import { t as tr, formatIdentifier } from '@/i18n';
 import { ChargingRuleLine } from '@/features/charging/ChargingRuleLine';
 import type { ChargingRule } from '@/features/charging/chargingRule';
 import type { InvoiceReasons } from '@/services/invoice-service';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 
 // ============================================================================
@@ -225,6 +226,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
 
   const handleDocumentPress = (doc: RelatedDocument) => {
     if (doc.type === 'grn' && on_view_grn) {
@@ -299,6 +301,7 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
 
   return (
     <ScrollView
+      {...foldScroll}
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}

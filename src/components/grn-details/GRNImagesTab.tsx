@@ -13,6 +13,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useViaCurrentPath } from '@/hooks/useLanStatus';
@@ -426,6 +427,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
   const addA11yLabel = needsConnection ? needsConnectionLabel(addLabel) : addLabel;
   const [filter, setFilter] = useState<FilterType>('all');
   const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll(images.length > 0);
 
   const headerCount = useMemo(() => images.filter(img => img.category === 'header').length, [images]);
   const itemCount = useMemo(() => images.filter(img => img.category === 'item').length, [images]);
@@ -542,6 +544,7 @@ export const GRNImagesTab: React.FC<GRNImagesTabProps> = ({
 
       {/* Image Grid */}
       <FlatList
+        {...foldScroll}
         data={filteredImages}
         renderItem={renderImage}
         keyExtractor={(item) => item.id}

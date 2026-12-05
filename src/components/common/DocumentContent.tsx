@@ -10,6 +10,7 @@
 import React, { createContext, useContext } from 'react';
 import type { ViewStyle } from 'react-native';
 import type { ThemeTokens } from '@/theme/tokens';
+import { PageFoldContext, type DocumentFoldScroll } from './documentFold';
 import { PageRefreshContext, type PageRefresh } from './documentRefresh';
 
 const InDocumentContent = createContext(false);
@@ -18,12 +19,16 @@ interface DocumentContentProps {
   children: React.ReactNode;
   /** The page's pull to refresh (documentRefresh.tsx), given to what scrolls under the tabs. */
   refresh?: PageRefresh;
+  /** The page's folding summary (documentFold.tsx), told by what scrolls under the tabs. */
+  fold?: DocumentFoldScroll;
 }
 
-export function DocumentContent({ children, refresh }: DocumentContentProps) {
+export function DocumentContent({ children, refresh, fold }: DocumentContentProps) {
   return (
     <InDocumentContent.Provider value={true}>
-      <PageRefreshContext.Provider value={refresh ?? null}>{children}</PageRefreshContext.Provider>
+      <PageRefreshContext.Provider value={refresh ?? null}>
+        <PageFoldContext.Provider value={fold ?? null}>{children}</PageFoldContext.Provider>
+      </PageRefreshContext.Provider>
     </InDocumentContent.Provider>
   );
 }

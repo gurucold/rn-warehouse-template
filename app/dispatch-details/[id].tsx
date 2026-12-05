@@ -25,6 +25,8 @@ import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
 import { usePageRefresh } from '@/components/common/documentRefresh';
+import { usePageFold } from '@/components/common/documentFold';
+import { dispatchStateTag } from '@/components/dispatch-details/DispatchHeroHeader';
 import { typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
@@ -450,6 +452,8 @@ function DispatchDetailScreenOnline() {
     if (isDeletingRef.current || isDeleted) return;
     await fetchDispatchDetails({ pulled: true });
   });
+  // WH-478: the summary folds away while a tab is read.
+  const pageFold = usePageFold();
 
   // Prepare data for components
   if (!data) {
@@ -644,6 +648,8 @@ function DispatchDetailScreenOnline() {
         headingLabel={headingLabel}
         // The heading's actions menu runs the same refresh as the pull (WH-515).
         onRefresh={pageRefresh.onRefresh}
+        fold={pageFold.card}
+        foldedTag={dispatchStateTag(statistics.total_dispatched_qty)}
         // Edit is at the end of the top, so it can be reached from any tab.
         endAction={
           canUpdate && !isDeleted && dispatch.imported !== true
@@ -682,7 +688,7 @@ function DispatchDetailScreenOnline() {
         />
 
         {/* Tab Content */}
-        <DocumentContent refresh={pageRefresh}>
+        <DocumentContent refresh={pageRefresh} fold={pageFold.scroll}>
         <View style={styles.tabContent}>
           {staleSince !== null ? (
             <StaleListStrip

@@ -18,6 +18,10 @@
  * (`collapsable={false}`). Otherwise their contents are flattened into one parent beside the card's own ground, which
  * spans them all, and Android orders that one row by left edge alone: the summary's figures came before and around the
  * title. Kept apart, they read Back, the title, Edit, then the summary (each summary keeps its own contents together).
+ *
+ * While the page's summary is folded (`fold`, documentFold.tsx; WH-478) the summary takes no room and is not read, and
+ * a band of the card's colour, `space.sm` tall, stands in its place; with `foldedTag` the band holds that tag, so a
+ * state that is not the normal one is never hidden.
  */
 
 import React, { useState } from 'react';
@@ -25,10 +29,11 @@ import { View, Text, type BoxShadowValue, type LayoutRectangle } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { DotLine } from '@/components/common/DetailTable';
+import type { DocumentCardFold } from '@/components/common/documentFold';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { Button } from '@/components/ui/Button';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
-import { fontWeight, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { fontWeight, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
 /** Which document's colour the card takes. */
@@ -75,6 +80,10 @@ export interface DocumentCardTopProps {
   between?: React.ReactNode;
   /** The card's body: the page's summary (hero header), in the same colour. */
   summary: React.ReactNode;
+  /** The page's folding summary (documentFold.tsx); without it the summary is always open. */
+  fold?: DocumentCardFold;
+  /** What the band holds while the summary is folded: the summary's status tag, where it is not the normal one. */
+  foldedTag?: React.ReactElement | null;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -145,6 +154,16 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   summaryEdgeStart: { left: 0, borderTopLeftRadius: radius.card },
   summaryEdgeEnd: { right: 0, borderTopRightRadius: radius.card },
+  // Over a band with no tag the edge is only as tall as the band, so both round their corners alike.
+  summaryEdgeBand: { height: space.sm },
+  // The folded summary keeps its own height inside (it is measured there) and takes no room.
+  foldedAway: { height: 0, overflow: 'hidden' as const },
+  band: {
+    minHeight: space.sm,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+  },
+  bandTagged: { paddingVertical: space.sm, paddingHorizontal: layout.marginCompact, alignItems: 'flex-start' as const },
   headerTitle: {
     fontSize: typography.headline.fontSize,
     fontWeight: typography.headline.fontWeight,
@@ -163,7 +182,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 });
 
-export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabel, onRefresh, endAction, between, summary }: DocumentCardTopProps) {
+export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabel, onRefresh, endAction, between, summary, fold, foldedTag }: DocumentCardTopProps) {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   // The document's colour: the tab and its join with the summary are filled with it, the tab's text uses its text colours.
@@ -182,6 +201,8 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
   const squareSide = endAction ? Math.max(touchTarget, Math.ceil(endWordWidth) + 2 * space.xs) : touchTarget;
   const squareSize = { width: squareSide, height: squareSide, minWidth: squareSide, minHeight: squareSide };
   const separated = Boolean(between) && betweenHeight > 0;
+  const folded = fold?.folded === true;
+  const edgeOfBand = folded && !foldedTag ? styles.summaryEdgeBand : null;
   // Where the tab stands on the summary: the summary's top line stops at the tab's side lines and meets them. Until
   // the tab is measured the summary has no top line, so there is never one under the tab.
   const tabSpan = !separated && headRowFrame && tabFrame ? { left: headRowFrame.x + tabFrame.x, width: tabFrame.width } : null;
@@ -249,12 +270,26 @@ export function DocumentCardTop({ kind, onBack, titleLine, subtitle, headingLabe
       {/* After the head row, so it is drawn over the tab's foot. */}
       {tabSpan ? <View pointerEvents="none" style={[styles.join, tabFill, { marginLeft: tabSpan.left, width: tabSpan.width }]} /> : null}
       <View collapsable={false} onLayout={e => setSummaryFrame(e.nativeEvent.layout)}>
-        {summary}
-        {separated ? <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeStart, styles.summaryEdgeEnd]} /> : null}
+        {/* Folded, the summary stays mounted and out of sight and of the screen-reader tree. */}
+        <View
+          collapsable={false}
+          style={folded ? styles.foldedAway : null}
+          pointerEvents={folded ? 'none' : 'auto'}
+          accessibilityElementsHidden={folded}
+          importantForAccessibility={folded ? 'no-hide-descendants' : 'auto'}
+        >
+          <View collapsable={false} onLayout={e => fold?.onSummaryHeight(e.nativeEvent.layout.height)}>{summary}</View>
+        </View>
+        {folded ? (
+          <View collapsable={false} style={[styles.band, tabFill, foldedTag ? styles.bandTagged : null]} testID="document-fold-band">
+            {foldedTag}
+          </View>
+        ) : null}
+        {separated ? <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeStart, styles.summaryEdgeEnd, edgeOfBand]} /> : null}
         {tabSpan ? (
           <>
-            <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeStart, { width: tabSpan.left + CARD_EDGE }]} />
-            <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeEnd, { left: tabSpan.left + tabSpan.width - CARD_EDGE }]} />
+            <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeStart, edgeOfBand, { width: tabSpan.left + CARD_EDGE }]} />
+            <View pointerEvents="none" style={[styles.summaryEdge, styles.summaryEdgeEnd, edgeOfBand, { left: tabSpan.left + tabSpan.width - CARD_EDGE }]} />
           </>
         ) : null}
       </View>

@@ -28,6 +28,7 @@ import { flatCardEdge } from '@/components/common/DocumentContent';
 import { formatDate, formatSpokenDate, toDate, formatFinancialYear } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 
 // ============================================================================
@@ -187,6 +188,7 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
   // Every action of this section needs the server (WH-348, Design 2.5): disabled offline, one line says so.
   const needsConnection = useNeedsConnectionV3();
   // Share PDF or Print stands at the top (ShareAndPrintActions offers neither without the invoice's number).
@@ -315,6 +317,7 @@ export const InvoiceOverviewTab: React.FC<InvoiceOverviewTabProps> = ({
 
   return (
     <ScrollView
+      {...foldScroll}
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}

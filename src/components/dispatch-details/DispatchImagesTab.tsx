@@ -23,6 +23,7 @@ import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConne
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useViaCurrentPath } from '@/hooks/useLanStatus';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import {
   fontWeight,
@@ -261,6 +262,7 @@ export const DispatchImagesTab: React.FC<DispatchImagesTabProps> = ({
   // Adding a photo needs the server: with no connection the button is disabled and one line says why (WH-299, 2.5).
   const needsConnection = useNeedsConnection();
   const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll(images.length > 0);
   const addDisabled = isUploading || needsConnection;
   const addA11yLabel = needsConnection ? needsConnectionLabel(tr('dispatch.photos.addLabel')) : tr('dispatch.photos.addLabel');
 
@@ -382,6 +384,7 @@ export const DispatchImagesTab: React.FC<DispatchImagesTabProps> = ({
 
       {/* Image Grid */}
       <FlatList
+        {...foldScroll}
         data={images}
         renderItem={renderImage}
         keyExtractor={(item) => item.id}

@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { View, Text, useWindowDimensions } from 'react-native';
+import { View, Text, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -71,6 +71,13 @@ const makeStyles = (t: ThemeTokens) => ({
   statsUnderStatus: { marginTop: 0 },
 });
 
+/** The summary's status tag; null for a complete dispatch, the normal state. Also the folded summary's band (WH-478). */
+export function dispatchStateTag(totalQuantity: number, style?: StyleProp<ViewStyle>): React.ReactElement | null {
+  const status = getDispatchStatus({ total_qty: Number(totalQuantity) || 0 });
+  if (status.kind === 'positive') return null;
+  return <StatusTag status={status.kind} icon={status.icon} label={status.label} style={style} testID="dispatch-status-tag" />;
+}
+
 // ============================================================================
 // COMPONENT
 // ============================================================================
@@ -87,15 +94,12 @@ export const DispatchHeroHeader: React.FC<DispatchHeroHeaderProps> = ({
   // Ensure all numeric values are valid numbers (handle null/undefined)
   const safeItems = Number(total_items) || 0;
   const safeQuantity = Number(total_quantity) || 0;
-  const status = getDispatchStatus({ total_qty: safeQuantity });
 
   return (
     // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
     <View style={[styles.surface, compact && styles.surfaceCompact]} collapsable={false}>
       {/* Complete is the normal state and is not said; every other state keeps its tag. */}
-      {status.kind !== 'positive' ? (
-        <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
-      ) : null}
+      {dispatchStateTag(safeQuantity, styles.tag)}
 
       {imported ? <ImportedTag testID="dispatch-imported-tag" /> : null}
 
