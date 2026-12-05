@@ -58,3 +58,46 @@ describe.each([
     expect(screen.getByText(formatInvoiceAmount(savedInvoiceAmounts(breakdown).netBeforeTax))).toBeOnTheScreen();
   });
 });
+
+describe('WH-487: the reasons under the amounts row they explain', () => {
+  const reasons = {
+    discountReason: 'Damaged bags', discountSetByName: 'Asha Patel', discountSetAt: '2026-10-02T05:00:00Z',
+    zeroChargeReason: 'Sample lot', zeroChargeSetByName: 'Ravi Shah', zeroChargeSetAt: '2026-10-03T05:00:00Z',
+  };
+  const order = () => allText();
+
+  it('shows the discount reason right under the discount row and the zero-charge reason under the total', async () => {
+    await render(<InvoiceBreakdownTab breakdown={breakdown} reasons={reasons} />);
+    const texts = order();
+    const discountRow = texts.indexOf('Discount (included)');
+    expect(discountRow).toBeGreaterThanOrEqual(0);
+    expect(texts.slice(discountRow, discountRow + 6)).toEqual(
+      expect.arrayContaining(['Discount reason: Damaged bags', 'Set by Asha Patel, 02/10/26']),
+    );
+    expect(texts.indexOf('Discount reason: Damaged bags')).toBeLessThan(texts.indexOf('Tax'));
+    expect(texts.indexOf('Reason for zero charge: Sample lot')).toBeGreaterThan(texts.indexOf('Total amount'));
+    expect(texts).toContain('Set by Ravi Shah, 03/10/26');
+    expect(screen.getByLabelText('Discount reason: Damaged bags, Set by Asha Patel, 2 Oct 2026')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Reason for zero charge: Sample lot, Set by Ravi Shah, 3 Oct 2026')).toBeOnTheScreen();
+  });
+
+  it('shows a reason without "Set by" when no one is named, and nothing when there is no reason', async () => {
+    await render(
+      <InvoiceBreakdownTab breakdown={breakdown} reasons={{ ...reasons, discountSetByName: null, zeroChargeReason: null }} />,
+    );
+    expect(screen.getByText('Discount reason: Damaged bags')).toBeOnTheScreen();
+    expect(allText().filter(text => text.startsWith('Set by') || text.startsWith('Reason for zero charge'))).toEqual([]);
+  });
+
+  it('shows no reason line at all without reasons', async () => {
+    await render(<InvoiceBreakdownTab breakdown={breakdown} />);
+    expect(allText().filter(text => text.includes('reason') || text.includes('Reason'))).toEqual([]);
+  });
+
+  it('still shows a saved discount reason when the amounts have no discount row', async () => {
+    await render(
+      <InvoiceBreakdownTab breakdown={{ ...breakdown, discount: 0, total: 1050 }} reasons={reasons} />,
+    );
+    expect(screen.getByText('Discount reason: Damaged bags')).toBeOnTheScreen();
+  });
+});

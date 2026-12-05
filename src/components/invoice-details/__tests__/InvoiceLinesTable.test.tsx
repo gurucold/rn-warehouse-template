@@ -8,8 +8,6 @@ import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { act, render, screen, userEvent, within } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { resetScreenReaderKnown } from '@/hooks/useScreenReader';
-import { Gesture, State } from 'react-native-gesture-handler';
-import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
 import { InvoiceLineItemsTab, type InvoiceLineItem } from '../InvoiceLineItemsTab';
 
 jest.mock('@/store/hooks', () => ({
@@ -111,31 +109,8 @@ describe('invoice Items table', () => {
     expect(byTestId('invoice-group-row-lot-cumin')).toBeExpanded();
   });
 
-  it('shows the swipe hint and takes it away once a lot\'s table is swiped', async () => {
-    // The real pan gesture of the table, taken as it is made, so the test can swipe it.
-    const pans: ReturnType<typeof Gesture.Pan>[] = [];
-    const makePan = Gesture.Pan.bind(Gesture);
-    jest.spyOn(Gesture, 'Pan').mockImplementation(() => {
-      const pan = makePan();
-      pans.push(pan);
-      return pan;
-    });
-    await draw(<InvoiceLineItemsTab items={[cumin1, pepper, cumin2]} />);
-    await press('invoice-group-row-lot-cumin');
-    const hint = 'Swipe the table sideways to see more';
-    expect(screen.getByText(hint)).toBeOnTheScreen();
-
-    expect(pans.length).toBeGreaterThan(0);
-    await act(async () => {
-      fireGestureHandler(pans[pans.length - 1], [
-        { state: State.BEGAN },
-        { state: State.ACTIVE, translationX: -60, velocityX: -200 },
-        { state: State.END, translationX: -60, velocityX: -200 },
-      ]);
-    });
-
-    expect(screen.queryByText(hint)).not.toBeOnTheScreen();
-  });
+  // The swipe hint case moved to InvoiceLinesSwipeHint.test.tsx: a swipe is now remembered until the app is closed
+  // (WH-487), so it needs a file of its own, where the memory starts fresh.
 
   it('starts open when the invoice has one lot', async () => {
     await draw(<InvoiceLineItemsTab items={[cumin1, cumin2]} />);

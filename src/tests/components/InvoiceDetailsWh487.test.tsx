@@ -219,3 +219,73 @@ describe('a cancelled invoice', () => {
     expect(screen.queryByTestId('invoice-cancelled-card', { includeHiddenElements: true })).not.toBeOnTheScreen();
   });
 });
+
+describe('the Overview Reference card and the removed Amounts card', () => {
+  it('shows "Financial year" as the last row of the Reference card, after the linked GRN rows', async () => {
+    respond({ financial_year: '2026-27' });
+    await render(<InvoiceDetailScreen />);
+    await openTab('Overview');
+
+    const card = await screen.findByTestId('invoice-overview-reference');
+    const rows = within(card).queryAllByText(/^/).map(n => [n.props.children].flat().join(''));
+    expect(rows).toEqual(expect.arrayContaining(['GRN date', 'Financial year', '2026-27']));
+    expect(rows.indexOf('Financial year')).toBeGreaterThan(rows.indexOf('GRN date'));
+    expect(rows[rows.length - 2]).toBe('Financial year');
+    expect(rows[rows.length - 1]).toBe('2026-27');
+  });
+
+  it('shows "Financial year" also on an invoice with no linked GRN', async () => {
+    respond({ financial_year: '2026-27', grn: undefined, gr_no: undefined });
+    await render(<InvoiceDetailScreen />);
+    await openTab('Overview');
+
+    const card = await screen.findByTestId('invoice-overview-reference');
+    expect(within(card).getByText('Financial year')).toBeOnTheScreen();
+    expect(within(card).getByText('2026-27')).toBeOnTheScreen();
+    expect(within(card).queryByText('Linked GRN')).not.toBeOnTheScreen();
+  });
+
+  it('has no Amounts card and no "Financial summary" heading on the Overview', async () => {
+    respond({ financial_year: '2026-27' });
+    await render(<InvoiceDetailScreen />);
+    await openTab('Overview');
+    await screen.findByTestId('invoice-overview-reference');
+
+    expect(screen.queryByText('Amounts', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByText('Financial summary', { includeHiddenElements: true })).not.toBeOnTheScreen();
+  });
+});
+
+describe('the reasons on the Breakdown tab', () => {
+  const reasons = {
+    discountReason: 'Damaged bags', discountSetByName: 'Asha Patel', discountSetAt: '2026-10-02T05:00:00Z',
+    zeroChargeReason: 'Sample lot', zeroChargeSetByName: 'Ravi Shah', zeroChargeSetAt: '2026-10-03T05:00:00Z',
+  };
+
+  it('puts the discount reason under the discount row and the zero-charge reason under the total, each with who set it', async () => {
+    respond({ discount: 100 });
+    jest.mocked(getInvoiceReasons).mockResolvedValue(reasons);
+    await render(<InvoiceDetailScreen />);
+    await openTab('Breakdown');
+
+    expect(await screen.findByText('Discount reason: Damaged bags')).toBeOnTheScreen();
+    expect(screen.getByText('Set by Asha Patel, 02/10/26')).toBeOnTheScreen();
+    expect(screen.getByText('Reason for zero charge: Sample lot')).toBeOnTheScreen();
+    expect(screen.getByText('Set by Ravi Shah, 03/10/26')).toBeOnTheScreen();
+    const order = screen.queryAllByText(/^/).map(n => [n.props.children].flat().join(''));
+    const at = (text: string) => order.lastIndexOf(text);
+    expect(at('Discount reason: Damaged bags')).toBeGreaterThan(at('Discount (included)'));
+    expect(at('Discount reason: Damaged bags')).toBeLessThan(at('Tax'));
+    expect(at('Reason for zero charge: Sample lot')).toBeGreaterThan(at('Total amount'));
+  });
+
+  it('no longer shows the reasons on the Overview', async () => {
+    respond({ discount: 100 });
+    jest.mocked(getInvoiceReasons).mockResolvedValue(reasons);
+    await render(<InvoiceDetailScreen />);
+    await openTab('Overview');
+    await screen.findByTestId('invoice-overview-reference');
+
+    expect(screen.queryByText(/Damaged bags/, { includeHiddenElements: true })).not.toBeOnTheScreen();
+  });
+});
