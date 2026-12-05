@@ -16,6 +16,7 @@ import {
   ActionsSection,
 } from '@/components/common/overview-tab';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { shownParticipant } from '@/utils/deletedAccount';
 
 // Using snake_case to match backend RPC types
 interface CustomerDetails {
@@ -27,6 +28,7 @@ interface CustomerDetails {
 interface SupervisorDetails {
   name: string;
   mobile?: string | null;
+  is_deleted?: boolean;
 }
 
 interface DispatchOverviewTabProps {
@@ -99,8 +101,7 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
                 ? [{
                     key: 'supervisor',
                     type: tr('dispatch.form.supervisor'),
-                    name: supervisor_details.name,
-                    phone: supervisor_details.mobile,
+                    ...shownParticipant(supervisor_details),
                     iconName: 'account-tie' as const,
                   }]
                 : []),

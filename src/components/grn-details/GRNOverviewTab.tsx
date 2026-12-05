@@ -16,7 +16,7 @@ import {
 } from '@/components/common/overview-tab';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { t as tr } from '@/i18n';
-import { isDeletedAccountMobile } from '@/utils/deletedAccount';
+import { shownParticipant } from '@/utils/deletedAccount';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { GrnItemRates } from '@/features/grn/rates/GrnItemRates';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
@@ -32,6 +32,7 @@ interface CustomerDetails {
 interface SupervisorDetails {
   name: string;
   mobile?: string | null;
+  is_deleted?: boolean;
 }
 
 interface GRNOverviewTabProps {
@@ -103,8 +104,6 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
   const isOneTime = pricing_mode?.toUpperCase() === 'ONE_TIME';
-  // A deleted account keeps its row on the server: it is named as deleted, with no number and so no Call button.
-  const supervisorDeleted = isDeletedAccountMobile(supervisor_details?.mobile);
   const hasParticipants = Boolean(customer_details ?? supervisor_details);
   const hasFacts = Boolean(registration?.trim()) || Boolean(pricing_mode);
 
@@ -137,8 +136,7 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
                 ? [{
                     key: 'supervisor',
                     type: tr('grn.header.supervisor'),
-                    name: supervisorDeleted ? tr('common.deletedUser') : supervisor_details.name,
-                    phone: supervisorDeleted ? undefined : supervisor_details.mobile,
+                    ...shownParticipant(supervisor_details),
                     iconName: 'account-supervisor-outline' as const,
                   }]
                 : []),

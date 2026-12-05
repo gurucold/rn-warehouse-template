@@ -121,6 +121,8 @@ export interface RpcSupervisorDetails {
   /** Sent to administrators, supervisors and staff only (server migration 45). */
   role?: 'admin' | 'supervisor' | 'staff';
   display_name: string | null;
+  /** WH-493: the account was deleted; sent to every role on GRN and dispatch details. Absent on an older server. */
+  is_deleted?: boolean;
 }
 
 /**
