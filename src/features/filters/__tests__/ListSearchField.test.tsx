@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
-import { Keyboard, StyleSheet } from 'react-native';
+import { Keyboard, StyleSheet, TextInput } from 'react-native';
 import { radius, touchTarget } from '@/theme/tokens';
 import { ListSearchField, SEARCH_DEBOUNCE_MS, rememberSearch } from '../components/ListSearchField';
 import { TextEditor, TextRangeEditor } from '../components/editors/RangeEditors';
@@ -145,5 +145,59 @@ describe('filter text boxes', () => {
     await render(<TextEditor label="Package" value={undefined} onChange={onChange} />);
     await user.paste(screen.getByLabelText('Package'), 'red ૧૨');
     expect(onChange).toHaveBeenCalledWith('red 12');
+  });
+});
+
+// WH-252: a list that wants to know when the search box is in use (focused, or holding text) is told, and lets the
+// focus go when the keyboard is closed with the Back key.
+describe('ListSearchField in use (WH-252)', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+  const box = () => screen.getByPlaceholderText('Search');
+
+  it('says in use while it has the focus and not in use after it lets go with nothing typed', async () => {
+    const onInUseChange = jest.fn();
+    await render(<ListSearchField listKey="in-use-1" value="" onSearch={jest.fn()} placeholder="Search" onInUseChange={onInUseChange} />);
+    expect(onInUseChange).toHaveBeenLastCalledWith(false);
+    await fireEvent(box(), 'focus');
+    expect(onInUseChange).toHaveBeenLastCalledWith(true);
+    await fireEvent(box(), 'blur');
+    expect(onInUseChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('stays in use after the focus goes while something is typed in it', async () => {
+    const onInUseChange = jest.fn();
+    await render(<ListSearchField listKey="in-use-2" value="" onSearch={jest.fn()} placeholder="Search" onInUseChange={onInUseChange} />);
+    await fireEvent(box(), 'focus');
+    await fireEvent.changeText(box(), 'garlic');
+    await fireEvent(box(), 'blur');
+    expect(onInUseChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('lets the focus go when the keyboard is closed, so "in use" ends there', async () => {
+    const hide: Array<() => void> = [];
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: () => void) => {
+      if (name === 'keyboardDidHide') hide.push(handler);
+      return { remove: jest.fn() };
+    }) as never);
+    const blur = jest.spyOn(TextInput.prototype, 'blur').mockImplementation(() => undefined);
+    jest.spyOn(TextInput.prototype, 'isFocused').mockReturnValue(true);
+    await render(<ListSearchField listKey="in-use-3" value="" onSearch={jest.fn()} placeholder="Search" onInUseChange={jest.fn()} />);
+    expect(hide).toHaveLength(1);
+    await act(async () => { hide[0](); });
+    expect(blur).toHaveBeenCalledTimes(1);
+  });
+
+  it('a field that is not asked about its use does not take the focus away when the keyboard closes', async () => {
+    const listened: string[] = [];
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string) => {
+      listened.push(name);
+      return { remove: jest.fn() };
+    }) as never);
+    await render(<ListSearchField listKey="in-use-4" value="" onSearch={jest.fn()} placeholder="Search" />);
+    expect(listened).not.toContain('keyboardDidHide');
   });
 });

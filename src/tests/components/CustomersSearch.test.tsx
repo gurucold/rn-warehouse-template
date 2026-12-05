@@ -216,3 +216,42 @@ describe('the screen-reader Refresh stays reachable when the list has nothing to
     await expectRefreshWorks();
   });
 });
+
+// WH-252: the A–Z rail is not drawn while the search box is in use, so it is not squeezed above the keyboard.
+describe('the A–Z rail while the search box is in use (WH-252)', () => {
+  const box = () => screen.getByPlaceholderText('Search customers');
+  /** The right padding of the list's content: room for the rail, or none. */
+  const listPaddingRight = () => {
+    const list = hosts().find(node => node.props.contentContainerStyle !== undefined);
+    return (StyleSheet.flatten(list?.props.contentContainerStyle) as { paddingRight?: number } | undefined)?.paddingRight;
+  };
+
+  it('hides the rail when the box has the focus and brings it back when the focus goes with nothing typed', async () => {
+    await mount();
+    expect(railLabels().length).toBeGreaterThan(20);
+    await fireEvent(box(), 'focus');
+    expect(railLabels()).toEqual([]);
+    await fireEvent(box(), 'blur');
+    expect(railLabels().length).toBeGreaterThan(20);
+  });
+
+  it('gives the rows the rail\'s width while the rail is away', async () => {
+    await mount();
+    const withRail = listPaddingRight();
+    expect(withRail).toBeGreaterThan(0);
+    await fireEvent(box(), 'focus');
+    expect(listPaddingRight()).toBe(0);
+    await fireEvent(box(), 'blur');
+    expect(listPaddingRight()).toBe(withRail);
+  });
+
+  it('keeps the rail away after the focus goes while a search is typed, and shows it again once it is cleared', async () => {
+    await mount();
+    await fireEvent(box(), 'focus');
+    await search('acme');
+    await fireEvent(box(), 'blur');
+    expect(railLabels()).toEqual([]);
+    await user().press(screen.getByRole('button', { name: 'Clear search' }));
+    expect(railLabels().length).toBeGreaterThan(20);
+  });
+});
