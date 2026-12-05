@@ -44,7 +44,7 @@ import { holdingOn } from './handOver';
 import { acceptToast, acceptWithChanges, heldRouteId, setHeldReturn } from './heldForm';
 import { correctedLotBody, heldLotTarget } from './heldLot';
 import { decideHeldItem, getHeldItem, phoneNameOf, type HeldCurrent, type HeldItemDetail, type HeldListRow } from './holdingApi';
-import { describeReason } from './heldReason';
+import { describeReason, type HeldBar } from './heldReason';
 import { decidedFollowerIds, heldCopyRows, markHeldSeen } from './heldRows';
 import { heldFieldLabel, heldWhatText } from './heldWhat';
 import { lineGroups, newGrnLines, removedLinesNow, type ServerLine } from './heldEditLines';
@@ -317,9 +317,9 @@ function OwnHeldFacts({ canDecide }: { canDecide: boolean }) {
 /**
  * The reason strip (Design 7.3 item 2) or, for a rejected item, the neutral strip with the rejecter's reason. `hint` replaces the
  * reason's own hint. Waiting photos (photos with no decision of their own: they are settled with the item they go with) say what
- * happens to them instead, to every reader (WH-516).
+ * happens to them instead, to every reader (WH-516). `bar`: the buttons shown under it, which the hint must agree with.
  */
-function ItemReason({ row, styles, follower, hint }: FactsProps & { follower: boolean; hint?: string }) {
+function ItemReason({ row, styles, follower, hint, bar }: FactsProps & { follower: boolean; hint?: string; bar?: HeldBar }) {
   const rejected = rejectedText(row);
   if (rejected !== null) {
     return (
@@ -329,7 +329,7 @@ function ItemReason({ row, styles, follower, hint }: FactsProps & { follower: bo
     );
   }
   if (row.state !== 'held') return null;
-  const words = describeReason(row.reason, { kind: row.kind, what: row.what, customer: row.customerName, data: row.reasonData, followsWhat: null });
+  const words = describeReason(row.reason, { kind: row.kind, what: row.what, customer: row.customerName, data: row.reasonData, followsWhat: null, bar });
   const waitingPhotos = row.kind === 'photos' && !row.needsDecision;
   return (
     <View style={styles.strip}>
@@ -493,9 +493,11 @@ function ManagerHeldItem({ own }: { own: boolean }) {
     loaded = true;
     const open = item.state === 'held' && item.needsDecision;
     const waiting = open && !item.canAccept;
-    const showAccept = open && (item.acceptPossible || waiting);
+    // The bar's buttons beside Reject, or no bar. The bar and the reason's hint both read this, so they agree.
     // Correct opens the kind's own form where this app has one with a held mode: a new GRN, an edit of a GRN, and a rack and mark change.
-    const showCorrect = open && (item.kind === 'newGrn' || item.kind === 'grnEdit' || item.kind === 'lotChange');
+    const bar: HeldBar | undefined = open
+      ? { accept: item.acceptPossible || waiting, correct: item.kind === 'newGrn' || item.kind === 'grnEdit' || item.kind === 'lotChange' }
+      : undefined;
     const lotTarget = correcting ? heldLotTarget(item, lotItemName) : null;
     const stacked = fontScale >= STACK_FONT_SCALE;
     const current = currentLine(item.current);
@@ -504,7 +506,7 @@ function ManagerHeldItem({ own }: { own: boolean }) {
       <>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Hero row={item} styles={styles} />
-          <ItemReason row={item} styles={styles} follower={waiting} />
+          <ItemReason row={item} styles={styles} follower={waiting} bar={bar} />
           <View testID="held-item-record" style={styles.record}>
             {keyedLines(recordLines(item, item.acceptedBody ?? item.body)).map(({ key, text }) => (
               <Text key={key} style={styles.recordLine}>
@@ -525,7 +527,7 @@ function ManagerHeldItem({ own }: { own: boolean }) {
             {line.text}
           </Text>
         ))}
-        {open ? (
+        {bar ? (
           <View style={styles.bar}>
             {waiting ? (
               <Text testID="held-item-follows" style={styles.follows}>
@@ -534,7 +536,7 @@ function ManagerHeldItem({ own }: { own: boolean }) {
             ) : null}
             <View style={stacked ? styles.barStack : styles.barRow}>
               {/* Accept is drawn first when stacked, so the drawing, the reading order and the focus order agree. */}
-              {showAccept && stacked ? (
+              {bar.accept && stacked ? (
                 <Button testID="held-item-accept" type="primary" size="fullWidth" disabled={waiting || busy} loading={busy} onPress={() => void decide(item, 'accept')}>
                   {tr('offline.holding.accept')}
                 </Button>
@@ -542,12 +544,12 @@ function ManagerHeldItem({ own }: { own: boolean }) {
               <Button testID="held-item-reject" type="secondary" variant="negative" size={stacked ? 'fullWidth' : 'auto'} style={stacked ? undefined : styles.grow} disabled={busy} onPress={() => setRejecting(true)}>
                 {tr('offline.holding.reject')}
               </Button>
-              {showCorrect ? (
+              {bar.correct ? (
                 <Button testID="held-item-correct" type="secondary" size={stacked ? 'fullWidth' : 'auto'} style={stacked ? undefined : styles.grow} disabled={waiting || busy} onPress={() => correct(item)}>
                   {tr('offline.holding.correct')}
                 </Button>
               ) : null}
-              {showAccept && !stacked ? (
+              {bar.accept && !stacked ? (
                 <Button testID="held-item-accept" type="primary" size="auto" style={styles.grow} disabled={waiting || busy} loading={busy} onPress={() => void decide(item, 'accept')}>
                   {tr('offline.holding.accept')}
                 </Button>

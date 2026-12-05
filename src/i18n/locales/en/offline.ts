@@ -159,6 +159,7 @@ export const offline = {
       waitingPhotos: 'These photos are sent by themselves once the earlier item is accepted. If it is rejected, they are kept with the rejected item.',
       moved: 'Accept or reject as usual.',
       other: 'Open the record and check it; Accept if it is right, or reject.',
+      otherNoAccept: 'Open the record and check it; correct it, or reject.',
       othersDecide: 'A supervisor or administrator will accept or reject this from the Holding list.',
     },
   },
