@@ -469,6 +469,7 @@ Not statuses, so never status-coloured by meaning:
 - **A row being edited** in a list: `surface.selected` background and an informative "Editing" tag.
 - **A row already in the current order**: `brand.subtle` background, a 4 px `brand.tint` bar on the leading edge and an "In order" tag with a check.
 - **A value changed from its default**: a "Custom" tag in `brand.subtle` with `brand.tint` text and `pencil-outline`.
+- **Tags inside a tappable list card** (GRN, dispatch and invoice cards, and the like) are part of the card. They are hidden from screen readers (`importantForAccessibility="no-hide-descendants"` on Android, `accessibilityElementsHidden` on iOS), and the card's `accessibilityLabel` says each of them in the tag's own words, such as "Complete", "Tax invoice", "FY 2026-2027" or "Imported". A screen reader stops once per card, then on the card's own buttons only.
 
 A new status value gets a row here before it ships.
 
