@@ -39,6 +39,12 @@ describe('invoice texts in Gujarati', () => {
     expect(t('invoice.label.grnNumber', { number: '813' }, 'gu')).toBe('આવક પાવતી 813');
   });
 
+  // WH-484: replaces the percentage case, whose key (invoice.label.percent) was removed with the Breakdown shares.
+  it('writes a count in ૦-૯ in Gujarati and 0-9 in English', () => {
+    expect(t('invoice.review.zeroChargeCount', { count: 18 }, 'gu')).toBe('૧૮ આઇટમનો ભાડાનો દર ૦ છે.');
+    expect(t('invoice.review.zeroChargeCount', { count: 18 })).toBe('18 items have a charge of 0.');
+  });
+
   it('formats invoice money in the language digits', () => {
     expect(formatInvoiceAmount(1906)).toBe('₹1,906.00');
     setLanguage('gu');
