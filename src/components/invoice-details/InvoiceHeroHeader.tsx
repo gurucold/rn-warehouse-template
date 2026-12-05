@@ -4,8 +4,9 @@
  * On the invoice's card colour (documentTint.invoice): the Imported and
  * Cancelled tags, then the key facts as label over figure in the GRN card's
  * type and the tint's text colours: the total on its own row, then items and
- * tax side by side (one under the other from the compact scale). The number,
- * date and customer are on the card's tab above it, the screen's heading.
+ * tax side by side (tax goes below only when one of the two does not fit its
+ * half). The number, date and customer are on the card's tab above it, the
+ * screen's heading.
  */
 import React from 'react';
 import { View, Text, useWindowDimensions } from 'react-native';
@@ -74,11 +75,11 @@ const makeStyles = (t: ThemeTokens) => ({
   facts: { marginTop: space.sm, gap: space.sm },
   // With no tag above them the facts are the summary's first row.
   factsFirst: { marginTop: 0 },
-  pair: { flexDirection: 'row' as const, gap: space.sm },
-  // From the compact scale items and tax stand one under the other.
-  pairStacked: { flexDirection: 'column' as const },
-  fact: { flex: 1 },
-  factStacked: { flex: 0 },
+  // Items and tax each take half the row; one wider than its half sends tax below, at any text size.
+  pair: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, rowGap: space.sm },
+  pairCompact: { rowGap: space.xs },
+  // The space between the two is inside each half, so the halves add up to the row.
+  fact: { minWidth: '50%' as const, maxWidth: '100%' as const, flexShrink: 1, paddingEnd: space.sm },
   // The GRN card's type (GRNHeroHeader): labels semibold subhead, figures title3.
   factLabel: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.invoice.textSecondary },
   // An amount is never cut: it wraps under its label rather than shrink or end in "…".
@@ -153,8 +154,8 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
 
       <View style={[styles.facts, compact && styles.factsCompact, !imported && !cancelled && styles.factsFirst]}>
         {renderFact(total)}
-        <View style={[styles.pair, compact && styles.pairStacked]}>
-          {pair.map(fact => renderFact(fact, compact ? styles.factStacked : styles.fact))}
+        <View style={[styles.pair, compact && styles.pairCompact]}>
+          {pair.map(fact => renderFact(fact, styles.fact))}
         </View>
       </View>
     </View>
