@@ -16,7 +16,7 @@ import { fontWeight, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatInvoiceAmount } from '@/utils/invoiceCalculations';
 import { formatCount, formatNumber } from '@/utils/formatters';
-import { t, getLanguage } from '@/i18n';
+import { t } from '@/i18n';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 
@@ -44,17 +44,6 @@ interface Fact {
 export const COMPACT_FONT_SCALE = 1.5;
 /** The header's texts stop growing past this system font scale (the tables keep full size). */
 export const HEADER_TEXT_CAP = 1.5;
-
-const charEm = (char: string): number => (/[\d૦-૯]/.test(char) ? 0.6 : /[,.\s]/.test(char) ? 0.28 : 0.62);
-/** Estimated width in dp of a figure in the bold headline: 0.6 em per digit, 0.28 em per separator. */
-export const estimateFigureWidth = (text: string, fontScale: number): number => {
-  const size = (typography.headline.fontSize ?? 17) * Math.min(Math.max(1, fontScale), HEADER_TEXT_CAP);
-  const em = Array.from(text).reduce((sum, c) => sum + charEm(c), 0);
-  return Math.ceil(em * size * (getLanguage() === 'gu' ? 1.15 : 1));
-};
-/** Whether the figures fit side by side, each on one line, in `available` dp. */
-export const figuresFitOneRow = (values: readonly string[], fontScale: number, available: number): boolean =>
-  values.reduce((sum, v) => sum + estimateFigureWidth(v, fontScale), 0) + (values.length - 1) * space.md <= available;
 
 // ============================================================================
 // STYLES
