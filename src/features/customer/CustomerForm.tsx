@@ -49,7 +49,7 @@ import {
   type CustomerFormFields,
 } from '@/features/customer/schemas/customerValidation';
 import { useCustomerEditor } from '@/features/customer/useCustomerEditor';
-import { CustomerStatePicker } from '@/features/gst/CustomerStatePicker';
+import { CustomerStatePicker, type CustomerStatePickerHandle } from '@/features/gst/CustomerStatePicker';
 import { backendHasFeature } from '@/config/backendFeatures';
 
 /** Top to bottom: the order errors are scrolled to. */
@@ -84,6 +84,8 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
   const busy = useRef(false);
   const inputs = useRef<Partial<Record<keyof CustomerFormFields, { focus: () => void } | null>>>({});
   const scrollRef = useRef<KeyboardAwareScrollView>(null);
+  /** Set where the State is picked from a list, not typed. */
+  const statePickerRef = useRef<CustomerStatePickerHandle>(null);
 
   const { leaveWithoutAsking } = useLeaveGuard({
     hasChanges: editor.hasChanges,
@@ -520,7 +522,10 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
                 maxLength={25}
                 hardLimit
                 returnKeyType="next"
-                onSubmitEditing={() => inputs.current.state?.focus()}
+                onSubmitEditing={() => {
+                  if (statePickerRef.current) statePickerRef.current.openFromNext();
+                  else inputs.current.state?.focus();
+                }}
                 autoCapitalize="words"
                 autoComplete="postal-address-locality"
                 textContentType="addressCity"
@@ -529,6 +534,8 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
                 // WH-151: the State is picked from the states and union territories (the server derives the code from the name).
                 <View style={styles.pickerSpace}>
                   <CustomerStatePicker
+                    ref={statePickerRef}
+                    onPickedFromNext={() => inputs.current.pincode?.focus()}
                     value={fields.state}
                     onChange={name => change('state', name)}
                     error={errors.state}
