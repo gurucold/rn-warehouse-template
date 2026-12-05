@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { render, screen, userEvent, within } from '@testing-library/react-native';
+import { render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import ReportsScreen from '../../../../app/(tabs)/reports';
 import { setLanguage } from '@/i18n';
 import reportPrefs, { type ReportPrefsState } from '@/store/slices/reportPrefsSlice';
@@ -448,5 +448,89 @@ describe.each(BRANDS.flatMap((brand) => MODES.map((mode) => [brand, mode] as con
     ]);
     const pinnedIcons = hostTree(screen.getAllByTestId('reports-hub-row-grn-activity')[0]).filter((node) => node.type === 'Icon');
     expect(pinnedIcons[1].props).toEqual(expect.objectContaining({ name: 'star', color: t.brand.tint }));
+  });
+});
+
+describe('searching the reports', () => {
+  const searchField = () => screen.getByLabelText('Search reports by name');
+
+  it('has the field, named for a screen reader, with its placeholder', async () => {
+    signIn('staff');
+    await render(<ReportsScreen />);
+    expect(searchField()).toBeOnTheScreen();
+    expect(screen.getByPlaceholderText('Search reports')).toBe(searchField());
+  });
+
+  it('keeps the reports whose name matches, each in its category, and leaves out Pinned and Recent while searching', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    signIn('staff', { pinned: ['stock-summary'], recent: ['grn-activity', 'stock-aging'] });
+    await render(<ReportsScreen />);
+    expect(sections()[0][0]).toBe('Pinned');
+
+    await user.type(searchField(), 'stock');
+    await waitFor(() => expect(sections()).toEqual([['Stock', ['Stock summary', 'Item stock summary', 'Stock aging']]]));
+    expect(screen.queryByText('No reports match "stock"')).not.toBeOnTheScreen();
+
+    await user.clear(searchField());
+    await user.type(searchField(), 'dispatch');
+    await waitFor(() => expect(sections()).toEqual([['Movement', ['Dispatch activity']]]));
+  });
+
+  it('a report the role may not open is not found by name', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    signIn('staff');
+    await render(<ReportsScreen />);
+    await user.type(searchField(), 'dashboard');
+    expect(await screen.findByText('No reports match "dashboard"')).toBeOnTheScreen();
+    expect(sections()).toEqual([]);
+  });
+
+  it('says so when no report matches, with a hint, and Clear search brings the whole list back', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    signIn('staff');
+    await render(<ReportsScreen />);
+    await user.type(searchField(), 'zzqq');
+    expect(await screen.findByText('No reports match "zzqq"')).toBeOnTheScreen();
+    expect(screen.getByText('Try fewer letters or a different word.')).toBeOnTheScreen();
+    expect(sections()).toEqual([]);
+
+    // The empty state's own button is the last of the two Clear search buttons (the field's comes first).
+    await user.press(screen.getAllByRole('button', { name: 'Clear search' }).at(-1)!);
+    expect(await screen.findByTestId('reports-hub-section-stock')).toBeOnTheScreen();
+    expect(sections().map(([title]) => title)).toEqual(['Stock', 'Movement', 'Financial', 'Operations']);
+    expect(screen.queryByText(/^No reports match/)).not.toBeOnTheScreen();
+  });
+
+  it('clearing the field brings the full list back, with Pinned and Recent', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    signIn('staff', { pinned: ['stock-summary'], recent: ['grn-activity'] });
+    await render(<ReportsScreen />);
+    await user.type(searchField(), 'aging');
+    await waitFor(() => expect(sections()).toEqual([['Stock', ['Stock aging']]]));
+
+    await user.press(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(sections().slice(0, 2).map(([title]) => title)).toEqual(['Pinned', 'Recent']));
+    expect(searchField()).toHaveDisplayValue('');
+  });
+
+  it('a row found by search opens its report', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    signIn('staff');
+    await render(<ReportsScreen />);
+    await user.type(searchField(), 'aging');
+    await waitFor(() => expect(sections()).toEqual([['Stock', ['Stock aging']]]));
+    await user.press(target(section('stock'), /^Stock aging\. /));
+    expect(mockPush).toHaveBeenCalledWith('/reports/stock-aging');
+  });
+
+  it('follows the language: placeholder, screen-reader label and the no-match title', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    setLanguage('gu');
+    signIn('staff');
+    await render(<ReportsScreen />);
+    expect(screen.getByPlaceholderText('અહેવાલ શોધો')).toBe(screen.getByLabelText('નામથી અહેવાલ શોધો'));
+    await user.type(screen.getByLabelText('નામથી અહેવાલ શોધો'), 'zzqq');
+    expect(await screen.findByText('"zzqq" સાથે મળતો કોઈ અહેવાલ નથી')).toBeOnTheScreen();
+    expect(screen.getByText('ઓછા અક્ષર અથવા બીજો શબ્દ લખી જુઓ.')).toBeOnTheScreen();
   });
 });
