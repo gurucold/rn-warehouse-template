@@ -84,6 +84,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   fill: { flex: 1 },
   grow: { flexGrow: 1 },
+  recent: { paddingHorizontal: layout.marginCompact },
 });
 
 interface FindGoodsScreenProps {
@@ -265,14 +266,18 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
         keyboardShouldPersistTaps="handled"
         testID="find-goods-intro"
       >
+        {/* First, under the field: the keyboard covers the lower half without resizing the screen (WH-500). */}
+        {recent.length > 0 ? (
+          <View style={styles.recent}>
+            <RecentSearchChips entries={recent} onPick={pickRecent} centred />
+          </View>
+        ) : null}
         <ListEmptyState
           activeFilterCount={0}
           emptyIcon="magnify"
           emptyTitle={translate('findGoods.introTitle')}
           emptySubtitle={translate('findGoods.introText')}
-        >
-          {recent.length > 0 ? <RecentSearchChips entries={recent} onPick={pickRecent} centred /> : null}
-        </ListEmptyState>
+        />
       </ScrollView>
     );
   } else if (current?.kind === 'failed') {
