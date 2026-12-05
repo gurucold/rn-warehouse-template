@@ -39,8 +39,26 @@ const makeStyles = (t: ThemeTokens) => ({
   summary: { backgroundColor: t.surface.card, padding: space.md, gap: space.sm, marginBottom: space.sm },
   lastSent: { ...typography.footnote, color: t.text.secondary },
   reason: { ...typography.footnote, color: t.text.secondary },
-  emptyFill: { minHeight: 280 },
+  listContent: { flexGrow: 1 },
+  // A row, so the empty state stretches to the height left under the summary and still keeps its own height at large text.
+  emptyFill: { flexGrow: 1, flexDirection: 'row' as const },
 });
+
+/** Runs a delete the person asked for; while it fails, says so and offers "Try again". */
+async function deleteWithRetry(run: () => Promise<boolean>): Promise<void> {
+  while (!(await run())) {
+    const answer = await askAlert<'cancel' | 'retry'>(
+      tr('gst.pair.failedTitle'),
+      tr('common.somethingWentWrong'),
+      [
+        { text: tr('common.cancel'), style: 'cancel', value: 'cancel' },
+        { text: tr('common.retry'), value: 'retry' },
+      ],
+      'cancel'
+    );
+    if (answer !== 'retry') return;
+  }
+}
 
 type Entry = { type: 'header'; key: string; testID: string; title: string; count: number } | { type: 'row'; key: string; row: UnsentListRow; divider: boolean };
 
@@ -162,7 +180,7 @@ export function UnsentItemsScreen() {
         ],
         'keep'
       );
-      if (discard === 'discard') await endFormDraft(form.kind, form.grnId);
+      if (discard === 'discard') await deleteWithRetry(() => endFormDraft(form.kind, form.grnId));
       return;
     }
     const answer = await askAlert(
@@ -179,11 +197,15 @@ export function UnsentItemsScreen() {
       'keep' as const
     );
     if (answer !== 'delete') return;
-    try {
-      await deleteItem(row.id);
-    } catch (error) {
-      logger.warn('An unsent item could not be deleted', loggableError(error));
-    }
+    await deleteWithRetry(async () => {
+      try {
+        await deleteItem(row.id);
+        return true;
+      } catch (error) {
+        logger.warn('An unsent item could not be deleted', loggableError(error));
+        return false;
+      }
+    });
   }, []);
 
   const summary = (
@@ -244,6 +266,7 @@ export function UnsentItemsScreen() {
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       <FlashList
         data={entries}
+        contentContainerStyle={styles.listContent}
         keyExtractor={entry => entry.key}
         getItemType={entry => entry.type}
         ListHeaderComponent={summary}
