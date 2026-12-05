@@ -40,7 +40,7 @@ import {
 import { useInlineError } from '@/hooks/useInlineError';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, normalizeDigits, t as tr } from '@/i18n';
-import type { TextInputRef } from '@/types/nativeRefs';
+import type { ScrollViewRef, TextInputRef } from '@/types/nativeRefs';
 
 export const CODE_LENGTH = 6;
 
@@ -103,6 +103,18 @@ export function CodeEntryForm({
   const { error: shortCode, showError: showShortCode, clearError: clearShortCode } = useInlineError();
   const codeError = shortCode ?? refusal;
 
+  // The line under the boxes stays in view when the keyboard shortens the screen: it is scrolled to when it is
+  // drawn and when the visible height changes. Its top wins when it is taller than what is left.
+  const scrollRef = useRef<ScrollViewRef | null>(null);
+  const viewportHeightRef = useRef(0);
+  const errorPlaceRef = useRef<{ y: number; height: number } | null>(null);
+  const revealError = () => {
+    const place = errorPlaceRef.current;
+    if (!place || viewportHeightRef.current === 0) return;
+    const bottomInView = place.y + place.height + space.md - viewportHeightRef.current;
+    scrollRef.current?.scrollTo({ y: Math.max(0, Math.min(place.y, bottomInView)), animated: false });
+  };
+
   // Android reads the line as a live region; iOS has none.
   useEffect(() => {
     if (refusal && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(refusal);
@@ -128,7 +140,9 @@ export function CodeEntryForm({
 
   const submit = (code: string) => {
     if (code.length !== CODE_LENGTH) {
-      showShortCode(tr('auth.otp.incompleteMessage'));
+      showShortCode(tr(facilityMade ? 'auth.facilityCode.incompleteMessage' : 'auth.otp.incompleteMessage'));
+      // A line already drawn is not laid out again, and may have been scrolled away.
+      revealError();
       return;
     }
     clearShortCode();
@@ -220,6 +234,11 @@ export function CodeEntryForm({
         keyboardVerticalOffset={Platform.OS === 'ios' ? space.md : 0}
       >
         <ScrollView
+          ref={scrollRef}
+          onLayout={event => {
+            viewportHeightRef.current = event.nativeEvent.layout.height;
+            if (codeError) revealError();
+          }}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: insets.bottom + space.max },
@@ -293,6 +312,12 @@ export function CodeEntryForm({
                 accessibilityLabel={codeError}
                 accessibilityLiveRegion="polite"
                 testID="code-refusal"
+                onLayout={event => {
+                  // Measured in `content`, which starts at the top of the scrolled area.
+                  const { y, height } = event.nativeEvent.layout;
+                  errorPlaceRef.current = { y, height };
+                  revealError();
+                }}
               >
                 <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
                 <View style={styles.messageStripContent}>

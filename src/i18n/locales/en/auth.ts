@@ -199,6 +199,7 @@ export const auth = {
     phoneNote: 'Enter the mobile number your facility has for you.',
     codeTitle: 'Enter the facility code',
     codeLead: 'Enter the 6-digit code from your facility for',
+    incompleteMessage: 'Enter all 6 digits of the code from your facility.',
     changeFacility: 'Choose another facility',
     changeFacilityHint: 'Goes back to the list of facilities',
     couldNotSignInTitle: "Couldn't sign in",
