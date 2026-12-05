@@ -4,7 +4,9 @@
  * "Share PDF" and "Print" at the top of a document's Overview tab (GRN, dispatch and invoice details): the actions used
  * every day come first, the destructive ones stay at the bottom (ActionsSection). The two stand side by side, each half
  * the width; when a label would wrap there (font 1.5 and larger, or a Gujarati label that does not fit) they stack, each
- * full width, "Share PDF" first. Where "Print" is not offered, "Share PDF" takes the whole width.
+ * full width, "Share PDF" first. Where "Print" is not offered, "Share PDF" takes the whole width. Labels wrap and never
+ * shrink, in both languages; a busy label wraps inside its half, and the pair stacks while it is busy if a word of it
+ * could not fit there.
  */
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
@@ -49,6 +51,9 @@ interface MeasurableView {
   getBoundingClientRect?: () => { width: number };
 }
 
+/** A label one word to a line: drawn at its own width, it is as wide as its widest word. */
+const wordPerLine = (label: string): string => label.split(/\s+/).filter(Boolean).join('\n');
+
 /** A host view's laid-out width; 0 where the view tree cannot be read. */
 function widthOf(node: ViewRef | null): number {
   const measurable = node as MeasurableView | null;
@@ -70,27 +75,35 @@ export function ShareAndPrintActions({
   const groupRef = useRef<ViewRef>(null);
   const shareSizerRef = useRef<ViewRef>(null);
   const printSizerRef = useRef<ViewRef>(null);
-  const [labelWraps, setLabelWraps] = useState(false);
+  const shareBusySizerRef = useRef<ViewRef>(null);
+  const printBusySizerRef = useRef<ViewRef>(null);
+  const [restingLabelWraps, setRestingLabelWraps] = useState(false);
+  const [busyWordTooWide, setBusyWordTooWide] = useState(false);
 
   const showShare = Boolean(onSharePDF && entityNumber);
   const showPrint = Boolean(onPrint && entityNumber);
   const needsServer = needsConnectionTestId !== undefined;
   const shareLabel = t('components.sharePdf');
   const printLabel = t(`components.actions.${entity}.print`);
+  const shareBusyLabel = t('components.preparingPdf');
+  const printBusyLabel = t('components.printRange.printing');
   const largeText = fontScale >= STACK_FONT_SCALE;
   // Only a pair below the large-text scale needs measuring: one button is full width, and large text always stacks.
   const measure = showShare && showPrint && !largeText;
-  const stacked = largeText || (measure && labelWraps);
+  const stacked = largeText || (measure && (restingLabelWraps || busyWordTooWide));
 
-  // Measured before the frame is drawn (CG-50), so the pair never shows side by side first and then jumps. The widths are
-  // those of the resting labels, so a busy label ("Preparing PDF…") never moves the pair while it is busy.
+  // Measured before the frame is drawn (CG-50), so the pair never shows side by side first and then jumps. The pair stacks
+  // when a resting label would wrap in half the row, and, while a button is busy, when a word of its busy label could not
+  // fit there (a busy label wraps inside its half, Design 2026-12-06, but never breaks a word or shrinks).
   useLayoutEffect(() => {
     if (!measure) return;
-    const half = (widthOf(groupRef.current) - space.md) / 2;
+    const half = Math.floor((widthOf(groupRef.current) - space.md) / 2);
     if (half <= 0) return;
-    const widest = Math.max(widthOf(shareSizerRef.current), widthOf(printSizerRef.current));
-    setLabelWraps(Math.ceil(widest) > Math.floor(half));
-  }, [measure, windowWidth, fontScale, shareLabel, printLabel]);
+    const restingWidest = Math.max(widthOf(shareSizerRef.current), widthOf(printSizerRef.current));
+    const busyWidest = Math.max(widthOf(shareBusySizerRef.current), widthOf(printBusySizerRef.current));
+    setRestingLabelWraps(Math.ceil(restingWidest) > half);
+    setBusyWordTooWide(Math.ceil(busyWidest) > half);
+  }, [measure, windowWidth, fontScale, shareLabel, printLabel, shareBusyLabel, printBusyLabel, isShareLoading, isPrintLoading]);
 
   if (!showShare && !showPrint) return null;
 
@@ -109,11 +122,12 @@ export function ShareAndPrintActions({
             leftIcon="share-variant-outline"
             onPress={onSharePDF}
             loading={isShareLoading}
-            loadingText={t('components.preparingPdf')}
+            loadingText={shareBusyLabel}
             disabled={needsServer}
             accessibilityLabel={labelled(shareLabel)}
             testID={idOf('share-pdf')}
             style={buttonStyle}
+            labelWraps
           >
             {shareLabel}
           </Button>
@@ -125,30 +139,45 @@ export function ShareAndPrintActions({
             leftIcon="printer-outline"
             onPress={onPrint}
             loading={isPrintLoading}
-            loadingText={t('components.printRange.printing')}
+            loadingText={printBusyLabel}
             disabled={needsServer}
             accessibilityLabel={labelled(printLabel)}
             testID={idOf('print')}
             style={buttonStyle}
+            labelWraps
           >
             {printLabel}
           </Button>
         ) : null}
       </View>
-      {/* Each button at its own width with its resting label, unseen and out of reach: the pair stacks when either is
-          wider than half the row. */}
+      {/* Each button at its own width, unseen and out of reach: with its resting label on one line, and while it is busy
+          with its busy label one word to a line (its widest word). The pair stacks when one is wider than half the row. */}
       {measure ? (
         <View style={styles.sizers} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <View ref={shareSizerRef}>
-            <Button type="secondary" variant="tint" leftIcon="share-variant-outline" focusable={false}>
+            <Button type="secondary" variant="tint" leftIcon="share-variant-outline" focusable={false} labelWraps>
               {shareLabel}
             </Button>
           </View>
           <View ref={printSizerRef}>
-            <Button type="secondary" variant="tint" leftIcon="printer-outline" focusable={false}>
+            <Button type="secondary" variant="tint" leftIcon="printer-outline" focusable={false} labelWraps>
               {printLabel}
             </Button>
           </View>
+          {isShareLoading ? (
+            <View ref={shareBusySizerRef}>
+              <Button type="secondary" variant="tint" loading focusable={false} labelWraps>
+                {wordPerLine(shareBusyLabel)}
+              </Button>
+            </View>
+          ) : null}
+          {isPrintLoading ? (
+            <View ref={printBusySizerRef}>
+              <Button type="secondary" variant="tint" loading focusable={false} labelWraps>
+                {wordPerLine(printBusyLabel)}
+              </Button>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>

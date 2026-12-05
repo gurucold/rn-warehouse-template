@@ -3,14 +3,8 @@
  */
 
 // Buttons
-export {
-  PrimaryButton,
-  SecondaryButton,
-  GhostButton,
-  default as Button,
-  getButtonColors,
-} from './Button';
-export type { BaseButtonProps, ButtonSize, ButtonType, ButtonStyle, ButtonProps } from './Button';
+export { Button, getButtonColors } from './Button';
+export type { ButtonSize, ButtonType, ButtonStyle, ButtonProps } from './Button';
 
 // Cards
 export {

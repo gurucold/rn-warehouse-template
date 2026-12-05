@@ -13,16 +13,8 @@
  */
 
 import React from 'react';
-import {
-  TouchableOpacity,
-  Text,
-  ActivityIndicator,
-  ViewStyle,
-  TextStyle,
-  TouchableOpacityProps,
-  View,
-  Insets,
-} from 'react-native';
+import { TouchableOpacity, Text, ActivityIndicator, View } from 'react-native';
+import type { ViewStyle, TextStyle, TouchableOpacityProps, Insets } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -62,17 +54,11 @@ export interface ButtonProps extends Omit<TouchableOpacityProps, 'style'> {
   style?: ViewStyle;
   /** Custom text style */
   textStyle?: TextStyle;
-}
-
-// Legacy size type for backwards compatibility
-export type LegacyButtonSize = 'small' | 'medium' | 'large';
-
-// Legacy exports for backwards compatibility
-export interface BaseButtonProps extends Omit<ButtonProps, 'size'> {
-  /** Legacy size prop */
-  size?: LegacyButtonSize;
-  /** Full width button */
-  fullWidth?: boolean;
+  /**
+   * The label wraps onto as many lines as it needs, in every language, and never shrinks (WH-480). Off (the default):
+   * at most two lines, and a Gujarati label shrinks to fit one line.
+   */
+  labelWraps?: boolean;
 }
 
 // ============================================================================
@@ -190,6 +176,7 @@ export function Button({
   iconOnly = false,
   style,
   textStyle,
+  labelWraps = false,
   ...props
 }: ButtonProps) {
   const [isPressed, setIsPressed] = React.useState(false);
@@ -250,7 +237,8 @@ export function Button({
         ...props.accessibilityState,
         busy: loading || Boolean(props.accessibilityState?.busy),
       }}
-      accessibilityLabel={props.accessibilityLabel || label}
+      // An empty label given by the caller reads the button's own words, as an absent one does.
+      accessibilityLabel={props.accessibilityLabel?.length ? props.accessibilityLabel : label}
     >
       <View style={styles.content}>
         {/* Loading replaces the left icon with a spinner */}
@@ -273,7 +261,7 @@ export function Button({
 
         {/* Label (hidden for icon-only buttons) */}
         {!iconOnly && (
-          <Text style={labelStyle} numberOfLines={2} {...singleLineText(0.8)}>
+          <Text style={labelStyle} {...(labelWraps ? {} : { numberOfLines: 2, ...singleLineText(0.8) })}>
             {label}
           </Text>
         )}
@@ -288,100 +276,6 @@ export function Button({
         )}
       </View>
     </TouchableOpacity>
-  );
-}
-
-// ============================================================================
-// LEGACY BUTTON COMPONENTS (For backwards compatibility)
-// ============================================================================
-
-/**
- * Primary Button - Use for main actions
- * @deprecated Use Button with type="primary" instead
- */
-export function PrimaryButton({
-  children,
-  loading = false,
-  disabled = false,
-  style,
-  textStyle,
-  fullWidth = false,
-  size: _legacySize, // Ignored - kept for backwards compatibility
-  ...props
-}: BaseButtonProps) {
-  return (
-    <Button
-      type="primary"
-      variant="tint"
-      size={fullWidth ? 'fullWidth' : 'auto'}
-      loading={loading}
-      disabled={disabled}
-      style={style}
-      textStyle={textStyle}
-      {...props}
-    >
-      {children}
-    </Button>
-  );
-}
-
-/**
- * Secondary Button - Use for secondary actions
- * @deprecated Use Button with type="secondary" instead
- */
-export function SecondaryButton({
-  children,
-  loading = false,
-  disabled = false,
-  style,
-  textStyle,
-  fullWidth = false,
-  size: _legacySize, // Ignored - kept for backwards compatibility
-  ...props
-}: BaseButtonProps) {
-  return (
-    <Button
-      type="secondary"
-      variant="tint"
-      size={fullWidth ? 'fullWidth' : 'auto'}
-      loading={loading}
-      disabled={disabled}
-      style={style}
-      textStyle={textStyle}
-      {...props}
-    >
-      {children}
-    </Button>
-  );
-}
-
-/**
- * Ghost Button - Use for tertiary actions
- * @deprecated Use Button with type="tertiary" instead
- */
-export function GhostButton({
-  children,
-  loading = false,
-  disabled = false,
-  style,
-  textStyle,
-  fullWidth = false,
-  size: _legacySize, // Ignored - kept for backwards compatibility
-  ...props
-}: BaseButtonProps) {
-  return (
-    <Button
-      type="tertiary"
-      variant="tint"
-      size={fullWidth ? 'fullWidth' : 'auto'}
-      loading={loading}
-      disabled={disabled}
-      style={style}
-      textStyle={textStyle}
-      {...props}
-    >
-      {children}
-    </Button>
   );
 }
 
@@ -443,14 +337,3 @@ const makeStyles = (t: ThemeTokens) => ({
     marginLeft: space.sm,
   },
 });
-
-// ============================================================================
-// DEFAULT EXPORT
-// ============================================================================
-
-export default {
-  Primary: PrimaryButton,
-  Secondary: SecondaryButton,
-  Ghost: GhostButton,
-  Button,
-};
