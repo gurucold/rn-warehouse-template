@@ -7,6 +7,9 @@ import React from 'react';
 import { configureStore } from '@reduxjs/toolkit';
 import authReducer from '@/store/slices/authSlice';
 
+/** The language the store has saved (left out: none saved, so the phone's). */
+export const mockSaved: { language?: 'en' | 'gu' } = {};
+
 export type RouteOptions = Record<string, unknown> & { header?: (props: unknown) => React.ReactElement };
 
 
@@ -24,7 +27,7 @@ jest.mock('@/store/hooks', () => {
   return {
     useAppDispatch: () => mockStore.dispatch,
     useAppSelector: (selector: (state: unknown) => unknown) =>
-      useSyncExternalStore(mockStore.subscribe, () => selector({ ...mockStore.getState(), theme: { preference: 'light', brand: 'orange' } })),
+      useSyncExternalStore(mockStore.subscribe, () => selector({ ...mockStore.getState(), theme: { preference: 'light', brand: 'orange', language: mockSaved.language } })),
   };
 });
 jest.mock('@/config/supabaseConfig', () => ({
