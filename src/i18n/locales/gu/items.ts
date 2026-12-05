@@ -21,8 +21,7 @@ export const items: Translation<typeof source> = {
     deactivateConfirmTitle: '{{name}} ને નિષ્ક્રિય કરવી છે?',
     deactivateItem: 'આઇટમ નિષ્ક્રિય કરો',
     deactivateConfirmMessage: 'નવી આવક પાવતી કે ઑર્ડર માટે આઇટમ પસંદ કરતી વખતે તે દેખાશે નહીં. તેના રેકોર્ડ અને દર રહેશે, અને તમે તેને ફરી સક્રિય કરી શકશો.',
-    // Draft for the owner's wording review (Items screens 2026-10-20).
-    searchPlaceholder: 'નામ, પેકિંગ કે વર્ણનથી શોધો',
+    searchPlaceholder: 'આઇટમ કે પેકિંગ શોધો',
     noMatchTitle: '"{{search}}" સાથે કોઈ આઇટમ મળતી નથી',
     staleTitle: 'આઇટમ રિફ્રેશ કરી શકાઈ નથી.',
     staleText: '{{time}} વાગ્યે લોડ થયેલી આઇટમ દેખાય છે.',
