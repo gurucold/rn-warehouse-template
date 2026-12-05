@@ -12,7 +12,9 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
-import { useIsOffline } from '@/hooks/useNetworkStatus';
+import NetInfo from '@react-native-community/netinfo';
+import { getLanStatus } from '@/config/lanTransport';
+import { isOfflineState } from '@/config/netOffline';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useTokens } from '@/hooks/useTheme';
 import { createLogger, loggableError } from '@/utils/logger';
@@ -28,25 +30,36 @@ export interface PageRefresh {
   addPart: (part: Reload) => () => void;
 }
 
+/** The status bar's offline rule, asked at the moment of the pull. A state that cannot be read counts as online. */
+async function isOfflineNow(): Promise<boolean> {
+  const net = await NetInfo.fetch().catch(() => null);
+  // `isConnected` is a boolean only once the connection has been classified.
+  if (typeof net?.isConnected !== 'boolean') return false;
+  return isOfflineState(net, getLanStatus());
+}
+
 export function usePageRefresh(reload: Reload): PageRefresh {
-  const offline = useIsOffline();
   const needsConnection = useNeedsConnection();
   const [refreshing, setRefreshing] = useState(false);
   const running = useRef(false);
   const parts = useRef(new Set<Reload>());
   // The latest render's values, so that `onRefresh` stays one function.
-  const latest = useRef({ reload, offline: offline || needsConnection });
+  const latest = useRef({ reload, needsConnection });
   useLayoutEffect(() => {
-    latest.current = { reload, offline: offline || needsConnection };
+    latest.current = { reload, needsConnection };
   });
 
   const onRefresh = useCallback(() => {
-    // Offline nothing is read: the native spinner goes at once and the page's offline line stays.
-    if (running.current || latest.current.offline) return;
+    // Over the phone copy without a connection nothing is read: the native spinner goes at once.
+    if (running.current || latest.current.needsConnection) return;
     running.current = true;
     setRefreshing(true);
-    const reads = [latest.current.reload, ...parts.current].map(read => read());
-    void Promise.all(reads)
+    const read = async () => {
+      // Offline nothing is read either, and the page's offline line stays.
+      if (await isOfflineNow()) return;
+      await Promise.all([latest.current.reload, ...parts.current].map(part => part()));
+    };
+    void read()
       .catch((error: unknown) => log.error('Refresh failed', loggableError(error)))
       .finally(() => {
         running.current = false;
