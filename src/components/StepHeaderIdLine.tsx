@@ -73,7 +73,6 @@ const makeStyles = (tokens: ThemeTokens) => ({
   separator: {
     ...typography.subhead,
     color: tokens.text.secondary,
-    marginHorizontal: space.xxs,
   },
 });
 

@@ -151,11 +151,6 @@ function FirstStepBackKey({ hasData, enabled, exitRoute, exitWith, askToDiscard 
 const STEP_SIZE = 28;
 /** Each step circle's touch target is touchTarget wide: the circle plus half of the connector on each side. */
 const CONNECTOR_WIDTH = touchTarget - STEP_SIZE;
-/**
- * The shorter line of a one-row header with an entity icon (WH-508): it makes room for the number and date with the dots
- * on the page margin. The circles keep their hit slop, so the targets of neighbouring circles overlap here.
- */
-const CONNECTOR_WIDTH_BESIDE_ICON = space.md;
 /** The title wraps to this many lines before it is cut. */
 const TITLE_LINES = 2;
 const PROGRESS_HEIGHT = 4;
@@ -430,7 +425,6 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
                   <View
                     style={[
                       styles.connector,
-                      !!entityIcon && styles.connectorBesideIcon,
                       completedSteps.includes(index + 1) && styles.connectorCompleted,
                     ]}
                   />
@@ -539,9 +533,6 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   stepsRowBesideIcon: {
     minHeight: touchTarget,
-  },
-  connectorBesideIcon: {
-    width: CONNECTOR_WIDTH_BESIDE_ICON,
   },
   stepCircle: {
     width: STEP_SIZE,
