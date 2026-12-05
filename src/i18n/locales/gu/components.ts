@@ -528,7 +528,6 @@ export const components: Translation<typeof source> = {
   },
   progress: {
     label: 'પ્રગતિ, {{percent}}%',
-    segmented: 'ભાગ પ્રમાણે પ્રગતિ',
   },
   tabBar: {
     tabWithBadge: '{{label}}, {{count}} બાકી',

@@ -6,7 +6,6 @@
  * Features:
  * - Determinate progress with percentage
  * - Indeterminate animated progress
- * - Segmented progress for multi-category display
  * - Semantic color variants (success, warning, error, info)
  * - Accessible with proper ARIA attributes
  * - Platform-specific optimizations
@@ -31,7 +30,6 @@ import { localizeDigits, t as tr } from '@/i18n';
 const TRACK_HEIGHT = { default: 4, prominent: 8 } as const;
 /** Indeterminate sweep; a loading indicator is the one thing allowed to loop. */
 const INDETERMINATE_DURATION = 1500;
-const LEGEND_DOT = 8;
 
 type StatusVariant = 'success' | 'warning' | 'error' | 'info';
 const VARIANT_STATUS: Record<StatusVariant, 'positive' | 'critical' | 'negative' | 'informative'> = {
@@ -75,25 +73,6 @@ export interface LinearProgressProps {
   style?: ViewStyle;
   /** Accessibility label */
   accessibilityLabel?: string;
-}
-
-export interface SegmentedProgressProps {
-  /** Segments with value and colour. Omit `color` to use the chart palette in order. */
-  segments: Array<{
-    value: number;
-    color?: string;
-    label?: string;
-  }>;
-  /** Total value (denominator) */
-  total: number;
-  /** Size variant */
-  size?: ProgressSize;
-  /** Show segment labels */
-  showLabels?: boolean;
-  /** Labels position */
-  labelsPosition?: 'top' | 'bottom';
-  /** Additional container style */
-  style?: ViewStyle;
 }
 
 // ============================================================================
@@ -248,104 +227,6 @@ export const FioriLinearProgress: React.FC<LinearProgressProps> = ({
 };
 
 // ============================================================================
-// SEGMENTED PROGRESS COMPONENT
-// ============================================================================
-export const FioriSegmentedProgress: React.FC<SegmentedProgressProps> = ({
-  segments,
-  total,
-  size = 'default',
-  showLabels = false,
-  labelsPosition = 'top',
-  style,
-}) => {
-  const t = useTokens();
-  const styles = useThemedStyles(makeStyles);
-  const trackHeight = TRACK_HEIGHT[size];
-  const borderRadius = radius.pill;
-
-  // Calculate percentages for accessibility; colours default to the chart palette in order
-  const segmentPercentages = segments.map((seg, index) => ({
-    ...seg,
-    color: seg.color ?? t.chart[index % t.chart.length],
-    percentage: total > 0 ? Math.round((seg.value / total) * 100) : 0,
-  }));
-
-  const a11yLabel = segmentPercentages
-    .filter(seg => seg.label)
-    .map(seg => `${seg.label}: ${localizeDigits(`${seg.percentage}%`)}`)
-    .join(', ');
-
-  // Render labels
-  const renderLabels = () => (
-    <View style={styles.segmentLabelsRow}>
-      {segmentPercentages.map((segment, index) => (
-        segment.label && (
-          <View key={index} style={styles.segmentLabelItem}>
-            <View style={[styles.segmentLabelDot, { backgroundColor: segment.color }]} />
-            <Text style={styles.label}>
-              {segment.label}: <Text style={styles.percentage}>{localizeDigits(`${segment.percentage}%`)}</Text>
-            </Text>
-          </View>
-        )
-      ))}
-    </View>
-  );
-
-  return (
-    <View
-      style={[styles.container, style]}
-      accessible={true}
-      accessibilityRole="progressbar"
-      accessibilityLabel={a11yLabel || tr('components.progress.segmented')}
-    >
-      {/* Labels (top) */}
-      {showLabels && labelsPosition === 'top' && renderLabels()}
-
-      {/* Track */}
-      <View
-        style={[
-          styles.track,
-          styles.segmentedTrack,
-          {
-            height: trackHeight,
-            borderRadius,
-            backgroundColor: t.brand.subtleStrong,
-          },
-        ]}
-      >
-        {segmentPercentages.map((segment, index) => {
-          // Keep the ordinary segment value out of an inline style member
-          // expression. Reanimated's development transform treats every
-          // `.value` there as a SharedValue and otherwise emits a false warning.
-          const segmentValue = segment.value;
-          if (segmentValue <= 0 || total <= 0) return null;
-
-          return (
-            <View
-              key={index}
-              style={[
-                styles.segment,
-                {
-                  flex: segmentValue,
-                  backgroundColor: segment.color,
-                },
-                // First segment gets left border radius
-                index === 0 && { borderTopLeftRadius: borderRadius, borderBottomLeftRadius: borderRadius },
-                // Last segment (if it fills remaining) gets right border radius
-                index === segments.length - 1 && { borderTopRightRadius: borderRadius, borderBottomRightRadius: borderRadius },
-              ]}
-            />
-          );
-        })}
-      </View>
-
-      {/* Labels (bottom) */}
-      {showLabels && labelsPosition === 'bottom' && renderLabels()}
-    </View>
-  );
-};
-
-// ============================================================================
 // STYLES
 // ============================================================================
 const makeStyles = (t: ThemeTokens) => ({
@@ -377,38 +258,12 @@ const makeStyles = (t: ThemeTokens) => ({
     overflow: 'hidden' as const,
     position: 'relative' as const,
   },
-  segmentedTrack: {
-    flexDirection: 'row' as const,
-  },
 
   // Indicator (determinate/indeterminate)
   indicator: {
     height: '100%' as const,
     position: 'absolute' as const,
     top: 0,
-  },
-
-  // Segment (segmented progress)
-  segment: {
-    height: '100%' as const,
-  },
-
-  // Segment labels
-  segmentLabelsRow: {
-    flexDirection: 'row' as const,
-    flexWrap: 'wrap' as const,
-    gap: space.md,
-    marginVertical: space.s6,
-  },
-  segmentLabelItem: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: space.s6,
-  },
-  segmentLabelDot: {
-    width: LEGEND_DOT,
-    height: LEGEND_DOT,
-    borderRadius: radius.pill,
   },
 });
 

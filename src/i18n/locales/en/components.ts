@@ -531,7 +531,6 @@ export const components = {
   },
   progress: {
     label: 'Progress, {{percent}}%',
-    segmented: 'Segmented progress',
   },
   tabBar: {
     tabWithBadge: '{{label}}, {{count}} need action',
