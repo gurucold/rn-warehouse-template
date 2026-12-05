@@ -418,7 +418,10 @@ describe('S4: photos offline', () => {
     await screen.findByTestId('photo-needs-connection-ph-second');
     expect(screen.queryByTestId('photo-needs-connection-ph-first')).not.toBeOnTheScreen();
     // The picture's source is the kept file (no role or text names an image's source).
-    await waitFor(() => expect(JSON.stringify(screen.toJSON())).toContain(file as string));
+    // A scroll view's `refreshControl` prop holds a React element that points back into the tree (WH-490): leave that
+    // prop out when writing the tree out; every other prop, the image source included, is still searched.
+    const withoutRefreshControl = (key: string, value: unknown) => (key === 'refreshControl' ? undefined : value);
+    await waitFor(() => expect(JSON.stringify(screen.toJSON(), withoutRefreshControl)).toContain(file as string));
   });
 });
 
