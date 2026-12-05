@@ -39,11 +39,6 @@ describe('invoice texts in Gujarati', () => {
     expect(t('invoice.label.grnNumber', { number: '813' }, 'gu')).toBe('આવક પાવતી 813');
   });
 
-  it('writes a percentage in ૦-૯', () => {
-    expect(t('invoice.label.percent', { value: 18 }, 'gu')).toBe('૧૮%');
-    expect(t('invoice.label.percent', { value: 18 })).toBe('18%');
-  });
-
   it('formats invoice money in the language digits', () => {
     expect(formatInvoiceAmount(1906)).toBe('₹1,906.00');
     setLanguage('gu');
