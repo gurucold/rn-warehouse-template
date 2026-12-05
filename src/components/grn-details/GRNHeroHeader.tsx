@@ -60,7 +60,9 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.sm,
   },
   fact: { flex: 1 },
-  factLabel: { ...typography.footnote, color: t.documentTint.grn.textSecondary },
+  // The card's small white words are its weakest in sunlight (white on the GRN orange), so labels and legend words are
+  // semibold subhead.
+  factLabel: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.grn.textSecondary },
   factValue: {
     ...typography.title3,
     color: t.documentTint.grn.text,
@@ -98,9 +100,12 @@ const makeStyles = (t: ThemeTokens) => ({
   legendDot: { width: space.sm, height: space.sm, borderRadius: radius.pill },
   stockDot: { backgroundColor: t.documentTint.grn.accent },
   dispatchDot: { backgroundColor: t.documentTint.grn.track, borderWidth: 1, borderColor: t.documentTint.grn.text },
-  legendText: { ...typography.footnote, color: t.documentTint.grn.text, flexShrink: 1 },
+  legendText: { ...typography.subhead, fontWeight: fontWeight.semibold, color: t.documentTint.grn.text, flexShrink: 1 },
+  // The percentage is nested in the legend words, so they share a baseline; it takes their line height so the line has
+  // one height.
   legendValue: {
     ...typography.footnote,
+    lineHeight: typography.subhead.lineHeight,
     fontWeight: fontWeight.semibold,
     color: t.documentTint.grn.text,
     fontVariant: ['tabular-nums' as const],
