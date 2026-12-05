@@ -387,7 +387,8 @@ describe('central sign-in', () => {
     await type('90000');
     await press(button('Send code'));
     expect(requestCentralCode).not.toHaveBeenCalled();
-    expect(alerts()[0]).toEqual(['Check your mobile number', 'Enter a 10-digit mobile number.']);
+    expect(screen.getByText('Enter a 10-digit mobile number.')).toBeOnTheScreen();
+    expect(alerts()).toHaveLength(0);
   });
 
   it('counts down a wait the service named, and shows any other refusal as a message', async () => {
@@ -467,7 +468,8 @@ describe('central code step', () => {
     });
     await render(<CentralOtpScreen />);
     await enter('000000');
-    expect(alerts()[0]).toEqual(["Couldn't verify the code", 'That code is wrong or has expired. Check it, or ask for a new code.']);
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent('That code is wrong or has expired. Check it, or ask for a new code.');
+    expect(alerts()).toHaveLength(0);
     expect(router.replace).not.toHaveBeenCalled();
     expect((await AsyncStorage.getAllKeys()).filter(key => key.startsWith('central_terms_accepted_v1'))).toEqual([]);
   });
@@ -917,7 +919,8 @@ describe('the linking step', () => {
     });
     await render(<FacilityLinkScreen />);
     await enter('000000');
-    expect(alerts()[0]).toEqual(["Couldn't verify the code", 'That code is wrong or has expired. Check it, or ask for a new code.']);
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent('That code is wrong or has expired. Check it, or ask for a new code.');
+    expect(alerts()).toHaveLength(0);
     expect(router.replace).not.toHaveBeenCalled();
     expect(screen.getByText('Enter the code from North Cold Store')).toBeOnTheScreen();
   });
@@ -933,7 +936,8 @@ describe('the linking step', () => {
     await render(<FacilityLinkScreen />);
     await enter('4829');
     expect(completeFacilityLink).not.toHaveBeenCalled();
-    expect(alerts()[0]).toEqual(['Enter the full code', 'Enter all 6 digits of the code we sent you.']);
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent('Enter all 6 digits of the code we sent you.');
+    expect(alerts()).toHaveLength(0);
   });
 
   it('offers "My facilities" as the way out in place of "Wrong number?"', async () => {

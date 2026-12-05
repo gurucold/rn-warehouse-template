@@ -94,8 +94,19 @@ it('asks for a valid number before the code', async () => {
   await user.press(await screen.findByTestId(`facility-code-${NORTH.origin}`));
   await user.type(await screen.findByLabelText(tr('common.mobileNumber')), '123');
   await sendCode();
-  expect(showAlert).toHaveBeenCalled();
+  expect(screen.getByText('Enter a 10-digit mobile number.')).toBeOnTheScreen();
+  expect(showAlert).not.toHaveBeenCalled();
   expect(screen.queryByLabelText(tr('auth.otp.codeLabel'))).not.toBeOnTheScreen();
+});
+
+it('says a missing number under the field and clears the line when a digit is typed', async () => {
+  await render(<FacilityCodeScreen />);
+  await user.press(await screen.findByTestId(`facility-code-${NORTH.origin}`));
+  await sendCode();
+  expect(screen.getByText('Enter your 10-digit mobile number to get a code.')).toBeOnTheScreen();
+  expect(showAlert).not.toHaveBeenCalled();
+  await user.type(await screen.findByLabelText(tr('common.mobileNumber')), '9');
+  expect(screen.queryByText('Enter your 10-digit mobile number to get a code.')).not.toBeOnTheScreen();
 });
 
 it('signs in on a correct code and opens the facility', async () => {
@@ -108,7 +119,6 @@ it('signs in on a correct code and opens the facility', async () => {
 });
 
 it.each([
-  ['refused', "That code doesn't work. Facility codes are for facility staff; ask your facility's operator for a new code."],
   ['rate_limited', 'Too many tries. Wait a few minutes and try again.'],
   ['unavailable', "This facility's server can't sign you in with a code right now. Try again later."],
   ['network', 'Check your connection and try again.'],
@@ -165,9 +175,49 @@ describe('a used, expired or locked facility code (WH-126)', () => {
     await toCodeStep();
     await enterCode();
     expect(refusalText()).toContain('already been used');
-    jest.mocked(breakGlassSignIn).mockResolvedValueOnce({ success: false, reason: 'refused' });
+    jest.mocked(breakGlassSignIn).mockResolvedValueOnce({ success: false, reason: 'rate_limited' });
     await enterCode();
     expect(refusalText()).toBeUndefined();
-    expect(showAlert).toHaveBeenCalledWith("Couldn't sign in", expect.stringContaining("doesn't work"));
+    expect(showAlert).toHaveBeenCalledWith("Couldn't sign in", 'Too many tries. Wait a few minutes and try again.');
+  });
+
+  it('a wrong code (refused) shows under the code boxes in English, keeps the typed code and raises no alert', async () => {
+    jest.mocked(breakGlassSignIn).mockResolvedValue({ success: false, reason: 'refused' });
+    await toCodeStep();
+    await enterCode();
+    const text = "That code doesn't work. Facility codes are for facility staff; ask your facility's operator for a new code.";
+    expect(refusalText()).toBe(text);
+    expect(screen.getByText(text)).toBeOnTheScreen();
+    expect(codeInput()).toHaveDisplayValue('482913');
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it('a wrong code (refused) shows under the code boxes in Gujarati', async () => {
+    setLanguage('gu');
+    jest.mocked(breakGlassSignIn).mockResolvedValue({ success: false, reason: 'refused' });
+    await toCodeStep();
+    await enterCode();
+    expect(refusalText()).toBe('આ કોડ ચાલતો નથી. કોલ્ડ સ્ટોરેજના કોડ ફક્ત કોલ્ડ સ્ટોરેજના સ્ટાફ માટે છે; તમારા કોલ્ડ સ્ટોરેજના ઑપરેટર પાસેથી નવો કોડ માગો.');
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it('a short facility code says the facility-made line, not the SMS one, in English', async () => {
+    await toCodeStep();
+    await user.type(codeInput(), '4829');
+    await user.press(screen.getByRole('button', { name: tr('auth.otp.verify') }));
+    expect(refusalText()).toBe('Enter all 6 digits of the code from your facility.');
+    expect(breakGlassSignIn).not.toHaveBeenCalled();
+    expect(showAlert).not.toHaveBeenCalled();
+    await user.type(codeInput(), '1');
+    expect(refusalText()).toBeUndefined();
+  });
+
+  it('a short facility code in Gujarati says the Gujarati facility-made line', async () => {
+    setLanguage('gu');
+    await toCodeStep();
+    await user.type(codeInput(), '4829');
+    await user.press(screen.getByRole('button', { name: tr('auth.otp.verify') }));
+    expect(refusalText()).toBe('કોલ્ડ સ્ટોરેજના કોડના બધા ૬ અંક નાખો.');
+    expect(breakGlassSignIn).not.toHaveBeenCalled();
   });
 });

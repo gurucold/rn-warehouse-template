@@ -155,12 +155,13 @@ describe.each(SCREENS)('$name', ({ screen: ui, started, args, answerWrongOnce })
     expect(started()).toHaveBeenCalledTimes(2);
   });
 
-  it('a short code is not sent; the button says so and no timer sends it later', async () => {
+  it('a short code is not sent; the line under the boxes says so and no timer sends it later', async () => {
     jest.useFakeTimers();
     const user = await start(ui, '4829');
     await user.press(verifyButton());
     await act(async () => { await settle(); });
-    expect(jest.mocked(showAlert).mock.calls.map(call => call[0])).toEqual(['Enter the full code']);
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent('Enter all 6 digits of the code we sent you.');
+    expect(showAlert).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(2000); await settle(); });
     expect(started()).not.toHaveBeenCalled();
   });

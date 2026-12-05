@@ -11,6 +11,9 @@ import CentralOtpScreen from '../../../app/central-otp';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { resetCentralSessionForTests, restoreCentralSession } from '@/config/centralSession';
 import { showAlert } from '@/utils/alert';
+import { showToast } from '@/utils/toast';
+
+const WRONG_CODE = 'That code is wrong or has expired. Check it, or ask for a new code.';
 
 const mockState = { theme: { preference: 'light', brand: 'orange' }, auth: {} };
 jest.mock('@/store/hooks', () => ({
@@ -31,6 +34,7 @@ jest.mock('expo-router', () => {
   };
 });
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
+jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
 jest.mock('@/config/envConfig', () => ({
   getCentralLoginConfig: () => ({ origin: 'https://identity.example.test', issuer: 'https://identity.example.test' }),
   isCentralLoginConfigured: () => true,
@@ -51,6 +55,7 @@ beforeEach(async () => {
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
   jest.mocked(showAlert).mockClear();
+  jest.mocked(showToast).mockClear();
   jest.mocked(router.replace).mockClear();
   jest.mocked(SecureStore.getItemAsync).mockImplementation(async key => secure.get(key) ?? null);
   jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => { secure.set(key, value); });
@@ -125,7 +130,8 @@ describe('the central code step', () => {
     expect(verifyCalls()).toHaveLength(1);
     await act(async () => { jest.advanceTimersByTime(1000); await settle(); });
     expect(verifyCalls()).toHaveLength(1);
-    expect(jest.mocked(showAlert).mock.calls.map(call => call[0])).toEqual(["Couldn't verify the code"]);
+    expect(screen.getAllByText(WRONG_CODE)).toHaveLength(1);
+    expect(showAlert).not.toHaveBeenCalled();
   });
 
   it('R7e. a wrong code, then "Verify code" again: two checks in total (the guard is released after the first)', async () => {
@@ -135,10 +141,52 @@ describe('the central code step', () => {
     await user.press(verifyButton());
     await act(async () => { await settle(); });
     expect(verifyCalls()).toHaveLength(1);
-    expect(jest.mocked(showAlert)).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent(WRONG_CODE);
     await user.press(verifyButton());
     await act(async () => { await settle(); });
     expect(verifyCalls()).toHaveLength(2);
-    expect(jest.mocked(showAlert)).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent(WRONG_CODE);
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it('too many wrong codes shows inline with the words the dialog had, and no dialog', async () => {
+    jest.useFakeTimers();
+    fetchMock.mockImplementation(async () => reply(429, { error: { code: 'too_many_attempts', message: 'x' } }));
+    const user = await start();
+    await user.press(verifyButton());
+    await act(async () => { await settle(); });
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent('Too many wrong codes. Ask for a new code.');
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it('the short-code line goes when a digit is typed, and the short code is never sent', async () => {
+    jest.useFakeTimers();
+    const user = setup();
+    await render(<CentralOtpScreen />);
+    await user.type(input(), '4829');
+    await user.press(verifyButton());
+    expect(screen.getByTestId('code-refusal')).toHaveTextContent('Enter all 6 digits of the code we sent you.');
+    await user.type(input(), '1');
+    expect(screen.queryByTestId('code-refusal')).not.toBeOnTheScreen();
+    expect(showAlert).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(1000); await settle(); });
+    expect(verifyCalls()).toHaveLength(0);
+  });
+
+  it('a new code sent clears the refusal and says so by toast, not a dialog', async () => {
+    jest.useFakeTimers();
+    fetchMock.mockImplementation(async url => String(url).endsWith('/v1/otp/request')
+      ? reply(200, { resend_after_seconds: 60 })
+      : reply(401, { error: { code: 'invalid_code', message: 'x' } }));
+    const user = await start();
+    await user.press(verifyButton());
+    await act(async () => { await settle(); });
+    expect(screen.getByTestId('code-refusal')).toBeOnTheScreen();
+    await act(async () => { jest.advanceTimersByTime(60000); await settle(); });
+    await user.press(screen.getByRole('button', { name: 'Resend code' }));
+    await act(async () => { await settle(); });
+    expect(screen.queryByTestId('code-refusal')).not.toBeOnTheScreen();
+    expect(showToast).toHaveBeenCalledWith('A new code was sent to +91 90000 00001.');
+    expect(showAlert).not.toHaveBeenCalled();
   });
 });
