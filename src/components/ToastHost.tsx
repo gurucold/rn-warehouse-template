@@ -5,7 +5,8 @@
  * The toast is a `surface.inverse` bar with `text.inverse` text in `subhead`,
  * `shadow[3]`, `radius.button` and the compact side margins. On a tab screen it
  * sits `space.md` above the tab bar; on other screens `space.xl` above the
- * bottom inset; in both it stays above the keyboard. It fades in and out
+ * bottom inset; with the keyboard open, `space.md` above the keyboard on every
+ * screen. It fades in and out
  * (`motion.standard`; a fade is also what Reduce Motion asks for) and stays 4
  * seconds, or 10 with an action. With a screen reader on, a toast with an action
  * does not time out: it goes when its action or its close button is used, or the
@@ -193,9 +194,10 @@ function PlacedToast({ toast, screenReader, keyboardHeight, onGone }: PlacedToas
 
   // Android reports the keyboard's height without the system bar under it.
   const keyboardTop = Platform.OS === 'android' && keyboardHeight > 0 ? keyboardHeight + insets.bottom : keyboardHeight;
-  const bottom = segments[0] === '(tabs)'
-    ? Math.max(tabBarTotalHeight(insets.bottom), keyboardTop) + space.md
-    : Math.max(insets.bottom, keyboardHeight) + space.xl;
+  const onTabScreen = segments[0] === '(tabs)';
+  // What is under the toast with the keyboard down: the tab bar, or the bottom inset.
+  const floor = onTabScreen ? tabBarTotalHeight(insets.bottom) : insets.bottom;
+  const bottom = keyboardTop > floor ? keyboardTop + space.md : floor + (onTabScreen ? space.md : space.xl);
 
   return (
     <View pointerEvents="box-none" style={[hostStyles.wrapper, { bottom }]}>
