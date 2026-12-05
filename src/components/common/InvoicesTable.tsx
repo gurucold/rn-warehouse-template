@@ -186,7 +186,8 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
   );
   const grid = useAppTable({ data: invoices.rows, columns, getRowId: (row) => row.key });
 
-  if (invoices.count === 0) {
+  // WH-477: while the rows are read the count may not be known yet: loading wins over "none".
+  if (invoices.count === 0 && !loading) {
     return (
       <View style={own.centered}>
         <Icon name="file-document-outline" size={iconSize.hero} color={t.icon.secondary} />
