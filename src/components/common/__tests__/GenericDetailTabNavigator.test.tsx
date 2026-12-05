@@ -1,6 +1,6 @@
 /** The tab bar scrolls the selected tab into view and never truncates a label. */
 import React from 'react';
-import { ScrollView, processColor } from 'react-native';
+import { ScrollView, StyleSheet, processColor } from 'react-native';
 import { fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { GenericDetailTabNavigator, TAB_ICONS } from '../GenericDetailTabNavigator';
 import { GRNTabNavigator } from '@/components/grn-details/GRNTabNavigator';
@@ -218,5 +218,89 @@ describe('invoice tab icons (WH-486)', () => {
     // Overview, Line items and Breakdown.
     expect(icons).toHaveLength(3);
     for (const icon of icons) expect(icon.props.size).toBe(iconSize.md);
+  });
+});
+
+// WH-486: the fade where more tabs lie carries a chevron, which takes no touch and is not read aloud.
+describe('tab row chevrons (WH-486)', () => {
+  const END = 'detail-tabs-fade-end';
+  const START = 'detail-tabs-fade-start';
+  const t = getTokens('orange', 'light');
+  type Json = { type: string; props: Record<string, unknown>; children: Array<Json | string> | null };
+  const walk = (n: Json): Json[] => [n, ...(n.children ?? []).flatMap((c) => (typeof c === 'string' ? [] : walk(c)))];
+  const all = () => ([] as Json[]).concat(screen.toJSON() as unknown as Json | Json[]).flatMap(walk);
+  /** The chevron icons inside one fade, by its test id. */
+  const chevronsIn = (id: string) => {
+    const fade = all().find((n) => n.props.testID === id);
+    return fade ? walk(fade).filter((n) => n.type === 'Icon') : [];
+  };
+  const sized = async (scroll: HostElement, content = 550) => {
+    await layOut(scroll);
+    await contentSize(scroll, content);
+  };
+  const scrolledTo = (scroll: HostElement, x: number) => fireEvent(scroll, 'scroll', { nativeEvent: { contentOffset: { x, y: 0 } } });
+
+  it('shows a chevron-right in the end fade while tabs lie beyond the end', async () => {
+    const { scroll } = await mount('overview');
+    await sized(scroll);
+    const [chevron, ...rest] = chevronsIn(END);
+    expect(rest).toEqual([]);
+    expect(chevron.props).toMatchObject({ name: 'chevron-right', size: iconSize.sm, color: t.text.secondary });
+    expect(chevronsIn(START)).toEqual([]);
+  });
+
+  it('shows a chevron-left in the start fade only, once scrolled to the end', async () => {
+    const { scroll } = await mount('overview');
+    await sized(scroll);
+    await scrolledTo(scroll, 139);
+    expect(chevronsIn(START).map((n) => n.props.name)).toEqual(['chevron-left']);
+    expect(chevronsIn(END)).toEqual([]);
+  });
+
+  it('shows both chevrons while between the two ends', async () => {
+    const { scroll } = await mount('overview');
+    await sized(scroll);
+    await scrolledTo(scroll, 60);
+    expect(chevronsIn(START).map((n) => n.props.name)).toEqual(['chevron-left']);
+    expect(chevronsIn(END).map((n) => n.props.name)).toEqual(['chevron-right']);
+  });
+
+  it('shows no chevron when every tab fits, nor before the widths are known', async () => {
+    const { scroll } = await mount('overview');
+    expect(all().filter((n) => n.type === 'Icon' && /^chevron/.test(String(n.props.name)))).toEqual([]);
+    await sized(scroll, 411);
+    expect(all().filter((n) => n.type === 'Icon' && /^chevron/.test(String(n.props.name)))).toEqual([]);
+  });
+
+  it('keeps the chevron hidden from a screen reader and out of every touch', async () => {
+    const { scroll } = await mount('overview');
+    await sized(scroll);
+    const fade = screen.getByTestId(END, { includeHiddenElements: true });
+    expect(fade).toHaveProp('pointerEvents', 'none');
+    expect(fade).toHaveProp('accessibilityElementsHidden', true);
+    expect(fade).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    // The chevron is drawn inside that fade, and nothing in it can be pressed.
+    const fadeJson = all().find((n) => n.props.testID === END)!;
+    expect(walk(fadeJson).filter((n) => typeof n.props.onPress === 'function' || n.props.accessibilityRole === 'button')).toEqual([]);
+    expect(screen.queryByRole('button', { includeHiddenElements: true })).not.toBeOnTheScreen();
+  });
+
+  it('stands the chevron level with the middle of the tab icons, once an icon has been laid out', async () => {
+    const { scroll } = await mount('overview');
+    await sized(scroll);
+    const chevronTop = () => {
+      const fade = all().find((n) => n.props.testID === END)!;
+      const holder = walk(fade).find((n) => n.type === 'View' && (n.children ?? []).some((c) => typeof c !== 'string' && c.type === 'Icon'))!;
+      return (StyleSheet.flatten(holder.props.style as never) as { top: number }).top;
+    };
+    // An icon cell 24 tall that starts 20 down: its middle is at 32.
+    const findLayoutHost = (node: HostElement): HostElement | undefined =>
+      typeof node.props.onLayout === 'function' && node.parent !== null && node.type === 'View' && node.props.testID === undefined && !node.props.accessibilityRole
+        ? node
+        : (node.children.filter((c): c is HostElement => typeof c !== 'string').map(findLayoutHost).find(Boolean) as HostElement | undefined);
+    const iconCell = findLayoutHost(screen.getAllByRole('tab')[0])!;
+    expect(iconCell).toBeDefined();
+    await fireEvent(iconCell, 'layout', { nativeEvent: { layout: { x: 0, y: 20, width: 24, height: 24 } } });
+    expect(chevronTop()).toBe(32 - iconSize.sm / 2);
   });
 });
