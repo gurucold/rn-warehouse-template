@@ -67,7 +67,7 @@ describe.each(THEMES)('GRN details in %s %s', (brand, mode) => {
     expect(screen.queryByText(/1,250\.5\skg$/)).not.toBeOnTheScreen();
     await userEvent.press(screen.getByTestId('grn-item-row-l1'));
     // The tag shows the value alone (icon and value); the screen reader keeps the word.
-    expect(screen.getByText('B-14')).toBeOnTheScreen();
+    expect(screen.getByText('Rack B-14')).toBeOnTheScreen();
     expect(screen.getAllByLabelText('Rack B-14').length).toBeGreaterThan(0);
     // The open row's accent bar is the one brand-coloured fill (table.accent); no row or card is.
     expect(screen.getAllByTestId('table-open-bar')).toHaveLength(1);

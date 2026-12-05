@@ -174,6 +174,28 @@ describe('GrnItemRates', () => {
     ]);
   });
 
+  it('shows a chevron on each tappable row only, and none when no row is a link (WH-489)', async () => {
+    type Json = { type: string; props: Record<string, unknown>; children: Array<Json | string> | null };
+    const kids = (n: Json): Json[] => (n.children ?? []).filter((c): c is Json => typeof c !== 'string');
+    const walk = (n: Json): Json[] => [n, ...kids(n).flatMap(walk)];
+    // The chevrons inside each rate row, in the order the rows are drawn.
+    const chevronsPerRow = () => {
+      const tree = screen.toJSON() as unknown as Json | Json[];
+      return ([] as Json[]).concat(tree).flatMap(walk)
+        .filter(n => n.props.testID === 'grn-item-rate-row')
+        .map(row => walk(row).filter(n => n.type === 'Icon' && n.props.name === 'chevron-right').length);
+    };
+    read.mockResolvedValue(answer(rowsBySource));
+    await mount(<GrnItemRates grnId="g1" grnNumber="WM0001" customerId="cust-1" customerName="Fictional Traders" canEdit />);
+    // Item, customer and GRN rates open something: a chevron. The invoice and no-rate rows do not.
+    expect(chevronsPerRow()).toEqual([1, 1, 1, 0, 0]);
+
+    mockRole = 'staff';
+    await mount(<GrnItemRates grnId="g1" customerId="cust-1" canEdit />);
+    expect(rows()).toHaveLength(5);
+    expect(chevronsPerRow()).toEqual([0, 0, 0, 0, 0]);
+  });
+
   it('a customer rate is not a link while the GRN\'s customer is unknown', async () => {
     read.mockResolvedValue(answer(rowsBySource));
     await mount(<GrnItemRates grnId="g1" />);

@@ -1,4 +1,6 @@
 import React, { useLayoutEffect } from 'react';
+import { StyleSheet } from 'react-native';
+import { touchTarget } from '@/theme/tokens';
 import { fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { en } from '@/i18n/locales/en';
@@ -164,4 +166,19 @@ describe('photos taken with the GRN that could not be sent (WH-385)', () => {
     expect(line()).toHaveTextContent(sentence);
     expect(line()).toHaveAccessibleName(sentence);
   });
+});
+
+// WH-489: the filter chips wrap to a further line when they do not fit one, and each is at least a touch target tall.
+it('draws the filter chips in a wrapping row, each at least a touch target tall', async () => {
+  const images = [{ id: 'p1', image_url: 'https://example.invalid/p1.jpg', category: 'header' as const }];
+  await render(<GRNImagesTab images={images} />);
+  const chips = ['All', 'Header', 'Items'].map(name => screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+  chips.forEach(chip => {
+    expect(StyleSheet.flatten(chip.props.style as never).minHeight).toBe(touchTarget);
+  });
+  const row = chips[0].parent as NonNullable<(typeof chips)[number]['parent']>;
+  expect(StyleSheet.flatten(row.props.style as never)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+  // All three chips share the one wrapping row.
+  expect(chips[1].parent).toBe(row);
+  expect(chips[2].parent).toBe(row);
 });

@@ -87,7 +87,7 @@ describe('GRN Items table', () => {
 
     expect(has('grn-item-details-p')).toBe(false);
     await press('grn-item-row-p');
-    expect(textOf(byTestId('grn-item-details-p'))).toBe('Dispatched 20 Jute bag|B-14|Packaging Jute bag|View dispatches');
+    expect(textOf(byTestId('grn-item-details-p'))).toBe('Dispatched 20 Jute bag|Rack B-14|Packaging Jute bag|View dispatches');
     expect(byTestId('grn-item-row-p')).toBeExpanded();
     await press('grn-item-dispatches-p');
     expect(onViewItemDispatches).toHaveBeenCalledWith(potatoes);
@@ -111,7 +111,7 @@ describe('GRN Items table', () => {
     await render(<GRNItemsTab items={[lot({ id: 'x', stock: 100, dispatch_summary: { total_dispatched: 0 } }), lot({ id: 'y', stock: 70, dispatch_summary: { total_dispatched: 25 } })]} onViewItemDispatches={jest.fn()} />);
 
     await press('grn-item-row-x');
-    expect(textOf(byTestId('grn-item-details-x'))).toBe('Dispatched 0 Jute bag|B-14|Packaging Jute bag');
+    expect(textOf(byTestId('grn-item-details-x'))).toBe('Dispatched 0 Jute bag|Rack B-14|Packaging Jute bag');
     await press('grn-item-row-y');
     expect(textOf(byTestId('grn-item-details-y'))).toMatch(/^Dispatched 25 Jute bag\|/);
   });
@@ -165,6 +165,24 @@ describe('GRN Dispatches table', () => {
     expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|10 received · 1 dispatch|10');
     expect(textOf(byTestId('grn-dispatch-lines-p'))).toBe('Dispatch|Date|Jute bag|DD0041|09/10/26|12|DD0042|11/10/26|8');
     expect(has('grn-dispatch-lines-g')).toBe(false);
+  });
+
+  it('opens the lot it was asked for (View dispatches on a lot), not the first with dispatches (WH-489)', async () => {
+    await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} openLotId="g" />);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(byTestId('grn-dispatch-row-g')).toBeExpanded();
+    expect(has('grn-dispatch-lines-p')).toBe(false);
+  });
+
+  it('opens the lot it was asked for also when its dispatches arrive after the tab, and again after a re-read (WH-489)', async () => {
+    const lots = [onions, potatoes, garlic];
+    await render(<GRNDispatchesTab items={lots} dispatchesByItem={{}} openLotId="g" />);
+    await screen.rerender(<GRNDispatchesTab items={lots.map((l) => ({ ...l }))} dispatchesByItem={byItem} openLotId="g" />);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(has('grn-dispatch-lines-p')).toBe(false);
+    await screen.rerender(<GRNDispatchesTab items={lots.map((l) => ({ ...l }))} dispatchesByItem={{ ...byItem }} openLotId="g" />);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(has('grn-dispatch-lines-p')).toBe(false);
   });
 
   it('does not open a lot that has no dispatches', async () => {
