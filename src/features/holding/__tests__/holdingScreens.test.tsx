@@ -1032,3 +1032,218 @@ describe('WH-302 design fix: held-item Correct mode keeps QuickChangeSheet scrol
     expect(scrollToEnd).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('WH-514: the recorder opens their own held item from "Unsent items" (own=1)', () => {
+  const HINT_EN = 'A supervisor or administrator will accept or reject this from the Holding list.';
+  const HINT_GU = 'સુપરવાઇઝર કે એડમિન રોકેલી યાદીમાંથી તેને સ્વીકારશે કે નકારશે.';
+  const ACTIONS = ['held-item-accept', 'held-item-correct', 'held-item-reject'];
+
+  /** The recorder's own row of the copy: only the recorder's carries `body`. */
+  const ownRow = (id: string, extra: Record<string, unknown> = {}): FeedRow => ({
+    id,
+    row: {
+      id, kind: 'newGrn', state: 'held', needs_decision: true, lines: null,
+      what: { key: 'offline.unsent.whatNewGrn' }, customer_name: 'asha Traders', recorded_by_name: 'Neha Fictional', recorded_at: '2026-11-27T09:00:00+05:30',
+      reason: 'noRate', reason_data: { lines: [{ item_name: 'Beans' }] }, follows: null,
+      body: { v: 1, localId: id, args: { p_customer_id: 'c1', p_items: [] } },
+      ...extra,
+    },
+  });
+  const heldRows = () => require('@/features/holding/heldRows') as typeof import('@/features/holding/heldRows');
+  const heldForm = () => require('@/features/holding/heldForm') as typeof import('@/features/holding/heldForm');
+
+  async function loadCopy(rows: FeedRow[]) {
+    env.feed.format = 5;
+    env.feed.rows.held_items = rows;
+    await engine.startPhoneCopy();
+    expect(await engine.syncNow('open')).toBe('done');
+  }
+  async function openOwn(role: 'admin' | 'supervisor' | 'staff', row: FeedRow = ownRow('h1'), serverExtra: Record<string, unknown> = { accept_possible: true }) {
+    signIn(role);
+    await loadCopy([row]);
+    mockParams = { id: row.id, own: '1' };
+    mockServer.answers.get_held_item = () => itemAnswer(listRow(row.id, { ...(row.row as Record<string, unknown>), body: undefined }), serverExtra);
+    await show(HeldItemScreen());
+    return screen.findByTestId('held-item-screen');
+  }
+  /** The server's change feed brings the decided row, as it does after the follow-up sync (position and version only grow). */
+  let position = 1048600;
+  function feedBrings(row: FeedRow) {
+    position += 1;
+    env.feed.changeAnswers.push({
+      position: String(position), as_of: '2026-11-27T10:00:30+00:00', more: false, reload_all: null, reload: [],
+      changes: [{ e: 'held_items', id: row.id, op: 'upsert', v: 'ffffffffffff' + String(position).padStart(4, '0').slice(-4), row: row.row }],
+    });
+  }
+  async function goOffline() {
+    mockNet.offline = true;
+    await setReachable(false);
+    await act(async () => { engine.setCopyOffline(true); });
+  }
+
+  describe('online', () => {
+    it.each(['admin', 'supervisor'] as const)('%s gets Accept, Correct and Reject, from the server\'s copy of the item, and not the staff hint', async role => {
+      await openOwn(role);
+      expect(await screen.findByTestId('held-item-accept')).toBeEnabled();
+      expect(screen.getByTestId('held-item-correct')).toBeEnabled();
+      expect(screen.getByTestId('held-item-reject')).toBeEnabled();
+      expect(mockServer.calls.find(c => c.name === 'get_held_item')?.args).toMatchObject({ p_id: 'h1' });
+      expect(screen.queryByText(HINT_EN)).not.toBeOnTheScreen();
+      expect(screen.getByTestId('held-item-hint')).toHaveTextContent(/^Add the rate/);
+    });
+
+    it('staff get no buttons and are told who decides, from the phone\'s copy with the server not asked', async () => {
+      await openOwn('staff');
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(HINT_EN);
+      for (const id of ACTIONS) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+      expect(screen.getByTestId('held-item-reason')).toBeOnTheScreen();
+      expect(mockServer.calls.filter(c => c.name === 'get_held_item')).toHaveLength(0);
+    });
+
+    it('staff: the hint in Gujarati', async () => {
+      await setLanguage('gu');
+      await openOwn('staff');
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(HINT_GU);
+    });
+  });
+
+  describe('offline', () => {
+    it.each(['admin', 'supervisor'] as const)('%s keeps the facts and the reason\'s own hint, with "Needs a connection" under it and no buttons', async role => {
+      signIn(role);
+      await loadCopy([ownRow('h1')]);
+      await goOffline();
+      mockParams = { id: 'h1', own: '1' };
+      await show(HeldItemScreen());
+      expect(await screen.findByTestId('held-item-screen')).toBeOnTheScreen();
+      expect(await screen.findByTestId('held-item-decide-needs-connection')).toHaveTextContent('Needs a connection');
+      expect(screen.getByTestId('held-item-hint')).toHaveTextContent(/^Add the rate/);
+      expect(screen.getByTestId('held-item-record')).toBeOnTheScreen();
+      expect(screen.getAllByText(/asha Traders/).length).toBeGreaterThan(0);
+      for (const id of ACTIONS) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+      expect(screen.queryByTestId('held-item-needs-connection')).not.toBeOnTheScreen();
+      expect(mockServer.calls).toHaveLength(0);
+    });
+
+    it('staff offline: the same page with the who-decides hint and no "Needs a connection" line', async () => {
+      signIn('staff');
+      await loadCopy([ownRow('h1')]);
+      await goOffline();
+      mockParams = { id: 'h1', own: '1' };
+      await show(HeldItemScreen());
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(HINT_EN);
+      expect(screen.queryByTestId('held-item-decide-needs-connection')).not.toBeOnTheScreen();
+    });
+
+    it('a decider\'s item that needs no decision (a photos follower) has no "Needs a connection" line', async () => {
+      signIn('admin');
+      await loadCopy([ownRow('p1', { kind: 'photos', reason: 'followsHeld', follows: 'h1', needs_decision: false, what: { key: 'offline.unsent.whatPhotosNewGrn', params: { count: 1 } } })]);
+      await goOffline();
+      mockParams = { id: 'p1', own: '1' };
+      await show(HeldItemScreen());
+      expect(await screen.findByTestId('held-item-screen')).toBeOnTheScreen();
+      expect(screen.queryByTestId('held-item-decide-needs-connection')).not.toBeOnTheScreen();
+    });
+  });
+
+  describe('after a decision', () => {
+    it('Reject goes back to "Unsent items" (back, not the Holding list), and the row stays Held until the follow-up sync ends, then is Rejected', async () => {
+      await openOwn('admin');
+      mockServer.answers.decide_held_item = () => decideOk('h1', 'rejected', null);
+      await user.press(await screen.findByTestId('held-item-reject'));
+      await user.type(screen.getByTestId('held-reject-reason'), 'Goods did not leave');
+      await user.press(within(screen.getByTestId('held-reject-dialog')).getByRole('button', { name: 'Reject' }));
+
+      expect(decideCalls()).toHaveLength(1);
+      expect(decideCalls()[0].args).toMatchObject({ p_id: 'h1', p_action: 'reject', p_reason: 'Goods did not leave' });
+      expect(toasts()).toContain('Rejected');
+      expect(mockRouter.back).toHaveBeenCalled();
+      expect(mockRouter.push).not.toHaveBeenCalledWith('/holding-list');
+      // The phone's copy has not heard of it yet.
+      expect(heldRows().ownHeldCopyRows().map(row => [row.id, row.state])).toEqual([['h1', 'held']]);
+
+      feedBrings(ownRow('h1', { state: 'rejected', decided_by_name: 'Neha Fictional', decided_at: '2026-11-27T10:00:00+05:30', reject_reason: 'Goods did not leave' }));
+      expect(await engine.syncNow('after-send')).toBe('done');
+      expect(heldRows().heldCopyRows().map(row => [row.id, row.state])).toEqual([['h1', 'rejected']]);
+    });
+
+    it('Accept goes back, and the row turns Accepted when the follow-up sync ends', async () => {
+      await openOwn('supervisor');
+      mockServer.answers.decide_held_item = () => decideOk('h1', 'accepted', { grn_id: 'g-77', gr_no: 'G-77' });
+      await user.press(await screen.findByTestId('held-item-accept'));
+      expect(decideCalls()[0].args).toMatchObject({ p_id: 'h1', p_action: 'accept' });
+      expect(toasts()).toContain('Accepted as G-77');
+      expect(mockRouter.back).toHaveBeenCalled();
+      expect(heldRows().heldCopyRows().map(row => [row.id, row.state])).toEqual([['h1', 'held']]);
+
+      feedBrings(ownRow('h1', { state: 'accepted', decided_by_name: 'Neha Fictional', decided_at: '2026-11-27T10:00:00+05:30', result: { grn_id: 'g-77', gr_no: 'G-77' } }));
+      expect(await engine.syncNow('after-send')).toBe('done');
+      expect(heldRows().heldCopyRows().map(row => [row.id, row.state])).toEqual([['h1', 'accepted']]);
+    });
+
+    it('the page does not turn into the staff view when the copy catches up after the decision', async () => {
+      await openOwn('admin');
+      mockServer.answers.decide_held_item = () => decideOk('h1', 'rejected', null);
+      await user.press(await screen.findByTestId('held-item-reject'));
+      await user.type(screen.getByTestId('held-reject-reason'), 'Goods did not leave');
+      await user.press(within(screen.getByTestId('held-reject-dialog')).getByRole('button', { name: 'Reject' }));
+      feedBrings(ownRow('h1', { state: 'rejected', decided_by_name: 'Neha Fictional', decided_at: '2026-11-27T10:00:00+05:30', reject_reason: 'Goods did not leave' }));
+      expect(await engine.syncNow('after-send')).toBe('done');
+      // Still the decider's page (its server read), never the recorder's rejected view with the staff hint.
+      expect(screen.queryByText(HINT_EN)).not.toBeOnTheScreen();
+    });
+
+    it('Correct of a GRN returns to "Unsent items", not the Holding list', async () => {
+      await openOwn('admin');
+      await user.press(await screen.findByTestId('held-item-correct'));
+      expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/grn-edit/[id]/step1', params: { id: expect.stringContaining('h1') } });
+      expect(heldForm().heldReturnRoute()).toBe('/unsent-items');
+    });
+  });
+
+  describe('a rejected own item', () => {
+    const rejectedRow = (id: string) => ownRow(id, { state: 'rejected', needs_decision: false, decided_by_name: 'Meera Fictional', decided_at: '2026-11-27T10:00:00+05:30', reject_reason: 'Duplicate entry' });
+
+    it.each(['admin', 'staff'] as const)('%s: stays read-only, says why, asks the server for nothing, and is marked seen so it leaves the lists', async role => {
+      signIn(role);
+      const id = `r-${role}`; // a rejection marked seen stays seen for the run, so each role has its own item
+      await loadCopy([rejectedRow(id)]);
+      expect(heldRows().ownHeldCopyRows().map(row => row.id)).toEqual([id]);
+      mockParams = { id, own: '1' };
+      mockServer.answers.mark_held_item_seen = () => ({ data: { success: true }, error: null });
+      await show(HeldItemScreen());
+      expect(await screen.findByTestId('held-item-screen')).toBeOnTheScreen();
+      expect(await screen.findByText(/Duplicate entry/)).toBeOnTheScreen();
+      for (const id of ACTIONS) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+      expect(mockServer.calls.filter(c => c.name === 'get_held_item')).toHaveLength(0);
+      await act(async () => { await Promise.resolve(); });
+      expect(heldRows().ownHeldCopyRows().map(row => row.id)).toEqual([]);
+      // The page itself still shows the rejection.
+      expect(screen.getByText(/Duplicate entry/)).toBeOnTheScreen();
+    });
+  });
+
+  describe('the Holding list path is as before', () => {
+    it('without own=1 a manager gets the server\'s item and its actions, and Correct returns to the Holding list', async () => {
+      signIn('admin');
+      await loadCopy([ownRow('h1')]);
+      // An earlier own item left its return behind: the Holding list resets it.
+      heldForm().setHeldReturn('/unsent-items');
+      mockParams = { id: 'h1' };
+      mockServer.answers.get_held_item = () => itemAnswer(listRow('h1'), { accept_possible: true });
+      await show(HeldItemScreen());
+      expect(await screen.findByTestId('held-item-accept')).toBeEnabled();
+      await user.press(screen.getByTestId('held-item-correct'));
+      expect(heldForm().heldReturnRoute()).toBe('/holding-list');
+    });
+
+    it('offline, a manager from the Holding list still gets the needs-connection page, not the phone\'s facts', async () => {
+      signIn('admin');
+      await loadCopy([ownRow('h1')]);
+      await goOffline();
+      mockParams = { id: 'h1' };
+      await show(HeldItemScreen());
+      expect(await screen.findByTestId('held-item-needs-connection')).toBeOnTheScreen();
+      expect(screen.queryByTestId('held-item-decide-needs-connection')).not.toBeOnTheScreen();
+    });
+  });
+});

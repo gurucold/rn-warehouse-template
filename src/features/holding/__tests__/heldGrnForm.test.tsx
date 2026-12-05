@@ -16,7 +16,7 @@ import { GrnReviewStep } from '@/features/grn/screens/GrnReviewStep';
 import { grnFormOfBody } from '@/features/unsent/editUnsentGrn';
 import type { NewGrnBody } from '@/features/unsent/newGrnKind';
 import { formOfPath } from '@/features/unsent/FormDraftHost';
-import { heldIdOfRoute, heldRouteId } from '@/features/holding/heldForm';
+import { heldIdOfRoute, heldRouteId, setHeldReturn } from '@/features/holding/heldForm';
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
 import { router } from 'expo-router';
@@ -205,6 +205,20 @@ describe('A-4: a held new GRN in the GRN form', () => {
     expect(mockRpc.mock.calls.map(([name]) => name)).not.toEqual(expect.arrayContaining(['save_grn', 'update_grn']));
     expect(showToast).toHaveBeenCalledWith('Accepted as A0044');
     expect(router.dismissTo).toHaveBeenCalledWith('/holding-list');
+  });
+
+  it('WH-514: opened from "Unsent items", the corrected accept returns there, not to the Holding list', async () => {
+    try {
+      setHeldReturn('/unsent-items');
+      await openCorrection();
+      await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+      expect(decideCalls()).toHaveLength(1);
+      expect(showToast).toHaveBeenCalledWith('Accepted as A0044');
+      expect(router.dismissTo).toHaveBeenCalledTimes(1);
+      expect(router.dismissTo).toHaveBeenCalledWith('/unsent-items');
+    } finally {
+      setHeldReturn('/holding-list');
+    }
   });
 
   it('a held new GRN sends its rates, so a line with no rate is still stopped: "Add the missing rates", and nothing is decided (WH-304, savesNoRates)', async () => {
