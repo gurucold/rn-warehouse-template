@@ -152,3 +152,21 @@ describe('View dispatches on a lot (WH-489)', () => {
     expect(await screen.findByText(`Hero packaging: ${MIXED_PACKAGING}`)).toBeOnTheScreen();
   });
 });
+
+describe('Deleted supervisor on the GRN page (WH-489)', () => {
+  // The shape Temp1's get_grn_details sent for GRN Z0619: the server's name, and a DEL code of 11 characters.
+  const deletedSupervisor = { id: 'sup-1', name: 'Deleted User', display_name: 'Deleted User', mobile: 'DEL5546e23990d', role: 'supervisor' };
+
+  it('shows "Deleted user" on the Overview, with no DEL code and no Call button', async () => {
+    mockGetGRNDetails.mockResolvedValue({
+      success: true,
+      data: { grn: { id: 'grn-1', gr_no: 'Z0619', date: '2026-10-01', items: [], statistics: {}, processed_header_images: [], supervisor_details: deletedSupervisor } },
+    });
+    await render(<GRNDetailScreen />);
+    await user().press(await screen.findByRole('button', { name: 'overview tab' }));
+
+    expect(await screen.findByText('Deleted user')).toBeOnTheScreen();
+    expect(screen.queryByText(/DEL5546e23990d/)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Call/ })).not.toBeOnTheScreen();
+  });
+});
