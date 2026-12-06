@@ -240,6 +240,12 @@ describe('GRN list table at large text', () => {
     // The status is a word under the item, never a figure cut with "…".
     expect(table().header).toEqual(['Item', 'Bags', 'Stock']);
     expect(table().rows[0]).toEqual(['Potato', nb('50 kg each'), 'Fully dispatched', '9,999', '0']);
+    // WH-518: the line's status tag is hidden from screen readers and spoken in the line row's label.
+    expect(within(grid).queryByText('Fully dispatched')).not.toBeOnTheScreen();
+    const statusText = within(grid).getByText('Fully dispatched', { includeHiddenElements: true });
+    expect(statusText.parent?.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(statusText.parent?.parent).toHaveProp('accessibilityElementsHidden', true);
+    expect(table().spoken[0]).toContain('Fully dispatched');
   });
 });
 

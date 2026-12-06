@@ -76,7 +76,12 @@ describe('GRN list card title', () => {
     expect(spoken.startsWith('New GRN, ')).toBe(true);
     expect(spoken.endsWith('Not sent yet')).toBe(true);
     expect(actions.map(a => a.label)).toEqual([expect.stringContaining('Print New GRN'), expect.stringContaining('Edit New GRN')]);
-    expect(screen.getByTestId('grn-card-unsent-g-new')).toHaveTextContent('Not sent yet');
+    const footnote = screen.getByTestId('grn-card-unsent-g-new', { includeHiddenElements: true });
+    expect(footnote).toHaveTextContent('Not sent yet');
+    expect(screen.queryByTestId('grn-card-unsent-g-new')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Not sent yet')).not.toBeOnTheScreen();
+    expect(footnote).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(footnote).toHaveProp('accessibilityElementsHidden', true);
   });
 
   it('a sent GRN with no number keeps "GRN with no number"', async () => {
@@ -98,7 +103,9 @@ describe('GRN list card title', () => {
     expect(screen.getByText('નવી આવક પાવતી')).toBeOnTheScreen();
     const { spoken, actions } = labelsOf('g-new');
     expect(spoken.startsWith('નવી આવક પાવતી, ')).toBe(true);
+    expect(spoken.endsWith('હજુ મોકલવાનું બાકી')).toBe(true);
     expect(actions.map(a => a.label)).toEqual([expect.stringContaining('નવી આવક પાવતી પ્રિન્ટ'), expect.stringContaining('નવી આવક પાવતીમાં ફેરફાર')]);
-    expect(screen.getByTestId('grn-card-unsent-g-new')).toBeOnTheScreen();
+    expect(screen.getByTestId('grn-card-unsent-g-new', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-card-unsent-g-new')).not.toBeOnTheScreen();
   });
 });

@@ -9,6 +9,8 @@ import { BRANDS, getTokens, type Mode } from '@/theme/tokens';
 import { setLanguage } from '@/i18n';
 import { MemoizedDispatchItem } from '@/components/list-items/MemoizedDispatchItem';
 import { RecentDispatchedOrderCard } from '@/components/list-items/RecentDispatchedOrderCard';
+import { UnsentFootnote } from '@/features/unsent/UnsentMarkers';
+import * as unsentOverlay from '@/features/phone-copy/unsentOverlay';
 import type { Dispatch } from '@/services/dispatch-service';
 import type { RecentDispatchedOrder } from '@/types/dispatch.types';
 
@@ -326,5 +328,56 @@ describe('the item cell of the dispatch cards', () => {
   it('dispatch card: "311/200" is one figure on one line, in a column sized to it', async () => {
     await open(fiveBags());
     expect(textNode('311/200')).toHaveProp('numberOfLines', 1);
+  });
+});
+
+describe('WH-518: dispatch and recent dispatch tags and unsent footnote are hidden from screen readers and spoken in the card label', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('MemoizedDispatchItem hides status, Imported tag and unsent footnote from screen readers and speaks them in the card label', async () => {
+    const baseOverlay = unsentOverlay.getUnsentOverlay();
+    jest.spyOn(unsentOverlay, 'getUnsentOverlay').mockReturnValue({
+      ...baseOverlay,
+      marker: (kind, id) => (kind === 'dispatch' && id === 'd1' ? 'notSent' : null),
+    });
+
+    await draw(<MemoizedDispatchItem dispatch={{ ...dispatch, imported: true } as Dispatch} onPress={jest.fn()} />);
+
+    for (const tagText of ['Complete', 'Imported', 'Not sent yet']) {
+      expect(screen.queryByText(tagText)).not.toBeOnTheScreen();
+      expect(screen.getByText(tagText, { includeHiddenElements: true })).toBeOnTheScreen();
+    }
+
+    const completeText = screen.getByText('Complete', { includeHiddenElements: true });
+    const tagsWrapper = completeText.parent?.parent;
+    expect(tagsWrapper).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tagsWrapper).toHaveProp('accessibilityElementsHidden', true);
+
+    const footnote = screen.getByTestId('dispatch-row-unsent-d1', { includeHiddenElements: true });
+    expect(footnote).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(footnote).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.queryByTestId('dispatch-row-unsent-d1')).not.toBeOnTheScreen();
+
+    const cardLabel = screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel as string;
+    expect(cardLabel).toContain('Imported');
+    expect(cardLabel).toContain('Complete');
+    expect(cardLabel.endsWith('Not sent yet')).toBe(true);
+  });
+
+  it('UnsentFootnote remains accessible when saidByRow is not set', async () => {
+    await draw(<UnsentFootnote marker="notSent" testID="plain-unsent" />);
+    const footnote = screen.getByTestId('plain-unsent');
+    expect(footnote).toHaveProp('importantForAccessibility', 'auto');
+    expect(footnote).toHaveProp('accessibilityElementsHidden', false);
+    expect(screen.getByText('Not sent yet')).toBeOnTheScreen();
+  });
+
+  it('RecentDispatchedOrderCard hides Dispatched tag from screen readers and speaks it in the card label', async () => {
+    await draw(<RecentDispatchedOrderCard dispatch={recent} onPress={jest.fn()} />);
+    expect(screen.queryByText('Dispatched')).not.toBeOnTheScreen();
+    const tagText = screen.getByText('Dispatched', { includeHiddenElements: true });
+    expect(tagText.parent?.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tagText.parent?.parent).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.getByRole('button', { name: /Dispatch 43/ }).props.accessibilityLabel).toContain('Dispatched');
   });
 });

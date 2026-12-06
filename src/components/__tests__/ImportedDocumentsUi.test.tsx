@@ -58,18 +58,24 @@ describe('the Imported tag', () => {
 
   it('is on an imported dispatch row and not on another', async () => {
     const first = await render(<MemoizedDispatchItem dispatch={{ ...dispatch, imported: true }} onPress={jest.fn()} />);
-    expect(screen.getAllByText('Imported')).toHaveLength(1);
+    expect(screen.getAllByText('Imported', { includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.queryByText('Imported')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel).toContain('Imported');
     await first.unmount();
     await render(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} />);
-    expect(screen.queryByText('Imported')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Imported', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel).not.toContain('Imported');
   });
 
   it('is on an imported invoice row and not on another, and a row that becomes imported is drawn again', async () => {
     const first = await render(<MemoizedInvoiceItem invoice={{ ...invoice, imported: true }} onPress={jest.fn()} />);
-    expect(screen.getAllByText('Imported')).toHaveLength(1);
+    expect(screen.getAllByText('Imported', { includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.queryByText('Imported')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /Invoice FXI0001/ }).props.accessibilityLabel).toContain('Imported');
     await first.unmount();
     await render(<MemoizedInvoiceItem invoice={invoice} onPress={jest.fn()} />);
-    expect(screen.queryByText('Imported')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Imported', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /Invoice FXI0001/ }).props.accessibilityLabel).not.toContain('Imported');
     // The same onPress on both sides, so the imported flag alone decides.
     const onPress = jest.fn();
     expect(invoiceItemPropsAreEqual({ invoice, onPress } as any, { invoice, onPress } as any)).toBe(true);

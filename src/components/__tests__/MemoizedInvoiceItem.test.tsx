@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
+import { setLanguage } from '@/i18n';
 import {
   MemoizedInvoiceItem,
   invoiceItemPropsAreEqual,
@@ -80,15 +81,63 @@ describe('a cancelled invoice', () => {
 
   it('shows a Cancelled tag and speaks it', async () => {
     await render(<MemoizedInvoiceItem {...props({ cancelled_at: '2026-10-05T10:00:00Z' })} />);
-    expect(screen.getByText('Cancelled')).toBeOnTheScreen();
+    expect(screen.getByText('Cancelled', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByText('Cancelled')).not.toBeOnTheScreen();
     expect(label()).toContain('Cancelled');
   });
 
   it('shows no tag for a live invoice, and re-renders when it becomes cancelled', async () => {
     await render(<MemoizedInvoiceItem {...props({})} />);
-    expect(screen.queryByText('Cancelled')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Cancelled', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(label()).not.toContain('Cancelled');
     expect(invoiceItemPropsAreEqual(props(), props({ cancelled_at: '2026-10-05T10:00:00Z' }))).toBe(false);
+  });
+});
+
+describe('WH-518: invoice card tags are hidden from screen readers and spoken in the card label', () => {
+  afterEach(() => { setLanguage('en'); });
+
+  it('hides FY, Imported, doc type, payment status and Auto tags from screen readers and speaks FY after the date plus each tag', async () => {
+    await render(
+      <MemoizedInvoiceItem
+        {...props({
+          imported: true,
+          doc_type: 'tax_invoice',
+          is_auto_generated: true,
+          payment_status: 'paid',
+        } as Partial<Invoice>)}
+        showPayment
+      />,
+    );
+
+    const hiddenTags = ['FY 2026', 'Imported', 'Tax invoice', 'Paid', 'Auto-generated'];
+    for (const tagText of hiddenTags) {
+      expect(screen.queryByText(tagText)).not.toBeOnTheScreen();
+      expect(screen.getByText(tagText, { includeHiddenElements: true })).toBeOnTheScreen();
+    }
+
+    const fyNode = screen.getByText('FY 2026', { includeHiddenElements: true });
+    const tagRow = fyNode.parent?.parent;
+    expect(tagRow).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tagRow).toHaveProp('accessibilityElementsHidden', true);
+
+    const spoken = screen.getByRole('button').props.accessibilityLabel as string;
+    expect(spoken).toContain('1 Oct 2026, FY 2026');
+    for (const tagText of hiddenTags) expect(spoken).toContain(tagText);
+  });
+
+  it('in Gujarati, hides FY and Imported tags from screen readers and speaks Gujarati FY after the date', async () => {
+    setLanguage('gu');
+    await render(<MemoizedInvoiceItem {...props({ imported: true })} />);
+
+    expect(screen.queryByText('નાણાકીય વર્ષ ૨૦૨૬')).not.toBeOnTheScreen();
+    expect(screen.getByText('નાણાકીય વર્ષ ૨૦૨૬', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByText('ઇમ્પોર્ટ કરેલ')).not.toBeOnTheScreen();
+    expect(screen.getByText('ઇમ્પોર્ટ કરેલ', { includeHiddenElements: true })).toBeOnTheScreen();
+
+    const spoken = screen.getByRole('button').props.accessibilityLabel as string;
+    expect(spoken).toContain('૧ ઑક્ટો ૨૦૨૬, નાણાકીય વર્ષ ૨૦૨૬');
+    expect(spoken).toContain('ઇમ્પોર્ટ કરેલ');
   });
 });
 

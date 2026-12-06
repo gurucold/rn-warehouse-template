@@ -55,15 +55,22 @@ const actionsOf = (id: string) => {
 it('an imported GRN card has Print and no Edit, and carries the Imported tag', async () => {
   await open([row('g1', 'A0001', true)]);
   expect(actionsOf('g1')).toEqual(['print']);
-  expect(screen.getByTestId('grn-card-imported-g1')).toBeOnTheScreen();
-  expect(screen.getByText('Imported')).toBeOnTheScreen();
+  const tag = screen.getByTestId('grn-card-imported-g1', { includeHiddenElements: true });
+  expect(tag).toBeOnTheScreen();
+  expect(screen.getByText('Imported', { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(screen.queryByTestId('grn-card-imported-g1')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Imported')).not.toBeOnTheScreen();
+  expect(tag.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+  expect(tag.parent).toHaveProp('accessibilityElementsHidden', true);
+  expect(screen.getByTestId('grn-card-g1').props.accessibilityLabel).toContain('Imported');
 });
 
 it.each([[false], [undefined]])('a GRN that is not imported (flag %s) keeps Print and Edit and has no tag', async flag => {
   await open([row('g2', 'A0002', flag)]);
   expect(actionsOf('g2')).toEqual(['print', 'edit']);
-  expect(screen.queryByTestId('grn-card-imported-g2')).not.toBeOnTheScreen();
-  expect(screen.queryByText('Imported')).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('grn-card-imported-g2', { includeHiddenElements: true })).not.toBeOnTheScreen();
+  expect(screen.queryByText('Imported', { includeHiddenElements: true })).not.toBeOnTheScreen();
+  expect(screen.getByTestId('grn-card-g2').props.accessibilityLabel).not.toContain('Imported');
 });
 
 it('in one list, only the imported card loses Edit', async () => {
