@@ -989,4 +989,78 @@ describe('WH-522: hand-over over 50 items preserves follows_key across calls', (
     const unheldRow = (await allItemRows()).find(r => r.id === unheldParent.id);
     expect(unheldRow).toMatchObject({ state: 'refused', held_id: null });
   });
+
+  it('moveOtherPersonToHolding: transient chunk-2 failure keeps chunk-1 parents as held, preserves follows_key on retry, and cleans up all rows once chunk 2 succeeds', async () => {
+    const otherSubject = 'staff-user-wh522-retry';
+    env.subject = otherSubject;
+    const staffPhone = await startStaff();
+    await staffPhone.offline();
+    const queued = await enqueueSixtyItemGroup(staffPhone, 'wh522-move-retry.jpg');
+
+    env.subject = 'admin-user-1';
+    const adminPhone = await bootHolding({ role: 'admin', profileId: 'profile-admin-1', profileName: 'Neha Fictional' });
+
+    const succeedChunk = holdOkUnique('wh522-retry');
+    let holdAttempt = 0;
+    server.answers.hold_items = args => {
+      holdAttempt += 1;
+      return holdAttempt === 1 ? succeedChunk(args) : GATEWAY_TIMEOUT;
+    };
+    server.answers.register_held_photo_upload = () => ({ data: { success: true, status: 'confirmed' }, error: null });
+
+    await adminPhone.online();
+    const firstOutcome = await handOver().moveOtherPersonToHolding(otherSubject);
+
+    expect(firstOutcome).toEqual({ moved: 50, remaining: 10, failed: 'transient' });
+    expect(rpcCalls('hold_items')).toHaveLength(2);
+
+    const expectedKeptParentIds = new Set([
+      queued[0].id,
+      queued[1].id,
+      ...queued.slice(3, 10).map(entry => entry.id),
+      queued[49].id,
+    ]);
+    const rowsAfterFirst = await allItemRows();
+    const keptParents = rowsAfterFirst.filter(r => expectedKeptParentIds.has(r.id));
+    expect(keptParents).toHaveLength(expectedKeptParentIds.size);
+    for (const parent of keptParents) {
+      expect(parent.state).toBe('held');
+      expect(parent.held_id).toBeTruthy();
+    }
+
+    // Chunk-1 rows with no unmoved dependents were cleaned up.
+    const cleanedChunk1Ids = queued.slice(0, 50).map(e => e.id).filter(id => !expectedKeptParentIds.has(id));
+    expect(cleanedChunk1Ids).toHaveLength(40);
+    for (const id of cleanedChunk1Ids) {
+      expect(rowsAfterFirst.some(r => r.id === id)).toBe(false);
+    }
+
+    // Chunk-2 rows stayed unmoved and were not cascade-deleted.
+    const unmovedChunk2 = rowsAfterFirst.filter(r => queued.slice(50).some(e => e.id === r.id));
+    expect(unmovedChunk2).toHaveLength(10);
+    for (const row of unmovedChunk2) {
+      expect(row.state).toBe('saved');
+      expect(row.held_id).toBeNull();
+    }
+
+    // Attempt 2: server recovers; only the 10 remaining chunk-2 rows are sent, with follows_key intact.
+    server.answers.hold_items = succeedChunk;
+    const retryOutcome = await handOver().moveOtherPersonToHolding(otherSubject);
+
+    expect(retryOutcome).toEqual({ moved: 10, remaining: 0 });
+    expect(retryOutcome.failed).toBeUndefined();
+
+    const allCalls = rpcCalls('hold_items');
+    expect(allCalls).toHaveLength(3);
+    const retrySent = allCalls[2].args.p_items as SentHoldItem[];
+    expect(retrySent).toHaveLength(10);
+    expect(retrySent.map(i => i.request_key)).toEqual(queued.slice(50).map(e => e.requestKey));
+    for (const expected of queued.slice(50)) {
+      const sent = retrySent.find(i => i.request_key === expected.requestKey);
+      expect(sent?.follows_key).toBe(expected.parentRequestKey);
+    }
+
+    // Kept chunk-1 parents and chunk-2 rows are all cleaned up from the phone.
+    expect(await allItemRows()).toHaveLength(0);
+  });
 });
