@@ -14,6 +14,7 @@ import {
   lastKnownText,
   rowStatus,
   sensorAlerts,
+  sensorAttentionRows,
   sensorKpis,
   temperatureState,
   valuesNotChanging,
@@ -211,5 +212,112 @@ describe('offline, values not changing and temperature limits', () => {
     expect(lastKnownText(sensor({ measured_at: minutesAgo(3 * 60) }), NOW)).toBe('Last known, 3 h ago');
     expect(lastKnownText(sensor({ measured_at: minutesAgo(2 * 24 * 60 + 30) }), NOW)).toBe('Last known, 2 days ago');
     expect(lastKnownText(sensor({ measured_at: null, latest_reading_timestamp: null }), NOW)).toBeNull();
+  });
+});
+
+describe('sensorAttentionRows', () => {
+  it('orders rows offline → stale → tooWarm → tooCold → batteryCritical → batteryLow and omits healthy sensors', () => {
+    const devices = [
+      sensor({ id: 'healthy', device_name: 'Healthy probe' }),
+      sensor({ id: 'bat-low', device_name: 'Bat low probe', battery_status: 'LOW', measured_at: minutesAgo(4) }),
+      sensor({ id: 'bat-crit', device_name: 'Bat crit probe', battery_status: 'CRITICAL', measured_at: minutesAgo(3) }),
+      sensor({ id: 'cold', device_name: 'Cold probe', temperature_alert: 'LOW', measured_at: minutesAgo(2) }),
+      sensor({ id: 'warm', device_name: 'Warm probe', temperature_alert: 'HIGH', measured_at: minutesAgo(1) }),
+      sensor({ id: 'stale', device_name: 'Stale probe', measured_at: minutesAgo(40), last_seen_at: minutesAgo(40) }),
+      sensor({ id: 'offline', device_name: 'Offline probe', hub_online: false, measured_at: minutesAgo(90), last_seen_at: minutesAgo(90) }),
+    ];
+
+    expect(sensorAttentionRows(devices, NOW)).toEqual([
+      { id: 'offline', name: 'Offline probe', kind: 'offline', tone: 'negative', reasonLabel: 'Offline', ageLabel: 'Last seen 1 h ago' },
+      { id: 'stale', name: 'Stale probe', kind: 'stale', tone: 'critical', reasonLabel: 'No recent data', ageLabel: 'Last seen 40 min ago' },
+      { id: 'warm', name: 'Warm probe', kind: 'tooWarm', tone: 'negative', reasonLabel: 'Too warm', ageLabel: 'Updated 1 min ago' },
+      { id: 'cold', name: 'Cold probe', kind: 'tooCold', tone: 'negative', reasonLabel: 'Too cold', ageLabel: 'Updated 2 min ago' },
+      { id: 'bat-crit', name: 'Bat crit probe', kind: 'batteryCritical', tone: 'negative', reasonLabel: 'Battery critical', ageLabel: 'Updated 3 min ago' },
+      { id: 'bat-low', name: 'Bat low probe', kind: 'batteryLow', tone: 'critical', reasonLabel: 'Battery low', ageLabel: 'Updated 4 min ago' },
+    ]);
+    expect(sensorAttentionRows([sensor()], NOW)).toEqual([]);
+  });
+
+  it('deduplicates a sensor with multiple issues to its single most serious issue (negative before critical, then priority order)', () => {
+    const offlineMulti = sensor({
+      id: 'm1',
+      device_name: 'Offline multi',
+      hub_online: false,
+      temperature_alert: 'HIGH',
+      battery_status: 'CRITICAL',
+      battery_low: true,
+      last_seen_at: minutesAgo(70),
+    });
+    const warmAndBatCrit = sensor({
+      id: 'm2',
+      device_name: 'Warm and crit battery',
+      temperature_alert: 'HIGH',
+      battery_status: 'CRITICAL',
+    });
+    const coldAndBatLow = sensor({
+      id: 'm3',
+      device_name: 'Cold and low battery',
+      temperature_alert: 'LOW',
+      battery_status: 'LOW',
+    });
+    const staleAndBatLow = sensor({
+      id: 'm4',
+      device_name: 'Stale and low battery',
+      measured_at: minutesAgo(45),
+      last_seen_at: minutesAgo(45),
+      battery_status: 'LOW',
+    });
+    // Critical battery (negative) outranks stale (critical).
+    const staleAndBatCrit = sensor({
+      id: 'm5',
+      device_name: 'Stale and crit battery',
+      measured_at: minutesAgo(45),
+      last_seen_at: minutesAgo(45),
+      battery_status: 'CRITICAL',
+    });
+
+    const rows = sensorAttentionRows([offlineMulti, warmAndBatCrit, coldAndBatLow, staleAndBatLow, staleAndBatCrit], NOW);
+    expect(rows.map(r => [r.id, r.kind, r.tone])).toEqual([
+      ['m1', 'offline', 'negative'],
+      ['m4', 'stale', 'critical'],
+      ['m2', 'tooWarm', 'negative'],
+      ['m3', 'tooCold', 'negative'],
+      ['m5', 'batteryCritical', 'negative'],
+    ]);
+  });
+
+  it('falls back to lastSeenTime and returns null ageLabel when timestamps are missing or invalid', () => {
+    const noMeasured = sensor({
+      id: 't1',
+      device_name: 'Fallback seen',
+      battery_status: 'LOW',
+      measured_at: null,
+      latest_reading_timestamp: null,
+      last_seen_at: minutesAgo(12),
+    });
+    const noTimestamps = sensor({
+      id: 't2',
+      device_name: 'No timestamps',
+      hub_online: false,
+      measured_at: null,
+      latest_reading_timestamp: null,
+      last_seen_at: null,
+      last_reading_at: null,
+    });
+    const badTimestamps = sensor({
+      id: 't3',
+      device_name: 'Bad timestamps',
+      battery_status: 'CRITICAL',
+      measured_at: 'not-a-date',
+      latest_reading_timestamp: null,
+      last_seen_at: 'also-invalid',
+      last_reading_at: null,
+    });
+
+    expect(sensorAttentionRows([noMeasured, noTimestamps, badTimestamps], NOW)).toEqual([
+      { id: 't2', name: 'No timestamps', kind: 'offline', tone: 'negative', reasonLabel: 'Offline', ageLabel: null },
+      { id: 't3', name: 'Bad timestamps', kind: 'batteryCritical', tone: 'negative', reasonLabel: 'Battery critical', ageLabel: null },
+      { id: 't1', name: 'Fallback seen', kind: 'batteryLow', tone: 'critical', reasonLabel: 'Battery low', ageLabel: 'Last seen 12 min ago' },
+    ]);
   });
 });

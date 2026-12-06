@@ -86,6 +86,25 @@ describe.each(THEMES)('report components in %s %s', (brand, mode) => {
     expect(icons()).toContainEqual(['arrow-down', t.text.secondary]);
   });
 
+  it('filter KPI tiles use selected surface and brand tint border when selected, keeping navigation chevron unchanged', async () => {
+    await render(brand, mode, (
+      <KPIGrid
+        compact
+        items={[
+          { icon: 'check', value: 2, label: 'Online', selected: false, onPress: jest.fn(), accessibilityHint: 'Filters list' },
+          { icon: 'alert', value: 1, label: 'Alerts', selected: true, onPress: jest.fn(), accessibilityHint: 'Clears filter' },
+          { icon: 'truck', value: 4, label: 'Dispatches', onPress: jest.fn() },
+        ]}
+      />
+    ));
+    const unselected = screen.getByRole('button', { name: 'Online: 2' });
+    const selected = screen.getByRole('button', { name: 'Alerts: 1' });
+    expect(flat(unselected)).toMatchObject({ backgroundColor: t.surface.card, borderWidth: 2, borderColor: 'transparent' });
+    expect(flat(selected)).toMatchObject({ backgroundColor: t.surface.selected, borderWidth: 2, borderColor: t.brand.tint });
+    expect(ofType('Icon').filter(node => node.props.name === 'check-circle').map(node => node.props.color)).toEqual([t.brand.tint]);
+    expect(ofType('Icon').filter(node => node.props.name === 'chevron-right')).toHaveLength(1);
+  });
+
   it('header uses header surface, brand tint actions and labelled buttons', async () => {
     const user = userEvent.setup();
     const onShare = jest.fn();

@@ -39,4 +39,20 @@ describe('sensors in Gujarati', () => {
       'તાપમાન −૧૮.૫°C થી ૨.૩°C સુધી. ભેજ ૮૦% થી ૯૦% સુધી. દરરોજની ૨ સરેરાશ.'
     );
   });
+
+  it('provides WH-503 filter tile and empty-filter strings in English and Gujarati', () => {
+    expect(t('sensors.list.filterTileHint', undefined, 'en')).toBe('Filters the sensor list below');
+    expect(t('sensors.list.clearTileHint', undefined, 'en')).toBe('Tap again to show all sensors');
+    expect(t('sensors.list.filteredEmptyTitle', undefined, 'en')).toBe('No sensors match this filter');
+    expect(t('sensors.list.filteredEmptyDescription', undefined, 'en')).toBe('Tap the selected tile again, or show all sensors.');
+    expect(t('sensors.list.showAll', undefined, 'en')).toBe('Show all sensors');
+    expect(t('sensors.list.showAllShort', undefined, 'en')).toBe('Show all');
+
+    expect(t('sensors.list.filterTileHint', undefined, 'gu')).toBe('નીચેની સેન્સર યાદી ફિલ્ટર કરે છે');
+    expect(t('sensors.list.clearTileHint', undefined, 'gu')).toBe('બધા સેન્સર જોવા ફરી ટૅપ કરો');
+    expect(t('sensors.list.filteredEmptyTitle', undefined, 'gu')).toBe('આ ફિલ્ટરમાં કોઈ સેન્સર નથી');
+    expect(t('sensors.list.filteredEmptyDescription', undefined, 'gu')).toBe('પસંદ કરેલ કાર્ડ પર ફરી ટૅપ કરો, અથવા બધા સેન્સર બતાવો.');
+    expect(t('sensors.list.showAll', undefined, 'gu')).toBe('બધા સેન્સર બતાવો');
+    expect(t('sensors.list.showAllShort', undefined, 'gu')).toBe('બધા બતાવો');
+  });
 });

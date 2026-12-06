@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import { AppState } from 'react-native';
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { act, render, screen, userEvent, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { getSessionIdentity } from '@/config/supabaseConfig';
@@ -154,9 +154,10 @@ const notShown = (text: string) => expect(screen.queryAllByText(text, everything
 const labels = () => screen.queryAllByLabelText(/./, everything).map(node => node.props.accessibilityLabel as string);
 // The figures as they are read out: "Online: 2".
 const kpis = () => labels().filter(label => /^(Sensors|Online|Offline or no recent data|Battery low): /.test(label));
-// The status tag of each sensor row, in order.
+// The status tag and name of each sensor row, in order.
+const rowNames = () => screen.queryAllByHintText('Opens sensor history', everything).map(row => (row.props.accessibilityLabel as string).split(', ')[0]);
 const rowTags = () => screen.queryAllByHintText('Opens sensor history', everything).map(row => (row.props.accessibilityLabel as string).split(', ')[2]);
-const alerts = () => labels().filter(label => /offline$|no recent data$|battery( critical)?$/.test(label));
+const alerts = () => screen.queryAllByHintText('Opens this sensor', everything).map(node => node.props.accessibilityLabel as string);
 const status = () => screen.getAllByText(/Last updated/)[0];
 // The list is the stand-in of FlashList; it has no role or text, and its refresh control is on its props
 // (the same way as OrderManagementRenders.test.tsx reaches it).
@@ -217,13 +218,17 @@ describe('kept current by the minute timer', () => {
   it('a sensor turns "No recent data" from the time alone, whatever the minute timer reads', async () => {
     await open();
     expect(rowTags()).toEqual(['Sensor OK', 'Sensor OK', 'Battery low']);
-    notShown('1 with no recent data');
+    expect(alerts()).toEqual(['Dock probe, Battery low, Updated 5 min ago']);
+    notShown('No recent data');
 
     // South was read 29 minutes ago against 30: two minutes on, it has had nothing for 31.
     // The server's answer is unchanged (is_stale false): only the time has moved.
     await flush(2 * 60_000);
     expect(rowTags()).toEqual(['Sensor OK', 'No recent data', 'Battery low']);
-    expect(alerts()).toEqual(['1 with no recent data', '1 low battery']);
+    expect(alerts()).toEqual([
+      'South chamber probe, No recent data, Last seen 31 min ago',
+      'Dock probe, Battery low, Updated 7 min ago',
+    ]);
     expect(kpis()).toEqual(['Sensors: 3', 'Online: 2', 'Offline or no recent data: 1', 'Battery low: 1']);
     shows('Updated 7 min ago');
     // The minute timer asked twice more (60 s and 120 s); its answers did not change.
@@ -239,18 +244,29 @@ describe('kept current by the minute timer', () => {
 });
 
 describe('needs attention', () => {
-  it('names each kind under one heading, with its count read as one element and each sensor a button to its detail', async () => {
+  it('shows each sensor needing attention as a full-width button with hidden status tag, age and detail link', async () => {
     snapshot.mockResolvedValue(answer([NORTH, GATE, DOCK]) as never);
     await open();
     expect(screen.queryAllByRole('header', { name: 'Needs attention', ...everything })).toHaveLength(1);
     shows('NEEDS ATTENTION');
-    expect(alerts()).toEqual(['1 offline', '1 low battery']);
+    expect(alerts()).toEqual([
+      'Gate probe, Offline, Last seen 1 h ago',
+      'Dock probe, Battery low, Updated 5 min ago',
+    ]);
 
     const links = screen.queryAllByHintText('Opens this sensor', everything);
     expect(links.map(link => [link.props.accessibilityLabel, link.props.accessibilityRole])).toEqual([
-      ['Gate probe', 'button'],
-      ['Dock probe', 'button'],
+      ['Gate probe, Offline, Last seen 1 h ago', 'button'],
+      ['Dock probe, Battery low, Updated 5 min ago', 'button'],
     ]);
+    // StatusTag is rendered inside each attention row, hidden from screen readers because the row label speaks it.
+    expect(within(links[0]).queryByText('Offline')).toBeNull();
+    expect(within(links[0]).getByText('Offline', everything)).toBeOnTheScreen();
+    expect(within(links[0]).getByText('Last seen 1 h ago')).toBeOnTheScreen();
+    expect(within(links[1]).queryByText('Battery low')).toBeNull();
+    expect(within(links[1]).getByText('Battery low', everything)).toBeOnTheScreen();
+    expect(within(links[1]).getByText('Updated 5 min ago')).toBeOnTheScreen();
+
     await user.press(links[0]);
     expect(push).toHaveBeenCalledWith('/sensor-detail/s4');
     // The offline sensor's row says why it shows no values.
@@ -263,6 +279,88 @@ describe('needs attention', () => {
     await open();
     notShown('NEEDS ATTENTION');
     expect(alerts()).toEqual([]);
+  });
+});
+
+describe('interactive status filter tiles', () => {
+  const STALE = sensor('s5', 'East chamber probe', { measured_at: minutesAgo(45), last_seen_at: minutesAgo(45) });
+
+  it('keeps Sensors total plain, filters the list on status tile tap, switches directly, preserves Needs attention, and clears on 2nd tap or Show all', async () => {
+    snapshot.mockResolvedValue(answer([NORTH, STALE, GATE, DOCK]) as never);
+    await open();
+
+    // Total tile is plain (not a button).
+    expect(screen.queryByRole('button', { name: 'Sensors: 4' })).toBeNull();
+    expect(screen.getByLabelText('Sensors: 4')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
+    expect(rowNames()).toEqual(['North chamber probe', 'East chamber probe', 'Gate probe', 'Dock probe']);
+
+    const onlineTile = () => screen.getByRole('button', { name: 'Online: 2' });
+    const offlineTile = () => screen.getByRole('button', { name: 'Offline or no recent data: 2' });
+    const batteryTile = () => screen.getByRole('button', { name: 'Battery low: 1' });
+
+    expect(onlineTile().props.accessibilityState).toEqual({ selected: false });
+    expect(onlineTile().props.accessibilityHint).toBe('Filters the sensor list below');
+    expect(offlineTile().props.accessibilityState).toEqual({ selected: false });
+    expect(batteryTile().props.accessibilityState).toEqual({ selected: false });
+
+    // Tap Online -> filters sensor list to online sensors, keeps all Needs attention rows, shows Show all action.
+    await user.press(onlineTile());
+    expect(onlineTile().props.accessibilityState).toEqual({ selected: true });
+    expect(onlineTile().props.accessibilityHint).toBe('Tap again to show all sensors');
+    expect(offlineTile().props.accessibilityState).toEqual({ selected: false });
+    expect(offlineTile().props.accessibilityHint).toBe('Filters the sensor list below');
+    expect(rowNames()).toEqual(['North chamber probe', 'Dock probe']);
+    expect(alerts()).toEqual([
+      'Gate probe, Offline, Last seen 1 h ago',
+      'East chamber probe, No recent data, Last seen 45 min ago',
+      'Dock probe, Battery low, Updated 5 min ago',
+    ]);
+    expect(screen.getByRole('button', { name: 'Show all' })).toBeOnTheScreen();
+
+    // Direct switch to Offline or no recent data.
+    await user.press(offlineTile());
+    expect(onlineTile().props.accessibilityState).toEqual({ selected: false });
+    expect(offlineTile().props.accessibilityState).toEqual({ selected: true });
+    expect(offlineTile().props.accessibilityHint).toBe('Tap again to show all sensors');
+    expect(rowNames()).toEqual(['East chamber probe', 'Gate probe']);
+    expect(alerts()).toHaveLength(3);
+
+    // Direct switch to Battery low.
+    await user.press(batteryTile());
+    expect(offlineTile().props.accessibilityState).toEqual({ selected: false });
+    expect(batteryTile().props.accessibilityState).toEqual({ selected: true });
+    expect(rowNames()).toEqual(['Dock probe']);
+
+    // Tap Battery low again -> clears back to all sensors and removes Show all.
+    await user.press(batteryTile());
+    expect(batteryTile().props.accessibilityState).toEqual({ selected: false });
+    expect(batteryTile().props.accessibilityHint).toBe('Filters the sensor list below');
+    expect(rowNames()).toEqual(['North chamber probe', 'East chamber probe', 'Gate probe', 'Dock probe']);
+    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
+
+    // Filter again, then clear using the Sensors SectionHeader "Show all" action.
+    await user.press(onlineTile());
+    expect(rowNames()).toEqual(['North chamber probe', 'Dock probe']);
+    await user.press(screen.getByRole('button', { name: 'Show all' }));
+    expect(onlineTile().props.accessibilityState).toEqual({ selected: false });
+    expect(rowNames()).toEqual(['North chamber probe', 'East chamber probe', 'Gate probe', 'Dock probe']);
+    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
+  });
+
+  it('shows the filtered-empty state when 0 sensors match and clears back via Show all sensors', async () => {
+    snapshot.mockResolvedValue(answer([NORTH]) as never);
+    await open();
+
+    const offlineTile = () => screen.getByRole('button', { name: 'Offline or no recent data: 0' });
+    await user.press(offlineTile());
+    expect(rowNames()).toEqual([]);
+    shows('No sensors match this filter', 'Tap the selected tile again, or show all sensors.');
+
+    await user.press(screen.getByRole('button', { name: 'Show all sensors' }));
+    expect(offlineTile().props.accessibilityState).toEqual({ selected: false });
+    expect(rowNames()).toEqual(['North chamber probe']);
+    notShown('No sensors match this filter');
   });
 });
 
