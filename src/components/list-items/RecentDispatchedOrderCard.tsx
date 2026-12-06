@@ -21,9 +21,10 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  LayoutAnimation,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { animateExpand } from '@/utils/layoutMotion';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 import { formatDate, formatSpokenDate, formatCount } from '@/utils/formatters';
 import { t as translate, formatIdentifier } from '@/i18n';
@@ -188,6 +189,7 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const reduceMotion = useReducedMotion();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const hasItems = dispatch.items && dispatch.items.length > 0;
@@ -197,9 +199,9 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
   const dateLabel = formatDate(dispatch.disp_date);
 
   const handleToggleExpand = useCallback(() => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateExpand(reduceMotion);
     setIsExpanded(prev => !prev);
-  }, []);
+  }, [reduceMotion]);
 
   // One combined label for the row (guide §11.3)
   const accessibilityDescription = [
@@ -306,7 +308,7 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
           accessibilityState={{ expanded: isExpanded }}
         >
           <Text style={styles.expandButtonText}>
-            {isExpanded ? translate('lists.recent.hideItems') : translate('lists.recent.showItems', { items: itemsLabel })}
+            {isExpanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
           </Text>
           <Icon
             name={isExpanded ? 'chevron-up' : 'chevron-down'}

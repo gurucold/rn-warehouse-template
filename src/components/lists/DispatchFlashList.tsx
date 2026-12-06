@@ -464,9 +464,10 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         onToggle={handleCardToggle}
         words={words}
         onViewGRN={handleViewGRN}
+        showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, handleViewGRN, canPrint, handlePrint, open, handleCardToggle, words, offlineUpdatedAt]);
+  }, [handleDispatchPress, handleViewGRN, canPrint, handlePrint, open, handleCardToggle, words, offlineUpdatedAt, sortedByNumber]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {
@@ -568,7 +569,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           renderItem={renderItem}
           keyExtractor={keyExtractor}
           getItemType={getItemType}
-          extraData={{ canPrint, handlePrint, handleDispatchPress, open, words, offlineUpdatedAt }}
+          extraData={{ canPrint, handlePrint, handleDispatchPress, open, words, offlineUpdatedAt, sortedByNumber }}
           // While the header lies over the cards they start that much lower inside, so none moves.
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           onScroll={scrollAway.onScroll}

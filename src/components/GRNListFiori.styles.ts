@@ -171,17 +171,9 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     alignItems: 'flex-start' as const,
   },
 
-  // Solid fill; the colours are set where drawn (status text colour, text.inverse on it).
-  statusBadge: {
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xxs,
-  },
-
-  statusBadgeText: {
-    ...typography.caption1,
-    fontWeight: fontWeight.semibold,
-    textAlign: 'center' as const,
+  // Right-aligned status pill when the stock column sits beside the card text.
+  statusTag: {
+    alignSelf: 'flex-end' as const,
   },
 
   stockValueContainer: {

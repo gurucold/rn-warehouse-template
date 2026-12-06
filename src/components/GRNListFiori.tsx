@@ -19,7 +19,7 @@ import {
   DEFAULT_LIST_CONFIG,
 } from '@/components/lists/types';
 import { router, useFocusEffect } from 'expo-router';
-import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { useReducedMotion } from 'react-native-reanimated';
 import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { SheetScreen } from '@/components/common/sheetBehind';
@@ -446,10 +446,9 @@ const GRNCardFiori = memo<GRNCardProps>(({
   // Badge, the number left with STOCK under it, total kg. It grows with the text, with no cap (WH-495).
   const stockColumn = (
     <View style={[styles.attributeStack, stackedStock && styles.attributeStackBelow]} testID={`grn-card-stock-${group.grnId}`}>
-      <View style={[styles.statusBadge, { backgroundColor: levelColors.dark }]}>
-        <Text style={[styles.statusBadgeText, { color: t.text.inverse }]} {...singleLineText()}>
-          {badgeLabel}
-        </Text>
+      {/* The card's own label says the badge, so it adds no stop for a screen reader. */}
+      <View style={stackedStock ? undefined : styles.statusTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <StatusTag status={valueLevel} label={badgeLabel} />
       </View>
       <View style={[styles.stockValueContainer, stackedStock && styles.stockValueContainerBelow]}>
         <Text style={[styles.stockValueText, { color: levelColors.dark }]} {...singleLineText()}>
@@ -550,9 +549,10 @@ const GRNCardFiori = memo<GRNCardProps>(({
 
         {/* The receipt's lines */}
         {expanded && group.items.length > 0 && (
-          <Animated.View entering={FadeIn.duration(200)} style={styles.expandedSection}>
+          // No `entering` animation here: `animateExpand` already handles the transition (and skips it under Reduce Motion).
+          <View style={styles.expandedSection}>
             <GRNLinesTable items={group.items} styles={styles} testID={`grn-lines-${group.grnId}`} />
-          </Animated.View>
+          </View>
         )}
 
         {/* Open / close */}
@@ -573,7 +573,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
             testID={`grn-card-toggle-${group.grnId}`}
           >
             <Text style={styles.expandButtonText}>
-              {expanded ? translate('lists.card.hideDetails') : translate('lists.card.showDetails')}
+              {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
             </Text>
             <Icon
               name={expanded ? 'chevron-up' : 'chevron-down'}
@@ -709,6 +709,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       setRefreshError(true);
     } else {
       setData(null);
+      setCurrentOffset(0);
       shownRequest.current = null;
       setLoadError(true);
     }
@@ -793,7 +794,10 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     // A load of the whole list brings what a sync changed.
     if (!append) quiet.clear();
     try {
-      if (offset === 0 && !append && !keepPlace) setLoading(true);
+      if (offset === 0 && !append && !keepPlace) {
+        setLoading(true);
+        if (shownRequest.current !== requestKey) setCurrentOffset(0);
+      }
       if (append) setLoadingMore(true);
 
       const limit = keepPlace
@@ -890,8 +894,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // Any change of filter, search or sort is a new first page; so is the moment the Invoicing filter starts or stops
   // having to wait.
   useEffect(() => {
-    setCurrentOffset(0);
-    void fetchGRNItems();
+    void fetchGRNItemsRef.current?.();
   }, [fetchGRNItems, invoiceFilterWaits]);
 
   // The list reads again when the screen comes back into view (after a GRN was created, edited or deleted, or

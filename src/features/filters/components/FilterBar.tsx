@@ -7,11 +7,13 @@
  * It is both the quick way in and the display of what is applied, and its
  * height never changes, so the list below does not jump.
  */
-import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
-import { useThemedStyles } from '@/hooks/useTheme';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as translate } from '@/i18n';
-import { layout, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { iconSize, layout, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { CountableFilterList } from '../configs';
 import { describeDateRange, describeSort, describeValue, financialYearLabel, isFieldActive, isRequiredField, readSearch } from '../filterModel';
 import type { FilterFieldDef } from '../types';
@@ -29,11 +31,17 @@ export interface FilterBarProps {
   periodChip?: { label: string; accessibilityLabel: string };
 }
 
+/** Less than this many dp past an edge is layout rounding, not a chip to scroll to (WH-486). */
+const EDGE_SLACK = 1;
+
 const makeStyles = (t: ThemeTokens) => ({
   bar: {
     backgroundColor: t.surface.header,
     borderBottomWidth: 1,
     borderBottomColor: t.border.separator,
+  },
+  scrollWrap: {
+    position: 'relative' as const,
   },
   note: {
     ...typography.footnote,
@@ -58,6 +66,7 @@ const opensSheet = (field: FilterFieldDef) => field.kind !== 'toggle';
 
 export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarProps) {
   const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
   const [open, setOpen] = useState<OpenFilter>(null);
   const { fields, values, sort, activeCount } = filters;
 
@@ -75,8 +84,33 @@ export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarP
 
   // When filters come or go the chips reorder: show the row from its start, where Filters and Sort are.
   const rowRef = useRef<ScrollViewRef>(null);
+  const viewportWidth = useRef(0);
+  const contentWidth = useRef(0);
+  const scrollOffset = useRef(0);
+  // Which edges have chips past them: each such edge shows a fade with a chevron (WH-486).
+  const [moreAtStart, setMoreAtStart] = useState(false);
+  const [moreAtEnd, setMoreAtEnd] = useState(false);
+  const updateEdges = useCallback(() => {
+    const max = viewportWidth.current > 0 ? Math.max(0, contentWidth.current - viewportWidth.current) : 0;
+    const offset = Math.min(Math.max(0, scrollOffset.current), max);
+    setMoreAtStart(offset > EDGE_SLACK);
+    setMoreAtEnd(max - offset > EDGE_SLACK);
+  }, []);
+  const handleViewportLayout = (e: LayoutChangeEvent) => {
+    viewportWidth.current = e.nativeEvent.layout.width;
+    updateEdges();
+  };
+  const handleContentSizeChange = (width: number) => {
+    contentWidth.current = width;
+    updateEdges();
+  };
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffset.current = e.nativeEvent.contentOffset.x;
+    updateEdges();
+  };
   const activeKeys = active.map(field => field.key).join(',') + (recognised.date ? ',date' : '') + (recognised.range ? ',range' : '') + (recognised.financialYear !== undefined ? ',year' : '') + (filters.hasAny ? ',any' : '');
   useEffect(() => {
+    scrollOffset.current = 0;
     rowRef.current?.scrollTo({ x: 0, animated: false });
   }, [activeKeys]);
 
@@ -87,7 +121,17 @@ export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarP
 
   return (
     <View style={styles.bar}>
-      <ScrollView ref={rowRef} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <View style={styles.scrollWrap}>
+        <ScrollView
+          ref={rowRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          onLayout={handleViewportLayout}
+          onContentSizeChange={handleContentSizeChange}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
+        >
         <View style={styles.row}>
           {onOpenAll ? (
             <FilterBarChip
@@ -206,7 +250,10 @@ export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarP
             <FilterBarChip variant="text" label={translate('common.clearAll')} onPress={filters.clear} accessibilityLabel={translate('filters.bar.clearAllLabel')} />
           ) : null}
         </View>
-      </ScrollView>
+        </ScrollView>
+        {moreAtStart && <EdgeCue edge="start" ground={t.surface.header} glyphColor={t.text.secondary} />}
+        {moreAtEnd && <EdgeCue edge="end" ground={t.surface.header} glyphColor={t.text.secondary} />}
+      </View>
       {notes.map(off => (
         <Text key={off.testID} style={styles.note} testID={off.testID}>
           {off.note}
@@ -216,5 +263,58 @@ export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarP
     </View>
   );
 }
+
+interface EdgeCueProps {
+  edge: 'start' | 'end';
+  /** The row's own ground, which the fade runs into. */
+  ground: string;
+  glyphColor: string;
+}
+
+/**
+ * The cue that the row scrolls, on an edge with more chips: a fade and a chevron (WH-486). It takes no touch and is not read aloud.
+ */
+function EdgeCue({ edge, ground, glyphColor }: EdgeCueProps) {
+  // The theme's colours are six-digit hex; "00" is the same colour, fully clear.
+  const clear = `${ground}00`;
+  return (
+    <View
+      testID={`filter-bar-fade-${edge}`}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[cueStyles.fade, edge === 'start' ? cueStyles.fadeStart : cueStyles.fadeEnd]}
+    >
+      <LinearGradient
+        colors={edge === 'start' ? [ground, clear] : [clear, ground]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={[cueStyles.chevron, edge === 'start' ? cueStyles.chevronStart : cueStyles.chevronEnd]}>
+        <Icon name={edge === 'start' ? 'chevron-left' : 'chevron-right'} size={iconSize.sm} color={glyphColor} />
+      </View>
+    </View>
+  );
+}
+
+const cueStyles = StyleSheet.create({
+  fade: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: space.xl,
+  },
+  fadeStart: { left: 0 },
+  fadeEnd: { right: 0 },
+  chevron: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  chevronStart: { left: space.xs },
+  chevronEnd: { right: space.xs },
+});
 
 export default FilterBar;

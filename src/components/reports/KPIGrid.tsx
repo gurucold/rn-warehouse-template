@@ -13,10 +13,11 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  LayoutAnimation,
   useWindowDimensions,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { animateExpand } from '@/utils/layoutMotion';
 import type { IconName } from '@/types/icon.types';
 import { KPICard, type KPIVariant } from './KPICard';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -114,12 +115,13 @@ export const KPIGrid: React.FC<KPIGridProps> = ({
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const reduceMotion = useReducedMotion();
   const { width, fontScale } = useWindowDimensions();
   const [isExpanded, setIsExpanded] = useState(initialExpanded);
 
   const toggleExpand = () => {
     if (!collapsible || compact) return;
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateExpand(reduceMotion);
     setIsExpanded(prev => !prev);
   };
 
