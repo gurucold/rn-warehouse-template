@@ -1,15 +1,16 @@
 /**
  * A message strip on the rate screens: info (an upcoming rate), warning, or critical (no rate,
- * a rate that overlaps), with optional text actions underneath. Warning and critical wrap
- * fiori/InlineValidation; info is built here from the informative status colours.
+ * a rate that overlaps), with optional text actions inside the same tinted bordered box.
+ * Uses the InlineValidation status tokens, icons, and accessibility roles/labels.
  */
 import React from 'react';
 import { Text, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { InlineValidation } from '@/components/fiori/InlineValidation';
+import type { IconName } from '@/types/icon.types';
 import { Button } from '@/components/ui/Button';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { t as tr, type TranslationKey } from '@/i18n';
+import { iconSize, radius, space, typography } from '@/theme/tokens';
 
 export interface RateStripAction {
   label: string;
@@ -31,35 +32,71 @@ export interface RateStripProps {
   testID?: string;
 }
 
-const makeStyles = (t: ThemeTokens) => ({
-  info: {
+const VARIANT_CONFIG: Record<
+  RateStripProps['variant'],
+  { icon: IconName; status: 'informative' | 'critical' | 'negative'; labelKey: TranslationKey | null }
+> = {
+  info: { icon: 'information', status: 'informative', labelKey: null },
+  warning: { icon: 'alert', status: 'critical', labelKey: 'components.validation.warningLabel' },
+  critical: { icon: 'alert-circle', status: 'negative', labelKey: 'components.validation.errorLabel' },
+};
+
+const makeStyles = () => ({
+  box: {
+    borderWidth: 1,
+    borderRadius: radius.button,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    gap: space.xs,
+  },
+  messageRow: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
     gap: space.sm,
-    padding: space.md,
-    borderRadius: radius.field,
-    borderWidth: 1,
-    backgroundColor: t.status.informative.background,
-    borderColor: t.status.informative.border,
   },
-  infoText: { ...typography.subhead, flex: 1, color: t.status.informative.text },
-  actions: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.xs, marginTop: space.xs },
+  icon: {
+    marginTop: 1, // Align with first line of text
+  },
+  message: {
+    ...typography.subhead,
+    flex: 1,
+  },
+  actions: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    gap: space.xs,
+  },
 });
 
 export function RateStrip({ variant, message, actions, testID }: RateStripProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
+  const config = VARIANT_CONFIG[variant];
+  const status = t.status[config.status];
+  const hasActions = Boolean(actions && actions.length > 0);
+  const a11yLabel = config.labelKey ? tr(config.labelKey, { message }) : message;
+
   return (
-    <View testID={testID}>
-      {variant === 'info' ? (
-        <View style={styles.info} accessible accessibilityLiveRegion="polite" accessibilityLabel={message}>
-          <Icon name="information" size={iconSize.sm} color={t.status.informative.text} />
-          <Text style={styles.infoText}>{message}</Text>
-        </View>
-      ) : (
-        <InlineValidation variant={variant === 'critical' ? 'error' : 'warning'} message={message} />
-      )}
-      {actions && actions.length > 0 ? (
+    <View
+      testID={testID}
+      style={[styles.box, { backgroundColor: status.background, borderColor: status.border }]}
+      accessible={!hasActions}
+      accessibilityRole={variant === 'critical' ? 'alert' : undefined}
+      accessibilityLiveRegion={variant === 'critical' || variant === 'info' ? 'polite' : 'none'}
+      accessibilityLabel={hasActions ? undefined : a11yLabel}
+    >
+      <View style={styles.messageRow}>
+        <Icon
+          name={config.icon}
+          size={iconSize.sm}
+          color={status.text}
+          style={styles.icon}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+        <Text style={[styles.message, { color: status.text }]}>{message}</Text>
+      </View>
+      {hasActions && actions ? (
         <View style={styles.actions}>
           {actions.map(action => (
             <Button

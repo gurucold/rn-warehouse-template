@@ -46,6 +46,8 @@ import {
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { MasterListHeader } from '@/components/common/MasterListHeader';
+import { railKey, railLetters, sortForRail } from '@/features/customer/railKey';
+import { AlphabeticalRail } from '@/features/customer/AlphabeticalRail';
 import { ListSkeleton } from '@/components/skeletons';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ErrorStateView } from '@/components/ErrorBoundary';
@@ -107,6 +109,8 @@ interface ListState {
   loadMoreFailed: boolean;
 }
 
+/** The list loads this many items at once (so every row can be reached from the A–Z rail). */
+const LIST_LIMIT = 10000;
 /** The records of the phone copy the list's rows are made of (WH-348). */
 const ITEM_KINDS: ReadonlySet<EntityName> = new Set<EntityName>(['items']);
 
@@ -141,6 +145,10 @@ export default function ItemsScreen() {
   const t = useTokens();
   // While the keyboard is up the list area ends at its top (WH-239), so the no-match state is centred above it.
   const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  const flatListRef = useRef<FlatList<ItemListItem>>(null);
+  const [activeLetter, setActiveLetter] = useState<string | null>(null);
+  // The search box has the focus or is not empty: a person who is typing does not jump by letter (WH-252).
+  const [searchInUse, setSearchInUse] = useState(false);
   const [state, setState] = useState<ListState>({
     data: [],
     loading: true,
@@ -201,24 +209,31 @@ export default function ItemsScreen() {
       };
 
       try {
-        const response = await itemService.getItemList(filters, 20, offset);
+        const response = await itemService.getItemList(filters, LIST_LIMIT, offset);
         if (request !== requestRef.current) return;
 
         if (response.success) {
-          setState((prev) => ({
-            ...prev,
+          setState((prev) => {
             // The next page starts at the rows held; a row that moved into it (a change elsewhere) is not shown twice.
-            data: offset === 0 ? response.data : [...prev.data, ...response.data.filter((row) => !prev.data.some((held) => held.id === row.id))],
-            totalCount: response.pagination?.total_count || 0,
-            offset,
-            loading: false,
-            loadingMore: false,
-            error: null,
-            loadedSearch: offset === 0 ? search : prev.loadedSearch,
-            loadedAt: offset === 0 ? new Date() : prev.loadedAt,
-            fromPhoneCopy: offset === 0 ? Boolean(response.source) : prev.fromPhoneCopy,
-            refreshFailed: offset === 0 ? false : prev.refreshFailed,
-          }));
+            const rows =
+              offset === 0
+                ? response.data
+                : [...prev.data, ...response.data.filter((row) => !prev.data.some((held) => held.id === row.id))];
+            return {
+              ...prev,
+              // Sorted by rail group so every row can be reached from the A–Z rail.
+              data: sortForRail(rows),
+              totalCount: response.pagination?.total_count || 0,
+              offset,
+              loading: false,
+              loadingMore: false,
+              error: null,
+              loadedSearch: offset === 0 ? search : prev.loadedSearch,
+              loadedAt: offset === 0 ? new Date() : prev.loadedAt,
+              fromPhoneCopy: offset === 0 ? Boolean(response.source) : prev.fromPhoneCopy,
+              refreshFailed: offset === 0 ? false : prev.refreshFailed,
+            };
+          });
         } else {
           fail(response.message || 'Failed to fetch items');
         }
@@ -230,20 +245,21 @@ export default function ItemsScreen() {
     []
   );
 
-  // The same request again, from the top, for as many rows as are loaded, after a sync that changed items, with nothing on
+  // The same request again, from the top, after a sync that changed items, with nothing on
   // screen saying so (C299 §11.1).
   const readQuietly = async () => {
     const shown = stateRef.current;
-    const response = await itemService.getItemList(shown.filters, Math.max(20, shown.data.length), 0);
+    const response = await itemService.getItemList(shown.filters, LIST_LIMIT, 0);
     if (!response.success || !response.source) return;
-    if (JSON.stringify(response.data) === JSON.stringify(shown.data)) return;
+    const rows = sortForRail(response.data);
+    if (JSON.stringify(rows) === JSON.stringify(shown.data)) return;
     // A finger came down since the read: read again when it lifts.
     if (!quiet.atRest()) {
       quiet.markDue();
       return;
     }
     const asOf = response.source.asOf;
-    setState((prev) => ({ ...prev, data: response.data, totalCount: response.pagination?.total_count ?? 0, loadedAt: new Date(asOf) }));
+    setState((prev) => ({ ...prev, data: rows, totalCount: response.pagination?.total_count ?? 0, loadedAt: new Date(asOf) }));
   };
   const quiet = useQuietReread({
     kinds: ITEM_KINDS,
@@ -273,14 +289,15 @@ export default function ItemsScreen() {
         const fresh = result.data;
         // Compared with the cached active items, which the No rate list is built from (the plain list may not hold the item).
         const cached = rateItemsRef.current.find((row) => row.id === itemId);
-        setState((prev) => ({
-          ...prev,
-          data: prev.data.map((row) =>
-            row.id === itemId
-              ? { ...row, name: fresh.name, packaging: fresh.packaging ?? undefined, description: fresh.description ?? undefined, active: fresh.active ?? true }
-              : row
-          ),
-        }));
+        setState((prev) => {
+          let renamed = false;
+          const next = prev.data.map((row) => {
+            if (row.id !== itemId) return row;
+            if (row.name !== fresh.name) renamed = true;
+            return { ...row, name: fresh.name, packaging: fresh.packaging ?? undefined, description: fresh.description ?? undefined, active: fresh.active ?? true };
+          });
+          return { ...prev, data: renamed ? sortForRail(next) : next };
+        });
         // The cached active items carry the name; they follow a rename or an activate / deactivate. Not read again
         // when the item page already did (its own change) after this item was opened.
         const active = fresh.active ?? true;
@@ -331,11 +348,96 @@ export default function ItemsScreen() {
   );
   const noRateFilter = canSeeRates && !!state.filters.noRate;
   const listData = useMemo(
-    () => (noRateFilter ? matchingItems(rateItems.filter((item) => noRateIds.has(item.id)), state.filters.search ?? '') : state.data),
+    () => (noRateFilter ? sortForRail(matchingItems(rateItems.filter((item) => noRateIds.has(item.id)), state.filters.search ?? '')) : state.data),
     [noRateFilter, rateItems, noRateIds, state.filters.search, state.data]
   );
   // The plain list's own load and error do not apply while the No rate list shows.
   const listLoading = !noRateFilter && state.loading;
+  const searching = Boolean((state.filters.search ?? '').trim());
+  const showRail = listData.length > 0 && !searchInUse && !searching;
+
+  // ===========================================================================
+  // ALPHABETICAL RAIL LOGIC
+  // ===========================================================================
+
+  // Build a map of rail keys to their first item index (the same key sorts the list)
+  const letterIndexMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    listData.forEach((item, index) => {
+      const letter = railKey(item.name);
+      if (!(letter in map)) {
+        map[letter] = index;
+      }
+    });
+    return map;
+  }, [listData]);
+
+  // Set of available letters (that have items)
+  const availableLetters = useMemo(() => new Set(Object.keys(letterIndexMap)), [letterIndexMap]);
+
+  // Track active letter and scroll-retry timeouts to clear properly
+  const activeLetterTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRetryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Scroll to a specific letter
+  const scrollToLetter = useCallback(
+    (letter: string) => {
+      const index = letterIndexMap[letter];
+      if (index === undefined || !flatListRef.current) return;
+
+      if (activeLetterTimeoutRef.current) {
+        clearTimeout(activeLetterTimeoutRef.current);
+      }
+
+      setActiveLetter(letter);
+
+      flatListRef.current.scrollToIndex({
+        index,
+        animated: true,
+        viewPosition: 0,
+      });
+
+      activeLetterTimeoutRef.current = setTimeout(() => {
+        setActiveLetter(null);
+        activeLetterTimeoutRef.current = null;
+      }, 300);
+    },
+    [letterIndexMap]
+  );
+
+  // Cleanup timeouts on unmount
+  useEffect(() => {
+    return () => {
+      if (activeLetterTimeoutRef.current) {
+        clearTimeout(activeLetterTimeoutRef.current);
+      }
+      if (scrollRetryTimeoutRef.current) {
+        clearTimeout(scrollRetryTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // Handle scroll failures (when item is not rendered yet)
+  const handleScrollToIndexFailed = useCallback(
+    (info: { index: number; highestMeasuredFrameIndex: number; averageItemLength: number }) => {
+      flatListRef.current?.scrollToIndex({
+        index: info.highestMeasuredFrameIndex,
+        animated: false,
+      });
+      if (scrollRetryTimeoutRef.current) {
+        clearTimeout(scrollRetryTimeoutRef.current);
+      }
+      scrollRetryTimeoutRef.current = setTimeout(() => {
+        scrollRetryTimeoutRef.current = null;
+        flatListRef.current?.scrollToIndex({
+          index: info.index,
+          animated: true,
+          viewPosition: 0,
+        });
+      }, 100);
+    },
+    []
+  );
 
   // ===========================================================================
   // HANDLERS
@@ -665,6 +767,7 @@ export default function ItemsScreen() {
           loading={listLoading}
           countText={(noRateFilter ? listData.length : state.totalCount) > 0 ? formatCount(noRateFilter ? listData.length : state.totalCount, 'item') : undefined}
           onRefresh={handleRefresh}
+          onSearchInUseChange={setSearchInUse}
         />
         {state.refreshFailed && state.loadedAt ? (
           <StaleListStrip
@@ -697,35 +800,47 @@ export default function ItemsScreen() {
         {offline && !noRateFilter && !state.refreshFailed && !state.fromPhoneCopy && state.loadedAt && state.data.length > 0 ? (
           <LastUpdatedLine at={state.loadedAt.getTime()} withDate top testID="items-last-updated" />
         ) : null}
-        <View style={styles.flatList} {...quiet.touchHandlers}>
-        <FlatList
-          {...quiet.scrollHandlers}
-          style={styles.flatList}
-          data={listData}
-          extraData={noRateIds}
-          renderItem={renderItem}
-          keyExtractor={keyExtractor}
-          contentContainerStyle={[
-            styles.listContent,
-            // Android: app/_layout.tsx already pads the screen by the navigation bar.
-            Platform.OS === 'ios' && { paddingBottom: space.xl + insets.bottom },
-            listData.length === 0 && styles.listContentEmpty,
-          ]}
-          refreshControl={
-            <RefreshControl
-              refreshing={state.refreshing}
-              onRefresh={handleRefresh}
-              colors={[t.brand.tint]}
-              tintColor={t.brand.tint}
-              progressBackgroundColor={t.surface.card}
+        <View style={styles.listWithRail} {...quiet.touchHandlers}>
+          <FlatList
+            ref={flatListRef}
+            {...quiet.scrollHandlers}
+            style={styles.flatList}
+            data={listData}
+            extraData={noRateIds}
+            renderItem={renderItem}
+            keyExtractor={keyExtractor}
+            contentContainerStyle={[
+              styles.listContent,
+              // Android: app/_layout.tsx already pads the screen by the navigation bar.
+              Platform.OS === 'ios' && { paddingBottom: space.xl + insets.bottom },
+              !showRail && styles.listContentFullWidth,
+              listData.length === 0 && styles.listContentEmpty,
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={state.refreshing}
+                onRefresh={handleRefresh}
+                colors={[t.brand.tint]}
+                tintColor={t.brand.tint}
+                progressBackgroundColor={t.surface.card}
+              />
+            }
+            ListEmptyComponent={renderEmpty}
+            ListFooterComponent={renderFooter}
+            onEndReached={handleEndReached}
+            onEndReachedThreshold={0.3}
+            onScrollToIndexFailed={handleScrollToIndexFailed}
+            showsVerticalScrollIndicator={false}
+          />
+          {/* Alphabetical Rail: hidden while the search box is in use or a search is in effect */}
+          {showRail && (
+            <AlphabeticalRail
+              letters={railLetters(availableLetters)}
+              availableLetters={availableLetters}
+              activeLetter={activeLetter}
+              onLetterPress={scrollToLetter}
             />
-          }
-          ListEmptyComponent={renderEmpty}
-          ListFooterComponent={renderFooter}
-          onEndReached={handleEndReached}
-          onEndReachedThreshold={0.3}
-          showsVerticalScrollIndicator={false}
-        />
+          )}
         </View>
       </View>
     </>
@@ -883,9 +998,18 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.sm,
   },
+  listWithRail: {
+    flex: 1,
+    flexDirection: 'row' as const,
+  },
   listContent: {
     paddingTop: space.md,
+    paddingRight: 44, // Make room for the rail
     paddingBottom: space.xl,
+  },
+  // While the rail is away there is no 44 dp gutter: the rows take its width.
+  listContentFullWidth: {
+    paddingRight: 0,
   },
   // The list fills the space under the search field, so the empty state has a box to centre in.
   flatList: {
