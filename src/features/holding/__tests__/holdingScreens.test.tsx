@@ -356,7 +356,9 @@ describe('S3: the Holding list', () => {
     expect(await screen.findByTestId('holding-screen')).toBeOnTheScreen();
     expect(screen.getByTestId('holding-list-note')).toHaveTextContent('Held items stay here until someone accepts or rejects them.');
     for (const [reason, tag] of TAGS) {
-      expect(screen.getByTestId(`holding-row-tag-r-${reason}`)).toHaveTextContent(tag);
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getByTestId(`holding-row-tag-r-${reason}`, { includeHiddenElements: true })).toHaveTextContent(tag);
+      expect(screen.getByTestId(`holding-row-r-${reason}`)).toHaveAccessibleName(new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     }
     const first = screen.getByTestId('holding-row-r-noRate');
     expect(first).toHaveTextContent(/New GRN/);
@@ -375,7 +377,9 @@ describe('S3: the Holding list', () => {
     await show(HoldingListScreen());
     await screen.findByTestId('holding-row-a');
     expect(rowIds()).toEqual(['holding-row-a', 'holding-row-b', 'holding-row-c']);
-    expect(screen.getByTestId('holding-row-tag-b')).toHaveTextContent('Waits');
+    expect(screen.queryByText('Waits')).toBeNull();
+    expect(screen.getByTestId('holding-row-tag-b', { includeHiddenElements: true })).toHaveTextContent('Waits');
+    expect(screen.getByTestId('holding-row-b')).toHaveAccessibleName(/Waits/);
   });
 
   it('a moved row is "recorded by" the recorder, never the administrator, with the Moved tag', async () => {
@@ -386,7 +390,9 @@ describe('S3: the Holding list', () => {
     const row = await screen.findByTestId('holding-row-m');
     expect(row).toHaveTextContent(/Ravi Fictional/);
     expect(row).not.toHaveTextContent(/Neha Fictional/);
-    expect(screen.getByTestId('holding-row-tag-m')).toHaveTextContent('Moved');
+    expect(screen.queryByText('Moved')).toBeNull();
+    expect(screen.getByTestId('holding-row-tag-m', { includeHiddenElements: true })).toHaveTextContent('Moved');
+    expect(row).toHaveAccessibleName(/Moved/);
   });
 
   it('opens a held item from its row', async () => {
@@ -425,10 +431,11 @@ describe('S3: the Holding list', () => {
     ]);
     await show(HoldingListScreen());
     expect(await screen.findByTestId('holding-list-note')).toHaveTextContent('કોઈ સ્વીકારે કે નકારે ત્યાં સુધી રોકેલી એન્ટ્રી અહીં રહે છે.');
-    expect(screen.getByTestId('holding-row-tag-a')).toHaveTextContent('દર નથી');
-    expect(screen.getByTestId('holding-row-tag-b')).toHaveTextContent('રાહ જુએ છે');
-    expect(screen.getByTestId('holding-row-tag-c')).toHaveTextContent('ખસેડેલી');
-    expect(screen.getByTestId('holding-row-tag-d')).toHaveTextContent('નકાર્યું');
+    for (const [id, tag] of [['a', 'દર નથી'], ['b', 'રાહ જુએ છે'], ['c', 'ખસેડેલી'], ['d', 'નકાર્યું']] as const) {
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getByTestId(`holding-row-tag-${id}`, { includeHiddenElements: true })).toHaveTextContent(tag);
+      expect(screen.getByTestId(`holding-row-${id}`)).toHaveAccessibleName(new RegExp(tag));
+    }
   });
 
   it('S11: Gujarati empty state', async () => {

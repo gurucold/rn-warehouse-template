@@ -27,15 +27,16 @@ async function renderCard(order: Order, words?: string[]) {
 describe('Orders tab card of a deactivated business', () => {
   it('shows Deactivated and says so in the accessibility label', async () => {
     await renderCard(orderWith({ active: false }));
-    expect(screen.getByText('Deactivated')).toBeOnTheScreen();
+    expect(screen.queryByText('Deactivated')).toBeNull();
+    expect(screen.getByText('Deactivated', { includeHiddenElements: true })).toBeOnTheScreen();
     // An open order with items has no status tag (owner, 2026-10-17).
-    expect(screen.queryByText('Open')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Open', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(label().endsWith(', deactivated')).toBe(true);
   });
 
   it.each([['an active business', { active: true }], ['an older backend without the field', {}]])('shows no tag for %s', async (_n, customer) => {
     await renderCard(orderWith(customer));
-    expect(screen.queryByText('Deactivated')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Deactivated', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(label()).not.toContain('deactivated');
   });
 
@@ -43,11 +44,12 @@ describe('Orders tab card of a deactivated business', () => {
     const onPress = jest.fn();
     const base = orderWith({ active: true });
     await render(<MemoizedOrderItem order={base} onPress={onPress} />);
-    expect(screen.queryByText('Deactivated')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Deactivated', { includeHiddenElements: true })).not.toBeOnTheScreen();
     const next = { ...base, customer: { ...base.customer!, active: false } } as Order;
     expect(next.updated_at).toBe(base.updated_at);
     await screen.rerender(<MemoizedOrderItem order={next} onPress={onPress} />);
-    expect(screen.getByText('Deactivated')).toBeOnTheScreen();
+    expect(screen.queryByText('Deactivated')).toBeNull();
+    expect(screen.getByText('Deactivated', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 });
 
@@ -61,7 +63,7 @@ describe('Orders tab card: value column and TalkBack label', () => {
   // The texts of the value column on the right, top to bottom (it has no role or label of its own).
   const value = () => {
     const column = within(screen.getByTestId('order-card-value'));
-    const texts = column.queryAllByText(/./);
+    const texts = column.queryAllByText(/./, { includeHiddenElements: true });
     return texts.map(node => [node.props.children].flat().join(''));
   };
 
@@ -73,8 +75,10 @@ describe('Orders tab card: value column and TalkBack label', () => {
 
   it('shows the tag under the value for a dispatched order, and only the tag for an order with no items', async () => {
     await renderCard(order({ status: 'DISPATCHED' }));
+    expect(screen.queryByText('Dispatched')).toBeNull();
     expect(value()).toEqual(['120', 'units', 'Dispatched']);
     await screen.rerender(<MemoizedOrderItem order={order({ item_count: 0, quantity_sum: 0 })} onPress={jest.fn()} />);
+    expect(screen.queryByText('Empty')).toBeNull();
     expect(value()).toEqual(['Empty']);
   });
 

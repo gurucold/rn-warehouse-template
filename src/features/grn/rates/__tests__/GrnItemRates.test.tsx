@@ -53,7 +53,7 @@ const user = () => userEvent.setup({ delay: 0 });
 const links = () => screen.queryAllByRole('button').filter(n => n.props.testID === 'grn-item-rate-row');
 // Every row, a link or a plain one: its accessible label is read from the row itself.
 const rows = () => screen.queryAllByTestId('grn-item-rate-row');
-const texts = () => screen.queryAllByText(/[\s\S]/).map(n => [n.props.children].flat(Infinity).join('').replace(/\u00a0/g, ' '));
+const texts = () => screen.queryAllByText(/[\s\S]/, { includeHiddenElements: true }).map(n => [n.props.children].flat(Infinity).join('').replace(/\u00a0/g, ' '));
 let held: (() => void) | undefined;
 beforeEach(() => {
   jest.clearAllMocks();
@@ -118,6 +118,8 @@ describe('GrnItemRates', () => {
   it('a lot with no rate shows "No rate set" and "—" in its number cells', async () => {
     read.mockResolvedValue(answer([lot({ source: null, unit_price: null, labour_rate: null, tax_percent: null, weight_min: null, weight_max: null })]));
     await mount(<GrnItemRates grnId="g1" />);
+    expect(screen.queryByText('No rate set')).toBeNull();
+    expect(rows()[0]).toHaveAccessibleName(/No rate set/);
     expect(texts()).toEqual([
       'RATES', 'Item', 'Rent (₹)', 'Labour (₹)', 'Tax (%)',
       'Fictional Gur', 'No rate set', '—', '—', '—',

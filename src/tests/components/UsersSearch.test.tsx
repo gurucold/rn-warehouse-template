@@ -178,3 +178,22 @@ describe('Users Refresh stays reachable when the list has nothing to count (WH-2
     await expectRefreshWorks();
   });
 });
+
+// WH-523: role, You, and status tags inside user rows are hidden from screen readers and spoken on the row.
+describe('Users row tags hidden from screen readers (WH-523)', () => {
+  it('hides role, You, and status tags from the default accessibility tree and speaks them in each row label', async () => {
+    const rows = [
+      user('u1', 'Dev Administrator', 'admin'),
+      user('2', 'Old Staff', 'staff', { active: false }),
+    ];
+    jest.mocked(adminUserService.getUsersList).mockResolvedValue(answer(rows) as never);
+    await render(<UsersScreen />);
+
+    for (const tag of ['You', 'Admin', 'Staff', 'Deactivated']) {
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getByText(tag, everything)).toBeOnTheScreen();
+    }
+    expect(screen.getByRole('button', { name: /^Dev Administrator, You, Admin/ })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Old Staff, Staff, Deactivated/ })).toBeOnTheScreen();
+  });
+});

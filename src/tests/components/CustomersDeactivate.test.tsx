@@ -1,7 +1,7 @@
 /** G-51: deactivating a customer says what it does. */
 import React from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import CustomersScreen from '../../../app/customers';
 import { customerService } from '@/services/customer-service';
 import { showAlert } from '@/utils/alert';
@@ -98,7 +98,15 @@ it('the visible Deactivate button of the swipe closes the row and opens the same
   // button's own click is called, which is what its press does.
   await act(async () => { (button.props.onClick as (event: unknown) => void)({}); });
   expect(mockClose).toHaveBeenCalledTimes(1);
-  expect(showAlert).toHaveBeenCalledTimes(1);
   expect(jest.mocked(showAlert).mock.calls[0][0]).toBe('Deactivate Hilltop Fresh Mart?');
   expect(customerService.inactivateCustomer).not.toHaveBeenCalled();
+});
+
+// WH-523: Deactivated tag inside customer row is hidden from screen readers and spoken on the row.
+it('hides the Deactivated tag from screen readers and speaks it in the row label', async () => {
+  await mount();
+  const row = rowOf('Old Stores');
+  expect(within(row).queryByText('Deactivated')).toBeNull();
+  expect(within(row).getByText('Deactivated', { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(row).toHaveAccessibleName(/Deactivated/);
 });

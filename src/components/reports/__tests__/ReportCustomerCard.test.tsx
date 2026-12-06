@@ -89,10 +89,14 @@ describe.each(THEMES)('report customer card in %s %s', (brand, mode) => {
     expect(hostTexts(tag).map(textOf)).toEqual([TAG.label]);
     expect(elements(content).filter(child => hostTexts(child).some(node => textOf(node) === TAG.label)).length).toBe(1);
 
-    // On a line of its own, at the left edge of the column, and never wider than it.
+    // On a line of its own, at the left edge of the column, and never wider than it; hidden from screen readers.
+    expect(tag.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(tag.props.accessibilityElementsHidden).toBe(true);
     expect(flat(tag)).toMatchObject({
       alignSelf: 'flex-start',
       maxWidth: '100%',
+    });
+    expect(flat(elements(tag)[0]!)).toMatchObject({
       backgroundColor: t.status.informative.background,
     });
   });
@@ -112,13 +116,15 @@ describe.each(THEMES)('report customer card in %s %s', (brand, mode) => {
   it('reads the same label as before, the tag last', async () => {
     await render(brand, mode, { status: TAG });
     expect(columns(A11Y_WITH_TAG).row).toHaveAccessibleName(A11Y_WITH_TAG);
+    expect(screen.queryByText(TAG.label)).toBeNull();
+    expect(screen.getByText(TAG.label, { includeHiddenElements: true })).toBeOnTheScreen();
     await screen.unmount();
 
     await render(brand, mode);
     const label = 'Apex Cold Storage Traders, Average age 353 days, 1,200 units';
     expect(columns(label).row).toHaveAccessibleName(label);
     // No tag, no tag text.
-    expect(screen.queryByText(TAG.label)).not.toBeOnTheScreen();
+    expect(screen.queryByText(TAG.label, { includeHiddenElements: true })).not.toBeOnTheScreen();
     await screen.unmount();
 
     await render(brand, mode, { status: TAG, accessibilityLabel: 'Open Apex' });
@@ -144,7 +150,7 @@ describe.each(THEMES)('report customer card in %s %s', (brand, mode) => {
     setLanguage('gu');
     await render(brand, mode, { subtitle: ['6 items', '38 GRNs'], status: TAG });
     // The tag's label sits in the content column, which holds the name and both facts too.
-    let tag = screen.getByText(TAG.label);
+    let tag = screen.getByText(TAG.label, { includeHiddenElements: true });
     while (flat(tag.parent!).flex !== 1) tag = tag.parent!;
     const content = tag.parent!;
     expect(flat(content)).toMatchObject({ flex: 1 });

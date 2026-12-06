@@ -110,8 +110,11 @@ describe('sections and rows', () => {
     expect(screen.getByText('GRN form')).toBeOnTheScreen();
     expect(screen.getByText('Dispatch for Bina Fictional Stores')).toBeOnTheScreen();
     expect(screen.getByText('GRN 12: Rack changed')).toBeOnTheScreen();
-    expect(screen.getByText('Saved on phone')).toBeOnTheScreen();
-    expect(screen.getByText('Sent · RV15013')).toBeOnTheScreen();
+    expect(screen.queryByText('Saved on phone')).toBeNull();
+    expect(screen.getByText('Saved on phone', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByText('Sent · RV15013')).toBeNull();
+    expect(screen.getByText('Sent · RV15013', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByTestId('unsent-row-s1')).toHaveAccessibleName(/Sent · RV15013/);
   });
 
   it('an item sent on an earlier day has left the list', async () => {
@@ -143,7 +146,7 @@ describe('Not finished', () => {
     expect(screen.getByText('GRN form')).toBeOnTheScreen();
     expect(screen.getByText('Changes to GRN RV15009')).toBeOnTheScreen();
     expect(screen.getByText('Asha Fictional Traders')).toBeOnTheScreen();
-    expect(screen.queryByText('Saved on phone')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Saved on phone', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(screen.queryByTestId('unsent-send-now')).not.toBeOnTheScreen();
   });
 
@@ -179,7 +182,9 @@ describe('Held: a refused item, its tag, and what follows it', () => {
     expect(screen.getByTestId('unsent-row-reason-h1')).toHaveTextContent('Refused: Below dispatched');
     expect(screen.queryByText(/Lot L-9/)).not.toBeOnTheScreen();
     expect(screen.queryByText(REFUSED_GENERIC)).not.toBeOnTheScreen();
-    expect(screen.getByTestId('unsent-row-tag-h1')).toHaveTextContent('Held');
+    expect(screen.queryByText('Held')).toBeNull();
+    expect(screen.getByTestId('unsent-row-tag-h1', { includeHiddenElements: true })).toHaveTextContent('Held');
+    expect(screen.getByTestId('unsent-row-h1')).toHaveAccessibleName(/Held/);
   });
 
   it.each([
@@ -231,7 +236,9 @@ describe('Held: a refused item, its tag, and what follows it', () => {
     expect(titles.indexOf('GRN 12: Mark changed')).toBe(titles.indexOf('GRN 12: Rack changed') + 1);
     expect(screen.getByTestId('unsent-row-reason-h-dep')).toHaveTextContent('Not sent: the change before it was refused.');
     expect(screen.getByTestId('unsent-row-reason-h-root')).toHaveTextContent('Refused: Deleted');
-    expect(screen.getByTestId('unsent-row-tag-h-dep')).toHaveTextContent('Held');
+    expect(screen.queryByText('Held')).toBeNull();
+    expect(screen.getByTestId('unsent-row-tag-h-dep', { includeHiddenElements: true })).toHaveTextContent('Held');
+    expect(screen.getByTestId('unsent-row-h-dep')).toHaveAccessibleName(/Held/);
     expect(screen.getByTestId('unsent-section-held')).toHaveTextContent(/3/);
   });
 

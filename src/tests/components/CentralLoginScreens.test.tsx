@@ -221,12 +221,17 @@ describe.each(THEMES)('central login screens in %s %s', (brand, mode) => {
       facility('Central Cold Store', 'unavailable', 'Jamnagar'),
     ]);
     await render(<FacilitiesScreen />, brand, mode);
-    for (const words of ['My facilities', 'North Cold Store', 'Rajkot', 'Approved', 'Requested', 'Revoked', 'Code needed', 'Unavailable', 'Add facility', 'Sign out', 'Asha Fictional', '+91 90000 00001']) {
+    for (const words of ['My facilities', 'North Cold Store', 'Rajkot', 'Add facility', 'Sign out', 'Asha Fictional', '+91 90000 00001']) {
       expect(screen.getByText(words)).toBeOnTheScreen();
+    }
+    for (const [name, tag] of [['North Cold Store', 'Approved'], ['South Cold Store', 'Requested'], ['East Cold Store', 'Revoked'], ['West Cold Store', 'Code needed'], ['Central Cold Store', 'Unavailable']] as const) {
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getByText(tag, { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: new RegExp(`^${name}.*, ${tag}$`) })).toBeOnTheScreen();
     }
     const tagBackground = (origin: string) =>
       ([] as Array<{ backgroundColor?: string }>)
-        .concat(screen.getByTestId(`facility-status-${origin}`).props.style)
+        .concat(screen.getByTestId(`facility-status-${origin}`, { includeHiddenElements: true }).props.style)
         .flat(3)
         .find(style => style?.backgroundColor)?.backgroundColor;
     expect(tagBackground('https://north-cold-store.example.test')).toBe(t.status.positive.background);
@@ -248,13 +253,17 @@ describe.each(THEMES)('central login screens in %s %s', (brand, mode) => {
       ],
     });
     await render(<FacilityCatalogueScreen />, brand, mode);
-    for (const words of ['Add facility', 'North Cold Store', 'Rajkot', 'Himmatnagar, Sabarkantha', 'Online', 'Offline', 'No app server yet', 'Enter address']) {
+    for (const words of ['Add facility', 'North Cold Store', 'Rajkot', 'Himmatnagar, Sabarkantha', 'Enter address']) {
       expect(screen.getAllByText(words).length).toBeGreaterThan(0);
+    }
+    for (const tag of ['Online', 'Offline', 'No app server yet']) {
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getAllByText(tag, { includeHiddenElements: true }).length).toBeGreaterThan(0);
     }
     expect(screen.getByPlaceholderText('Search by name, town or district')).toBeOnTheScreen();
     const tagBackground = (id: string) =>
       ([] as Array<{ backgroundColor?: string }>)
-        .concat(screen.getByTestId(`catalogue-status-${id}`).props.style)
+        .concat(screen.getByTestId(`catalogue-status-${id}`, { includeHiddenElements: true }).props.style)
         .flat(3)
         .find(style => style?.backgroundColor)?.backgroundColor;
     expect(tagBackground('north-cold')).toBe(t.status.positive.background);
@@ -674,8 +683,8 @@ describe('Add facility', () => {
     await userEvent.paste(field, value);
   };
   const tagOf = (id: string) => {
-    const found = screen.queryAllByTestId(`catalogue-status-${id}`);
-    return found.length ? within(found[0]).queryAllByText(/[\s\S]*/).map(n => [n.props.children].flat(Infinity).join('')).join('') : null;
+    const found = screen.queryAllByTestId(`catalogue-status-${id}`, { includeHiddenElements: true });
+    return found.length ? within(found[0]).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(n => [n.props.children].flat(Infinity).join('')).join('') : null;
   };
   const list = () => scrollAround(screen.getByText('Review South Cold Storage'));
   const pull = () => pullToRefresh(list());
@@ -786,8 +795,9 @@ describe('Add facility', () => {
     expect(tagOf('riverbank')).toBe('Offline');
     expect(tagOf('sample-024')).toBe('No app server yet');
     expect(tagOf('gondal-agro')).toBeNull();
-    // One StatusTag per row that reports something, and no other tag.
-    expect(screen.queryAllByTestId(/^catalogue-status-/)).toHaveLength(5);
+    // One StatusTag per row that reports something, and no other tag; all hidden from screen readers.
+    expect(screen.queryAllByTestId(/^catalogue-status-/)).toEqual([]);
+    expect(screen.queryAllByTestId(/^catalogue-status-/, { includeHiddenElements: true })).toHaveLength(5);
   });
 
   it('adds "Town, District" under the name, and when an offline facility was last reached', async () => {
@@ -902,7 +912,7 @@ describe('Add facility', () => {
     expect(texts().filter(text => text === 'On your list')).toHaveLength(1);
     const row = byTestID('catalogue-north-cold');
     expect(within(row).queryAllByTestId('icon-check')).toHaveLength(1);
-    expect(within(row).queryAllByTestId(/^catalogue-status-/).map(node => within(node).queryAllByText(/[\s\S]*/).map(n => [n.props.children].flat(Infinity).join('')).join(''))).toEqual(['Online']);
+    expect(within(row).queryAllByTestId(/^catalogue-status-/, { includeHiddenElements: true }).map(node => within(node).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(n => [n.props.children].flat(Infinity).join('')).join(''))).toEqual(['Online']);
     expect(row).toHaveAccessibleName('North Cold Store, Rajkot, Online, On your list');
   });
 
@@ -1145,7 +1155,12 @@ describe('in Gujarati', () => {
     setLanguage('gu');
     jest.mocked(loadMyFacilities).mockResolvedValue([facility('North Cold Store', 'approved'), facility('South Cold Store', 'link_needed')]);
     await render(<FacilitiesScreen />);
-    for (const words of ['મારાં કોલ્ડ સ્ટોરેજ', 'મંજૂર', 'OTP જોઈએ', 'કોલ્ડ સ્ટોરેજ ઉમેરો', 'લૉગઆઉટ કરો']) expect(screen.getAllByText(words).length).toBeGreaterThan(0);
+    for (const words of ['મારાં કોલ્ડ સ્ટોરેજ', 'કોલ્ડ સ્ટોરેજ ઉમેરો', 'લૉગઆઉટ કરો']) expect(screen.getAllByText(words).length).toBeGreaterThan(0);
+    for (const [name, tag] of [['North Cold Store', 'મંજૂર'], ['South Cold Store', 'OTP જોઈએ']] as const) {
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getAllByText(tag, { includeHiddenElements: true }).length).toBeGreaterThan(0);
+      expect(screen.getByRole('button', { name: new RegExp(`^${name}.*, ${tag}$`) })).toBeOnTheScreen();
+    }
     // A typed name is never translated, and a phone number keeps 0-9.
     expect(screen.getByText('North Cold Store')).toBeOnTheScreen();
     expect(screen.getByText('+91 90000 00001')).toBeOnTheScreen();

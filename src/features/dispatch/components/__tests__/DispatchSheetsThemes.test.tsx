@@ -96,8 +96,10 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     expect(bgs).toContain(t.surface.selected);
     expect(bgs).toContain(t.status.negative.background);
     expect(bgs).toContain(t.status.informative.background);
-    expect(screen.getByText('Out of stock')).toBeOnTheScreen();
-    expect(screen.getByText('Already added')).toBeOnTheScreen();
+    expect(screen.queryByText('Out of stock')).toBeNull();
+    expect(screen.queryByText('Already added')).toBeNull();
+    expect(screen.getByText('Out of stock', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('Already added', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   it('renders GRNItemBottomSheet and its empty state', async () => {

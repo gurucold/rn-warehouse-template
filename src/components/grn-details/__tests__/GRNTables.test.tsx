@@ -54,7 +54,7 @@ type Node = Parameters<typeof within>[0];
 const textOf = (node?: Node): string =>
   // A no-break space keeps a number with its unit on screen; read it as a space here.
   (node ? within(node) : screen)
-    .queryAllByText(/[\s\S]*/)
+    .queryAllByText(/[\s\S]*/, { includeHiddenElements: true })
     .map((n) => [n.props.children].flat().join('').replace(/\u00A0/g, ' '))
     .join('|');
 // Rows, tables and totals have no role: they are found by test id.
@@ -75,6 +75,8 @@ describe('GRN Items table', () => {
     await render(<GRNItemsTab items={[potatoes, onions, garlic]} />);
 
     expect(textOf(byTestId('grn-item-row-o'))).toBe('Onions|Low stock|60|5');
+    expect(screen.queryByText('Low stock')).toBeNull();
+    expect(screen.getByText('Low stock', { includeHiddenElements: true })).toBeOnTheScreen();
     // Nothing left: the In stock column says 0, no tag repeats it.
     expect(textOf(byTestId('grn-item-row-g'))).toBe('Garlic|G1|10|0');
     expect(textOf(byTestId('grn-item-row-p'))).not.toMatch(/In stock/);

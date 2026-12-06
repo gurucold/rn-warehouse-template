@@ -162,22 +162,26 @@ describe('the tag of a photos row', () => {
   it('while its new GRN is unsent the photo says "Waiting for its GRN" and the GRN "Saved on phone"', async () => {
     const [grn, photo] = await enqueueAll([GRN, photosInput('a.jpg', { dependsOn: 0 })]);
     await open();
-    expect(screen.getByTestId(`unsent-row-tag-${photo.id}`)).toHaveTextContent('Waiting for its GRN');
-    expect(screen.getByTestId(`unsent-row-tag-${grn.id}`)).toHaveTextContent('Saved on phone');
+    expect(screen.queryByText('Waiting for its GRN')).toBeNull();
+    expect(screen.queryByText('Saved on phone')).toBeNull();
+    expect(screen.getByTestId(`unsent-row-tag-${photo.id}`, { includeHiddenElements: true })).toHaveTextContent('Waiting for its GRN');
+    expect(screen.getByTestId(`unsent-row-tag-${grn.id}`, { includeHiddenElements: true })).toHaveTextContent('Saved on phone');
   });
 
   it('once the GRN is sent the photo says "Saved on phone", no longer waiting', async () => {
     const [grn, photo] = await enqueueAll([GRN, photosInput('a.jpg', { dependsOn: 0 })]);
     await markSent(grn.id, 'RV15042');
     await open();
-    expect(screen.getByTestId(`unsent-row-tag-${photo.id}`)).toHaveTextContent('Saved on phone');
-    expect(screen.queryByText('Waiting for its GRN')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Saved on phone')).toBeNull();
+    expect(screen.getByTestId(`unsent-row-tag-${photo.id}`, { includeHiddenElements: true })).toHaveTextContent('Saved on phone');
+    expect(screen.queryByText('Waiting for its GRN', { includeHiddenElements: true })).not.toBeOnTheScreen();
   });
 
   it('a photo of an existing GRN is never waiting', async () => {
     const { id } = await enqueue({ ...photosInput('a.jpg'), dependsOn: undefined, targetRef: EXISTING });
     await open();
-    expect(screen.getByTestId(`unsent-row-tag-${id}`)).toHaveTextContent('Saved on phone');
+    expect(screen.queryByText('Saved on phone')).toBeNull();
+    expect(screen.getByTestId(`unsent-row-tag-${id}`, { includeHiddenElements: true })).toHaveTextContent('Saved on phone');
   });
 });
 
