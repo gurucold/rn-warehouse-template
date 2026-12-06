@@ -55,8 +55,12 @@ interface KPICardProps {
   compact?: boolean;
   /** Optional press handler: turns the tile into a button with surface.cardPressed and top-end chevron (§13.11). */
   onPress?: () => void;
+  /** Filter toggle state: when defined, the tile acts as a filter button (check-circle when selected, no chevron). */
+  selected?: boolean;
   /** Explicit screen-reader label when interactive. */
   accessibilityLabel?: string;
+  /** Optional screen-reader hint for interactive tiles. */
+  accessibilityHint?: string;
 }
 
 const makeStyles = (t: ThemeTokens) =>
@@ -78,6 +82,15 @@ const makeStyles = (t: ThemeTokens) =>
       paddingHorizontal: space.sm,
       gap: space.xs,
       minHeight: layout.objectCellMinHeight,
+    },
+    cardFilter: {
+      borderWidth: 2,
+      borderColor: 'transparent',
+    },
+    cardSelected: {
+      backgroundColor: t.surface.selected,
+      borderWidth: 2,
+      borderColor: t.brand.tint,
     },
     cardPressed: {
       backgroundColor: t.surface.cardPressed,
@@ -212,7 +225,9 @@ export const KPICard: React.FC<KPICardProps> = ({
   isLoading = false,
   compact = false,
   onPress,
+  selected,
   accessibilityLabel,
+  accessibilityHint,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -260,9 +275,21 @@ export const KPICard: React.FC<KPICardProps> = ({
     .filter(Boolean)
     .join(', ');
 
+  const isFilter = selected !== undefined;
+
   const content = (
     <>
-      {onPress ? (
+      {isFilter ? (
+        selected ? (
+          <View
+            style={[styles.chevron, compact && styles.chevronCompact]}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
+            <Icon name="check-circle" size={iconSize.sm} color={t.brand.tint} />
+          </View>
+        ) : null
+      ) : onPress ? (
         <View
           style={[styles.chevron, compact && styles.chevronCompact]}
           importantForAccessibility="no-hide-descendants"
@@ -304,10 +331,18 @@ export const KPICard: React.FC<KPICardProps> = ({
   if (onPress) {
     return (
       <Pressable
-        style={({ pressed }) => [styles.card, compact && styles.cardCompact, pressed && styles.cardPressed]}
+        style={({ pressed }) => [
+          styles.card,
+          compact && styles.cardCompact,
+          isFilter && styles.cardFilter,
+          selected && styles.cardSelected,
+          pressed && styles.cardPressed,
+        ]}
         onPress={onPress}
         accessibilityRole="button"
+        accessibilityState={isFilter ? { selected } : undefined}
         accessibilityLabel={accessibilityLabel ?? a11yLabel}
+        accessibilityHint={accessibilityHint}
       >
         {content}
       </Pressable>

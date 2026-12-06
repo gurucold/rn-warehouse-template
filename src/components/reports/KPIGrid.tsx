@@ -38,8 +38,12 @@ export interface KPIItem {
   spokenNote?: string;
   /** Optional press handler: turns the tile into a button that opens its list (§14.10). */
   onPress?: () => void;
+  /** Filter toggle state: when defined, the tile acts as a filter button (check-circle when selected, no chevron). */
+  selected?: boolean;
   /** Optional explicit screen-reader label (e.g. "{{value}} {{label}}, opens {{list}}"). */
   accessibilityLabel?: string;
+  /** Optional screen-reader hint for interactive tiles. */
+  accessibilityHint?: string;
 }
 
 interface KPIGridProps {
@@ -147,7 +151,9 @@ export const KPIGrid: React.FC<KPIGridProps> = ({
               upIsGood={item.upIsGood}
               spokenNote={item.spokenNote}
               onPress={item.onPress}
+              selected={item.selected}
               accessibilityLabel={item.accessibilityLabel}
+              accessibilityHint={item.accessibilityHint}
               isLoading={isLoading}
               compact={compact}
             />

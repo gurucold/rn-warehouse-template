@@ -139,6 +139,8 @@ export function healthStatus(health: SensorDevice['health_status']): SensorStatu
       return { kind: 'critical', label: tr('sensors.status.warning') };
     case 'critical':
       return { kind: 'negative', label: tr('sensors.status.critical') };
+    case 'offline':
+    case 'unknown':
     default:
       return { kind: 'neutral', label: tr('common.unknown') };
   }
@@ -207,6 +209,80 @@ export interface SensorAlert {
   /** "2 offline", "1 with no recent data". */
   label: string;
   devices: { id: string; name: string }[];
+}
+
+/** One sensor row in "Needs attention", showing its most serious issue and last-reading age. */
+export interface SensorAttentionRow {
+  id: string;
+  name: string;
+  kind: SensorAlertKind;
+  tone: StatusKind;
+  reasonLabel: string;
+  ageLabel: string | null;
+}
+
+const ATTENTION_PRIORITY: {
+  kind: SensorAlertKind;
+  tone: StatusKind;
+  test: (device: SensorDevice, now: number) => boolean;
+  reason: () => string;
+}[] = [
+  { kind: 'offline', tone: 'negative', test: device => isOffline(device), reason: () => tr('sensors.status.offline') },
+  { kind: 'stale', tone: 'critical', test: (device, now) => !isOffline(device) && isStale(device, now), reason: () => tr('sensors.status.noRecentData') },
+  { kind: 'tooWarm', tone: 'negative', test: (device, now) => temperatureState(device, now) === 'HIGH', reason: () => tr('sensors.status.tooWarm') },
+  { kind: 'tooCold', tone: 'negative', test: (device, now) => temperatureState(device, now) === 'LOW', reason: () => tr('sensors.status.tooCold') },
+  { kind: 'batteryCritical', tone: 'negative', test: device => batteryCritical(device), reason: () => tr('sensors.status.batteryCritical') },
+  { kind: 'batteryLow', tone: 'critical', test: device => batteryLow(device), reason: () => tr('sensors.status.batteryLow') },
+];
+
+const attentionAgeLabel = (device: SensorDevice, kind: SensorAlertKind, now: number): string | null => {
+  const ref = new Date(now);
+  if (kind !== 'offline' && kind !== 'stale') {
+    const measured = readingTime(device);
+    if (measured && toTime(measured) !== undefined) {
+      return tr('sensors.list.updated', { time: formatRelativeTime(measured, undefined, ref) });
+    }
+  }
+  const seen = lastSeenTime(device);
+  if (seen && toTime(seen) !== undefined) {
+    return tr('sensors.list.lastSeen', { time: formatRelativeTime(seen, undefined, ref) });
+  }
+  return null;
+};
+
+/**
+ * One row per sensor needing attention, ordered offline → stale → tooWarm → tooCold →
+ * batteryCritical → batteryLow. A sensor with multiple issues appears once under its
+ * most serious issue (negative before critical, then in that same order).
+ */
+export function sensorAttentionRows(devices: readonly SensorDevice[], now: number): SensorAttentionRow[] {
+  const matched: { index: number; row: SensorAttentionRow }[] = [];
+  for (const device of devices) {
+    let bestIndex = -1;
+    for (let i = 0; i < ATTENTION_PRIORITY.length; i++) {
+      const rule = ATTENTION_PRIORITY[i];
+      if (!rule.test(device, now)) continue;
+      if (bestIndex === -1 || SEVERITY[rule.tone] > SEVERITY[ATTENTION_PRIORITY[bestIndex].tone]) {
+        bestIndex = i;
+      }
+    }
+    if (bestIndex !== -1) {
+      const rule = ATTENTION_PRIORITY[bestIndex];
+      matched.push({
+        index: bestIndex,
+        row: {
+          id: device.id,
+          name: device.device_name,
+          kind: rule.kind,
+          tone: rule.tone,
+          reasonLabel: rule.reason(),
+          ageLabel: attentionAgeLabel(device, rule.kind, now),
+        },
+      });
+    }
+  }
+  matched.sort((a, b) => a.index - b.index);
+  return matched.map(entry => entry.row);
 }
 
 /**
