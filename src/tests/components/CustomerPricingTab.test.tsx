@@ -52,6 +52,9 @@ const user = () => userEvent.setup({ delay: 0, advanceTimers: jest.advanceTimers
 const shown = (text: string | RegExp) => screen.queryAllByText(text);
 const expectShown = (text: string | RegExp) => expect(shown(text).length).toBeGreaterThan(0);
 const expectNotShown = (text: string | RegExp) => expect(shown(text)).toHaveLength(0);
+/** A hidden status tag inside a row (hidden from screen readers, spoken in the row's accessibilityLabel per WH-523). */
+const expectHiddenTag = (text: string | RegExp) =>
+  expect(screen.queryAllByText(text, { includeHiddenElements: true }).length).toBeGreaterThan(0);
 // The rows, the empty state, the skeleton and the strips have no role or text of their own: their testID is the way to them.
 const host = (id: string) => screen.queryAllByTestId(id);
 const rowOf = (item: string) => screen.getByTestId(`customer-item-row-${item}`);
@@ -119,8 +122,10 @@ describe('a customer with several own rates', () => {
     // Garlic: a line for each of its two bands.
     expectShown('0–40 kg · ₹5.00 · Labour ₹2.50 · Tax 5%');
     expectShown('41–100 kg · ₹8.00 · Labour ₹2.50 · Tax 5%');
-    expectShown('Rate ends 31/12/26');
-    expectShown('New rate from 01/01/27');
+    expectHiddenTag('Rate ends 31/12/26');
+    expectHiddenTag('New rate from 01/01/27');
+    expect(rowOf('cumin')).toHaveAccessibleName(/Rate ends 31\/12\/26/);
+    expect(rowOf('potato')).toHaveAccessibleName(/New rate from 01\/01\/27/);
     // The potato rate is not in force yet: its line is the later rate, its default is today's.
     expectShown('Since 01/01/27');
     expectShown('0–100 kg · ₹3.75 · Labour ₹2.00 · Tax 0%');
@@ -228,7 +233,7 @@ describe('an item that is deactivated', () => {
     await mount();
     expect(host('customer-pricing-empty')).toHaveLength(0);
     expectShown('Review Gone Seed');
-    expectShown('Deactivated');
+    expectHiddenTag('Deactivated');
     expect(rowOf('gone')).toHaveAccessibleName(/Deactivated/);
     await press(rowOf('gone'));
     expect(router.push).toHaveBeenCalledTimes(1);

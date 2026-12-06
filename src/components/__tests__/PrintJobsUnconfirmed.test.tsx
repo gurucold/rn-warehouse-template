@@ -77,7 +77,8 @@ const latestReads = () => (getPrintJobs as jest.Mock).mock.calls.filter(c => c[1
 test('a job younger than 5 minutes is listed under In progress, marked "Not confirmed", with the red strip and fast polling', async () => {
   atMinutes(4);
   await openSheet();
-  expect(screen.getByText('Not confirmed')).toBeOnTheScreen();
+  expect(screen.getByText('Not confirmed', { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /Not confirmed/ })).toBeOnTheScreen();
   expect(screen.queryByText(/Printer ready/)).not.toBeOnTheScreen();
   expect(screen.getByText(/was not confirmed/)).toBeOnTheScreen();
   (getPrintJobs as jest.Mock).mockClear();
@@ -88,14 +89,15 @@ test('a job younger than 5 minutes is listed under In progress, marked "Not conf
 test('a job older than 5 minutes is not In progress: it is in history marked "Not confirmed", with no strip and slow polling', async () => {
   atMinutes(6);
   await openSheet();
-  expect(screen.queryByText('Not confirmed')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Not confirmed', { includeHiddenElements: true })).not.toBeOnTheScreen();
   expect(screen.getByText('No print jobs in progress')).toBeOnTheScreen();
   expect(screen.queryByText(/was not confirmed/)).not.toBeOnTheScreen();
   (getPrintJobs as jest.Mock).mockClear();
   await advance(60_000);
   expect(latestReads()).toBeLessThanOrEqual(3);
   await openFinished();
-  expect(screen.getByText('Not confirmed')).toBeOnTheScreen();
+  expect(screen.getByText('Not confirmed', { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /Not confirmed/ })).toBeOnTheScreen();
   // the history asks for the unconfirmed jobs as its fourth read
   expect((getPrintJobs as jest.Mock).mock.calls.some(c => c[0] === undefined && c[1] === 50 && c[2] === 'unknown')).toBe(true);
 });
@@ -104,18 +106,18 @@ test('the history never shows a young unconfirmed job', async () => {
   atMinutes(1);
   await openSheet();
   await openFinished();
-  expect(screen.queryByText('Not confirmed')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Not confirmed', { includeHiddenElements: true })).not.toBeOnTheScreen();
 });
 
 test('a job moves from In progress to history by the clock alone, with no new read', async () => {
   atMinutes(4);
   await openSheet();
-  expect(screen.getByText('Not confirmed')).toBeOnTheScreen();
+  expect(screen.getByText('Not confirmed', { includeHiddenElements: true })).toBeOnTheScreen();
   // every later read hangs: only the 15-second re-check can move the job
   (getPrintJobs as jest.Mock).mockImplementation(() => new Promise(() => undefined));
   atMinutes(5.5);
   await advance(16_000);
-  expect(screen.queryByText('Not confirmed')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Not confirmed', { includeHiddenElements: true })).not.toBeOnTheScreen();
 });
 
 test('on a server that sends no time (serverNowMs is null) the strip still leaves "not confirmed" within 15 seconds of the 5 minutes', async () => {
@@ -124,12 +126,12 @@ test('on a server that sends no time (serverNowMs is null) the strip still leave
   try {
     atMinutes(4);
     await openSheet();
-    expect(screen.getByText('Not confirmed')).toBeOnTheScreen();
+    expect(screen.getByText('Not confirmed', { includeHiddenElements: true })).toBeOnTheScreen();
     // every later read hangs: only the timer can move the job out of In progress
     (getPrintJobs as jest.Mock).mockImplementation(() => new Promise(() => undefined));
     atMinutes(5.5);
     await advance(16_000);
-    expect(screen.queryByText('Not confirmed')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Not confirmed', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(screen.queryByText(/was not confirmed/)).not.toBeOnTheScreen();
   } finally {
     (serverNowMs as jest.Mock).mockImplementation(() => Date.now());

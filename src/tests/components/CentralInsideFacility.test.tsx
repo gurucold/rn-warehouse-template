@@ -93,8 +93,8 @@ const confirmButton = (label: string) => screen.getAllByRole('button', { name: l
 const LEAVE_ROW = 'Leave this facility, Leave North Cold Store and return to My facilities. You stay signed in to the association.';
 const PHONE_ROW = 'Sign out of this phone, Ends your association sign-in and this facility on this phone.';
 const SIGN_OUT_ROW = 'Sign out, Sign out of this facility on this phone.';
-const DELETE_ROW =
-  'Delete my account at North Cold Store, Removes your profile and sign-in here. Records, your association sign-in and other facilities stay.';
+const DELETE_BUTTON = 'Delete my account at North Cold Store';
+const DELETE_NOTE = 'Removes your profile and sign-in here. Records, your association sign-in and other facilities stay.';
 
 /** Opens the deletion, passes the warning and types the number. */
 async function deleteWith(row: string, number: string) {
@@ -182,7 +182,8 @@ describe('Profile with central login on', () => {
 describe('deletion in Profile with central login on', () => {
   it('names the facility in the row and in both steps, and says the association sign-in stays', async () => {
     await render(<ProfileScreen />);
-    await press(DELETE_ROW);
+    expect(screen.getByText(DELETE_NOTE)).toBeOnTheScreen();
+    await press(DELETE_BUTTON);
     expect(screen.getByText('Delete your account at North Cold Store?')).toBeOnTheScreen();
     expect(screen.getByText(/Your association sign-in and your other facilities stay/)).toBeOnTheScreen();
     await userEvent.press(confirmButton('Continue'));
@@ -194,7 +195,7 @@ describe('deletion in Profile with central login on', () => {
 
   it('deletes the profile at this facility through the central-mode helper and does not open a sign-in screen', async () => {
     await render(<ProfileScreen />);
-    await deleteWith(DELETE_ROW, '9000000001');
+    await deleteWith(DELETE_BUTTON, '9000000001');
     expect(deleteFacilityAccount).toHaveBeenCalledWith(mockDispatch);
     expect(deleteAccount).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
@@ -203,7 +204,7 @@ describe('deletion in Profile with central login on', () => {
 
   it('a wrong number keeps the field, the error and both buttons', async () => {
     await render(<ProfileScreen />);
-    await deleteWith(DELETE_ROW, '9000000002');
+    await deleteWith(DELETE_BUTTON, '9000000002');
     expect(deleteFacilityAccount).not.toHaveBeenCalled();
     expect(screen.getByText("This number doesn't match your account. Check it and try again.")).toBeOnTheScreen();
     expect(confirmButton('Delete my account')).toBeEnabled();
@@ -213,7 +214,7 @@ describe('deletion in Profile with central login on', () => {
   it('says so when the final cleanup after the deletion was held back by a write in flight', async () => {
     jest.mocked(deleteFacilityAccount).mockResolvedValue('busy');
     await render(<ProfileScreen />);
-    await deleteWith(DELETE_ROW, '9000000001');
+    await deleteWith(DELETE_BUTTON, '9000000001');
     expect(alerts()[0]).toEqual(['Operation in progress', 'A save is still being sent. Wait a few seconds, then try again.']);
   });
 });

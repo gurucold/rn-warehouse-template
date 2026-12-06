@@ -131,8 +131,9 @@ describe.each(BRANDS.flatMap(brand => MODES.map(mode => [brand, mode] as const))
     signIn(STAFF, { brand, mode });
     mockParams = { customerId: 'c1', customerName: 'Green Valley Traders' };
     await open();
-    shown('GRN activity', 'Green Valley Traders', 'GRN 311', 'Invoice 2026-0042', 'Not invoiced', '1 dispatch');
-    expect(screen.getByText('Not invoiced')).toHaveStyle({ color: t.status.critical.text });
+    shown('GRN activity', 'Green Valley Traders', 'GRN 311', '1 dispatch');
+    expect(screen.getByText('Invoice 2026-0042', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('Not invoiced', { includeHiddenElements: true })).toHaveStyle({ color: t.status.critical.text });
     expect(grnCard('311')).toHaveStyle({ backgroundColor: t.surface.card });
     expect(screen.root).toHaveStyle({ backgroundColor: t.background.base });
   });

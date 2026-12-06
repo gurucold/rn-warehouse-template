@@ -462,8 +462,10 @@ describe.each(THEMES)('report and sensor screens in %s %s', (brand, mode) => {
     await show(brand, mode, <SensorsScreen />);
     expect(backgrounds()).toEqual(expect.arrayContaining([t.background.base, t.surface.card, t.status.critical.background]));
     // The battery is low: the row's tag says so instead of a bare "Warning", the
-    // strip over the list names it, and the figures count it.
-    expectTexts('Temperature and humidity', 'Chamber 2 sensor', '−18.5°C', '85%', '1 low battery', 'Battery low');
+    // Needs attention row names the sensor, reason and age, and the figures count it.
+    expectTexts('Temperature and humidity', 'Chamber 2 sensor', '−18.5°C', '85%', 'Battery low', 'Updated 5 min ago');
+    expect(screen.getByRole('button', { name: 'Chamber 2 sensor, Battery low, Updated 5 min ago' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Battery low: 1' })).toBeOnTheScreen();
   });
 
   it('sensor detail', async () => {

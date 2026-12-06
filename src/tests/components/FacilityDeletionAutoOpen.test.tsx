@@ -90,8 +90,9 @@ it('My facilities, shown while the deletion is still running, opens nothing', as
   await flush();
   // The list on screen still names the facility, already marked as not to be opened, and nothing was opened.
   expect(screen.getByText('North Cold Store')).toBeOnTheScreen();
-  expect(screen.getByText('Unavailable')).toBeOnTheScreen();
-  expect(screen.queryByText('Approved')).not.toBeOnTheScreen();
+  expect(screen.getByText('Unavailable', { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'North Cold Store, Unavailable' })).toBeOnTheScreen();
+  expect(screen.queryByText('Approved', { includeHiddenElements: true })).not.toBeOnTheScreen();
   expect(openFacility).not.toHaveBeenCalled();
   expect(getCentralState().autoOpenSpent).toBe(true);
 

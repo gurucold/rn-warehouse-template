@@ -65,7 +65,7 @@ const buttonShowing = (text: string) => {
   if (!found) throw new Error(`no button shows "${text}"`);
   return found;
 };
-const railLabels =() => screen.queryAllByLabelText(/^Jump to/).map(node => node.props.accessibilityLabel);
+const railLabels = () => screen.queryAllByLabelText(/^Jump to/, { includeHiddenElements: true }).map(node => node.props.accessibilityLabel);
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -81,6 +81,8 @@ it('shows a search field and the count under the header, with the A–Z rail', a
   expect(screen.getByPlaceholderText('Search customers')).toBeOnTheScreen();
   expectHas('5 customers');
   expect(railLabels().length).toBeGreaterThan(20);
+  // The rail is hidden from screen readers (WH-495).
+  expect(screen.queryAllByLabelText(/^Jump to/)).toEqual([]);
 });
 
 it('lists every customer in rail order: letters first, names starting with a digit last', async () => {
