@@ -9,7 +9,7 @@
  *    state, and no other card takes it. Expand all also opens the cards loaded later.
  */
 import React from 'react';
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { act, render, screen, userEvent, within } from '@testing-library/react-native';
 import DispatchFlashList from '@/components/lists/DispatchFlashList';
 import { getAssignedCustomerDispatchList, getDispatchListWithItems } from '@/services/dispatch-service';
 import { resetFlashListWindow, setFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
@@ -404,5 +404,21 @@ describe('a list served from the phone\'s saved copy while the phone is online (
 
     expect(card(2)).toBeOnTheScreen();
     expect(byId('dispatch-last-updated')).not.toBeOnTheScreen();
+  });
+});
+
+describe('date display under day headings (WH-499)', () => {
+  it('hides the visible card date when sorted by date under day headings, and shows it when sorted by number', async () => {
+    mockFilters = { ...mockFilters, request: { p_sort_field: 'disp_date', p_sort_direction: 'desc' }, sort: { field: 'disp_date', order: 'desc' } };
+    jest.mocked(getDispatchListWithItems).mockResolvedValue(answer([dispatchOf(1, '2026-10-01')]) as never);
+    await renderList();
+
+    const cardNode = screen.getByTestId('dispatch-card-d1');
+    expect(within(cardNode).queryByText('01/10/26', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByRole('button', { name: /Dispatch DD0001/ }).props.accessibilityLabel).toContain('1 Oct 2026');
+
+    mockFilters = { ...mockFilters, request: { p_sort_field: 'disp_no', p_sort_direction: 'desc' }, sort: { field: 'disp_no', order: 'desc' } };
+    await screen.rerender(<DispatchFlashList />);
+    expect(within(screen.getByTestId('dispatch-card-d1')).getByText('01/10/26')).toBeOnTheScreen();
   });
 });

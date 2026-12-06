@@ -14,11 +14,12 @@ import React from 'react';
 import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { setLanguage } from '@/i18n';
 import { grnListElement } from '../helpers/grnListElement';
 import { nb } from '@/components/common/DetailTable';
 import { getAllGRNItems, getAssignedCustomerGRNItems } from '@/services/grn-service';
 import { resetFlashListWindow, setFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
-import { StyleSheet } from 'react-native';
+import { LayoutAnimation, StyleSheet } from 'react-native';
 import { BRANDS, getTokens } from '@/theme/tokens';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -27,7 +28,8 @@ jest.mock('@shopify/flash-list', () => {
   const mock = require('@/tests/helpers/windowedFlashListMock');
   return { ...mock, FlashList: ({ ref: _ref, ...props }: { ref?: unknown }) => mock.FlashList(props) };
 });
-jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => true }));
+let mockReduceMotion = true;
+jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => mockReduceMotion }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: 'PrintRangeDialog' }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
@@ -117,6 +119,8 @@ beforeEach(() => {
   mockFilters = { ...mockFilters, request: { p_sort_by: 'gr_no', p_sort_order: 'desc' }, sort: { field: 'gr_no', order: 'desc' } };
   mockPermissions = { canCreate: true, canUpdate: true, role: 'staff' };
   mockOffline = false;
+  mockReduceMotion = true;
+  setLanguage('en');
   mockState = { ...mockState, auth: { userProfile: { ...mockState.auth.userProfile, role: 'staff' } } };
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -315,7 +319,7 @@ describe('repeated lines on a next page (code review 2026-10-18, R1-01)', () => 
     present('grn-card-stock-g3');
     await endReached();
 
-    const stockOf = (n: number) => [within(host(`grn-card-stock-g${n}`)).queryAllByText(/^/)[1].props.children].flat().join('');
+    const stockOf = (n: number) => [within(host(`grn-card-stock-g${n}`)).queryAllByText(/^/, { includeHiddenElements: true })[1].props.children].flat().join('');
     // The number left in stock (the card no longer prints "of N bags"): 20 once, not 40 if the repeat were added again.
     expect(stockOf(3)).toBe('20');
     expect(allTexts().filter((text) => text === '2 items')).toHaveLength(1);
@@ -579,5 +583,61 @@ describe('a page served from the phone\'s saved copy while the phone is online (
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1)) as never);
     await renderList();
     absent('grn-last-updated');
+  });
+});
+
+describe('WH-499: GRN status pill, unified Show/Hide items footer, and Reduce Motion expand', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    setLanguage('en');
+  });
+
+  it('draws the stock badge as a screen-reader-hidden StatusTag with an icon and speaks it in the card label', async () => {
+    jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1)) as never);
+    await renderList();
+
+    expect(screen.queryByText('Full')).toBeNull();
+    const tagText = screen.getByText('Full', { includeHiddenElements: true });
+    expect(tagText).toBeOnTheScreen();
+    const hiddenWrap = tagText.parent?.parent;
+    expect(hiddenWrap).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(hiddenWrap).toHaveProp('accessibilityElementsHidden', true);
+    const statusTag = tagText.parent as ReturnType<typeof host>;
+    expect(statusTag.children.some((child) => typeof child !== 'string' && child.type === 'Icon')).toBe(true);
+    expect(host('grn-card-g1').props.accessibilityLabel).toContain('Full');
+  });
+
+  it('uses "Show items" / "Hide items" in English and Gujarati', async () => {
+    jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1)) as never);
+    await renderList();
+
+    expect(screen.getByText('Show items')).toBeOnTheScreen();
+    await press(toggle(1));
+    expect(screen.getByText('Hide items')).toBeOnTheScreen();
+    expect(screen.queryByText('Show details', { includeHiddenElements: true })).toBeNull();
+
+    setLanguage('gu');
+    await screen.rerender(grnListElement());
+    expect(screen.getByText('આઇટમ છુપાવો')).toBeOnTheScreen();
+    await press(toggle(1));
+    expect(screen.getByText('આઇટમ બતાવો')).toBeOnTheScreen();
+  });
+
+  it('respects Reduce Motion when expanding a GRN card without FadeIn', async () => {
+    const configureSpy = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => {});
+    mockReduceMotion = true;
+    jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1)) as never);
+    await renderList();
+
+    await press(toggle(1));
+    expect(host('grn-lines-g1')).toBeOnTheScreen();
+    expect(host('grn-lines-g1').parent?.props.entering).toBeUndefined();
+    expect(configureSpy).not.toHaveBeenCalled();
+
+    mockReduceMotion = false;
+    await screen.unmount();
+    await renderList();
+    await press(toggle(1));
+    expect(configureSpy).toHaveBeenCalledTimes(1);
   });
 });
