@@ -184,7 +184,10 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('react-native-paper', () => ({ Surface: ({ children }: { children?: React.ReactNode }) => children, ActivityIndicator: 'ActivityIndicator', Portal: ({ children }: { children?: React.ReactNode }) => children, Snackbar: () => null }));
 jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => children }));
-jest.mock('@/hooks/useBelowCopyBar', () => ({ useWindowInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@/hooks/useBelowCopyBar', () => ({
+  useBelowCopyBar: () => false,
+  useWindowInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
 jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: () => null, dispatchSteps: () => [] }));
