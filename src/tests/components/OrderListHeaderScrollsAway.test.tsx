@@ -52,17 +52,32 @@ const scrollTo = (y: number, content = 5000, viewport = 600) =>
   fireEvent(list(), 'scroll', {
     nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 360, height: content }, layoutMeasurement: { width: 360, height: viewport } },
   });
-const searchBox = () => screen.getByLabelText('Search orders');
+const searchBox = () => screen.getByLabelText('Search orders', { includeHiddenElements: true });
 const headerShown = () => screen.queryByLabelText('Search orders') !== null;
 const paddingTop = () => StyleSheet.flatten(list().props.contentContainerStyle).paddingTop as number;
-const OVERLAY = 140;
-/** The header and the strip under it are measured as one block; the hook pads the list by it. */
-const measureOverlay = async () => {
-  // The overlay is the measured box that lets touches through (pointerEvents box-none) around the header and its strips.
+const refreshOffset = () => list().props.refreshControl.props.progressViewOffset as number;
+
+const HEADER = 100;
+const BETWEEN = 40;
+
+const headerWrapper = () => {
   let node: ReturnType<typeof searchBox> | null = searchBox();
-  while (node && !(node.props.onLayout && node.props.pointerEvents === 'box-none')) node = node.parent as typeof node | null;
-  if (!node) throw new Error('no overlay above the search field');
-  await fireEvent(node, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: OVERLAY } } });
+  while (node && !(node.props.onLayout && node.props.accessibilityElementsHidden !== undefined)) node = node.parent as typeof node | null;
+  if (!node) throw new Error('no header wrapper above the search field');
+  return node;
+};
+const clipBox = () => headerWrapper().parent!;
+const clipHeight = () => (clipBox().props.jestAnimatedStyle as { value?: { height?: unknown } } | undefined)?.value?.height;
+
+const measureHeader = async (height = HEADER) => {
+  await fireEvent(headerWrapper(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
+};
+
+const betweenWrapper = (text: string) => {
+  let node: ReturnType<typeof searchBox> | null = screen.getByText(text);
+  while (node && !node.props.onLayout) node = node.parent as typeof node | null;
+  if (!node) throw new Error('no between wrapper above strip');
+  return node;
 };
 
 beforeEach(() => {
@@ -70,38 +85,63 @@ beforeEach(() => {
   getOrdersList.mockResolvedValue({ success: true, data: orders } as OrderServiceResponse<Order[]>);
 });
 
-it('hides the header after a scroll down of the touch target and returns it after as much up, and always at the top', async () => {
+it('tracks 1:1 from the top, clips with pointerEvents none when away, passes progressViewOffset, and returns mid-list or at top', async () => {
   await render(<OrderFlashList />);
-  await measureOverlay();
-  expect(paddingTop()).not.toBe(OVERLAY);
-  await scrollTo(D);
+  await measureHeader();
+  expect(paddingTop()).toBe(HEADER);
+  expect(refreshOffset()).toBe(HEADER);
+
+  // Inside 0..HEADER: moves 1:1, still open and tappable.
+  await scrollTo(30);
   expect(headerShown()).toBe(true);
+  expect(clipHeight()).toBe(HEADER - 30);
+  expect(clipBox().props.pointerEvents).toBe('box-none');
+
+  // At HEADER: hidden and takes no touches.
+  await scrollTo(HEADER);
+  expect(headerShown()).toBe(false);
+  expect(clipHeight()).toBe(0);
+  expect(clipBox().props.pointerEvents).toBe('none');
+  expect(headerWrapper().props.pointerEvents).toBe('none');
+
   await scrollTo(10 * D);
   expect(headerShown()).toBe(false);
-  // Its height is added to the top of the list's content, so no row moves.
-  expect(paddingTop()).toBe(OVERLAY);
+  expect(paddingTop()).toBe(HEADER);
+
+  // Mid-list return after touchTarget up, not less.
   await scrollTo(9 * D + 1);
   expect(headerShown()).toBe(false);
   await scrollTo(9 * D);
   expect(headerShown()).toBe(true);
+  expect(clipBox().props.pointerEvents).toBe('box-none');
+
   await scrollTo(20 * D);
   expect(headerShown()).toBe(false);
   await scrollTo(0);
   expect(headerShown()).toBe(true);
 });
 
-it('keeps the failed-refresh strip in view while the header is away', async () => {
+it('keeps the failed-refresh strip in view and non-translated while the header is away, adding it to inset and progressViewOffset', async () => {
   await render(<OrderFlashList />);
   getOrdersList.mockResolvedValueOnce({ success: false, message: 'Warehouse connection unavailable' });
   await act(async () => { list().props.refreshControl.props.onRefresh(); });
-  await measureOverlay();
+  await measureHeader();
+  const stripBox = betweenWrapper("Couldn't refresh orders.");
+  await fireEvent(stripBox, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: BETWEEN } } });
+
+  expect(paddingTop()).toBe(HEADER + BETWEEN);
+  expect(refreshOffset()).toBe(HEADER + BETWEEN);
+
   await scrollTo(10 * D);
   expect(headerShown()).toBe(false);
   expect(screen.getByText("Couldn't refresh orders.")).toBeOnTheScreen();
+  expect(stripBox.parent).not.toBe(clipBox());
+  expect(StyleSheet.flatten(stripBox.props.style)?.transform).toBeUndefined();
 });
 
 it('stays while the search has the focus, and goes on hiding when it lets go', async () => {
   await render(<OrderFlashList />);
+  await measureHeader();
   await fireEvent(searchBox(), 'focus');
   await scrollTo(10 * D);
   expect(headerShown()).toBe(true);
@@ -113,6 +153,7 @@ it('stays while the search has the focus, and goes on hiding when it lets go', a
 
 it('stays while the search holds text', async () => {
   await render(<OrderFlashList />);
+  await measureHeader();
   await user.type(searchBox(), 'on');
   await fireEvent(searchBox(), 'blur');
   await scrollTo(10 * D);

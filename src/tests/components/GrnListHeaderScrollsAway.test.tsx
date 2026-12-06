@@ -74,32 +74,47 @@ const scrollTo = (y: number) =>
   });
 const headerShown = () => screen.queryByText('GRN list header') !== null;
 const paddingTop = () => StyleSheet.flatten(list().props.contentContainerStyle).paddingTop as number;
-const OVERLAY = 140;
-const measureOverlay = async () => {
-  // The overlay is the measured box that lets touches through (pointerEvents box-none) around the header and its strips.
-  let node: ReturnType<typeof list> | null = screen.getByText('GRN list header');
-  while (node && !(node.props.onLayout && node.props.pointerEvents === 'box-none')) node = node.parent as typeof node | null;
-  if (!node) throw new Error('no overlay above the header');
-  await fireEvent(node, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: OVERLAY } } });
+const refreshOffset = () => list().props.refreshControl.props.progressViewOffset as number;
+const HEADER = 100;
+const headerWrapper = () => {
+  let node: ReturnType<typeof list> | null = screen.getByText('GRN list header', { includeHiddenElements: true });
+  while (node && !(node.props.onLayout && node.props.accessibilityElementsHidden !== undefined)) node = node.parent as typeof node | null;
+  if (!node) throw new Error('no header wrapper above the header');
+  return node;
+};
+const clipBox = () => headerWrapper().parent!;
+const clipHeight = () => (clipBox().props.jestAnimatedStyle as { value?: { height?: unknown } } | undefined)?.value?.height;
+const measureHeader = async () => {
+  await fireEvent(headerWrapper(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: HEADER } } });
 };
 
-it('hides the header after a scroll down of the touch target, pads the list by it, and returns it after as much up', async () => {
+it('tracks 1:1 from top, clips with pointerEvents none, pads list and RefreshControl, and returns after touchTarget up', async () => {
   await open();
-  await measureOverlay();
-  await scrollTo(D);
+  await measureHeader();
+  // The list's own top gap stays, and the header's height comes on top of it; RefreshControl gets inset.
+  expect(paddingTop()).toBe(space.sm + HEADER);
+  expect(refreshOffset()).toBe(HEADER);
+
+  await scrollTo(30);
   expect(headerShown()).toBe(true);
+  expect(clipHeight()).toBe(HEADER - 30);
+
+  await scrollTo(HEADER);
+  expect(headerShown()).toBe(false);
+  expect(clipBox().props.pointerEvents).toBe('none');
+
   await scrollTo(10 * D);
   expect(headerShown()).toBe(false);
-  // The list's own top gap stays, and the header's height comes on top of it.
-  expect(paddingTop()).toBe(space.sm + OVERLAY);
   await scrollTo(9 * D + 1);
   expect(headerShown()).toBe(false);
   await scrollTo(9 * D);
   expect(headerShown()).toBe(true);
+  expect(clipBox().props.pointerEvents).toBe('box-none');
 });
 
 it('stays while the search is in use', async () => {
   await open();
+  await measureHeader();
   await fireEvent.press(screen.getByText('use the search'));
   await scrollTo(10 * D);
   expect(headerShown()).toBe(true);
