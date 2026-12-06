@@ -20,6 +20,7 @@ import { ServerOnlyScreen } from '@/features/phone-copy/components/ServerOnlyScr
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { isWarehouseUser } from '@/config/roles';
+import { getRolePermissions } from '@/config/permissions';
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -42,7 +43,9 @@ function CustomerOrderScreenOnline() {
   const signedIn = useAppSelector(
     (state) => Boolean(state.auth.userProfile) || Boolean(state.auth.user && state.auth.session)
   );
-  const staffView = useAppSelector((state) => isWarehouseUser(state.auth.userProfile?.role));
+  const userRole = useAppSelector((state) => state.auth.userProfile?.role);
+  const staffView = isWarehouseUser(userRole);
+  const canCreate = getRolePermissions(userRole).canCreate;
   // Reading the phone copy with no connection: History and adding items need the server (Design 2.10b, Product PQ1).
   const needsConnection = useNeedsConnectionV3();
   const [customerName, setCustomerName] = useState<string>('');
@@ -240,7 +243,7 @@ function CustomerOrderScreenOnline() {
                 {tr('orders.screen.title', { name: customerName })}
               </Text>
               {orderNo ? (
-                <Text style={styles.headerSubtitle} numberOfLines={1} maxFontSizeMultiplier={1.5} testID="order-screen-number">
+                <Text style={styles.headerSubtitle} maxFontSizeMultiplier={1.5} testID="order-screen-number">
                   {tr('orders.screen.orderNumber', { number: formatIdentifier(orderNo) })}
                 </Text>
               ) : null}
@@ -296,11 +299,13 @@ function CustomerOrderScreenOnline() {
         <View style={styles.container}>
           <OrderManagement
             customerId={customerId}
+            customerName={customerName}
             itemCatalogOpen={showItemCatalog}
             catalogGrnFilter={catalogGrnFilter}
             onOpenItemCatalog={handleOpenItemCatalog}
             onCloseItemCatalog={handleCloseItemCatalog}
             staffView={staffView}
+            canCreateDispatch={canCreate && staffView}
             businessDeactivated={businessDeactivated}
             businessRecordUnread={businessRecordUnread}
             onBusinessDeleted={() => setRefusedFor(customerId)}

@@ -513,7 +513,7 @@ const OrderItemCardComponent: React.FC<OrderItemCardProps> = ({
   return (
     <View style={styles.container}>
       <View style={styles.itemInfo}>
-        {/* Line 1: Item Name + GRN Date */}
+        {/* Line 1: Item Name + GRN Date + Remove */}
         <View style={styles.itemHeader}>
           <View style={styles.itemNameRow}>
             <Text style={styles.itemName} numberOfLines={2}>{itemName}</Text>
@@ -523,6 +523,17 @@ const OrderItemCardComponent: React.FC<OrderItemCardProps> = ({
               {formatDate(item.grn_item.grn_date)}
             </Text>
           )}
+          <Pressable
+            onPress={() => void handleRemove()}
+            testID={`order-line-remove-${item.id}`}
+            style={({ pressed }) => [styles.removeButton, pressed && !controlsOff && styles.removeButtonPressed, controlsOff && styles.controlOff]}
+            disabled={controlsOff}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: controlsOff }}
+            accessibilityLabel={spoken(tr('orders.item.removeFromOrder', { name: itemName }))}
+          >
+            <Icon name="trash-can-outline" size={iconSize.md} color={controlsOff ? t.text.disabled : t.status.negative.text} />
+          </Pressable>
         </View>
 
         {/* Line 2: Package Mark + Weight */}
@@ -648,19 +659,6 @@ const OrderItemCardComponent: React.FC<OrderItemCardProps> = ({
         >
           <Text style={styles.quickButtonText} maxFontSizeMultiplier={1.6}>{localizeDigits('+10')}</Text>
         </Pressable>
-
-        {/* Remove Button: secondary negative, last in the row */}
-        <Pressable
-          onPress={() => void handleRemove()}
-          testID={`order-line-remove-${item.id}`}
-          style={({ pressed }) => [styles.removeButton, pressed && styles.removeButtonPressed, controlsOff && styles.controlOff]}
-          disabled={controlsOff}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: controlsOff }}
-          accessibilityLabel={spoken(tr('orders.item.removeFromOrder', { name: itemName }))}
-        >
-          <Icon name="trash-can-outline" size={iconSize.md} color={t.status.negative.text} />
-        </Pressable>
       </View>
 
       {/* The answer to a change of this line was lost: the server is being asked what became of it. */}
@@ -761,7 +759,7 @@ const makeStyles = (t: ThemeTokens) => ({
   // Stepper area, separated from the cell body by a divider
   quantitySection: {
     alignItems: 'center' as const,
-    justifyContent: 'center' as const,
+    justifyContent: 'space-between' as const,
     padding: space.md,
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
@@ -856,15 +854,14 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: space.md,
     paddingBottom: space.md,
   },
-  // Delete button - secondary negative style
+  // Delete button - tertiary negative style (no border), at the end of the first row
   removeButton: {
     width: touchTarget,
     height: touchTarget,
     borderRadius: radius.pill,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
-    borderWidth: 1,
-    borderColor: t.status.negative.border,
+    marginLeft: space.xs,
   },
   removeButtonPressed: {
     backgroundColor: t.status.negative.background,

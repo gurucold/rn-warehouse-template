@@ -13,7 +13,6 @@ import {
   fontWeight,
   iconSize,
   layout,
-  singleLineText,
   space,
   typography,
   type ThemeTokens,
@@ -73,13 +72,9 @@ const CustomerOrderSummary: React.FC<CustomerOrderSummaryProps> = ({ order }) =>
   const spokenSaved = updatedBy
     ? tr('components.orderSummary.savedBy', { time: spokenTimeAgo, name: updatedBy })
     : tr('components.orderSummary.saved', { time: spokenTimeAgo });
-  const savedOnly = tr('components.orderSummary.saved', { time: timeAgo });
   const savedText = updatedBy
     ? tr('components.orderSummary.savedBy', { time: timeAgo, name: updatedBy })
-    : savedOnly;
-  // Gujarati is too long for one line beside the counts: the time on one line and
-  // the name under it, so the line never ends in a cut-off separator.
-  const stacked = getLanguage() === 'gu' && Boolean(updatedBy);
+    : tr('components.orderSummary.saved', { time: timeAgo });
   const itemsText = formatCount(activeItemCount, 'item');
   // Units differ per item, so the total stays in plain "units"
   const quantityText = formatCount(activeQuantity, 'unit');
@@ -90,26 +85,15 @@ const CustomerOrderSummary: React.FC<CustomerOrderSummaryProps> = ({ order }) =>
       accessible
       accessibilityLabel={`${spokenSaved}. ${itemsText}, ${quantityText}`}
     >
-      {/* Left: Auto-save status */}
+      {/* Row 1: Auto-save status */}
       <View style={styles.helperSection}>
         <Icon name="check-circle" size={iconSize.sm} color={t.status.positive.text} />
-        {stacked ? (
-          <View style={styles.helperLines}>
-            <Text style={styles.helperText} {...singleLineText()}>
-              {savedOnly}
-            </Text>
-            <Text style={styles.helperText} numberOfLines={1}>
-              {updatedBy}
-            </Text>
-          </View>
-        ) : (
-          <Text style={styles.helperText} numberOfLines={1} {...singleLineText()}>
-            {savedText}
-          </Text>
-        )}
+        <Text style={styles.helperText}>
+          {savedText}
+        </Text>
       </View>
 
-      {/* Right: Compact metrics - using active (non-fulfilled) counts */}
+      {/* Row 2: Compact metrics - using active (non-fulfilled) counts */}
       <View style={styles.metricsSection}>
         <Icon name="package-variant" size={iconSize.sm} color={t.icon.secondary} />
         <Text style={styles.metricValue}>{itemsText}</Text>
@@ -126,15 +110,13 @@ const CustomerOrderSummary: React.FC<CustomerOrderSummaryProps> = ({ order }) =>
 // ============================================================================
 
 const makeStyles = (t: ThemeTokens) => ({
-  // Toolbar container, fixed at the bottom
+  // Toolbar container, fixed at the bottom (two rows)
   toolbar: {
     position: 'absolute' as const,
     bottom: 0,
     left: 0,
     right: 0,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'space-between' as const,
+    gap: space.xs,
     minHeight: layout.rowMinHeight,
     paddingHorizontal: layout.marginCompact,
     paddingTop: space.sm,
@@ -143,21 +125,16 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.surface.card,
     zIndex: 100,
   },
-  // Helper text section: left-aligned status info
+  // Row 1: full-width auto-save status
   helperSection: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.s6,
-    flex: 1,
-    marginRight: space.sm,
-  },
-  helperLines: {
-    flex: 1,
   },
   helperText: {
     ...typography.footnote,
     color: t.text.secondary,
-    flexShrink: 1,
+    flex: 1,
   },
   // Metrics section
   metricsSection: {
