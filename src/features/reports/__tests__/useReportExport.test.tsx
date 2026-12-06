@@ -210,6 +210,42 @@ describe('share', () => {
       expect(showAlert).toHaveBeenLastCalledWith("Couldn't share the PDF", reason);
     }
   });
+
+  it('shows the exact WH-208 session-changed and warehouse-verification messages in English and Gujarati, while unknown errors fall back to check connection', async () => {
+    jest.mocked(fetch).mockResolvedValue(success());
+    const probe = await setup();
+
+    for (const message of [
+      'Your session changed. Sign in again and try once more.',
+      "Couldn't verify this warehouse. Check your warehouse and connection, then try again.",
+    ]) {
+      jest.mocked(downloadAndSharePDF).mockResolvedValueOnce({ success: false, error: message });
+      await probe.run();
+      expect(showAlert).toHaveBeenLastCalledWith("Couldn't share the PDF", message);
+    }
+
+    jest.mocked(downloadAndSharePDF).mockResolvedValueOnce({ success: false, error: 'Some unknown error' });
+    await probe.run();
+    expect(showAlert).toHaveBeenLastCalledWith("Couldn't share the PDF", 'Check your connection and try again.');
+
+    setLanguage('gu');
+    try {
+      for (const message of [
+        'તમારું લૉગિન બદલાઈ ગયું છે. ફરી લૉગિન કરીને ફરી પ્રયાસ કરો.',
+        'કોલ્ડ સ્ટોરેજની ચકાસણી થઈ શકી નથી. તમારું કોલ્ડ સ્ટોરેજ અને કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.',
+      ]) {
+        jest.mocked(downloadAndSharePDF).mockResolvedValueOnce({ success: false, error: message });
+        await probe.run();
+        expect(showAlert).toHaveBeenLastCalledWith(t('reports.export.shareFailedTitle'), message);
+      }
+
+      jest.mocked(downloadAndSharePDF).mockResolvedValueOnce({ success: false, error: 'Some unknown error' });
+      await probe.run();
+      expect(showAlert).toHaveBeenLastCalledWith(t('reports.export.shareFailedTitle'), 'તમારું કનેક્શન તપાસો અને ફરી પ્રયાસ કરો.');
+    } finally {
+      setLanguage('en');
+    }
+  });
 });
 
 describe('a PDF the server cut short', () => {

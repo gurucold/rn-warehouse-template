@@ -36,17 +36,43 @@ describe('failureTextForPeople', () => {
     expect(failureTextForPeople(new AppError('TIMEOUT', 'x'), GENERIC)).toBe(t('errors.parsed.network'));
   });
 
+  it('words session-changed and warehouse-verification refusals in English and Gujarati (WH-208)', () => {
+    expect(t('errors.auth.sessionChanged', undefined, 'en')).toBe('Session changed');
+    expect(t('errors.auth.sessionChanged', undefined, 'gu')).toBe('લૉગિન બદલાઈ ગયું છે');
+
+    expect(failureTextForPeople(new Error('Session changed'), GENERIC)).toBe(
+      'Your session changed. Sign in again and try once more.'
+    );
+    expect(failureTextForPeople(new Error('Error: Session changed'), GENERIC)).toBe(
+      'Your session changed. Sign in again and try once more.'
+    );
+    expect(failureTextForPeople(new Error('Warehouse identity verification required'), GENERIC)).toBe(
+      "Couldn't verify this warehouse. Check your warehouse and connection, then try again."
+    );
+    expect(failureTextForPeople(new Error('Error: Warehouse identity verification required'), GENERIC)).toBe(
+      "Couldn't verify this warehouse. Check your warehouse and connection, then try again."
+    );
+
+    setLanguage('gu');
+    expect(failureTextForPeople(new Error('Session changed'), GENERIC)).toBe(
+      'તમારું લૉગિન બદલાઈ ગયું છે. ફરી લૉગિન કરીને ફરી પ્રયાસ કરો.'
+    );
+    expect(failureTextForPeople(new Error('Warehouse identity verification required'), GENERIC)).toBe(
+      'કોલ્ડ સ્ટોરેજની ચકાસણી થઈ શકી નથી. તમારું કોલ્ડ સ્ટોરેજ અને કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.'
+    );
+  });
+
   it('gives the generic text for a message it does not know, and for no message', () => {
     expect(failureTextForPeople(new Error(RAW), GENERIC)).toBe(GENERIC);
-    expect(failureTextForPeople(new Error('Session changed'), GENERIC)).toBe(GENERIC);
-    expect(failureTextForPeople(new Error('Warehouse identity verification required'), GENERIC)).toBe(GENERIC);
+    expect(failureTextForPeople(new Error('Session changed while editing'), GENERIC)).toBe(GENERIC);
+    expect(failureTextForPeople(new Error('Warehouse identity verification required later'), GENERIC)).toBe(GENERIC);
     expect(failureTextForPeople(new Error(''), GENERIC)).toBe(GENERIC);
     expect(failureTextForPeople({ weird: true }, GENERIC)).toBe(GENERIC);
     expect(failureTextForPeople(undefined, GENERIC)).toBe(GENERIC);
   });
 
   it('never returns the raw message of an error that is not the app\'s own', () => {
-    for (const message of [RAW, 'Session changed', 'Share cancelled by system', 'EACCES: permission denied']) {
+    for (const message of [RAW, 'Session changed', 'Warehouse identity verification required', 'Share cancelled by system', 'EACCES: permission denied']) {
       expect(failureTextForPeople(new Error(message), GENERIC)).not.toBe(message);
     }
   });

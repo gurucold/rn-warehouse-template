@@ -200,6 +200,48 @@ describe('failure kinds and texts, from the answers the backend gives', () => {
     expect(result.kind).toBe('other');
     expect(result.error).toBe(t('components.upgrading.message'));
   });
+
+  it.each([
+    ['Session changed', 'Your session changed. Sign in again and try once more.'],
+    ['Error: Session changed', 'Your session changed. Sign in again and try once more.'],
+    ['Warehouse identity verification required', "Couldn't verify this warehouse. Check your warehouse and connection, then try again."],
+    ['Error: Warehouse identity verification required', "Couldn't verify this warehouse. Check your warehouse and connection, then try again."],
+  ])('thrown "%s" returns kind "other" with exact WH-208 wording instead of connection', async (raw, expected) => {
+    const { printGRNRange, printFailureMessage } = load();
+    mockFetch.mockRejectedValueOnce(new Error(raw));
+    const result = await printGRNRange('A1', 'A1');
+    expect(result).toEqual({ success: false, kind: 'other', error: expected });
+    expect(printFailureMessage(result)).toBe(expected);
+    expect(printFailureMessage(result)).not.toBe(t('errors.print.connection'));
+  });
+
+  it('thrown session-changed and warehouse-verification errors show exact Gujarati WH-208 wording', async () => {
+    setLanguage('gu');
+    try {
+      const { printGRNRange, printFailureMessage } = require('../print-service') as Service;
+      mockFetch.mockRejectedValueOnce(new Error('Session changed'));
+      const sessionResult = await printGRNRange('A1', 'A1');
+      expect(sessionResult).toEqual({
+        success: false,
+        kind: 'other',
+        error: 'તમારું લૉગિન બદલાઈ ગયું છે. ફરી લૉગિન કરીને ફરી પ્રયાસ કરો.',
+      });
+      expect(printFailureMessage(sessionResult)).toBe('તમારું લૉગિન બદલાઈ ગયું છે. ફરી લૉગિન કરીને ફરી પ્રયાસ કરો.');
+      expect(printFailureMessage(sessionResult)).not.toBe(t('errors.print.connection'));
+
+      mockFetch.mockRejectedValueOnce(new Error('Warehouse identity verification required'));
+      const verifyResult = await printGRNRange('A1', 'A1');
+      expect(verifyResult).toEqual({
+        success: false,
+        kind: 'other',
+        error: 'કોલ્ડ સ્ટોરેજની ચકાસણી થઈ શકી નથી. તમારું કોલ્ડ સ્ટોરેજ અને કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.',
+      });
+      expect(printFailureMessage(verifyResult)).toBe('કોલ્ડ સ્ટોરેજની ચકાસણી થઈ શકી નથી. તમારું કોલ્ડ સ્ટોરેજ અને કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.');
+      expect(printFailureMessage(verifyResult)).not.toBe(t('errors.print.connection'));
+    } finally {
+      setLanguage('en');
+    }
+  });
 });
 
 describe('invoice year', () => {
