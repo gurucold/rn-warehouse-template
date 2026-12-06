@@ -264,10 +264,27 @@ describe('report customer card, the share button stays at row end when stacked (
     expect(row.queryAll(node => node === facts).length).toBe(1);
     expect(row.queryAll(node => node === share).length).toBe(0);
     expect(card.queryAll(node => node === row).length).toBe(1);
+    expect(card.children).toHaveLength(2);
     expect(flat(card).flexDirection).toBe('row');
+    expect(flat(card).alignItems).toBe('stretch');
+
+    // No second-row shareBelow wrapper and no extra vertical padding around the slot.
+    const slotStyle = flat(slot);
+    expect(slotStyle.flexGrow).toBeUndefined();
+    expect(slotStyle.height).toBeUndefined();
+    expect(slotStyle.paddingTop ?? 0).toBe(0);
+    expect(slotStyle.marginTop ?? 0).toBe(0);
+    expect(slotStyle.paddingBottom ?? 0).toBe(0);
+    expect(slotStyle.justifyContent).toBe('center');
+    expect(slotStyle.paddingRight).toBe(space.sm);
+
+    // The row takes the free width while keeping its vertical padding; share stays a full touchTarget square.
+    expect(flat(row).flex).toBe(1);
+    expect(flat(row).paddingRight).toBe(0);
+    expect(flat(row).paddingVertical).toBe(space.md);
+    expect(flat(row).paddingBottom).toBeUndefined();
     expect(flat(share)).toMatchObject({ width: touchTarget, height: touchTarget });
     expect(share.props.hitSlop).toBeUndefined();
-    expect(flat(slot).paddingRight).toBe(space.sm);
   });
 
   it('side by side: the share button keeps its full square target and the row its padding', async () => {
