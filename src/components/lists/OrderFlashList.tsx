@@ -669,6 +669,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
                 colors={[t.brand.tint]}
                 tintColor={t.brand.tint}
                 progressBackgroundColor={t.surface.card}
+                progressViewOffset={scrollAway.inset}
               />
             }
             ListFooterComponent={warehouse ? <>{ListFooter}{recentDispatched}</> : ListFooter}

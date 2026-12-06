@@ -1230,6 +1230,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
               colors={[t.brand.tint]}
               tintColor={t.brand.tint}
               progressBackgroundColor={t.surface.card}
+              progressViewOffset={scrollAway.inset}
             />
           }
           onEndReached={handleEndReached}

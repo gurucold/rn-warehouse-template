@@ -514,6 +514,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
               colors={[t.brand.tint]}
               tintColor={t.brand.tint}
               progressBackgroundColor={t.surface.card}
+              progressViewOffset={scrollAway.inset}
             />
           }
           onEndReached={handleEndReached}
