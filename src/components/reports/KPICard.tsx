@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Pressable, View, Text, StyleSheet } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -53,6 +53,10 @@ interface KPICardProps {
   isLoading?: boolean;
   /** Compact mode for smaller cards */
   compact?: boolean;
+  /** Optional press handler: turns the tile into a button with surface.cardPressed and top-end chevron (§13.11). */
+  onPress?: () => void;
+  /** Explicit screen-reader label when interactive. */
+  accessibilityLabel?: string;
 }
 
 const makeStyles = (t: ThemeTokens) =>
@@ -74,6 +78,18 @@ const makeStyles = (t: ThemeTokens) =>
       paddingHorizontal: space.sm,
       gap: space.xs,
       minHeight: layout.objectCellMinHeight,
+    },
+    cardPressed: {
+      backgroundColor: t.surface.cardPressed,
+    },
+    chevron: {
+      position: 'absolute',
+      top: space.md,
+      right: space.md,
+    },
+    chevronCompact: {
+      top: space.sm,
+      right: space.sm,
     },
     iconCircle: {
       width: layout.avatar.md,
@@ -195,6 +211,8 @@ export const KPICard: React.FC<KPICardProps> = ({
   spokenNote,
   isLoading = false,
   compact = false,
+  onPress,
+  accessibilityLabel,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -242,8 +260,18 @@ export const KPICard: React.FC<KPICardProps> = ({
     .filter(Boolean)
     .join(', ');
 
-  return (
-    <View style={[styles.card, compact && styles.cardCompact]} accessible accessibilityLabel={a11yLabel}>
+  const content = (
+    <>
+      {onPress ? (
+        <View
+          style={[styles.chevron, compact && styles.chevronCompact]}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        >
+          <Icon name="chevron-right" size={iconSize.sm} color={t.icon.secondary} />
+        </View>
+      ) : null}
+
       <View style={[styles.iconCircle, compact && styles.iconCircleCompact, circle]}>
         <Icon name={icon} size={compact ? iconSize.md : iconSize.xl} color={glyph} />
       </View>
@@ -260,7 +288,7 @@ export const KPICard: React.FC<KPICardProps> = ({
         {unit ? <Text style={[styles.unit, compact && styles.unitCompact]}>{unit}</Text> : null}
       </View>
 
-      <Text style={styles.label} numberOfLines={2}>
+      <Text style={styles.label} numberOfLines={onPress ? undefined : 2}>
         {label}
       </Text>
 
@@ -270,6 +298,25 @@ export const KPICard: React.FC<KPICardProps> = ({
           <Text style={[styles.trendText, trendStyle]}>{trendValue}</Text>
         </View>
       )}
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        style={({ pressed }) => [styles.card, compact && styles.cardCompact, pressed && styles.cardPressed]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? a11yLabel}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return (
+    <View style={[styles.card, compact && styles.cardCompact]} accessible accessibilityLabel={a11yLabel}>
+      {content}
     </View>
   );
 };

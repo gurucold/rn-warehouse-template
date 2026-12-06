@@ -10,29 +10,32 @@
  * with the last 30 days. The server is the authority on the period (12 months at most, 2 years back, today or earlier); the
  * screen checks the same rule first so a wrong period is told at once. The phone works out nothing of the report.
  */
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, Pressable, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { ReportHeader, ReportScaffold } from '@/components/reports';
+import { SensorRow } from '@/components/sensors/SensorRow';
 import { Button } from '@/components/ui/Button';
 import { DatePickerInput } from '@/components/ui/DatePickerInput';
 import { StatusTag } from '@/components/ui/StatusTag';
-import { useLiveReport } from '@/features/reports/useLiveReport';
+import { useLiveReport, type LiveReportResult } from '@/features/reports/useLiveReport';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
 import {
   PERIOD_TEXT,
   getReportSensors,
-  type ReportSensorsResult,
   periodProblem,
   periodTextForCode,
   type ReportSensor,
 } from '@/features/sensors/temperatureReportService';
-import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { useMinuteTick } from '@/features/sensors/useMinuteTick';
+import { useThemedStyles } from '@/hooks/useTheme';
 import { t as tr, type TranslationKey } from '@/i18n';
 import { generateTemperatureReportPDF, pdfRefusalText } from '@/services/pdf-service';
-import { iconSize, layout, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { getSnapshot } from '@/services/sensor-service';
+import { useAppSelector } from '@/store/hooks';
+import { layout, space, typography, type ThemeTokens } from '@/theme/tokens';
+import type { SensorDevice } from '@/types/sensor.types';
 import { showAlert } from '@/utils/alert';
 import { indiaDay, todayInIST, toLocalISODate } from '@/utils/formatters';
 import { downloadAndSharePDF } from '@/utils/shareDocument';
@@ -40,30 +43,35 @@ import { nameFileNamePart } from '@/utils/invoiceLabel';
 
 const DEFAULT_DAYS = 30;
 
+interface ChooserSensor {
+  sensor: ReportSensor;
+  live: SensorDevice | undefined;
+}
+
+const toFallbackDevice = (sensor: ReportSensor): SensorDevice => ({
+  id: sensor.id,
+  device_name: sensor.name,
+  mac_address: '',
+  location: sensor.location,
+  active: sensor.active,
+  health_status: 'unknown',
+  battery_status: 'UNKNOWN',
+  connectivity_status: 'UNKNOWN',
+  is_stale: false,
+  last_reading_at: sensor.last_reading_at,
+  staleness_threshold_minutes: 30,
+  consecutive_failures: 0,
+  latest_temperature: null,
+  latest_humidity: null,
+  latest_reading_timestamp: sensor.last_reading_at,
+  earliest_reading_at: sensor.first_reading_at,
+});
+
 /** The server's reason, or null when it sent none or an empty text (then the default message is shown). */
 const reasonOf = (text: string | undefined): string | null => (text === undefined || text === '' ? null : text);
 
 const makeStyles = (t: ThemeTokens) => ({
   container: { flex: 1, backgroundColor: t.background.base },
-  card: {
-    marginHorizontal: layout.marginCompact,
-    marginBottom: space.sm,
-    backgroundColor: t.surface.card,
-    borderRadius: radius.card,
-    ...t.shadow[2],
-  },
-  cardClip: { borderRadius: radius.card, overflow: 'hidden' as const },
-  row: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    minHeight: layout.objectCellMinHeight,
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
-    gap: space.md,
-  },
-  pressed: { backgroundColor: t.surface.cardPressed },
-  content: { flex: 1, gap: space.xxs, alignItems: 'flex-start' as const },
-  title: { ...typography.headline, color: t.text.primary },
   subtitle: { ...typography.subhead, color: t.text.secondary },
   form: { paddingHorizontal: layout.marginCompact, paddingTop: space.lg, paddingBottom: space.xxl, gap: space.md },
   problem: { ...typography.subhead, color: t.status.negative.text },
@@ -71,12 +79,25 @@ const makeStyles = (t: ThemeTokens) => ({
 
 export default function TemperatureReportScreen() {
   const { deviceId } = useLocalSearchParams<{ deviceId?: string }>();
+  const isCustomer = useAppSelector(state => state.auth.userProfile?.role === 'customer');
   // The scaffold's own signal: while it shows "needs a connection" no request goes out and a sensor already open keeps its
   // screen; the read runs once when the connection is back.
   const needsConnection = useNeedsConnectionV3();
   const fetch = useCallback(
-    (): Promise<ReportSensorsResult> => (needsConnection ? Promise.resolve({ success: false, data: null, message: '' }) : getReportSensors()),
-    [needsConnection]
+    async (): Promise<LiveReportResult<ChooserSensor[]>> => {
+      if (needsConnection) return { success: false, data: null, message: '' };
+      const [reportResult, snapshotResult] = await Promise.all([
+        getReportSensors(),
+        isCustomer ? Promise.resolve(null) : getSnapshot().catch(() => null),
+      ]);
+      if (!reportResult.success) return reportResult;
+      const liveById = new Map((snapshotResult?.success ? snapshotResult.data?.devices : undefined)?.map(d => [d.id, d]) ?? []);
+      return {
+        success: true,
+        data: reportResult.data.map(sensor => ({ sensor, live: liveById.get(sensor.id) })),
+      };
+    },
+    [needsConnection, isCustomer]
   );
   // The key never changes with the connection, so going offline leaves the open sensor's screen as it is.
   const query = useLiveReport(
@@ -115,11 +136,23 @@ export default function TemperatureReportScreen() {
   }, [needsConnection, phase, refresh, retry]);
   const sensors = useMemo(() => data ?? [], [data]);
   const styles = useThemedStyles(makeStyles);
+  const now = useMinuteTick();
 
-  const renderRow = useCallback((sensor: ReportSensor) => <SensorRow sensor={sensor} />, []);
+  const renderRow = useCallback(
+    ({ sensor, live }: ChooserSensor) => (
+      <SensorRow
+        device={live ?? toFallbackDevice(sensor)}
+        now={now}
+        hasLiveStatus={Boolean(live)}
+        onPress={() => router.push(`/reports/temperature-report?deviceId=${encodeURIComponent(sensor.id)}` as never)}
+        accessibilityHint={tr('reports.temperatureReport.sensorRowHint')}
+      />
+    ),
+    [now]
+  );
 
   if (deviceId && query.phase === 'ready') {
-    const sensor = sensors.find(candidate => candidate.id === deviceId);
+    const sensor = sensors.find(candidate => candidate.sensor.id === deviceId)?.sensor;
     return <ReportForm key={deviceId} deviceId={deviceId} sensor={sensor} />;
   }
 
@@ -132,7 +165,8 @@ export default function TemperatureReportScreen() {
         kpiPlaceholders={0}
         rows={deviceId ? [] : sensors}
         renderRow={renderRow}
-        keyExtractor={(sensor: ReportSensor) => sensor.id}
+        keyExtractor={(item: ChooserSensor) => item.sensor.id}
+        extraData={now}
         empty={{ icon: 'thermometer', title: tr('reports.temperatureReport.noSensors') }}
         errorTitle={tr('reports.temperatureReport.errorTitle')}
         needsConnectionId="temperature-report-needs-connection"
@@ -140,38 +174,6 @@ export default function TemperatureReportScreen() {
     </View>
   );
 }
-
-const SensorRow = memo(function SensorRow({ sensor }: { sensor: ReportSensor }) {
-  const t = useTokens();
-  const styles = useThemedStyles(makeStyles);
-  const label = sensor.location
-    ? tr('reports.temperatureReport.sensorRow', { name: sensor.name, location: sensor.location })
-    : sensor.name;
-  return (
-    <View style={styles.card}>
-      <View style={styles.cardClip}>
-        <Pressable
-          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-          onPress={() => router.push(`/reports/temperature-report?deviceId=${encodeURIComponent(sensor.id)}` as never)}
-          accessibilityRole="button"
-          accessibilityLabel={sensor.active ? label : `${label}, ${tr('common.deactivated')}`}
-          accessibilityHint={tr('reports.temperatureReport.sensorRowHint')}
-        >
-          <View style={styles.content}>
-            <Text style={styles.title}>{sensor.name}</Text>
-            {sensor.location ? <Text style={styles.subtitle}>{sensor.location}</Text> : null}
-            {sensor.active ? null : (
-              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <StatusTag status="neutral" label={tr('common.deactivated')} />
-              </View>
-            )}
-          </View>
-          <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
-        </Pressable>
-      </View>
-    </View>
-  );
-});
 
 function ReportForm({ deviceId, sensor }: { deviceId: string; sensor: ReportSensor | undefined }) {
   const styles = useThemedStyles(makeStyles);

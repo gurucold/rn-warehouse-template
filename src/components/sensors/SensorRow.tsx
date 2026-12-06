@@ -93,21 +93,38 @@ export interface SensorRowProps {
   device: SensorDevice;
   /** The minute tick (ms since the epoch). */
   now: number;
+  /** Custom tap handler (e.g. Temperature report's sensor picker). Defaults to opening sensor detail. */
+  onPress?: () => void;
+  /** Custom accessibility hint (defaults to opening sensor detail). */
+  accessibilityHint?: string;
+  /** False when only report metadata (name, location, active, last reading time) is available without live polling status. */
+  hasLiveStatus?: boolean;
 }
 
-export const SensorRow = React.memo(function SensorRow({ device, now }: SensorRowProps) {
+export const SensorRow = React.memo(function SensorRow({
+  device,
+  now,
+  onPress,
+  accessibilityHint,
+  hasLiveStatus = true,
+}: SensorRowProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
-  const offline = isOffline(device);
-  const quiet = offline || isStale(device, now);
-  const status = rowStatus(device, now);
+  const deactivated = !device.active;
+  const offline = !deactivated && hasLiveStatus && isOffline(device);
+  const quiet = deactivated || !hasLiveStatus || offline || isStale(device, now);
+  const status = deactivated
+    ? { kind: 'neutral' as const, label: tr('common.deactivated') }
+    : hasLiveStatus
+      ? rowStatus(device, now)
+      : null;
   const hasReading = !quiet && (device.latest_temperature !== null || device.latest_humidity !== null);
   const measuredAt = readingTime(device);
   const seenAt = lastSeenTime(device);
   const a11yLabel = [
     device.device_name,
     device.location,
-    status.label,
+    status?.label,
     hasReading ? tr('sensors.list.spokenTemperature', { value: formatTemperature(device.latest_temperature) }) : null,
     hasReading ? tr('sensors.list.spokenHumidity', { value: formatHumidity(device.latest_humidity) }) : null,
   ]
@@ -117,10 +134,10 @@ export const SensorRow = React.memo(function SensorRow({ device, now }: SensorRo
   return (
     <Pressable
       style={({ pressed }) => [styles.deviceCard, pressed && styles.deviceCardPressed]}
-      onPress={() => router.push(`/sensor-detail/${device.id}`)}
+      onPress={onPress ?? (() => router.push(`/sensor-detail/${device.id}`))}
       accessibilityRole="button"
       accessibilityLabel={a11yLabel}
-      accessibilityHint={tr('sensors.list.openHint')}
+      accessibilityHint={accessibilityHint ?? tr('sensors.list.openHint')}
     >
       <View style={styles.deviceHeader}>
         <Icon name={quiet ? 'thermometer-off' : 'thermometer'} size={iconSize.lg} color={quiet ? t.icon.secondary : t.icon.primary} />
@@ -128,12 +145,16 @@ export const SensorRow = React.memo(function SensorRow({ device, now }: SensorRo
           <Text style={styles.deviceName} numberOfLines={2}>
             {device.device_name}
           </Text>
-          <Text style={styles.deviceLocation} numberOfLines={1}>
-            {device.location}
-          </Text>
-          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-            <StatusTag status={status.kind} label={status.label} />
-          </View>
+          {device.location ? (
+            <Text style={styles.deviceLocation} numberOfLines={1}>
+              {device.location}
+            </Text>
+          ) : null}
+          {status ? (
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status={status.kind} label={status.label} />
+            </View>
+          ) : null}
         </View>
         <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
       </View>
@@ -154,13 +175,17 @@ export const SensorRow = React.memo(function SensorRow({ device, now }: SensorRo
           </View>
           {measuredAt ? <Text style={styles.timestampText}>{tr('sensors.list.updated', { time: formatRelativeTime(measuredAt) })}</Text> : null}
         </>
-      ) : (
+      ) : hasLiveStatus || deactivated ? (
         <View style={styles.offlineContainer}>
-          <Icon name="cloud-off-outline" size={iconSize.xl} color={t.icon.secondary} />
-          <Text style={styles.offlineText}>{offline ? tr('sensors.status.offline') : tr('sensors.status.noRecentData')}</Text>
+          <Icon name={deactivated ? 'thermometer-off' : 'cloud-off-outline'} size={iconSize.xl} color={t.icon.secondary} />
+          <Text style={styles.offlineText}>
+            {deactivated ? tr('common.deactivated') : offline ? tr('sensors.status.offline') : tr('sensors.status.noRecentData')}
+          </Text>
           {seenAt ? <Text style={styles.timestampText}>{tr('sensors.list.lastSeen', { time: formatRelativeTime(seenAt) })}</Text> : null}
         </View>
-      )}
+      ) : seenAt ? (
+        <Text style={styles.timestampText}>{tr('sensors.list.lastSeen', { time: formatRelativeTime(seenAt) })}</Text>
+      ) : null}
     </Pressable>
   );
 });

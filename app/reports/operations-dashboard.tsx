@@ -18,6 +18,7 @@
 
 import React, { memo, useCallback, useMemo } from 'react';
 import { Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { ReportEmptyState, ReportHeader, ReportScaffold } from '@/components/reports';
 import type { ReportKpiGroup } from '@/components/reports/ReportScaffold';
@@ -34,7 +35,7 @@ import { t as tr, formatIdentifier, localizeDigits } from '@/i18n';
 import { getOperationsDashboard } from '@/services/reporting';
 import { iconSize, layout, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { OperationsDashboardData, RecentActivityItem } from '@/types/report.types';
-import { formatIndiaDate, formatIndiaSpokenDate, formatRelativeTime, todayInIST } from '@/utils/formatters';
+import { formatIndiaDate, formatIndiaSpokenDate, formatNumber, formatRelativeTime, todayInIST } from '@/utils/formatters';
 
 const REPORT_ID = 'operations-dashboard';
 
@@ -141,6 +142,7 @@ const average = (points: { count: number }[], days: number) => {
 const activityKey = (activity: RecentActivityItem, index: number) => `${activity.type}-${activity.ref}-${index}`;
 
 function OperationsDashboardReport() {
+  const router = useRouter();
   const filters = useReportFilters(OPERATIONS_DASHBOARD);
   const { period } = filters.request;
   const query = useReportQuery<OperationsDashboardData>({
@@ -161,24 +163,66 @@ function OperationsDashboardReport() {
   const kpiGroups = useMemo<ReportKpiGroup[] | undefined>(() => {
     if (!data) return undefined;
     const { kpis: figures } = data;
+    const tileLabel = (value: number, label: string, list: string) =>
+      tr('reports.operations.tileOpensLabel', { value: formatNumber(value), label, list });
+    const grnsLabel = tr('reports.operations.grns');
+    const dispatchesLabel = tr('reports.operations.dispatches');
+    const openOrdersLabel = tr('reports.operations.pendingOrders');
+    const activeCustomersLabel = tr('reports.operations.activeCustomers');
+    const totalStockLabel = tr('reports.operations.totalStock');
     return [
       {
         title: tr('reports.operations.inPeriod', { period: describeDateRange(period) }),
         items: [
-          { icon: 'package-down', value: figures.total_grns, label: tr('reports.operations.grns'), variant: 'primary' },
-          { icon: 'truck-delivery-outline', value: figures.total_dispatches, label: tr('reports.operations.dispatches'), variant: 'primary' },
+          {
+            icon: 'package-down',
+            value: figures.total_grns,
+            label: grnsLabel,
+            variant: 'primary',
+            onPress: () => router.push('/reports/grn-activity'),
+            accessibilityLabel: tileLabel(figures.total_grns, grnsLabel, tr('reports.titles.grnActivity')),
+          },
+          {
+            icon: 'truck-delivery-outline',
+            value: figures.total_dispatches,
+            label: dispatchesLabel,
+            variant: 'primary',
+            onPress: () => router.push('/reports/dispatch-activity'),
+            accessibilityLabel: tileLabel(figures.total_dispatches, dispatchesLabel, tr('reports.titles.dispatchActivity')),
+          },
         ],
       },
       {
         title: tr('reports.operations.rightNow'),
         items: [
-          { icon: 'clipboard-list-outline', value: figures.pending_orders, label: tr('reports.operations.pendingOrders'), variant: 'neutral' },
-          { icon: 'account-group-outline', value: figures.active_customers, label: tr('reports.operations.activeCustomers'), variant: 'neutral' },
-          { icon: 'warehouse', value: figures.total_stock_qty, label: tr('reports.operations.totalStock'), variant: 'primary' },
+          {
+            icon: 'clipboard-list-outline',
+            value: figures.pending_orders,
+            label: openOrdersLabel,
+            variant: 'neutral',
+            onPress: () => router.push('/(tabs)'),
+            accessibilityLabel: tileLabel(figures.pending_orders, openOrdersLabel, tr('nav.tabs.orders')),
+          },
+          {
+            icon: 'account-group-outline',
+            value: figures.active_customers,
+            label: activeCustomersLabel,
+            variant: 'neutral',
+            onPress: () => router.push('/customers'),
+            accessibilityLabel: tileLabel(figures.active_customers, activeCustomersLabel, tr('common.customers')),
+          },
+          {
+            icon: 'warehouse',
+            value: figures.total_stock_qty,
+            label: totalStockLabel,
+            variant: 'primary',
+            onPress: () => router.push('/reports/stock-summary'),
+            accessibilityLabel: tileLabel(figures.total_stock_qty, totalStockLabel, tr('reports.titles.stockSummary')),
+          },
         ],
       },
     ];
-  }, [data, period]);
+  }, [data, period, router]);
 
   const renderRow = useCallback((activity: RecentActivityItem) => <ActivityRow activity={activity} />, []);
 
@@ -192,7 +236,6 @@ function OperationsDashboardReport() {
       kpiGroups={kpiGroups}
       // Two figures of the period and three of right now.
       kpiPlaceholders={5}
-      status={{ range: period }}
       rows={data?.recent_activity ?? []}
       renderRow={renderRow}
       keyExtractor={activityKey}

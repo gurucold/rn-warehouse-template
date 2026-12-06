@@ -35,6 +35,8 @@ export interface ReportHeaderAction {
   disabled?: boolean;
   /** True for a local action (such as Change customer) that stays enabled while the phone is offline (WH-306). */
   worksOffline?: boolean;
+  /** True for a Share PDF export action, which ReportScaffold hides once loaded with 0 rows (WH-502). */
+  isExport?: boolean;
 }
 
 interface ReportHeaderProps {
@@ -163,7 +165,7 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
             {title}
           </Text>
           {facility ? (
-            <Text style={styles.facility} numberOfLines={1} accessibilityLabel={tr('reports.shared.facilityLabel', { name: facility })}>
+            <Text style={styles.facility} numberOfLines={2} accessibilityLabel={tr('reports.shared.facilityLabel', { name: facility })}>
               {facility}
             </Text>
           ) : null}

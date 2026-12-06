@@ -36,6 +36,10 @@ export interface KPIItem {
   upIsGood?: boolean;
   /** Said at the end of the tile's spoken label (WH-161: "Includes … in GRNs not sent yet"). */
   spokenNote?: string;
+  /** Optional press handler: turns the tile into a button that opens its list (§14.10). */
+  onPress?: () => void;
+  /** Optional explicit screen-reader label (e.g. "{{value}} {{label}}, opens {{list}}"). */
+  accessibilityLabel?: string;
 }
 
 interface KPIGridProps {
@@ -94,15 +98,6 @@ const makeStyles = (t: ThemeTokens) =>
       flexDirection: 'row',
       gap: space.sm,
     },
-    // The same horizontal padding as a tile: a flex item is never narrower than
-    // its padding, so without it the tiles of a short row come out wider.
-    emptyCell: {
-      flex: 1,
-      paddingHorizontal: space.md,
-    },
-    emptyCellCompact: {
-      paddingHorizontal: space.sm,
-    },
   });
 
 export const KPIGrid: React.FC<KPIGridProps> = ({
@@ -151,15 +146,12 @@ export const KPIGrid: React.FC<KPIGridProps> = ({
               trendValue={item.trendValue}
               upIsGood={item.upIsGood}
               spokenNote={item.spokenNote}
+              onPress={item.onPress}
+              accessibilityLabel={item.accessibilityLabel}
               isLoading={isLoading}
               compact={compact}
             />
           ))}
-          {/* Keep tiles the same width when the last row is short */}
-          {rows.length > 1 &&
-            Array.from({ length: itemsPerRow - row.length }, (_, i) => (
-              <View key={`empty-${i}`} style={[styles.emptyCell, compact && styles.emptyCellCompact]} />
-            ))}
         </View>
       ))}
     </View>

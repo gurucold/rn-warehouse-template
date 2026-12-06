@@ -215,7 +215,8 @@ export const reports = {
     activitySubtitle: '{{type}} · {{customer}}',
     grns: 'GRNs',
     dispatches: 'Dispatches',
-    pendingOrders: 'Pending orders',
+    pendingOrders: 'Open orders',
+    tileOpensLabel: '{{value}} {{label}}, opens {{list}}',
     activeCustomers: 'Active customers',
     totalStock: 'Total stock',
     staffOnly: 'Administrators and supervisors only',
@@ -452,6 +453,9 @@ export const reports = {
     loadError: "Couldn't load customer dues. Check your connection and try again.",
     errorTitle: "Couldn't load customer dues",
     opensStatementHint: "Opens the customer's statement",
+    sortMostDue: 'Most due',
+    lotsWithoutRate: 'Lots with no rate',
+    lotsNoRateHint: 'Shows the customers with these lots',
   },
   export: {
     /** The header action of a report screen that shares what it shows as a PDF. */
