@@ -6,7 +6,10 @@ import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { rpcRefusal, isAccessRefusal } from '@/utils/rpcRefusal';
 import { OrderService } from '../order-service';
 import { getAllDispatchItems } from '../dispatch-service';
+import { getGRNDetails } from '../grn-detail-service';
+import { getDispatchDetails } from '../dispatch-detail-service';
 import { getGRNPrefixesWithStock, getCustomerGRNsWithStock } from '@/features/dispatch/services/grnDetailService';
+import { t } from '@/i18n';
 
 jest.mock('@/config/supabaseConfig', () => ({
   getAuthenticatedClient: jest.fn(),
@@ -97,5 +100,75 @@ describe('list callers', () => {
   it('GRN pickers still read a list', async () => {
     rpc.mockResolvedValue({ data: { success: true, data: [{ prefix: 'A', grn_count: 3 }] }, error: null });
     await expect(getGRNPrefixesWithStock()).resolves.toEqual([{ prefix: 'A', grnCount: 3 }]);
+  });
+});
+
+describe.each([
+  ['GRN', getGRNDetails, () => t('errors.grn.fetchDetailsFailed')],
+  ['Dispatch', getDispatchDetails, () => t('errors.dispatch.fetchDetailsFailed')],
+] as const)('detail callers (WH-225): %s', (word, readDetails, failedMessage) => {
+  it('marks refused:true on an RPC error with 42501 and Customer access denied, preserving message/error and leaving notFound falsy', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'Customer access denied' } });
+    const result = await readDetails('doc-1');
+    expect(result).toEqual({
+      success: false,
+      refused: true,
+      message: failedMessage(),
+      error: 'Customer access denied',
+    });
+    expect(result.notFound).toBeFalsy();
+  });
+
+  it('marks refused:true on a {success:false, error} refusal body, leaving notFound falsy', async () => {
+    const serverError = `Error retrieving ${word} details: Customer access denied`;
+    rpc.mockResolvedValue({ data: { success: false, error: serverError }, error: null });
+    const result = await readDetails('doc-1');
+    expect(result).toMatchObject({
+      success: false,
+      refused: true,
+      message: failedMessage(),
+    });
+    expect(result.notFound).toBeFalsy();
+  });
+
+  it('marks refused:true on a {success:false, data:null, message} refusal body and preserves error', async () => {
+    const serverMessage = `Error retrieving ${word} details: Customer access denied`;
+    rpc.mockResolvedValue({ data: { success: false, data: null, message: serverMessage }, error: null });
+    const result = await readDetails('doc-1');
+    expect(result).toEqual({
+      success: false,
+      refused: true,
+      message: failedMessage(),
+      error: serverMessage,
+    });
+    expect(result.notFound).toBeFalsy();
+  });
+
+  it('does not set refused on non-refusal failures (SQL error, network error, empty data)', async () => {
+    rpc.mockResolvedValue({ data: { success: false, data: null, message: `Error retrieving ${word} details: relation does not exist` }, error: null });
+    const sqlFailure = await readDetails('doc-1');
+    expect(sqlFailure.success).toBe(false);
+    expect(sqlFailure.refused).toBeUndefined();
+    expect(sqlFailure.notFound).toBeFalsy();
+
+    rpc.mockResolvedValue({ data: null, error: { message: 'Network request failed' } });
+    const networkFailure = await readDetails('doc-1');
+    expect(networkFailure.success).toBe(false);
+    expect(networkFailure.refused).toBeUndefined();
+    expect(networkFailure.notFound).toBeFalsy();
+
+    rpc.mockResolvedValue({ data: null, error: null });
+    const emptyFailure = await readDetails('doc-1');
+    expect(emptyFailure.success).toBe(false);
+    expect(emptyFailure.refused).toBeUndefined();
+    expect(emptyFailure.notFound).toBeFalsy();
+  });
+
+  it('keeps existing not-found text yielding notFound:true without refused', async () => {
+    rpc.mockResolvedValue({ data: { success: false, data: null, message: `${word} not found or access denied` }, error: null });
+    const result = await readDetails('doc-1');
+    expect(result.success).toBe(false);
+    expect(result.notFound).toBe(true);
+    expect(result.refused).toBeUndefined();
   });
 });

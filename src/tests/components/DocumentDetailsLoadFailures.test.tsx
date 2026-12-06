@@ -8,11 +8,12 @@
  * not as "check your connection".
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import DispatchDetailScreen from '../../../app/dispatch-details/[id]';
 
 const mockRpc = jest.fn();
+let mockIsCustomer = false;
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'doc-1' }),
@@ -26,11 +27,20 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children?: React.ReactNode }) => children,
 }));
 jest.mock('react-native-paper', () => ({ Portal: ({ children }: any) => children, Snackbar: () => null }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: {
+    fetch: jest.fn(async () => ({ isConnected: true, isInternetReachable: true, type: 'wifi' })),
+    addEventListener: jest.fn(() => () => undefined),
+  },
+}));
 jest.mock('@/store/hooks', () => {
   const state = { auth: { user: { id: 'u' }, session: {}, userProfile: { id: 'u', role: 'admin' } }, theme: { preference: 'light', brand: 'orange' } };
   return { useAppDispatch: () => jest.fn(), useAppStore: () => ({ getState: () => state, dispatch: jest.fn() }), useAppSelector: (selector: (s: unknown) => unknown) => selector(state) };
 });
-jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate: true, canUpdate: true, canDelete: true, isCustomer: false }) }));
+jest.mock('@/hooks/usePermissions', () => ({
+  usePermissions: () => ({ canCreate: !mockIsCustomer, canUpdate: !mockIsCustomer, canDelete: !mockIsCustomer, isCustomer: mockIsCustomer }),
+}));
 jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ role: 'admin', canManageOrders: true, assignedCustomerIds: [] }) }));
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: jest.fn() }));
 jest.mock('@/hooks/useCanPrint', () => ({ useCanPrint: () => true }));
@@ -83,6 +93,7 @@ const retryButton = (page: 'grn' | 'dispatch') => screen.queryByRole('button', {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockIsCustomer = false;
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -140,5 +151,65 @@ describe.each([
     mockRpc.mockResolvedValue({ data: null, error: { message: 'Network request failed' } });
     await mount(page);
     shown(CHECK);
+  });
+});
+
+describe.each([
+  ['grn', 'GRN', "Couldn't load the GRN", 'GRN not found'],
+  ['dispatch', 'Dispatch', "Couldn't load the dispatch", 'Dispatch not found'],
+] as const)('%s page, customer access refusal (WH-225)', (page, word, loadErrorTitle, notFoundTitle) => {
+  const NO_PERMISSION = 'You do not have permission to perform this action.';
+  const REFUSED_RPC = { data: { success: false, data: null, message: `Error retrieving ${word} details: Customer access denied` }, error: null };
+  const OK_RPC = page === 'grn'
+    ? { data: { success: true, data: { grn: { id: 'doc-1', gr_no: 'A0010', date: '2026-10-01', items: [], statistics: {}, header_images: [], invoices_summary: {}, customer_details: { name: 'Asha Traders' } } } }, error: null }
+    : { data: { success: true, data: { dispatch: { id: 'doc-1', disp_no: 'D0010', disp_date: '2026-10-01', items: [], images: [], statistics: {}, customer_details: { name: 'Asha Traders' } } } }, error: null };
+
+  it('customer (isCustomer: true): initial load refused renders not-found with Go back and no Try again', async () => {
+    mockIsCustomer = true;
+    mockRpc.mockResolvedValue(REFUSED_RPC);
+    await mount(page);
+    shown(notFoundTitle);
+    expect(screen.getByRole('button', { name: 'Go back' })).toBeOnTheScreen();
+    notShown(loadErrorTitle);
+    expect(retryButton(page)).not.toBeOnTheScreen();
+  });
+
+  it('customer (isCustomer: true): pull-to-refresh refused after a successful load switches to not-found with no Try again and no stale data', async () => {
+    mockIsCustomer = true;
+    mockRpc.mockResolvedValueOnce(OK_RPC);
+    await mount(page);
+    expect(await screen.findByText('Asha Traders')).toBeOnTheScreen();
+    const header = screen.getByRole('header');
+
+    mockRpc.mockResolvedValue(REFUSED_RPC);
+    await fireEvent(header, 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
+
+    expect(await screen.findByText(notFoundTitle)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Go back' })).toBeOnTheScreen();
+    expect(retryButton(page)).not.toBeOnTheScreen();
+    notShown('Asha Traders');
+    expect(screen.queryByTestId(`${page}-details-stale-strip`)).not.toBeOnTheScreen();
+  });
+
+  it('staff (isCustomer: false): initial load refused still shows load error with permission message and Try again', async () => {
+    mockIsCustomer = false;
+    mockRpc.mockResolvedValue(REFUSED_RPC);
+    await mount(page);
+    shown(loadErrorTitle);
+    shown(NO_PERMISSION);
+    notShown(notFoundTitle);
+    expect(retryButton(page)).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['SQL error', { data: { success: false, data: null, message: `Error retrieving ${word} details: relation does not exist` }, error: null }],
+    ['network failure', { data: null, error: { message: 'Network request failed' } }],
+  ] as const)('customer (isCustomer: true): initial load %s (non-refusal) still shows load error with Try again', async (_kind, reply) => {
+    mockIsCustomer = true;
+    mockRpc.mockResolvedValue(reply);
+    await mount(page);
+    shown(loadErrorTitle);
+    notShown(notFoundTitle);
+    expect(retryButton(page)).toBeOnTheScreen();
   });
 });
