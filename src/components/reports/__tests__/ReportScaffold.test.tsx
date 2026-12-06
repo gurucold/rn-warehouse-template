@@ -407,3 +407,35 @@ describe('report layout without filters', () => {
     expect(shows(/match|filter/i)).not.toBeOnTheScreen();
   });
 });
+
+describe('ReportScaffold export actions visibility (WH-502)', () => {
+  it('hides isExport actions once loaded with 0 rows, while keeping them while loading or when rows exist', async () => {
+    const exportAction = { icon: 'file-pdf-box' as const, label: 'Share PDF', onPress: jest.fn(), isExport: true };
+    const localAction = { icon: 'account-switch' as const, label: 'Change customer', onPress: jest.fn(), worksOffline: true };
+    const renderWith = (phase: Query['phase'], rows: string[]) =>
+      render(
+        <ReportScaffold<string>
+          title="Invoice history"
+          query={query({ phase })}
+          actions={[localAction, exportAction]}
+          rows={rows}
+          renderRow={row => <Text>{row}</Text>}
+          keyExtractor={row => row}
+          empty={{ icon: 'file-document-outline', title: 'No invoices' }}
+        />
+      );
+
+    await renderWith('loading', []);
+    expect(screen.getByRole('button', { name: 'Share PDF' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Change customer' })).toBeOnTheScreen();
+    await screen.unmount();
+
+    await renderWith('ready', []);
+    expect(screen.queryByRole('button', { name: 'Share PDF' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change customer' })).toBeOnTheScreen();
+    await screen.unmount();
+
+    await renderWith('ready', ['INV-001']);
+    expect(screen.getByRole('button', { name: 'Share PDF' })).toBeOnTheScreen();
+  });
+});

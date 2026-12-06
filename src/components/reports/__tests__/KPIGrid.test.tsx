@@ -59,3 +59,48 @@ describe('KPIGrid Reduce Motion (WH-499)', () => {
     expect(mockConfigureNext).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('KPIGrid lone tile width & interactive tiles (WH-502)', () => {
+  it('draws a lone third tile full-width without an emptyCell filler', async () => {
+    await render(
+      <KPIGrid
+        collapsible={false}
+        items={[
+          ...ITEMS,
+          { icon: 'warehouse', value: '99', label: 'Total stock' },
+        ]}
+      />
+    );
+    const loneText = screen.getByText('Total stock');
+    const row = loneText.parent?.parent;
+    expect(row?.children).toHaveLength(1);
+  });
+
+  it('renders interactive tiles as buttons with chevron-right and fires onPress, leaving static tiles plain', async () => {
+    const onTilePress = jest.fn();
+    const user = userEvent.setup({ delay: 0 });
+    await render(
+      <KPIGrid
+        collapsible={false}
+        items={[
+          { icon: 'package-down', value: '12', label: 'GRNs', onPress: onTilePress, accessibilityLabel: '12 GRNs, opens GRN activity' },
+          { icon: 'warehouse', value: '99', label: 'Total stock' },
+        ]}
+      />
+    );
+    const hasChevron = (node: ReturnType<typeof screen.getByRole> | null | undefined): boolean =>
+      Boolean(
+        node?.children.some(
+          (child) => typeof child !== 'string' && (child.props?.name === 'chevron-right' || hasChevron(child as ReturnType<typeof screen.getByRole>))
+        )
+      );
+    const interactive = screen.getByRole('button', { name: '12 GRNs, opens GRN activity' });
+    expect(hasChevron(interactive)).toBe(true);
+    await user.press(interactive);
+    expect(onTilePress).toHaveBeenCalledTimes(1);
+
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    const staticTile = screen.getByText('Total stock').parent;
+    expect(hasChevron(staticTile)).toBe(false);
+  });
+});
