@@ -175,7 +175,7 @@ describe.each(['grn', 'dispatch'] as const)('%s details: a failed pull (WH-490)'
   });
 });
 
-describe.each([['grn', /A0301/], ['dispatch', /I6812/]] as const)('%s details: the screen reader "Refresh" action (WH-515)', (page, number) => {
+describe.each([['grn', /A0301/], ['dispatch', /I6812/], ['invoice', /2620/]] as const)('%s details: the screen reader "Refresh" action (WH-515, WH-519)', (page, number) => {
   const heading = () => screen.getByRole('header', { name: number });
   const choose = async (actionName: string) => {
     await fireEvent(heading(), 'accessibilityAction', { nativeEvent: { actionName } });
@@ -199,6 +199,13 @@ describe.each([['grn', /A0301/], ['dispatch', /I6812/]] as const)('%s details: t
     await choose('print');
     expect(mockRpc.mock.calls.length).toBe(before);
   });
+});
+
+describe.each([['grn', /A0301/], ['dispatch', /I6812/]] as const)('%s details: failed screen reader "Refresh" (WH-515)', (page, number) => {
+  const heading = () => screen.getByRole('header', { name: number });
+  const choose = async (actionName: string) => {
+    await fireEvent(heading(), 'accessibilityAction', { nativeEvent: { actionName } });
+  };
 
   it('a failed Refresh leaves the failed-refresh strip, as a failed pull does', async () => {
     await mount(page);
