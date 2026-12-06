@@ -32,9 +32,11 @@ export interface FirstStepBackOptions {
    * stack back to that route, which leaves a single entry of the tab screen (a replace left two).
    */
   exitWith?: 'replace' | 'dismissTo';
+  /** Custom exit handler when `!hasData` (e.g. reset form and unwind back to the calling screen). */
+  onExit?: () => void;
 }
 
-export function useFirstStepBack({ enabled = true, hasData, askToDiscard, exitRoute, exitWith = 'replace' }: FirstStepBackOptions): void {
+export function useFirstStepBack({ enabled = true, hasData, askToDiscard, exitRoute, exitWith = 'replace', onExit }: FirstStepBackOptions): void {
   const router = useRouter();
 
   useBackHandler({
@@ -42,6 +44,8 @@ export function useFirstStepBack({ enabled = true, hasData, askToDiscard, exitRo
     onBackPress: () => {
       if (hasData) {
         askToDiscard();
+      } else if (onExit) {
+        onExit();
       } else {
         if (exitWith === 'dismissTo') router.dismissTo(exitRoute as Href);
         else router.replace(exitRoute as Href);

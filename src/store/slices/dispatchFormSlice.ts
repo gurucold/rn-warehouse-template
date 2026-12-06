@@ -71,6 +71,8 @@ const createInitialState = (): DispatchFormState & { snapshot: DispatchFormSnaps
   dateRefusal: null,
   orderLots: null,
   initialChooseGoodsGrnId: null,
+  prefilledCustomerId: null,
+  returnToCaller: false,
 
   // #18 Fix: Snapshot for optimistic update rollback
   snapshot: null,
@@ -452,6 +454,8 @@ const dispatchFormSlice = createSlice({
       state.savedDispatchId = null;
       state.checkingAnswer = false;
       state.initialChooseGoodsGrnId = null;
+      state.prefilledCustomerId = null;
+      state.returnToCaller = false;
       holdWhatWasRead(state, header, items, updatedAt, invoicedNumber);
     },
 
@@ -481,6 +485,8 @@ const dispatchFormSlice = createSlice({
       state.takenNumberError = null;
       state.snapshot = null;
       state.initialChooseGoodsGrnId = null;
+      state.prefilledCustomerId = null;
+      state.returnToCaller = false;
       holdWhatWasRead(state, header, items, updatedAt, invoicedNumber);
     },
 
@@ -553,6 +559,8 @@ const dispatchFormSlice = createSlice({
       state.dateRefusal = null;
       state.orderLots = null;
       state.initialChooseGoodsGrnId = null;
+      state.prefilledCustomerId = null;
+      state.returnToCaller = false;
     },
 
     /**
@@ -576,6 +584,8 @@ const dispatchFormSlice = createSlice({
           customer_name: customerName,
         },
         initialChooseGoodsGrnId: initialGrnId ?? null,
+        prefilledCustomerId: customerId,
+        returnToCaller: true,
       };
     },
 
@@ -625,6 +635,8 @@ const dispatchFormSlice = createSlice({
       state.dateRefusal = null;
       state.orderLots = orderLots ?? orderLotsOfItems(items);
       state.initialChooseGoodsGrnId = null;
+      state.prefilledCustomerId = null;
+      state.returnToCaller = false;
     },
 
     /**
@@ -834,6 +846,10 @@ export const selectDispatchCheckingAnswer = (state: { dispatchForm: DispatchForm
 export const selectDispatchFormError = (state: { dispatchForm: DispatchFormState }) => state.dispatchForm.error;
 export const selectInitialChooseGoodsGrnId = (state: { dispatchForm?: DispatchFormState }) =>
   state.dispatchForm?.initialChooseGoodsGrnId ?? null;
+export const selectPrefilledCustomerId = (state: { dispatchForm?: DispatchFormState }): string | null =>
+  state.dispatchForm?.prefilledCustomerId ?? null;
+export const selectReturnToCaller = (state: { dispatchForm?: DispatchFormState }): boolean =>
+  state.dispatchForm?.returnToCaller === true;
 
 /**
  * Memoized selector for dispatch totals - prevents re-renders when unrelated state changes

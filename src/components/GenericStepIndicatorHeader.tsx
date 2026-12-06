@@ -136,11 +136,13 @@ export interface FirstStepBack {
   exitRoute: string;
   /** See useFirstStepBack: `dismissTo` leaves one entry of the list's tab. */
   exitWith?: 'replace' | 'dismissTo';
+  /** Custom exit handler when `!hasData` (e.g. reset form and unwind back to the calling screen). */
+  onExit?: () => void;
 }
 
 /** Listens for the Back key while the header is given `backOnFirstStep`; draws nothing. */
-function FirstStepBackKey({ hasData, enabled, exitRoute, exitWith, askToDiscard }: FirstStepBack & { askToDiscard: () => void }) {
-  useFirstStepBack({ hasData, enabled, exitRoute, exitWith, askToDiscard });
+function FirstStepBackKey({ hasData, enabled, exitRoute, exitWith, onExit, askToDiscard }: FirstStepBack & { askToDiscard: () => void }) {
+  useFirstStepBack({ hasData, enabled, exitRoute, exitWith, onExit, askToDiscard });
   return null;
 }
 

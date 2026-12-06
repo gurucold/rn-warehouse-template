@@ -234,6 +234,8 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
         numberReason,
         numberHint,
         isCreateMode,
+        prefilledCustomerId = null,
+        returnToCaller = false,
         isChanged: editChanged,
         invoicedNumber,
         updateHeaderField,
@@ -334,15 +336,24 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     // form, does not), the supervisor once it is not the signed-in user the form filled in. Lines or photos count too.
     const { userProfile } = useAppSelector((state) => state.auth);
     const supervisorChanged = !!header.supervisor_id && header.supervisor_id !== userProfile?.id;
+    const customerEntered = !!header.customer_id && header.customer_id !== prefilledCustomerId;
     const hasEnteredData = !!(
-        dispNoTyped || dateChosenByUser || header.customer_id || header.registration || header.note || supervisorChanged || (items?.length ?? 0) > 0 || (images?.length ?? 0) > 0
+        dispNoTyped || dateChosenByUser || customerEntered || header.registration || header.note || supervisorChanged || (items?.length ?? 0) > 0 || (images?.length ?? 0) > 0
     );
 
     // The X in the step header asks before it calls this, so there is no second question here.
     const handleCancel = () => {
         resetFormState();
         if (isCreateMode) {
-            router.replace('/dispatch');
+            if (returnToCaller) {
+                if (router.canGoBack()) {
+                    router.back();
+                } else {
+                    router.replace('/(tabs)/dispatch');
+                }
+            } else {
+                router.replace('/dispatch');
+            }
         } else {
             router.back();
         }
@@ -494,7 +505,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                 // one asks (X and Back) only when something was changed since it opened; with nothing changed Back goes back as before.
                 backOnFirstStep={
                     isCreateMode
-                        ? { hasData: hasEnteredData, exitRoute: '/(tabs)/dispatch' }
+                        ? { hasData: hasEnteredData, exitRoute: '/(tabs)/dispatch', ...(returnToCaller ? { onExit: handleCancel } : {}) }
                         : { hasData: editChanged, enabled: editChanged, exitRoute: '/(tabs)/dispatch' }
                 }
                 {...numberDate.indicator}

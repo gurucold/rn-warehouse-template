@@ -46,7 +46,7 @@ export type DispatchSaveForm = Pick<
   | 'getLoadedUpdatedAt'
   | 'reloadDispatch'
   | 'resetFormState'
->;
+> & Partial<Pick<UseDispatchFormReturn, 'returnToCaller'>>;
 
 export function useDispatchSave(form: DispatchSaveForm, id: string | undefined) {
   const {
@@ -57,6 +57,7 @@ export function useDispatchSave(form: DispatchSaveForm, id: string | undefined) 
     isCheckingAnswer,
     isReloading,
     isCreateMode,
+    returnToCaller = false,
     navigateToStep,
     submitForm,
     getLoadedUpdatedAt,
@@ -120,7 +121,15 @@ export function useDispatchSave(form: DispatchSaveForm, id: string | undefined) 
   const handleCancel = () => {
     resetFormState();
     if (isCreateMode) {
-      void router.replace('/dispatch');
+      if (returnToCaller) {
+        if (router.canGoBack()) {
+          void router.back();
+        } else {
+          void router.replace('/(tabs)/dispatch');
+        }
+      } else {
+        void router.replace('/dispatch');
+      }
     } else {
       void router.back();
     }

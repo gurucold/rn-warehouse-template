@@ -167,6 +167,16 @@ export interface DispatchFormState {
    * Cleared on customer change, resetForm, or consumption on step 2.
    */
   initialChooseGoodsGrnId?: string | null;
+  /**
+   * Customer id pre-filled by the calling screen (`prepareCreateForCustomer`, WH-481 / WH-498).
+   * Step 1 counts `header.customer_id` as user-entered only when it differs from this value.
+   */
+  prefilledCustomerId?: string | null;
+  /**
+   * True when the create-mode wizard was launched from another screen (GRN details or Order page via
+   * `prepareCreateForCustomer`, WH-481 / WH-498) so Back from step 1 and Close/Discard unwind back to the caller.
+   */
+  returnToCaller?: boolean;
 }
 
 // ============================================================================
