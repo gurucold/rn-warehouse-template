@@ -423,7 +423,7 @@ export const LotBottomSheet: React.FC<LotBottomSheetProps> = ({
             {/* Lot Header - Primary identifier */}
             <View style={styles.lotHeader}>
               <Text style={styles.lotTitle}>{lotDisplayText}</Text>
-              <View style={styles.headerBadges}>
+              <View style={styles.headerBadges} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                 {isOutOfStock && renderStatusTag('negative', 'alert-circle', tr('common.outOfStock'))}
                 {isAlreadyAdded && !isOutOfStock &&
                   renderStatusTag('informative', 'information', tr('dispatch.lotSheet.alreadyAdded'))}

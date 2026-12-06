@@ -85,7 +85,7 @@ function CustomerItemRateRowBase({ entry, onPress, testID, showDivider = true }:
         {lines.map((line, index) => <Text key={entry.bands[index].id} style={styles.line}>{line}</Text>)}
         {compare ? <Text style={styles.line} testID="default-is">{compare}</Text> : null}
         {tags.length > 0 ? (
-          <View style={styles.tags}>
+          <View style={styles.tags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
             {tags.map(tag => (
               <StatusTag key={tag.label} status={tag.informative ? 'informative' : 'neutral'} icon={tag.informative ? undefined : null} label={tag.label} />
             ))}

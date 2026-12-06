@@ -253,7 +253,11 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
                 <Text style={removed ? [styles.primary, { color: t.text.secondary }] : styles.primary}>{item.item_name}</Text>
                 {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
                 {stacked ? <Text style={styles.secondary}>{nb(tr('grn.stock.receivedCount', { quantity: formatNumber(item.qty) }))}</Text> : null}
-                {tag ? <StatusTag status={tag.status} label={tag.label} icon={tag.icon} style={own.tag} /> : null}
+                {tag ? (
+                  <View style={own.tag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                    <StatusTag status={tag.status} label={tag.label} icon={tag.icon} />
+                  </View>
+                ) : null}
                 <UnsentLotLines lotId={String(item.id)} removed={removed} />
               </>
             );

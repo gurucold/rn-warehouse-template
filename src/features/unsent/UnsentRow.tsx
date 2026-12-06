@@ -131,7 +131,7 @@ export const UnsentRow = memo(function UnsentRow({ row, divider, onOpen, onDelet
         {photoMissing ? problemLine(`unsent-row-photo-missing-${row.id}`, photoMissing) : null}
       </View>
       {row.tag !== null && tagLabel !== null ? (
-        <View style={styles.stack}>
+        <View style={styles.stack} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <StatusTag testID={`unsent-row-tag-${row.id}`} status={TAG_STATUS[row.tag]} label={tagLabel} wrap />
         </View>
       ) : null}

@@ -228,7 +228,7 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
 
           {/* A deactivated customer is said in the text column (it is about the customer, not the order) */}
           {deactivated ? (
-            <View style={styles.tagRow} testID="order-card-tags">
+            <View style={styles.tagRow} testID="order-card-tags" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
               <StatusTag status="neutral" label={translate('lists.order.statusDeactivated')} />
             </View>
           ) : null}
@@ -248,7 +248,11 @@ const OrderItemContent: React.FC<MemoizedOrderItemProps> = ({
             </>
           ) : null}
           {/* Empty and Dispatched show their tag; an open order with items has none (showTag) */}
-          {showTag ? <StatusTag status={statusConfig.kind} label={statusConfig.label} style={styles.valueTag} /> : null}
+          {showTag ? (
+            <View style={styles.valueTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status={statusConfig.kind} label={statusConfig.label} />
+            </View>
+          ) : null}
         </View>
         <View style={styles.attributeArea}>
           <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />

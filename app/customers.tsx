@@ -765,7 +765,11 @@ function FioriCustomerCard({ customer, busy, onPress, onToggleActive }: FioriCus
           <Text style={[styles.headline, !customer.active && styles.textInactive]} numberOfLines={2}>
             {customer.name}
           </Text>
-          {!customer.active && <StatusTag status="neutral" label={tr('customers.list.statusDeactivated')} />}
+          {!customer.active && (
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status="neutral" label={tr('customers.list.statusDeactivated')} />
+            </View>
+          )}
 
           {/* Subheadline - Contact Details */}
           <View style={styles.attributeStack}>

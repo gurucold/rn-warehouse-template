@@ -221,7 +221,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
                 <Text style={link ? table.link : table.primary}>{row.original.item_name}</Text>
                 {under ? (flatCard ? <DotLine style={table.secondary} text={under} /> : <Text style={table.secondary}>{nb(under)}</Text>) : null}
                 {!priced ? (
-                  <View style={own.tags}>
+                  <View style={own.tags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                     <StatusTag status="critical" label={t('grn.rates.noRateSet')} />
                   </View>
                 ) : null}

@@ -420,7 +420,11 @@ const InvoiceRow = memo(function InvoiceRow({ row, payments }: { row: StatementI
           <View style={styles.content}>
             <Text style={styles.title}>{title}</Text>
             <Text style={styles.subtitle}>{formatIndiaDate(row.inv_date)}</Text>
-            {payments ? <PaymentStatusTag status={row.payment_status} /> : null}
+            {payments && row.payment_status ? (
+              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <PaymentStatusTag status={row.payment_status} />
+              </View>
+            ) : null}
           </View>
           <View style={styles.right}>
             <Text style={styles.amount}>{rupees(row.total)}</Text>

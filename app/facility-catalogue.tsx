@@ -176,7 +176,9 @@ export default function FacilityCatalogueScreen() {
           {/* The tag sits under the text, not at the row's end, so a long member name keeps the width. */}
           {view && status ? (
             <View style={styles.statusLine}>
-              <StatusTag status={view.kind} label={status} testID={`catalogue-status-${item.id}`} />
+              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <StatusTag status={view.kind} label={status} testID={`catalogue-status-${item.id}`} />
+              </View>
               {lastSeen ? <Text style={styles.footnote} testID={`catalogue-last-seen-${item.id}`}>{lastSeen}</Text> : null}
             </View>
           ) : null}

@@ -550,7 +550,9 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
                 {typeLabel}
               </Text>
             </View>
-            {renderStatusTag(status.kind, status.icon, statusLabel)}
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              {renderStatusTag(status.kind, status.icon, statusLabel)}
+            </View>
           </View>
 
           {/* Range */}

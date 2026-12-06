@@ -153,7 +153,11 @@ const DuesRow = memo(function DuesRow({ row, basis, onOpen }: DuesRowProps) {
       >
         <View style={styles.content}>
           <Text style={styles.name}>{row.name}</Text>
-          {deactivated ? <StatusTag status="neutral" label={deactivated} /> : null}
+          {deactivated ? (
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status="neutral" label={deactivated} />
+            </View>
+          ) : null}
           {figures.map(([label, amount]) => (
             <View key={label} style={styles.figure}>
               <Text style={styles.figureLabel}>{label}</Text>

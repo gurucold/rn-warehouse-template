@@ -285,7 +285,11 @@ export const ReportCustomerCard: React.FC<ReportCustomerCardProps> = ({
           </View>
         ) : null}
         <FactLines facts={facts} style={styles.subtitle} numberOfLines={subtitleLines} />
-        {status && <StatusTag status={status.status} label={status.label} style={styles.status} />}
+        {status && (
+          <View style={styles.status} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <StatusTag status={status.status} label={status.label} />
+          </View>
+        )}
       </View>
 
       {/* C. Value */}

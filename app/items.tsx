@@ -820,8 +820,12 @@ function FioriItemCard({ item, noRate, busy = false, onPress, onToggleActive, on
           <Text style={[styles.headline, !item.active && styles.textInactive]} numberOfLines={2}>
             {itemWithPackaging(item.name, item.packaging)}
           </Text>
-          {!item.active && <StatusTag status="neutral" label={tr('common.deactivated')} />}
-          {noRate && <StatusTag status="critical" label={tr('items.list.noRateTag')} testID={`no-rate-tag-${item.id}`} />}
+          {!item.active || noRate ? (
+            <View style={styles.tagStack} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              {!item.active && <StatusTag status="neutral" label={tr('common.deactivated')} />}
+              {noRate && <StatusTag status="critical" label={tr('items.list.noRateTag')} testID={`no-rate-tag-${item.id}`} />}
+            </View>
+          ) : null}
 
           {/* Subheadline - Item Details */}
           <View style={styles.attributeStack}>
@@ -917,6 +921,9 @@ const makeStyles = (t: ThemeTokens) => ({
   cardContent: {
     flex: 1,
     marginRight: space.sm,
+    gap: space.xs,
+  },
+  tagStack: {
     gap: space.xs,
   },
   headline: {

@@ -540,7 +540,11 @@ export const StockItemCard: React.FC<StockItemCardProps> = ({
           <View style={styles.content}>
             <HighlightedText style={styles.title} numberOfLines={2} text={name} words={highlightWords} />
             <FactLines facts={facts} style={styles.subtitle} numberOfLines={2} />
-            {status ? <StatusTag status={status.status} label={status.label} style={styles.tag} /> : null}
+            {status ? (
+              <View style={styles.tag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <StatusTag status={status.status} label={status.label} />
+              </View>
+            ) : null}
             {shownMatch ? (
               <HighlightedText
                 style={styles.matchLine}

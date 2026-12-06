@@ -160,7 +160,11 @@ const SensorRow = memo(function SensorRow({ sensor }: { sensor: ReportSensor }) 
           <View style={styles.content}>
             <Text style={styles.title}>{sensor.name}</Text>
             {sensor.location ? <Text style={styles.subtitle}>{sensor.location}</Text> : null}
-            {sensor.active ? null : <StatusTag status="neutral" label={tr('common.deactivated')} />}
+            {sensor.active ? null : (
+              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <StatusTag status="neutral" label={tr('common.deactivated')} />
+              </View>
+            )}
           </View>
           <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
         </Pressable>

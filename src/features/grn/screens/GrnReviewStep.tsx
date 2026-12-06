@@ -2110,7 +2110,7 @@ const GrnReviewItemCell = React.memo(function GrnReviewItemCell({ item, weightTe
     <>
       <Text style={table.primaryStrong}>{item.item_name}</Text>
       {item.packaging ? <Text style={table.secondary} numberOfLines={1}>{item.packaging}</Text> : null}
-      <View style={styles.itemTags}>
+      <View style={styles.itemTags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {weightText !== null && <StatusTag wrap status="neutral" label={weightText} icon="weight-kilogram" />}
         {rack ? <StatusTag wrap status="neutral" label={rack} accessibilityLabel={tr('grn.item.rackWithValue', { rack })} icon="view-grid-outline" /> : null}
         {packageMark ? <StatusTag wrap status="neutral" label={packageMark} accessibilityLabel={tr('grn.item.markWithValue', { mark: packageMark })} icon="label-outline" /> : null}

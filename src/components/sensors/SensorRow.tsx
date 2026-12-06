@@ -131,7 +131,9 @@ export const SensorRow = React.memo(function SensorRow({ device, now }: SensorRo
           <Text style={styles.deviceLocation} numberOfLines={1}>
             {device.location}
           </Text>
-          <StatusTag status={status.kind} label={status.label} />
+          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <StatusTag status={status.kind} label={status.label} />
+          </View>
         </View>
         <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
       </View>

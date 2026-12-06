@@ -495,7 +495,11 @@ function Preview({ label, sublabel, spokenSublabel, value, status, onPress, acce
       </View>
       <View style={styles.previewRight}>
         <Text style={styles.previewValue}>{value}</Text>
-        {status ? <StatusTag status={status.kind} label={status.label} /> : null}
+        {status ? (
+          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <StatusTag status={status.kind} label={status.label} />
+          </View>
+        ) : null}
       </View>
       {onPress ? <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} /> : null}
     </>

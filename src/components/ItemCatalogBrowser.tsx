@@ -1150,7 +1150,9 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
               </Animated.Text>
               <Text style={styles.stockLabel}>{tr('orders.catalog.ofTotal', { total: formatPackages(item.original_quantity, item.packaging) })}</Text>
             </View>
-            <StatusTag status={stockStatus} label={stockWord} style={styles.statusBadge} />
+            <View style={styles.statusBadge} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status={stockStatus} label={stockWord} />
+            </View>
           </View>
         </View>
 

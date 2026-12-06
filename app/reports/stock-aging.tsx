@@ -506,9 +506,13 @@ function CustomerReport({ customerId, customerName, onChangeCustomer }: Customer
   );
 }
 
-/** Status tag with an age, in the colour, icon and words of the age's bucket. */
+/** Status tag with an age, in the colour, icon and words of the age's bucket (spoken by the row itself). */
 function AgeTag({ bucket, label }: { bucket: AgingBucketId; label: string }) {
-  return <StatusTag status={AGING_BUCKET_STATUS[bucket]} label={label} />;
+  return (
+    <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+      <StatusTag status={AGING_BUCKET_STATUS[bucket]} label={label} />
+    </View>
+  );
 }
 
 const grnTitle = (line: StockAgingLine) =>

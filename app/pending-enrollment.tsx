@@ -126,7 +126,9 @@ export default function PendingEnrollmentScreen() {
               <Text style={styles.facilityName} numberOfLines={2}>{facilityName}</Text>
               {facilityHost ? <Text style={styles.facilityHost} numberOfLines={1}>{facilityHost}</Text> : null}
             </View>
-            <StatusTag status={view.kind} label={statusLabel} icon={view.icon} />
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status={view.kind} label={statusLabel} icon={view.icon} />
+            </View>
           </View>
 
           {/* What happens next */}

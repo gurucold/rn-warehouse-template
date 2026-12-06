@@ -96,7 +96,7 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
 
       {/* State tags */}
       {(isEditing || lock !== null) && (
-        <View style={styles.tagRow}>
+        <View style={styles.tagRow} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           {isEditing && <StatusTag status="informative" label={tr('grn.item.editing')} icon="pencil-outline" />}
           {lock !== null && <StatusTag wrap status="critical" label={LOCK_TAG[lock]()} icon="lock-outline" />}
         </View>
@@ -104,7 +104,7 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
 
       {/* Row 2: details */}
       {(hasWeight || !!rack || !!packageMark || imageCount > 0) && (
-        <View style={styles.detailsRow}>
+        <View style={styles.detailsRow} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           {weightText !== null && <StatusTag status="neutral" label={weightText} icon="weight-kilogram" />}
           {!!rack && <StatusTag status="neutral" label={rack} accessibilityLabel={tr('grn.item.rackWithValue', { rack })} icon="view-grid-outline" />}
           {!!packageMark && <StatusTag status="neutral" label={packageMark} accessibilityLabel={tr('grn.item.markWithValue', { mark: packageMark })} icon="label-outline" />}

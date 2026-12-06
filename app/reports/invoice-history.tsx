@@ -778,7 +778,11 @@ const InvoiceCard = memo(function InvoiceCard({ invoice, words, showDate, paymen
         <View style={styles.figures}>
           <Text style={styles.amount}>{amount}</Text>
           <Text style={styles.amountLabel}>{items}</Text>
-          {status ? <StatusTag status={status.kind} label={status.label} /> : null}
+          {status ? (
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status={status.kind} label={status.label} />
+            </View>
+          ) : null}
         </View>
 
         <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />

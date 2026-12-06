@@ -256,7 +256,7 @@ export default function FacilitiesScreen() {
           {item.city ? <Text style={styles.city} numberOfLines={1}>{item.city}</Text> : null}
           {isOpening ? <Text style={styles.city}>{tr('central.facilities.opening', { facility: item.name })}</Text> : null}
         </View>
-        <View style={styles.cellEnd}>
+        <View style={styles.cellEnd} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <StatusTag status={view.kind} label={status} testID={`facility-status-${item.origin}`} />
         </View>
         {isOpening ? (

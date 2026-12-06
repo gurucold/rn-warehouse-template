@@ -589,7 +589,9 @@ export default function UserEditScreen() {
             {!!meta && <Text style={styles.searchResultMeta}>{meta}</Text>}
           </View>
           {assigned ? (
-            <StatusTag status="neutral" label={tr('users.edit.assignedTag')} icon="check" />
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status="neutral" label={tr('users.edit.assignedTag')} icon="check" />
+            </View>
           ) : (
             <Icon name="plus" size={iconSize.lg} color={t.brand.tint} />
           )}
@@ -733,7 +735,11 @@ export default function UserEditScreen() {
                 <View style={styles.flex}>
                   <Text style={styles.userName}>{displayName}</Text>
                   {showMobile && <Text style={styles.userMobile}>{formatMobile(user.mobile)}</Text>}
-                  {statusTag && <StatusTag status={statusTag.status} label={statusTag.label} style={styles.statusTag} />}
+                  {statusTag && (
+                    <View style={styles.statusTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                      <StatusTag status={statusTag.status} label={statusTag.label} />
+                    </View>
+                  )}
                 </View>
               </View>
             </View>
@@ -920,7 +926,11 @@ export default function UserEditScreen() {
                         accessibilityLabel={[customer.customer_name, deactivated ? tr('common.deactivated') : null, meta].filter(Boolean).join(', ')}
                       >
                         <Text style={styles.assignmentName}>{customer.customer_name}</Text>
-                        {deactivated && <StatusTag status="neutral" label={tr('common.deactivated')} style={styles.statusTag} />}
+                        {deactivated && (
+                          <View style={styles.statusTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                            <StatusTag status="neutral" label={tr('common.deactivated')} />
+                          </View>
+                        )}
                         {!!meta && <Text style={styles.assignmentMeta}>{meta}</Text>}
                       </View>
                       {canChangeAssignments && (
