@@ -29,7 +29,7 @@ import {
 } from '@/theme/tokens';
 import { avatarColors, avatarInitials } from '@/utils/avatar';
 import { formatMobile } from '@/utils/formatters';
-import { StatusTag } from '@/components/ui';
+import { Button, StatusTag } from '@/components/ui';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { t as tr } from '@/i18n';
 import { roleLabel as roleName } from '@/utils/roleLabel';
@@ -183,7 +183,7 @@ const UserProfileScreen: React.FC = () => {
           />
         </SettingsSection>
 
-        {/* Account: Signed-in devices (WH-432), then the actions of useAccountActions, then deleting the account (WH-431) */}
+        {/* Account: Signed-in devices (WH-432), then the actions of useAccountActions; deletion is in its own section below (WH-505). */}
         <SettingsSection title={tr('settings.account.title')} footer={copySpace} testID="settings-section-account">
           {Boolean(userProfile?.id) && backendHasFeature('ownSessions') ? (
             <SettingsRow
@@ -212,24 +212,32 @@ const UserProfileScreen: React.FC = () => {
               onPress={() => account.request(action.id)}
               showChevron={false}
               destructive={action.destructive}
-              last={!account.deletion.available && index === account.actions.length - 1}
+              last={index === account.actions.length - 1}
             />
           ))}
-          {/* Not offered to a profile without a mobile number: the final step asks for it. */}
-          {account.deletion.available ? (
-            <SettingsRow
-              testID="account-delete"
-              icon="trash-can-outline"
-              label={account.deletion.label}
-              subtitle={account.deletion.checking ? tr('common.checking') : account.deletion.subtitle}
-              onPress={account.deletion.open}
-              busy={account.deletion.checking}
-              showChevron={false}
-              destructive
-              last
-            />
-          ) : null}
         </SettingsSection>
+
+        {/* Deleting the account: its own section at the end, apart from Leave / Sign out (WH-505). */}
+        {/* Not offered to a profile without a mobile number: the final step asks for it. */}
+        {account.deletion.available ? (
+          <View style={styles.dangerSection} testID="profile-section-delete">
+            <Button
+              testID="account-delete"
+              type="secondary"
+              variant="negative"
+              size="fullWidth"
+              leftIcon="trash-can-outline"
+              onPress={account.deletion.open}
+              loading={account.deletion.checking}
+              loadingText={tr('common.checking')}
+              style={styles.deleteButton}
+              labelWraps
+            >
+              {account.deletion.label}
+            </Button>
+            <Text style={styles.dangerNote}>{account.deletion.subtitle}</Text>
+          </View>
+        ) : null}
 
         <AppVersionFooter />
       </ScrollView>
@@ -351,11 +359,11 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   keyValueLabel: {
     ...typography.body,
-    color: t.text.primary,
+    color: t.text.secondary,
   },
   keyValueValue: {
     ...typography.body,
-    color: t.text.secondary,
+    color: t.text.primary,
     textAlign: 'right' as const,
     flex: 1,
     marginLeft: space.lg,
@@ -366,6 +374,20 @@ const makeStyles = (t: ThemeTokens) => ({
     marginLeft: 0,
     marginTop: space.xs,
     textAlign: 'left' as const,
+  },
+
+  dangerSection: {
+    marginHorizontal: layout.marginCompact,
+    marginBottom: space.xxl,
+    gap: space.sm,
+  },
+  deleteButton: {
+    paddingVertical: space.sm,
+  },
+  dangerNote: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: space.lg,
   },
 });
 
