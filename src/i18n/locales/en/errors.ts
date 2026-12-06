@@ -133,6 +133,8 @@ export const errors = {
     otpIncorrectOrExpired: 'The code is incorrect or has expired. Please try again or request a new code.',
     tooManyAttempts: 'Too many attempts. Please wait a few minutes before trying again.',
     verificationRequired: 'Verification required. Please try again.',
+    sessionChanged: 'Your session changed. Sign in again and try once more.',
+    warehouseNotVerified: "Couldn't verify this warehouse. Check your warehouse and connection, then try again.",
     network: 'Check your connection and try again.',
     timeoutNotSaved: 'The server took too long and nothing was saved. Try again.',
     timeoutWrite: 'No answer from the server. It may have been saved. Pull down to check.',

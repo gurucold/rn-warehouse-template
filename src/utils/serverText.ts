@@ -22,6 +22,9 @@ const REASONS: [RegExp, TranslationKey][] = [
   // Business state (server migrations 80, 82 and 83). Both are also worded in English (see APP_WORDED).
   [/^this business is deactivated\. activate it in customers to receive new goods\.?$/, 'errors.parsed.businessDeactivated'],
   [/^business is not active\.?$/, 'errors.parsed.businessNotActive'],
+  // Gated fetch / download refusals (WH-208). Both are also worded in English (see APP_WORDED).
+  [/^session changed$/, 'errors.parsed.sessionChanged'],
+  [/^warehouse identity verification required$/, 'errors.parsed.warehouseNotVerified'],
   // An access token the server found expired (PostgREST: 401 "JWT expired", PGRST301 / PGRST303; the edge functions' own sentence).
   [/session expired|not authenticated|authentication required|invalid refresh token|jwt expired|invalid or expired access token/, 'errors.code.sessionExpired'],
   [
@@ -80,6 +83,8 @@ const REASONS: [RegExp, TranslationKey][] = [
 const APP_WORDED: TranslationKey[] = [
   'errors.parsed.businessDeactivated',
   'errors.parsed.businessNotActive',
+  'errors.parsed.sessionChanged',
+  'errors.parsed.warehouseNotVerified',
   'errors.pdf.tooManyLines',
   'errors.pdf.tooManyPages',
   'errors.pdf.changedWhilePrinting',
@@ -89,6 +94,8 @@ const APP_WORDED: TranslationKey[] = [
 /** Sentences the app wrote itself that may reach serverText again; they would look like developer text ("violates"). */
 const APP_OWN_TEXT: TranslationKey[] = [
   'errors.code.businessRuleViolation',
+  'errors.parsed.sessionChanged',
+  'errors.parsed.warehouseNotVerified',
   'errors.parsed.network',
   'errors.parsed.timeoutWrite',
   'errors.parsed.timeoutWriteForm',

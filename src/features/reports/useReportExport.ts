@@ -243,6 +243,8 @@ function shareFailureText(reason: string | undefined): string {
     t('errors.network.noInternet'),
     t('errors.network.notReachable'),
     t('errors.network.requestTimedOut'),
+    t('errors.parsed.sessionChanged'),
+    t('errors.parsed.warehouseNotVerified'),
   ];
   return reason && shown.includes(reason) ? reason : t('common.checkConnection');
 }

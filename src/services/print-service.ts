@@ -314,10 +314,14 @@ async function sendPrintJob(
     return { ...data, ...(data.duplicate === true ? { success: true } : {}), status: response.status };
   } catch (error) {
     log.error(`${operation} failed`);
+    const message = failureTextForPeople(error, t('errors.print.submitFailed'));
+    const isSessionOrVerification =
+      message === t('errors.parsed.sessionChanged') ||
+      message === t('errors.parsed.warehouseNotVerified');
     return {
       success: false,
-      kind: 'connection',
-      error: failureTextForPeople(error, t('errors.print.submitFailed')),
+      kind: isSessionOrVerification ? 'other' : 'connection',
+      error: message,
     };
   }
 }
