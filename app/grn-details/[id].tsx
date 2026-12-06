@@ -412,9 +412,10 @@ function GRNDetailScreen() {
     setRatesNeedServer(result.needsServer?.includes('rates') === true);
   }, []);
 
-  // WH-490: when what is shown was loaded (a ref: a good read alone draws nothing), and, once a pull has failed since,
-  // the time the strip under the tabs names; null while there is no strip.
+  // WH-490: when what is shown was loaded (a ref: a good read alone draws nothing), which route id is on screen,
+  // and, once a reload or pull has failed since, the time the strip under the tabs names; null while there is no strip.
   const loadedAtRef = useRef<number | null>(null);
+  const loadedGrnIdRef = useRef<string | null>(null);
   const [staleSince, setStaleSince] = useState<number | null>(null);
 
   // Fetch GRN details
@@ -438,29 +439,40 @@ function GRNDetailScreen() {
         return;
       }
 
-      noteReadSource(result);
       if (result.success && result.data) {
+        noteReadSource(result);
         showGrnRead(result, controller);
+        loadedGrnIdRef.current = result.data.grn ? id : null;
         loadedAtRef.current = Date.now();
         setStaleSince(null);
       } else if (result.notFound || (isCustomer && result.refused)) {
         // The server answered that there is no such GRN (or, for a customer account, refused access to it):
         // the page says so, not "couldn't load".
+        loadedGrnIdRef.current = null;
         setData(null);
         setError(null);
+        setStaleSince(null);
+      } else if (loadedGrnIdRef.current === id) {
+        setStaleSince(loadedAtRef.current ?? Date.now());
       } else {
+        loadedGrnIdRef.current = null;
         setData(null);
         setError(loadFailureText(result.error, tr('common.checkConnection')));
+        setStaleSince(null);
       }
     } catch (err) {
-      if (isAbortError(err)) {
+      if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       log.error('Exception', loggableError(err));
-      setData(null);
-      setError(
-        tr('grn.details.loadFailedConnection')
-      );
+      if (loadedGrnIdRef.current === id) {
+        setStaleSince(loadedAtRef.current ?? Date.now());
+      } else {
+        loadedGrnIdRef.current = null;
+        setData(null);
+        setError(tr('grn.details.loadFailedConnection'));
+        setStaleSince(null);
+      }
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -694,8 +706,10 @@ function GRNDetailScreen() {
     if (!result.success || !result.data) {
       if (result.notFound || (isCustomer && result.refused)) {
         // Deleted meanwhile (or no longer the customer's): the page's own state for that.
+        loadedGrnIdRef.current = null;
         setData(null);
         setError(null);
+        setStaleSince(null);
       } else {
         setStaleSince(loadedAtRef.current ?? Date.now());
       }
@@ -720,6 +734,7 @@ function GRNDetailScreen() {
     if (history) pulledDataRef.current = result.data;
     noteReadSource(result);
     showGrnRead(result, controller);
+    loadedGrnIdRef.current = result.data.grn ? id : null;
     if (!carried) setPulledSummaries({ read: grn.invoices_summary, grnId: grn.id, summaries: known });
     if (rows && known) {
       invoiceRequestKey.current = null;
