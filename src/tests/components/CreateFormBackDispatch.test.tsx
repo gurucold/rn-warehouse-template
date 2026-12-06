@@ -30,6 +30,8 @@ const mockForm = {
   isLoading: false,
   isGeneratingNumber: false,
   isCreateMode: true,
+  prefilledCustomerId: null as string | null,
+  returnToCaller: false,
   isChanged: false,
   updateHeaderField: jest.fn(),
   updateHeaderFields: jest.fn(),
@@ -86,7 +88,10 @@ beforeEach(() => {
   mockForm.dispNoTyped = false;
   mockForm.dateChosenByUser = false;
   mockForm.isCreateMode = true;
+  mockForm.prefilledCustomerId = null;
+  mockForm.returnToCaller = false;
   mockForm.isChanged = false;
+  jest.mocked(router.canGoBack).mockReturnValue(true);
   resetSheetBack();
   back = installHardwareBack();
 });
@@ -343,5 +348,107 @@ describe('Step 1 of a dispatch that is being edited', () => {
     expect(ownDialogs()).toHaveLength(0);
     expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
     expect(router.back).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Step 1 opened from another screen via prepareCreateForCustomer (WH-481)', () => {
+  beforeEach(() => {
+    mockForm.isCreateMode = true;
+    mockForm.prefilledCustomerId = 'c1';
+    mockForm.returnToCaller = true;
+    mockForm.header.customer_id = 'c1';
+    mockForm.header.customer_name = 'Example Traders';
+  });
+
+  it('Back resets form and returns to caller via router.back() with no Discard alert when nothing else was entered', async () => {
+    await show();
+
+    expect(await pressBack()).toBe(true);
+
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(ownDialogs()).toHaveLength(0);
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('Close (X) resets form and returns to caller via router.back() with no Discard alert when nothing else was entered', async () => {
+    await show();
+
+    await pressX();
+
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(ownDialogs()).toHaveLength(0);
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('falls back to router.replace("/(tabs)/dispatch") on Back and X when router.canGoBack() is false', async () => {
+    jest.mocked(router.canGoBack).mockReturnValue(false);
+    await show();
+
+    expect(await pressBack()).toBe(true);
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/dispatch');
+
+    jest.mocked(router.replace).mockClear();
+    mockForm.resetFormState.mockClear();
+
+    await pressX();
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/dispatch');
+  });
+
+  it('changing customer_id to a different customer prompts "Discard this dispatch?" and Discard returns to caller', async () => {
+    mockForm.header.customer_id = 'c2';
+    mockForm.header.customer_name = 'Another Traders';
+    await show();
+
+    expect(await pressBack()).toBe(true);
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(question()).toEqual(DISCARD_QUESTION);
+    expect(mockForm.resetFormState).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+
+    await answer('Discard dispatch');
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('entering another field (vehicle registration) prompts "Discard this dispatch?" on Back and X, and Discard returns to caller', async () => {
+    mockForm.header.registration = 'GJ01XX0000';
+    await show();
+
+    await pressX();
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(question()).toEqual(DISCARD_QUESTION);
+    expect(mockForm.resetFormState).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+
+    await answer('Discard dispatch');
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('entering another field and confirming Discard falls back to /(tabs)/dispatch when canGoBack() is false', async () => {
+    jest.mocked(router.canGoBack).mockReturnValue(false);
+    mockForm.header.registration = 'GJ01XX0000';
+    await show();
+
+    expect(await pressBack()).toBe(true);
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(question()).toEqual(DISCARD_QUESTION);
+
+    await answer('Discard dispatch');
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/dispatch');
   });
 });

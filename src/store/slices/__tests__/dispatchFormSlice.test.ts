@@ -219,3 +219,81 @@ describe('dispatch form changed since it was loaded (WH-264)', () => {
     jest.dontMock('@/utils/vehicleNumber');
   });
 });
+
+// WH-481 / WH-498: prefilled customer & returnToCaller lifecycle
+describe('prefilled customer and returnToCaller lifecycle (WH-481)', () => {
+  const load = () => require('../dispatchFormSlice') as Slice;
+  const header = {
+    disp_no: 'D0042', disp_date: '2026-10-01', registration: '', customer_id: 'c-other', customer_name: 'Other Traders',
+    supervisor_id: 's1', note: '',
+  };
+
+  it('defaults prefilledCustomerId to null and returnToCaller to false', () => {
+    const slice = load();
+    const state = slice.default(undefined, slice.resetForm());
+    expect(state.prefilledCustomerId).toBeNull();
+    expect(state.returnToCaller).toBe(false);
+    expect(slice.selectPrefilledCustomerId({ dispatchForm: state })).toBeNull();
+    expect(slice.selectReturnToCaller({ dispatchForm: state })).toBe(false);
+  });
+
+  it('prepareCreateForCustomer sets prefilledCustomerId & returnToCaller: true, and clearInitialChooseGoodsGrn preserves them', () => {
+    const slice = load();
+    let state = slice.default(
+      undefined,
+      slice.prepareCreateForCustomer({ customerId: 'c1', customerName: 'Example Traders', initialGrnId: 'g1' })
+    );
+
+    expect(state.header.customer_id).toBe('c1');
+    expect(state.header.customer_name).toBe('Example Traders');
+    expect(state.initialChooseGoodsGrnId).toBe('g1');
+    expect(state.prefilledCustomerId).toBe('c1');
+    expect(state.returnToCaller).toBe(true);
+    expect(slice.selectPrefilledCustomerId({ dispatchForm: state })).toBe('c1');
+    expect(slice.selectReturnToCaller({ dispatchForm: state })).toBe(true);
+
+    state = slice.default(state, slice.clearInitialChooseGoodsGrn());
+    expect(state.initialChooseGoodsGrnId).toBeNull();
+    expect(state.prefilledCustomerId).toBe('c1');
+    expect(state.returnToCaller).toBe(true);
+    expect(slice.selectPrefilledCustomerId({ dispatchForm: state })).toBe('c1');
+    expect(slice.selectReturnToCaller({ dispatchForm: state })).toBe(true);
+  });
+
+  it('resetForm, resetFormData, loadDispatchData, reloadDispatchData, and loadFromOrder clear prefilledCustomerId and returnToCaller', () => {
+    const slice = load();
+    const prepared = slice.default(
+      undefined,
+      slice.prepareCreateForCustomer({ customerId: 'c1', customerName: 'Example Traders', initialGrnId: 'g1' })
+    );
+
+    const clearedByReset = slice.default(prepared, slice.resetForm());
+    expect(clearedByReset.prefilledCustomerId).toBeNull();
+    expect(clearedByReset.returnToCaller).toBe(false);
+
+    const clearedByResetData = slice.default(prepared, slice.resetFormData());
+    expect(clearedByResetData.prefilledCustomerId).toBeNull();
+    expect(clearedByResetData.returnToCaller).toBe(false);
+
+    const clearedByLoadData = slice.default(
+      prepared,
+      slice.loadDispatchData({ dispatchId: 'd1', header: header as never, items: [] })
+    );
+    expect(clearedByLoadData.prefilledCustomerId).toBeNull();
+    expect(clearedByLoadData.returnToCaller).toBe(false);
+
+    const clearedByReload = slice.default(
+      prepared,
+      slice.reloadDispatchData({ dispatchId: 'd1', header: header as never, items: [] })
+    );
+    expect(clearedByReload.prefilledCustomerId).toBeNull();
+    expect(clearedByReload.returnToCaller).toBe(false);
+
+    const clearedByOrder = slice.default(
+      prepared,
+      slice.loadFromOrder({ header: { customer_id: 'c2', customer_name: 'Order Customer' }, items: [], source_order_id: 'o1' })
+    );
+    expect(clearedByOrder.prefilledCustomerId).toBeNull();
+    expect(clearedByOrder.returnToCaller).toBe(false);
+  });
+});

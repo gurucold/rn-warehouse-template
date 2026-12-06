@@ -17,7 +17,7 @@
  */
 import React from 'react';
 import { configureStore, type UnknownAction } from '@reduxjs/toolkit';
-import { render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import authReducer, { setUserProfile } from '@/store/slices/authSlice';
 import * as dispatchFormSliceModule from '@/store/slices/dispatchFormSlice';
@@ -55,6 +55,7 @@ let mockRpcHandlers: Record<string, (args: Record<string, unknown>) => Promise<{
 
 const chooseGoodsPropsCalls: Array<Record<string, unknown>> = [];
 const itemCatalogPropsCalls: Array<Record<string, unknown>> = [];
+let lastStepIndicatorOnCancel: (() => void) | undefined;
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockSearchParams,
@@ -64,7 +65,7 @@ jest.mock('expo-router', () => ({
       return <StackScreenMock {...props} />;
     },
   },
-  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() },
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   useFocusEffect: jest.fn(),
 }));
@@ -190,7 +191,13 @@ jest.mock('@/hooks/useBelowCopyBar', () => ({
 }));
 jest.mock('react-native-keyboard-aware-scroll-view', () => ({ KeyboardAwareScrollView: 'KeyboardAwareScrollView' }));
 jest.mock('react-native-paper-dates', () => ({ DatePickerModal: () => null }));
-jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: () => null, dispatchSteps: () => [] }));
+jest.mock('@/components/DispatchStepIndicator', () => ({
+  DispatchStepIndicator: (props: { onCancel?: () => void }) => {
+    lastStepIndicatorOnCancel = props.onCancel;
+    return null;
+  },
+  dispatchSteps: () => [],
+}));
 jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
 jest.mock('@/components/DocumentSuccessDialog', () => ({ DocumentSuccessDialog: () => null }));
@@ -248,6 +255,8 @@ interface ContractDispatchFormState {
   items: unknown[];
   source_order_id?: string | null;
   initialChooseGoodsGrnId?: string | null;
+  prefilledCustomerId?: string | null;
+  returnToCaller?: boolean;
 }
 
 type ContractChooseGoodsProps = React.ComponentProps<typeof ChooseGoodsSheet> & {
@@ -292,6 +301,8 @@ const catalogItem = (id: string, name: string, grId: string, grNo: string) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(router.canGoBack).mockReturnValue(true);
+  lastStepIndicatorOnCancel = undefined;
   chooseGoodsPropsCalls.length = 0;
   itemCatalogPropsCalls.length = 0;
   mockRpcCalls.length = 0;
@@ -351,6 +362,8 @@ describe('criterion 4: dispatch slice, DispatchItemsStep auto-open, and ChooseGo
     expect(next.header.customer_id).toBe(CUSTOMER);
     expect(next.header.customer_name).toBe('Fictional Traders');
     expect(next.initialChooseGoodsGrnId).toBe('g1');
+    expect(next.prefilledCustomerId).toBe(CUSTOMER);
+    expect(next.returnToCaller).toBe(true);
   });
 
   it('DispatchItemsStep in create mode auto-opens ChooseGoodsSheet with initialOpenGrnId and calls clearInitialChooseGoodsGrn()', async () => {
@@ -364,6 +377,17 @@ describe('criterion 4: dispatch slice, DispatchItemsStep auto-open, and ChooseGo
       expect(chooseGoodsPropsCalls.some(p => p.isVisible === true && p.initialOpenGrnId === 'g1')).toBe(true);
     });
     expect(dispatchState().initialChooseGoodsGrnId).toBeNull();
+    expect(dispatchState().prefilledCustomerId).toBe(CUSTOMER);
+    expect(dispatchState().returnToCaller).toBe(true);
+
+    // Real useDispatchForm exposes returnToCaller: true so cancelling step 2 unwinds to caller.
+    await act(async () => {
+      lastStepIndicatorOnCancel?.();
+    });
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(dispatchState().returnToCaller).toBe(false);
+    expect(dispatchState().prefilledCustomerId).toBeNull();
   });
 
   it('ChooseGoodsSheet expands the matching GRN card when initialOpenGrnId is present without ticking or adding any lot', async () => {
