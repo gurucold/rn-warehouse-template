@@ -9,6 +9,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getActiveOperatorServer } from '@/config/operatorServer';
+import { subscribeCopyChanges } from '@/features/phone-copy/copyChanges';
+import { waitForSyncAfterWrite } from '@/features/phone-copy/syncEngine';
 import { listActiveItems, listAllRates, listItemRates } from '@/services/item-pricing-service';
 import { useAppSelector } from '@/store/hooks';
 import type { ActiveItem, ItemStoragePrice } from '@/types/item-pricing.types';
@@ -30,15 +32,24 @@ let inFlightAll: Promise<void> | null = null;
 let inFlightKey: string | null = null;
 /** Bumped by every new full load and by clearItemRatesCache: a load that is no longer the latest drops its result. */
 let loadSeq = 0;
+/** Bumped by every after-write reload and by clearItemRatesCache so superseded waits drop out. */
+let afterWriteSeq = 0;
+/** After-write reloads waiting for sync; intermediate copy-change events wait for the final reload. */
+let pendingAfterWrite = 0;
 /** A read of one item in flight, and how many changes of that item had been announced when it began. */
 const inFlightItem = new Map<string, { promise: Promise<ItemStoragePrice[]>; changes: number }>();
 const subscribers = new Set<() => void>();
 let unsubscribeChanges: (() => void) | null = null;
+let unsubscribeCopyChanges: (() => void) | null = null;
 
 const emit = () => subscribers.forEach(fn => fn());
 const subscribe = (fn: () => void) => {
   subscribers.add(fn);
-  return () => { subscribers.delete(fn); };
+  ensureChangeListeners();
+  return () => {
+    subscribers.delete(fn);
+    if (subscribers.size === 0) stopChangeListeners();
+  };
 };
 
 /** Forget what was loaded (sign-out, facility change, tests). */
@@ -47,8 +58,11 @@ export function clearItemRatesCache(): void {
   inFlightAll = null;
   inFlightKey = null;
   loadSeq += 1;
+  afterWriteSeq += 1;
+  pendingAfterWrite = 0;
   inFlightItem.clear();
   appliedRead.clear();
+  if (subscribers.size === 0) stopChangeListeners();
   emit();
 }
 
@@ -76,11 +90,60 @@ function loadAllFor(key: string, fresh = false): Promise<void> {
   return inFlightAll;
 }
 
-/** Read the whole cache again when something changed the set of active items (a deactivate or delete elsewhere). */
-export function reloadItemRatesCache(): Promise<void> {
-  const key = snapshot?.key;
-  // Always a new load: one already running may have begun before the change that made this call.
-  return key ? loadAllFor(key, true).catch(() => { /* the screens keep the older data */ }) : Promise.resolve();
+export interface ActiveItemChange {
+  item: ActiveItem;
+  active: boolean;
+  /** 'standard' when activating gave the item the facility's standard rate. */
+  rateSource?: string;
+}
+
+export interface ReloadItemRatesOptions {
+  /** Wait for an online write's after-write sync before reading the rates cache again. */
+  afterWrite?: boolean;
+  /** Optimistically apply an item's activate or deactivate change to the cache immediately. */
+  activeChange?: ActiveItemChange;
+}
+
+function applyActiveChange({ item, active, rateSource }: ActiveItemChange): void {
+  if (!snapshot) return;
+  if (!active || rateSource === 'standard') {
+    // Deactivating drops the item from active items; activating with a new standard rate waits for synced rate rows so "No rate" does not flash.
+    const nextItems = snapshot.items.filter(i => i.id !== item.id);
+    if (nextItems.length !== snapshot.items.length) {
+      snapshot = { ...snapshot, items: nextItems };
+      emit();
+    }
+    return;
+  }
+  const existingIndex = snapshot.items.findIndex(i => i.id === item.id);
+  const nextItems =
+    existingIndex >= 0
+      ? snapshot.items.map(i => (i.id === item.id ? item : i))
+      : [...snapshot.items, item].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  snapshot = { ...snapshot, items: nextItems };
+  emit();
+}
+
+/** Read the whole cache again when something changed the set of active items (a deactivate, activate, or delete). */
+export function reloadItemRatesCache(options?: ReloadItemRatesOptions): Promise<void> {
+  if (options?.activeChange) applyActiveChange(options.activeChange);
+  if (!options?.afterWrite) {
+    const key = snapshot?.key ?? inFlightKey;
+    // Always a new load: one already running may have begun before the change that made this call.
+    return key ? loadAllFor(key, true).catch(() => { /* the screens keep the older data */ }) : Promise.resolve();
+  }
+  const initialKey = snapshot?.key ?? inFlightKey;
+  const seq = ++afterWriteSeq;
+  pendingAfterWrite += 1;
+  return waitForSyncAfterWrite()
+    .finally(() => {
+      pendingAfterWrite = Math.max(0, pendingAfterWrite - 1);
+    })
+    .then(() => {
+      if (seq !== afterWriteSeq) return undefined;
+      const key = snapshot?.key ?? inFlightKey ?? initialKey;
+      return key ? loadAllFor(key, true).catch(() => { /* the screens keep the older data */ }) : undefined;
+    });
 }
 
 /** The next screen that opens reads everything again (a save elsewhere changed which items have a rate). */
@@ -119,21 +182,34 @@ let readSeq = 0;
 const mergeItemRows = (rates: ItemStoragePrice[], itemId: string, rows: ItemStoragePrice[]) =>
   [...rates.filter(r => r.item_id !== itemId), ...rows];
 
-function ensureChangeListener() {
-  if (unsubscribeChanges) return;
-  unsubscribeChanges = subscribeRatesChanged(itemId => {
+function stopChangeListeners(): void {
+  unsubscribeChanges?.();
+  unsubscribeChanges = null;
+  unsubscribeCopyChanges?.();
+  unsubscribeCopyChanges = null;
+}
+
+function ensureChangeListeners(): void {
+  unsubscribeChanges ??= subscribeRatesChanged(itemId => {
     const base = snapshot;
     if (!base) return;
     const seq = ++readSeq;
     fetchItemRows(itemId)
       .then(rows => {
-        if (!snapshot || snapshot.key !== base.key) return;
+        if (snapshot?.key !== base.key) return;
         if ((appliedRead.get(itemId) ?? 0) > seq) return;
         appliedRead.set(itemId, seq);
         snapshot = { ...snapshot, rates: mergeItemRows(snapshot.rates, itemId, rows) };
         emit();
       })
       .catch(() => { /* the screen keeps older rates; the next refresh shows the failure */ });
+  });
+  unsubscribeCopyChanges ??= subscribeCopyChanges(({ kinds }) => {
+    if (pendingAfterWrite > 0) return;
+    if (!kinds.has('items') && !kinds.has('item_storage_prices')) return;
+    const key = snapshot?.key ?? inFlightKey;
+    if (!key) return;
+    void loadAllFor(key, true).catch(() => { /* the screens keep the older data */ });
   });
 }
 
@@ -188,7 +264,7 @@ export function useItemRates(): UseItemRatesResult {
   }, [key, refresh]);
 
   useEffect(() => {
-    ensureChangeListener();
+    ensureChangeListeners();
     // A screen that opens reads the rates again (shown cache stays on screen meanwhile); only the Items focus effect waits for them to be old.
     void refresh();
     // Once per mount and facility.

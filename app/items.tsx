@@ -110,6 +110,14 @@ interface ListState {
 /** The records of the phone copy the list's rows are made of (WH-348). */
 const ITEM_KINDS: ReadonlySet<EntityName> = new Set<EntityName>(['items']);
 
+/** Maps a list item row to the cached active-item shape held by useItemRates. */
+const toActiveItem = (item: Pick<ItemListItem, 'id' | 'name' | 'packaging' | 'description'>): ActiveItem => ({
+  id: item.id,
+  name: item.name,
+  packaging: item.packaging ?? null,
+  description: item.description ?? null,
+});
+
 /** The cached active items that match the search text (name, packaging or description), as list rows. */
 function matchingItems(items: ActiveItem[], search: string): ItemListItem[] {
   const needle = search.trim().toLowerCase();
@@ -277,7 +285,7 @@ export default function ItemsScreen() {
         // when the item page already did (its own change) after this item was opened.
         const active = fresh.active ?? true;
         const differs = cached ? !active || cached.name !== fresh.name : active;
-        if (canSeeRates && differs && itemRatesLoadedAt() < openedAt.current) void reloadItemRatesCache();
+        if (canSeeRates && differs && itemRatesLoadedAt() < openedAt.current) void reloadItemRatesCache({ afterWrite: true });
       } else if (result.code === 'NOT_FOUND') {
         // Deleted (here or by someone else): the row goes.
         setState((prev) =>
@@ -285,7 +293,12 @@ export default function ItemsScreen() {
             ? { ...prev, data: prev.data.filter((row) => row.id !== itemId), totalCount: Math.max(0, prev.totalCount - 1) }
             : prev
         );
-        if (canSeeRates) void reloadItemRatesCache();
+        if (canSeeRates) {
+          void reloadItemRatesCache({
+            afterWrite: true,
+            activeChange: { item: { id: itemId, name: '', packaging: null, description: null }, active: false },
+          });
+        }
       }
       // A failed read leaves the row as it is; pull to refresh reads the list again.
     },
@@ -399,12 +412,19 @@ export default function ItemsScreen() {
             ),
           }));
           // The strip's count and the cached items follow the change.
-          if (canSeeRates) void reloadItemRatesCache();
+          if (canSeeRates) {
+            void reloadItemRatesCache({
+              afterWrite: true,
+              activeChange: { item: toActiveItem(item), active: !currentActive, rateSource: result.rateSource },
+            });
+          }
         } else if (result.code === 'NOT_FOUND') {
           // Deleted by someone else: the row goes.
           showAlert(failTitle, tr('items.form.someoneDeleted'), [{ text: tr('common.ok') }]);
           setState((prev) => ({ ...prev, data: prev.data.filter((row) => row.id !== itemId), totalCount: Math.max(0, prev.totalCount - 1) }));
-          if (canSeeRates) void reloadItemRatesCache();
+          if (canSeeRates) {
+            void reloadItemRatesCache({ afterWrite: true, activeChange: { item: toActiveItem(item), active: false } });
+          }
         } else {
           // Show error to user
           showAlert(failTitle, serverText(result, tr('items.list.tryAgainInAMoment'), { write: true }), [{ text: tr('common.ok') }]);
@@ -463,7 +483,9 @@ export default function ItemsScreen() {
               data: prev.data.filter((i) => i.id !== item.id),
               totalCount: Math.max(0, prev.totalCount - 1),
             }));
-            if (canSeeRates) void reloadItemRatesCache();
+            if (canSeeRates) {
+              void reloadItemRatesCache({ afterWrite: true, activeChange: { item: toActiveItem(item), active: false } });
+            }
           },
           onDeactivate: () => handleToggleActive(item, true),
           onUnconfirmed: () => handleRefresh(),

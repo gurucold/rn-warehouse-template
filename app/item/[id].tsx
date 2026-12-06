@@ -109,7 +109,19 @@ export default function ItemPage() {
           if (active) showActivatedToast(shown.name, result.rateSource);
           else showDeactivatedToast(shown.name);
           // The rates held list active items only: read them again so the Items list and the strip follow.
-          void reloadItemRatesCache();
+          void reloadItemRatesCache({
+            afterWrite: true,
+            activeChange: {
+              item: {
+                id: shown.id,
+                name: shown.name,
+                packaging: shown.packaging ?? null,
+                description: shown.description ?? null,
+              },
+              active,
+              rateSource: result.rateSource,
+            },
+          });
         } else if (result.code === 'NOT_FOUND') {
           setItem(null);
           setNotFound(true);
