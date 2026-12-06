@@ -5,7 +5,7 @@
  * Fictional data only.
  */
 import React from 'react';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import DispatchDetailScreen from '../../../app/dispatch-details/[id]';
 import InvoiceDetailScreen from '../../../app/invoice-details/[id]';
@@ -172,6 +172,39 @@ describe.each(['grn', 'dispatch'] as const)('%s details: a failed pull (WH-490)'
     await mount(page);
     await pull();
     expect(screen.queryByText(STRIP[page])).not.toBeOnTheScreen();
+  });
+});
+
+describe.each([['grn', /A0301/], ['dispatch', /I6812/]] as const)('%s details: the screen reader "Refresh" action (WH-515)', (page, number) => {
+  const heading = () => screen.getByRole('header', { name: number });
+  const choose = async (actionName: string) => {
+    await fireEvent(heading(), 'accessibilityAction', { nativeEvent: { actionName } });
+  };
+
+  it("offers Refresh in the heading's actions menu", async () => {
+    await mount(page);
+    expect(heading().props.accessibilityActions).toEqual([{ name: 'refresh', label: 'Refresh' }]);
+  });
+
+  it('choosing Refresh asks the server again, as a pull does', async () => {
+    await mount(page);
+    const before = asked(askName[page]);
+    await choose('refresh');
+    await waitFor(() => expect(asked(askName[page])).toBe(before + 1));
+  });
+
+  it('another action asks nothing', async () => {
+    await mount(page);
+    const before = mockRpc.mock.calls.length;
+    await choose('print');
+    expect(mockRpc.mock.calls.length).toBe(before);
+  });
+
+  it('a failed Refresh leaves the failed-refresh strip, as a failed pull does', async () => {
+    await mount(page);
+    replies[askName[page]] = LOST;
+    await choose('refresh');
+    expect(await screen.findByText(STRIP[page])).toBeOnTheScreen();
   });
 });
 

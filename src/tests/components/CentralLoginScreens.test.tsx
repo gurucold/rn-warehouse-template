@@ -5,7 +5,7 @@
  * what each screen does.
  */
 import React from 'react';
-import { act, render as rntlRender, screen, userEvent, within } from '@testing-library/react-native';
+import { act, fireEvent, render as rntlRender, screen, userEvent, within } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
@@ -854,6 +854,24 @@ describe('Add facility', () => {
     expect(tagOf('review-south')).toBe('Offline');
     expect(screen.getByTestId('catalogue-last-seen-review-south')).toHaveTextContent('Last seen 2 min ago');
     expect(list().props.refreshControl.props.refreshing).toBe(false);
+  });
+
+  // WH-515: a screen reader cannot pull, so the title's actions menu offers Refresh while there are rows to refresh.
+  it('the title offers the screen reader Refresh action, and choosing it asks the service again', async () => {
+    jest.mocked(fetchFacilityCatalogue).mockResolvedValue({ ok: true, facilities: live() });
+    await render(<FacilityCatalogueScreen />);
+    const title = screen.getByRole('header', { name: 'Add facility' });
+    expect(title.props.accessibilityActions).toEqual([{ name: 'refresh', label: 'Refresh' }]);
+    const before = jest.mocked(fetchFacilityCatalogue).mock.calls.length;
+    await fireEvent(title, 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
+    expect(fetchFacilityCatalogue).toHaveBeenCalledTimes(before + 1);
+    expect(fetchFacilityCatalogue).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  it('the title offers no Refresh action while there are no rows to pull', async () => {
+    jest.mocked(fetchFacilityCatalogue).mockResolvedValue({ ok: true, facilities: [] });
+    await render(<FacilityCatalogueScreen />);
+    expect(screen.getByRole('header', { name: 'Add facility' }).props.accessibilityActions).toBeUndefined();
   });
 
   it('a failed refresh keeps the rows and says why under the search field, until a refresh succeeds', async () => {

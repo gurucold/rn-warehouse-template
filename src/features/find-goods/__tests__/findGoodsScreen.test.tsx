@@ -21,7 +21,7 @@
  * ==================================
  */
 import React from 'react';
-import { act, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
 import * as engine from '@/features/phone-copy/syncEngine';
@@ -341,6 +341,25 @@ describe('S2: typing', () => {
     await wait(200);
     expect(screen.queryByTestId('find-goods-row-l07')).not.toBeOnTheScreen();
     expect(screen.getByTestId('find-goods-search')).toHaveProp('value', 'as');
+  });
+});
+
+// WH-515: a screen reader cannot pull, so the title's actions menu offers Refresh.
+describe('WH-515: the screen reader Refresh action on the Find goods title', () => {
+  const title = () => screen.getByRole('header', { name: 'Find goods' });
+
+  it('offers Refresh on the title, and choosing it brings the copy on the phone up to date, as a pull does', async () => {
+    await loadCopy();
+    await openFindGoods();
+    await search('a');
+    await waitFor(() => expect(rowsOnScreen().length).toBeGreaterThan(0), { timeout: 1500 });
+    expect(title().props.accessibilityActions).toEqual([{ name: 'refresh', label: 'Refresh' }]);
+    const sync = jest.spyOn(engine, 'syncNow');
+    await fireEvent(title(), 'accessibilityAction', { nativeEvent: { actionName: 'other' } });
+    expect(sync).not.toHaveBeenCalled();
+    await fireEvent(title(), 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledWith('pull-to-refresh');
   });
 });
 
