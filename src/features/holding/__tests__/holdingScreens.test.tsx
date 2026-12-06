@@ -158,13 +158,13 @@ const SERVER = { origin: 'https://warehouse.example.test', instanceId: 'instance
 const HOLDING_HEAD = '00000000009999_wh304_holding_list';
 const OLD_HEAD = '00000000000209_lot_quick_change';
 
-// The modules this card adds; loaded per test so a missing module fails each case on its own.
-const HoldingListScreen = (): React.ComponentType => require('@/features/holding/HoldingListScreen').default;
-const HeldItemScreen = (): React.ComponentType => require('@/features/holding/HeldItemScreen').default;
-const HeldStrip = (): React.ComponentType => {
-  const mod = require('@/features/holding/HeldStrip');
-  return mod.HeldStrip ?? mod.default;
-};
+// Load the modules once after jest.mock(...) so cold Babel transforms do not eat into the first test's 5000 ms timeout.
+const holdingListScreenModule = require('@/features/holding/HoldingListScreen');
+const heldItemScreenModule = require('@/features/holding/HeldItemScreen');
+const heldStripModule = require('@/features/holding/HeldStrip');
+const HoldingListScreen = (): React.ComponentType => holdingListScreenModule.default;
+const HeldItemScreen = (): React.ComponentType => heldItemScreenModule.default;
+const HeldStrip = (): React.ComponentType => heldStripModule.HeldStrip ?? heldStripModule.default;
 
 const user = userEvent.setup({ delay: 0 });
 
@@ -355,10 +355,16 @@ describe('S3: the Holding list', () => {
     await show(HoldingListScreen());
     expect(await screen.findByTestId('holding-screen')).toBeOnTheScreen();
     expect(screen.getByTestId('holding-list-note')).toHaveTextContent('Held items stay here until someone accepts or rejects them.');
+    const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const allTagsPattern = new RegExp(`^(${TAGS.map(([, tag]) => escapeRe(tag)).join('|')})$`);
+    expect(screen.queryAllByText(allTagsPattern)).toHaveLength(0);
+    const rowsById = new Map(screen.getAllByTestId(/^holding-row-r-/).map(el => [el.props.testID as string, el]));
     for (const [reason, tag] of TAGS) {
-      expect(screen.queryByText(tag)).toBeNull();
-      expect(screen.getByTestId(`holding-row-tag-r-${reason}`, { includeHiddenElements: true })).toHaveTextContent(tag);
-      expect(screen.getByTestId(`holding-row-r-${reason}`)).toHaveAccessibleName(new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      const row = rowsById.get(`holding-row-r-${reason}`);
+      expect(row).toBeOnTheScreen();
+      if (!row) continue;
+      expect(within(row).getByTestId(`holding-row-tag-r-${reason}`, { includeHiddenElements: true })).toHaveTextContent(tag);
+      expect(row).toHaveAccessibleName(new RegExp(escapeRe(tag)));
     }
     const first = screen.getByTestId('holding-row-r-noRate');
     expect(first).toHaveTextContent(/New GRN/);
