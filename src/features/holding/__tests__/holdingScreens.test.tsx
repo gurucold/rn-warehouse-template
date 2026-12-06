@@ -1254,6 +1254,53 @@ describe('WH-514: the recorder opens their own held item from "Unsent items" (ow
     });
   });
 
+  // WH-521: own held item from "Unsent items" names only the buttons shown when reason is other.
+  describe('WH-521: own held item with reason other from "Unsent items"', () => {
+    const otherOwn = (extra: Record<string, unknown> = {}) =>
+      ownRow('o1', { reason: 'other', reason_data: {}, ...extra });
+
+    it('admin with Correct and Reject (no Accept) sees otherNoAccept in en and gu', async () => {
+      await openOwn('admin', otherOwn(), { accept_possible: false });
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.otherNoAccept);
+      expect(screen.getByTestId('held-item-hint')).toHaveTextContent('Open the record and check it; correct it, or reject.');
+      expect(screen.queryByTestId('held-item-accept')).not.toBeOnTheScreen();
+      expect(screen.getByTestId('held-item-correct')).toBeOnTheScreen();
+      expect(screen.getByTestId('held-item-reject')).toBeOnTheScreen();
+    });
+
+    it('admin with Correct and Reject (no Accept) in Gujarati sees the Gujarati locale', async () => {
+      await setLanguage('gu');
+      await openOwn('admin', otherOwn(), { accept_possible: false });
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(guOffline.holding?.hint?.otherNoAccept ?? 'MISSING_GU_KEY');
+      expect(screen.getByTestId('held-item-hint')).toHaveTextContent('રેકોર્ડ ખોલીને તપાસો; સુધારો, અથવા નકારો.');
+    });
+
+    it('admin with Reject only (photos needing decision, no Accept or Correct) sees "Reject."', async () => {
+      await openOwn('admin', otherOwn({ kind: 'photos', what: { key: 'offline.unsent.whatPhotosNewGrn', params: { count: 1 } } }), { accept_possible: false });
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.deleted);
+      expect(screen.queryByTestId('held-item-accept')).not.toBeOnTheScreen();
+      expect(screen.queryByTestId('held-item-correct')).not.toBeOnTheScreen();
+      expect(screen.getByTestId('held-item-reject')).toBeOnTheScreen();
+    });
+
+    it('staff still sees othersDecide and no buttons', async () => {
+      await openOwn('staff', otherOwn(), { accept_possible: false });
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(HINT_EN);
+      for (const id of ACTIONS) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+    });
+
+    it('admin offline keeps the general hint beside "Needs a connection" and no buttons', async () => {
+      signIn('admin');
+      await loadCopy([otherOwn()]);
+      await goOffline();
+      mockParams = { id: 'o1', own: '1' };
+      await show(HeldItemScreen());
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.other);
+      expect(screen.getByTestId('held-item-decide-needs-connection')).toBeOnTheScreen();
+      for (const id of ACTIONS) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+    });
+  });
+
   describe('the Holding list path is as before', () => {
     it('without own=1 a manager gets the server\'s item and its actions, and Correct returns to the Holding list', async () => {
       signIn('admin');
@@ -1303,5 +1350,50 @@ describe('WH-516: a held photos follower from the Holding list', () => {
     await openItem(listRow('f1', { reason: 'followsHeld', follows: 'h1', can_accept: false, kind: 'lotChange', what: { key: 'offline.unsent.whatChange', params: { number: 'B1', fields: ['rack'] } } }), { accept_possible: false });
     expect(screen.getByTestId('held-item-follows')).toHaveTextContent('Decide the earlier item, then Accept or Reject this one.');
     expect(screen.queryByText(enOffline.holding.hint.waitingPhotos)).not.toBeOnTheScreen();
+  });
+});
+
+// WH-521: from the Holding list, other and no-customer noRate hints match the buttons shown.
+describe('WH-521: held item other / no-customer noRate hints match the bar', () => {
+  it.each(['other', 'noRate'] as const)('%s (no customer) with Accept offered keeps the general hint', async reason => {
+    await openItem(listRow('w1', { reason, customer_name: null, reason_data: {} }), { accept_possible: true });
+    expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.other);
+    expect(screen.getByTestId('held-item-accept')).toBeOnTheScreen();
+  });
+
+  it.each(['other', 'noRate'] as const)('%s (no customer) with Correct and Reject (no Accept) shows otherNoAccept in en', async reason => {
+    await openItem(listRow('w2', { reason, customer_name: null, reason_data: {} }), { accept_possible: false });
+    expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.otherNoAccept);
+    expect(screen.getByTestId('held-item-hint')).toHaveTextContent('Open the record and check it; correct it, or reject.');
+    expect(screen.queryByTestId('held-item-accept')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('held-item-correct')).toBeOnTheScreen();
+    expect(screen.getByTestId('held-item-reject')).toBeOnTheScreen();
+  });
+
+  it.each(['other', 'noRate'] as const)('%s (no customer) with Correct and Reject in Gujarati uses the Gujarati locale', async reason => {
+    await setLanguage('gu');
+    await openItem(listRow('w3', { reason, customer_name: null, reason_data: {} }), { accept_possible: false });
+    expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(guOffline.holding?.hint?.otherNoAccept ?? 'MISSING_GU_KEY');
+    expect(screen.getByTestId('held-item-hint')).toHaveTextContent('રેકોર્ડ ખોલીને તપાસો; સુધારો, અથવા નકારો.');
+  });
+
+  it.each(['other', 'noRate'] as const)('%s (no customer) with Reject only (photos needing decision) shows deleted hint in en and gu', async reason => {
+    const row = listRow('w4', { kind: 'photos', reason, customer_name: null, reason_data: {}, needs_decision: true, what: { key: 'offline.unsent.whatPhotosNewGrn', params: { count: 1 } } });
+    await openItem(row, { accept_possible: false });
+    expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.deleted);
+    expect(screen.queryByTestId('held-item-accept')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('held-item-correct')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('held-item-reject')).toBeOnTheScreen();
+
+    await setLanguage('gu');
+    await openItem(row, { accept_possible: false });
+    expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(guOffline.holding?.hint?.deleted ?? 'MISSING_GU_KEY');
+    expect(screen.getByTestId('held-item-hint')).toHaveTextContent('નકારો.');
+  });
+
+  it('a waiting follower with reason other keeps the follows line and draws no hint', async () => {
+    await openItem(listRow('w5', { reason: 'other', customer_name: null, reason_data: {}, can_accept: false, follows: 'h1' }), { accept_possible: false });
+    expect(await screen.findByTestId('held-item-follows')).toHaveTextContent('Decide the earlier item, then Accept or Reject this one.');
+    expect(screen.queryByTestId('held-item-hint')).not.toBeOnTheScreen();
   });
 });
