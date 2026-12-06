@@ -58,6 +58,7 @@ export const components: Translation<typeof source> = {
     title: 'કંઈક ખોટું થયું',
     message: 'ઍપમાં સમસ્યા આવી અને આ સ્ક્રીન બતાવી શકાઈ નથી. ફરી પ્રયાસ કરો. આવું વારંવાર થાય તો ઍપ ફરી ચાલુ કરો.',
     retryHint: 'સ્ક્રીન ફરી લોડ કરે છે',
+    goToOrders: 'ઑર્ડરની યાદી પર જાઓ',
   },
   featureError: {
     grn: {

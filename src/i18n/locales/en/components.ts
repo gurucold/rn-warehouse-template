@@ -55,6 +55,7 @@ export const components = {
     title: 'Something went wrong',
     message: "The app ran into a problem and couldn't show this screen. Try again. If it keeps happening, restart the app.",
     retryHint: 'Reloads the screen',
+    goToOrders: 'Go to Orders',
   },
   featureError: {
     grn: {

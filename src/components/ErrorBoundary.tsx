@@ -18,6 +18,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from '
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -325,6 +326,23 @@ export class ErrorBoundary extends Component<Props, State> {
     });
   };
 
+  handleGoToOrders = (): void => {
+    this.setState({
+      hasError: false,
+      error: null,
+      errorInfo: null,
+    });
+
+    try {
+      if (router.canDismiss?.()) {
+        router.dismissAll?.();
+      }
+      router.replace('/(tabs)');
+    } catch (navError) {
+      errorBoundaryLogger.warn('Failed to reset navigation to Orders:', navError);
+    }
+  };
+
   render(): ReactNode {
     if (this.state.hasError) {
       if (this.props.fallback) {
@@ -338,6 +356,9 @@ export class ErrorBoundary extends Component<Props, State> {
           componentStack={this.state.errorInfo?.componentStack}
           onRetry={this.handleReset}
           retryAccessibilityHint={tr('components.errorBoundary.retryHint')}
+          secondaryActionLabel={tr('components.errorBoundary.goToOrders')}
+          onSecondaryAction={this.handleGoToOrders}
+          secondaryActionAccessibilityLabel={tr('components.errorBoundary.goToOrders')}
         />
       );
     }
