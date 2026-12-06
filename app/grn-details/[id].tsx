@@ -243,7 +243,7 @@ function GRNDetailScreen() {
   }, [user, session, userProfile]);
 
   // Use centralized permission system
-  const { canCreate, canUpdate, canDelete } = usePermissions();
+  const { canCreate, canUpdate, canDelete, isCustomer } = usePermissions();
   const reduxDispatch = useAppDispatch();
   // WH-162: set by the first tap on "Create invoice" until this page is in front again (one form for a double tap).
   const openingInvoiceRef = useRef(false);
@@ -443,8 +443,9 @@ function GRNDetailScreen() {
         showGrnRead(result, controller);
         loadedAtRef.current = Date.now();
         setStaleSince(null);
-      } else if (result.notFound) {
-        // The server answered that there is no such GRN: the page says so, not "couldn't load".
+      } else if (result.notFound || (isCustomer && result.refused)) {
+        // The server answered that there is no such GRN (or, for a customer account, refused access to it):
+        // the page says so, not "couldn't load".
         setData(null);
         setError(null);
       } else {
@@ -465,7 +466,7 @@ function GRNDetailScreen() {
         setLoading(false);
       }
     }
-  }, [id, noteReadSource, showGrnRead, setStaleSince]);
+  }, [id, isCustomer, noteReadSource, showGrnRead, setStaleSince]);
 
   // Reads the dispatches of every lot. `history` is null when the read threw: what was shown stays.
   const readDispatchHistory = async (lots: readonly { id: string }[]): Promise<DispatchHistoryRead> => {
@@ -691,8 +692,8 @@ function GRNDetailScreen() {
     }
     if (controller.signal.aborted) return;
     if (!result.success || !result.data) {
-      if (result.notFound) {
-        // Deleted meanwhile: the page's own state for that.
+      if (result.notFound || (isCustomer && result.refused)) {
+        // Deleted meanwhile (or no longer the customer's): the page's own state for that.
         setData(null);
         setError(null);
       } else {

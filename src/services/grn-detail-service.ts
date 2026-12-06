@@ -18,6 +18,7 @@ import type {
   RpcUserDetails,
 } from '@/types/rpc-canonical.types';
 import { t } from '@/i18n';
+import { isAccessRefusal, rpcRefusal } from '@/utils/rpcRefusal';
 import { importedReadOnlyText } from '@/utils/importedRefusal';
 import { invalidateReportQueries } from '@/lib/queryClient';
 import { copyCarriesFormat3, forCustomerAccounts, readVia } from '@/features/phone-copy/readRoute';
@@ -103,6 +104,8 @@ export interface GRNDetailsResponse {
   error?: string;
   /** The server answered but there is no such GRN (deleted, or not visible to the caller): not a failed load. */
   notFound?: boolean;
+  /** The server refused access (42501 / "Customer access denied" / "permission"): treated as not-found for customer accounts (WH-225). */
+  refused?: boolean;
   /** Answered by the phone copy (WH-299); absent when the server answered. */
   source?: DataSource;
   /** Parts the copy cannot give: the screen says they need a connection (WH-299, Product's PR1). */
@@ -337,7 +340,8 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
       return {
         success: false,
         message: t('errors.grn.fetchDetailsFailed'),
-        error: error.message
+        error: error.message,
+        ...(isAccessRefusal({ text: error.message, code: error.code }) ? { refused: true } : {}),
       };
     }
 
@@ -366,10 +370,12 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
           notFound: true
         };
       }
+      const refused = isAccessRefusal(rpcRefusal(data) ?? { text: serverMessage });
       return {
         success: false,
         message: t('errors.grn.fetchDetailsFailed'),
-        error: serverMessage || t('errors.grn.fetchDetailsFailed')
+        error: serverMessage || t('errors.grn.fetchDetailsFailed'),
+        ...(refused ? { refused: true } : {}),
       };
     }
 

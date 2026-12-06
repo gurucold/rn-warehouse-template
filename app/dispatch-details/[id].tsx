@@ -109,7 +109,7 @@ const makeStyles = (t: ThemeTokens) => ({
 function DispatchDetailScreenOnline() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user, session, userProfile } = useAppSelector((state) => state.auth);
-  const { canUpdate, canDelete } = usePermissions();
+  const { canUpdate, canDelete, isCustomer } = usePermissions();
   const canPrint = useCanPrint();
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
@@ -191,8 +191,9 @@ function DispatchDetailScreenOnline() {
         setError(null);
         loadedAtRef.current = Date.now();
         setStaleSince(null);
-      } else if (result.notFound) {
-        // The server answered that there is no such dispatch: the page says so, not "couldn't load".
+      } else if (result.notFound || (isCustomer && result.refused)) {
+        // The server answered that there is no such dispatch (or, for a customer account, refused access to it):
+        // the page says so, not "couldn't load".
         setData(null);
         setError(null);
       } else {
@@ -212,7 +213,7 @@ function DispatchDetailScreenOnline() {
         setLoading(false);
       }
     }
-  }, [id]);
+  }, [id, isCustomer]);
 
   // The latest render's read, for the load effect below (it runs again for what it names).
   const fetchDispatchDetailsRef = useRef(fetchDispatchDetails);
