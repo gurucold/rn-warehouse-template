@@ -1,6 +1,8 @@
 import React from 'react';
 import { Text } from 'react-native';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { forgetCopyChanges, noteCopyChange, publishCopyChanges } from '@/features/phone-copy/copyChanges';
+import { waitForSyncAfterWrite } from '@/features/phone-copy/syncEngine';
 import { listActiveItems, listAllRates, listItemRates } from '@/services/item-pricing-service';
 import { notifyRatesChanged } from '../contract';
 import { clearItemRatesCache, markItemRatesStale, reloadItemRatesCache, RATES_STALE_MS, useItemRates, useItemRatesFor, type UseItemRatesResult, type UseItemRatesForResult } from '../useItemRates';
@@ -13,6 +15,9 @@ jest.mock('@/services/item-pricing-service', () => ({
 }));
 jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => ({ instanceId: 'test-facility' }) }));
 
+jest.mock('@/features/phone-copy/syncEngine', () => ({
+  waitForSyncAfterWrite: jest.fn(() => Promise.resolve()),
+}));
 jest.mock('@/store/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) => selector({ auth: { userProfile: { id: 'user-1', role: 'admin' } } }),
 }));
@@ -40,10 +45,12 @@ const wrap = (node: React.ReactElement) => render(node);
 
 beforeEach(() => {
   clearItemRatesCache();
+  forgetCopyChanges();
   jest.clearAllMocks();
-  jest.mocked(listActiveItems).mockResolvedValue(ITEMS);
-  jest.mocked(listAllRates).mockResolvedValue(F1);
-  jest.mocked(listItemRates).mockResolvedValue(F1.filter(r => r.item_id === 'cumin'));
+  jest.mocked(waitForSyncAfterWrite).mockReset().mockResolvedValue(undefined);
+  jest.mocked(listActiveItems).mockReset().mockResolvedValue(ITEMS);
+  jest.mocked(listAllRates).mockReset().mockResolvedValue(F1);
+  jest.mocked(listItemRates).mockReset().mockResolvedValue(F1.filter(r => r.item_id === 'cumin'));
 });
 
 describe('useItemRates', () => {
@@ -240,5 +247,225 @@ describe('F21: a read that began before a save is not reused after it', () => {
     await flush();
     expect(latestPage.itemRates?.rows.map(r => r.unit_price)).toEqual([99]);
     await view.unmount();
+  });
+});
+
+describe('WH-512: afterWrite, optimistic activeChange, and copy-change sync', () => {
+  const UNRATED = { id: 'cardamom', name: 'Cardamom Green', packaging: 'Bag', description: null };
+
+  it('optimistically removes on deactivate and restores on activate while waitForSyncAfterWrite is pending, then reconciles', async () => {
+    const withUnrated = [...ITEMS, UNRATED];
+    jest.mocked(listActiveItems).mockResolvedValue(withUnrated);
+    const view = await wrap(<ListProbe />);
+    await waitFor(() => expect(latest.status).toBe('ready'));
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(true);
+    jest.mocked(listActiveItems).mockClear();
+    jest.mocked(listAllRates).mockClear();
+
+    const deactivateSync = deferred<void>();
+    jest.mocked(waitForSyncAfterWrite).mockReturnValueOnce(deactivateSync.promise);
+    let deactivateReload!: Promise<void>;
+    await act(async () => {
+      deactivateReload = reloadItemRatesCache({
+        afterWrite: true,
+        activeChange: { item: UNRATED, active: false },
+      });
+    });
+
+    // Immediately dropped while sync is still pending; no full reload yet.
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(false);
+    expect(listActiveItems).not.toHaveBeenCalled();
+
+    jest.mocked(listActiveItems).mockResolvedValue(ITEMS);
+    await act(async () => {
+      deactivateSync.resolve();
+      await deactivateReload;
+    });
+    expect(listActiveItems).toHaveBeenCalledTimes(1);
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(false);
+
+    // Re-activating restores it immediately while sync is still pending.
+    const activateSync = deferred<void>();
+    jest.mocked(waitForSyncAfterWrite).mockReturnValueOnce(activateSync.promise);
+    let activateReload!: Promise<void>;
+    await act(async () => {
+      activateReload = reloadItemRatesCache({
+        afterWrite: true,
+        activeChange: { item: UNRATED, active: true },
+      });
+    });
+
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(true);
+    expect(listActiveItems).toHaveBeenCalledTimes(1);
+
+    jest.mocked(listActiveItems).mockResolvedValue(withUnrated);
+    await act(async () => {
+      activateSync.resolve();
+      await activateReload;
+    });
+    expect(listActiveItems).toHaveBeenCalledTimes(2);
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(true);
+    await view.unmount();
+  });
+
+  it('rapid deactivate then activate ignores the superseded sync and suppresses intermediate copy changes', async () => {
+    const withUnrated = [...ITEMS, UNRATED];
+    jest.mocked(listActiveItems).mockResolvedValue(withUnrated);
+    const view = await wrap(<ListProbe />);
+    await waitFor(() => expect(latest.status).toBe('ready'));
+    jest.mocked(listActiveItems).mockClear();
+    jest.mocked(listAllRates).mockClear();
+
+    const sync1 = deferred<void>();
+    const sync2 = deferred<void>();
+    jest.mocked(waitForSyncAfterWrite)
+      .mockReturnValueOnce(sync1.promise)
+      .mockReturnValueOnce(sync2.promise);
+
+    let reload1!: Promise<void>;
+    let reload2!: Promise<void>;
+    await act(async () => {
+      reload1 = reloadItemRatesCache({ afterWrite: true, activeChange: { item: UNRATED, active: false } });
+      reload2 = reloadItemRatesCache({ afterWrite: true, activeChange: { item: UNRATED, active: true } });
+    });
+
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(true);
+
+    // Older sync finishes first: must NOT reload or clobber newer active state.
+    jest.mocked(listActiveItems).mockResolvedValue(ITEMS);
+    await act(async () => {
+      sync1.resolve();
+      await reload1;
+    });
+    expect(listActiveItems).not.toHaveBeenCalled();
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(true);
+
+    // Intermediate copy-change event while sync2 is still pending must wait.
+    await act(async () => {
+      noteCopyChange(['items']);
+      publishCopyChanges();
+    });
+    expect(listActiveItems).not.toHaveBeenCalled();
+
+    // Newer sync finishes: reconciles once with the synced active list.
+    jest.mocked(listActiveItems).mockResolvedValue(withUnrated);
+    await act(async () => {
+      sync2.resolve();
+      await reload2;
+    });
+    expect(listActiveItems).toHaveBeenCalledTimes(1);
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(true);
+    await view.unmount();
+  });
+
+  it('activate with rateSource="standard" waits for synced rate rows instead of flashing an unrated active item', async () => {
+    const view = await wrap(<ListProbe />);
+    await waitFor(() => expect(latest.status).toBe('ready'));
+    jest.mocked(listActiveItems).mockClear();
+    jest.mocked(listAllRates).mockClear();
+
+    const sync = deferred<void>();
+    jest.mocked(waitForSyncAfterWrite).mockReturnValueOnce(sync.promise);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = reloadItemRatesCache({
+        afterWrite: true,
+        activeChange: { item: UNRATED, active: true, rateSource: 'standard' },
+      });
+    });
+
+    // Not added before rates sync, so "No rate" cannot flash.
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(false);
+    expect(latest.itemRates('cardamom')).toBeUndefined();
+
+    const standardRow = { ...F1[0], id: 'std-1', item_id: 'cardamom', item_name: 'Cardamom Green' };
+    jest.mocked(listActiveItems).mockResolvedValue([...ITEMS, UNRATED]);
+    jest.mocked(listAllRates).mockResolvedValue([...F1, standardRow]);
+    await act(async () => {
+      sync.resolve();
+      await pending;
+    });
+
+    expect(latest.items.some(i => i.id === 'cardamom')).toBe(true);
+    expect(latest.itemRates('cardamom')?.rows).toHaveLength(1);
+    await view.unmount();
+  });
+
+  it('reloads on subscribeCopyChanges for items or item_storage_prices, ignores unrelated tables, and unsubscribes cleanly', async () => {
+    const view = await wrap(<ListProbe />);
+    await waitFor(() => expect(latest.status).toBe('ready'));
+    jest.mocked(listActiveItems).mockClear();
+    jest.mocked(listAllRates).mockClear();
+
+    // Unrelated tables do not trigger a reload.
+    await act(async () => {
+      noteCopyChange(['customers', 'goodsreceived']);
+      publishCopyChanges();
+    });
+    await flush();
+    expect(listActiveItems).not.toHaveBeenCalled();
+
+    // 'items' triggers a reload.
+    await act(async () => {
+      noteCopyChange(['items']);
+      publishCopyChanges();
+    });
+    await flush();
+    expect(listActiveItems).toHaveBeenCalledTimes(1);
+
+    // 'item_storage_prices' triggers a reload.
+    await act(async () => {
+      noteCopyChange(['item_storage_prices']);
+      publishCopyChanges();
+    });
+    await flush();
+    expect(listActiveItems).toHaveBeenCalledTimes(2);
+
+    // Unmounting the last subscriber alone tears down the listener via subscribe's cleanup.
+    await view.unmount();
+    jest.mocked(listActiveItems).mockClear();
+
+    await act(async () => {
+      noteCopyChange(['items', 'item_storage_prices']);
+      publishCopyChanges();
+    });
+    await flush();
+    expect(listActiveItems).not.toHaveBeenCalled();
+
+    // Re-mounting re-attaches, and clearItemRatesCache after unmount leaves listeners stopped.
+    const view2 = await wrap(<ListProbe />);
+    await waitFor(() => expect(latest.status).toBe('ready'));
+    await view2.unmount();
+    clearItemRatesCache();
+    jest.mocked(listActiveItems).mockClear();
+
+    await act(async () => {
+      noteCopyChange(['items']);
+      publishCopyChanges();
+    });
+    await flush();
+    expect(listActiveItems).not.toHaveBeenCalled();
+  });
+
+  it('clearItemRatesCache invalidates an in-flight afterWrite reload so it does not reload stale session data', async () => {
+    const view = await wrap(<ListProbe />);
+    await waitFor(() => expect(latest.status).toBe('ready'));
+    jest.mocked(listActiveItems).mockClear();
+
+    const sync = deferred<void>();
+    jest.mocked(waitForSyncAfterWrite).mockReturnValueOnce(sync.promise);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = reloadItemRatesCache({ afterWrite: true, activeChange: { item: UNRATED, active: true } });
+    });
+
+    await view.unmount();
+    clearItemRatesCache();
+
+    await act(async () => {
+      sync.resolve();
+      await pending;
+    });
+    expect(listActiveItems).not.toHaveBeenCalled();
   });
 });
