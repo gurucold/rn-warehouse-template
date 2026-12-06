@@ -38,6 +38,7 @@ import authReducer, { setUserProfile } from '@/store/slices/authSlice';
 import listFilterReducer from '@/store/slices/listFilterSlice';
 import themeReducer from '@/store/slices/themeSlice';
 import { setLanguage } from '@/i18n';
+import { forgetRecentSearches } from '@/features/filters/components/ListSearchField';
 import { resetScreenFocus } from '@/tests/components/focusHarness';
 import { router } from 'expo-router';
 
@@ -180,6 +181,7 @@ afterEach(async () => {
   engine.setCopyOffline(false);
   await copyDb.eraseCopy();
   await AsyncStorage.clear();
+  forgetRecentSearches();
   resetFacilityCapabilities();
   resetFacilityRelease();
   resetFacilityGrnPaging();
@@ -360,6 +362,94 @@ describe('WH-515: the screen reader Refresh action on the Find goods title', () 
     await fireEvent(title(), 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
     expect(sync).toHaveBeenCalledTimes(1);
     expect(sync).toHaveBeenCalledWith('pull-to-refresh');
+  });
+});
+
+// WH-500: Recent chips sit at the top of the empty ScrollView above the intro (both unfocused and focused+empty),
+// hide at the first letter typed, come back on clear, and tap while focused/keyboard up searches.
+describe('WH-500: the Recent searches on Find goods', () => {
+  type Json = NonNullable<ReturnType<typeof screen.toJSON>>;
+  type JsonNode = Extract<Json, { type: string }>;
+
+  const findIntroNode = (node: Json | string | null | undefined): JsonNode | undefined => {
+    if (!node || typeof node === 'string') return undefined;
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const hit = findIntroNode(child);
+        if (hit) return hit;
+      }
+      return undefined;
+    }
+    if (node.props?.testID === 'find-goods-intro') return node;
+    for (const child of node.children ?? []) {
+      const hit = findIntroNode(child);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+
+  const collectTexts = (node: Json | string | null | undefined, out: string[] = []): string[] => {
+    if (node == null) return out;
+    if (typeof node === 'string') {
+      out.push(node);
+      return out;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) collectTexts(child, out);
+      return out;
+    }
+    for (const child of node.children ?? []) collectTexts(child, out);
+    return out;
+  };
+
+  /** Runs a search so the session remembers `'peas'`, then clears back to the empty intro. */
+  async function searchPeasAndClear() {
+    await loadCopy();
+    await openFindGoods();
+    await search('peas');
+    await waitFor(() => expect(rowsOnScreen()).toHaveLength(4));
+    await fireEvent(screen.getByTestId('find-goods-search'), 'blur');
+    await userEvent.press(screen.getByRole('button', { name: 'Clear search' }));
+    return screen.findByTestId('find-goods-intro');
+  }
+
+  it('shows Recent chips at the top of the empty ScrollView above the intro, unfocused and while focused and empty', async () => {
+    const intro = await searchPeasAndClear();
+    expect(intro).toHaveProp('keyboardShouldPersistTaps', 'handled');
+    const chip = screen.getByRole('button', { name: 'Search again for peas' });
+    expect(chip).toBeOnTheScreen();
+
+    const texts = collectTexts(findIntroNode(screen.toJSON()));
+    expect(texts.indexOf('Recent')).toBeGreaterThanOrEqual(0);
+    expect(texts.indexOf('peas')).toBeGreaterThan(texts.indexOf('Recent'));
+    expect(texts.indexOf('peas')).toBeLessThan(texts.indexOf('Find goods'));
+    expect(texts.indexOf('Find goods')).toBeLessThan(texts.indexOf('Type any part of a mark, rack, item, customer or GRN number.'));
+
+    await fireEvent(screen.getByTestId('find-goods-search'), 'focus');
+    expect(screen.getByRole('button', { name: 'Search again for peas' })).toBeOnTheScreen();
+    expect(screen.getByText('Recent')).toBeOnTheScreen();
+  });
+
+  it('hides the Recent chips at the first letter typed, and brings them back after clearing', async () => {
+    await searchPeasAndClear();
+    const field = screen.getByTestId('find-goods-search');
+    await fireEvent(field, 'focus');
+    expect(screen.getByRole('button', { name: 'Search again for peas' })).toBeOnTheScreen();
+
+    await fireEvent.changeText(field, 'p');
+    expect(screen.queryByRole('button', { name: 'Search again for peas' })).not.toBeOnTheScreen();
+    expect(screen.queryByText('Recent')).not.toBeOnTheScreen();
+
+    await fireEvent.changeText(field, '');
+    expect(await screen.findByRole('button', { name: 'Search again for peas' })).toBeOnTheScreen();
+  });
+
+  it('tapping a Recent chip while focused searches that term', async () => {
+    await searchPeasAndClear();
+    await fireEvent(screen.getByTestId('find-goods-search'), 'focus');
+    await userEvent.press(screen.getByRole('button', { name: 'Search again for peas' }));
+    await waitFor(() => expect(rowsOnScreen()).toHaveLength(4));
+    expect(screen.getByTestId('find-goods-search')).toHaveProp('value', 'peas');
   });
 });
 
