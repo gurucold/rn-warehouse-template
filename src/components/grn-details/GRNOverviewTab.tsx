@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { View, ScrollView } from 'react-native';
+import { View, ScrollView, StyleSheet } from 'react-native';
 import {
   useOverviewStyles,
   useOverviewColors,
@@ -15,8 +15,10 @@ import {
   ActionsSection,
 } from '@/components/common/overview-tab';
 import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
+import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { t as tr } from '@/i18n';
+import { space } from '@/theme/tokens';
+import { t as tr, formatIdentifier } from '@/i18n';
 import { shownParticipant } from '@/utils/deletedAccount';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { GrnItemRates } from '@/features/grn/rates/GrnItemRates';
@@ -62,6 +64,10 @@ interface GRNOverviewTabProps {
   is_share_loading?: boolean;
   onPrint?: () => void;
   is_print_loading?: boolean;
+  /** WH-481: warehouse role primary CTA to start a dispatch for this GRN's customer. */
+  onCreateDispatch?: () => void;
+  /** WH-481: customer account primary CTA to add this GRN's goods to their order. */
+  onAddToOrder?: () => void;
   /** Rates for this GRN only (backend migration 86). */
   rates?: RpcGrnRate[] | null;
   /** The rates are not on the phone (WH-299): the section keeps its heading and says it needs a connection. */
@@ -97,6 +103,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   is_share_loading = false,
   onPrint,
   is_print_loading = false,
+  onCreateDispatch,
+  onAddToOrder,
   rates,
   ratesNeedConnection = false,
   needsConnection = false,
@@ -111,6 +119,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   const isOneTime = pricing_mode?.toUpperCase() === 'ONE_TIME';
   const hasParticipants = Boolean(customer_details ?? supervisor_details);
   const hasFacts = Boolean(registration?.trim()) || Boolean(pricing_mode);
+  const hasShareOrPrint = Boolean((onSharePDF ?? onPrint) && gr_no);
+  const topActionSpacing = hasShareOrPrint ? styles.primaryBeforePair : styles.primarySolo;
 
   return (
     <ScrollView
@@ -120,6 +130,45 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
       showsVerticalScrollIndicator={false}
       refreshControl={refreshControl}
     >
+      {/* PRIMARY ACTION (WH-481): role-appropriate CTA first in Overview when stock remains, sent, online, and server answered. */}
+      {onCreateDispatch ? (
+        <Button
+          type="primary"
+          variant="tint"
+          size="fullWidth"
+          leftIcon="truck-delivery-outline"
+          labelWraps
+          onPress={onCreateDispatch}
+          testID="grn-overview-create-dispatch"
+          accessibilityLabel={
+            customer_details?.name
+              ? tr('lists.dispatch.createForCustomer', { name: customer_details.name })
+              : tr('lists.dispatch.create')
+          }
+          style={topActionSpacing}
+        >
+          {tr('lists.dispatch.create')}
+        </Button>
+      ) : onAddToOrder ? (
+        <Button
+          type="primary"
+          variant="tint"
+          size="fullWidth"
+          leftIcon="clipboard-list-outline"
+          labelWraps
+          onPress={onAddToOrder}
+          testID="grn-overview-add-to-order"
+          accessibilityLabel={
+            gr_no
+              ? tr('grn.details.addToOrderA11y', { number: formatIdentifier(gr_no) })
+              : tr('orders.catalog.addToOrder')
+          }
+          style={topActionSpacing}
+        >
+          {tr('orders.catalog.addToOrder')}
+        </Button>
+      ) : null}
+
       {/* TOP ACTIONS (WH-480): Share PDF and Print first; the destructive one stays at the bottom. Offline, its line keeps
           the testID the one line of the actions had. */}
       <ShareAndPrintActions
@@ -217,3 +266,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
     </ScrollView>
   );
 };
+
+const styles = StyleSheet.create({
+  primaryBeforePair: { marginBottom: space.sm },
+  primarySolo: { marginBottom: space.lg },
+});

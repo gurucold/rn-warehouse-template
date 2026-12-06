@@ -162,6 +162,11 @@ export interface DispatchFormState {
    * were last read again (D5). Null for a form that is not made from an order. Not changed by editing the lines.
    */
   orderLots?: Record<string, OrderLotAsk> | null;
+  /**
+   * One-shot GRN id to auto-expand in ChooseGoodsSheet when opening step 2 from a GRN's "Create dispatch" button (WH-481).
+   * Cleared on customer change, resetForm, or consumption on step 2.
+   */
+  initialChooseGoodsGrnId?: string | null;
 }
 
 // ============================================================================

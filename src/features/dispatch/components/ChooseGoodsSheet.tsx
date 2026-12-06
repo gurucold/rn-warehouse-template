@@ -464,6 +464,8 @@ export interface ChooseGoodsSheetProps {
    * sheet then shows what it showed when it was left.
    */
   onLeftForGrn?: () => void;
+  /** Optional GRN id to auto-expand when the sheet loads fresh (WH-481). */
+  initialOpenGrnId?: string | null;
 }
 
 /** What the sheet showed when "View GRN" left it, so the next opening shows it again as it was (WH-469). */
@@ -1089,6 +1091,7 @@ function GoodsPicker({
   addedLotIds,
   keepLotIds,
   onLeftForGrn,
+  initialOpenGrnId,
   kept,
   onKeep,
   onKeptUsed,
@@ -1179,6 +1182,12 @@ function GoodsPicker({
     setLotsOf((prev) => ({ ...prev, ...Object.fromEntries(ready) }));
   }, []);
   const request = useRef(0);
+  const initialOpenIdRef = useRef(initialOpenGrnId ?? null);
+  const appliedInitialOpenRef = useRef(false);
+  useEffect(() => {
+    initialOpenIdRef.current = initialOpenGrnId ?? null;
+    appliedInitialOpenRef.current = false;
+  }, [initialOpenGrnId]);
   const keepLots = useRef(keepLotIds);
   useEffect(() => {
     keepLots.current = keepLotIds;
@@ -1281,11 +1290,20 @@ function GoodsPicker({
       ]);
       if (run !== request.current) return;
       const list = grns.map((grn) => ({ id: grn.grnId, gr_no: grn.grNo, date: grn.grnDate, customer_name: grn.customerName }));
+      const targetId = initialOpenIdRef.current;
+      const target = targetId && !appliedInitialOpenRef.current
+        ? list.find((entry) => entry.id === targetId)
+        : undefined;
+      if (target) {
+        appliedInitialOpenRef.current = true;
+        setOpen((prev) => (prev[target.id] === undefined ? { ...prev, [target.id]: true } : prev));
+        pendingReveal.current = { grnId: target.id, grNo: target.gr_no, committed: false, failedRef: null };
+      }
       setDefaults(list);
       setEntries(list);
       setPrefixes(padLetters(prefixList));
       setLoading(false);
-      void readLots(list, run);
+      void readLots(target ? [target, ...list.filter((entry) => entry.id !== target.id)] : list, run);
     } catch {
       if (run !== request.current) return;
       setFailed(true);

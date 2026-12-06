@@ -13,7 +13,7 @@ import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, router, Stack, useFocusEffect } from 'expo-router';
+import { useLocalSearchParams, router, Stack, useFocusEffect, type Href } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
 import {
@@ -35,7 +35,11 @@ import { downloadAndSharePDF } from '@/utils/shareDocument';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import { useAppDispatch, useAppSelector, useAppStore } from '@/store/hooks';
 import { resetForm as resetInvoiceForm } from '@/store/slices/invoiceFormSlice';
+import { prepareCreateForCustomer } from '@/store/slices/dispatchFormSlice';
 import { openFormBlocking } from '@/features/invoice/utils/openInvoiceForms';
+import { endDispatchFormSession } from '@/features/dispatch/utils/dispatchFormSession';
+import { openDispatchFormBlocking } from '@/features/dispatch/utils/openDispatchForms';
+import { showOpenDispatchFormRefusal } from '@/features/dispatch/utils/refuseOpenForm';
 import { startInvoiceFromGrn } from '@/features/invoice/utils/invoiceFormOrigin';
 import { prepareInvoiceFromGrn } from '@/features/invoice/utils/prepareInvoiceFromGrn';
 import { backendHasFeature } from '@/config/backendFeatures';
@@ -206,7 +210,7 @@ function GRNDetailScreen() {
   // (`key`); null invoices: they could not be read, so the table falls back to the summary.
   const [grnInvoices, setGrnInvoices] = useState<{ key: string; invoices: Invoice[] | null } | null>(null);
   const invoiceRequestKey = useRef<string | null>(null);
-  const { canManageOrders: isWarehouseRole, assignedCustomerIds } = useRoleBasedAccess();
+  const { canManageOrders: isWarehouseRole, assignedCustomerIds, isCustomerAccount } = useRoleBasedAccess();
   const [isShareLoading, setIsShareLoading] = useState(false);
   const [showPrintDialog, setShowPrintDialog] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
@@ -243,6 +247,8 @@ function GRNDetailScreen() {
   const reduxDispatch = useAppDispatch();
   // WH-162: set by the first tap on "Create invoice" until this page is in front again (one form for a double tap).
   const openingInvoiceRef = useRef(false);
+  // WH-481: set by the first tap on "Create dispatch" or "Add to order" until this page is in front again.
+  const openingActionRef = useRef(false);
   const reduxStore = useAppStore();
   // The GRN's preview and the suggested number are being read for "Create invoice": the button shows its spinner.
   const [preparingInvoice, setPreparingInvoice] = useState(false);
@@ -572,6 +578,7 @@ function GRNDetailScreen() {
     useCallback(() => {
       focusedRef.current = true;
       openingInvoiceRef.current = false;
+      openingActionRef.current = false;
       releaseNewBill();
       focusCountRef.current += 1;
       if (focusCountRef.current > 1) void fetchGRNDetailsRef.current();
@@ -992,6 +999,41 @@ function GRNDetailScreen() {
     setShowPrintDialog(true);
   };
 
+  // WH-481: "Create dispatch" (warehouse roles) — refusal checks first, then pre-fill customer and auto-open this GRN on step 2.
+  const handleCreateDispatch = () => {
+    const current = data?.grn;
+    const customerId = current?.customer_details?.id;
+    if (openingActionRef.current || deleteRunningRef.current || !current || !customerId) return;
+    if (refuseAtLimit()) return;
+    const blocker = openDispatchFormBlocking();
+    if (blocker) {
+      showOpenDispatchFormRefusal(blocker);
+      return;
+    }
+    openingActionRef.current = true;
+    endDispatchFormSession();
+    reduxDispatch(
+      prepareCreateForCustomer({
+        customerId,
+        customerName: current.customer_details?.name ?? '',
+        initialGrnId: current.id,
+      })
+    );
+    router.push('/dispatch-form/step1');
+  };
+
+  // WH-481: "Add to order" (customer accounts) — open this business's order page directly with the Add items sheet scoped to this GRN.
+  const handleAddToOrder = () => {
+    const current = data?.grn;
+    const customerId = current?.customer_details?.id;
+    if (openingActionRef.current || deleteRunningRef.current || !current || !customerId) return;
+    openingActionRef.current = true;
+    const grNo = current.gr_no ?? '';
+    router.push(
+      `/orders/${customerId}?openAddGrnId=${encodeURIComponent(current.id)}&openAddGrnNo=${encodeURIComponent(grNo)}` as Href
+    );
+  };
+
   // ============================================================================
   // LOADING / ERROR STATES
   // ============================================================================
@@ -1064,6 +1106,18 @@ function GRNDetailScreen() {
     total_stock: 0,
     total_dispatched: 0,
   };
+
+  const hasStockLeft =
+    (grn.statistics ? statistics.total_stock > 0 : items.some((item) => (item.stock ?? 0) > 0)) &&
+    (items.length === 0 || items.some((item) => (item.stock ?? 0) > 0));
+  const canOfferTopAction =
+    hasStockLeft &&
+    !needsConnection &&
+    summaries.state === 'known' &&
+    Boolean(grn.customer_details?.id);
+  const canOfferCreateDispatch =
+    canOfferTopAction && canCreate && !isCustomerAccount && openDispatchFormBlocking() === null;
+  const canOfferAddToOrder = canOfferTopAction && isCustomerAccount && !canCreate;
 
   // Rows only when they were read for this summary; otherwise the summary's numbers.
   const invoiceRows = grnInvoices?.key === invoiceKey ? grnInvoices.invoices : null;
@@ -1242,6 +1296,8 @@ function GRNDetailScreen() {
               onSharePDF={() => void handleSharePDF()}
               is_share_loading={isShareLoading}
               onPrint={canPrint ? handlePrint : undefined}
+              onCreateDispatch={canOfferCreateDispatch ? handleCreateDispatch : undefined}
+              onAddToOrder={canOfferAddToOrder ? handleAddToOrder : undefined}
             />
           )}
 

@@ -583,6 +583,7 @@ export const grn: Translation<typeof source> = {
   details: {
     titleWithNumber: 'આવક પાવતી {{number}}',
     titleWithDate: '{{title}} · {{date}}',
+    addToOrderA11y: 'આવક પાવતી {{number}}નો માલ ઑર્ડરમાં ઉમેરો',
     loadFailedTitle: 'આવક પાવતી લોડ કરી શકાઈ નથી',
     staleTitle: 'આ આવક પાવતી રિફ્રેશ કરી શકાઈ નથી.',
     staleText: '{{time}} વાગ્યે લોડ થયેલી વિગતો દેખાય છે.',

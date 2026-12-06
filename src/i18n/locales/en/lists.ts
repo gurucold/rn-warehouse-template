@@ -85,6 +85,7 @@ export const lists = {
     hideDetailsOf: 'Hide item details of dispatch {{number}}',
     showDetailsOf: '{{items}} in this dispatch. Show item details',
     create: 'Create dispatch',
+    createForCustomer: 'Create dispatch for {{name}}',
     loadingMore: 'Loading more dispatches…',
     loadFailedTitle: "Couldn't load dispatches",
     loadMoreFailed: "Couldn't load more dispatches.",

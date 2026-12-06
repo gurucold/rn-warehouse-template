@@ -120,6 +120,8 @@ interface OrderManagementProps {
   customerId?: string;
   onOpenItemCatalog?: () => void;
   itemCatalogOpen?: boolean;
+  /** Optional single-GRN filter for ItemCatalogBrowser when opened from GRN details (WH-481). */
+  catalogGrnFilter?: { id: string; number: string } | null;
   onCloseItemCatalog?: () => void;
   /** A warehouse login (admin, supervisor, staff), not a customer's own. */
   staffView?: boolean;
@@ -139,6 +141,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
   customerId,
   onOpenItemCatalog,
   itemCatalogOpen,
+  catalogGrnFilter = null,
   onCloseItemCatalog,
   staffView = false,
   businessDeactivated = false,
@@ -1252,6 +1255,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
           currentOrderId={order?.id}
           customerId={order ? selectedCustomer!.id : noOrderFor!}
           currentOrderItems={pickerLines}
+          grnFilter={catalogGrnFilter}
         />
       )}
     </Surface>

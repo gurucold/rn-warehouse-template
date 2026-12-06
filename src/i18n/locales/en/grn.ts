@@ -588,6 +588,7 @@ export const grn = {
   details: {
     titleWithNumber: 'GRN {{number}}',
     titleWithDate: '{{title}} · {{date}}',
+    addToOrderA11y: 'Add goods from GRN {{number}} to the order',
     loadFailedTitle: "Couldn't load the GRN",
     staleTitle: "Couldn't refresh this GRN.",
     staleText: 'Showing what was loaded at {{time}}.',
