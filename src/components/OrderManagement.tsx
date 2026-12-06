@@ -131,6 +131,8 @@ interface OrderManagementProps {
   onBusinessDeleted?: () => void;
   /** The open order's number as it is read (undefined while there is no order). */
   onOrderNumber?: (orderNo: string | undefined) => void;
+  /** The pull to refresh while the screen can be pulled, else null: for the header title's "Refresh" screen-reader action (WH-519). */
+  onPullChange?: (pull: { refresh: () => void } | null) => void;
 }
 
 const OrderManagement: React.FC<OrderManagementProps> = ({
@@ -142,6 +144,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
   businessDeactivated = false,
   onBusinessDeleted,
   onOrderNumber,
+  onPullChange,
 }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
@@ -1031,6 +1034,13 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
     })),
     [openItems]
   );
+
+  // The loading, could-not-open and business-deleted states below cannot be pulled.
+  const pullable = !((loading || openError) && !order) && !businessDeleted;
+  useEffect(() => {
+    onPullChange?.(pullable ? { refresh: () => { void onRefresh(); } } : null);
+    return () => onPullChange?.(null);
+  }, [pullable, onRefresh, onPullChange]);
 
   if (loading && !order) {
     return (

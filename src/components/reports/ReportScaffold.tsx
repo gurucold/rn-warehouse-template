@@ -245,9 +245,13 @@ function ReportScaffoldInner<T>({
   // The last row clears the system navigation bar (three-button Android, iOS home indicator).
   const listContentStyle = useMemo(() => ({ paddingBottom: space.xxl + insets.bottom }), [insets.bottom]);
 
+  const pull = useCallback(() => { void refresh(); }, [refresh]);
+  // Only the page with figures and rows can be pulled; the states returned before it cannot.
+  const pullable = !notHere && !(needsConnectionId && serverOnlyOffline) && phase !== 'loading' && phase !== 'error';
+
   const head = (
     <>
-      <ReportHeader title={title} subtitle={subtitle} onBack={onBack} actions={headerActions} />
+      <ReportHeader title={title} subtitle={subtitle} onBack={onBack} actions={headerActions} onRefresh={pullable ? pull : undefined} />
       {showCustomerAge ? <CustomerAgeStrip /> : null}
       {sharingNeedsConnection ? (
         <Text style={styles.needsConnection} testID={reportId ? `${reportId}-header-needs-connection` : undefined}>
@@ -275,13 +279,13 @@ function ReportScaffoldInner<T>({
     () => (
       <RefreshControl
         refreshing={isRefreshing}
-        onRefresh={() => { void refresh(); }}
+        onRefresh={pull}
         colors={[t.brand.tint]}
         tintColor={t.brand.tint}
         progressBackgroundColor={t.surface.card}
       />
     ),
-    [isRefreshing, refresh, t]
+    [isRefreshing, pull, t]
   );
 
   if (notHere) {

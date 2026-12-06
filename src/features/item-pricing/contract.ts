@@ -6,7 +6,7 @@ import type { PriceType } from '@/types/item-pricing.types';
 export type EditorMode = 'change' | 'add' | 'addBand' | 'addCustomer' | 'correct' | 'upcoming';
 
 /** What a rate form needs to open. Built by useRateEditor from its args; the snake_case names are kept from the old route params. */
-export type EditorParams = {
+export interface EditorParams {
   mode: EditorMode;
   item_id: string;
   item_name?: string;
@@ -16,9 +16,10 @@ export type EditorParams = {
   price_type?: PriceType;
   /** 'correct' and 'upcoming': the start (YYYY-MM-DD) of the rate being corrected or edited. 'change'/'add'/'addCustomer': a start to preselect. */
   starts_on?: string;
-};
+}
 
 /** The stop screen. price_type and the scope decide what stops; the last day is chosen on the screen. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Expo Router params require a type alias's implicit index signature.
 export type StopParams = {
   item_id: string;
   item_name?: string;
@@ -26,6 +27,11 @@ export type StopParams = {
   customer_name?: string;
   price_type: PriceType;
 };
+
+/** What a Pricing tab hands its page through `ref`: the tab's pull to refresh (WH-519). */
+export interface PricingTabHandle {
+  refresh: () => void;
+}
 
 /** The item page (Items -> an item), on its Overview tab. */
 export const itemPagePath = (itemId: string) => ({ pathname: '/item/[id]', params: { id: itemId } }) as const;

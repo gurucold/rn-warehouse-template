@@ -7,6 +7,7 @@ import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useAppSelector } from '@/store/hooks';
 import { router } from 'expo-router';
 import OrderManagement from '@/components/OrderManagement';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import ChangeLogBottomSheet from '@/components/ChangeLogBottomSheet';
 import { ChangeLogService } from '@/services/change-log-service';
 import type { ChangeLogEntry, ChangeLogAnalytics, CustomerSummary } from '@/types/order.types';
@@ -55,6 +56,8 @@ function CustomerOrderScreenOnline() {
   const [showItemCatalog, setShowItemCatalog] = useState(false);
   // The number of the open order, once it is read (an order that does not exist yet has none).
   const [orderNo, setOrderNo] = useState<string | undefined>(undefined);
+  // The editor's pull to refresh, while it can be pulled.
+  const [orderPull, setOrderPull] = useState<{ refresh: () => void } | null>(null);
 
   // Changelog state
   const [changelogVisible, setChangelogVisible] = useState(false);
@@ -196,7 +199,14 @@ function CustomerOrderScreenOnline() {
         headerTitle: () =>
           loading ? null : (
             <View style={styles.headerTitleContainer}>
-              <Text style={styles.headerTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
+              <Text
+                style={styles.headerTitle}
+                numberOfLines={2}
+                accessibilityRole="header"
+                maxFontSizeMultiplier={1.5}
+                // Where the order can be pulled, the title's actions menu runs the same refresh (WH-519).
+                {...(orderPull ? listRefreshAccessibility(orderPull.refresh) : null)}
+              >
                 {tr('orders.screen.title', { name: customerName })}
               </Text>
               {orderNo ? (
@@ -264,6 +274,7 @@ function CustomerOrderScreenOnline() {
             businessRecordUnread={businessRecordUnread}
             onBusinessDeleted={() => setRefusedFor(customerId)}
             onOrderNumber={setOrderNo}
+            onPullChange={setOrderPull}
           />
         </View>
 

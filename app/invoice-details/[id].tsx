@@ -637,6 +637,8 @@ function InvoiceDetailScreenOnline() {
         titleLine={titleLine}
         subtitle={barCustomerName}
         headingLabel={headingLabel}
+        // The heading's actions menu runs the same refresh as the pull (WH-519).
+        onRefresh={pageRefresh.onRefresh}
         // Edit is at the end of the top, so it can be reached from any tab.
         endAction={
           canUpdate && !isCancelled && !isImported

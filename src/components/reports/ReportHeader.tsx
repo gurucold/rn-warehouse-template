@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { useFacilityName } from '@/features/reports/useFacilityName';
@@ -53,6 +54,8 @@ interface ReportHeaderProps {
   actionLabel?: string;
   /** Further right-side actions, shown after `actionIcon` */
   actions?: ReportHeaderAction[];
+  /** Where the page under the header can be pulled to refresh: the title's "Refresh" screen-reader action (WH-519). */
+  onRefresh?: () => void;
 }
 
 const makeStyles = (t: ThemeTokens) =>
@@ -121,6 +124,7 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
   onAction,
   actionLabel,
   actions = [],
+  onRefresh,
 }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -155,7 +159,7 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
         </View>
 
         <View style={styles.center}>
-          <Text style={styles.title} numberOfLines={2} accessibilityRole="header">
+          <Text style={styles.title} numberOfLines={2} accessibilityRole="header" {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}>
             {title}
           </Text>
           {facility ? (

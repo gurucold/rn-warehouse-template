@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/Input';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { RefreshableText } from '@/components/lists/RefreshableText';
 import { useAppSelector } from '@/store/hooks';
 import { useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
@@ -196,7 +197,8 @@ export default function GstDetailsScreen() {
           />
         }
       >
-        <Text style={styles.intro}>{tr('gst.settings.intro')}</Text>
+        {/* The intro's actions menu runs the same read as the pull (WH-519). */}
+        <RefreshableText style={styles.intro} onRefresh={() => void load()}>{tr('gst.settings.intro')}</RefreshableText>
         {stored === null && busy ? (
           <ActivityIndicator style={styles.loading} color={t.brand.tint} accessibilityLabel={tr('common.loading')} />
         ) : null}

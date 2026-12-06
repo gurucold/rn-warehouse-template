@@ -15,6 +15,7 @@ import { FormSaveBar } from '@/components/ui/FormSaveBar';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { RefreshableText } from '@/components/lists/RefreshableText';
 import { Switch } from '@/components/ui/Switch';
 import { SettingsRow, SettingsSection } from '@/features/settings/components/SettingsList';
 import { PreferenceSheet, type PreferenceOption } from '@/features/settings/components/PreferenceSheet';
@@ -278,7 +279,8 @@ export default function ChargingScreen() {
           />
         }
       >
-        <Text style={styles.intro}>{tr('charging.screen.intro')}</Text>
+        {/* The intro's actions menu runs the same read as the pull (WH-519). */}
+        <RefreshableText style={styles.intro} onRefresh={() => void load()}>{tr('charging.screen.intro')}</RefreshableText>
         {stored === null && busy ? (
           <ActivityIndicator style={styles.loading} color={t.brand.tint} accessibilityLabel={tr('common.loading')} />
         ) : null}
