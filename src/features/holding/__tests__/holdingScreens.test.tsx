@@ -46,6 +46,8 @@ import themeReducer from '@/store/slices/themeSlice';
 import listFilterReducer from '@/store/slices/listFilterSlice';
 import reportPrefsReducer from '@/store/slices/reportPrefsSlice';
 import { setLanguage } from '@/i18n';
+import { offline as enOffline } from '@/i18n/locales/en/offline';
+import { offline as guOffline } from '@/i18n/locales/gu/offline';
 import { showToast } from '@/utils/toast';
 
 type Answer = { data: unknown; error: unknown };
@@ -1222,6 +1224,36 @@ describe('WH-514: the recorder opens their own held item from "Unsent items" (ow
     });
   });
 
+  // WH-516: photos with no decision of their own say what happens to them, not "Accept or Reject".
+  describe('WH-516: a held photos follower from "Unsent items"', () => {
+    const photosFollower = () => ownRow('p1', { kind: 'photos', reason: 'followsHeld', follows: 'h1', needs_decision: false, what: { key: 'offline.unsent.whatPhotosNewGrn', params: { count: 1 } } });
+
+    it.each(['admin', 'supervisor', 'staff'] as const)('%s: the hint tells what happens to the waiting photos, from the English locale', async role => {
+      await openOwn(role, photosFollower(), { accept_possible: false });
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.waitingPhotos);
+      expect(screen.getByTestId('held-item-hint')).toHaveTextContent('If it is rejected, they are kept with the rejected item.', { exact: false });
+      expect(screen.getByTestId('held-item-hint')).not.toHaveTextContent(/Accept or Reject|accept or reject/);
+    });
+
+    it('the hint in Gujarati is the Gujarati locale', async () => {
+      await setLanguage('gu');
+      await openOwn('admin', photosFollower(), { accept_possible: false });
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(guOffline.holding?.hint?.waitingPhotos ?? 'MISSING_GU_KEY');
+      expect(screen.getByTestId('held-item-hint')).toHaveTextContent('ફોટા નકારાયેલી એન્ટ્રી સાથે રહેશે', { exact: false });
+    });
+
+    it.each(['admin', 'supervisor', 'staff'] as const)('%s: no Accept, Reject or Correct, no follows line and no "Needs a connection"', async role => {
+      await openOwn(role, photosFollower(), { accept_possible: false });
+      await screen.findByTestId('held-item-hint');
+      for (const id of [...ACTIONS, 'held-item-follows', 'held-item-decide-needs-connection']) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+    });
+
+    it('a photos item that does need a decision keeps the reason\'s own hint', async () => {
+      await openOwn('admin', ownRow('p2', { kind: 'photos', reason: 'noRate', needs_decision: true, what: { key: 'offline.unsent.whatPhotosNewGrn', params: { count: 1 } } }), { accept_possible: true });
+      expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(/^Add the rate/);
+    });
+  });
+
   describe('the Holding list path is as before', () => {
     it('without own=1 a manager gets the server\'s item and its actions, and Correct returns to the Holding list', async () => {
       signIn('admin');
@@ -1245,5 +1277,31 @@ describe('WH-514: the recorder opens their own held item from "Unsent items" (ow
       expect(await screen.findByTestId('held-item-needs-connection')).toBeOnTheScreen();
       expect(screen.queryByTestId('held-item-decide-needs-connection')).not.toBeOnTheScreen();
     });
+  });
+});
+
+// WH-516: the same photos follower opened from the Holding list (the server's item).
+describe('WH-516: a held photos follower from the Holding list', () => {
+  const follower = () => listRow('p1', { kind: 'photos', reason: 'followsHeld', follows: 'h1', needs_decision: false, can_accept: false, what: { key: 'offline.unsent.whatPhotosNewGrn', params: { count: 1 } } });
+
+  it('the hint tells what happens to the waiting photos, and there is no Accept, Reject or Correct bar', async () => {
+    await openItem(follower(), { accept_possible: false });
+    expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(enOffline.holding.hint.waitingPhotos);
+    expect(screen.getByTestId('held-item-hint')).toHaveTextContent('If it is rejected, they are kept with the rejected item.', { exact: false });
+    expect(screen.getByTestId('held-item-hint')).not.toHaveTextContent(/Accept or Reject|accept or reject/);
+    for (const id of ['held-item-accept', 'held-item-correct', 'held-item-reject', 'held-item-follows']) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+  });
+
+  it('the hint in Gujarati is the Gujarati locale', async () => {
+    await setLanguage('gu');
+    await openItem(follower(), { accept_possible: false });
+    expect(await screen.findByTestId('held-item-hint')).toHaveTextContent(guOffline.holding?.hint?.waitingPhotos ?? 'MISSING_GU_KEY');
+    expect(screen.getByTestId('held-item-hint')).toHaveTextContent('ફોટા નકારાયેલી એન્ટ્રી સાથે રહેશે', { exact: false });
+  });
+
+  it('a follower that does need a decision still waits under the earlier item, with its own words', async () => {
+    await openItem(listRow('f1', { reason: 'followsHeld', follows: 'h1', can_accept: false, kind: 'lotChange', what: { key: 'offline.unsent.whatChange', params: { number: 'B1', fields: ['rack'] } } }), { accept_possible: false });
+    expect(screen.getByTestId('held-item-follows')).toHaveTextContent('Decide the earlier item, then Accept or Reject this one.');
+    expect(screen.queryByText(enOffline.holding.hint.waitingPhotos)).not.toBeOnTheScreen();
   });
 });
