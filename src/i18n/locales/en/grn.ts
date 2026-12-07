@@ -693,6 +693,8 @@ export const grn = {
     emptyMessage: 'Dispatches of items from this GRN appear here.',
     dispatchedOfTotal: '{{dispatched}} of {{total}}',
     rowLabelDateFirst: 'Dispatch {{number}}, {{date}}, {{bags}}',
+    forCustomer: 'Dispatched for {{customer}}',
+    rowLabelForCustomer: 'Dispatch {{number}}, {{date}}, {{bags}}, dispatched for {{customer}}',
     openHint: 'Opens the dispatch',
   },
 

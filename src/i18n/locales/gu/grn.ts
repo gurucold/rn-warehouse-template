@@ -683,6 +683,8 @@ export const grn: Translation<typeof source> = {
     emptyMessage: 'આ આવક પાવતીની આઇટમની જાવક અહીં દેખાશે.',
     dispatchedOfTotal: '{{total}} માંથી {{dispatched}}',
     rowLabelDateFirst: 'જાવક {{number}}, {{date}}, {{bags}}',
+    forCustomer: '{{customer}}ના નામે જાવક',
+    rowLabelForCustomer: 'જાવક {{number}}, {{date}}, {{bags}}, {{customer}}ના નામે જાવક',
     openHint: 'જાવક ખોલે છે',
   },
 

@@ -119,6 +119,8 @@ const makeStyles = (t: ThemeTokens) => ({
 const bags = (qty: number, packaging?: string | null) => formatPackages(qty, packaging);
 const dateText = (date: string | null | undefined) => (toDate(date) ? formatDate(date) : '—');
 const openDispatch = (dispatchId: string) => router.push(`/dispatch-details/${dispatchId}`);
+/** The customer of a dispatch made for someone other than the GRN's customer; empty otherwise (WH-541). */
+const otherCustomer = (dispatch: DispatchRecord) => dispatch.dispatch_customer_name?.trim() ?? '';
 
 interface ItemGroup {
   item: GRNItem;
@@ -162,12 +164,16 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
           id: 'dispatch',
           header: tr('grn.detailsTable.dispatch'),
           meta: { width: 'grow' },
-          cell: (info) => (
-            <>
-              <Text style={styles.link}>{formatIdentifier(info.row.original.disp_no)}</Text>
-              {nestedStacked ? <Text style={styles.secondary}>{dateText(info.row.original.disp_date)}</Text> : null}
-            </>
-          ),
+          cell: (info) => {
+            const customer = otherCustomer(info.row.original);
+            return (
+              <>
+                <Text style={styles.link}>{formatIdentifier(info.row.original.disp_no)}</Text>
+                {nestedStacked ? <Text style={styles.secondary}>{dateText(info.row.original.disp_date)}</Text> : null}
+                {customer ? <Text style={styles.secondary}>{tr('grn.dispatches.forCustomer', { customer })}</Text> : null}
+              </>
+            );
+          },
         }),
         ...(nestedStacked
           ? []
@@ -196,13 +202,17 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
       variant="nested"
       headerOneLine={false}
       onRowPress={(row) => onViewDispatch(row.original.dispatch_id)}
-      rowLabel={(row) =>
-        tr('grn.dispatches.rowLabelDateFirst', {
+      rowLabel={(row) => {
+        const customer = otherCustomer(row.original);
+        const parts = {
           number: formatIdentifier(row.original.disp_no),
           date: toDate(row.original.disp_date) ? formatSpokenDate(row.original.disp_date) : '—',
           bags: bags(row.original.disp_quantity, packaging),
-        })
-      }
+        };
+        return customer
+          ? tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer })
+          : tr('grn.dispatches.rowLabelDateFirst', parts);
+      }}
       rowHint={() => tr('grn.dispatches.openHint')}
       rowTestID={(row) => `grn-dispatch-line-${row.original.id}`}
     />

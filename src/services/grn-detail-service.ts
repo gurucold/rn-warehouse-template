@@ -74,6 +74,8 @@ export interface DispatchRecord {
   registration: string;
   supervisor_name: string;
   note?: string;
+  /** Sent only for a dispatch made for a customer other than the GRN's (WH-541). Absent on an older server. */
+  dispatch_customer_name?: string | null;
 }
 
 // Summary from get_grn_item_dispatches
