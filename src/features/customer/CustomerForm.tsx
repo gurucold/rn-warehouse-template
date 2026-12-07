@@ -379,8 +379,8 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
       <View style={styles.navigationBar}>
-        <HeaderBackButton style={styles.navSide} />
-        <Text style={styles.navTitle} accessibilityRole="header">
+        <HeaderBackButton />
+        <Text style={styles.navTitle} accessibilityRole="header" numberOfLines={2}>
           {title}
         </Text>
         <View style={styles.navSide} />
@@ -705,8 +705,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  navSide: { minWidth: 80 },
-  navTitle: { ...typography.headline, color: t.text.primary, flexShrink: 1, textAlign: 'center' as const },
+  navSide: { width: touchTarget },
+  navTitle: { ...typography.headline, color: t.text.primary, flex: 1, textAlign: 'center' as const },
   scroll: { flex: 1 },
   content: { paddingBottom: space.xl },
   group: { paddingHorizontal: layout.marginCompact },

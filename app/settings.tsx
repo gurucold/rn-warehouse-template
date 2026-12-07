@@ -67,8 +67,8 @@ const SettingsScreen: React.FC = () => {
 
       {/* Fiori Navigation Bar */}
       <View style={styles.navigationBar}>
-        <HeaderBackButton style={styles.navBackButton} />
-        <Text style={styles.navTitle} accessibilityRole="header">
+        <HeaderBackButton />
+        <Text style={styles.navTitle} accessibilityRole="header" numberOfLines={2}>
           {t('settings.title')}
         </Text>
         <View style={styles.navPlaceholder} />
@@ -167,15 +167,14 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  navBackButton: {
-    minWidth: 80,
-  },
   navTitle: {
     ...typography.headline,
     color: t.text.primary,
+    flex: 1,
+    textAlign: 'center' as const,
   },
   navPlaceholder: {
-    width: 80,
+    width: touchTarget,
   },
 
   scrollView: {

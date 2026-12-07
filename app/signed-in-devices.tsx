@@ -28,9 +28,6 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  navBackButton: {
-    minWidth: 80,
-  },
   navTitle: {
     ...typography.headline,
     color: t.text.primary,
@@ -38,7 +35,7 @@ const makeStyles = (t: ThemeTokens) => ({
     textAlign: 'center' as const,
   },
   navPlaceholder: {
-    width: 80,
+    width: touchTarget,
   },
   scrollView: {
     flex: 1,
@@ -55,8 +52,8 @@ export default function SignedInDevicesScreen() {
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
 
       <View style={styles.navigationBar}>
-        <HeaderBackButton style={styles.navBackButton} />
-        <Text style={styles.navTitle} accessibilityRole="header">
+        <HeaderBackButton />
+        <Text style={styles.navTitle} accessibilityRole="header" numberOfLines={2}>
           {tr('users.devices.title')}
         </Text>
         <View style={styles.navPlaceholder} />
