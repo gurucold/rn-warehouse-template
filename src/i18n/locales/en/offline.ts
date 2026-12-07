@@ -74,7 +74,6 @@ export const offline = {
   refuse: {
     subtitle: { one: '1 item not sent yet. Send it first.', other: '{{count}} items not sent yet. Send them first.' },
     signOutTitle: "Can't sign out yet",
-    leaveTitle: "Can't leave this facility yet",
     switchTitle: "Can't switch facility yet",
     deleteAccountTitle: "Can't delete your account yet",
     message: {

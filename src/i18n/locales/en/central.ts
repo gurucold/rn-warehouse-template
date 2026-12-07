@@ -121,19 +121,22 @@ export const central = {
       "This phone couldn't remove your association sign-in from its secure storage. Restart the app and check that you're signed out before anyone else uses this phone.",
   },
   // Inside a facility while central login is on (src/features/account/useAccountActions.ts):
-  // leave this facility only; {{facility}} is its name.
+  // "Switch facility": closes this facility on the phone only; {{facility}} is its name.
   leave: {
-    action: 'Leave this facility',
-    subtitle: 'Leave {{facility}} and return to My facilities. You stay signed in to the association.',
-    subtitleNoName: 'Return to My facilities. You stay signed in to the association.',
-    confirmTitle: 'Leave {{facility}}?',
-    confirmTitleNoName: 'Leave this facility?',
+    action: 'Switch facility',
+    subtitle:
+      'Go back to My facilities to open another one. {{facility}} stays in your list; its records are removed from this phone until you open it again.',
+    subtitleNoName:
+      "Go back to My facilities to open another one. This facility's records are removed from this phone until you open it again.",
+    confirmTitle: 'Switch facility?',
     confirmMessage:
-      'Unsaved forms are discarded. You stay signed in to the association and can open this facility again from My facilities.',
-    confirmAction: 'Leave',
+      "{{facility}}'s records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
+    confirmMessageNoName:
+      "This facility's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
+    confirmAction: 'Switch',
     saveInFlight: 'A save is still being sent. Wait a few seconds, then try again.',
     thisFacility: 'this facility',
-    leftTitle: 'Left {{facility}}',
+    leftTitle: 'Closed {{facility}}',
     signedOutTitle: 'Signed out',
     accountDeletedTitle: 'Your account was deleted',
     cleanupFailed: "Some of {{facility}}'s data couldn't be removed from this phone. Restart the app before someone else uses it.",

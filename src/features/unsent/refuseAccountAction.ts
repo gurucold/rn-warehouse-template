@@ -9,9 +9,9 @@ import { accountActionAllowed, type RefusedAction } from './workGate';
 
 export type { RefusedAction };
 
-const TITLES: Record<RefusedAction, 'signOutTitle' | 'leaveTitle' | 'switchTitle' | 'deleteAccountTitle'> = {
+const TITLES: Record<RefusedAction, 'signOutTitle' | 'switchTitle' | 'deleteAccountTitle'> = {
   signOut: 'signOutTitle',
-  leaveFacility: 'leaveTitle',
+  leaveFacility: 'switchTitle',
   switchFacility: 'switchTitle',
   deleteAccount: 'deleteAccountTitle',
 };
