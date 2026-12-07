@@ -55,8 +55,8 @@ it('a vehicle number over 20 characters is worded by the app, in the app languag
   expect(result).toMatchObject({ success: false, error: 'Registration must be at most 20 characters' });
 });
 
-it('a line of another customer is worded with the GRN numbers, not the server English', async () => {
+it('an older server\'s refusal of another customer\'s stock is worded by the app, without GRN numbers (WH-537)', async () => {
   mockRpc.mockResolvedValue({ data: null, error: { message: 'Item belongs to another customer: Tamarind (G1)', code: 'WH409' } });
   const result = await updateDispatch('d1', payload);
-  expect(result).toMatchObject({ success: false, error: 'Remove the items from GRN G1: that stock belongs to another customer.' });
+  expect(result).toMatchObject({ success: false, error: 'This stock belongs to another customer.' });
 });

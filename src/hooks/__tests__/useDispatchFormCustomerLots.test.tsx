@@ -1,6 +1,6 @@
 /**
- * A dispatch only takes stock of its own customer: a line known to come from
- * another customer's GRN keeps the items and review steps from passing.
+ * WH-537: a dispatch may take stock of another customer's GRN. A line known to come from one no longer keeps the items
+ * and review steps from passing (it used to, naming the GRN); the notice on the Items step informs instead.
  */
 import React from 'react';
 import { act, renderHook } from '@testing-library/react-native';
@@ -78,7 +78,7 @@ async function validate(items: DispatchItemData[], step: number) {
   return result;
 }
 
-describe("another customer's stock in a dispatch", () => {
+describe("another customer's stock in a dispatch (WH-537)", () => {
   beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
   afterEach(() => jest.restoreAllMocks());
 
@@ -90,11 +90,16 @@ describe("another customer's stock in a dispatch", () => {
     grnItems_id: '99999999-2222-4333-8444-555555555555',
   });
 
-  it.each([2, 3])('keeps step %i from passing and names the GRN', async (step) => {
+  it.each([2, 3])("lets step %i pass with a line from another customer's GRN, and adds no error", async (step) => {
     const result = await validate([line({ grns_customer_id: CUSTOMER_A }), foreign], step);
 
-    expect(result.isValid).toBe(false);
-    expect(result.errors.items).toMatch(/B0007/);
+    expect(result).toEqual({ isValid: true, errors: {} });
+  });
+
+  it.each([2, 3])("lets step %i pass when every line is another customer's", async (step) => {
+    const result = await validate([foreign], step);
+
+    expect(result).toEqual({ isValid: true, errors: {} });
   });
 
   it.each([2, 3])("lets step %i pass with the customer's own stock", async (step) => {
