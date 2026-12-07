@@ -423,7 +423,9 @@ describe('before anything is typed', () => {
     expect(await screen.findByRole('button', { name: /^GRN A0244,/ }, LATER)).toBeOnTheScreen();
     expect(heading()).not.toBeOnTheScreen();
     expect(otherCard('g-x')).not.toBeOnTheScreen();
-    await act(async () => {});
+    // The sheet has finished its reads on opening (the own GRN's lots were read, which comes after the list), so a request
+    // for other customers' GRNs with nothing typed would be in the log by now.
+    await waitFor(() => expect(mockServer.log).toContain('lots:g-own'));
     expect(asked('other')).toEqual([]);
   });
 });
