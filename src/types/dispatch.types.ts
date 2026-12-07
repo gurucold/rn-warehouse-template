@@ -439,6 +439,9 @@ export interface BackendDispatchData {
     /** What the lot is counted in (Bag, Box, Crate), when the backend sends it (migration 133). */
     packaging?: string | null;
     rack?: string;
+    /** The customer of the line's GRN (WH-537); an older backend sends neither. */
+    grn_customer_id?: string | null;
+    grn_customer_name?: string | null;
   }[];
   createdAt?: string;
   created_at?: string;

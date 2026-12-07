@@ -6,6 +6,9 @@
  * how much is left). A tap on a header opens it to its lots; a tap on a lot chooses GRN, item and lot together. The search
  * field sits above a small pad (digits and the GRN prefixes narrow by GRN number; "abc" brings the phone's keyboard to
  * type an item or a mark, which shows only the matching lots under their headers, all open, the match in bold).
+ *
+ * From 3 typed digits of a GRN number, other customers' matching GRNs follow under "Other customers", each with its
+ * owner's name (WH-537). Everything about a GRN is kept and read by its id, because two GRNs can hold the same number.
  */
 import React, { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
@@ -42,11 +45,13 @@ import { fontWeight, iconSize, layout, motion, radius, singleLineText, space, to
 import type { ThemeTokens } from '@/theme/tokens';
 import {
   getCustomerGRNsWithStock,
-  getGRNDetailByNumber,
+  getGRNDetailById,
   getGRNPrefixesWithStock,
   searchGRNNumbers,
+  searchOtherCustomersGRNs,
   type GRNPrefixWithStock,
 } from '../services/grnDetailService';
+import { SectionHeader } from '@/components/ui/SectionHeader';
 import type { GRNAutocompleteItem, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
 import { formatDate, formatNumber, formatSpokenDate, formatWeightEach, formatWeightPlain } from '@/utils/formatters';
 import { formatPackages } from '@/utils/packagingWord';
@@ -374,20 +379,45 @@ const MemoRow = React.memo(
     a.onClose === b.onClose
 );
 
+/** A GRN of the list; `other` marks another customer's, whose `customer_name` is then shown as its owner (WH-537). */
+type GrnEntry = GRNAutocompleteItem & { other?: boolean };
+
+/** Other customers' GRNs are offered from this many typed digits of a GRN number; a tapped prefix does not count (WH-537). */
+const OTHER_CUSTOMERS_FROM_DIGITS = 3;
+
+/** The customer's GRNs whose number matches, then, from 3 typed digits, other customers'. Either read failing fails both. */
+const findGrns = async (query: string, anchor: string, customerId: string): Promise<GrnEntry[]> => {
+  const options = anchor ? { startsWith: anchor } : undefined;
+  const digits = query.slice(anchor.length).replace(/\D/g, '').length;
+  const [own, others] = await Promise.all([
+    searchGRNNumbers(query, customerId, options),
+    digits >= OTHER_CUSTOMERS_FROM_DIGITS ? searchOtherCustomersGRNs(query, customerId, options) : Promise.resolve([]),
+  ]);
+  return [...own, ...others.map((grn) => ({ ...grn, other: true }))];
+};
+
+/** The GRN that opens by itself: the only match of a search, when it is the customer's own (others stay closed). */
+const soleOwnMatch = (query: string, entries: GrnEntry[]): string | null => {
+  const [first] = entries;
+  return query && entries.length === 1 && first && !first.other ? first.id : null;
+};
+
 /** The lots of one GRN, or that they could not be read. */
 type GrnLots = { status: 'loaded'; grn: GRNDetailHeader; lots: GRNDetailItem[] } | { status: 'failed' };
 
 type Row =
   // `alone`: a closed card, the header is the whole card (an open card always ends with its view row). `last`: the last lot of its card.
   // `afterOpen`: the card above is open, whose bottom margin already is the gap.
-  | { kind: 'grn'; key: string; entry: GRNAutocompleteItem; open: boolean; alone: boolean; afterOpen: boolean }
+  | { kind: 'grn'; key: string; entry: GrnEntry; open: boolean; alone: boolean; afterOpen: boolean }
+  // The "Other customers" heading above the first GRN of another customer (WH-537).
+  | { kind: 'others'; key: string }
   // The lots table's heading row (WH-470), then one 'lot' row per lot; `all` is every lot of the GRN, which sizes the columns.
-  | { kind: 'head'; key: string; entry: GRNAutocompleteItem; all: GRNDetailItem[] }
-  | { kind: 'lot'; key: string; entry: GRNAutocompleteItem; grn: GRNDetailHeader; lot: GRNDetailItem; all: GRNDetailItem[]; first: boolean }
+  | { kind: 'head'; key: string; entry: GrnEntry; all: GRNDetailItem[] }
+  | { kind: 'lot'; key: string; entry: GrnEntry; grn: GRNDetailHeader; lot: GRNDetailItem; all: GRNDetailItem[]; first: boolean }
   // An open card whose lots are not read yet ('loading') or could not be read ('failed', a tap reads them again).
-  | { kind: 'state'; key: string; entry: GRNAutocompleteItem; status: 'loading' | 'failed' }
+  | { kind: 'state'; key: string; entry: GrnEntry; status: 'loading' | 'failed' }
   // The "View GRN" row that ends every open card (WH-467).
-  | { kind: 'view'; key: string; entry: GRNAutocompleteItem };
+  | { kind: 'view'; key: string; entry: GrnEntry };
 
 /** Subpixel rounding tolerance (in dp) when deciding whether an expanded GRN card is already in view (WH-461). */
 const REVEAL_EPS = 1;
@@ -451,7 +481,7 @@ export interface ChooseGoodsSheetProps {
   onClose: () => void;
   /** A lot was chosen: the GRN it belongs to, and the lot. */
   onSelect: (grn: GRNDetailHeader, lot: GRNDetailItem) => void;
-  /** The dispatch's customer: only this customer's GRNs are listed. */
+  /** The dispatch's customer: this customer's GRNs are listed; others are reached by typing a GRN number (WH-537). */
   customerId?: string;
   /** The lot of the line being changed: marked as chosen. */
   currentLotId?: string;
@@ -471,8 +501,8 @@ export interface ChooseGoodsSheetProps {
 /** What the sheet showed when "View GRN" left it, so the next opening shows it again as it was (WH-469). */
 interface KeptPicker {
   customerId?: string;
-  entries: GRNAutocompleteItem[];
-  defaults: GRNAutocompleteItem[];
+  entries: GrnEntry[];
+  defaults: GrnEntry[];
   lotsOf: Record<string, GrnLots>;
   prefixes: GRNPrefixWithStock[];
   open: Record<string, boolean>;
@@ -860,7 +890,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
 }
 
 interface GrnHeaderRowProps {
-  entry: GRNAutocompleteItem;
+  entry: GrnEntry;
   open: boolean;
   number: string;
   title: string;
@@ -907,7 +937,10 @@ function GrnHeaderRow({
     onToggle();
   };
 
-  const headerLabel = [`${title}, ${formatSpokenDate(entry.date)}`, holds].filter(Boolean).join(', ');
+  // Another customer's GRN names its owner, on a line of its own and after the date in the spoken label (WH-537).
+  const owner = entry.other ? entry.customer_name : null;
+  const rowTestID = entry.other ? `choose-goods-other-grn-${entry.id}` : undefined;
+  const headerLabel = [`${title}, ${formatSpokenDate(entry.date)}`, owner, holds].filter(Boolean).join(', ');
   const headerActions = [{ name: 'viewGRN', label: tr('dispatch.grnSheet.viewGrn') }];
   const handleAccessibilityAction = (event: { nativeEvent: { actionName: string } }) => {
     if (event.nativeEvent.actionName === 'viewGRN') onViewGrn();
@@ -929,6 +962,11 @@ function GrnHeaderRow({
         )}
         {` · ${formatDate(entry.date)}`}
       </Text>
+      {owner ? (
+        <Text style={styles.owner} testID={`choose-goods-other-owner-${entry.id}`}>
+          {owner}
+        </Text>
+      ) : null}
     </View>
   );
 
@@ -942,6 +980,7 @@ function GrnHeaderRow({
         accessibilityLabel={headerLabel}
         accessibilityActions={headerActions}
         onAccessibilityAction={handleAccessibilityAction}
+        testID={rowTestID}
       >
         {renderRowText(true)}
         {hasChevron && (
@@ -967,7 +1006,7 @@ function GrnHeaderRow({
       style={[styles.quickAddTarget, stacked && styles.quickAddStacked]}
       accessibilityRole="button"
       accessibilityLabel={tr('dispatch.items.quickAdd', { item: quickAdd.lot.item_name, number })}
-      testID={`choose-goods-quick-add-${entry.gr_no}`}
+      testID={entry.other ? `choose-goods-quick-add-other-${entry.id}` : `choose-goods-quick-add-${entry.gr_no}`}
     >
       {({ pressed }) => (
         <View style={styles.quickAddPill}>
@@ -1004,6 +1043,7 @@ function GrnHeaderRow({
           accessibilityLabel={headerLabel}
           accessibilityActions={headerActions}
           onAccessibilityAction={handleAccessibilityAction}
+          testID={rowTestID}
         >
           {renderRowText(true)}
           {hasChevron && (
@@ -1042,6 +1082,7 @@ function GrnHeaderRow({
         accessibilityLabel={headerLabel}
         accessibilityActions={headerActions}
         onAccessibilityAction={handleAccessibilityAction}
+        testID={rowTestID}
       >
         {renderRowText(false)}
       </Pressable>
@@ -1139,14 +1180,12 @@ function GoodsPicker({
     );
   }, [padding.top, padding.bottom]);
   const cellLayouts = useRef(new Map<string, { y: number; height: number }>());
-  const pendingReveal = useRef<{ grnId: string; grNo: string; committed: boolean; failedRef: GrnLots | null } | null>(
-    null
-  );
+  const pendingReveal = useRef<{ grnId: string; committed: boolean; failedRef: GrnLots | null } | null>(null);
   const revealRafRef = useRef<number | null>(null);
   const rowsRef = useRef<Row[]>([]);
   const lotsOfRef = useRef<Record<string, GrnLots>>({});
 
-  const [entries, setEntries] = useState<GRNAutocompleteItem[]>(back?.entries ?? []);
+  const [entries, setEntries] = useState<GrnEntry[]>(back?.entries ?? []);
   const [lotsOf, setLotsOf] = useState<Record<string, GrnLots>>(back?.lotsOf ?? {});
   const [loading, setLoading] = useState(back ? !back.settled : !!customerId);
   const [failed, setFailed] = useState(false);
@@ -1157,7 +1196,7 @@ function GoodsPicker({
   const [anchor, setAnchor] = useState(back?.anchor ?? '');
   const [letters, setLetters] = useState(back?.letters ?? false);
   const [text, setText] = useState(back?.text ?? '');
-  const [defaults, setDefaults] = useState<GRNAutocompleteItem[]>(back?.defaults ?? []);
+  const [defaults, setDefaults] = useState<GrnEntry[]>(back?.defaults ?? []);
   // The kept scroll offset still to reach once the list is drawn tall enough (WH-469); null when there is none.
   const restoreOffset = useRef<number | null>(back && back.offset > 0 ? back.offset : null);
   // Back from "View GRN" the kept lots are shown at once but may be out of date (the GRN edited, stock moved): each GRN
@@ -1176,7 +1215,7 @@ function GoodsPicker({
     );
     if (ready.length === 0) return;
     const rest = { ...incomingRef.current };
-    for (const [grNo] of ready) delete rest[grNo];
+    for (const [grnId] of ready) delete rest[grnId];
     incomingRef.current = rest;
     setIncoming(rest);
     setLotsOf((prev) => ({ ...prev, ...Object.fromEntries(ready) }));
@@ -1250,30 +1289,30 @@ function GoodsPicker({
    * Reads the lots of the GRNs not read yet, a few at a time; each answer fills its rows when it arrives. A stale GRN
    * (WH-469) is read quietly: its answer waits in `incoming` until measured, and a failed read keeps its kept lots.
    */
-  const readLots = useCallback(async (list: GRNAutocompleteItem[], run: number) => {
+  const readLots = useCallback(async (list: GrnEntry[], run: number) => {
     const queue = [...list];
     const worker = async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const entry = next;
-        const read = await getGRNDetailByNumber(entry.gr_no, true);
+        const read = await getGRNDetailById(entry.id, true);
         if (run !== request.current) return;
-        const quiet = staleLots.current.has(entry.gr_no);
+        const quiet = staleLots.current.has(entry.id);
         if (!(read.success && read.data)) {
-          if (!quiet) setLotsOf((prev) => ({ ...prev, [entry.gr_no]: { status: 'failed' } }));
+          if (!quiet) setLotsOf((prev) => ({ ...prev, [entry.id]: { status: 'failed' } }));
           continue;
         }
-        staleLots.current.delete(entry.gr_no);
+        staleLots.current.delete(entry.id);
         const value: GrnLots = {
           status: 'loaded',
           grn: read.data.grn,
           lots: read.data.items.filter((lot) => lot.stock > 0 || keepLots.current.includes(lot.id)),
         };
         if (quiet) {
-          incomingRef.current = { ...incomingRef.current, [entry.gr_no]: value };
+          incomingRef.current = { ...incomingRef.current, [entry.id]: value };
           setIncoming(incomingRef.current);
           settleIncoming();
         } else {
-          setLotsOf((prev) => ({ ...prev, [entry.gr_no]: value }));
+          setLotsOf((prev) => ({ ...prev, [entry.id]: value }));
         }
       }
     };
@@ -1297,7 +1336,7 @@ function GoodsPicker({
       if (target) {
         appliedInitialOpenRef.current = true;
         setOpen((prev) => (prev[target.id] === undefined ? { ...prev, [target.id]: true } : prev));
-        pendingReveal.current = { grnId: target.id, grNo: target.gr_no, committed: false, failedRef: null };
+        pendingReveal.current = { grnId: target.id, committed: false, failedRef: null };
       }
       setDefaults(list);
       setEntries(list);
@@ -1344,7 +1383,7 @@ function GoodsPicker({
     };
   }, [letters]);
 
-  /** The pad narrows by GRN number: the customer's GRNs whose number matches, read from the server as the old pad did. */
+  /** The pad narrows by GRN number: the customer's GRNs whose number matches, read from the server, then other customers'. */
   const search = useCallback(
     async (nextQuery: string, nextAnchor: string) => {
       setQuery(nextQuery);
@@ -1354,7 +1393,7 @@ function GoodsPicker({
         setEntries(defaults);
         setLoading(false);
         setFailed(false);
-        void readLots(defaults.filter((entry) => staleLots.current.has(entry.gr_no)), run);
+        void readLots(defaults.filter((entry) => staleLots.current.has(entry.id)), run);
         return;
       }
       if (!customerId) return;
@@ -1362,11 +1401,11 @@ function GoodsPicker({
       setLoading(true);
       setFailed(false);
       try {
-        const found = await searchGRNNumbers(nextQuery, customerId, nextAnchor ? { startsWith: nextAnchor } : undefined);
+        const found = await findGrns(nextQuery, nextAnchor, customerId);
         if (run !== request.current) return;
         setEntries(found);
         setLoading(false);
-        void readLots(found.filter((entry) => !lotsOf[entry.gr_no] || staleLots.current.has(entry.gr_no)), run);
+        void readLots(found.filter((entry) => !lotsOf[entry.id] || staleLots.current.has(entry.id)), run);
       } catch {
         if (run !== request.current) return;
         setEntries([]);
@@ -1389,15 +1428,13 @@ function GoodsPicker({
     if (back?.settled) {
       const run = ++request.current;
       const refresh = async () => {
-        const fresh: GRNAutocompleteItem[] = [];
+        const fresh: GrnEntry[] = [];
         if (customerId) {
           try {
             const [grns, prefixList, found] = await Promise.all([
               getCustomerGRNsWithStock(customerId, LISTED_GRNS, 0),
               getGRNPrefixesWithStock(customerId).catch((): GRNPrefixWithStock[] | null => null),
-              back.query
-                ? searchGRNNumbers(back.query, customerId, back.anchor ? { startsWith: back.anchor } : undefined)
-                : Promise.resolve(null),
+              back.query ? findGrns(back.query, back.anchor, customerId) : Promise.resolve(null),
             ]);
             if (run !== request.current) return;
             const list = grns.map((grn) => ({ id: grn.grnId, gr_no: grn.grNo, date: grn.grnDate, customer_name: grn.customerName }));
@@ -1409,13 +1446,13 @@ function GoodsPicker({
             if (run !== request.current) return;
           }
         }
-        const byNumber = new Map<string, GRNAutocompleteItem>();
+        const byId = new Map<string, GrnEntry>();
         for (const entry of [...fresh, ...back.entries, ...back.defaults]) {
-          if (!byNumber.has(entry.gr_no)) byNumber.set(entry.gr_no, entry);
+          if (!byId.has(entry.id)) byId.set(entry.id, entry);
         }
-        const soleMatch = back.query && back.entries.length === 1 ? back.entries[0].id : null;
-        const wasOpen = (entry: GRNAutocompleteItem) => back.open[entry.id] ?? soleMatch === entry.id;
-        const all = [...byNumber.values()];
+        const soleMatch = soleOwnMatch(back.query, back.entries);
+        const wasOpen = (entry: GrnEntry) => back.open[entry.id] ?? soleMatch === entry.id;
+        const all = [...byId.values()];
         await readLots([...all.filter(wasOpen), ...all.filter((entry) => !wasOpen(entry))], run);
       };
       void refresh();
@@ -1441,14 +1478,22 @@ function GoodsPicker({
   };
 
   // A GRN that is the only match opens by itself (until the person closes it).
-  const onlyMatch = query && entries.length === 1 ? entries[0].id : null;
+  const onlyMatch = soleOwnMatch(query, entries);
 
   const needle = text.trim().toLowerCase();
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     let prevOpen = false;
+    let othersHeaded = false;
+    // The heading goes above the first GRN of another customer that is listed; it ends the gap of an open card above it.
+    const headOthers = (entry: GrnEntry) => {
+      if (!entry.other || othersHeaded) return;
+      othersHeaded = true;
+      prevOpen = false;
+      out.push({ kind: 'others', key: 'other-customers' });
+    };
     for (const entry of entries) {
-      const read = lotsOf[entry.gr_no];
+      const read = lotsOf[entry.id];
       if (read?.status === 'loaded' && read.lots.length === 0) continue;
       if (needle) {
         if (read?.status !== 'loaded') continue;
@@ -1456,6 +1501,7 @@ function GoodsPicker({
           (lot) => lot.item_name.toLowerCase().includes(needle) || (lot.package_mark ?? '').toLowerCase().includes(needle)
         );
         if (matching.length === 0) continue;
+        headOthers(entry);
         out.push({ kind: 'grn', key: entry.id, entry, open: true, alone: false, afterOpen: prevOpen });
         out.push({ kind: 'head', key: `${entry.id}:head`, entry, all: read.lots });
         matching.forEach((lot, at) =>
@@ -1467,6 +1513,7 @@ function GoodsPicker({
       }
       const isOpen = open[entry.id] ?? onlyMatch === entry.id;
       const shown = isOpen && read?.status === 'loaded' ? read.lots : [];
+      headOthers(entry);
       out.push({ kind: 'grn', key: entry.id, entry, open: isOpen, alone: !isOpen, afterOpen: prevOpen });
       if (read?.status === 'loaded') {
         if (shown.length > 0) out.push({ kind: 'head', key: `${entry.id}:head`, entry, all: read.lots });
@@ -1512,8 +1559,8 @@ function GoodsPicker({
 
 
   /** The one lot of a GRN that has exactly one, which the quick add can choose; none while loading, failed, several, or added. */
-  const soloOf = (grNo: string): { grn: GRNDetailHeader; lot: GRNDetailItem } | null => {
-    const read = lotsOf[grNo];
+  const soloOf = (grnId: string): { grn: GRNDetailHeader; lot: GRNDetailItem } | null => {
+    const read = lotsOf[grnId];
     if (read?.status !== 'loaded' || read.lots.length !== 1 || addedLotIds.includes(read.lots[0].id)) return null;
     return { grn: read.grn, lot: read.lots[0] };
   };
@@ -1524,7 +1571,7 @@ function GoodsPicker({
     for (const row of rows) {
       if (row.kind === 'lot') present.add(`lot:${row.lot.id}`);
       else if (row.kind === 'grn' && !row.open) {
-        const solo = soloOf(row.entry.gr_no);
+        const solo = soloOf(row.entry.id);
         if (solo) present.add(`add:${solo.lot.id}`);
       }
     }
@@ -1558,7 +1605,7 @@ function GoodsPicker({
       return;
     }
 
-    const read = lotsOfRef.current[target.grNo];
+    const read = lotsOfRef.current[target.grnId];
     if (!read || read === target.failedRef) return;
     if (read.status === 'failed' || read.lots.length === 0) {
       clearPendingReveal();
@@ -1706,21 +1753,20 @@ function GoodsPicker({
 
   useEffect(() => () => clearPendingReveal(), [clearPendingReveal]);
 
-  const toggle = (entry: GRNAutocompleteItem) => {
+  const toggle = (entry: GrnEntry) => {
     // A tap on a GRN header never chooses a lot (WH-459). Before the lots are read it is remembered as "open"; a failed
     // read is tried again. A kept offset not reached yet is given up: the reveal of this card moves the list now.
     restoreOffset.current = null;
-    const read = lotsOf[entry.gr_no];
+    const read = lotsOf[entry.id];
     const wasOpen = open[entry.id] ?? onlyMatch === entry.id;
     if (!read) {
-      pendingReveal.current = { grnId: entry.id, grNo: entry.gr_no, committed: false, failedRef: null };
+      pendingReveal.current = { grnId: entry.id, committed: false, failedRef: null };
       setOpen((prev) => ({ ...prev, [entry.id]: true }));
       return;
     }
     if (!wasOpen) {
       pendingReveal.current = {
         grnId: entry.id,
-        grNo: entry.gr_no,
         committed: false,
         failedRef: read.status === 'failed' ? read : null,
       };
@@ -1729,10 +1775,10 @@ function GoodsPicker({
     }
     setOpen((prev) => ({ ...prev, [entry.id]: !(prev[entry.id] ?? onlyMatch === entry.id) }));
     // A failed read is tried again; so are kept lots not read again yet (WH-469), quietly.
-    if (read.status === 'failed' || staleLots.current.has(entry.gr_no)) void readLots([entry], request.current);
+    if (read.status === 'failed' || staleLots.current.has(entry.id)) void readLots([entry], request.current);
   };
 
-  const viewGrn = (entry: GRNAutocompleteItem) => {
+  const viewGrn = (entry: GrnEntry) => {
     // Kept before the sheet closes: closing hides the keyboard, which would clear the typed text (WH-469).
     onKeep({
       customerId,
@@ -1762,11 +1808,14 @@ function GoodsPicker({
   });
 
   const drawRow = (item: Row): React.ReactElement => {
+    if (item.kind === 'others') {
+      return <SectionHeader title={tr('dispatch.items.otherCustomers')} testID="choose-goods-other-customers" />;
+    }
     if (item.kind === 'grn') {
-      const read = lotsOf[item.entry.gr_no];
+      const read = lotsOf[item.entry.id];
       const number = formatIdentifier(item.entry.gr_no);
       // A closed GRN with exactly one lot (not yet on the dispatch) carries the Quick add pill (WH-459, point 24).
-      const solo = !item.open ? soloOf(item.entry.gr_no) : null;
+      const solo = !item.open ? soloOf(item.entry.id) : null;
       const holds = read?.status === 'loaded' ? holdsText(read.lots) : null;
       const title = tr('dispatch.grnSheet.grnNumbered', { number });
       return (
@@ -1871,7 +1920,7 @@ function GoodsPicker({
   const renderRow = ({ item }: { item: Row }) => (
     <MemoRow
       item={item}
-      read={item.kind === 'grn' ? lotsOf[item.entry.gr_no] : undefined}
+      read={item.kind === 'grn' ? lotsOf[item.entry.id] : undefined}
       addedLotIds={addedLotIds}
       currentLotId={currentLotId}
       needle={needle}
@@ -2299,6 +2348,7 @@ const makeStyles = (t: ThemeTokens) => {
   rowSpinner: { alignSelf: 'flex-start' as const },
   rowPressed: { backgroundColor: t.surface.cardPressed },
   grnTitle: { ...typography.headline, color: t.text.primary, fontVariant: ['tabular-nums' as const] },
+  owner: { ...typography.footnote, color: t.text.secondary },
   secondary: { ...typography.subhead, color: t.text.secondary },
   lotRow: {
     minHeight: touchTarget,

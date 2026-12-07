@@ -15,6 +15,7 @@ import type {
   RpcDispatchItemDetails,
 } from '@/types/rpc-canonical.types';
 import { sharedPackaging } from '@/utils/packagingWord';
+import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
 import { invoiceTableFrom, type InvoiceTable } from '@/components/common/invoiceTable';
 
 export interface DispatchItem {
@@ -35,6 +36,8 @@ export interface DispatchItem {
   package_mark?: string | null;
   /** What the lot is counted in (Bag, Box, Crate ...); null when the server does not say. */
   packaging?: string | null;
+  /** The GRN's customer, only when it is not the dispatch's (WH-537). */
+  goods_of?: string;
 }
 
 export interface GrnGroup {
@@ -69,19 +72,27 @@ const optionalNumber = (value: unknown): number | undefined => {
 };
 
 /** The table rows of a dispatch's lines, in the order the server sent them (about the order of entry). */
-export function mapDispatchItems(lines: readonly RpcDispatchItemDetails[] | null | undefined, unknownItem: string): DispatchItem[] {
-  return (lines ?? []).map((line, index) => ({
-    id: text(line.id) ?? `line-${index}`,
-    item_name: text(line.item_details?.name) ?? text(line.grn_item_details?.item_name) ?? unknownItem,
-    dispatch_quantity: count(line.disp_qty),
-    grn_no: text(line.grn_details?.gr_no),
-    grn_date: text(line.grn_details?.date),
-    grn_id: text(line.grn_details?.id) ?? text(line.grn_id),
-    original_quantity: optionalNumber(line.grn_item_details?.qty),
-    weight: line.grn_item_details?.weight ?? null,
-    package_mark: text(line.grn_item_details?.package_mark),
-    packaging: text(line.grn_item_details?.packaging) ?? text(line.item_details?.packaging),
-  }));
+export function mapDispatchItems(
+  lines: readonly RpcDispatchItemDetails[] | null | undefined,
+  unknownItem: string,
+  dispatchCustomerId?: string | null
+): DispatchItem[] {
+  return (lines ?? []).map((line, index) => {
+    const owner = otherGoodsOwner(dispatchCustomerId, line.grn_details?.customer_id, line.grn_details?.customer_name);
+    return {
+      id: text(line.id) ?? `line-${index}`,
+      item_name: text(line.item_details?.name) ?? text(line.grn_item_details?.item_name) ?? unknownItem,
+      dispatch_quantity: count(line.disp_qty),
+      grn_no: text(line.grn_details?.gr_no),
+      grn_date: text(line.grn_details?.date),
+      grn_id: text(line.grn_details?.id) ?? text(line.grn_id),
+      original_quantity: optionalNumber(line.grn_item_details?.qty),
+      weight: line.grn_item_details?.weight ?? null,
+      package_mark: text(line.grn_item_details?.package_mark),
+      packaging: text(line.grn_item_details?.packaging) ?? text(line.item_details?.packaging),
+      ...(owner ? { goods_of: owner } : {}),
+    };
+  });
 }
 
 /**

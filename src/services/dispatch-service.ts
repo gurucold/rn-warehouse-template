@@ -176,6 +176,9 @@ export interface DispatchItemDetail {
   grn_id?: string | null;
   /** What the lot is counted in (Bag, Box, Crate), when the backend sends it. */
   packaging?: string | null;
+  /** The customer of the line's GRN (WH-537); absent from an older backend. */
+  grn_customer_id?: string;
+  grn_customer_name?: string;
 }
 
 /**
@@ -291,6 +294,9 @@ export const mapBackendDispatch = (dispatch: BackendDispatchData): Dispatch => {
       grn_id: item.grnId || item.grn_id || null,
       // Boxes and crates are counted as such on the list card; an older backend sends none (counted as bags).
       packaging: item.packaging || null,
+      // Whose GRN the line comes from (WH-537); an older backend sends neither, and the line is then unmarked.
+      grn_customer_id: item.grn_customer_id ?? undefined,
+      grn_customer_name: item.grn_customer_name ?? undefined,
     })),
     created_at: dispatch.createdAt || dispatch.created_at || '',
     updated_at: dispatch.updatedAt || dispatch.updated_at || '',

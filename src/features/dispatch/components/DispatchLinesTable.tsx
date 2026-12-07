@@ -20,6 +20,7 @@ import { DataTable } from '@/components/table/DataTable';
 import { RowChevron, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useDispatchLotStock } from '@/features/dispatch/hooks/useDispatchLotStock';
+import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t as tr } from '@/i18n';
 import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
@@ -180,9 +181,11 @@ export interface DispatchLinesTableOptions {
   disabled?: boolean;
   /** Hides the sticky Total footer row (e.g. while the keyboard is up). */
   hideTotal?: boolean;
+  /** The dispatch's customer: a line from another customer's GRN says whose goods it holds (WH-537). */
+  customerId?: string | null;
 }
 
-export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, onRemove, disabled = false, hideTotal = false }: DispatchLinesTableOptions) {
+export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, onRemove, disabled = false, hideTotal = false, customerId }: DispatchLinesTableOptions) {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const tokens = useTokens();
@@ -232,6 +235,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
         // Line 1: the GRN number / quantity received as a link, then the item and the weight. Line 2: the mark and the rack.
         const grnNumber = formatIdentifier(item.grns_gr_no);
         const weight = formatWeightPlain(item.grnItems_weight);
+        const owner = otherGoodsOwner(customerId, item.grns_customer_id, item.grns_customer_name);
         return (
           <View style={styles.itemCell}>
             <View style={styles.itemLine}>
@@ -241,6 +245,11 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
               {weight ? <Text style={styles.itemWeight}>{` · ${weight}`}</Text> : null}
             </View>
             <LotFacts mark={item.grnItems_package_mark} rack={item.grnItems_rack} textStyle={styles.itemFacts} />
+            {owner ? (
+              <Text style={table.secondary} testID={`dispatch-items-goods-of-${item.unique_id}`}>
+                {tr('dispatch.items.goodsOf', { owner })}
+              </Text>
+            ) : null}
             {stockFailed ? <StockReadError onRetry={stock.retry} /> : null}
           </View>
         );
@@ -326,10 +335,12 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
   const rowLabel = (item: DispatchItemData): string => {
     const mark = item.grnItems_package_mark?.trim();
     const rack = item.grnItems_rack?.trim();
+    const owner = otherGoodsOwner(customerId, item.grns_customer_id, item.grns_customer_name);
     return [
       tr('dispatch.grnSheet.grnNumbered', { number: formatIdentifier(item.grns_gr_no) }),
       tr('dispatch.details.received', { bags: formatPackages(item.grnItems_quantity, item.grnItems_packaging) }),
       item.grnItems_item_name,
+      owner ? tr('dispatch.items.goodsOfSpoken', { owner }) : null,
       mark ? `${tr('common.packageMark')} ${mark}` : null,
       rack ? tr('grn.item.rackWithValue', { rack }) : null,
       formatWeightEach(item.grnItems_weight),

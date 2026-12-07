@@ -94,8 +94,11 @@ export const dispatch = {
     checkItemBeforeSave: 'Fix the fields marked in red before you save.',
     lotAlreadyAddedTitle: 'Lot already added',
     lotAlreadyAddedMessage: 'This lot is already in the dispatch. Each lot can be dispatched once.',
-    otherCustomerTitle: "Another customer's GRN",
-    otherCustomerMessage: 'GRN {{grn}} belongs to {{customer}}. A dispatch can only take stock of its own customer.',
+    // Another customer's goods on a dispatch (WH-537): {{owner}} owns the GRN, {{customer}} is the dispatch's customer.
+    otherCustomerNotice: "You are dispatching {{owner}}'s goods (GRN {{grn}}) in the name of {{customer}}.",
+    goodsOf: 'Goods of {{owner}}',
+    goodsOfSpoken: 'goods of {{owner}}',
+    otherCustomers: 'Other customers',
     addFirstTitle: 'Add an item first',
     addFirstMessage: 'Add at least one item before you continue.',
     editingItem: 'Editing item {{number}}',
@@ -151,7 +154,6 @@ export const dispatch = {
     chooseLot: 'Choose lot',
     // {{things}}: "Bags", "Boxes" or "Crates", by the item's packaging.
     packsToDispatch: '{{things}} to dispatch',
-    fromAnotherCustomer: 'Dispatching from another customer:',
     leftAfterDispatch: 'Left after dispatch',
     // A new dispatch from an order: what the order asks of the lot of a line ("Order asks for 40 bags"), to check the quantity against.
     orderAsks: 'Order asks for {{bags}}',
@@ -360,7 +362,6 @@ export const dispatch = {
     itemsMin: 'At least one dispatch item is required',
     itemsRequired: 'Items are required',
     duplicateLots: 'Duplicate lots detected. Each lot can only be dispatched once per dispatch.',
-    otherCustomerLots: 'Remove the items from GRN {{grns}}: that stock belongs to another customer.',
     dateBeforeGrn:
       'GRN {{grn}} was received on {{grnDate}}, which is after the dispatch date ({{dispatchDate}}). Items cannot be dispatched before they are received.',
     dateBeforeGrns:
