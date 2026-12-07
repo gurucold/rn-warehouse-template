@@ -26,7 +26,7 @@ import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
 import {
   getCustomerGRNsWithStock,
-  getGRNDetailByNumber,
+  getGRNDetailById,
   getGRNPrefixesWithStock,
 } from '@/features/dispatch/services/grnDetailService';
 import CustomerOrderScreen from '../../../app/orders/[customerId]';
@@ -219,7 +219,7 @@ jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
 jest.mock('@/hooks/useHaptics', () => ({ triggerSuccess: jest.fn(), triggerError: jest.fn(), triggerWarning: jest.fn() }));
 jest.mock('@/features/dispatch/services/grnDetailService', () => ({
   getCustomerGRNsWithStock: jest.fn(),
-  getGRNDetailByNumber: jest.fn(),
+  getGRNDetailById: jest.fn(),
   getGRNPrefixesWithStock: jest.fn(),
   searchGRNNumbers: jest.fn(),
 }));
@@ -325,8 +325,8 @@ beforeEach(() => {
 
   jest.mocked(getCustomerGRNsWithStock).mockResolvedValue([GRN_1, GRN_2] as never);
   jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'A', count: 2 }] as never);
-  jest.mocked(getGRNDetailByNumber).mockImplementation(async (grNo: string) => {
-    if (grNo === 'A0298') {
+  jest.mocked(getGRNDetailById).mockImplementation(async (grnId: string) => {
+    if (grnId === 'g1') {
       return {
         success: true,
         data: { grn: { id: 'g1', gr_no: 'A0298', date: '2026-11-16', customer_id: CUSTOMER, customer_name: 'Fictional Traders' }, items: [LOT_1] },

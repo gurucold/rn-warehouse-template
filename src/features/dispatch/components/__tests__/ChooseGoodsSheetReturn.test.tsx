@@ -72,18 +72,16 @@ jest.mock('@/config/supabaseConfig', () => ({
       }
       if (name === 'get_grn_details') {
         const grn = mockServer.grns.find((one) => one.id === args.p_grn_id)!;
-        return Promise.resolve({
+        // Lots are read by the GRN's id; the read is recorded, held and lost under "lots:<GRN no>" as the lookup by number was.
+        return mockServer.answer(`lots:${grn.no}`, () => ({
+          success: true,
           data: {
-            success: true,
-            data: {
-              grn: {
-                ...mockHeaderRow(grn),
-                items: grn.lots.map((lot) => ({ id: lot.id, item_id: `item-${lot.id}`, item_name: lot.name, qty: lot.received, stock: lot.stock, packaging: 'boxes', rack: 'R1', weight: 14 })),
-              },
+            grn: {
+              ...mockHeaderRow(grn),
+              items: grn.lots.map((lot) => ({ id: lot.id, item_id: `item-${lot.id}`, item_name: lot.name, qty: lot.received, stock: lot.stock, packaging: 'boxes', rack: 'R1', weight: 14 })),
             },
           },
-          error: null,
-        });
+        }));
       }
       return Promise.resolve({ data: null, error: null });
     },

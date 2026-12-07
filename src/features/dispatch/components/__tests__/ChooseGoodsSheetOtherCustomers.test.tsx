@@ -279,12 +279,18 @@ describe('the "Other customers" group', () => {
     expect(otherCard('g-x')).toBeOnTheScreen();
     expect(otherCard('g-z')).toBeOnTheScreen();
     // Order on the sheet: the customer's own GRN, then the heading, then the other customers' GRNs.
-    const own = screen.getByRole('button', { name: /^GRN A0244,.*Apple/ });
-    const tree = JSON.stringify(screen.toJSON());
-    const at = (text: string) => tree.indexOf(text);
-    expect(at(String(own.props.accessibilityLabel))).toBeGreaterThan(-1);
-    expect(at(String(own.props.accessibilityLabel))).toBeLessThan(at('choose-goods-other-customers'));
-    expect(at('choose-goods-other-customers')).toBeLessThan(at('choose-goods-other-grn-g-x'));
+    // Positions in the rendered tree, in document order (no serialising of the tree).
+    const marks = screen.container
+      .queryAll((node) => {
+        const label = String(node.props.accessibilityLabel ?? '');
+        return (
+          node.props.testID === 'choose-goods-other-customers' ||
+          node.props.testID === 'choose-goods-other-grn-g-x' ||
+          (/^GRN A0244,/.test(label) && /Apple/.test(label) && !label.includes('Fictional Stores'))
+        );
+      })
+      .map((node) => (node.props.testID ?? 'own-grn') as string);
+    expect([...new Set(marks)]).toEqual(['own-grn', 'choose-goods-other-customers', 'choose-goods-other-grn-g-x']);
   });
 
   it("says the owner's name in the spoken label of another customer's GRN, after its date, and not in the customer's own", async () => {
@@ -357,7 +363,10 @@ describe('two GRNs with the same number', () => {
     expect(await screen.findByRole('button', { name: 'Add Mango from GRN A0244' }, LATER)).toBeOnTheScreen();
     expect(await screen.findByRole('button', { name: 'Add Rice from GRN A0244' }, LATER)).toBeOnTheScreen();
     expect(screen.getAllByRole('button', { name: /^GRN A0244,/ })).toHaveLength(3);
-    expect(mockServer.log).toEqual(expect.arrayContaining(['lots:g-own', 'lots:g-x', 'lots:g-z']));
+    // The own GRN's lots were read when the sheet opened (before the log was cleared) and are not read twice; its card says what it holds.
+    expect(screen.getByRole('button', { name: /^GRN A0244,.*Apple, Pear/ })).toBeOnTheScreen();
+    expect(mockServer.log).toEqual(expect.arrayContaining(['lots:g-x', 'lots:g-z']));
+    expect(mockServer.log).not.toContain('lots:g-own');
     expect(mockServer.log.filter((entry) => entry.startsWith('bynumber:'))).toEqual([]);
   });
 
