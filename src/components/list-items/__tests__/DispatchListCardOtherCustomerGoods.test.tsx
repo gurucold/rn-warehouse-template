@@ -10,9 +10,10 @@ import { setLanguage } from '@/i18n';
 import { MemoizedDispatchItem } from '@/components/list-items/MemoizedDispatchItem';
 import type { Dispatch } from '@/services/dispatch-service';
 
+let mockRole = 'staff';
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
-  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' } }),
+  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { role: mockRole } } }),
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -49,7 +50,10 @@ const dispatch = (items: unknown[]) =>
 
 const marks = () => screen.queryAllByTestId(/^dispatch-items-goods-of-/);
 
-beforeEach(() => setLanguage('en'));
+beforeEach(() => {
+  mockRole = 'staff';
+  setLanguage('en');
+});
 afterEach(() => setLanguage('en'));
 
 it("marks only the line whose GRN customer is not the dispatch's, with the owner's name", async () => {
@@ -113,4 +117,18 @@ it('shows no mark on a closed card', async () => {
 
   expect(marks()).toEqual([]);
   expect(screen.queryByText(/Goods of/)).not.toBeOnTheScreen();
+});
+
+it("shows the mark on a customer's own account too, when the line carries the owner's id and name", async () => {
+  mockRole = 'customer';
+  await render(
+    <MemoizedDispatchItem
+      expanded
+      onPress={jest.fn()}
+      dispatch={dispatch([line('a', { grn_customer_id: OWNER, grn_customer_name: 'Fictional Stores' })])}
+    />
+  );
+
+  expect(marks()).toHaveLength(1);
+  expect(marks()[0]).toHaveTextContent('Goods of Fictional Stores');
 });

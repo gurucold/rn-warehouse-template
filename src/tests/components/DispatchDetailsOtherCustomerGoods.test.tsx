@@ -10,6 +10,7 @@ import { setLanguage } from '@/i18n';
 import DispatchDetailScreen from '../../../app/dispatch-details/[id]';
 
 const mockGetDispatchDetails = jest.fn();
+let mockCustomerAccount = false;
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'dispatch-1' }),
@@ -21,10 +22,10 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('react-native-paper', () => ({ Portal: ({ children }: any) => children, Snackbar: () => null }));
 jest.mock('@/store/hooks', () => {
-  const state = { auth: { user: { id: 'u' }, session: {}, userProfile: { role: 'admin' } }, theme: { preference: 'light', brand: 'orange' } };
+  const state = { auth: { user: { id: 'u' }, session: {}, userProfile: { role: mockCustomerAccount ? 'customer' : 'admin' } }, theme: { preference: 'light', brand: 'orange' } };
   return { useAppDispatch: () => jest.fn(), useAppSelector: (selector: (s: unknown) => unknown) => selector(state) };
 });
-jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canUpdate: true, canDelete: true, isCustomer: false }) }));
+jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canUpdate: !mockCustomerAccount, canDelete: !mockCustomerAccount, isCustomer: mockCustomerAccount }) }));
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: jest.fn() }));
 jest.mock('@/components/skeletons', () => ({ DetailSkeleton: () => null }));
 jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
@@ -69,6 +70,7 @@ const open = async (items: unknown[]) => {
 const goodsOf = (id: string) => screen.queryByTestId(`dispatch-details-goods-of-${id}`);
 
 beforeEach(() => {
+  mockCustomerAccount = false;
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
   setLanguage('en');
@@ -110,4 +112,14 @@ it('is in Gujarati', async () => {
   await screen.findByRole('header');
 
   expect(goodsOf('a')).toHaveTextContent('Fictional Storesનો માલ');
+});
+
+it("shows the mark to the customer's own account too, when the answer carries the owner's id and name", async () => {
+  mockCustomerAccount = true;
+
+  await open([line('a', { customer_id: OWNER }), line('b', { customer_id: DISPATCH_CUSTOMER, customer_name: 'Example Traders' })]);
+
+  expect(screen.getAllByText('Potatoes').length).toBeGreaterThan(0);
+  expect(goodsOf('a')).toHaveTextContent('Goods of Fictional Stores');
+  expect(goodsOf('b')).not.toBeOnTheScreen();
 });
