@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 import ProfileScreen from '../../../app/profile';
 import { adminUserService } from '@/services/admin-user-service';
 import { setLanguage, t as tr } from '@/i18n';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 import { getTokens } from '@/theme/tokens';
 
 let mockState: Record<string, unknown>;
@@ -165,5 +166,19 @@ describe('Profile WH-505: isolated delete account section and key-value colours'
     expect(screen.getByTestId('profile-row-stacked')).toBeOnTheScreen();
     expect(StyleSheet.flatten(screen.getByText('Mobile number').props.style)).toMatchObject({ color: t.text.secondary });
     expect(StyleSheet.flatten(screen.getByText('+91 90000 00001').props.style)).toMatchObject({ color: t.text.primary });
+  });
+});
+
+describe('Profile header title (WH-535)', () => {
+  it('shows the whole Gujarati title, two lines allowed, in the width between Back and its mirror', async () => {
+    setLanguage('gu');
+    await draw();
+    const title = expectTwoLineTitle('પ્રોફાઇલ અને એકાઉન્ટ');
+    expect(title).toHaveTextContent('પ્રોફાઇલ અને એકાઉન્ટ');
+  });
+
+  it('keeps the English title on the same rule', async () => {
+    await draw();
+    expectTwoLineTitle('Profile and account');
   });
 });

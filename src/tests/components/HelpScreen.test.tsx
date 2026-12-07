@@ -9,6 +9,7 @@ import React from 'react';
 
 import { render, screen } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 
 let mockState: Record<string, unknown> = {};
 jest.mock('@/store/hooks', () => ({
@@ -137,4 +138,9 @@ it('draws its section titles with the shared SectionHeader', async () => {
   // The page's own title is a header without a label of its own; each SectionHeader labels its title.
   const headers = screen.getAllByRole('header').map(node => node.props.accessibilityLabel).filter(label => label !== undefined);
   expect(headers).toEqual(['Your facility', 'Connection', 'Getting help', 'Roles', 'When something changes', 'Details for support']);
+});
+
+it('draws the title on two lines in the width between the sides (WH-535)', async () => {
+  await render(<HelpScreen />);
+  expectTwoLineTitle('Help');
 });

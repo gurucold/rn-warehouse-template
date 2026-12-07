@@ -1,6 +1,7 @@
 /** G-19: the save bar is an ordinary child below the scrolling form, never floating over a field. */
 import { Keyboard, StyleSheet } from 'react-native';
 import React from 'react';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 import { act, render, screen } from '@testing-library/react-native';
 
 jest.mock('@/store/hooks', () => ({
@@ -79,4 +80,9 @@ it('adds the bottom inset to the save bar on iOS only; on Android the system han
   } finally {
     Platform.OS = original;
   }
+});
+
+it('draws the Add customer title on two lines in the width between the sides (WH-535)', async () => {
+  await mount();
+  expectTwoLineTitle('Add customer');
 });

@@ -2,6 +2,7 @@
  * Stop this rate (app/item-rates/stop.tsx): the last day, what happens after it, one call.
  */
 import React from 'react';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 import { Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
@@ -194,4 +195,11 @@ it('a failed load shows the cause and Try again', async () => {
   await render(<RateStopScreen />);
   expect(await screen.findByText("Couldn't load the rates of this item. No connection")).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Stop rate' })).not.toBeOnTheScreen();
+});
+
+describe('Stop-rate header title (WH-535)', () => {
+  it('allows two lines, takes the width beside Back and does not shrink its font', async () => {
+    await open({ mode: 'default', item_id: 'onion', item_name: 'Review Onion Red' });
+    expectTwoLineTitle('Stop this rate');
+  });
 });
