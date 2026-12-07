@@ -41,7 +41,7 @@ jest.mock('@/store/hooks', () => {
 jest.mock('@/hooks/usePermissions', () => ({
   usePermissions: () => ({ canUpdate: !mockCustomerAccount, canDelete: !mockCustomerAccount, isCustomer: mockCustomerAccount }),
 }));
-jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ canManageOrders: true, assignedCustomerIds: [] }) }));
+jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ canManageOrders: !mockCustomerAccount, assignedCustomerIds: [], isCustomerAccount: mockCustomerAccount }) }));
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: jest.fn() }));
 jest.mock('@/features/grn/rates/GrnItemRates', () => ({ GrnItemRates: () => null }));
 jest.mock('@/components/skeletons', () => ({ DetailSkeleton: () => null }));
@@ -77,7 +77,7 @@ const dispatch = (id: string, extra: Record<string, unknown>) => ({
   disp_quantity: 5,
   disp_date: '2026-10-05',
   customer_name: 'Fictional Stores',
-  registration: 'GJ01AB1234',
+  registration: null,
   supervisor_name: 'Fictional Supervisor',
   ...extra,
 });
