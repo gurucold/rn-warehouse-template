@@ -10,6 +10,8 @@
  * - One summary row per GRN line, in the server's order. A row with dispatches opens to them
  *   (Dispatch | Date | Bags, oldest first); each opens the dispatch. A line not dispatched yet
  *   shows 0 and does not open. The first line with dispatches starts open, as before.
+ * - A dispatch made for another customer also shows that customer, its vehicle and its note. For a customer account
+ *   that row does not open: the server gives the dispatch's page to its own customer only.
  * - Footer: the bags dispatched and the number of distinct dispatches (one dispatch can take
  *   several lots, so it is not the sum of the column).
  * - Loading, failure (with Retry) and empty states as before.
@@ -17,7 +19,7 @@
  *   nested table of their own.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, ActivityIndicator, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
@@ -63,6 +65,8 @@ interface GRNDispatchesTabProps {
   onViewDispatch?: (dispatch_id: string) => void;
   /** The line the tab was opened for ("View dispatches" on a lot): it starts open in place of the first one. */
   openLotId?: string;
+  /** A customer's own login: a dispatch made for another customer is not offered to open (WH-544). */
+  customerAccount?: boolean;
 }
 
 /** Column widths at font scale 1. */
@@ -121,6 +125,16 @@ const dateText = (date: string | null | undefined) => (toDate(date) ? formatDate
 const openDispatch = (dispatchId: string) => router.push(`/dispatch-details/${dispatchId}`);
 /** The customer of a dispatch made for someone other than the GRN's customer; empty otherwise (WH-541). */
 const otherCustomer = (dispatch: DispatchRecord) => dispatch.dispatch_customer_name?.trim() ?? '';
+/** What the row of another customer's dispatch says besides the name; each empty when absent (WH-544). */
+const otherCustomerDetails = (dispatch: DispatchRecord) => {
+  const customer = otherCustomer(dispatch);
+  const registration = customer ? (dispatch.registration?.trim() ?? '') : '';
+  return {
+    customer,
+    vehicle: registration ? formatIdentifier(registration) : '',
+    note: customer ? (dispatch.note?.trim() ?? '') : '',
+  };
+};
 
 interface ItemGroup {
   item: GRNItem;
@@ -150,12 +164,20 @@ interface DispatchLinesProps {
   packaging?: string | null;
   widths: Widths;
   onViewDispatch: (dispatch_id: string) => void;
+  customerAccount: boolean;
 }
 
-/** The lines under an open item: Dispatch | Date | Bags (the date under the number when stacked), each opens the dispatch. */
-const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, widths, onViewDispatch }) => {
+/**
+ * The lines under an open item: Dispatch | Date | Bags (the date under the number when stacked). Each opens the dispatch,
+ * except another customer's dispatch for a customer account.
+ */
+const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, widths, onViewDispatch, customerAccount }) => {
   const styles = useThemedStyles(makeTableStyles);
   const { date: dateWidth, lineBags: lineBagsWidth, nestedStacked } = widths;
+  const closed = useCallback(
+    (dispatch: DispatchRecord) => customerAccount && otherCustomer(dispatch) !== '',
+    [customerAccount]
+  );
 
   const columns = useMemo(
     () =>
@@ -165,12 +187,14 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
           header: tr('grn.detailsTable.dispatch'),
           meta: { width: 'grow' },
           cell: (info) => {
-            const customer = otherCustomer(info.row.original);
+            const { customer, vehicle, note } = otherCustomerDetails(info.row.original);
             return (
               <>
-                <Text style={styles.link}>{formatIdentifier(info.row.original.disp_no)}</Text>
+                <Text style={closed(info.row.original) ? styles.primary : styles.link}>{formatIdentifier(info.row.original.disp_no)}</Text>
                 {nestedStacked ? <Text style={styles.secondary}>{dateText(info.row.original.disp_date)}</Text> : null}
                 {customer ? <Text style={styles.secondary}>{tr('grn.dispatches.forCustomer', { customer })}</Text> : null}
+                {vehicle ? <Text style={styles.secondary}>{tr('lists.card.vehicle', { number: vehicle })}</Text> : null}
+                {note ? <Text style={styles.secondary}>{note}</Text> : null}
               </>
             );
           },
@@ -192,7 +216,7 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
           cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.disp_quantity)}</Text>,
         }),
       ]),
-    [nestedStacked, dateWidth, lineBagsWidth, packaging, styles]
+    [nestedStacked, dateWidth, lineBagsWidth, packaging, styles, closed]
   );
   const grid = useAppTable({ data: dispatches, columns, getRowId: (dispatch) => dispatch.id });
 
@@ -202,16 +226,20 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
       variant="nested"
       headerOneLine={false}
       onRowPress={(row) => onViewDispatch(row.original.dispatch_id)}
+      rowAsText={(row) => closed(row.original)}
       rowLabel={(row) => {
-        const customer = otherCustomer(row.original);
+        const { customer, vehicle, note } = otherCustomerDetails(row.original);
         const parts = {
           number: formatIdentifier(row.original.disp_no),
           date: toDate(row.original.disp_date) ? formatSpokenDate(row.original.disp_date) : '—',
           bags: bags(row.original.disp_quantity, packaging),
         };
-        return customer
-          ? tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer })
-          : tr('grn.dispatches.rowLabelDateFirst', parts);
+        if (!customer) return tr('grn.dispatches.rowLabelDateFirst', parts);
+        return [
+          tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer }),
+          ...(vehicle ? [tr('grn.dispatches.spokenVehicle', { number: vehicle })] : []),
+          ...(note ? [tr('grn.dispatches.spokenNote', { note })] : []),
+        ].join(', ');
       }}
       rowHint={() => tr('grn.dispatches.openHint')}
       rowTestID={(row) => `grn-dispatch-line-${row.original.id}`}
@@ -227,6 +255,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   onRetry,
   onViewDispatch = openDispatch,
   openLotId,
+  customerAccount = false,
 }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
@@ -382,7 +411,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
     <DataTable
       table={grid}
       list="flat"
-      renderDetail={(row) => <DispatchLines dispatches={row.original.dispatches} packaging={row.original.item.packaging} widths={widths} onViewDispatch={onViewDispatch} />}
+      renderDetail={(row) => <DispatchLines dispatches={row.original.dispatches} packaging={row.original.item.packaging} widths={widths} onViewDispatch={onViewDispatch} customerAccount={customerAccount} />}
       rowLabel={(row) => {
         const { item, dispatches } = row.original;
         const details = lotLine(item);

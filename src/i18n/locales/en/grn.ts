@@ -695,6 +695,8 @@ export const grn = {
     rowLabelDateFirst: 'Dispatch {{number}}, {{date}}, {{bags}}',
     forCustomer: 'Dispatched for {{customer}}',
     rowLabelForCustomer: 'Dispatch {{number}}, {{date}}, {{bags}}, dispatched for {{customer}}',
+    spokenVehicle: 'vehicle {{number}}',
+    spokenNote: 'note: {{note}}',
     openHint: 'Opens the dispatch',
   },
 

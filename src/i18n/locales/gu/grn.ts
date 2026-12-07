@@ -685,6 +685,8 @@ export const grn: Translation<typeof source> = {
     rowLabelDateFirst: 'જાવક {{number}}, {{date}}, {{bags}}',
     forCustomer: '{{customer}}ના નામે જાવક',
     rowLabelForCustomer: 'જાવક {{number}}, {{date}}, {{bags}}, {{customer}}ના નામે જાવક',
+    spokenVehicle: 'વાહન {{number}}',
+    spokenNote: 'નોંધ: {{note}}',
     openHint: 'જાવક ખોલે છે',
   },
 
