@@ -75,6 +75,8 @@ export interface InvoiceLineItem {
   grn_item_id?: string;
   // Dispatch details
   dispatch_id?: string;
+  /** False when this account may not open the dispatch (WH-545); absent on an older server. */
+  dispatch_can_open?: boolean;
   dispatch_no?: string;  // e.g., "I2660"
   dispatch_date?: string;
   dispatch_qty?: number;
@@ -97,6 +99,8 @@ export interface DispatchLineItem {
   unrecorded?: boolean;
   dispatch_no?: string;
   dispatch_id?: string;
+  /** See InvoiceLineItem.dispatch_can_open. */
+  dispatch_can_open?: boolean;
   dispatch_date?: string;
   dispatch_qty: number;
   grn_date?: string;
@@ -189,6 +193,7 @@ export const groupItemsByGrnItem = (items: InvoiceLineItem[]): InvoiceLineItemGr
         unrecorded: true,
         dispatch_no: item.dispatch_no,
         dispatch_id: item.dispatch_id,
+        dispatch_can_open: item.dispatch_can_open,
         dispatch_date: item.dispatch_date,
         dispatch_qty: 0,
         grn_date: item.grn_date,
@@ -251,6 +256,7 @@ export const groupItemsByGrnItem = (items: InvoiceLineItem[]): InvoiceLineItemGr
       id: item.id,
       dispatch_no: item.dispatch_no,
       dispatch_id: item.dispatch_id,
+      dispatch_can_open: item.dispatch_can_open,
       dispatch_date: item.dispatch_date,
       dispatch_qty,
       grn_date: item.grn_date,
@@ -362,6 +368,7 @@ const toReadOnlyLines = (group: InvoiceLineItemGroupData): ReadOnlyLine[] =>
     unrecorded: line.unrecorded,
     dispatchNo: line.dispatch_no,
     dispatchId: line.dispatch_id,
+    mayOpen: line.dispatch_can_open,
     dispatchDate: line.dispatch_date,
     qty: line.dispatch_qty,
     packaging: group.packaging,

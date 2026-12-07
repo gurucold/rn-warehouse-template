@@ -62,6 +62,8 @@ export interface ReadOnlyLine {
   taxRate: number;
   /** The line's amount with tax. */
   amount: number;
+  /** False when this account may not open the dispatch: its number is plain text (WH-545). */
+  mayOpen?: boolean;
 }
 
 /** The lines of one lot and whether the lot is priced one-time. */
@@ -217,7 +219,9 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
     return tr(oneTime ? 'invoice.detailsTable.lineSpokenOneTime' : 'invoice.detailsTable.lineSpoken', args);
   };
 
-  const hidden = screenReader ? ({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const) : null;
+  const opens = (line: ReadOnlyLine): boolean => !!(line.dispatchId && onViewDispatch) && line.mayOpen !== false;
+
+  const hidden = screenReader ?({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const) : null;
 
   return (
     <View style={detail.nested} testID={`readonly-lines-${groupKey}`}>
@@ -239,7 +243,7 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
           pinned={
             <View style={[styles.pinnedBox, { width: pinnedWidth, paddingRight: 0 }]} {...hidden}>
               {shown.map((line, index) => {
-                const canOpen = !!(line.dispatchId && onViewDispatch);
+                const canOpen = opens(line);
                 return (
                   <Pressable
                     key={line.id}
@@ -279,8 +283,8 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
         ) : null}
         {screenReader
           ? shown.map((line, index) => {
-              const canOpen = !!(line.dispatchId && onViewDispatch);
-              const open = () => {
+              const canOpen = opens(line);
+              const open =() => {
                 if (line.dispatchId) onViewDispatch?.(line.dispatchId);
               };
               // A view that ignores touches gets no hover events on Android, so explore-by-touch would find nothing here:

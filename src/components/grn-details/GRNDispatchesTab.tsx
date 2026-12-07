@@ -10,8 +10,9 @@
  * - One summary row per GRN line, in the server's order. A row with dispatches opens to them
  *   (Dispatch | Date | Bags, oldest first); each opens the dispatch. A line not dispatched yet
  *   shows 0 and does not open. The first line with dispatches starts open, as before.
- * - A dispatch made for another customer also shows that customer, its vehicle and its note. For a customer account
- *   that row does not open: the server gives the dispatch's page to its own customer only.
+ * - A dispatch made for another customer also shows that customer, its vehicle and its note. A row opens when the
+ *   server says this account may open that dispatch (`can_open`); an older server does not say, and then a customer
+ *   account does not open another customer's dispatch.
  * - Footer: the bags dispatched and the number of distinct dispatches (one dispatch can take
  *   several lots, so it is not the sum of the column).
  * - Loading, failure (with Retry) and empty states as before.
@@ -65,7 +66,7 @@ interface GRNDispatchesTabProps {
   onViewDispatch?: (dispatch_id: string) => void;
   /** The line the tab was opened for ("View dispatches" on a lot): it starts open in place of the first one. */
   openLotId?: string;
-  /** A customer's own login: a dispatch made for another customer is not offered to open (WH-544). */
+  /** A customer's own login. Read only when the server sends no `can_open`: another customer's dispatch then does not open. */
   customerAccount?: boolean;
 }
 
@@ -125,14 +126,18 @@ const dateText = (date: string | null | undefined) => (toDate(date) ? formatDate
 const openDispatch = (dispatchId: string) => router.push(`/dispatch-details/${dispatchId}`);
 /** The customer of a dispatch made for someone other than the GRN's customer; empty otherwise (WH-541). */
 const otherCustomer = (dispatch: DispatchRecord) => dispatch.dispatch_customer_name?.trim() ?? '';
-/** What the row of another customer's dispatch says besides the name; each empty when absent (WH-544). */
+/**
+ * What the row of another customer's dispatch says; each empty when absent (WH-544). The name can be blank, so a
+ * dispatch this account may not open counts as another customer's too (WH-545).
+ */
 const otherCustomerDetails = (dispatch: DispatchRecord) => {
   const customer = otherCustomer(dispatch);
-  const registration = customer ? (dispatch.registration?.trim() ?? '') : '';
+  const other = customer !== '' || dispatch.can_open === false;
+  const registration = other ? (dispatch.registration?.trim() ?? '') : '';
   return {
     customer,
     vehicle: registration ? formatIdentifier(registration) : '',
-    note: customer ? (dispatch.note?.trim() ?? '') : '',
+    note: other ? (dispatch.note?.trim() ?? '') : '',
   };
 };
 
@@ -168,14 +173,15 @@ interface DispatchLinesProps {
 }
 
 /**
- * The lines under an open item: Dispatch | Date | Bags (the date under the number when stacked). Each opens the dispatch,
- * except another customer's dispatch for a customer account.
+ * The lines under an open item: Dispatch | Date | Bags (the date under the number when stacked). Each opens the dispatch
+ * unless this account may not open it.
  */
 const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, widths, onViewDispatch, customerAccount }) => {
   const styles = useThemedStyles(makeTableStyles);
   const { date: dateWidth, lineBags: lineBagsWidth, nestedStacked } = widths;
   const closed = useCallback(
-    (dispatch: DispatchRecord) => customerAccount && otherCustomer(dispatch) !== '',
+    (dispatch: DispatchRecord) =>
+      typeof dispatch.can_open === 'boolean' ? !dispatch.can_open : customerAccount && otherCustomer(dispatch) !== '',
     [customerAccount]
   );
 
@@ -234,9 +240,8 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
           date: toDate(row.original.disp_date) ? formatSpokenDate(row.original.disp_date) : '—',
           bags: bags(row.original.disp_quantity, packaging),
         };
-        if (!customer) return tr('grn.dispatches.rowLabelDateFirst', parts);
         return [
-          tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer }),
+          customer ? tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer }) : tr('grn.dispatches.rowLabelDateFirst', parts),
           ...(vehicle ? [tr('grn.dispatches.spokenVehicle', { number: vehicle })] : []),
           ...(note ? [tr('grn.dispatches.spokenNote', { note })] : []),
         ].join(', ');

@@ -31,6 +31,8 @@ export function buildInvoiceLineItems(
       const catalog = item.catalog || {};
       const grnItem = item.grn_item || {};
       const dispatch = item.dispatch || {};
+      // `can_open`: whether this account may open the dispatch (WH-545). Absent on an older server.
+      const access: { disp_id?: string; can_open?: boolean | null } | undefined = item.dispatch;
       const serverLine = serverLines.get(item.item_id);
       // A cancelled invoice's line emptied before the copy was kept has no figures to show (WH-77).
       const unrecorded = item.details_available === false;
@@ -60,6 +62,7 @@ export function buildInvoiceLineItems(
         grn_item_id: grnItem.id || '',
         // Dispatch details - now directly on dispatch object from updated RPC
         dispatch_id: dispatch.disp_id || '',
+        dispatch_can_open: access?.can_open ?? undefined,
         dispatch_no: filled(dispatch.disp_no), // e.g., "I2660"
         dispatch_date: dispatch.disp_date,
         dispatch_qty: dispatch.quantity || 0,
@@ -113,15 +116,20 @@ export function buildInvoiceLineItems(
 /**
  * The dispatches an invoice bills, for the "related documents" list: opened
  * by dispatch id, labelled with the dispatch number, each once. A dispatch
- * whose id is not known is left out, because the number cannot open it.
+ * whose id is not known is left out, because the number cannot open it. One
+ * this account may not open is listed as `closed`.
  */
 export function relatedDispatchDocuments(
-  lines: Pick<InvoiceLineItem, 'dispatch_id' | 'dispatch_no' | 'dispatch_date'>[]
-): { id: string; number: string; date?: string; type: 'dispatch' }[] {
-  const byId = new Map<string, { number: string; date?: string }>();
+  lines: Pick<InvoiceLineItem, 'dispatch_id' | 'dispatch_no' | 'dispatch_date' | 'dispatch_can_open'>[]
+): { id: string; number: string; date?: string; closed?: boolean; type: 'dispatch' }[] {
+  const byId = new Map<string, { number: string; date?: string; closed?: boolean }>();
   lines.forEach((line) => {
     if (line.dispatch_id && line.dispatch_no && !byId.has(line.dispatch_id)) {
-      byId.set(line.dispatch_id, { number: String(line.dispatch_no), date: line.dispatch_date });
+      byId.set(line.dispatch_id, {
+        number: String(line.dispatch_no),
+        date: line.dispatch_date,
+        ...(line.dispatch_can_open === false ? { closed: true } : {}),
+      });
     }
   });
   return Array.from(byId, ([id, found]) => ({ id, ...found, type: 'dispatch' as const }));

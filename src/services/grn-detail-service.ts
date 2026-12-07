@@ -77,6 +77,8 @@ export interface DispatchRecord {
   note?: string | null;
   /** Sent only for a dispatch made for a customer other than the GRN's (WH-541). Absent on an older server. */
   dispatch_customer_name?: string | null;
+  /** Whether this account may open the dispatch (WH-545). Absent on an older server. */
+  can_open?: boolean | null;
 }
 
 // Summary from get_grn_item_dispatches
