@@ -16,7 +16,7 @@ let mockError: { message: string } | null = null;
 jest.mock('@/config/supabaseConfig', () => ({
   getAuthenticatedClient: async () => {
     // A PostgREST query builder: every call returns the builder, awaiting it gives the rows.
-    const builder: any = {};
+    const builder: Record<string, unknown> = {};
     for (const method of ['select', 'ilike', 'order', 'limit', 'eq', 'neq', 'not', 'is']) {
       builder[method] = (...args: unknown[]) => {
         calls.push([method, ...args]);

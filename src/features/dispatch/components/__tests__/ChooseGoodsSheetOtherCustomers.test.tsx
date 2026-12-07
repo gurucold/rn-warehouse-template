@@ -52,7 +52,8 @@ jest.mock('@/config/supabaseConfig', () => ({
       if (name === 'get_grn_prefixes_with_stock') return Promise.resolve({ data: [{ prefix: 'A', grn_count: 4 }], error: null });
       if (name === 'get_grn_details') {
         mockServer.log.push(`lots:${args.p_grn_id}`);
-        const grn = mockServer.grns.find((one) => one.id === args.p_grn_id)!;
+        const grn = mockServer.grns.find((one) => one.id === args.p_grn_id);
+        if (!grn) throw new Error(`Mock GRN not found: ${String(args.p_grn_id)}`);
         return Promise.resolve({
           data: {
             success: true,
@@ -194,8 +195,9 @@ const heading = () => screen.queryByRole('header', { name: 'Other customers' });
 const otherCard = (id: string) => screen.queryByTestId(`choose-goods-other-grn-${id}`);
 /** Draws a control (the layout event the guard counts from) and lets the guard's 300 ms pass. */
 const drawnAndArmed = async (from: ReturnType<typeof screen.getByTestId>) => {
-  let node = from;
-  while (!node.props.onLayout) node = node.parent!;
+  let node: ReturnType<typeof screen.queryByTestId> = from;
+  while (node && !node.props.onLayout) node = node.parent;
+  if (!node) throw new Error('No ancestor with onLayout found');
   await fireEvent(node, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 60 } } });
   now += 300;
 };

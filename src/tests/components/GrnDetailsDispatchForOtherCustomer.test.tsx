@@ -26,7 +26,7 @@ jest.mock('expo-image-picker', () => ({
 jest.mock('@/config/nativeHandoff', () => ({ withNativeHandoff: (fn: () => unknown) => fn() }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('react-native-paper', () => ({ Portal: ({ children }: any) => children, Snackbar: () => null }));
+jest.mock('react-native-paper', () => ({ Portal: ({ children }: { children?: React.ReactNode }) => children, Snackbar: () => null }));
 jest.mock('@/store/hooks', () => {
   const stateOf = () => ({
     auth: { user: { id: 'u' }, session: {}, userProfile: { role: mockCustomerAccount ? 'customer' : 'admin' } },
@@ -98,7 +98,7 @@ const open = async (dispatches: unknown[] | 'fail') => {
   await render(<GRNDetailScreen />);
   await userEvent.setup({ delay: 0 }).press(await screen.findByLabelText(new RegExp(`^${t('grn.tabs.dispatches')}$`)));
 };
-const line = (id: string) => screen.queryByTestId(`grn-dispatch-line-${id}`);
+const line = (id: string) => screen.getByTestId(`grn-dispatch-line-${id}`);
 const forLine = () => screen.queryByText(/^Dispatched for /);
 
 beforeEach(() => {
@@ -126,9 +126,9 @@ describe.each([
 
     expect(await screen.findByText('Dispatched for Sample Merchants')).toBeOnTheScreen();
     expect(screen.getAllByText(/^Dispatched for /)).toHaveLength(1);
-    const label = String(line('6885')!.props.accessibilityLabel);
+    const label = String(line('6885').props.accessibilityLabel);
     expect(label).toMatch(/^Dispatch I6885, .+, dispatched for Sample Merchants$/);
-    expect(String(line('6839')!.props.accessibilityLabel)).not.toMatch(/dispatched for/i);
+    expect(String(line('6839').props.accessibilityLabel)).not.toMatch(/dispatched for/i);
   });
 
   it.each([
@@ -141,8 +141,8 @@ describe.each([
 
     await screen.findByTestId('grn-dispatch-line-6885');
     expect(forLine()).not.toBeOnTheScreen();
-    expect(String(line('6885')!.props.accessibilityLabel)).toMatch(/^Dispatch I6885, [^,]+, [^,]+$/);
-    expect(String(line('6885')!.props.accessibilityLabel)).not.toMatch(/dispatched for/i);
+    expect(String(line('6885').props.accessibilityLabel)).toMatch(/^Dispatch I6885, [^,]+, [^,]+$/);
+    expect(String(line('6885').props.accessibilityLabel)).not.toMatch(/dispatched for/i);
   });
 });
 
@@ -151,7 +151,7 @@ it('is in Gujarati, in the line and at the end of the spoken label', async () =>
   await open([dispatch('6885', { dispatch_customer_name: 'Sample Merchants' })]);
 
   expect(await screen.findByText('Sample Merchantsના નામે જાવક')).toBeOnTheScreen();
-  expect(String(line('6885')!.props.accessibilityLabel)).toMatch(/^જાવક I6885, .+, Sample Merchantsના નામે જાવક$/);
+  expect(String(line('6885').props.accessibilityLabel)).toMatch(/^જાવક I6885, .+, Sample Merchantsના નામે જાવક$/);
 });
 
 describe('the tab\'s other states are as they were', () => {

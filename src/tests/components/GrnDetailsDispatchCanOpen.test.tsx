@@ -27,7 +27,7 @@ jest.mock('expo-image-picker', () => ({
 jest.mock('@/config/nativeHandoff', () => ({ withNativeHandoff: (fn: () => unknown) => fn() }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('react-native-paper', () => ({ Portal: ({ children }: any) => children, Snackbar: () => null }));
+jest.mock('react-native-paper', () => ({ Portal: ({ children }: { children?: React.ReactNode }) => children, Snackbar: () => null }));
 jest.mock('@/store/hooks', () => {
   const stateOf = () => ({
     auth: { user: { id: 'u' }, session: {}, userProfile: { role: mockCustomerAccount ? 'customer' : 'admin' } },

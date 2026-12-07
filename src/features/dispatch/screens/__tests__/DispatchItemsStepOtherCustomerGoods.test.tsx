@@ -6,7 +6,7 @@
  * stand-ins.
  */
 import React from 'react';
-import { act, render, screen, userEvent, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
 import { getGRNDetailById, getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
@@ -125,8 +125,10 @@ jest.mock('@/services/orderEffects', () => ({
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 
 const pick = async (grn: GRNDetailHeader) => {
+  const onSelect = mockGoods.onSelect;
+  if (!onSelect) throw new Error('ChooseGoodsSheet onSelect callback not captured');
   await act(async () => {
-    mockGoods.onSelect!(grn, lot);
+    onSelect(grn, lot);
   });
 };
 const openNewItem = async (grn: GRNDetailHeader = otherGrn) => {
@@ -172,10 +174,11 @@ describe("the notice when the goods are another customer's", () => {
     await openNewItem();
 
     expect(screen.getAllByTestId(NOTICE)).toHaveLength(1);
-    expect(notice()!.props.accessibilityLabel).toBe(SENTENCE);
-    expect(notice()!.props.accessibilityLiveRegion).toBe('polite');
-    expect(notice()!.props.accessibilityRole).not.toBe('alert');
-    expect(notice()!.props.accessible).toBe(true);
+    const strip = screen.getByTestId(NOTICE);
+    expect(strip.props.accessibilityLabel).toBe(SENTENCE);
+    expect(strip.props.accessibilityLiveRegion).toBe('polite');
+    expect(strip.props.accessibilityRole).not.toBe('alert');
+    expect(strip.props.accessible).toBe(true);
   });
 
   it('is in Gujarati, with the names as typed and the GRN number in 0-9', async () => {
@@ -197,7 +200,9 @@ describe("the notice when the goods are another customer's", () => {
   it('does not stop the work: the quantity is accepted and the line is added with its owner', async () => {
     const user = userEvent.setup({ delay: 0 });
     await openNewItem();
-    await fireEvent.changeText(screen.getByLabelText('Bags to dispatch'), '4');
+    const bags = screen.getByLabelText('Bags to dispatch');
+    await user.clear(bags);
+    await user.type(bags, '4');
 
     expect(screen.getByTestId('dispatch-items-bar-add')).toBeEnabled();
     await user.press(screen.getByTestId('dispatch-items-bar-add'));
@@ -219,7 +224,9 @@ describe("the notice when the goods are another customer's", () => {
 
     expect(notice()).toBeOnTheScreen();
     expect(screen.getByText(SENTENCE)).toBeOnTheScreen();
-    await fireEvent.changeText(screen.getByLabelText('Bags to dispatch'), '8');
+    const bags = screen.getByLabelText('Bags to dispatch');
+    await user.clear(bags);
+    await user.type(bags, '8');
     await user.press(screen.getByTestId('dispatch-items-bar-add'));
     expect(showAlert).not.toHaveBeenCalled();
     expect(mockForm.updateFormItem).toHaveBeenCalledWith('line-1', expect.objectContaining({ unique_id: 'line-1', disp_quantity: 8 }));
