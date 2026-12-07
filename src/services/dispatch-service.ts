@@ -169,7 +169,8 @@ export interface DispatchItemDetail {
   gr_no: string;
   grn_item_id: string;
   package_mark: string | null;
-  grn_qty: number;
+  /** What the lot was received as; not sent to a customer account for a lot of another customer's GRN. */
+  grn_qty?: number;
   rack?: string | null;
   /** The GRN the line was taken from (backend 0.7.x and newer); absent from an older backend. */
   grn_id?: string | null;
@@ -245,6 +246,10 @@ export interface GetCustomerDispatchListParams {
   p_include_items?: boolean;
 }
 
+/** A quantity the server leaves out stays unset, never 0: the list card then shows the GRN number alone, not "/0". */
+const optionalQuantity = (value: number | string | null | undefined): number | undefined =>
+  value === null || value === undefined ? undefined : Number(value) || 0;
+
 export const mapBackendDispatch = (dispatch: BackendDispatchData): Dispatch => {
   const items = dispatch.items || [];
   const calculatedTotalItems = items.length;
@@ -280,7 +285,7 @@ export const mapBackendDispatch = (dispatch: BackendDispatchData): Dispatch => {
       gr_no: item.grNo || item.gr_no || '',
       grn_item_id: item.grnItemId || item.grn_item_id || '',
       package_mark: item.packageMark || item.package_mark || null,
-      grn_qty: Number(item.grnQty || item.grn_qty) || 0,
+      grn_qty: optionalQuantity(item.grnQty ?? item.grn_qty),
       rack: item.rack || null,
       // The GRN cell of the list opens it from this id; an older backend sends none.
       grn_id: item.grnId || item.grn_id || null,
