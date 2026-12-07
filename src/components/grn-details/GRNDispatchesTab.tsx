@@ -136,7 +136,7 @@ const otherCustomerDetails = (dispatch: DispatchRecord) => {
   const registration = other ? (dispatch.registration?.trim() ?? '') : '';
   return {
     customer,
-    vehicle: registration ? formatIdentifier(registration) : '',
+    vehicle: registration,
     note: other ? (dispatch.note?.trim() ?? '') : '',
   };
 };
@@ -199,7 +199,7 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
                 <Text style={closed(info.row.original) ? styles.primary : styles.link}>{formatIdentifier(info.row.original.disp_no)}</Text>
                 {nestedStacked ? <Text style={styles.secondary}>{dateText(info.row.original.disp_date)}</Text> : null}
                 {customer ? <Text style={styles.secondary}>{tr('grn.dispatches.forCustomer', { customer })}</Text> : null}
-                {vehicle ? <Text style={styles.secondary}>{tr('lists.card.vehicle', { number: vehicle })}</Text> : null}
+                {vehicle ? <Text style={styles.secondary}>{tr('lists.card.vehicle', { number: formatIdentifier(vehicle) })}</Text> : null}
                 {note ? <Text style={styles.secondary}>{note}</Text> : null}
               </>
             );
@@ -242,7 +242,7 @@ const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, wi
         };
         return [
           customer ? tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer }) : tr('grn.dispatches.rowLabelDateFirst', parts),
-          ...(vehicle ? [tr('grn.dispatches.spokenVehicle', { number: vehicle })] : []),
+          ...(vehicle ? [tr('grn.dispatches.spokenVehicle', { number: formatIdentifier(vehicle) })] : []),
           ...(note ? [tr('grn.dispatches.spokenNote', { note })] : []),
         ].join(', ');
       }}
