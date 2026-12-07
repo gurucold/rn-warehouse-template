@@ -133,7 +133,9 @@ describe('document numbers on the list cards in Gujarati', () => {
 
   it('the invoice card shows the financial year in Gujarati digits', async () => {
     await render(<MemoizedInvoiceItem invoice={invoice} onPress={jest.fn()} />);
-    expect(texts()).toContain('નાણાકીય વર્ષ ૨૦૨૭-૨૦૨૮');
+    expect(texts(true)).toContain('નાણાકીય વર્ષ ૨૦૨૭-૨૦૨૮');
+    expect(texts()).not.toContain('નાણાકીય વર્ષ ૨૦૨૭-૨૦૨૮');
+    expect(labels().find(text => text.includes('Lakeview Spices'))).toContain('૧૦ ઑક્ટો ૨૦૨૬, નાણાકીય વર્ષ ૨૦૨૭-૨૦૨૮');
   });
 
   // The guard: whatever a card adds later, the line that names the document has no Gujarati digit.

@@ -25,6 +25,7 @@ import {
 } from '@/store/slices/grnFormSlice';
 import { useGRNForm } from '@/hooks';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { SupervisorBottomSheet } from '@/features/grn/components/SupervisorBottomSheet';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
 import { GrnNumberDateDialogs, useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
@@ -236,7 +237,35 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   ];
 
   return (
-    <View style={styles.container}>
+    <SheetScreen
+      style={styles.container}
+      overlays={
+        <>
+          <CustomerSearchBottomSheet
+            ref={senderBottomSheetRef}
+            onSelect={handleSenderSelect}
+            title={tr('grn.pickers.senderTitle')}
+          />
+
+          <CustomerSearchBottomSheet
+            ref={customerBottomSheetRef}
+            onSelect={handleCustomerSelect}
+            title={tr('grn.pickers.customerTitle')}
+          />
+
+          <SupervisorBottomSheet
+            isVisible={showSupervisorBottomSheet}
+            onClose={() => setShowSupervisorBottomSheet(false)}
+            onSelect={handleSupervisorSelect}
+            currentValue={
+              header.supervisor_id && header.supervisor_name
+                ? { id: header.supervisor_id, name: header.supervisor_name }
+                : undefined
+            }
+          />
+        </>
+      }
+    >
       <GRNStepIndicator
         steps={grnSteps()}
         currentStep={STEP_NUMBERS.HEADER}
@@ -433,30 +462,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
       />
 
       <GrnNumberDateDialogs control={numberDate} />
-
-      <CustomerSearchBottomSheet
-        ref={senderBottomSheetRef}
-        onSelect={handleSenderSelect}
-        title={tr('grn.pickers.senderTitle')}
-      />
-
-      <CustomerSearchBottomSheet
-        ref={customerBottomSheetRef}
-        onSelect={handleCustomerSelect}
-        title={tr('grn.pickers.customerTitle')}
-      />
-
-      <SupervisorBottomSheet
-        isVisible={showSupervisorBottomSheet}
-        onClose={() => setShowSupervisorBottomSheet(false)}
-        onSelect={handleSupervisorSelect}
-        currentValue={
-          header.supervisor_id && header.supervisor_name
-            ? { id: header.supervisor_id, name: header.supervisor_name }
-            : undefined
-        }
-      />
-    </View>
+    </SheetScreen>
   );
 }
 

@@ -608,7 +608,7 @@ function FioriUserCard({ user, isSelf = false, onPress }: FioriUserCardProps) {
         <Text style={[styles.headline, (!user.active || deleted) && styles.textInactive]} numberOfLines={2}>
           {name}
         </Text>
-        <View style={styles.tagRow}>
+        <View style={styles.tagRow} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <StatusTag status={connection ? 'neutral' : (ROLE_TONE[user.role] ?? 'neutral')} label={roleLabel} icon={null} />
           {youTag && <StatusTag status="neutral" label={youTag} icon={null} />}
           {statusTag && <StatusTag status={!deleted && user.enrollment_status === 'pending' ? 'critical' : !deleted && user.enrollment_status === 'rejected' ? 'negative' : 'neutral'} label={statusTag} />}

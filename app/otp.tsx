@@ -23,6 +23,7 @@ import { parseErrorToFriendly } from '@/utils/errorHandler';
 import { useRateLimitCountdown } from '@/hooks/useRateLimitCountdown';
 
 import { showAlert } from '@/utils/alert';
+import { showToast } from '@/utils/toast';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, t as tr } from '@/i18n';
 import { clearSignInDraft } from '@/utils/signInDraft';
@@ -51,6 +52,9 @@ export default function OTPScreen() {
     }
   }, [phoneNumber]);
 
+  // A wrong or expired code is told under the code boxes.
+  const [codeRefusal, setCodeRefusal] = useState<string | null>(null);
+
   // A ref, not the redux flag: a second press made before the screen has redrawn still sees it.
   const checking = useRef(false);
   const handleVerifyOTPWithCode = async (code: string) => {
@@ -58,6 +62,7 @@ export default function OTPScreen() {
     checking.current = true;
     try {
       dispatch(setVerifyingOTP(true));
+      setCodeRefusal(null);
 
       const result = facilityOrigin
         ? await verifyOTP(phoneNumber, code, undefined, facilityOrigin)
@@ -84,10 +89,11 @@ export default function OTPScreen() {
           router.replace('/');
         }
       } else {
-        const failure = result as { success: false; error: string; errorCode?: string };
+        const failure = result as { success: false; error: string; errorCode?: string; wrongCode?: true };
         // A limit of the server already comes in the app's words.
         const friendlyMessage = failure.errorCode ? failure.error : parseErrorToFriendly(failure.error);
-        showAlert(tr('auth.otp.couldNotVerifyTitle'), friendlyMessage);
+        if (failure.wrongCode) setCodeRefusal(friendlyMessage);
+        else showAlert(tr('auth.otp.couldNotVerifyTitle'), friendlyMessage);
       }
     } catch {
       showAlert(tr('auth.otp.couldNotVerifyTitle'), tr('common.checkConnection'));
@@ -106,10 +112,9 @@ export default function OTPScreen() {
         : await signInWithPhone(phoneNumber);
 
       if (result.success) {
-        showAlert(
-          tr('auth.otp.codeSentTitle'),
-          tr('auth.otp.codeSentMessage', { phone: formatMobile(phoneNumber) })
-        );
+        // The refusal was of the code sent before.
+        setCodeRefusal(null);
+        showToast(tr('auth.otp.codeSentMessage', { phone: formatMobile(phoneNumber) }));
         return true;
       } else {
         if (handleRateLimitError(result)) {
@@ -144,6 +149,7 @@ export default function OTPScreen() {
       onVerify={handleVerifyOTPWithCode}
       onResend={handleResendOTP}
       onBack={handleBack}
+      refusal={codeRefusal}
     />
   );
 }

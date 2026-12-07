@@ -44,6 +44,8 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
   router: { back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => mockParams,
+  // The Reports tab reads where the app is, to hold Recent still while the hub is open.
+  useSegments: () => ['(tabs)', 'reports'],
 }));
 // The customers table as row-level security shows it to the signed-in account.
 let mockCustomerRows: { id: string; name: string }[] | Error = [];

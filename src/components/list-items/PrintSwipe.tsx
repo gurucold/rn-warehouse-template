@@ -5,8 +5,9 @@
  */
 import React, { useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { needsConnectionLabel } from '@/features/phone-copy/useNeedsConnection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, typography } from '@/theme/tokens';
@@ -78,7 +79,7 @@ export const PrintSwipe: React.FC<PrintSwipeProps> = ({ onPrint, label, cardMarg
   );
 
   return (
-    <ReanimatedSwipeable
+    <AccessibleSwipeable
       ref={swipeableRef}
       renderRightActions={renderRightActions}
       overshootRight={false}
@@ -86,6 +87,6 @@ export const PrintSwipe: React.FC<PrintSwipeProps> = ({ onPrint, label, cardMarg
       rightThreshold={40}
     >
       {children}
-    </ReanimatedSwipeable>
+    </AccessibleSwipeable>
   );
 };

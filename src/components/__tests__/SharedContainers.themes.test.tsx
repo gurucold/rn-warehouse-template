@@ -202,7 +202,7 @@ describe.each(THEMES)('shared containers in %s %s', (brand, mode) => {
         <ContactCard type="Customer" name="Patel Traders" phone="9876543210" iconName="account-outline" iconColor={t.brand.tint} iconBgColor={t.brand.subtle} />
         <InfoChip icon="calendar" label="9 Oct 2026" />
         <NotesSection note="Handle with care" />
-        <ActionsSection entityType="GRN" entityNumber="311" entityId="g1" canEdit onDelete={jest.fn()} onSharePDF={jest.fn()} />
+        <ActionsSection entityType="GRN" entityNumber="311" entityId="g1" canEdit onDelete={jest.fn()} />
       </>
     );
     expect(hasBackground(t.surface.card)).toBe(true);

@@ -14,7 +14,8 @@ import type { InvoiceTable } from '@/components/common/invoiceTable';
 import { View } from 'react-native';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { invoiceStateKind, invoiceStateLabel, type InvoiceState } from '@/features/charging/invoiceState';
-import { space } from '@/theme/tokens';
+import { layout, space } from '@/theme/tokens';
+import { useThemedStyles } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/Button';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
@@ -29,45 +30,56 @@ interface GRNInvoicesTabProps {
   onCreateInvoice?: () => void;
   /** WH-162: the form is being filled for "Create invoice" (the button shows its spinner and ignores presses). */
   creatingInvoice?: boolean;
+  /**
+   * WH-477: the GRN was read from the phone copy and the server gave no answer for its invoices: the tab says it needs a
+   * connection, as offline, and never that there are none.
+   */
+  serverUnanswered?: boolean;
 }
 
-const GRNInvoicesTabOnline: React.FC<GRNInvoicesTabProps> = ({ invoices, loading = false, onViewInvoice, state, onCreateInvoice, creatingInvoice = false }) => (
-  <>
-    {state || onCreateInvoice ? (
-      <View
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: space.sm,
-          paddingHorizontal: space.lg,
-          paddingTop: space.md,
-        }}
-      >
-        {state ? <StatusTag status={invoiceStateKind(state)} label={invoiceStateLabel(state)} testID="grn-invoice-state" /> : <View />}
-        {onCreateInvoice ? (
-          <Button type="primary" size="auto" leftIcon="plus" onPress={onCreateInvoice} loading={creatingInvoice} testID="grn-create-invoice">
-            {tr('lists.invoice.create')}
-          </Button>
-        ) : null}
-      </View>
-    ) : null}
-    <InvoicesTable
-      invoices={invoices}
-      loading={loading}
-      loadingText={tr('grn.detailsTable.loadingInvoices')}
-      onViewInvoice={onViewInvoice}
-      note={tr('grn.detailsTable.invoicesNote')}
-      emptyText={tr('grn.detailsTable.invoicesEmpty')}
-      testIDPrefix="grn"
-    />
-  </>
-);
+const makeStyles = () => ({
+  /** The invoice state and "Create invoice" above the table. */
+  head: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: space.sm,
+    paddingHorizontal: layout.marginCompact,
+    paddingTop: space.md,
+  },
+});
 
-/** Offline the tab is one line: the invoices need the server and none is kept (WH-381). */
-export const GRNInvoicesTab: React.FC<GRNInvoicesTabProps> = props => {
+const GRNInvoicesTabOnline: React.FC<GRNInvoicesTabProps> = ({ invoices, loading = false, onViewInvoice, state, onCreateInvoice, creatingInvoice = false }) => {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <>
+      {state || onCreateInvoice ? (
+        <View style={styles.head}>
+          {state ? <StatusTag status={invoiceStateKind(state)} label={invoiceStateLabel(state)} testID="grn-invoice-state" /> : <View />}
+          {onCreateInvoice ? (
+            <Button type="primary" size="auto" leftIcon="plus" onPress={onCreateInvoice} loading={creatingInvoice} testID="grn-create-invoice">
+              {tr('lists.invoice.create')}
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
+      <InvoicesTable
+        invoices={invoices}
+        loading={loading}
+        loadingText={tr('grn.detailsTable.loadingInvoices')}
+        onViewInvoice={onViewInvoice}
+        note={tr('grn.detailsTable.invoicesNote')}
+        emptyText={tr('grn.detailsTable.invoicesEmpty')}
+        testIDPrefix="grn"
+      />
+    </>
+  );
+};
+
+/** Offline, or with no answer from the server, the tab is one line: the invoices need the server and none is kept (WH-381, WH-477). */
+export const GRNInvoicesTab: React.FC<GRNInvoicesTabProps> = ({ serverUnanswered = false, ...props }) => {
   const needsConnection = useNeedsConnection();
-  if (needsConnection) return <SectionNeedsConnection testID="grn-details-section-needs-connection-invoices" />;
+  if (needsConnection || serverUnanswered) return <SectionNeedsConnection testID="grn-details-section-needs-connection-invoices" />;
   return <GRNInvoicesTabOnline {...props} />;
 };

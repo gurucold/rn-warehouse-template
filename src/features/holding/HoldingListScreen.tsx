@@ -76,7 +76,7 @@ const HeldRow = React.memo(function HeldRow({ row, divider, onOpen }: HeldRowPro
           {row.customerName ? <Text style={styles.subtitle}>{row.customerName}</Text> : null}
           <Text style={styles.footnote}>{footnote}</Text>
         </View>
-        <View style={styles.tag}>
+        <View style={styles.tag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <StatusTag testID={`holding-row-tag-${row.id}`} status="critical" label={tag} wrap />
         </View>
       </Pressable>

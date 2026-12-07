@@ -48,6 +48,8 @@ export interface ListEmptyStateProps {
   clearFiltersLabel?: string;
   /** A lasting fact about the list, in a footnote line under the message. */
   footnote?: { text: string; testID?: string };
+  /** Drawn under the message, for example the recent searches. */
+  children?: React.ReactNode;
   testID?: string;
   /** testID of the clear-filters button */
   clearTestID?: string;
@@ -104,6 +106,7 @@ export const ListEmptyState = memo<ListEmptyStateProps>(({
   onClearFilters,
   clearFiltersLabel = translate('filters.empty.clearFilters'),
   footnote,
+  children,
   testID,
   clearTestID,
 }) => {
@@ -128,6 +131,8 @@ export const ListEmptyState = memo<ListEmptyStateProps>(({
       <Text style={styles.description}>{subtitle}</Text>
 
       {footnote ? <Text style={styles.footnote} testID={footnote.testID}>{footnote.text}</Text> : null}
+
+      {children}
 
       {/* No data yet: optional create action */}
       {showCreateButton && !hasFilters && onCreatePress && (

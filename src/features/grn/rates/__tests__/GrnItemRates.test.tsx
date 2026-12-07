@@ -53,7 +53,7 @@ const user = () => userEvent.setup({ delay: 0 });
 const links = () => screen.queryAllByRole('button').filter(n => n.props.testID === 'grn-item-rate-row');
 // Every row, a link or a plain one: its accessible label is read from the row itself.
 const rows = () => screen.queryAllByTestId('grn-item-rate-row');
-const texts = () => screen.queryAllByText(/[\s\S]/).map(n => [n.props.children].flat(Infinity).join('').replace(/\u00a0/g, ' '));
+const texts = () => screen.queryAllByText(/[\s\S]/, { includeHiddenElements: true }).map(n => [n.props.children].flat(Infinity).join('').replace(/\u00a0/g, ' '));
 let held: (() => void) | undefined;
 beforeEach(() => {
   jest.clearAllMocks();
@@ -118,6 +118,8 @@ describe('GrnItemRates', () => {
   it('a lot with no rate shows "No rate set" and "—" in its number cells', async () => {
     read.mockResolvedValue(answer([lot({ source: null, unit_price: null, labour_rate: null, tax_percent: null, weight_min: null, weight_max: null })]));
     await mount(<GrnItemRates grnId="g1" />);
+    expect(screen.queryByText('No rate set')).toBeNull();
+    expect(rows()[0]).toHaveAccessibleName(/No rate set/);
     expect(texts()).toEqual([
       'RATES', 'Item', 'Rent (₹)', 'Labour (₹)', 'Tax (%)',
       'Fictional Gur', 'No rate set', '—', '—', '—',
@@ -172,6 +174,28 @@ describe('GrnItemRates', () => {
       'Fictional Tea, On the invoice, Rent ₹6.00, Labour ₹1.50, Tax 5%',
       'Fictional Ajwain, No rate set',
     ]);
+  });
+
+  it('shows a chevron on each tappable row only, and none when no row is a link (WH-489)', async () => {
+    type Json = { type: string; props: Record<string, unknown>; children: Array<Json | string> | null };
+    const kids = (n: Json): Json[] => (n.children ?? []).filter((c): c is Json => typeof c !== 'string');
+    const walk = (n: Json): Json[] => [n, ...kids(n).flatMap(walk)];
+    // The chevrons inside each rate row, in the order the rows are drawn.
+    const chevronsPerRow = () => {
+      const tree = screen.toJSON() as unknown as Json | Json[];
+      return ([] as Json[]).concat(tree).flatMap(walk)
+        .filter(n => n.props.testID === 'grn-item-rate-row')
+        .map(row => walk(row).filter(n => n.type === 'Icon' && n.props.name === 'chevron-right').length);
+    };
+    read.mockResolvedValue(answer(rowsBySource));
+    await mount(<GrnItemRates grnId="g1" grnNumber="WM0001" customerId="cust-1" customerName="Fictional Traders" canEdit />);
+    // Item, customer and GRN rates open something: a chevron. The invoice and no-rate rows do not.
+    expect(chevronsPerRow()).toEqual([1, 1, 1, 0, 0]);
+
+    mockRole = 'staff';
+    await mount(<GrnItemRates grnId="g1" customerId="cust-1" canEdit />);
+    expect(rows()).toHaveLength(5);
+    expect(chevronsPerRow()).toEqual([0, 0, 0, 0, 0]);
   });
 
   it('a customer rate is not a link while the GRN\'s customer is unknown', async () => {

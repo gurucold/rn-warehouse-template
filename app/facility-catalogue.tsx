@@ -79,7 +79,7 @@ export default function FacilityCatalogueScreen() {
     const result = await fetchFacilityCatalogue({ force });
     if (result.ok && userId) void noteCatalogueRead(userId, result.facilities.map(f => f.origin));
     setCatalogue(result.ok ? { kind: 'ready', facilities: result.facilities } : { kind: 'error', message: result.message });
-  }, []);
+  }, [userId]);
 
   // Pull to refresh asks the service again (never a cached copy) and keeps the rows while it
   // waits, so the list does not blank; a failure keeps them and says why under the search field.
@@ -100,7 +100,9 @@ export default function FacilityCatalogueScreen() {
   };
 
   useEffect(() => {
-    void load(false);
+    let live = true;
+    void Promise.resolve().then(() => (live ? load(false) : undefined));
+    return () => { live = false; };
   }, [load]);
 
   useEffect(() => {
@@ -174,7 +176,9 @@ export default function FacilityCatalogueScreen() {
           {/* The tag sits under the text, not at the row's end, so a long member name keeps the width. */}
           {view && status ? (
             <View style={styles.statusLine}>
-              <StatusTag status={view.kind} label={status} testID={`catalogue-status-${item.id}`} />
+              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <StatusTag status={view.kind} label={status} testID={`catalogue-status-${item.id}`} />
+              </View>
               {lastSeen ? <Text style={styles.footnote} testID={`catalogue-last-seen-${item.id}`}>{lastSeen}</Text> : null}
             </View>
           ) : null}
@@ -240,7 +244,12 @@ export default function FacilityCatalogueScreen() {
   return (
     <View style={styles.screen}>
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
-      <CentralHeader title={tr('central.facilities.add')} onBack={() => router.back()} />
+      <CentralHeader
+        title={tr('central.facilities.add')}
+        onBack={() => router.back()}
+        // Where the list can be pulled, the title's actions menu runs the same refresh (WH-515).
+        onRefresh={facilities && facilities.length > 0 ? () => { void refresh(); } : undefined}
+      />
       <View style={styles.column}>
         {facilities && facilities.length > 0 ? (
           <View style={styles.search}>

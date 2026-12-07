@@ -4,7 +4,7 @@
  * an empty one is refused here before anything is sent, and the server checks again. Until an administrator saves once the
  * server's defaults are shown. The screen shows what the server confirmed. docs/STYLE_GUIDE.md §14.12 and §13.9.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { Stack, useIsFocused } from 'expo-router';
@@ -56,31 +56,46 @@ export default function AccountantExportScreen() {
   const inputs = useRef<Partial<Record<LedgerKey, TextInputRef | null>>>({});
   // The latest read wins: an answer that arrives after a newer request is dropped.
   const requestRef = useRef(0);
+  // Whether names are typed and not saved, as last drawn: read when a load answers.
+  const unsavedRef = useRef(false);
 
-  const load = useCallback(async () => {
-    const request = ++requestRef.current;
+  /** Back to "loading", before a read that is not the first. */
+  const showLoading = useCallback(() => {
     setBusy(true);
     setLoadError(null);
-    const result = await getAccountantLedgers();
-    if (request !== requestRef.current) return;
-    if (result.success) {
-      setStored(result.data.ledgers);
-      setDraft(result.data.ledgers);
-    } else {
-      setLoadError(result.message);
-    }
-    setBusy(false);
+  }, []);
+
+  const load = useCallback(() => {
+    const request = ++requestRef.current;
+    void getAccountantLedgers().then(result => {
+      if (request !== requestRef.current) return;
+      if (result.success) {
+        // The screen reads again when it comes back into view: names typed and not saved are never replaced (WH-202).
+        if (!unsavedRef.current) {
+          setStored(result.data.ledgers);
+          setDraft(result.data.ledgers);
+        }
+      } else {
+        setLoadError(result.message);
+      }
+      setBusy(false);
+    });
   }, []);
 
   useEffect(() => {
     if (!isFocused) return undefined;
-    void load();
+    load();
     return () => {
       requestRef.current += 1;
+      // The read on the next focus starts from "loading".
+      showLoading();
     };
-  }, [isFocused, load]);
+  }, [isFocused, load, showLoading]);
 
   const dirty = stored !== null && draft !== null && !sameNames(stored, draft);
+  useLayoutEffect(() => {
+    unsavedRef.current = dirty;
+  }, [dirty]);
 
   // Every way out asks first when a name was changed; while a save runs the ways out are held.
   useLeaveGuard({ hasChanges: dirty, blocked: saving });
@@ -146,7 +161,15 @@ export default function AccountantExportScreen() {
         {stored === null && !busy && loadError ? (
           <View style={styles.errorBox} testID="accountant-export-load-error">
             <Text style={styles.stateMessage} accessibilityRole="alert">{loadError}</Text>
-            <Button type="secondary" onPress={() => void load()}>{tr('common.retry')}</Button>
+            <Button
+              type="secondary"
+              onPress={() => {
+                showLoading();
+                load();
+              }}
+            >
+              {tr('common.retry')}
+            </Button>
           </View>
         ) : null}
         {stored && draft ? (

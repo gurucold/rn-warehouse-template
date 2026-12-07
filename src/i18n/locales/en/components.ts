@@ -55,6 +55,7 @@ export const components = {
     title: 'Something went wrong',
     message: "The app ran into a problem and couldn't show this screen. Try again. If it keeps happening, restart the app.",
     retryHint: 'Reloads the screen',
+    goToOrders: 'Go to Orders',
   },
   featureError: {
     grn: {
@@ -376,8 +377,7 @@ export const components = {
     deleteThisTitle: 'Delete this {{entity}}?',
     deleteMessage: "It will be removed for everyone. You can't undo this.",
     deleteEntity: 'Delete {{entity}}',
-    printEntity: 'Print {{entity}}',
-    // Whole sentences by document (ActionsSection `entity`).
+    // Whole sentences by document (`entity` of ActionsSection, and of ShareAndPrintActions for `print`).
     grn: {
       deleteNumberedTitle: 'Delete GRN {{number}}?',
       deleteThisTitle: 'Delete this GRN?',
@@ -385,14 +385,14 @@ export const components = {
       print: 'Print GRN',
     },
     dispatch: {
-      deleteNumberedTitle: 'Delete Dispatch {{number}}?',
-      deleteThisTitle: 'Delete this Dispatch?',
-      delete: 'Delete Dispatch',
+      deleteNumberedTitle: 'Delete dispatch {{number}}?',
+      deleteThisTitle: 'Delete this dispatch?',
+      delete: 'Delete dispatch',
       print: 'Print Dispatch',
     },
     invoice: {
-      deleteNumberedTitle: 'Delete Invoice {{number}}?',
-      deleteThisTitle: 'Delete this Invoice?',
+      deleteNumberedTitle: 'Delete invoice {{number}}?',
+      deleteThisTitle: 'Delete this invoice?',
       delete: 'Delete Invoice',
       print: 'Print Invoice',
     },
@@ -400,6 +400,8 @@ export const components = {
   contact: {
     call: 'Call {{name}}, {{phone}}',
     email: 'Email {{name}}, {{email}}',
+    callFailed: "This phone can't make calls. The number is on screen.",
+    emailFailed: 'This phone has no email app. The address is on screen.',
   },
   notes: {
     remarks: 'Remarks',
@@ -531,7 +533,6 @@ export const components = {
   },
   progress: {
     label: 'Progress, {{percent}}%',
-    segmented: 'Segmented progress',
   },
   tabBar: {
     tabWithBadge: '{{label}}, {{count}} need action',

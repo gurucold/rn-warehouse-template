@@ -15,7 +15,7 @@ import type { ReportExport } from './useReportExport';
  * make report PDFs, so the header never offers what would fail.
  */
 export const exportHeaderActions = ({ exportPdf, busy, available }: ReportExport): ReportHeaderAction[] =>
-  available ? [{ icon: 'file-pdf-box', label: tr('reports.export.sharePdf'), busy, onPress: () => void exportPdf() }] : [];
+  available ? [{ icon: 'file-pdf-box', label: tr('reports.export.sharePdf'), busy, onPress: () => void exportPdf(), isExport: true }] : [];
 
 /**
  * The header's "Change customer" for an account assigned to several customers: local switching stays enabled offline (WH-306).

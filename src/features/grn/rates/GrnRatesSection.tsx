@@ -155,7 +155,7 @@ export function GrnRatesSection({ rows, status, offline, oneTime, day, invoiced 
               <View style={table.grow}>
                 <Text style={styles.name}>{row.item_name}</Text>
                 <Text style={table.secondary}>{nb(under)}</Text>
-                <View style={styles.tags}>
+                <View style={styles.tags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                   {rate ? null : <StatusTag wrap status="critical" label={t('grn.rates.noRate')} />}
                   {tagsOf(rate).map(tag => <StatusTag wrap key={tag.label} status={tag.status} icon={tag.icon} label={tag.label} />)}
                   {isRestorable(row) ? <StatusTag wrap status="informative" label={t('grn.rates.removedTag')} /> : null}

@@ -9,7 +9,9 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { flatCardEdge } from '@/components/common/documentContent';
+import { flatCardEdge } from '@/components/common/DocumentContent';
+import { useDocumentScroll } from '@/components/common/documentFold';
+import { useDocumentRefreshControl, useRefreshPart } from '@/components/common/documentRefresh';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t } from '@/i18n';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
@@ -108,11 +110,17 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
 
   useEffect(() => {
     if (needsConnection) return undefined;
-    void load();
+    let live = true;
+    void Promise.resolve().then(() => (live ? load() : undefined));
     return () => {
+      live = false;
       request.current += 1;
     };
   }, [load, needsConnection]);
+  // The payments are this tab's own read: the page's pull reads them again too (WH-490).
+  useRefreshPart(load);
+  const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll(!needsConnection);
 
   const openRecord = () => {
     setEditing(null);
@@ -169,8 +177,10 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content} testID="payments-tab">
+      <ScrollView {...foldScroll} contentContainerStyle={styles.content} testID="payments-tab" refreshControl={refreshControl}>
         {loading ? <ActivityIndicator color={th.brand.tint} accessibilityLabel={t('common.loading')} /> : null}
+        {/* A reload that failed: what was shown stays, under the line that says so (WH-490). */}
+        {!loading && failed && data ? <Text style={styles.error} accessibilityRole="alert">{t('payments.section.loadFailed')}</Text> : null}
         {!loading && failed && !data ? (
           <View style={styles.center}>
             <Text style={styles.error} accessibilityRole="alert">{t('payments.section.loadFailed')}</Text>

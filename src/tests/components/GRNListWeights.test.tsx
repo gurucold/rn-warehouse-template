@@ -127,8 +127,8 @@ const host = (testID: string) => screen.getByTestId(testID, { includeHiddenEleme
 const expand = async () => {
   await userEvent.setup({ delay: 0 }).press(screen.getByTestId(`grn-card-toggle-${GRN}`));
 };
-/** The stack at the end of the card: what is left of what was received, and the status tag. */
-const attributeStack = () => textNodes(host(`grn-card-stock-${GRN}`)).map(textOf);
+/** The stack at the end of the card: status tag (hidden from screen readers), what is left, STOCK, total kg. */
+const attributeStack = (hidden = true) => textNodes(host(`grn-card-stock-${GRN}`), hidden).map(textOf);
 /** The line hosts of the table, in order. */
 const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-/, { includeHiddenElements: true });
 /** The table's heading and its rows, cell by cell, with what each row says aloud. */
@@ -155,6 +155,7 @@ describe('GRN list card', () => {
     expect(all).toContain('GRN RV15001');
     // The tag, the number left with STOCK under it, then the weight received (bags x kg each).
     expect(attributeStack()).toEqual(['Partial', '80', 'STOCK', '5,000 kg']);
+    expect(attributeStack(false)).toEqual(['80', 'STOCK', '5,000 kg']);
     expect(all).toContain('5,000 kg');
     expect(allTexts().filter((text) => /kg|kilo/i.test(text))).toEqual(['5,000 kg']);
     expect(host(`grn-card-${GRN}`).props.accessibilityLabel).toBe(
@@ -240,6 +241,12 @@ describe('GRN list table at large text', () => {
     // The status is a word under the item, never a figure cut with "…".
     expect(table().header).toEqual(['Item', 'Bags', 'Stock']);
     expect(table().rows[0]).toEqual(['Potato', nb('50 kg each'), 'Fully dispatched', '9,999', '0']);
+    // WH-518: the line's status tag is hidden from screen readers and spoken in the line row's label.
+    expect(within(grid).queryByText('Fully dispatched')).not.toBeOnTheScreen();
+    const statusText = within(grid).getByText('Fully dispatched', { includeHiddenElements: true });
+    expect(statusText.parent?.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(statusText.parent?.parent).toHaveProp('accessibilityElementsHidden', true);
+    expect(table().spoken[0]).toContain('Fully dispatched');
   });
 });
 

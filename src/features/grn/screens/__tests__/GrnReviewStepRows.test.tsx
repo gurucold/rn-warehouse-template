@@ -183,8 +183,9 @@ describe('GRN review step weights', () => {
   it('words a line\'s weight "50 kg each" on its tag and aloud, and shows no total weight', async () => {
     await render('create', [{ ...line(1), qty: 100, stock: 100, weight: 50 }]);
 
-    expect(screen.getByText('50 kg each')).toBeOnTheScreen();
-    expect(screen.queryByText('50 kg')).not.toBeOnTheScreen();
+    expect(screen.queryByText('50 kg each')).toBeNull();
+    expect(screen.getByText('50 kg each', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByText('50 kg', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(cells()).toEqual(['Item 1, Fictional item 1, Bag, quantity 100, 50 kg each, rack R1, mark M1']);
     // 100 bags at 50 kg: no "5,000 kg" and no total weight anywhere on the step.
     expect(texts().filter((text) => /kg/i.test(text))).toEqual(['50 kg each']);
@@ -200,9 +201,11 @@ describe('GRN review step weights', () => {
     expect(weightIcons()).toHaveLength(0);
     expect(texts().filter((text) => /kg/i.test(text))).toEqual([]);
     expect(cells()).toEqual(['Item 1, Fictional item 1, Bag, quantity 100, rack R1, mark M1']);
-    // The line's other tags are still drawn.
-    expect(screen.getByText('R1')).toBeOnTheScreen();
-    expect(screen.getByText('M1')).toBeOnTheScreen();
+    // The line's other tags are still drawn (hidden from screen readers, spoken on the cell).
+    expect(screen.queryByText('R1')).toBeNull();
+    expect(screen.queryByText('M1')).toBeNull();
+    expect(screen.getByText('R1', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('M1', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 });
 

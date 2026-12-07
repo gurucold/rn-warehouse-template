@@ -37,10 +37,12 @@ import {
   type ThemeTokens,
   trackedText,
 } from '@/theme/tokens';
-import { getLanguage, normalizeDigits, t as tr } from '@/i18n';
+import { getLanguage, t as tr } from '@/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 
-const APP_NAME = process.env.EXPO_PUBLIC_APP_NAME || 'Warehouse Manager';
+const configuredName = process.env.EXPO_PUBLIC_APP_NAME as string | undefined;
+// An empty setting counts as none.
+const APP_NAME = configuredName !== undefined && configuredName !== '' ? configuredName : 'Warehouse Manager';
 /** Splits the agreement sentence at its two link placeholders, keeping them. */
 const AGREEMENT_LINKS = /(\{\{terms\}\}|\{\{privacy\}\})/;
 
@@ -76,6 +78,8 @@ export interface PhoneSignInFormProps {
   /** Digits only, as typed. */
   phoneNumber: string;
   onChangePhone: (digits: string) => void;
+  /** What is wrong with the number, shown under the field (style guide §10). */
+  phoneError?: string | null;
   /** A code is being requested. */
   busy: boolean;
   /** The countdown is already in the language's digits. */
@@ -102,6 +106,7 @@ export function PhoneSignInForm({
   banner,
   phoneNumber,
   onChangePhone,
+  phoneError,
   busy,
   rateLimit,
   onSubmit,
@@ -223,7 +228,8 @@ export function PhoneSignInForm({
                 onChangeText={(text) => onChangePhone(limitMobileDigits(text))}
                 editable={!busy && !rateLimit.isRateLimited}
                 accessibilityLabel={tr('common.mobileNumber')}
-                accessibilityHint={tr('auth.login.countryCodeHint', { code: '+91' })}
+                accessibilityHint={phoneError ?? tr('auth.login.countryCodeHint', { code: '+91' })}
+                error={phoneError ?? undefined}
                 autoComplete="tel-national"
                 textContentType="telephoneNumber"
                 returnKeyType="send"

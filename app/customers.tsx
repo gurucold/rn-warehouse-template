@@ -11,7 +11,8 @@
  */
 
 import React, { useCallback, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
-import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import {
   View,
   Text,
@@ -19,7 +20,6 @@ import {
   RefreshControl,
   Pressable,
   ActivityIndicator,
-  type LayoutChangeEvent,
 } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { router, Stack } from 'expo-router';
@@ -27,8 +27,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { customerService } from '@/services/customer-service';
 import {
-  CustomerListItem,
-  CustomerFilters,
+  type CustomerListItem,
+  type CustomerFilters,
   DEFAULT_CUSTOMER_FILTERS,
 } from '@/types/customer.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -41,7 +41,6 @@ import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
 import { ChoiceChips } from '@/features/filters/components/ChoiceChips';
 import { MasterListHeader } from '@/components/common/MasterListHeader';
-import { useHaptics } from '@/hooks/useHaptics';
 import { railKey, railLetters, sortForRail } from '@/features/customer/railKey';
 import { AlphabeticalRail } from '@/features/customer/AlphabeticalRail';
 import { matchesSearch, searchTerms } from '@/features/filters/searchMatch';
@@ -140,6 +139,8 @@ export default function CustomersScreen() {
     total: 0,
   });
   const [search, setSearch] = useState('');
+  // The search box has the focus or is not empty: a person who is typing does not jump by letter (WH-252).
+  const [searchInUse, setSearchInUse] = useState(false);
   const [showOnlyDeactivated, setShowOnlyDeactivated] = useState(false);
   // Rows whose Deactivate / Activate is running: a second tap on one of them is ignored.
   const togglingRef = useRef(new Set<string>());
@@ -231,11 +232,13 @@ export default function CustomersScreen() {
   // EFFECTS
   // ===========================================================================
 
-  // Load customers on initial mount and when screen is focused
+  // Load customers on initial mount and when screen is focused, with the filters of that moment.
+  const readOnFocus = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    readOnFocus.current = () => void fetchCustomers(state.filters);
+  });
   useEffect(() => {
-    if (isFocused) {
-      fetchCustomers(state.filters);
-    }
+    if (isFocused) readOnFocus.current();
   }, [isFocused]);
 
   // ===========================================================================
@@ -244,7 +247,7 @@ export default function CustomersScreen() {
 
   const handleRefresh = useCallback(() => {
     setState((prev) => ({ ...prev, refreshing: true }));
-    fetchCustomers(state.filters).finally(() => {
+    void fetchCustomers(state.filters).finally(() => {
       setState((prev) => ({ ...prev, refreshing: false }));
     });
   }, [state.filters, fetchCustomers]);
@@ -287,13 +290,14 @@ export default function CustomersScreen() {
         } else if (!currentActive && result.code === 'DUPLICATE_MOBILE' && result.details?.name) {
           // Another active customer uses the number: the row stays deactivated.
           const other = result.details;
+          const otherId = other.customer_id;
           showAlert(
             tr('customers.list.couldNotActivateNamed', { name: customer.name }),
             tr('customers.list.mobileInUse', { other: other.name }),
             [
               { text: tr('common.ok') },
-              ...(other.customer_id
-                ? [{ text: tr('customers.list.openOther', { other: other.name }), onPress: () => handleOpenCustomer(other.customer_id as string) }]
+              ...(otherId
+                ? [{ text: tr('customers.list.openOther', { other: other.name }), onPress: () => handleOpenCustomer(otherId) }]
                 : []),
             ]
           );
@@ -326,7 +330,7 @@ export default function CustomersScreen() {
     (customer: CustomerListItem) => {
       if (togglingRef.current.has(customer.id)) return;
       if (!customer.active) {
-        handleInactivateCustomer(customer, false);
+        void handleInactivateCustomer(customer, false);
         return;
       }
       showAlert(tr('customers.list.deactivateConfirmTitle', { name: customer.name }), tr('customers.list.deactivateConfirmMessage'), [
@@ -495,7 +499,7 @@ export default function CustomersScreen() {
           presentation="inline"
           title={tr('customers.list.loadErrorTitle')}
           message={tr('common.checkConnection')}
-          onRetry={() => fetchCustomers(state.filters)}
+          onRetry={() => void fetchCustomers(state.filters)}
         />
       );
     }
@@ -586,6 +590,7 @@ export default function CustomersScreen() {
           placeholder={tr('customers.search.placeholder')}
           countText={countText}
           onRefresh={handleRefresh}
+          onSearchInUseChange={setSearchInUse}
         />
         {state.refreshFailed && state.loadedAt ? (
           <StaleListStrip
@@ -627,6 +632,7 @@ export default function CustomersScreen() {
             contentContainerStyle={[
               styles.listContent,
               { paddingBottom: space.xl + insets.bottom },
+              searchInUse && styles.listContentFullWidth,
               visible.length === 0 && styles.listContentEmpty,
             ]}
             refreshControl={
@@ -652,8 +658,8 @@ export default function CustomersScreen() {
             style={styles.flatList}
           />
 
-          {/* Alphabetical Rail: hidden while a search is typed */}
-          {visible.length > 0 && !searching && (
+          {/* Alphabetical Rail: hidden while the search box is in use or a search is in effect */}
+          {visible.length > 0 && !searchInUse && !searching && (
             <AlphabeticalRail
               letters={railLetters(availableLetters)}
               availableLetters={availableLetters}
@@ -730,7 +736,7 @@ function FioriCustomerCard({ customer, busy, onPress, onToggleActive }: FioriCus
   );
 
   return (
-    <ReanimatedSwipeable
+    <AccessibleSwipeable
       ref={swipeableRef}
       renderRightActions={renderRightActions}
       overshootRight={false}
@@ -759,7 +765,11 @@ function FioriCustomerCard({ customer, busy, onPress, onToggleActive }: FioriCus
           <Text style={[styles.headline, !customer.active && styles.textInactive]} numberOfLines={2}>
             {customer.name}
           </Text>
-          {!customer.active && <StatusTag status="neutral" label={tr('customers.list.statusDeactivated')} />}
+          {!customer.active && (
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status="neutral" label={tr('customers.list.statusDeactivated')} />
+            </View>
+          )}
 
           {/* Subheadline - Contact Details */}
           <View style={styles.attributeStack}>
@@ -793,7 +803,7 @@ function FioriCustomerCard({ customer, busy, onPress, onToggleActive }: FioriCus
           <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
         )}
       </Pressable>
-    </ReanimatedSwipeable>
+    </AccessibleSwipeable>
   );
 }
 
@@ -827,6 +837,10 @@ const makeStyles = (t: ThemeTokens) => ({
   listContent: {
     paddingTop: space.md,
     paddingRight: 44, // Make room for the rail
+  },
+  // While the search box is in use there is no rail: the rows take its width.
+  listContentFullWidth: {
+    paddingRight: 0,
   },
   // flexGrow, not flex: a scroll view's content with flex: 1 collapses to no height and the empty state never showed.
   listContentEmpty: {

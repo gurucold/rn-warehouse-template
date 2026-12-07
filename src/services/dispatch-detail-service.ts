@@ -25,6 +25,7 @@ import type {
   RpcSupervisorDetails,
 } from '@/types/rpc-canonical.types';
 import { t } from '@/i18n';
+import { isAccessRefusal, rpcRefusal } from '@/utils/rpcRefusal';
 
 // Re-export canonical types for consumers
 export type {
@@ -64,6 +65,8 @@ export interface DispatchDetailsResponse {
   error?: string;
   /** The server answered but there is no such dispatch (deleted, or not visible to the caller): not a failed load. */
   notFound?: boolean;
+  /** The server refused access (42501 / "Customer access denied" / "permission"): treated as not-found for customer accounts (WH-225). */
+  refused?: boolean;
 }
 
 // Helper function to generate signed URL for dispatch images
@@ -154,7 +157,8 @@ export const getDispatchDetails = async (dispatchId: string): Promise<DispatchDe
       return {
         success: false,
         message: t('errors.dispatch.fetchDetailsFailed'),
-        error: error.message
+        error: error.message,
+        ...(isAccessRefusal({ text: error.message, code: error.code }) ? { refused: true } : {}),
       };
     }
 
@@ -180,10 +184,12 @@ export const getDispatchDetails = async (dispatchId: string): Promise<DispatchDe
           notFound: true
         };
       }
+      const refused = isAccessRefusal(rpcRefusal(data) ?? { text: serverMessage });
       return {
         success: false,
         message: t('errors.dispatch.fetchDetailsFailed'),
-        error: serverMessage || t('errors.dispatch.fetchDetailsFailed')
+        error: serverMessage || t('errors.dispatch.fetchDetailsFailed'),
+        ...(refused ? { refused: true } : {}),
       };
     }
 

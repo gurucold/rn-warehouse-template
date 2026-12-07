@@ -7,7 +7,7 @@
  * roles that may open Item pricing; `tab=pricing` opens it.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { Button } from '@/components/ui/Button';
@@ -15,6 +15,8 @@ import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { ItemOverviewTab } from '@/components/item-details/ItemOverviewTab';
 import { ItemTabNavigator, type ItemTabKey } from '@/components/item-details/ItemTabNavigator';
 import { ItemPricingTab } from '@/features/item-pricing/components/ItemPricingTab';
+import type { PricingTabHandle } from '@/features/item-pricing/contract';
+import { RefreshableText } from '@/components/lists/RefreshableText';
 import { reloadItemRatesCache } from '@/features/item-pricing/useItemRates';
 import { deleteItemFlow } from '@/features/items/deleteItemFlow';
 import { showActivatedToast, showDeactivatedToast } from '@/features/items/activationToast';
@@ -56,6 +58,7 @@ export default function ItemPage() {
   const currentId = useRef(id);
   const deleting = useRef(false);
   currentId.current = id;
+  const pricingTab = useRef<PricingTabHandle>(null);
 
   useEffect(() => {
     if (!isFocused || !id) return;
@@ -106,7 +109,19 @@ export default function ItemPage() {
           if (active) showActivatedToast(shown.name, result.rateSource);
           else showDeactivatedToast(shown.name);
           // The rates held list active items only: read them again so the Items list and the strip follow.
-          void reloadItemRatesCache();
+          void reloadItemRatesCache({
+            afterWrite: true,
+            activeChange: {
+              item: {
+                id: shown.id,
+                name: shown.name,
+                packaging: shown.packaging ?? null,
+                description: shown.description ?? null,
+              },
+              active,
+              rateSource: result.rateSource,
+            },
+          });
         } else if (result.code === 'NOT_FOUND') {
           setItem(null);
           setNotFound(true);
@@ -175,9 +190,16 @@ export default function ItemPage() {
           title: shown?.name ?? '',
           headerTitle: () =>
             shown ? (
-              <Text style={styles.navTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
+              <RefreshableText
+                style={styles.navTitle}
+                numberOfLines={2}
+                accessibilityRole="header"
+                maxFontSizeMultiplier={1.5}
+                // On the Pricing tab, which can be pulled, the title's actions menu runs the same refresh (WH-519).
+                onRefresh={activeTab === 'pricing' ? () => pricingTab.current?.refresh() : undefined}
+              >
                 {shown.name}
-              </Text>
+              </RefreshableText>
             ) : null,
           headerLeft: () => <HeaderBackButton />,
           headerRight: () =>
@@ -230,7 +252,7 @@ export default function ItemPage() {
         <ItemOverviewTab item={shown} busy={busy} onToggleActive={onToggleActive} onDelete={onDelete} />
       )}
 
-      {shown && activeTab === 'pricing' && <ItemPricingTab itemId={shown.id} itemName={shown.name} packaging={shown.packaging} active={shown.active} />}
+      {shown && activeTab === 'pricing' && <ItemPricingTab ref={pricingTab} itemId={shown.id} itemName={shown.name} packaging={shown.packaging} active={shown.active} />}
     </View>
   );
 }

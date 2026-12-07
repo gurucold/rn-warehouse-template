@@ -101,7 +101,7 @@ export function CustomerChoiceRows<T extends CustomerChoice>({
                     </Text>
                   ) : null}
                   {customer.tag ? (
-                    <View style={styles.tagRow} testID={`${testIDPrefix}${customer.id}-tags`}>
+                    <View style={styles.tagRow} testID={`${testIDPrefix}${customer.id}-tags`} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                       <StatusTag status="neutral" label={customer.tag} />
                     </View>
                   ) : null}

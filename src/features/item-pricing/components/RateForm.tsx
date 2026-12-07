@@ -402,7 +402,7 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
           {ctx.mode === 'correct' && !refusal ? (
             <EditorStrip variant="warning" message={t('pricing.edit.correctWarning', { date: dateText(draft.startsOn ?? '') })} testID="add-rate-correct-warning" />
           ) : null}
-          {editor.strip ? <EditorStrip variant="critical" message={editor.strip} testID="add-rate-error" /> : null}
+          {editor.strip ? <EditorStrip variant="critical" message={editor.strip} takeFocus={addingBand} testID="add-rate-error" /> : null}
           {!customerId && draft.firstBandZeroed ? <Text style={styles.note} testID="add-rate-first-zeroed">{t('pricing.edit.firstBandZeroed')}</Text> : null}
           {editor.rowsChanged ? <EditorStrip variant="warning" message={t('pricing.edit.rowsChanged')} testID="add-rate-rows-changed" /> : null}
           {editor.copiedFrom ? (
@@ -469,8 +469,12 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
             const open = !isLocked && i === openBand;
             const from = fromOf(draft, i);
             const upTo = wholeKg(band.upTo);
+            // The rate's own band is named by its stored weights, so a gap or an overlap shows (WH-75).
+            const stored = isLocked ? ctx.lockedRows?.[i] : undefined;
             // A range only when the band ends at or above its start; "31–0 kg" is never shown while typing.
-            const range = from !== null && upTo !== null && upTo >= from ? bandText(from, upTo) : t('pricing.addForm.bandNew');
+            const range = stored
+              ? bandText(stored.weight_min, stored.weight_max)
+              : from !== null && upTo !== null && upTo >= from ? bandText(from, upTo) : t('pricing.addForm.bandNew');
             const labour = perBand ? band.labour ?? '' : draft.labour;
             const tax = perBand ? band.tax ?? '' : draft.tax;
             // The typed figures in the language's digits (Gujarati digits in Gujarati), "—" where one is not a number yet.

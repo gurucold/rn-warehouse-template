@@ -588,7 +588,11 @@ export const grn = {
   details: {
     titleWithNumber: 'GRN {{number}}',
     titleWithDate: '{{title}} · {{date}}',
+    addToOrderA11y: 'Add goods from GRN {{number}} to the order',
     loadFailedTitle: "Couldn't load the GRN",
+    staleTitle: "Couldn't refresh this GRN.",
+    staleText: 'Showing what was loaded at {{time}}.',
+    retryLoad: 'Try loading the GRN again',
     loadFailed: "Couldn't load the GRN. Try again.",
     loadFailedConnection: "Couldn't load the GRN. Check your connection and try again.",
     notFoundTitle: 'GRN not found',
@@ -651,7 +655,10 @@ export const grn = {
     received: 'Received',
     inStock: 'In stock',
     dispatched: 'Dispatched',
-    splitLabel: '{{stock}}% in stock, {{dispatched}}% dispatched',
+    // Each share comes written: "40%", or "less than 1 percent".
+    splitLabel: '{{stock}} in stock, {{dispatched}} dispatched',
+    shareUnderOne: '<1%',
+    shareUnderOneSpoken: 'less than 1 percent',
     receivedCount: '{{quantity}} received',
   },
 

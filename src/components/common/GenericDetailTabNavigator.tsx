@@ -6,7 +6,7 @@
  *
  */
 
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   ScrollView,
@@ -15,7 +15,10 @@ import {
   Pressable,
   useWindowDimensions,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -42,6 +45,8 @@ const BADGE_OVERHANG = 10;
 const BADGE_ROOM_SIDES = 3;
 /** Tab labels stop growing past this system font scale, so the bar keeps its height at large text. */
 export const TAB_LABEL_FONT_CAP = 1.5;
+/** Less than this many dp past an edge is layout rounding, not a tab to scroll to. */
+const EDGE_SLACK = 1;
 
 // ============================================================================
 // TYPES
@@ -135,10 +140,31 @@ export function GenericDetailTabNavigator<T extends string>({
   const scrollRef = useRef<ScrollViewRef>(null);
   const tabBounds = useRef<Record<string, { x: number; width: number }>>({});
   const viewportWidth = useRef(0);
+  const contentWidth = useRef(0);
+  const scrollOffset = useRef(0);
+  // Which edges have tabs past them: each such edge shows a fade with a chevron.
+  const [moreAtStart, setMoreAtStart] = useState(false);
+  const [moreAtEnd, setMoreAtEnd] = useState(false);
+  // The height of the tab icons' middle, where the chevrons stand. It moves with the labels' text size; the first
+  // value, an icon at the cell's top padding, holds only until an icon has been laid out.
+  const [iconCentre, setIconCentre] = useState(space.sm + iconSize / 2);
+  const handleIconLayout = (e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    setIconCentre(y + height / 2);
+  };
+  const updateEdges = useCallback(() => {
+    // How far the row can scroll: nothing until both widths are known, or when every tab fits.
+    const max = viewportWidth.current > 0 ? Math.max(0, contentWidth.current - viewportWidth.current) : 0;
+    const offset = Math.min(Math.max(0, scrollOffset.current), max);
+    setMoreAtStart(offset > EDGE_SLACK);
+    setMoreAtEnd(max - offset > EDGE_SLACK);
+  }, []);
   const scrollActiveIntoView = useCallback(() => {
     const bounds = tabBounds.current[activeTab as string];
     if (!bounds || viewportWidth.current <= 0) return;
-    const x = Math.max(0, bounds.x + bounds.width / 2 - viewportWidth.current / 2);
+    const centred = Math.max(0, bounds.x + bounds.width / 2 - viewportWidth.current / 2);
+    // Never past the row's end (iOS does not hold scrollTo inside the content).
+    const x = contentWidth.current > 0 ? Math.min(centred, Math.max(0, contentWidth.current - viewportWidth.current)) : centred;
     scrollRef.current?.scrollTo({ x, animated: true });
   }, [activeTab]);
   useEffect(() => {
@@ -152,12 +178,26 @@ export function GenericDetailTabNavigator<T extends string>({
   const handleViewportLayout = (e: LayoutChangeEvent) => {
     viewportWidth.current = e.nativeEvent.layout.width;
     scrollActiveIntoView();
+    updateEdges();
+  };
+  // The row's width changes with the tabs, their labels, the text size and the window.
+  const handleContentSizeChange = (width: number) => {
+    contentWidth.current = width;
+    scrollActiveIntoView();
+    updateEdges();
+  };
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffset.current = e.nativeEvent.contentOffset.x;
+    updateEdges();
   };
 
   // No haptic on tab change: haptics are only for saves and toggles (§9).
   const handleTabPress = (tabKey: T) => {
     if (tabKey !== activeTab) {
       onTabChange(tabKey);
+    } else {
+      // The selected tab may have been swiped partly off the row.
+      scrollActiveIntoView();
     }
   };
 
@@ -174,6 +214,11 @@ export function GenericDetailTabNavigator<T extends string>({
       <ScrollView
         ref={scrollRef}
         onLayout={handleViewportLayout}
+        onContentSizeChange={handleContentSizeChange}
+        onScroll={handleScroll}
+        onScrollEndDrag={handleScroll}
+        onMomentumScrollEnd={handleScroll}
+        scrollEventThrottle={16}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -209,7 +254,7 @@ export function GenericDetailTabNavigator<T extends string>({
               {tint && pressed && !isActive && (
                 <View style={[styles.pill, belowStrip ? styles.pillInset : styles.pillHanging, dynamicStyles.tabPressedShape]} />
               )}
-              <View style={styles.iconContainer}>
+              <View style={styles.iconContainer} onLayout={handleIconLayout}>
                 <Icon
                   name={iconName}
                   size={iconSize}
@@ -245,6 +290,46 @@ export function GenericDetailTabNavigator<T extends string>({
           );
         })}
       </ScrollView>
+      {/* The fade has the row's own ground: the content's on a document's screen (containerOnContent), else the header's. */}
+      {moreAtStart && <EdgeCue edge="start" ground={tint ? t.background.base : t.surface.header} glyphColor={t.text.secondary} centre={iconCentre} />}
+      {moreAtEnd && <EdgeCue edge="end" ground={tint ? t.background.base : t.surface.header} glyphColor={t.text.secondary} centre={iconCentre} />}
+    </View>
+  );
+}
+
+interface EdgeCueProps {
+  edge: 'start' | 'end';
+  /** The row's own ground, which the fade runs into. */
+  ground: string;
+  glyphColor: string;
+  /** The chevron's middle, from the row's top. */
+  centre: number;
+}
+
+/**
+ * The cue that the row scrolls, on an edge with more tabs: a fade and a chevron. The chevron shows also where the
+ * fade covers only empty ground (a row that ends exactly between two tabs). It takes no touch and is not read aloud.
+ */
+function EdgeCue({ edge, ground, glyphColor, centre }: EdgeCueProps) {
+  // The theme's colours are six-digit hex; "00" is the same colour, fully clear.
+  const clear = `${ground}00`;
+  return (
+    <View
+      testID={`detail-tabs-fade-${edge}`}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.fade, edge === 'start' ? styles.fadeStart : styles.fadeEnd]}
+    >
+      <LinearGradient
+        colors={edge === 'start' ? [ground, clear] : [clear, ground]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={[styles.chevron, edge === 'start' ? styles.chevronStart : styles.chevronEnd, { top: centre - iconSizes.sm / 2 }]}>
+        <Icon name={edge === 'start' ? 'chevron-left' : 'chevron-right'} size={iconSizes.sm} color={glyphColor} />
+      </View>
     </View>
   );
 }
@@ -365,6 +450,17 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.field,
     borderTopRightRadius: radius.field,
   },
+  fade: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: space.xl,
+  },
+  fadeStart: { left: 0 },
+  fadeEnd: { right: 0 },
+  chevron: { position: 'absolute' },
+  chevronStart: { left: space.xs },
+  chevronEnd: { right: space.xs },
   // Holds the badge at its end, over the icon's top corner; it takes no room in the cell.
   badgeRoom: {
     position: 'absolute',

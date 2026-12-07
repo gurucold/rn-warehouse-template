@@ -13,7 +13,7 @@
  *
  * Mounted only while the tab is shown, so the item's rates are not read for an item page that never opens it.
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useImperativeHandle, useMemo, useState, type Ref } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,7 +30,7 @@ import { useAppSelector } from '@/store/hooks';
 import { layout, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { PriceType } from '@/types/item-pricing.types';
 import { formatTime } from '@/utils/formatters';
-import { historyPath, rateFormPath } from '../contract';
+import { historyPath, rateFormPath, type PricingTabHandle } from '../contract';
 import { ratePeriods, type RatePeriod } from '../ratePeriods';
 import { MAX_BANDS, seenRowIds } from '../editModel';
 import { rateState, scopeView } from '../rateModel';
@@ -53,6 +53,8 @@ export interface ItemPricingTabProps {
   packaging?: string | null;
   /** The item is deactivated (Overview -> Deactivate): its rates cannot change; the item page shows the strip under its header. */
   active?: boolean;
+  /** The tab's pull to refresh, for the page title's "Refresh" screen-reader action (WH-519). */
+  ref?: Ref<PricingTabHandle>;
 }
 
 const SKELETON_CARDS = [0, 1];
@@ -70,7 +72,7 @@ const makeStyles = (th: ThemeTokens) => ({
   block: { gap: space.md },
 });
 
-export function ItemPricingTab({ itemId, itemName, packaging, active = true }: ItemPricingTabProps) {
+export function ItemPricingTab({ itemId, itemName, packaging, active = true, ref }: ItemPricingTabProps) {
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
   const insets = useSafeAreaInsets();
@@ -103,6 +105,7 @@ export function ItemPricingTab({ itemId, itemName, packaging, active = true }: I
     await refresh();
     setPulling(false);
   }, [refresh]);
+  useImperativeHandle(ref, () => ({ refresh: () => { void onPull(); } }), [onPull]);
 
   // Correct needs the rows in force to share one start day (old data can hold bands that started on different days).
   const oneStart = new Set(view.inForce.map(r => r.effective_from)).size <= 1;

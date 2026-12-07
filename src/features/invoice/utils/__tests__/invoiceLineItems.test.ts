@@ -95,8 +95,8 @@ describe('the dispatches listed with an invoice', () => {
     );
 
     expect(relatedDispatchDocuments(lines)).toEqual([
-      { id: DISPATCH_1, number: 'I2660', type: 'dispatch' },
-      { id: DISPATCH_2, number: 'I2661', type: 'dispatch' },
+      { id: DISPATCH_1, number: 'I2660', date: '2026-10-01', type: 'dispatch' },
+      { id: DISPATCH_2, number: 'I2661', date: '2026-10-01', type: 'dispatch' },
     ]);
   });
 

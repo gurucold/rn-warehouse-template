@@ -4,8 +4,9 @@
  */
 import React, { memo, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { StatusTag, type StatusKind } from '@/components/ui/StatusTag';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t as tr, type TranslationKey } from '@/i18n';
@@ -30,10 +31,15 @@ const makeStyles = (t: ThemeTokens) => ({
   title: { ...typography.headline, color: t.text.primary },
   subtitle: { ...typography.subhead, color: t.text.secondary },
   footnote: { ...typography.footnote, color: t.text.secondary },
+  problem: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: space.xs },
+  problemText: { ...typography.footnote, flex: 1 },
+  failed: { color: t.status.negative.text },
+  waiting: { color: t.status.critical.text },
   stack: { alignItems: 'flex-end' as const, gap: space.xs, flexShrink: 1, maxWidth: '45%' as const },
   chevron: { alignSelf: 'center' as const },
   swipe: {
-    width: 72,
+    minWidth: 76,
+    paddingHorizontal: space.xs,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
     gap: space.xs,
@@ -89,7 +95,20 @@ export const UnsentRow = memo(function UnsentRow({ row, divider, onOpen, onDelet
         : tagText;
   // A form says when it was started; a record, when it was recorded.
   const recorded = row.form === null ? tr('offline.unsent.recordedAt', { time: formatLoadedAt(row.recordedAt) }) : tr('offline.unsent.startedAt', { time: formatLoadedAt(row.recordedAt) });
-  const label = [row.title, row.customer, recorded, tagLabel, row.reason].filter(Boolean).join(', ');
+  const photoMissing = row.photoMissing ? tr('offline.unsent.photoMissing') : null;
+  const label = [row.title, row.customer, recorded, tagLabel, row.reason, photoMissing].filter(Boolean).join(', ');
+  // A row still waiting (for its GRN, a hand-over or a supervisor: no tag or a warning tag) is not shown as failed.
+  const isWaiting = row.tag === 'waiting' || row.tag === 'sending' || (row.tag !== null && TAG_STATUS[row.tag] === 'critical');
+  const problemTone = isWaiting ? styles.waiting : styles.failed;
+  const problemColor = isWaiting ? tokens.status.critical.text : tokens.status.negative.text;
+  const problemLine = (testID: string, text: string) => (
+    <View style={styles.problem}>
+      <Icon name="alert-circle" size={iconSize.sm} color={problemColor} importantForAccessibility="no" />
+      <Text testID={testID} style={[styles.problemText, problemTone]}>
+        {text}
+      </Text>
+    </View>
+  );
 
   const content = (
     <Pressable
@@ -108,19 +127,11 @@ export const UnsentRow = memo(function UnsentRow({ row, divider, onOpen, onDelet
         <Text style={styles.title}>{row.title}</Text>
         {row.customer ? <Text style={styles.subtitle}>{row.customer}</Text> : null}
         <Text style={styles.footnote}>{recorded}</Text>
-        {row.reason ? (
-          <Text testID={`unsent-row-reason-${row.id}`} style={styles.footnote}>
-            {row.reason}
-          </Text>
-        ) : null}
-        {row.photoMissing ? (
-          <Text testID={`unsent-row-photo-missing-${row.id}`} style={styles.footnote}>
-            {tr('offline.unsent.photoMissing')}
-          </Text>
-        ) : null}
+        {row.reason ? problemLine(`unsent-row-reason-${row.id}`, row.reason) : null}
+        {photoMissing ? problemLine(`unsent-row-photo-missing-${row.id}`, photoMissing) : null}
       </View>
       {row.tag !== null && tagLabel !== null ? (
-        <View style={styles.stack}>
+        <View style={styles.stack} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <StatusTag testID={`unsent-row-tag-${row.id}`} status={TAG_STATUS[row.tag]} label={tagLabel} wrap />
         </View>
       ) : null}
@@ -131,7 +142,9 @@ export const UnsentRow = memo(function UnsentRow({ row, divider, onOpen, onDelet
   return (
     <View>
       {deletable ? (
-        <ReanimatedSwipeable
+        <AccessibleSwipeable
+          // One open state per row: the list reuses this cell for another row.
+          key={row.id}
           ref={swipeable}
           renderRightActions={() => (
             <Pressable
@@ -155,7 +168,7 @@ export const UnsentRow = memo(function UnsentRow({ row, divider, onOpen, onDelet
           rightThreshold={40}
         >
           {content}
-        </ReanimatedSwipeable>
+        </AccessibleSwipeable>
       ) : (
         content
       )}

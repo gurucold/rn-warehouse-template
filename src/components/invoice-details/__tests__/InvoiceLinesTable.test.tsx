@@ -104,10 +104,13 @@ describe('invoice Items table', () => {
     expect(textOf(byTestId('invoice-group-lines-lot-cumin'))).toBe(
       // The lines are the Items step's sideways table without editing: the headings and the swipe hint, the pinned
       // Dispatch column, then one row of Date | Months | Days | Qty | Charge | Labour | Tax | Amount per line.
-      'Dispatch|Date|Months|Days|Qty|Charge (₹)|Labour (₹)|Tax (%)|Amount|◂|▸|Swipe the table sideways to see more|BDG001|BDG002|10/05/26|1.5|35|10|9.00|3.00|5|₹173.25|01/06/26|2|57|20|9.00|3.00|5|₹441.00|◂|▸|Before tax ₹585.00 · Tax ₹29.25'
+      'Swipe the table sideways to see more|Dispatch|Date|Months|Days|Qty|Charge (₹)|Labour (₹)|Tax (%)|Amount|BDG001|BDG002|10/05/26|1.5|35|10|9.00|3.00|5|₹173.25|01/06/26|2|57|20|9.00|3.00|5|₹441.00|◂|▸|Before tax ₹585.00 · Tax ₹29.25'
     );
     expect(byTestId('invoice-group-row-lot-cumin')).toBeExpanded();
   });
+
+  // The swipe hint case moved to InvoiceLinesSwipeHint.test.tsx: a swipe is now remembered until the app is closed
+  // (WH-487), so it needs a file of its own, where the memory starts fresh.
 
   it('starts open when the invoice has one lot', async () => {
     await draw(<InvoiceLineItemsTab items={[cumin1, cumin2]} />);
@@ -267,7 +270,7 @@ describe('invoice Items table', () => {
     expect(textOf(byTestId('invoice-lines-total'))).toBe('Total|1 item · 2 dispatch lines|99,999 bags|₹12,53,07,357.18');
     // The lines do not stack: each column is as wide as its widest text, and the table scrolls sideways.
     expect(textOf(byTestId('invoice-group-lines-lot-onion'))).toMatch(
-      /^Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|◂\|▸\|Swipe the table sideways to see more\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹6,19,17,550.00\|/
+      /^Swipe the table sideways to see more\|Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹6,19,17,550.00\|/
     );
     const number = within(byTestId('invoice-group-lines-lot-onion')).getByText('WWDG8801');
     expect(number.props.numberOfLines).toBe(1);
@@ -286,7 +289,7 @@ describe('invoice Items table', () => {
     expect(StyleSheet.flatten(amount.props.style)).toMatchObject({ textAlign: 'right' });
     expect(StyleSheet.flatten(amount.props.style).width).toBeUndefined();
     expect(textOf(byTestId('invoice-group-lines-lot-onion'))).toMatch(
-      /^Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|◂\|▸\|Swipe the table sideways to see more\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹35,48,260.00\|/
+      /^Swipe the table sideways to see more\|Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|WWDG8801\|WWDG8802\|10\/05\/26\|1.5\|35\|50,000\|9.00\|3.00\|5\|₹35,48,260.00\|/
     );
   });
 
@@ -296,7 +299,7 @@ describe('invoice Items table', () => {
 
     expect(textOf(byTestId('invoice-lines-table'))).toMatch(/^Item\|Amount\|/);
     expect(textOf(byTestId('invoice-group-row-lot-cumin'))).toBe('Cumin Seed|CS/1 · 50 kg each|Rate ₹9.00 · Labour ₹3.00 · Tax 5% · 30 bags|₹614.25');
-    expect(textOf(byTestId('invoice-group-lines-lot-cumin'))).toMatch(/^Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|◂\|▸\|Swipe the table sideways to see more\|BDG001\|BDG002\|10\/05\/26\|1.5\|35\|10\|9.00\|3.00\|5\|₹173.25\|/);
+    expect(textOf(byTestId('invoice-group-lines-lot-cumin'))).toMatch(/^Swipe the table sideways to see more\|Dispatch\|Date\|Months\|Days\|Qty\|Charge \(₹\)\|Labour \(₹\)\|Tax \(%\)\|Amount\|BDG001\|BDG002\|10\/05\/26\|1.5\|35\|10\|9.00\|3.00\|5\|₹173.25\|/);
   });
 
   it('writes the totals in Gujarati', async () => {
@@ -334,5 +337,60 @@ describe('invoice Items table counts in the lots\' packaging (D18)', () => {
     await draw(<InvoiceLineItemsTab items={[cumin1]} />);
     expect(textOf(byTestId('invoice-lines-table'))).toMatch(/^Item\|Bags\|Amount\|/);
     expect(byTestId('invoice-lines-total')).toHaveAccessibleName(new RegExp('10 bags'));
+  });
+});
+
+// WH-485: invoice details draws basic lines first and the detailed ones later; a lot that should be open stays so.
+describe('invoice Items table keeps its lots as they were when rows load or refresh (WH-485)', () => {
+  const again = (items: InvoiceLineItem[]) => screen.rerender(<GestureHandlerRootView><InvoiceLineItemsTab items={items.map((i) => ({ ...i }))} /></GestureHandlerRootView>);
+  const lotOpen = (id = 'lot-cumin') => has(`invoice-group-lines-${id}`);
+
+  it('a single lot is open when the detailed lines arrive late', async () => {
+    await draw(<InvoiceLineItemsTab items={[]} />);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(true);
+    expect(byTestId('invoice-group-row-lot-cumin')).toBeExpanded();
+  });
+
+  it('an open lot stays open when the lines are read again', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1]} />);
+    expect(lotOpen()).toBe(true);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(true);
+  });
+
+  it('a lot opened among several stays open when the lines are read again', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, pepper, cumin2]} />);
+    await press('invoice-group-row-lot-pepper');
+    await again([cumin1, pepper, cumin2]);
+    expect(lotOpen('lot-pepper')).toBe(true);
+    expect(lotOpen()).toBe(false);
+  });
+
+  it('a shut single lot stays shut after a refresh, also when a second lot comes and goes', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, cumin2]} />);
+    await press('invoice-group-row-lot-cumin');
+    expect(lotOpen()).toBe(false);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(false);
+    await again([cumin1, cumin2, pepper]);
+    expect(lotOpen()).toBe(false);
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(false);
+  });
+
+  it('when one lot becomes two, the first stays open and the new one is shut', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, cumin2]} />);
+    expect(lotOpen()).toBe(true);
+    await again([cumin1, cumin2, pepper]);
+    expect(lotOpen()).toBe(true);
+    expect(lotOpen('lot-pepper')).toBe(false);
+  });
+
+  it('a lot the person opened stays open when it becomes the only one', async () => {
+    await draw(<InvoiceLineItemsTab items={[cumin1, pepper, cumin2]} />);
+    await press('invoice-group-row-lot-cumin');
+    await again([cumin1, cumin2]);
+    expect(lotOpen()).toBe(true);
   });
 });

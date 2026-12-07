@@ -768,7 +768,7 @@ export const SensorHistoryChart: React.FC<SensorHistoryChartProps> = ({
         presentationStyle="fullScreen"
         onRequestClose={closeFullscreen}
       >
-        <View style={styles.fullscreenContainer}>
+        <View style={styles.fullscreenContainer} accessibilityViewIsModal>
           <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} active={isFullscreen} />
 
           {/* Header */}

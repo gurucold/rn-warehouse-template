@@ -26,7 +26,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import { useRouter, Href } from 'expo-router';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
@@ -588,7 +588,7 @@ const GRNListItem = memo<GRNListItemProps>(({
   ), [styles, t, handleViewDetails, item.gr_no]);
 
   return (
-    <ReanimatedSwipeable
+    <AccessibleSwipeable
       renderRightActions={renderRightActions}
       overshootRight={false}
       friction={2}
@@ -633,7 +633,7 @@ const GRNListItem = memo<GRNListItemProps>(({
           </View>
         </View>
       </Pressable>
-    </ReanimatedSwipeable>
+    </AccessibleSwipeable>
   );
 }, (prevProps, nextProps) => {
   // Custom comparison for memo - only re-render if these change

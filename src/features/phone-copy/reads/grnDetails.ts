@@ -1,7 +1,8 @@
 /**
  * `get_grn_details` over the phone copy (WH-299, product/tech/app-offline-read-from-copy.md sections 4 and 10.4):
  * the server's `data`, key for key, except the rates (Product's PR1: the copy has no rates; the section says it needs a
- * connection). Its text is the baseline function with migrations 137, 165, 174 and 191, as installed on temp1.
+ * connection) and the invoice and dispatch counts, which the copy does not know (WH-381, WH-477). Its text is the baseline
+ * function with migrations 137, 165, 174 and 191, as installed on temp1.
  */
 import { COPY_FORMAT_V3, COPY_FORMAT_V4 } from '../copySchema';
 import { enCompare } from '../pgCompat';
@@ -117,18 +118,11 @@ export async function readGrnDetails(q: CopyReader, grnId: string): Promise<GrnD
       total_dispatched: counted.reduce((sum, l) => sum + Math.max(0, (numberOf(l.qty) ?? 0) - (numberOf(l.stock) ?? 0)), 0),
       has_out_of_stock: counted.some(l => (numberOf(l.stock) ?? 0) <= 0),
     },
-    // Invoices and dispatches are not on the phone (WH-381): the sections say they need a connection.
-    invoices_summary: {
-      total_invoices: 0,
-      invoice_state: lockRow?.invoice_state ?? null,
-      can_create_invoice: false,
-      invoices: [],
-      cancelled_count: 0,
-      total_amount: 0,
-      invoice_labels: [],
-      invoice_numbers: [],
-    },
-    dispatches_summary: { total_dispatches: 0, dispatch_numbers: [] },
+    // Invoices and dispatches are not on the phone (WH-381): how many the GRN has is not known here, never 0 (WH-477). The
+    // invoice state is the one the phone was last told; "Create invoice" is never offered from the copy. Online the screen
+    // asks the server for both summaries; offline the sections say they need a connection.
+    invoices_summary: { total_invoices: null, invoice_state: lockRow?.invoice_state ?? null, can_create_invoice: false },
+    dispatches_summary: null,
   };
   return { kind: 'found', grn: answerFor(q.role, grn), needsServer: ['rates'] };
 }

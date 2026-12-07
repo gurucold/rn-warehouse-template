@@ -1,6 +1,6 @@
 /** Gujarati text: sensors. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { sensors as source } from '../en/sensors';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const sensors: Translation<typeof source> = {
   title: 'તાપમાન અને ભેજ',
@@ -44,6 +44,12 @@ export const sensors: Translation<typeof source> = {
     phoneOffline: 'આ ફોન ઑફલાઇન છે.',
     alertsTitle: 'ચેતવણી',
     alertOpenHint: 'આ સેન્સર ખોલે છે',
+    filterTileHint: 'નીચેની સેન્સર યાદી ફિલ્ટર કરે છે',
+    clearTileHint: 'બધા સેન્સર જોવા ફરી ટૅપ કરો',
+    filteredEmptyTitle: 'આ ફિલ્ટરમાં કોઈ સેન્સર નથી',
+    filteredEmptyDescription: 'પસંદ કરેલ કાર્ડ પર ફરી ટૅપ કરો, અથવા બધા સેન્સર બતાવો.',
+    showAll: 'બધા સેન્સર બતાવો',
+    showAllShort: 'બધા બતાવો',
     updated: 'છેલ્લું અપડેટ: {{time}}',
     lastSeen: 'છેલ્લો સંપર્ક: {{time}}',
     openHint: 'સેન્સરનો ઇતિહાસ ખોલે છે',

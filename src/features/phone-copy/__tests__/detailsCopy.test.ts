@@ -75,24 +75,16 @@ describe('P6: GRN details from the copy', () => {
     });
   });
 
-  it('counts the GRN as WH-381 specifies: total_dispatched = SUM(MAX(0, qty - stock)), empty dispatches_summary & invoices_summary with grn_lock invoice_state', async () => {
+  it('counts the GRN as WH-381 specifies: total_dispatched = SUM(MAX(0, qty - stock)); invoice and dispatch counts unknown, never 0 (WH-477), with grn_lock invoice_state', async () => {
     await ready();
     const { grn } = ((await grnDetails('g-A2')) as any).data;
     // l02: max(0, 100 - 0) = 100, l03: max(0, 100 - 19) = 81 -> 181
     expect(grn.statistics).toMatchObject({
       total_items: 2, total_qty: 200, total_stock: 19, total_weight: 5500, total_dispatched: 181, has_out_of_stock: true,
     });
-    expect(grn.dispatches_summary).toEqual({ total_dispatches: 0, dispatch_numbers: [] });
-    expect(grn.invoices_summary).toEqual({
-      total_invoices: 0,
-      invoice_state: 'partly_invoiced',
-      can_create_invoice: false,
-      invoices: [],
-      cancelled_count: 0,
-      total_amount: 0,
-      invoice_labels: [],
-      invoice_numbers: [],
-    });
+    expect(grn.dispatches_summary).toBeNull();
+    // Exactly these keys: no count, amount, number list or invoice row the copy could be shown as knowing.
+    expect(grn.invoices_summary).toStrictEqual({ total_invoices: null, invoice_state: 'partly_invoiced', can_create_invoice: false });
   });
 
   it('lists the header photos in their display order and each lot its own photos', async () => {

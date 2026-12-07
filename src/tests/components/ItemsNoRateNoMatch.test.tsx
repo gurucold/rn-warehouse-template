@@ -61,7 +61,7 @@ it('says no item without a rate matches the search, with the main list\'s title 
   expect(screen.getByText('Showing only items with no rate.')).toBeOnTheScreen();
   expect(screen.getByText(/Garlic/)).toBeOnTheScreen();
 
-  const field = screen.getByLabelText('Search by name, packaging or description');
+  const field = screen.getByLabelText('Search item or packaging');
   await user.type(field, 'zzzz');
   await act(async () => { await jest.advanceTimersByTimeAsync(300); });
   expect(screen.getByText('No items match "zzzz"')).toBeOnTheScreen();

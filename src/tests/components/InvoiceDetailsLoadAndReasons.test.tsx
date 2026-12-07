@@ -1,6 +1,6 @@
 /**
  * The invoice details page: a failed first load is an error page with Try again (not "Invoice not found"), and the
- * overview shows why a discount or a zero charge was given and who set it (staff and up).
+ * Breakdown shows why a discount or a zero charge was given and who set it (staff and up).
  */
 import React from 'react';
 import { render, screen, userEvent } from '@testing-library/react-native';
@@ -46,18 +46,18 @@ jest.mock('@/services/invoice-service', () => ({
 }));
 jest.mock('@/components/invoice-details', () => ({
   InvoiceHeroHeader: () => null,
-  // A stand-in that draws one button for the Overview tab and calls the page's real on_tab_change.
+  // A stand-in that draws one button for the Breakdown tab and calls the page's real on_tab_change.
   InvoiceTabNavigator: (props: { on_tab_change: (tab: string) => void }) => {
     const { Pressable, Text } = require('react-native');
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel="overview tab" onPress={() => props.on_tab_change('overview')}>
-        <Text>overview</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="breakdown tab" onPress={() => props.on_tab_change('breakdown')}>
+        <Text>breakdown</Text>
       </Pressable>
     );
   },
   InvoiceOverviewTab: jest.requireActual('@/components/invoice-details/InvoiceOverviewTab').InvoiceOverviewTab,
   InvoiceLineItemsTab: () => null,
-  InvoiceBreakdownTab: () => null,
+  InvoiceBreakdownTab: jest.requireActual('@/components/invoice-details/InvoiceBreakdownTab').InvoiceBreakdownTab,
 }));
 
 // What is drawn on screen; a check that something is NOT there passes `hidden` to see mounted-but-hidden ones too.
@@ -78,8 +78,8 @@ const loaded = {
 async function open() {
   await render(<InvoiceDetailScreen />);
 }
-const showOverview = async () => {
-  await user().press(await screen.findByRole('button', { name: 'overview tab' }));
+const showBreakdown = async () => {
+  await user().press(await screen.findByRole('button', { name: 'breakdown tab' }));
 };
 
 beforeEach(() => {
@@ -112,7 +112,7 @@ describe('a failed first load', () => {
     await pressByLabel('Try again');
     expect(getInvoiceDetails).toHaveBeenCalledTimes(2);
     expect(texts(true)).not.toContain("Couldn't load the invoice");
-    expect(await screen.findAllByRole('button', { name: 'overview tab' })).toHaveLength(1);
+    expect(await screen.findAllByRole('button', { name: 'breakdown tab' })).toHaveLength(1);
   });
 
   it('Go back leaves the page', async () => {
@@ -141,20 +141,20 @@ describe('the reasons of a discount and a zero charge', () => {
     jest.mocked(getInvoiceDetails).mockResolvedValue(loaded);
     jest.mocked(getInvoiceReasons).mockResolvedValue(reasons);
     await open();
-    await showOverview();
-    expect(texts()).toEqual(expect.arrayContaining(['Discount reason', 'Damaged bags', 'Set by Asha Patel, 02/10/26', 'Reason for zero charge', 'Sample lot', 'Set by Ravi Shah, 03/10/26']));
+    await showBreakdown();
+    expect(texts()).toEqual(expect.arrayContaining(['Discount reason: Damaged bags', 'Set by Asha Patel, 02/10/26', 'Reason for zero charge: Sample lot', 'Set by Ravi Shah, 03/10/26']));
     // A screen reader is given the date in words.
     const labels = screen.queryAllByLabelText(/^/).map(n => n.props.accessibilityLabel as string);
-    expect(labels).toEqual(expect.arrayContaining(['Discount reason, Damaged bags, Set by Asha Patel, 2 Oct 2026', 'Reason for zero charge, Sample lot, Set by Ravi Shah, 3 Oct 2026']));
+    expect(labels).toEqual(expect.arrayContaining(['Discount reason: Damaged bags, Set by Asha Patel, 2 Oct 2026', 'Reason for zero charge: Sample lot, Set by Ravi Shah, 3 Oct 2026']));
   });
 
   it('show only the reasons that exist', async () => {
     jest.mocked(getInvoiceDetails).mockResolvedValue(loaded);
     jest.mocked(getInvoiceReasons).mockResolvedValue({ ...reasons, zeroChargeReason: null });
     await open();
-    await showOverview();
-    expect(texts()).toContain('Damaged bags');
-    expect(texts(true)).not.toContain('Reason for zero charge');
+    await showBreakdown();
+    expect(texts()).toContain('Discount reason: Damaged bags');
+    expect(texts(true).filter(text => text.startsWith('Reason for zero charge'))).toEqual([]);
   });
 
   it('are not asked for, and not shown, to a customer', async () => {
@@ -162,18 +162,18 @@ describe('the reasons of a discount and a zero charge', () => {
     jest.mocked(getInvoiceDetails).mockResolvedValue(loaded);
     jest.mocked(getInvoiceReasons).mockResolvedValue(reasons);
     await open();
-    await showOverview();
+    await showBreakdown();
     expect(getInvoiceReasons).not.toHaveBeenCalled();
-    expect(texts(true)).not.toContain('Damaged bags');
+    expect(texts(true).filter(text => text.includes('Damaged bags'))).toEqual([]);
   });
 
   it('a failed read of the reasons shows nothing and no alert', async () => {
     jest.mocked(getInvoiceDetails).mockResolvedValue(loaded);
     jest.mocked(getInvoiceReasons).mockResolvedValue(null);
     await open();
-    await showOverview();
+    await showBreakdown();
     expect(showAlert).not.toHaveBeenCalled();
-    expect(texts(true)).not.toContain('Discount reason');
+    expect(texts(true).filter(text => text.includes('Discount reason'))).toEqual([]);
   });
 });
 

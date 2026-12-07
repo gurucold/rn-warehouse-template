@@ -30,7 +30,9 @@ import {
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { HeaderCell, OpenBar, RowChevron, makeTableStyles } from '@/components/common/DetailTable';
-import { useInDocumentContent } from '@/components/common/documentContent';
+import { useInDocumentContent } from '@/components/common/DocumentContent';
+import { useDocumentScroll } from '@/components/common/documentFold';
+import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t } from '@/i18n';
 import { iconSize, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
@@ -103,42 +105,49 @@ const widthStyle = (meta: AppColumnMeta | undefined, grow: object) => {
   return meta?.marginLeft ? [size, { marginLeft: meta.marginLeft }] : size;
 };
 
-/** The ids of the rows that are open by themselves until the user flips them. */
-const openOf = (defaults: ReadonlySet<string>, flipped: ReadonlySet<string>): Record<string, boolean> => {
+/** The ids of the open rows: what the user chose for a row, otherwise open if it has started open. */
+const openOf = (started: ReadonlySet<string>, chosen: ReadonlyMap<string, boolean>): Record<string, boolean> => {
   const open: Record<string, boolean> = {};
-  defaults.forEach(id => {
-    if (!flipped.has(id)) open[id] = true;
+  started.forEach(id => {
+    if (chosen.get(id) ?? true) open[id] = true;
   });
-  flipped.forEach(id => {
-    if (!defaults.has(id)) open[id] = true;
+  chosen.forEach((isOpen, id) => {
+    if (isOpen) open[id] = true;
   });
   return open;
 };
 
 /**
- * The expanded state of a table whose start state follows its data: `defaultOpen` rows are open until the user
- * closes them, any other row is closed until the user opens it. `initialState.expanded` is read once, when the table
- * is made, but "the first line with dispatches", "a lone group" change when the data arrives or is read again, and a
- * row the user has flipped stays flipped across that. Spread the result into `useAppTable`.
+ * The expanded state of a table whose start state follows its data. `initialState.expanded` is read once, when the
+ * table is made, but "a lone group" is only known when the data arrives. A row that is in `defaultOpen` starts open
+ * and stays open when the data is read again, even when it is no longer in `defaultOpen` (a second group arrived).
+ * What the user opened or closed wins over that, by row id. Spread the result into `useAppTable`.
  */
 export function useDefaultOpen(defaultOpen: readonly string[]) {
   const key = defaultOpen.join('\u0000');
-  const defaults = useMemo<ReadonlySet<string>>(() => new Set(key ? key.split('\u0000') : []), [key]);
-  const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set());
-  const expanded = useMemo(() => openOf(defaults, flipped), [defaults, flipped]);
+  const [remembered, setRemembered] = useState<ReadonlySet<string>>(() => new Set());
+  const started = useMemo(() => {
+    const added = (key ? key.split('\u0000') : []).filter(id => !remembered.has(id));
+    return added.length ? new Set([...remembered, ...added]) : remembered;
+  }, [key, remembered]);
+  // State adjusted during render: React renders again at once, and then nothing is new.
+  if (started !== remembered) setRemembered(started);
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const expanded = useMemo(() => openOf(started, chosen), [started, chosen]);
   const onExpandedChange = useCallback(
     (updater: Updater<ExpandedState>) =>
-      setFlipped(current => {
-        const next = functionalUpdate(updater, openOf(defaults, current));
+      setChosen(current => {
+        const before = openOf(started, current);
+        const next = functionalUpdate(updater, before);
         const isOpen = (id: string) => next === true || next[id] === true;
-        const ids = new Set<string>([...defaults, ...current, ...(next === true ? [] : Object.keys(next))]);
-        const flips = new Set<string>();
-        ids.forEach(id => {
-          if (isOpen(id) !== defaults.has(id)) flips.add(id);
-        });
-        return flips;
+        const ids = new Set<string>([...started, ...current.keys(), ...(next === true ? [] : Object.keys(next))]);
+        const changed = [...ids].filter(id => isOpen(id) !== (before[id] === true));
+        if (changed.length === 0) return current;
+        const choices = new Map(current);
+        changed.forEach(id => choices.set(id, isOpen(id)));
+        return choices;
       }),
-    [defaults]
+    [started]
   );
   return { state: { expanded }, onExpandedChange };
 }
@@ -174,6 +183,10 @@ export function DataTable<TData extends RowData>({
   const styles = useThemedStyles(makeTableStyles);
   // Under a document's tabs every card is flat: the one-piece card loses its shadow there.
   const flatCard = useInDocumentContent();
+  // And its long list (`list="flat"`) takes the page's pull to refresh (WH-490).
+  const refreshControl = useDocumentRefreshControl();
+  // Its scrolling folds the document's summary (WH-478).
+  const foldScroll = useDocumentScroll();
   const own = useThemedStyles(makeStyles);
   const th = useTokens();
   const rows = table.getRowModel().rows;
@@ -366,7 +379,9 @@ export function DataTable<TData extends RowData>({
       maxToRenderPerBatch={10}
       updateCellsBatchingPeriod={50}
       windowSize={10}
+      refreshControl={refreshControl}
       testID={testID}
+      {...foldScroll}
       {...flatListProps}
     />
   );

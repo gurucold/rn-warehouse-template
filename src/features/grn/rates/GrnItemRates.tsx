@@ -25,8 +25,9 @@
 import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { useInDocumentContent } from '@/components/common/documentContent';
+import { useInDocumentContent } from '@/components/common/DocumentContent';
 import {
   DotLine,
   HeaderCell,
@@ -51,7 +52,7 @@ import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConne
 import { needsConnectionLabel, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
 import { money } from '@/features/item-pricing/rateText';
 import { cleanPackaging, packageUnit } from '@/utils/packagingWord';
-import { space, type ThemeTokens } from '@/theme/tokens';
+import { iconSize, space, type ThemeTokens } from '@/theme/tokens';
 import { formatWeightEach } from '@/utils/formatters';
 import type { RpcGrnItemRate, RpcGrnRate } from '@/types/rpc-canonical.types';
 import { GrnOnlyRates } from './GrnOnlyRates';
@@ -62,6 +63,8 @@ import { LABOUR_WIDTH, RENT_WIDTH, TAX_WIDTH, amountText, taxText } from './rate
 const makeStyles = (th: ThemeTokens) => ({
   /** The table card inside the Overview's padded content: no margins of its own. */
   card: { marginHorizontal: 0, marginTop: 0, marginBottom: space.md },
+  /** The end of a row, where a row that opens something shows its chevron. */
+  chevron: { width: iconSize.md, alignSelf: 'center' as const },
   tags: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.xs, alignItems: 'center' as const, marginTop: space.xs },
   state: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm, padding: space.md },
   error: { gap: space.sm, padding: space.md },
@@ -147,16 +150,10 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
   const rentWidth = numberColumnWidth(screen, RENT_WIDTH, groups.map(g => amountText(g.rate.unit_price)));
   const labourWidth = numberColumnWidth(screen, LABOUR_WIDTH, groups.map(g => amountText(g.rate.labour_rate)));
   const taxWidth = numberColumnWidth(screen, TAX_WIDTH, groups.map(g => taxText(g.rate.tax_percent)));
-  // The table has no chevron column: the item column starts at the row's edge.
-  const layout = useStackedWhen(screen, crowded(rowWidth(screen), oneTime ? [rentWidth, taxWidth] : [rentWidth, labourWidth, taxWidth], 0, screen.scale));
-  const stacked = layout.stacked;
-
-  /** What a row shows and does: where a tap goes, the text under the item, and what a screen reader says. */
-  const describe = useCallback(
-    (group: RateGroup) => {
-      const { rate } = group;
-      const priced = rate.source !== null;
-      const opensYourRate = isCustomer && priced && !!grnId;
+  /** Where a tap on a rate's row goes, if anywhere. */
+  const linkOf = useCallback(
+    (rate: RpcGrnItemRate) => {
+      const opensYourRate = isCustomer && rate.source !== null && !!grnId;
       const managerTarget: 'item' | 'customer' | 'grn' | null = !manager
         ? null
         : rate.source === 'item'
@@ -166,7 +163,24 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
             : rate.source === 'grn' && canEdit && grnId && !needsConnection
               ? 'grn'
               : null;
-      const link = managerTarget !== null || opensYourRate;
+      return { managerTarget, link: managerTarget !== null || opensYourRate };
+    },
+    [isCustomer, manager, grnId, customerId, canEdit, needsConnection],
+  );
+
+  // A table with a row that opens something keeps a chevron's width at the end of every row, so the figures stay in
+  // their columns. There is none before the item: that column starts at the row's edge.
+  const hasLinks = groups.some(g => linkOf(g.rate).link);
+  const figureWidths = oneTime ? [rentWidth, taxWidth] : [rentWidth, labourWidth, taxWidth];
+  const layout = useStackedWhen(screen, crowded(rowWidth(screen), hasLinks ? [...figureWidths, iconSize.md] : figureWidths, 0, screen.scale));
+  const stacked = layout.stacked;
+
+  /** What a row shows and does: where a tap goes, the text under the item, and what a screen reader says. */
+  const describe = useCallback(
+    (group: RateGroup) => {
+      const { rate } = group;
+      const priced = rate.source !== null;
+      const { managerTarget, link } = linkOf(rate);
       const details = repeated.has(rate.item_id) ? formatWeightEach(group.weight) : null;
       // Stacked, labour and tax go under the item.
       const extra =
@@ -190,7 +204,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
         .join(', ');
       return { priced, managerTarget, link, under, label };
     },
-    [isCustomer, manager, grnId, customerId, canEdit, repeated, stacked, oneTime, needsConnection],
+    [isCustomer, linkOf, repeated, stacked, oneTime],
   );
 
   const columns = useMemo(
@@ -207,7 +221,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
                 <Text style={link ? table.link : table.primary}>{row.original.item_name}</Text>
                 {under ? (flatCard ? <DotLine style={table.secondary} text={under} /> : <Text style={table.secondary}>{nb(under)}</Text>) : null}
                 {!priced ? (
-                  <View style={own.tags}>
+                  <View style={own.tags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                     <StatusTag status="critical" label={t('grn.rates.noRateSet')} />
                   </View>
                 ) : null}
@@ -285,6 +299,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
                     </HeaderCell>
                   );
                 })}
+                {hasLinks ? <View style={own.chevron} /> : null}
               </View>
             ))}
             {tanstack.getRowModel().rows.map(row => {
@@ -321,10 +336,14 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
                   testID="grn-item-rate-row"
                 >
                   {cells}
+                  <View style={own.chevron}>
+                    <Icon name="chevron-right" size={iconSize.md} color={th.icon.secondary} />
+                  </View>
                 </Pressable>
               ) : (
                 <View key={row.id} style={table.row} accessible accessibilityLabel={label} testID="grn-item-rate-row">
                   {cells}
+                  {hasLinks ? <View style={own.chevron} /> : null}
                 </View>
               );
             })}

@@ -49,6 +49,18 @@ export const sensors = {
     alertsTitle: 'Needs attention',
     /** Spoken hint of a sensor named in that strip. */
     alertOpenHint: 'Opens this sensor',
+    /** Spoken hint on a status filter tile when it is not active. */
+    filterTileHint: 'Filters the sensor list below',
+    /** Spoken hint on the active status filter tile. */
+    clearTileHint: 'Tap again to show all sensors',
+    /** Title when an active tile filter matches no sensors. */
+    filteredEmptyTitle: 'No sensors match this filter',
+    /** Description when an active tile filter matches no sensors. */
+    filteredEmptyDescription: 'Tap the selected tile again, or show all sensors.',
+    /** Button in the filtered-empty state to clear the tile filter. */
+    showAll: 'Show all sensors',
+    /** Action on the Sensors section header while a tile filter is active. */
+    showAllShort: 'Show all',
     updated: 'Updated {{time}}',
     lastSeen: 'Last seen {{time}}',
     openHint: 'Opens sensor history',

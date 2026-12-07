@@ -18,7 +18,7 @@ export const items = {
     deactivateConfirmTitle: 'Deactivate {{name}}?',
     deactivateItem: 'Deactivate item',
     deactivateConfirmMessage: "It won't appear when you choose an item for a new GRN or order. Its records and prices stay, and you can activate it again.",
-    searchPlaceholder: 'Search by name, packaging or description',
+    searchPlaceholder: 'Search item or packaging',
     noMatchTitle: 'No items match "{{search}}"',
     staleTitle: "Couldn't refresh items.",
     staleText: 'Showing the items loaded at {{time}}.',

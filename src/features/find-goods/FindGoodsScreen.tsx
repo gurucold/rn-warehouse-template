@@ -3,13 +3,13 @@
  * so offline and online it is the same screen. Contract product/tech/app-offline-find-goods.md section 6.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { FlashList } from '@shopify/flash-list';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ListSkeleton } from '@/components/skeletons';
-import { ListSearchField } from '@/features/filters/components/ListSearchField';
+import { ListSearchField, RecentSearchChips, recentSearches, rememberSearch } from '@/features/filters/components/ListSearchField';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 import type { EntityName } from '@/features/phone-copy/copySchema';
 import { syncNow } from '@/features/phone-copy/syncEngine';
@@ -21,10 +21,19 @@ import type { GRNItem } from '@/services/grn-service';
 import { iconSize, layout, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { FindGoodsRow } from './FindGoodsRow';
 import { findGoods, FIND_GOODS_PAGE } from './findGoodsService';
 import { useFindGoodsState } from './findGoodsGate';
-import { setFindGoodsText, useFindGoodsSession } from './findGoodsSession';
+import { setFindGoodsText, setGrnView, useFindGoodsSession } from './findGoodsSession';
+
+/** The key the last searches of this screen are kept under. */
+const RECENT_KEY = 'find-goods';
+
+function pickRecent(entry: string): void {
+  rememberSearch(RECENT_KEY, entry);
+  setFindGoodsText(entry);
+}
 
 /** A sync that changed these records may have changed a lot on screen. */
 const LOT_KINDS: ReadonlySet<EntityName> = new Set<EntityName>(['goodsreceived', 'goodsreceived_trl']);
@@ -74,6 +83,8 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingVertical: space.sm,
   },
   fill: { flex: 1 },
+  grow: { flexGrow: 1 },
+  recent: { paddingHorizontal: layout.marginCompact },
 });
 
 interface FindGoodsScreenProps {
@@ -190,6 +201,21 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
     }, [quiet])
   );
 
+  // Android Back: first a search is cleared, then the GRN view comes back, on the same tab (WH-500).
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (queryRef.current !== '') setFindGoodsText('');
+        else setGrnView('grn');
+        return true;
+      });
+      return () => subscription.remove();
+    }, [])
+  );
+
+  // The empty screen offers the last searches whenever the field is empty, with or without the focus.
+  const [fieldBlank, setFieldBlank] = useState(query === '');
+
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     // The copy is brought up to date; the lots on screen are read again when it changed.
@@ -232,15 +258,27 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
       </View>
     );
   } else if (query === '') {
+    const recent = fieldBlank ? recentSearches(RECENT_KEY) : [];
     content = (
-      <View style={styles.fill} testID="find-goods-intro">
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={styles.grow}
+        keyboardShouldPersistTaps="handled"
+        testID="find-goods-intro"
+      >
+        {/* First, under the field: the keyboard covers the lower half without resizing the screen (WH-500). */}
+        {recent.length > 0 ? (
+          <View style={styles.recent}>
+            <RecentSearchChips entries={recent} onPick={pickRecent} centred />
+          </View>
+        ) : null}
         <ListEmptyState
           activeFilterCount={0}
           emptyIcon="magnify"
           emptyTitle={translate('findGoods.introTitle')}
           emptySubtitle={translate('findGoods.introText')}
         />
-      </View>
+      </ScrollView>
     );
   } else if (current?.kind === 'failed') {
     content = (
@@ -318,8 +356,8 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
   return (
     <View style={styles.container}>
       <View style={styles.titleRow}>
-        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-          {translate('lists.grn.title')}
+        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} {...listRefreshAccessibility(onRefresh)}>
+          {translate('nav.grnView.findGoods')}
         </Text>
         <Pressable
           style={styles.settings}
@@ -332,13 +370,15 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
       </View>
       {switcher}
       <ListSearchField
-        listKey="find-goods"
+        listKey={RECENT_KEY}
         testID="find-goods-search"
         value={text}
         onSearch={setFindGoodsText}
+        onBlankChange={setFieldBlank}
         placeholder={translate('findGoods.searchPlaceholder')}
         loading={searching}
         minLength={1}
+        onRefresh={onRefresh}
       />
       {content}
       {quickChange.sheet}

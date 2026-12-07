@@ -405,7 +405,7 @@ export function StockTrendChart({ trends, currentStock }: StockTrendChartProps) 
       </Pressable>
 
       <Modal visible={fullscreen} animationType={reduceMotion ? 'fade' : 'slide'} presentationStyle="fullScreen" onRequestClose={close}>
-        <View style={styles.screen}>
+        <View style={styles.screen} accessibilityViewIsModal>
           <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} active={fullscreen} />
           <View style={[styles.screenHeader, { paddingTop: insets.top + space.xs }]}>
             <Pressable

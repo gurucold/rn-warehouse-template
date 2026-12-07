@@ -2,33 +2,28 @@
  * Reports tab: the hub every report is opened from.
  *
  * Sections, in order (src/components/reports/reportHubSections.ts): the reports this
- * account pinned, up to three it opened last, then every report it may open by category
- * (Stock, Movement, Financial, Operations). Each row has a star that pins the report;
- * pins and recent reports are kept per facility and account (useReportPrefs).
+ * account pinned, up to three it opened last, then every other report it may open by
+ * category (Stock, Movement, Financial, Operations). Each row has a star that pins the
+ * report; pins and recent reports are kept per facility and account (useReportPrefs).
+ * Recent changes only when the hub is opened again from another tab.
  */
 
-import React, { useEffect, useRef } from 'react';
-import { View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import { useRouter, useSegments } from 'expo-router';
 import { useAppSelector } from '@/store/hooks';
-import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { useThemedStyles } from '@/hooks/useTheme';
 import { useFacilityCapabilities } from '@/hooks/useCapability';
 import { triggerLightTap } from '@/hooks/useHaptics';
-import {
-  iconSize,
-  layout,
-  radius,
-  space,
-  touchTarget,
-  typography,
-  type ThemeTokens,
-} from '@/theme/tokens';
+import { layout, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
+import { ListSearchField } from '@/features/filters/components/ListSearchField';
+import { ListEmptyState } from '@/components/list/ListEmptyState';
 import type { ReportDefinition } from '@/features/reports/reportRegistry';
 import { useReportPrefs } from '@/features/reports/useReportPrefs';
 import { useFacilityName } from '@/features/reports/useFacilityName';
 import { ReportHubRow } from '@/components/reports/ReportHubRow';
-import { reportHubSections, type ReportHubSectionId } from '@/components/reports/reportHubSections';
+import { reportHubSearchSections, reportHubSections, type ReportHubSectionId } from '@/components/reports/reportHubSections';
 import { SectionHeader } from '@/components/ui';
 import { t as translate } from '@/i18n';
 import { isWarehouseUser } from '@/config/roles';
@@ -43,27 +38,14 @@ const makeStyles = (t: ThemeTokens) =>
       flex: 1,
       backgroundColor: t.background.base,
     },
-    header: {
-      paddingHorizontal: layout.marginCompact,
-      paddingTop: space.md,
-      paddingBottom: space.lg,
-      backgroundColor: t.surface.header,
+    // In the title row's slot, which has the header's surface: the lines under the title, then the search.
+    headerSlot: {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: t.border.divider,
     },
-    headerRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'flex-start',
-      gap: space.md,
-    },
-    headerTitleContainer: {
-      flex: 1,
-    },
-    headerTitle: {
-      // Top-level tab title (guide §13.8): large title on every tab.
-      ...typography.largeTitle,
-      color: t.text.primary,
+    headerLines: {
+      paddingHorizontal: layout.marginCompact,
+      paddingVertical: space.sm,
     },
     headerSubtitle: {
       ...typography.subhead,
@@ -74,17 +56,6 @@ const makeStyles = (t: ThemeTokens) =>
     headerFacility: {
       ...typography.footnote,
       color: t.text.secondary,
-      marginTop: space.xxs,
-    },
-    profileButton: {
-      width: touchTarget,
-      height: touchTarget,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: radius.pill,
-    },
-    profileButtonPressed: {
-      backgroundColor: t.brand.subtle,
     },
     scrollView: {
       flex: 1,
@@ -121,18 +92,29 @@ export default function ReportsScreen() {
   const router = useRouter();
   const { userProfile } = useAppSelector((state) => state.auth);
   const styles = useThemedStyles(makeStyles);
-  const t = useTokens();
-  const { prefs, togglePin, noteOpened } = useReportPrefs();
+  const { scope, prefs, togglePin, noteOpened } = useReportPrefs();
   const facility = useFacilityName();
   const capabilities = useFacilityCapabilities();
+  const segments: readonly string[] = useSegments();
+
+  // Recent holds still while the hub is open, so no row moves between a look and a tap. A report (or Settings) over
+  // the hub leaves it open; another tab, or another facility or account, does not.
+  const onAnotherTab = segments[0] === '(tabs)' && segments[1] !== 'reports';
+  const [held, setHeld] = useState({ scope, recent: prefs.recent });
+  if (held.scope !== scope || (onAnotherTab && held.recent !== prefs.recent)) {
+    setHeld({ scope, recent: prefs.recent });
+  }
 
   const role = userProfile?.role;
   // Staff see every customer's reports, like the managers.
   const seesAllCustomers = isWarehouseUser(role);
+  const [search, setSearch] = useState('');
   // Every id, from the registry and from what was stored, passes the role's gate here.
-  const sections = reportHubSections(role, prefs.pinned, prefs.recent, capabilities);
+  const sections = search
+    ? reportHubSearchSections(role, search, capabilities)
+    : reportHubSections(role, prefs.pinned, held.recent, capabilities);
 
-  // A section that appears or changes at the top (Recent after the first report opened, Pinned
+  // A section that appears or changes at the top (Recent when the hub is opened again, Pinned
   // after the first pin) would be out of sight on a tab scrolled down: go back to the top. Only a
   // change in the number of sections or the first one's id counts, not a draw or a re-focus.
   const scrollRef = useRef<ScrollViewRef>(null);
@@ -146,27 +128,26 @@ export default function ReportsScreen() {
 
   // A double tap on a row would push the report twice, and back would then show it again.
   const lastPushAt = useRef(0);
-  const openReport = (report: ReportDefinition) => {
-    const now = Date.now();
-    if (now - lastPushAt.current < REPORT_PUSH_GUARD_MS) return;
-    lastPushAt.current = now;
-    noteOpened(report.id);
-    router.push(report.route as any);
-  };
+  const openReport = useCallback(
+    (report: ReportDefinition) => {
+      const now = Date.now();
+      if (now - lastPushAt.current < REPORT_PUSH_GUARD_MS) return;
+      lastPushAt.current = now;
+      noteOpened(report.id);
+      void router.push(report.route);
+    },
+    [noteOpened, router]
+  );
   const toggleReportPin = (report: ReportDefinition) => {
-    triggerLightTap();
+    void triggerLightTap();
     togglePin(report.id);
   };
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerTitle} accessibilityRole="header">
-              {translate('nav.reports.title')}
-            </Text>
+      <ListTitleRow title={translate('nav.reports.title')}>
+        <View style={styles.headerSlot}>
+          <View style={styles.headerLines}>
             {facility ? (
               <Text style={styles.headerFacility} accessibilityLabel={translate('reports.shared.facilityLabel', { name: facility })}>
                 {facility}
@@ -176,16 +157,15 @@ export default function ReportsScreen() {
               {seesAllCustomers ? translate('nav.reports.subtitleStaff') : translate('nav.reports.subtitleCustomer')}
             </Text>
           </View>
-          <Pressable
-            onPress={() => router.push('/settings')}
-            style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}
-            accessibilityRole="button"
-            accessibilityLabel={translate('common.toolsAndSettings')}
-          >
-            <Icon name="cog-outline" size={iconSize.lg} color={t.icon.primary} />
-          </Pressable>
+          <ListSearchField
+            listKey="reports-hub"
+            value={search}
+            onSearch={setSearch}
+            placeholder={translate('reports.hub.search')}
+            accessibilityLabel={translate('reports.hub.searchLabel')}
+          />
         </View>
-      </View>
+      </ListTitleRow>
 
       {/* Report List */}
       <ScrollView
@@ -193,7 +173,21 @@ export default function ReportsScreen() {
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        // A row or a star answers the first tap while the search's keyboard is open.
+        keyboardShouldPersistTaps="handled"
       >
+        {search && sections.length === 0 ? (
+          <View accessibilityLiveRegion="polite">
+            <ListEmptyState
+              activeFilterCount={1}
+              filteredIcon="magnify"
+              filteredTitle={translate('reports.hub.noMatch', { search })}
+              filteredSubtitle={translate('components.searchSheet.noMatchHint')}
+              clearFiltersLabel={translate('common.clearSearch')}
+              onClearFilters={() => setSearch('')}
+            />
+          </View>
+        ) : null}
         {sections.map((section) => (
           <View key={section.id} testID={`reports-hub-section-${section.id}`}>
             <SectionHeader title={sectionTitle(section.id)} />

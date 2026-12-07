@@ -81,7 +81,8 @@ describe('GRN pickers (deactivated customers hidden)', () => {
     const off = pick('Deactivated Traders, Deactivated');
     expect(off).toBeDisabled();
     expect(off.props.accessibilityState).toEqual({ disabled: true });
-    expect(screen.getByText('Deactivated')).toBeOnTheScreen();
+    expect(screen.queryByText('Deactivated')).toBeNull();
+    expect(screen.getByText('Deactivated', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   it('does not select a deactivated recent customer, but selects a live one', async () => {

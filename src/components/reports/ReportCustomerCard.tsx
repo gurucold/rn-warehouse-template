@@ -100,15 +100,10 @@ export const CARD_STACK_FONT_SCALE = 1.3;
  * are far apart (1.15, 1.3, 1.5), so no other step comes near it.
  */
 const FONT_SCALE_TOLERANCE = 0.005;
-/** The lines a name may use when the value is under it. */
-const STACKED_TITLE_LINES = 4;
+/** The lines a name may use when the value is under it (beside the PDF icon, up to 3 lines). */
+const STACKED_TITLE_LINES = 3;
 /** A name longer than this many characters goes on lines of its own, the value under it. */
 export const CARD_STACK_TITLE_LENGTH = 28;
-
-/** Stacked: the share button as drawn, just around its icon; the rest of its target is below it. */
-const STACKED_SHARE_HEIGHT = iconSize.lg + 2 * space.xs;
-const STACKED_SHARE_SLOP = Math.max(0, touchTarget - STACKED_SHARE_HEIGHT);
-const STACKED_SHARE_HIT_SLOP = { top: 0, bottom: STACKED_SHARE_SLOP, left: 0, right: 0 };
 
 /** Whether a card puts its value (and share button) under the name instead of beside it. */
 export const stacksCard = (title: string, fontScale: number): boolean =>
@@ -148,21 +143,6 @@ const makeStyles = (t: ThemeTokens) =>
       justifyContent: 'center',
       paddingRight: space.sm,
     },
-    // Stacked with a share button: the row, then the button on a line of its own at the right.
-    stackedWithShare: {
-      backgroundColor: t.surface.card,
-    },
-    // The row ends a little under the facts; the share line follows at once.
-    rowStackedWithShare: {
-      paddingBottom: space.xs,
-    },
-    // Its bottom padding holds the button's touch area under the drawn button.
-    shareBelow: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      paddingRight: space.sm,
-      paddingBottom: STACKED_SHARE_SLOP,
-    },
     content: {
       flex: 1,
       justifyContent: 'center',
@@ -182,9 +162,6 @@ const makeStyles = (t: ThemeTokens) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: radius.pill,
-    },
-    shareButtonStacked: {
-      height: STACKED_SHARE_HEIGHT,
     },
     shareButtonDisabled: {
       opacity: t.interaction.disabledOpacity,
@@ -264,7 +241,7 @@ export const ReportCustomerCard: React.FC<ReportCustomerCardProps> = ({
     <Pressable
       style={({ pressed }) => [
         styles.card,
-        onShare && (stacked ? styles.rowStackedWithShare : styles.rowWithShare),
+        onShare && styles.rowWithShare,
         pressed && styles.cardPressed,
       ]}
       onPress={onPress}
@@ -285,7 +262,11 @@ export const ReportCustomerCard: React.FC<ReportCustomerCardProps> = ({
           </View>
         ) : null}
         <FactLines facts={facts} style={styles.subtitle} numberOfLines={subtitleLines} />
-        {status && <StatusTag status={status.status} label={status.label} style={styles.status} />}
+        {status && (
+          <View style={styles.status} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <StatusTag status={status.status} label={status.label} />
+          </View>
+        )}
       </View>
 
       {/* C. Value */}
@@ -303,20 +284,18 @@ export const ReportCustomerCard: React.FC<ReportCustomerCardProps> = ({
 
   if (!onShare) return row;
 
-  // E. Share button: a sibling of the row, never nested in it; stacked, on a line under the row.
+  // E. Share button: a sibling of the row at the end of the row at every font size, never inside the row or on its own row.
   return (
-    <View style={stacked ? styles.stackedWithShare : styles.withShare}>
+    <View style={styles.withShare}>
       {row}
-      <View style={stacked ? styles.shareBelow : styles.shareSlot}>
+      <View style={styles.shareSlot}>
         <Pressable
           onPress={onShare}
           style={({ pressed }) => [
             styles.shareButton,
-            stacked && styles.shareButtonStacked,
             pressed && !needsConnection && styles.shareButtonPressed,
             needsConnection && styles.shareButtonDisabled,
           ]}
-          hitSlop={stacked ? STACKED_SHARE_HIT_SLOP : undefined}
           disabled={!!isSharing || needsConnection}
           accessibilityRole="button"
           accessibilityLabel={

@@ -93,7 +93,7 @@ describe.each(THEMES)('GRN wizard steps in %s %s', (brand, mode) => {
     await render(<GrnReviewStep mode="edit" />);
     expect(screen.getByText('GRN DETAILS', everything)).toBeOnTheScreen();
     expect(screen.getByText('Potatoes')).toBeOnTheScreen();
-    expect(screen.getByText('Quantity locked')).toBeOnTheScreen();
+    expect(screen.getByText('Quantity locked', everything)).toBeOnTheScreen();
     expect(screen.getAllByRole('button', { name: 'Edit GRN details' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'Edit items' }).length).toBeGreaterThan(0);
   });

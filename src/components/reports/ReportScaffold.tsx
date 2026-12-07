@@ -12,9 +12,9 @@
  * The figures stay on screen in the last three, and every one can be pulled to
  * refresh.
  */
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
@@ -28,10 +28,12 @@ import type { CountableFilterList } from '@/features/filters/configs';
 import type { useListFilters } from '@/features/filters/useListFilters';
 import type { ReportQuery } from '@/features/reports/useReportQuery';
 import { useCopyOffline } from '@/features/phone-copy/useCopyOffline';
+import { getBarGate, subscribeBarGate } from '@/features/phone-copy/copyBarGate';
 import { CustomerAgeStrip } from '@/features/phone-copy/components/CustomerAgeStrip';
 import { ScreenNeedsConnection } from '@/features/phone-copy/components/ScreenNeedsConnection';
 import { useHideListTime } from '@/features/phone-copy/useCustomerAge';
 import { useNeedsConnection, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
+import { usePhoneCopyStatus } from '@/hooks/usePhoneCopyStatus';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as tr } from '@/i18n';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
@@ -103,6 +105,7 @@ interface ReportScaffoldBaseProps<T> {
   extraData?: unknown;
   /** Under the rows: totals, or a further section. */
   footer?: React.ReactNode;
+  listRef?: React.RefObject<FlashListRef<T> | null>;
   onEndReached?: () => void;
 
   /**
@@ -201,6 +204,7 @@ function ReportScaffoldInner<T>({
   getRowType,
   extraData,
   footer,
+  listRef,
   onEndReached,
   noun,
   empty,
@@ -223,31 +227,51 @@ function ReportScaffoldInner<T>({
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { phase, error, retry, refresh, isRefreshing, isFetching } = query;
-  // The phone copy's time is the status bar's (warehouse) or CustomerAgeStrip (customer account): never two times on screen.
+  // Customer accounts and money screens carry their own age banner, and warehouse copy-backed reports hide their
+  // status-line time whenever OfflineStatusBar is already showing a time (offline, failed sync, or slow update);
+  // online when the bar is quiet, query.updatedAt still renders "Last updated {time}" (WH-502).
   const fromPhoneCopy = Boolean(query.fromPhoneCopy);
-  const updatedAt = fromPhoneCopy || (showCustomerAge && hideListTime) ? undefined : query.updatedAt;
+  const offline = useCopyOffline();
+  const copySnapshot = usePhoneCopyStatus();
+  const barGate = useSyncExternalStore(subscribeBarGate, getBarGate, getBarGate);
+  const barShowsTime =
+    fromPhoneCopy &&
+    copySnapshot.feature === 'on' &&
+    copySnapshot.phase === 'ready' &&
+    !copySnapshot.storageLow &&
+    copySnapshot.asOf !== null &&
+    (offline || (!copySnapshot.current && (copySnapshot.lastRunFailed || barGate.slowUpdate)));
+  const updatedAt = barShowsTime || Boolean(ageLine) || (showCustomerAge && hideListTime) ? undefined : query.updatedAt;
+  // Hide Share PDF once loaded with 0 rows; while loading keep actions as today (WH-502).
+  const visibleActions = useMemo(
+    () => (phase !== 'loading' && rows.length === 0 ? actions?.filter(action => !action.isExport) : actions),
+    [actions, phase, rows.length]
+  );
   // Sharing and PDFs need the server: with no connection those icons stay, disabled, and one line under the header says why.
   // Local actions such as Change customer (`worksOffline`) stay enabled so a several-customer account can switch offline.
-  const offline = useCopyOffline();
-  const hasServerAction = Boolean(actions?.some(action => !action.worksOffline));
+  const hasServerAction = Boolean(visibleActions?.some(action => !action.worksOffline));
   const sharingNeedsConnection = (fromPhoneCopy || phoneNeedsConnection) && offline && hasServerAction;
   const headerActions = useMemo(
     () =>
       sharingNeedsConnection
-        ? actions?.map(action =>
+        ? visibleActions?.map(action =>
             action.worksOffline
               ? action
               : { ...action, disabled: true, label: tr('reports.shared.actionNeedsConnection', { label: action.label }) }
           )
-        : actions,
-    [actions, sharingNeedsConnection]
+        : visibleActions,
+    [visibleActions, sharingNeedsConnection]
   );
   // The last row clears the system navigation bar (three-button Android, iOS home indicator).
   const listContentStyle = useMemo(() => ({ paddingBottom: space.xxl + insets.bottom }), [insets.bottom]);
 
+  const pull = useCallback(() => { void refresh(); }, [refresh]);
+  // Only the page with figures and rows can be pulled; the states returned before it cannot.
+  const pullable = !notHere && !(needsConnectionId && serverOnlyOffline) && phase !== 'loading' && phase !== 'error';
+
   const head = (
     <>
-      <ReportHeader title={title} subtitle={subtitle} onBack={onBack} actions={headerActions} />
+      <ReportHeader title={title} subtitle={subtitle} onBack={onBack} actions={headerActions} onRefresh={pullable ? pull : undefined} />
       {showCustomerAge ? <CustomerAgeStrip /> : null}
       {sharingNeedsConnection ? (
         <Text style={styles.needsConnection} testID={reportId ? `${reportId}-header-needs-connection` : undefined}>
@@ -275,13 +299,13 @@ function ReportScaffoldInner<T>({
     () => (
       <RefreshControl
         refreshing={isRefreshing}
-        onRefresh={() => { void refresh(); }}
+        onRefresh={pull}
         colors={[t.brand.tint]}
         tintColor={t.brand.tint}
         progressBackgroundColor={t.surface.card}
       />
     ),
-    [isRefreshing, refresh, t]
+    [isRefreshing, pull, t]
   );
 
   if (notHere) {
@@ -375,6 +399,7 @@ function ReportScaffoldInner<T>({
     <View style={styles.container} {...query.quiet?.touchHandlers}>
       {head}
       <FlashList
+        ref={listRef}
         data={rows}
         renderItem={renderItem}
         keyExtractor={keyExtractor}

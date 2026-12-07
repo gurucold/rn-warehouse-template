@@ -1,5 +1,5 @@
 import type { gst as source } from '../en/gst';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 // Drafts for the owner's wording review (WH-151), from the spec's table and docs/GUJARATI_GLOSSARY.md (ઇન્વૉઇસ and વેપારી as the
 // glossary has them; the Delete both question is Product's exact text from the card).
@@ -49,7 +49,7 @@ export const gst: Translation<typeof source> = {
     invalidSac: 'એસએસી ૪ થી ૮ અંકનો હોય છે.',
   },
   strip: {
-    text: 'તમારી GST વિગતો ઉમેરો. ત્યાં સુધી બિલ બનાવી શકાશે નહીં.',
+    text: 'તમારી GST વિગતો ઉમેરો. ત્યાં સુધી નવાં બિલ બનાવી શકાશે નહીં.',
     add: 'ઉમેરો',
   },
   billsBlocked: {

@@ -50,4 +50,13 @@ describe('RecentDispatchedOrderCard total', () => {
     expect(section).toBeOnTheScreen();
     expect(hasEntering(screen.toJSON())).toBe(false);
   });
+
+  it('WH-518: hides the Dispatched status tag from screen readers and speaks it in the card label', async () => {
+    await show(['Box']);
+    expect(screen.queryByText('Dispatched')).not.toBeOnTheScreen();
+    const tagText = screen.getByText('Dispatched', { includeHiddenElements: true });
+    expect(tagText.parent?.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tagText.parent?.parent).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.getByRole('button', { name: /Dispatch D1/ }).props.accessibilityLabel).toContain('Dispatched');
+  });
 });

@@ -13,10 +13,11 @@ jest.mock('@/store/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) =>
     selector({ theme: { preference: 'light', brand: 'orange', language: 'en' }, auth: { userProfile: { id: 'u1', name: 'Asha Fictional', role: 'admin' } } }),
 }));
+let mockFocused = true;
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
   useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: jest.fn() }),
-  useIsFocused: () => true,
+  useIsFocused: () => mockFocused,
   useFocusEffect: (callback: () => void) => { require('react').useEffect(callback, []); },
   Stack: { Screen: () => null },
 }));
@@ -45,6 +46,7 @@ const DEFAULTS: Record<string, string> = {
 };
 
 beforeEach(() => {
+  mockFocused = true;
   setLanguage('en');
   mockRpc.mockReset();
   mockRpc.mockImplementation(async (name: string, args?: { p_ledgers?: Record<string, string> }) => {
@@ -122,4 +124,47 @@ it('[crit 12] in Gujarati the title, help line and labels are the spec\'s Gujara
   expect(screen.getByText('તમારા હિસાબનીશ ટેલીમાં જે ખાતાના નામ વાપરે છે તે.')).toBeOnTheScreen();
   expect(screen.getAllByText(t('settings.accountantExport.fields.labour'), { exact: false }).length).toBeGreaterThan(0);
   expect(t('settings.accountantExport.fields.labour')).toMatch(/[઀-૿]/);
+});
+
+// WH-202: the screen reads again when it comes back into view; typed and unsaved names are not replaced by that read.
+describe('coming back into view (WH-202)', () => {
+  const FRESH = { ...DEFAULTS, labour: 'Labour Charges (server)' };
+  const serverNowHas = (ledgers: Record<string, string>) =>
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_accountant_ledgers') return { data: { success: true, data: { ledgers, defaults: DEFAULTS, saved: true } }, error: null };
+      throw new Error(`unexpected rpc ${name}`);
+    });
+  /** The screen goes out of view and comes back; its read of the server finishes. */
+  const leaveAndReturn = async () => {
+    mockFocused = false;
+    await screen.rerender(<AccountantExportScreen />);
+    mockFocused = true;
+    await screen.rerender(<AccountantExportScreen />);
+  };
+
+  it('keeps the names typed and not saved when the screen comes back', async () => {
+    await renderScreen();
+    await type('labour', 'Labour X');
+    serverNowHas(FRESH);
+    await leaveAndReturn();
+    await screen.findByLabelText(`${LABELS[KEYS.indexOf('labour')]}, required`);
+    expect(mockRpc.mock.calls.filter(([name]) => name === 'get_accountant_ledgers')).toHaveLength(2);
+    expect(field('labour')).toHaveDisplayValue('Labour X');
+  });
+
+  it('shows what the server now says when nothing was typed', async () => {
+    await renderScreen();
+    serverNowHas(FRESH);
+    await leaveAndReturn();
+    expect(await screen.findByDisplayValue('Labour Charges (server)')).toBeOnTheScreen();
+  });
+
+  it('takes the server\'s names again once the typed ones are put back to what was stored', async () => {
+    await renderScreen();
+    await type('labour', 'Labour X');
+    await type('labour', DEFAULTS.labour);
+    serverNowHas(FRESH);
+    await leaveAndReturn();
+    expect(await screen.findByDisplayValue('Labour Charges (server)')).toBeOnTheScreen();
+  });
 });

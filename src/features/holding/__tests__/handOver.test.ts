@@ -720,3 +720,347 @@ describe('WH-427: a hand-over that held nothing asks for no sync', () => {
     expect((await allItemRows())[0]).toMatchObject({ request_key: item.requestKey, state: 'refused', held_id: null });
   });
 });
+
+describe('WH-522: hand-over over 50 items preserves follows_key across calls', () => {
+  interface SentHoldItem {
+    request_key: string;
+    kind: string;
+    follows_key?: string;
+  }
+
+  interface QueuedEntry {
+    id: string;
+    requestKey: string;
+    parentRequestKey: string | null;
+    kind: string;
+  }
+
+  const holdOkUnique = (prefix = 'wh522-held'): ((args: Record<string, unknown>) => RpcAnswer) => {
+    let nextId = 0;
+    return args => {
+      const list = (args.p_items as { request_key: string }[]) ?? [];
+      return {
+        data: {
+          success: true,
+          held: list.map(item => ({ request_key: item.request_key, id: `${prefix}-${++nextId}`, state: 'held' })),
+        },
+        error: null,
+      };
+    };
+  };
+
+  async function enqueueSixtyItemGroup(phone: HoldingPhone, photoName: string): Promise<QueuedEntry[]> {
+    const entries: QueuedEntry[] = [];
+    const root = await phone.queue.enqueue({
+      kind: 'newGrn',
+      body: sampleGrnBody('5f522000-0000-4000-8000-000000000001', 10),
+      what: 'New GRN',
+      customer: 'asha Traders',
+    });
+    entries.push({ ...root, parentRequestKey: null, kind: 'newGrn' });
+
+    for (let i = 1; i < 50; i += 1) {
+      const item = await phone.queue.enqueue({
+        kind: 'testFollow',
+        body: { step: i + 1 },
+        dependsOn: root.id,
+        what: `Follow-up ${i + 1}`,
+        customer: 'asha Traders',
+      });
+      entries.push({ ...item, parentRequestKey: root.requestKey, kind: 'testFollow' });
+    }
+
+    // Item 51 follows item 50 (last item of call 1).
+    const item50 = entries[49];
+    const item51 = await phone.queue.enqueue({
+      kind: 'testFollow',
+      body: { step: 51 },
+      dependsOn: item50.id,
+      what: 'Follow-up 51',
+      customer: 'asha Traders',
+    });
+    entries.push({ ...item51, parentRequestKey: item50.requestKey, kind: 'testFollow' });
+
+    // Item 52 is a photos follower of root (from call 1).
+    const photoUri = addPhoto(photoName);
+    const photosFollower = await phone.queue.enqueue({
+      kind: 'photos',
+      body: { doc: 'grn' },
+      dependsOn: root.id,
+      what: 'Photos',
+      customer: 'asha Traders',
+      photos: [{ file: photoUri, role: 'header' }],
+    });
+    entries.push({ ...photosFollower, parentRequestKey: root.requestKey, kind: 'photos' });
+
+    // Item 53 is a regular dependent item following item 2 (from call 1).
+    const item2 = entries[1];
+    const regularFollower = await phone.queue.enqueue({
+      kind: 'testFollow',
+      body: { step: 53 },
+      dependsOn: item2.id,
+      what: 'Follow-up 53',
+      customer: 'asha Traders',
+    });
+    entries.push({ ...regularFollower, parentRequestKey: item2.requestKey, kind: 'testFollow' });
+
+    // Items 54..60 follow earlier items from the first 50.
+    for (let i = 53; i < 60; i += 1) {
+      const parent = entries[i - 50];
+      const item = await phone.queue.enqueue({
+        kind: 'testFollow',
+        body: { step: i + 1 },
+        dependsOn: parent.id,
+        what: `Follow-up ${i + 1}`,
+        customer: 'asha Traders',
+      });
+      entries.push({ ...item, parentRequestKey: parent.requestKey, kind: 'testFollow' });
+    }
+
+    return entries;
+  }
+
+  it('handOverRefused: 60-item group sends 50 then 10 with no duplicates/losses and preserves follows_key across calls', async () => {
+    const phone = await startStaff();
+    await phone.offline();
+    const queued = await enqueueSixtyItemGroup(phone, 'wh522-refused.jpg');
+
+    server.answers[SAVE] = () => serverRefusal('RATE_MISSING', 'Missing rate');
+    server.answers.hold_items = holdOkUnique('wh522-refused');
+    server.answers.register_held_photo_upload = () => ({ data: { success: true, status: 'confirmed' }, error: null });
+
+    await phone.online();
+    await phone.pass();
+
+    const calls = rpcCalls('hold_items');
+    expect(calls).toHaveLength(2);
+    const call1Items = calls[0].args.p_items as SentHoldItem[];
+    const call2Items = calls[1].args.p_items as SentHoldItem[];
+    expect(call1Items).toHaveLength(50);
+    expect(call2Items).toHaveLength(10);
+
+    const sentKeys = [...call1Items, ...call2Items].map(i => i.request_key);
+    expect(sentKeys).toHaveLength(60);
+    expect(new Set(sentKeys).size).toBe(60);
+    expect(sentKeys).toEqual(queued.map(q => q.requestKey));
+
+    for (const expected of queued.slice(50)) {
+      const sent = call2Items.find(i => i.request_key === expected.requestKey);
+      expect(sent?.follows_key).toBe(expected.parentRequestKey);
+    }
+
+    const photosSent = call2Items.find(i => i.request_key === queued[51].requestKey);
+    expect(photosSent).toMatchObject({ kind: 'photos', follows_key: queued[0].requestKey });
+    expect(call2Items.find(i => i.request_key === queued[50].requestKey)?.follows_key).toBe(queued[49].requestKey);
+    expect(call2Items.find(i => i.request_key === queued[52].requestKey)?.follows_key).toBe(queued[1].requestKey);
+  });
+
+  it('moveOtherPersonToHolding: 60 movable items send 50 then 10 with p_recorder and preserve follows_key across calls', async () => {
+    const otherSubject = 'staff-user-wh522';
+    env.subject = otherSubject;
+    const staffPhone = await startStaff();
+    await staffPhone.offline();
+    const queued = await enqueueSixtyItemGroup(staffPhone, 'wh522-move.jpg');
+
+    env.subject = 'admin-user-1';
+    const adminPhone = await bootHolding({ role: 'admin', profileId: 'profile-admin-1', profileName: 'Neha Fictional' });
+
+    server.answers.hold_items = holdOkUnique('wh522-moved');
+    server.answers.register_held_photo_upload = () => ({ data: { success: true, status: 'confirmed' }, error: null });
+
+    await adminPhone.online();
+    const outcome = await handOver().moveOtherPersonToHolding(otherSubject);
+
+    const calls = rpcCalls('hold_items');
+    expect(calls).toHaveLength(2);
+    expect(calls[0].args.p_recorder).toBe(otherSubject);
+    expect(calls[1].args.p_recorder).toBe(otherSubject);
+
+    const call1Items = calls[0].args.p_items as SentHoldItem[];
+    const call2Items = calls[1].args.p_items as SentHoldItem[];
+    expect(call1Items).toHaveLength(50);
+    expect(call2Items).toHaveLength(10);
+
+    const sentKeys = [...call1Items, ...call2Items].map(i => i.request_key);
+    expect(sentKeys).toHaveLength(60);
+    expect(new Set(sentKeys).size).toBe(60);
+    expect(sentKeys).toEqual(queued.map(q => q.requestKey));
+
+    for (const expected of queued.slice(50)) {
+      const sent = call2Items.find(i => i.request_key === expected.requestKey);
+      expect(sent?.follows_key).toBe(expected.parentRequestKey);
+    }
+
+    const photosSent = call2Items.find(i => i.request_key === queued[51].requestKey);
+    expect(photosSent).toMatchObject({ kind: 'photos', follows_key: queued[0].requestKey });
+    expect(call2Items.find(i => i.request_key === queued[52].requestKey)?.follows_key).toBe(queued[1].requestKey);
+    expect(outcome).toMatchObject({ moved: 60, remaining: 0 });
+    expect(await allItemRows()).toHaveLength(0);
+  });
+
+  it('partial settlement in handOverRefused: chunk-2 follower of succeeded parent gets follows_key, while follower of REQUEST_KEY_REUSED parent does not', async () => {
+    const phone = await startStaff();
+    await phone.offline();
+
+    const root = await phone.queue.enqueue({
+      kind: 'newGrn',
+      body: sampleGrnBody('5f522000-0000-4000-8000-000000000002', 12),
+      what: 'New GRN',
+      customer: 'asha Traders',
+    });
+    const succeededParent = await phone.queue.enqueue({
+      kind: 'testFollow',
+      body: { step: 2 },
+      dependsOn: root.id,
+      what: 'Succeeded parent',
+      customer: 'asha Traders',
+    });
+    const unheldParent = await phone.queue.enqueue({
+      kind: 'testFollow',
+      body: { step: 3 },
+      dependsOn: root.id,
+      what: 'Unheld parent',
+      customer: 'asha Traders',
+    });
+    for (let i = 3; i < 50; i += 1) {
+      await phone.queue.enqueue({
+        kind: 'testFollow',
+        body: { step: i + 1 },
+        dependsOn: root.id,
+        what: `Chunk-1 follower ${i + 1}`,
+        customer: 'asha Traders',
+      });
+    }
+
+    const followerOfSucceeded = await phone.queue.enqueue({
+      kind: 'testFollow',
+      body: { step: 51 },
+      dependsOn: succeededParent.id,
+      what: 'Follower of succeeded parent',
+      customer: 'asha Traders',
+    });
+    const followerOfUnheld = await phone.queue.enqueue({
+      kind: 'testFollow',
+      body: { step: 52 },
+      dependsOn: unheldParent.id,
+      what: 'Follower of unheld parent',
+      customer: 'asha Traders',
+    });
+    for (let i = 52; i < 60; i += 1) {
+      await phone.queue.enqueue({
+        kind: 'testFollow',
+        body: { step: i + 1 },
+        dependsOn: succeededParent.id,
+        what: `Chunk-2 follower ${i + 1}`,
+        customer: 'asha Traders',
+      });
+    }
+
+    server.answers[SAVE] = () => serverRefusal('RATE_MISSING', 'Missing rate');
+    let nextId = 0;
+    server.answers.hold_items = args => ({
+      data: {
+        success: true,
+        held: (args.p_items as { request_key: string }[]).map(item =>
+          item.request_key === unheldParent.requestKey
+            ? { request_key: item.request_key, id: null, reason: 'REQUEST_KEY_REUSED' }
+            : { request_key: item.request_key, id: `partial-held-${++nextId}`, state: 'held' },
+        ),
+      },
+      error: null,
+    });
+
+    await phone.online();
+    await phone.pass();
+
+    const calls = rpcCalls('hold_items');
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    const call1Items = calls[0].args.p_items as SentHoldItem[];
+    const call2Items = calls[1].args.p_items as SentHoldItem[];
+    expect(call1Items).toHaveLength(50);
+
+    const succeededFollowerSent = call2Items.find(i => i.request_key === followerOfSucceeded.requestKey);
+    expect(succeededFollowerSent).toBeDefined();
+    expect(succeededFollowerSent?.follows_key).toBe(succeededParent.requestKey);
+
+    const unheldFollowerSent = call2Items.find(i => i.request_key === followerOfUnheld.requestKey);
+    expect(unheldFollowerSent?.follows_key).toBeUndefined();
+
+    const unheldRow = (await allItemRows()).find(r => r.id === unheldParent.id);
+    expect(unheldRow).toMatchObject({ state: 'refused', held_id: null });
+  });
+
+  it('moveOtherPersonToHolding: transient chunk-2 failure keeps chunk-1 parents as held, preserves follows_key on retry, and cleans up all rows once chunk 2 succeeds', async () => {
+    const otherSubject = 'staff-user-wh522-retry';
+    env.subject = otherSubject;
+    const staffPhone = await startStaff();
+    await staffPhone.offline();
+    const queued = await enqueueSixtyItemGroup(staffPhone, 'wh522-move-retry.jpg');
+
+    env.subject = 'admin-user-1';
+    const adminPhone = await bootHolding({ role: 'admin', profileId: 'profile-admin-1', profileName: 'Neha Fictional' });
+
+    const succeedChunk = holdOkUnique('wh522-retry');
+    let holdAttempt = 0;
+    server.answers.hold_items = args => {
+      holdAttempt += 1;
+      return holdAttempt === 1 ? succeedChunk(args) : GATEWAY_TIMEOUT;
+    };
+    server.answers.register_held_photo_upload = () => ({ data: { success: true, status: 'confirmed' }, error: null });
+
+    await adminPhone.online();
+    const firstOutcome = await handOver().moveOtherPersonToHolding(otherSubject);
+
+    expect(firstOutcome).toEqual({ moved: 50, remaining: 10, failed: 'transient' });
+    expect(rpcCalls('hold_items')).toHaveLength(2);
+
+    const expectedKeptParentIds = new Set([
+      queued[0].id,
+      queued[1].id,
+      ...queued.slice(3, 10).map(entry => entry.id),
+      queued[49].id,
+    ]);
+    const rowsAfterFirst = await allItemRows();
+    const keptParents = rowsAfterFirst.filter(r => expectedKeptParentIds.has(r.id));
+    expect(keptParents).toHaveLength(expectedKeptParentIds.size);
+    for (const parent of keptParents) {
+      expect(parent.state).toBe('held');
+      expect(parent.held_id).toBeTruthy();
+    }
+
+    // Chunk-1 rows with no unmoved dependents were cleaned up.
+    const cleanedChunk1Ids = queued.slice(0, 50).map(e => e.id).filter(id => !expectedKeptParentIds.has(id));
+    expect(cleanedChunk1Ids).toHaveLength(40);
+    for (const id of cleanedChunk1Ids) {
+      expect(rowsAfterFirst.some(r => r.id === id)).toBe(false);
+    }
+
+    // Chunk-2 rows stayed unmoved and were not cascade-deleted.
+    const unmovedChunk2 = rowsAfterFirst.filter(r => queued.slice(50).some(e => e.id === r.id));
+    expect(unmovedChunk2).toHaveLength(10);
+    for (const row of unmovedChunk2) {
+      expect(row.state).toBe('saved');
+      expect(row.held_id).toBeNull();
+    }
+
+    // Attempt 2: server recovers; only the 10 remaining chunk-2 rows are sent, with follows_key intact.
+    server.answers.hold_items = succeedChunk;
+    const retryOutcome = await handOver().moveOtherPersonToHolding(otherSubject);
+
+    expect(retryOutcome).toEqual({ moved: 10, remaining: 0 });
+    expect(retryOutcome.failed).toBeUndefined();
+
+    const allCalls = rpcCalls('hold_items');
+    expect(allCalls).toHaveLength(3);
+    const retrySent = allCalls[2].args.p_items as SentHoldItem[];
+    expect(retrySent).toHaveLength(10);
+    expect(retrySent.map(i => i.request_key)).toEqual(queued.slice(50).map(e => e.requestKey));
+    for (const expected of queued.slice(50)) {
+      const sent = retrySent.find(i => i.request_key === expected.requestKey);
+      expect(sent?.follows_key).toBe(expected.parentRequestKey);
+    }
+
+    // Kept chunk-1 parents and chunk-2 rows are all cleaned up from the phone.
+    expect(await allItemRows()).toHaveLength(0);
+  });
+});

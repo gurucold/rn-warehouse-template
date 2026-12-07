@@ -3,6 +3,8 @@
  * and the duplicate sentence and hint with and without the other GRN. Real: the modules and i18n; nothing is faked.
  */
 import { setLanguage } from '@/i18n';
+import { offline as enOffline } from '@/i18n/locales/en/offline';
+import { offline as guOffline } from '@/i18n/locales/gu/offline';
 import { phoneNameOf, listRowOf } from '@/features/holding/holdingApi';
 import { newGrnLines, removedLinesNow } from '@/features/holding/heldEditLines';
 import { describeReason } from '@/features/holding/heldReason';
@@ -142,5 +144,36 @@ describe('WH-412 (Design\'s code read): a removed line whose server line has no 
   it('a server quantity that is there is shown, a real 0 included', () => {
     expect(removedLinesNow(removed, server(12)).map(row => row.text)).toEqual(['Now on the server: Apple 12 Bag']);
     expect(removedLinesNow(removed, server(0)).map(row => row.text)).toEqual(['Now on the server: Apple 0 Bag']);
+  });
+});
+
+describe('WH-521: other and no-customer noRate hints match the buttons shown', () => {
+  const hint = (reason: 'other' | 'noRate', bar?: { accept: boolean; correct: boolean }, customer: string | null = null) =>
+    describeReason(reason, { kind: 'newGrn', what: null, customer, data: { lines: [{ item_name: 'Beans' }] }, followsWhat: null, bar }).hint;
+
+  it.each(['other', 'noRate'] as const)('%s (no customer): Accept offered or no bar keeps the general hint', reason => {
+    expect(hint(reason, { accept: true, correct: true })).toBe(enOffline.holding.hint.other);
+    expect(hint(reason, { accept: true, correct: false })).toBe(enOffline.holding.hint.other);
+    expect(hint(reason, undefined)).toBe(enOffline.holding.hint.other);
+  });
+
+  it.each(['other', 'noRate'] as const)('%s (no customer): Correct and Reject without Accept uses otherNoAccept in en and gu', async reason => {
+    expect(hint(reason, { accept: false, correct: true })).toBe(enOffline.holding.hint.otherNoAccept);
+    expect(hint(reason, { accept: false, correct: true })).toBe('Open the record and check it; correct it, or reject.');
+    await setLanguage('gu');
+    expect(hint(reason, { accept: false, correct: true })).toBe(guOffline.holding?.hint?.otherNoAccept ?? 'MISSING_GU_KEY');
+    expect(hint(reason, { accept: false, correct: true })).toBe('રેકોર્ડ ખોલીને તપાસો; સુધારો, અથવા નકારો.');
+  });
+
+  it.each(['other', 'noRate'] as const)('%s (no customer): Reject only reuses deleted in en and gu', async reason => {
+    expect(hint(reason, { accept: false, correct: false })).toBe(enOffline.holding.hint.deleted);
+    expect(hint(reason, { accept: false, correct: false })).toBe('Reject.');
+    await setLanguage('gu');
+    expect(hint(reason, { accept: false, correct: false })).toBe(guOffline.holding?.hint?.deleted ?? 'MISSING_GU_KEY');
+    expect(hint(reason, { accept: false, correct: false })).toBe('નકારો.');
+  });
+
+  it('noRate with a customer keeps the customer rate hint even when Accept is not offered', () => {
+    expect(hint('noRate', { accept: false, correct: true }, 'asha Traders')).toBe('Add the rate (Customers → asha Traders → Pricing), then Accept.');
   });
 });

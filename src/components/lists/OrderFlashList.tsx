@@ -33,6 +33,7 @@ import { ErrorStateView } from '@/components/ErrorBoundary';
 import { formatCount, formatNumber, formatTime } from '@/utils/formatters';
 import { t as translate } from '@/i18n';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { OrderBusinessSheet } from '@/components/OrderBusinessSheet';
 import RecentDispatchedOrdersSection from '@/components/RecentDispatchedOrdersSection';
 
@@ -54,6 +55,8 @@ import type { Order, OrderFilters } from '@/types/order.types';
 import { ORDER_FILTERS } from '@/features/filters/configs';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 
 // Components
@@ -85,6 +88,15 @@ export interface OrderFlashListProps {
   customerId?: string;
   /** Custom press handler (overrides default navigation) */
   onItemPress?: (order: Order) => void;
+  /** Drawn under the search field, above the list (the GST strip). */
+  belowSearch?: React.ReactNode;
+  /**
+   * The screen does not yet know what goes under the search field (WH-497): the title, search and create button show,
+   * the list loads, and the skeleton stands under the search, so nothing drawn moves when the answer arrives.
+   */
+  held?: boolean;
+  /** The first load has answered. */
+  onFirstAnswer?: () => void;
 }
 
 // ============================================================================
@@ -123,6 +135,9 @@ OrderSectionHeader.displayName = 'OrderSectionHeader';
 const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   customerId,
   onItemPress,
+  belowSearch,
+  held = false,
+  onFirstAnswer,
 }) => {
   const fetchInProgressRef = useRef(false);
   const liveRefreshPendingRef = useRef(false);
@@ -174,6 +189,9 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   const words = useMemo(() => searchWords(searchText), [searchText]);
   // The first answer has arrived: later loads keep the rows on screen.
   const [hasLoaded, setHasLoaded] = useState(false);
+  useEffect(() => {
+    if (hasLoaded) onFirstAnswer?.();
+  }, [hasLoaded, onFirstAnswer]);
   // The next page failed: the list's last row offers "Try again".
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   // The rows came from the phone copy: the status bar tells their time.
@@ -496,7 +514,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // its strip instead.
   const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  const { ref: listAreaRef, lift: keyboardLift, keyboardShown, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
   // Rows of the phone copy have no time line of their own: the status bar's time is the only one (Design 2.10b).
   const offlineUpdatedAt = isOffline && !error && !fromPhoneCopy ? refreshTimestamp : undefined;
 
@@ -524,14 +542,17 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     );
   }, [handleOrderPress, words, hasMore, offlineUpdatedAt, warehouse, handleToggleExpand, handleShortItems, expandedOrders]);
 
-  // Warehouse roles: "Recently dispatched" above the cards. An element, not a component: the offline line comes and
-  // goes without remounting the section (a remount reloads it, and offline that load fails).
-  const listHeader = useMemo(() => (
-    <>
-      {offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="orders-last-updated" /> : null}
-      <RecentDispatchedOrdersSection refreshTrigger={refreshTrigger} quietRefreshTrigger={returnTrigger} limit={10} />
-    </>
-  ), [refreshTrigger, returnTrigger, offlineUpdatedAt]);
+  // Warehouse roles: the offline line above the cards, "Recently dispatched" below them, so open work comes first
+  // (WH-497). Elements, not components: the offline line and the page footer come and go without remounting the
+  // section (a remount reloads it, and offline that load fails).
+  const offlineLine = useMemo(
+    () => (offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="orders-last-updated" /> : null),
+    [offlineUpdatedAt]
+  );
+  const recentDispatched = useMemo(
+    () => <RecentDispatchedOrdersSection refreshTrigger={refreshTrigger} quietRefreshTrigger={returnTrigger} limit={10} />,
+    [refreshTrigger, returnTrigger]
+  );
 
   // ============================================================================
   // LIST FOOTER
@@ -581,6 +602,14 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     </View>
   );
 
+  // The empty and error states follow the list as shown, not the rows received (WH-439).
+  const showsSkeleton = isLoading && (!hasLoaded || activeOrders.length === 0);
+  const showsRows = !showsSkeleton && activeOrders.length > 0;
+  const showsLoadError = !showsSkeleton && activeOrders.length === 0 && Boolean(error);
+  useReloadWhenVerified(showsLoadError, handleRefresh);
+  // Over the cards the header scrolls away; while a search or filter loads it stays (WH-441).
+  const scrollAway = useHeaderScrollAway({ listShown: !held && showsRows, busy: isLoading });
+
   // The header and search field are shown in every state, so the search can always be changed or cleared.
   const header = (
     <FilteredListHeader
@@ -590,34 +619,35 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       loading={isLoading}
       onRefresh={handleRefresh}
       actions={warehouse ? countBadge : undefined}
+      onSearchInUseChange={scrollAway.onSearchInUseChange}
     />
   );
-
-  // The empty and error states follow the list as shown, not the rows received (WH-439).
-  const showsSkeleton = isLoading && (!hasLoaded || activeOrders.length === 0);
-  const showsLoadError = !showsSkeleton && activeOrders.length === 0 && Boolean(error);
-  useReloadWhenVerified(showsLoadError, handleRefresh);
+  // Under the header, in view while it is away: the GST strip, and a failed refresh of the orders on screen.
+  const between = held ? null : (
+    <>
+      {belowSearch}
+      {/* A refresh failed: the orders loaded before stay, with Try again (§13.9) */}
+      {showsRows && error ? (
+        <StaleListStrip
+          title={translate('lists.order.staleTitle')}
+          text={translate('lists.order.staleText', { time: formatTime(new Date(refreshTimestamp)) })}
+          retryLabel={translate('lists.order.retryRefresh')}
+          onRetry={handleRefresh}
+          retrying={isRefreshing}
+          testID="orders-stale-strip"
+        />
+      ) : null}
+    </>
+  );
 
   let content: React.ReactNode;
   if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
     content = <ListSkeleton count={5} metricsCount={3} />;
-  } else if (activeOrders.length > 0) {
+  } else if (showsRows) {
     content = (
       <>
-        {/* A refresh failed: the orders loaded before stay, with Try again (§13.9) */}
-        {error && (
-          <StaleListStrip
-            title={translate('lists.order.staleTitle')}
-            text={translate('lists.order.staleText', { time: formatTime(new Date(refreshTimestamp)) })}
-            retryLabel={translate('lists.order.retryRefresh')}
-            onRetry={handleRefresh}
-            retrying={isRefreshing}
-            testID="orders-stale-strip"
-          />
-        )}
-
         {/* FlashList - The key to performance */}
         <View style={styles.listWrapper}>
           <FlashList
@@ -626,8 +656,10 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
             keyExtractor={keyExtractor}
             getItemType={getItemType}
             extraData={{ handleOrderPress, words, hasMore, offlineUpdatedAt, expandedOrders, warehouse }}
-            ListHeaderComponent={warehouse ? listHeader : undefined}
-            contentContainerStyle={styles.listContent}
+            ListHeaderComponent={warehouse ? offlineLine : undefined}
+            // While the header lies over the cards they start that much lower inside, so none moves.
+            contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: scrollAway.inset }] : styles.listContent}
+            onScroll={scrollAway.onScroll}
             contentInsetAdjustmentBehavior="never"
             automaticallyAdjustContentInsets={false}
             refreshControl={
@@ -637,9 +669,10 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
                 colors={[t.brand.tint]}
                 tintColor={t.brand.tint}
                 progressBackgroundColor={t.surface.card}
+                progressViewOffset={scrollAway.inset}
               />
             }
-            ListFooterComponent={ListFooter}
+            ListFooterComponent={warehouse ? <>{ListFooter}{recentDispatched}</> : ListFooter}
             onEndReached={onRetryLoadMore}
             onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
             showsVerticalScrollIndicator={false}
@@ -660,7 +693,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
     content = (
       <>
         {/* Recently dispatched orders stay in view when there is no open order */}
-        {warehouse ? listHeader : null}
+        {warehouse ? <>{offlineLine}{recentDispatched}</> : null}
         <ListEmptyState
           {...filteredEmptyProps(filters, 'orders')}
           emptyIcon="clipboard-list-outline"
@@ -674,25 +707,31 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // Keep the bottom sheets outside the keyboard-lifted list container so opening or dismissing the
   // search keyboard never shrinks and re-expands their BottomSheet container mid-close (WH-444).
   return (
-    <View style={styles.container}>
+    <SheetScreen
+      style={styles.container}
+      overlays={
+        <>
+          {/* Customer Search Bottom Sheet */}
+          <CustomerSearchBottomSheet
+            ref={customerSearchRef}
+            onSelect={handleCustomerSelect}
+            title={translate('lists.order.selectCustomer')}
+            includeInactive
+          />
+
+          {/* A customer account's own businesses, to pick the one to order for */}
+          <OrderBusinessSheet visible={businessSheetOpen} onClose={closeBusinessSheet} onPick={handleBusinessPick} />
+        </>
+      }
+    >
       <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
-        {header}
-        {content}
+        <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
+        {held ? <ListSkeleton count={5} metricsCount={3} /> : content}
 
-        <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />
+        {/* Not while the keyboard is up: lifted with the list it would ride over the cards (WH-497) */}
+        {keyboardShown ? null : <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />}
       </View>
-
-      {/* Customer Search Bottom Sheet */}
-      <CustomerSearchBottomSheet
-        ref={customerSearchRef}
-        onSelect={handleCustomerSelect}
-        title={translate('lists.order.selectCustomer')}
-        includeInactive
-      />
-
-      {/* A customer account's own businesses, to pick the one to order for */}
-      <OrderBusinessSheet visible={businessSheetOpen} onClose={closeBusinessSheet} onPick={handleBusinessPick} />
-    </View>
+    </SheetScreen>
   );
 };
 

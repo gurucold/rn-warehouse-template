@@ -27,7 +27,7 @@ import {
   BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { SHEET_A11Y, SHEET_BACKDROP_A11Y } from '@/components/common/sheetA11y';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { useRouter, Href } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
@@ -423,7 +423,7 @@ export const LotBottomSheet: React.FC<LotBottomSheetProps> = ({
             {/* Lot Header - Primary identifier */}
             <View style={styles.lotHeader}>
               <Text style={styles.lotTitle}>{lotDisplayText}</Text>
-              <View style={styles.headerBadges}>
+              <View style={styles.headerBadges} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                 {isOutOfStock && renderStatusTag('negative', 'alert-circle', tr('common.outOfStock'))}
                 {isAlreadyAdded && !isOutOfStock &&
                   renderStatusTag('informative', 'information', tr('dispatch.lotSheet.alreadyAdded'))}
@@ -463,17 +463,17 @@ export const LotBottomSheet: React.FC<LotBottomSheetProps> = ({
         </Pressable>
       );
 
-      // Wrap with ReanimatedSwipeable if GRN info is available AND lot is not disabled
+      // Wrap in a swipeable if GRN info is available AND lot is not disabled
       if (canViewGRN) {
         return (
-          <ReanimatedSwipeable
+          <AccessibleSwipeable
             renderRightActions={renderRightActions}
             overshootRight={false}
             friction={2}
             rightThreshold={40}
           >
             {lotContent}
-          </ReanimatedSwipeable>
+          </AccessibleSwipeable>
         );
       }
 

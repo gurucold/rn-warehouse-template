@@ -21,7 +21,7 @@ import {
   Pressable,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
@@ -181,6 +181,12 @@ function ItemsSummaryBottomSheetInner<T>(
     [getItemKey, getItemName, checkItemProtected, getProtectedMessage, protectedTitle, deleteTitle, deleteLabel, onDeleteItem]
   );
 
+  // The delete action's spoken name, on the swipe button and on the row itself
+  const deleteActionLabel = useCallback(
+    (item: T) => tr(checkItemProtected(item) ? 'items.summary.nameProtected' : 'items.summary.deleteName', { name: getItemName(item) }),
+    [checkItemProtected, getItemName]
+  );
+
   // Render swipe delete action
   const renderRightActions = useCallback(
     (item: T) => {
@@ -195,7 +201,7 @@ function ItemsSummaryBottomSheetInner<T>(
           ]}
           onPress={() => handleDeleteItem(item)}
           accessibilityRole="button"
-          accessibilityLabel={tr(isProtected ? 'items.summary.nameProtected' : 'items.summary.deleteName', { name: getItemName(item) })}
+          accessibilityLabel={deleteActionLabel(item)}
         >
           <Icon
             name={isProtected ? 'lock-outline' : 'trash-can-outline'}
@@ -208,7 +214,7 @@ function ItemsSummaryBottomSheetInner<T>(
         </Pressable>
       );
     },
-    [handleDeleteItem, checkItemProtected, getItemName, dynamicStyles, t]
+    [handleDeleteItem, checkItemProtected, deleteActionLabel, dynamicStyles, t]
   );
 
   // Handle item tap for editing
@@ -246,7 +252,7 @@ function ItemsSummaryBottomSheetInner<T>(
       statusBarTranslucent={false}
       accessibilityViewIsModal
     >
-      {/* GestureHandlerRootView is required for ReanimatedSwipeable to work inside Modal */}
+      {/* GestureHandlerRootView is required for the swipeable rows to work inside Modal */}
       <GestureHandlerRootView style={styles.gestureRoot}>
         <View style={[styles.modalOverlay, { paddingTop: insets.top }]}>
           {/* Backdrop - tap to close */}
@@ -319,7 +325,7 @@ function ItemsSummaryBottomSheetInner<T>(
                 const isProtected = checkItemProtected(item);
 
                 return (
-                  <ReanimatedSwipeable
+                  <AccessibleSwipeable
                     key={itemKey}
                     renderRightActions={() => renderRightActions(item)}
                     overshootRight={false}
@@ -332,10 +338,14 @@ function ItemsSummaryBottomSheetInner<T>(
                       style={({ pressed }) => [dynamicStyles.itemRow, pressed && dynamicStyles.itemRowPressed]}
                       accessibilityRole={onEditItem ? 'button' : undefined}
                       accessibilityHint={onEditItem ? editHint : undefined}
+                      accessibilityActions={[{ name: 'delete', label: deleteActionLabel(item) }]}
+                      onAccessibilityAction={(e) => {
+                        if (e.nativeEvent.actionName === 'delete') handleDeleteItem(item);
+                      }}
                     >
                       {renderItem(item, index, isEditing, isProtected)}
                     </Pressable>
-                  </ReanimatedSwipeable>
+                  </AccessibleSwipeable>
                 );
               })
             )}

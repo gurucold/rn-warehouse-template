@@ -13,7 +13,11 @@ import { t as tr } from '@/i18n';
 
 type InvoiceHeader = NonNullable<InvoiceDetailsResponse['data']>['header'];
 
-const isOneTime = (pricingMode: unknown): boolean => String(pricingMode ?? '').toUpperCase() === 'ONE_TIME';
+const isOneTime = (pricingMode: unknown): boolean => typeof pricingMode === 'string' && pricingMode.toUpperCase() === 'ONE_TIME';
+
+/** The first of the texts that is there and not empty. */
+const filled = (...texts: (string | null | undefined)[]): string | undefined =>
+  texts.find((text): text is string => typeof text === 'string' && text !== '');
 
 export function buildInvoiceLineItems(
   invoice: InvoiceHeader,
@@ -50,13 +54,13 @@ export function buildInvoiceLineItems(
         one_time: isOneTime(grnItem.pricing_mode),
         // Some deployed get_invoice_data variants omit grn.id, but every
         // invoice line carries the authoritative GRN UUID on its dispatch.
-        grn_id: invoice.grn?.id || dispatch.gr_id || grnItem.gr_id || '',
+        grn_id: filled(invoice.grn?.id, dispatch.gr_id, grnItem.gr_id) ?? '',
         gr_no: invoice.gr_no || invoice.grn?.number || '',
         // GRN Item ID for grouping
         grn_item_id: grnItem.id || '',
         // Dispatch details - now directly on dispatch object from updated RPC
         dispatch_id: dispatch.disp_id || '',
-        dispatch_no: dispatch.disp_no || undefined, // e.g., "I2660"
+        dispatch_no: filled(dispatch.disp_no), // e.g., "I2660"
         dispatch_date: dispatch.disp_date,
         dispatch_qty: dispatch.quantity || 0,
         // Storage details
@@ -87,7 +91,7 @@ export function buildInvoiceLineItems(
     grn_id: invoice.grn?.id || '',
     gr_no: item.grNo,
     // GRN Item ID for grouping (the dispatch keeps lines apart when it is not known)
-    grn_item_id: item.grnItemId || item.dispatchId || item.id,
+    grn_item_id: filled(item.grnItemId, item.dispatchId) ?? item.id,
     // Dispatch details
     dispatch_id: item.dispatchId,
     dispatch_no: item.dispatchNo,
@@ -101,8 +105,8 @@ export function buildInvoiceLineItems(
     weight: item.weight,
     packaging: item.packaging,
     // Rates
-    labour_rate: item.labourRate || 0,
-    charge_per_unit: item.charge || 0,
+    labour_rate: item.labourRate ?? 0,
+    charge_per_unit: item.charge ?? 0,
   }));
 }
 
@@ -112,13 +116,25 @@ export function buildInvoiceLineItems(
  * whose id is not known is left out, because the number cannot open it.
  */
 export function relatedDispatchDocuments(
-  lines: Pick<InvoiceLineItem, 'dispatch_id' | 'dispatch_no'>[]
-): { id: string; number: string; type: 'dispatch' }[] {
-  const byId = new Map<string, string>();
+  lines: Pick<InvoiceLineItem, 'dispatch_id' | 'dispatch_no' | 'dispatch_date'>[]
+): { id: string; number: string; date?: string; type: 'dispatch' }[] {
+  const byId = new Map<string, { number: string; date?: string }>();
   lines.forEach((line) => {
     if (line.dispatch_id && line.dispatch_no && !byId.has(line.dispatch_id)) {
-      byId.set(line.dispatch_id, String(line.dispatch_no));
+      byId.set(line.dispatch_id, { number: String(line.dispatch_no), date: line.dispatch_date });
     }
   });
-  return Array.from(byId, ([id, number]) => ({ id, number, type: 'dispatch' as const }));
+  return Array.from(byId, ([id, found]) => ({ id, ...found, type: 'dispatch' as const }));
 }
+
+/**
+ * What makes lines one item (one row of the Line items table): the GRN item.
+ * Without its id there is no telling whether two lines belong together (two
+ * lots can share a name and a received quantity), so such a line stays alone.
+ */
+export const invoiceItemKey = ({ id, grn_item_id }: Pick<InvoiceLineItem, 'id' | 'grn_item_id'>): string =>
+  grn_item_id !== undefined && grn_item_id !== '' ? grn_item_id : `line:${id}`;
+
+/** The items an invoice bills: the rows of the Line items table, not its dispatch lines. */
+export const countInvoiceItems = (lines: Pick<InvoiceLineItem, 'id' | 'grn_item_id'>[]): number =>
+  new Set(lines.map(invoiceItemKey)).size;

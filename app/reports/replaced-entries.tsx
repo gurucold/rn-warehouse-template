@@ -54,12 +54,14 @@ function EntryRow({ entry }: { entry: ReplacedEntryRow }) {
     >
       <View style={styles.top}>
         <Text style={styles.title}>{title}</Text>
-        <StatusTag
-          status={checked ? 'neutral' : 'critical'}
-          label={tag}
-          accessibilityLabel={spokenTag}
-          testID={`replaced-entry-tag-${entry.id}`}
-        />
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <StatusTag
+            status={checked ? 'neutral' : 'critical'}
+            label={tag}
+            accessibilityLabel={spokenTag}
+            testID={`replaced-entry-tag-${entry.id}`}
+          />
+        </View>
       </View>
       {entry.customer_name ? <Text style={styles.subtitle}>{entry.customer_name}</Text> : null}
       <Text style={styles.subtitle}>{sentence}</Text>

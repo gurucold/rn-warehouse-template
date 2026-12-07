@@ -19,9 +19,21 @@ jest.mock('@/store/hooks', () => ({
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+const mockConfigureNext = jest.fn();
 jest.mock('react-native/Libraries/LayoutAnimation/LayoutAnimation', () => ({
   __esModule: true,
-  default: { configureNext: jest.fn(), Presets: { easeInEaseOut: {} } },
+  default: {
+    configureNext: (...args: unknown[]) => mockConfigureNext(...args),
+    Presets: { easeInEaseOut: {} },
+    Types: { easeInEaseOut: 'easeInEaseOut', easeOut: 'easeOut', easeIn: 'easeIn' },
+    Properties: { opacity: 'opacity' },
+  },
+}));
+let mockReduceMotion = false;
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  ...jest.requireActual('react-native-reanimated'),
+  useReducedMotion: () => mockReduceMotion,
 }));
 jest.mock('@/services/dispatch-service', () => ({ getRecentDispatchedOrders: jest.fn() }));
 // This test is about the section, not about the card or the header. The stand-ins draw only what the section hands them:
@@ -85,6 +97,8 @@ const update = (props: Props) => rerenderSection(props);
 
 beforeEach(() => {
   read.mockReset();
+  mockConfigureNext.mockClear();
+  mockReduceMotion = false;
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -304,5 +318,24 @@ describe('overlapping reads', () => {
     expect(screen.getByText(/Couldn't load recent dispatches/)).toBeOnTheScreen();
     await act(async () => { first.resolve(answer(2, 2)); });
     expect(screen.getByText(/Couldn't load recent dispatches/)).toBeOnTheScreen();
+  });
+});
+
+describe('Reduce Motion (WH-499)', () => {
+  it('skips LayoutAnimation.configureNext when Reduce Motion is enabled and animates when disabled', async () => {
+    mockReduceMotion = true;
+    read.mockResolvedValue(answer(2));
+    await renderSection();
+
+    await expand();
+    expect(cards()).toHaveLength(2);
+    expect(mockConfigureNext).not.toHaveBeenCalled();
+
+    mockReduceMotion = false;
+    await screen.unmount();
+    await renderSection();
+    await expand();
+    expect(cards()).toHaveLength(2);
+    expect(mockConfigureNext).toHaveBeenCalledTimes(1);
   });
 });

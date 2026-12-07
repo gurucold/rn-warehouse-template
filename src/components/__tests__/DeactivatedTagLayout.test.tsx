@@ -34,13 +34,18 @@ const ancestors = (node: Host) => {
 };
 
 function expectTagsInTextColumn(id: string, name: string, expectedTags: string[]) {
-  // The tag row has no role or text of its own: it is found by its test id.
-  const tags = screen.getByTestId(id);
+  // The tag row has no role or text of its own: it is found by its test id (hidden from screen readers).
+  const tags = screen.getByTestId(id, { includeHiddenElements: true });
+  expect(tags.props.importantForAccessibility).toBe('no-hide-descendants');
+  expect(tags.props.accessibilityElementsHidden).toBe(true);
   // A wrapping row, so two tags at a large text size go on two lines.
   expect(flat(tags)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
-  const shown = within(tags).getAllByText(/.+/);
+  const shown = within(tags).getAllByText(/.+/, { includeHiddenElements: true });
   expect(shown).toHaveLength(expectedTags.length);
-  expectedTags.forEach((tag, i) => expect(shown[i]).toHaveTextContent(tag));
+  expectedTags.forEach((tag, i) => {
+    expect(screen.queryByText(tag)).toBeNull();
+    expect(shown[i]).toHaveTextContent(tag);
+  });
   // Its nearest flex:1 ancestor (the text column) also holds the name; so the name keeps the full width.
   const column = ancestors(tags).find(node => flat(node).flex === 1);
   expect(column).toBeDefined();
@@ -51,11 +56,13 @@ it('Orders list card: the tags are under the name in the text column and wrap', 
   await render(<MemoizedOrderItem order={order} onPress={jest.fn()} />);
   // An open order's status is no longer a tag (owner, 2026-10-17): the tag row holds Deactivated only.
   expectTagsInTextColumn('order-card-tags', 'Fictional Traders', ['Deactivated']);
+  expect(screen.getByRole('button')).toHaveAccessibleName(/deactivated$/);
 });
 
 it('Unified warehouse order card: the tags are under the name in the text column and wrap', async () => {
   await render(<MemoizedOrderItem order={order} onPress={jest.fn()} expanded={false} onToggleExpand={jest.fn()} />);
   expectTagsInTextColumn('order-card-tags', 'Fictional Traders', ['Deactivated']);
+  expect(screen.getByRole('button', { name: /^Order for Fictional Traders/ })).toHaveAccessibleName(/deactivated/);
 });
 
 it('Business chooser row: the tag is under the name in the text column and wraps', async () => {
@@ -66,4 +73,5 @@ it('Business chooser row: the tag is under the name in the text column and wraps
     />,
   );
   expectTagsInTextColumn('order-business-b1-tags', 'Fictional Traders', ['Deactivated']);
+  expect(screen.getByRole('button', { name: 'Fictional Traders, Fictional Town, Deactivated' })).toBeOnTheScreen();
 });

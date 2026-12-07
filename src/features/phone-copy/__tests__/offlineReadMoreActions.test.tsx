@@ -16,7 +16,7 @@
  * build to confirm. Design accepted the 14.3 testIDs.
  */
 import React from 'react';
-import { act, render, screen, userEvent, within } from '@testing-library/react-native';
+import { act, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { layout } from '@/theme/tokens';
 import { setLanguage, t as tr } from '@/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -29,6 +29,9 @@ import StandardRateScreen from '../../../../app/standard-rate';
 import GstDetailsScreen from '../../../../app/gst-details';
 import DocumentNumberingScreen from '../../../../app/document-numbering';
 import ChargingScreen from '../../../../app/charging';
+import { GstStrip } from '@/features/gst/GstStrip';
+import { invalidateGstSaved } from '@/features/gst/useGstSaved';
+import { noteDataWrite } from '@/config/facilityWrite';
 import * as engine from '@/features/phone-copy/syncEngine';
 import * as copyDb from '@/features/phone-copy/copyDb';
 import { env, resetEnv, setReachable } from '@/tests/phoneCopy/phoneEnv';
@@ -147,6 +150,11 @@ const WH348_FORMAT = 3;
 const SERVER = { origin: 'https://warehouse.example.test', instanceId: 'instance-a', displayName: 'Fictional Cold Store', companyName: 'Fictional Cold Store' };
 const NEEDS = 'This needs a connection. It will load when you reconnect.';
 
+const GST_SAVED = {
+  saved: true, registered: true, gstin: '24AAAAA0000A1Z5', state_name: 'Gujarat', legal_name: 'Fictional Cold Store Pvt', address: '1 Test Road, Rajkot',
+  sac_storage: '996711', sac_labour: '996719', saved_by_name: 'Asha Fictional',
+};
+
 /** The `numbering` feed body for admin and supervisor (contract 14.4): an object keyed by document type, no `document_type` inside. */
 const NUMBERING_BODY = Object.fromEntries((['grn', 'dispatch', 'invoice'] as const).map(type => [type, {
   scheme: 'sequence', prefix: `${type.slice(0, 1).toUpperCase()}-`, width: 4, start: 1, first_letter: null, per_letter: null,
@@ -177,10 +185,8 @@ function seedFormat3() {
   put('grn_rates', 'gr2', { gr_id: 'g-A2', item_id: 'i2', price_type: 'monthly', weight_min: 0, weight_max: 50, unit_price: 14, labour_rate: 2, tax_percent: 5 });
   put('standard_rate_tiers', 'st1', { weight_min: 0, weight_max: 10, unit_price: 6, labour_rate: 1, tax_percent: 5, updated_at: '2026-11-01T05:00:00+00:00', updated_by: 'p1' });
   put('standard_rate_tiers', 'st2', { weight_min: 11, weight_max: 20, unit_price: 5.5, labour_rate: 1, tax_percent: 5, updated_at: '2026-11-01T05:00:00+00:00', updated_by: 'p1' });
-  put('settings', 'gst_details', {
-    saved: true, registered: true, gstin: '24AAAAA0000A1Z5', state_name: 'Gujarat', legal_name: 'Fictional Cold Store Pvt', address: '1 Test Road, Rajkot',
-    sac_storage: '996711', sac_labour: '996719', saved_by_name: 'Asha Fictional',
-  });
+  // The server's row is `{ data }` (WH-517); `bills_allowed` is its own row.
+  put('settings', 'gst_details', { data: GST_SAVED });
   put('settings', 'bills_allowed', { allowed: true });
   // The settings bodies are stored as sent (contract 14.4): flat, with no `id` inside.
   feed.rows.settings.push({ id: 'charging_rule', row: { step_days: 15, minimum_days: 30, days_counted: 'legacy', rounding: 'up',
@@ -450,5 +456,113 @@ describe('NeedsConnectionLine inset on the settings and detail screens (WH-348)'
     await render(<CustomerDetailsScreen />);
     await screen.findByTestId('customer-details-edit');
     expect(screen.getByTestId('customer-details-actions-needs-connection')).not.toHaveStyle({ paddingHorizontal: layout.marginCompact });
+  });
+});
+
+// WH-517: the feed's `gst_details` row is `{ data }`. Real: the strip, its hook, getGstDetails, the GST details screen, the copy and
+// the sync engine. Faked at the edge: the feed, and the server's answer to get_gst_details.
+describe('GST details from the phone copy (WH-517)', () => {
+  const STRIP = 'gst-strip';
+  const NOT_SAVED = { saved: false, registered: false, gstin: '', state_name: '', legal_name: '', address: '', sac_storage: '', sac_labour: '' };
+  let asked: string[];
+
+  const setSettings = (id: string, row: Record<string, unknown>) => {
+    const found = env.feed.rows.settings.find(r => r.id === id);
+    if (found) found.row = { id, ...row };
+    else env.feed.rows.settings.push({ id, row: { id, ...row } });
+  };
+  /** The server's own answer to get_gst_details, when the app has to ask it (the sync stays the feed's). */
+  const serverSays = (details: Record<string, unknown> | 'lost') => {
+    const before = env.feed.rpc;
+    env.feed.rpc = async (name: string, args: Record<string, unknown> = {}) => {
+      if (name !== 'get_gst_details') return before(name, args);
+      asked.push(name);
+      return details === 'lost' ? { data: null, error: { message: 'Network request failed' } } : { data: { success: true, ...details }, error: null };
+    };
+  };
+  const upsert = (id: string, row: Record<string, unknown>) => ({ e: 'settings', id, op: 'upsert', v: 'a3f09c2b11d4e5f6', row: { id, ...row } });
+
+  beforeEach(() => { asked = []; });
+
+  it.each([[false], [true]])('a saved row (wrapped in data) gives no strip and the server is not asked (offline: %s)', async offline => {
+    serverSays({ ...NOT_SAVED });
+    await load({ expectDone: true });
+    await connection(offline);
+    await render(<GstStrip />);
+    await settle();
+    expect(screen.queryByTestId(STRIP)).not.toBeOnTheScreen();
+    expect(asked).toEqual([]);
+  });
+
+  it('a row without data.saved asks the server, and its answer decides', async () => {
+    setSettings('gst_details', { saved: false });
+    serverSays({ ...NOT_SAVED });
+    await load({ expectDone: true });
+    await render(<GstStrip />);
+    expect(await screen.findByTestId(STRIP)).toBeOnTheScreen();
+    expect([...new Set(asked)]).toEqual(['get_gst_details']);
+  });
+
+  it('a row without data.saved, offline: the server is asked, cannot answer, and there is no strip', async () => {
+    setSettings('gst_details', { saved: false });
+    serverSays('lost');
+    await load({ expectDone: true });
+    await connection(true);
+    await render(<GstStrip />);
+    await settle();
+    expect([...new Set(asked)]).toEqual(['get_gst_details']);
+    expect(screen.queryByTestId(STRIP)).not.toBeOnTheScreen();
+  });
+
+  it('bills_allowed false in the copy gives the strip even though the details are saved', async () => {
+    setSettings('bills_allowed', { allowed: false });
+    await load({ expectDone: true });
+    await connection(true);
+    await render(<GstStrip />);
+    expect(await screen.findByTestId(STRIP)).toBeOnTheScreen();
+  });
+
+  it.each([[false], [true]])('the GST details screen shows the saved values from a ready copy (offline: %s)', async offline => {
+    await load({ expectDone: true });
+    await connection(offline);
+    await render(<GstDetailsScreen />);
+    await screen.findByTestId('gst-details-gstin');
+    expect(screen.getByTestId('gst-details-gstin')).toHaveDisplayValue('24AAAAA0000A1Z5');
+    expect(screen.getByTestId('gst-details-address')).toHaveDisplayValue('1 Test Road, Rajkot');
+    expect(screen.getByTestId('gst-details-legal-name')).toHaveDisplayValue('Fictional Cold Store Pvt');
+  });
+
+  describe('the read just after Save', () => {
+    const STALE = { data: { ...NOT_SAVED } };
+    const stale = () => { setSettings('gst_details', STALE); setSettings('bills_allowed', { allowed: false }); };
+    const afterSave = () => ({
+      position: '1048600', as_of: env.feed.asOf, more: false, reload_all: null, reload: [],
+      changes: [upsert('gst_details', { data: GST_SAVED }), upsert('bills_allowed', { allowed: true })] as never,
+    });
+    const save = async () => {
+      noteDataWrite('https://warehouse.example.test/rest/v1/rpc/set_gst_details');
+      await act(async () => { invalidateGstSaved(); });
+    };
+
+    it('shows what was saved: the strip goes once the sync has brought the new row', async () => {
+      stale();
+      await load({ expectDone: true });
+      await render(<GstStrip />);
+      expect(await screen.findByTestId(STRIP)).toBeOnTheScreen();
+      env.feed.changeAnswers.push(afterSave());
+      await save();
+      await waitFor(() => expect(screen.queryByTestId(STRIP)).not.toBeOnTheScreen());
+    });
+
+    it('if the sync fails, the old row can still answer and the strip stays (the card says so)', async () => {
+      stale();
+      await load({ expectDone: true });
+      await render(<GstStrip />);
+      expect(await screen.findByTestId(STRIP)).toBeOnTheScreen();
+      env.feed.changeAnswers.push({ error: { message: 'Network request failed' } });
+      await save();
+      await settle();
+      expect(screen.getByTestId(STRIP)).toBeOnTheScreen();
+    });
   });
 });

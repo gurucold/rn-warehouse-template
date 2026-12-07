@@ -85,6 +85,8 @@ export interface FlowServer {
   /** GRNs by id; add with `addGrn`. */
   grns: Record<string, FlowGrn>;
   addGrn: (id: string, grNo: string, lines: InvoiceItemData[], summary?: Partial<InvoiceableGrn>) => FlowGrn;
+  /** Extra keys of the preview answer (`generate_invoice_data_for_grn_with_pricing`), e.g. `other_customer_dispatches`; none by default, as an older server. */
+  previewExtra: Record<string, unknown>;
   /** The saved invoice an edit opens. */
   setInvoice: (items: InvoiceItemData[], header?: Partial<InvoiceHeaderData>) => void;
   /** Makes asking for this GRN's lines fail with an error. */
@@ -116,6 +118,7 @@ export function makeFlowServer(): FlowServer {
     calls,
     callsOf: (name) => calls.filter((call) => call.name === name),
     nextNumber: 55,
+    previewExtra: {},
     grns,
     addGrn: (id, grNo, lines, summary = {}) => {
       const grn = {
@@ -185,6 +188,7 @@ export function makeFlowServer(): FlowServer {
             grn_no: grn.summary.gr_no,
           },
           items: grn.lines.map(previewRow),
+          ...server.previewExtra,
         });
       }
       case 'save_invoice': {

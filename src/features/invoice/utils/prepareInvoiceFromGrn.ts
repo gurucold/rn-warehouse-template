@@ -33,7 +33,7 @@ const log = createLogger('prepareInvoiceFromGrn');
 /** The step the form opens at. */
 export type InvoiceOpenStep = 'details' | 'items' | 'review';
 
-/** `stale`: the caller no longer wanted the form (see `stillWanted`); nothing was written to the form. */
+/** `stale`: the caller no longer wanted the form (see `stillWanted`); the GRN's preview may already be in the form. */
 export type PrepareResult = { ok: true; step: InvoiceOpenStep } | { ok: false; message: string; stale?: true };
 
 const withTimeout = <T,>(work: Promise<T>, ms: number): Promise<T> =>
@@ -41,7 +41,7 @@ const withTimeout = <T,>(work: Promise<T>, ms: number): Promise<T> =>
     const timer = setTimeout(() => reject(new Error('timeout')), ms);
     work.then(
       (value) => { clearTimeout(timer); resolve(value); },
-      (error) => { clearTimeout(timer); reject(error); }
+      (error: unknown) => { clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); }
     );
   });
 

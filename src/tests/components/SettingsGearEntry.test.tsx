@@ -44,11 +44,19 @@ describe('every header with a Settings entry', () => {
   it.each([
     // The list header's title row, gear included, is ListTitleRow since WH-381 (it stays above the needs-connection state).
     'src/features/filters/components/ListTitleRow.tsx',
-    'app/(tabs)/reports.tsx',
   ])('%s draws the gear and no avatar', file => {
     const source = fs.readFileSync(path.join(root, file), 'utf8');
     const entry = source.slice(source.indexOf("router.push('/settings')"));
     expect(entry.slice(0, 600)).toContain('name="cog-outline"');
+    expect(source).not.toMatch(/<Avatar\b/);
+  });
+
+  // Since WH-501 the Reports tab draws the shared title row (its own gear is gone), so its gear is the one tested above.
+  it('the Reports tab uses the shared title row and draws no gear or avatar of its own', () => {
+    const source = fs.readFileSync(path.join(root, 'app/(tabs)/reports.tsx'), 'utf8');
+    expect(source).toContain('<ListTitleRow');
+    expect(source).not.toContain("router.push('/settings')");
+    expect(source).not.toContain('cog-outline');
     expect(source).not.toMatch(/<Avatar\b/);
   });
 

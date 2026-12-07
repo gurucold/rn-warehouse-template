@@ -29,6 +29,8 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useDispatchForm } from '@/hooks/useDispatchForm';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { clearInitialChooseGoodsGrn, selectInitialChooseGoodsGrnId } from '@/store/slices/dispatchFormSlice';
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
 import { DispatchSaveDialogs } from '@/features/dispatch/components/DispatchSaveDialogs';
 import { LostAnswerStrip } from '@/features/dispatch/components/LostAnswerStrip';
@@ -94,6 +96,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         heldBags = NO_HELD_BAGS,
         orderLots = NO_ORDER_LOTS,
         isCreateMode,
+        returnToCaller = false,
         isChanged: editChanged,
         isCheckingAnswer,
         isReloading,
@@ -150,6 +153,25 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
     const [showGoodsSheet, setShowGoodsSheet] = useState(false);
+    const [initialOpenGrnId, setInitialOpenGrnId] = useState<string | null>(null);
+    const [consumedChooseGrnId, setConsumedChooseGrnId] = useState<string | null>(null);
+    const reduxDispatch = useAppDispatch();
+    const initialChooseGoodsGrnId = useAppSelector(selectInitialChooseGoodsGrnId);
+
+    // WH-481: auto-open Choose goods with the source GRN expanded once on step 2 (cleared from Redux right after mount).
+    if (mode === 'create' && initialChooseGoodsGrnId && consumedChooseGrnId !== initialChooseGoodsGrnId) {
+        setConsumedChooseGrnId(initialChooseGoodsGrnId);
+        setInitialOpenGrnId(initialChooseGoodsGrnId);
+        setShowGoodsSheet(true);
+    }
+    if (!initialChooseGoodsGrnId && consumedChooseGrnId !== null) {
+        setConsumedChooseGrnId(null);
+    }
+    useEffect(() => {
+        if (mode === 'create' && initialChooseGoodsGrnId) {
+            reduxDispatch(clearInitialChooseGoodsGrn());
+        }
+    }, [mode, initialChooseGoodsGrnId, reduxDispatch]);
 
     // Validation state
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
@@ -166,7 +188,15 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     const handleCancel = () => {
         resetFormState();
         if (isCreateMode) {
-            void router.replace('/dispatch');
+            if (returnToCaller) {
+                if (router.canGoBack()) {
+                    void router.back();
+                } else {
+                    void router.replace('/(tabs)/dispatch');
+                }
+            } else {
+                void router.replace('/dispatch');
+            }
         } else {
             // The steps of an edit replace each other, so the dispatch's page is one step back. (Two backs left it too.)
             void router.back();
@@ -875,12 +905,16 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
 
             <ChooseGoodsSheet
                 isVisible={showGoodsSheet}
-                onClose={() => setShowGoodsSheet(false)}
+                onClose={() => {
+                    setShowGoodsSheet(false);
+                    setInitialOpenGrnId(null);
+                }}
                 onSelect={handleGoodsPick}
                 customerId={header.customer_id}
                 currentLotId={currentItem.grnItems_id === '' ? undefined : currentItem.grnItems_id}
                 addedLotIds={addedLotIds}
                 keepLotIds={keepLotIds}
+                initialOpenGrnId={initialOpenGrnId}
                 onLeftForGrn={() => {
                     reopenGoodsSheet.current = true;
                 }}

@@ -32,8 +32,9 @@ jest.mock('@/store/hooks', () => {
     },
   };
 });
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+  useRouter: () => ({ push: mockPush, back: jest.fn() }),
   router: { push: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => ({}),
 }));
@@ -129,11 +130,14 @@ describe('the period', () => {
   it('asks for the last 120 days, and for 240 days once that period is chosen on the chip', async () => {
     const user = await open();
     expect(dashboard.mock.calls).toEqual([[days('2026-06-15')]]);
-    expect(status()).toBe('15/06/26 – 12/10/26 · Last updated 10:00 am');
+    expect(status()).toBe('Last updated 10:00 am');
+    expect(screen.getAllByText(/15\/06\/26 – 12\/10\/26/i)).toHaveLength(1);
 
     await user.press(screen.getByRole('button', { name: 'Period: Last 120 days. Change' }));
     await user.press(screen.getByText('Last 240 days'));
-    await statusIs('15/02/26 – 12/10/26 · Last updated 10:00 am');
+    await screen.findByLabelText('In 15/02/26 – 12/10/26');
+    await statusIs('Last updated 10:00 am');
+    expect(screen.getAllByText(/15\/02\/26 – 12\/10\/26/i)).toHaveLength(1);
     expect(dashboard.mock.calls).toEqual([[days('2026-06-15')], [days('2026-02-15')]]);
     expect(screen.queryByText('Last 120 days')).not.toBeOnTheScreen();
   });
@@ -141,7 +145,7 @@ describe('the period', () => {
   it('shows the five figures, the daily averages and the recent activity of the answer', async () => {
     await open();
     expect(texts()).toEqual(
-      expect.arrayContaining(['GRNs', 'Dispatches', 'Pending orders', 'Active customers', 'Total stock', 'Period averages', 'LATEST ACTIVITY (ANY DATE)'])
+      expect.arrayContaining(['GRNs', 'Dispatches', 'Open orders', 'Active customers', 'Total stock', 'Period averages', 'LATEST ACTIVITY (ANY DATE)'])
     );
     // Over the 120 days of 15/06/26 to 12/10/26, not over the 2 days (GRNs) and 1 day (dispatches) that had events:
     // 5 GRNs / 120 = 0.04 and 1 dispatch / 120 = 0.008: not zero, and too small for one decimal, so "<0.1" and
@@ -159,13 +163,13 @@ describe('the period', () => {
         .getAllByRole('header')
         .map(node => (node.props.accessibilityLabel as string | undefined) ?? [node.props.children].flat().join(''));
     expect(headers()).toEqual(['Operations dashboard', 'In 15/06/26 – 12/10/26', 'Right now', 'Period averages', 'Latest activity (any date)']);
-    // The facility whose figures these are, under the title, and read out as such.
-    expect(screen.getByText('Riverside Cold Storage')).toBeOnTheScreen();
+    // The facility whose figures these are, under the title, and read out as such, wrapping up to 2 lines (WH-502).
+    expect(screen.getByText('Riverside Cold Storage')).toHaveProp('numberOfLines', 2);
     expect(screen.getByLabelText('Facility: Riverside Cold Storage')).toBeOnTheScreen();
     // Each group's figures are under its own heading.
     const shown = texts();
     const at = (words: string) => shown.indexOf(words);
-    const order = ['IN 15/06/26 – 12/10/26', 'GRNs', 'Dispatches', 'RIGHT NOW', 'Pending orders', 'Active customers', 'Total stock'].map(at);
+    const order = ['IN 15/06/26 – 12/10/26', 'GRNs', 'Dispatches', 'RIGHT NOW', 'Open orders', 'Active customers', 'Total stock'].map(at);
     expect(order.every((position, index) => position >= 0 && (index === 0 || position > order[index - 1]))).toBe(true);
     expect(shown).not.toContain('Recent activity');
 
@@ -188,10 +192,12 @@ describe('the period', () => {
   it('with no activity offers "Show last 420 days", which asks for those days, until that period is chosen', async () => {
     dashboard.mockResolvedValue(answer([]) as never);
     const user = await open();
-    expect(status()).toBe('15/06/26 – 12/10/26 · Last updated 10:00 am');
+    expect(status()).toBe('Last updated 10:00 am');
+    expect(screen.getByLabelText('In 15/06/26 – 12/10/26')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Show last 420 days' })).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Show last 420 days' }));
-    await statusIs('19/08/25 – 12/10/26 · Last updated 10:00 am');
+    await screen.findByLabelText('In 19/08/25 – 12/10/26');
+    await statusIs('Last updated 10:00 am');
     expect(dashboard.mock.calls).toEqual([[days('2026-06-15')], [days('2025-08-19')]]);
     expect(screen.queryByRole('button', { name: 'Show last 420 days' })).not.toBeOnTheScreen();
   });
@@ -220,16 +226,30 @@ describe('the figures: no total weight', () => {
   /** The tiles row by row, each by its label: a row is the parent of its tiles. */
   const rows = () => {
     const byRow = new Map<TestInstance, string[]>();
-    for (const tile of tiles()) byRow.set(tile.parent!, [...(byRow.get(tile.parent!) ?? []), (tile.props.accessibilityLabel as string).replace(/: .*$/, '')]);
+    for (const tile of tiles()) byRow.set(tile.parent!, [...(byRow.get(tile.parent!) ?? []), (tile.props.accessibilityLabel as string).replace(/^[^ ]+ (.*), opens .*$/, '$1')]);
     return [...byRow.values()];
   };
 
-  it('"Right now" has three tiles, pending orders, active customers and total stock; the 5,400.5 kg of the answer is nowhere', async () => {
+  it('"Right now" has three tiles, open orders, active customers and total stock; the 5,400.5 kg of the answer is nowhere', async () => {
     phone(1);
     await open();
 
-    expect(spoken()).toEqual(['GRNs: 12', 'Dispatches: 7', 'Pending orders: 3', 'Active customers: 5', 'Total stock: 1,200']);
+    expect(spoken()).toEqual([
+      '12 GRNs, opens GRN activity',
+      '7 Dispatches, opens Dispatch activity',
+      '3 Open orders, opens Orders',
+      '5 Active customers, opens Customers',
+      '1,200 Total stock, opens Stock summary',
+    ]);
+    for (const tile of tiles()) expect(tile.props.accessibilityRole).toBe('button');
     expect(tiles().map(tile => tile.queryAll(node => node.type === 'Icon')[0].props.name)).toEqual([
+      'chevron-right',
+      'chevron-right',
+      'chevron-right',
+      'chevron-right',
+      'chevron-right',
+    ]);
+    expect(tiles().map(tile => tile.queryAll(node => node.type === 'Icon')[1].props.name)).toEqual([
       'package-down',
       'truck-delivery-outline',
       'clipboard-list-outline',
@@ -248,20 +268,19 @@ describe('the figures: no total weight', () => {
     for (const fontScale of [1, 1.2]) {
       phone(fontScale);
       await open();
-      expect(rows()).toEqual([['GRNs', 'Dispatches'], ['Pending orders', 'Active customers', 'Total stock']]);
+      expect(rows()).toEqual([['GRNs', 'Dispatches'], ['Open orders', 'Active customers', 'Total stock']]);
       await screen.unmount();
       forgetQueries();
     }
   });
 
-  it('above 1.2 times the text size puts two across: total stock alone in a second row, at the width of one tile', async () => {
+  it('above 1.2 times the text size puts two across: total stock alone in a second row at full width without an empty cell', async () => {
     for (const fontScale of [1.3, 2]) {
       phone(fontScale);
       await open();
-      expect(rows()).toEqual([['GRNs', 'Dispatches'], ['Pending orders', 'Active customers'], ['Total stock']]);
-      // The short row is filled out by an empty cell, so the lone tile is not stretched across the screen.
+      expect(rows()).toEqual([['GRNs', 'Dispatches'], ['Open orders', 'Active customers'], ['Total stock']]);
       const lastRow = tiles().at(-1)!.parent!;
-      expect(elements(lastRow).length).toBe(2);
+      expect(elements(lastRow).length).toBe(1);
       await screen.unmount();
       forgetQueries();
     }
@@ -270,7 +289,7 @@ describe('the figures: no total weight', () => {
   it('on a tablet all three share one row, a third of the width each', async () => {
     phone(1, 800);
     await open();
-    expect(rows()).toEqual([['GRNs', 'Dispatches'], ['Pending orders', 'Active customers', 'Total stock']]);
+    expect(rows()).toEqual([['GRNs', 'Dispatches'], ['Open orders', 'Active customers', 'Total stock']]);
     expect(elements(tiles().at(-1)!.parent!).length).toBe(3);
   });
 
@@ -388,5 +407,30 @@ describe('a refused dashboard', () => {
     expect(dashboard).not.toHaveBeenCalled();
     expect(screen.getByText('Administrators and supervisors only')).toBeOnTheScreen();
     expect(screen.getByText('This report is available to administrators and supervisors only.')).toBeOnTheScreen();
+  });
+});
+
+describe('interactive KPI tile routes and period carryover (WH-502)', () => {
+  it('opens each target list from its tile and keeps the chosen period in reportPrefs', async () => {
+    const store = makeStore();
+    const user = await open(store);
+
+    await user.press(screen.getByRole('button', { name: 'Period: Last 120 days. Change' }));
+    await user.press(screen.getByText('Last 240 days'));
+    await screen.findByLabelText('In 15/02/26 – 12/10/26');
+
+    const routes: [string, string][] = [
+      ['12 GRNs, opens GRN activity', '/reports/grn-activity'],
+      ['7 Dispatches, opens Dispatch activity', '/reports/dispatch-activity'],
+      ['3 Open orders, opens Orders', '/(tabs)'],
+      ['5 Active customers, opens Customers', '/customers'],
+      ['1,200 Total stock, opens Stock summary', '/reports/stock-summary'],
+    ];
+    for (const [label, expectedRoute] of routes) {
+      await user.press(screen.getByRole('button', { name: label }));
+      expect(mockPush).toHaveBeenLastCalledWith(expectedRoute);
+    }
+    expect(mockPush).toHaveBeenCalledTimes(5);
+    expect(Object.values(store.getState().reportPrefs.byScope).map(entry => entry.period)).toEqual([{ preset: 'last240' }]);
   });
 });

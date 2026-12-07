@@ -18,8 +18,8 @@
  */
 
 import { createLogger } from '@/utils/logger';
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { View, Text, StyleSheet, RefreshControl } from 'react-native';
+import React, { useState, useEffect, useCallback, useLayoutEffect, useRef, useMemo } from 'react';
+import { View, Text, RefreshControl } from 'react-native';
 
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { ActivityIndicator } from 'react-native-paper';
@@ -30,11 +30,11 @@ import { ListSkeleton } from '@/components/skeletons';
 
 // Types and utilities
 import {
-  FlattenedItem,
+  type FlattenedItem,
   flattenSections,
   getItemType,
   DEFAULT_LIST_CONFIG,
-  SectionData,
+  type SectionData,
 } from './types';
 
 // Services
@@ -42,7 +42,7 @@ import {
   getDispatchListWithItems,
   getAssignedCustomerDispatchList,
   CUSTOMER_DISPATCH_MAX,
-  Dispatch,
+  type Dispatch,
 } from '@/services/dispatch-service';
 
 // Components
@@ -61,7 +61,8 @@ import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
-import PrintJobsBottomSheet, { PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
+import PrintJobsBottomSheet, { type PrintJobsBottomSheetRef } from '@/components/PrintJobsBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { printDispatchRange, printFailureMessage } from '@/services/print-service';
 import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
@@ -73,12 +74,14 @@ import { DISPATCH_FILTERS } from '@/features/filters/configs';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 import { formatSectionDate } from '@/utils/formatters';
 
 // Theme
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
+import { fontWeight, layout, radius, space, typography, trackedText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
 import { FAB_CLEARANCE } from '@/components/ui/Fab';
@@ -220,7 +223,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   }, []);
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
-  const fetchDispatches = useCallback(async (offset: number = 0, append: boolean = false, fresh: boolean = false) => {
+  const fetchDispatches = useCallback(async (offset = 0, append = false, fresh = false) => {
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify([request, customerId ?? null]);
     try {
@@ -284,7 +287,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // whose callback changes while the screen is focused, which would count a filter
   // change as a return to the screen and load twice.
   const fetchDispatchesRef = useRef(fetchDispatches);
-  fetchDispatchesRef.current = fetchDispatches;
+  useLayoutEffect(() => {
+    fetchDispatchesRef.current = fetchDispatches;
+  });
   // The list is mounted by its screen, so it starts focused; a blur says otherwise.
   const screenFocusedRef = useRef(true);
   const blurredRef = useRef(false);
@@ -299,7 +304,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       return;
     }
     setCurrentOffset(0);
-    fetchDispatches(0, false);
+    void fetchDispatches(0, false);
   }, [fetchDispatches]);
 
   // A real return to the screen (after a blur, e.g. back from an edit) loads once.
@@ -312,7 +317,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         const fresh = !changedWhileHiddenRef.current;
         blurredRef.current = false;
         changedWhileHiddenRef.current = false;
-        fetchDispatchesRef.current(0, false, fresh);
+        void fetchDispatchesRef.current(0, false, fresh);
       }
       return () => {
         screenFocusedRef.current = false;
@@ -328,13 +333,13 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
     // The offset stays until the answer sets it: a failed refresh keeps the rows, and the offset after them.
-    fetchDispatches(0, false, true);
+    void fetchDispatches(0, false, true);
   }, [fetchDispatches]);
 
   const handleLoadMore = useCallback(() => {
     if (!isLoadingMore && hasMore && !isLoading) {
       setLoadMoreFailed(false);
-      fetchDispatches(currentOffset, true);
+      void fetchDispatches(currentOffset, true);
     }
   }, [isLoadingMore, hasMore, isLoading, currentOffset, fetchDispatches]);
 
@@ -459,9 +464,10 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         onToggle={handleCardToggle}
         words={words}
         onViewGRN={handleViewGRN}
+        showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, handleViewGRN, canPrint, handlePrint, open, handleCardToggle, words, offlineUpdatedAt]);
+  }, [handleDispatchPress, handleViewGRN, canPrint, handlePrint, open, handleCardToggle, words, offlineUpdatedAt, sortedByNumber]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {
@@ -503,6 +509,13 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // RENDER
   // ============================================================================
 
+  const showsSkeleton = isLoading && dispatches.length === 0;
+  const showsRows = !showsSkeleton && dispatches.length > 0;
+  const showsLoadError = !showsSkeleton && dispatches.length === 0 && loadError;
+  useReloadWhenVerified(showsLoadError, handleRefresh);
+  // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
+  const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
+
   // The header, search field and filter bar are shown in every state, so a
   // search or filter can always be changed or cleared.
   const header = (
@@ -518,61 +531,65 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         nounPlural: 'dispatches',
         disabled: dispatches.length === 0,
       }}
+      onSearchInUseChange={scrollAway.onSearchInUseChange}
     />
   );
-
-  const showsSkeleton = isLoading && dispatches.length === 0;
-  const showsLoadError = !showsSkeleton && dispatches.length === 0 && loadError;
-  useReloadWhenVerified(showsLoadError, handleRefresh);
+  // Under the header, in view while it is away: the capped-history note (also over the empty state), and a failed
+  // refresh of the dispatches on screen.
+  const between = (
+    <>
+      {!showsSkeleton && !showsLoadError ? historyNote : null}
+      {/* A refresh failed: the dispatches loaded before stay, with Try again (§14.9) */}
+      {showsRows && refreshError ? (
+        <StaleListStrip
+          title={translate('lists.dispatch.staleTitle')}
+          text={translate('lists.dispatch.staleText', { time: formatLoadedAt(loadedAt) })}
+          retryLabel={translate('lists.dispatch.retryRefresh')}
+          onRetry={handleRefresh}
+          retrying={isRefreshing}
+          testID="dispatch-stale-strip"
+        />
+      ) : null}
+    </>
+  );
 
   let content: React.ReactNode;
   if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
     content = <ListSkeleton count={5} metricsCount={3} />;
-  } else if (dispatches.length > 0) {
+  } else if (showsRows) {
     content = (
-      <>
-        {historyNote}
-        {/* A refresh failed: the dispatches loaded before stay, with Try again (§14.9) */}
-        {refreshError ? (
-          <StaleListStrip
-            title={translate('lists.dispatch.staleTitle')}
-            text={translate('lists.dispatch.staleText', { time: formatLoadedAt(loadedAt) })}
-            retryLabel={translate('lists.dispatch.retryRefresh')}
-            onRetry={handleRefresh}
-            retrying={isRefreshing}
-            testID="dispatch-stale-strip"
-          />
-        ) : null}
       <View style={styles.listHold}>
-      <FlashList
-        ref={listRef}
-        data={flattenedData}
-        // Re-sorted lists must not stay anchored on the row that was on top before.
-        maintainVisibleContentPosition={{ disabled: true }}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        getItemType={getItemType}
-        extraData={{ canPrint, handlePrint, handleDispatchPress, open, words, offlineUpdatedAt }}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            colors={[t.brand.tint]}
-            tintColor={t.brand.tint}
-            progressBackgroundColor={t.surface.card}
-          />
-        }
-        onEndReached={handleEndReached}
-        onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
-        ListHeaderComponent={listHeader}
-        ListFooterComponent={ListFooter}
-        showsVerticalScrollIndicator={false}
-      />
+        <FlashList
+          ref={listRef}
+          data={flattenedData}
+          // Re-sorted lists must not stay anchored on the row that was on top before.
+          maintainVisibleContentPosition={{ disabled: true }}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          getItemType={getItemType}
+          extraData={{ canPrint, handlePrint, handleDispatchPress, open, words, offlineUpdatedAt, sortedByNumber }}
+          // While the header lies over the cards they start that much lower inside, so none moves.
+          contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
+          onScroll={scrollAway.onScroll}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[t.brand.tint]}
+              tintColor={t.brand.tint}
+              progressBackgroundColor={t.surface.card}
+              progressViewOffset={scrollAway.inset}
+            />
+          }
+          onEndReached={handleEndReached}
+          onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
+          ListHeaderComponent={listHeader}
+          ListFooterComponent={ListFooter}
+          showsVerticalScrollIndicator={false}
+        />
       </View>
-      </>
     );
   } else if (showsLoadError) {
     content = (
@@ -585,27 +602,29 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     );
   } else {
     content = (
-      <>
-        {historyNote}
-        <ListEmptyState
-          {...filteredEmptyProps(filters, 'dispatches')}
-          emptyIcon="truck-delivery-outline"
-          emptyTitle={translate('lists.dispatch.emptyTitle')}
-          emptySubtitle={canCreateDispatch ? translate('lists.dispatch.emptyCreator') : translate('lists.dispatch.emptyViewer')}
-          showCreateButton={canCreateDispatch}
-          createButtonLabel={translate('lists.dispatch.create')}
-          onCreatePress={handleCreateDispatch}
-        />
-      </>
+      <ListEmptyState
+        {...filteredEmptyProps(filters, 'dispatches')}
+        emptyIcon="truck-delivery-outline"
+        emptyTitle={translate('lists.dispatch.emptyTitle')}
+        emptySubtitle={canCreateDispatch ? translate('lists.dispatch.emptyCreator') : translate('lists.dispatch.emptyViewer')}
+        showCreateButton={canCreateDispatch}
+        createButtonLabel={translate('lists.dispatch.create')}
+        onCreatePress={handleCreateDispatch}
+      />
     );
   }
 
   return (
-    <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
-      {header}
+    <SheetScreen
+      ref={listAreaRef}
+      onLayout={measureKeyboardLift}
+      style={[styles.container, { marginBottom: keyboardLift }]}
+      overlays={<PrintJobsBottomSheet ref={printJobsSheetRef} />}
+    >
+      <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
       {content}
 
-      {/* Print dialog and jobs sheet */}
+      {/* Print dialog; its jobs sheet is among the overlays */}
       <PrintRangeDialog
         visible={showPrintDialog}
         onDismiss={() => setShowPrintDialog(false)}
@@ -619,8 +638,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           printJobsSheetRef.current?.open();
         }}
       />
-      <PrintJobsBottomSheet ref={printJobsSheetRef} />
-    </View>
+    </SheetScreen>
   );
 };
 

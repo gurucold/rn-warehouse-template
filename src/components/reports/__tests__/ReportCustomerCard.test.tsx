@@ -89,10 +89,14 @@ describe.each(THEMES)('report customer card in %s %s', (brand, mode) => {
     expect(hostTexts(tag).map(textOf)).toEqual([TAG.label]);
     expect(elements(content).filter(child => hostTexts(child).some(node => textOf(node) === TAG.label)).length).toBe(1);
 
-    // On a line of its own, at the left edge of the column, and never wider than it.
+    // On a line of its own, at the left edge of the column, and never wider than it; hidden from screen readers.
+    expect(tag.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(tag.props.accessibilityElementsHidden).toBe(true);
     expect(flat(tag)).toMatchObject({
       alignSelf: 'flex-start',
       maxWidth: '100%',
+    });
+    expect(flat(elements(tag)[0]!)).toMatchObject({
       backgroundColor: t.status.informative.background,
     });
   });
@@ -112,13 +116,15 @@ describe.each(THEMES)('report customer card in %s %s', (brand, mode) => {
   it('reads the same label as before, the tag last', async () => {
     await render(brand, mode, { status: TAG });
     expect(columns(A11Y_WITH_TAG).row).toHaveAccessibleName(A11Y_WITH_TAG);
+    expect(screen.queryByText(TAG.label)).toBeNull();
+    expect(screen.getByText(TAG.label, { includeHiddenElements: true })).toBeOnTheScreen();
     await screen.unmount();
 
     await render(brand, mode);
     const label = 'Apex Cold Storage Traders, Average age 353 days, 1,200 units';
     expect(columns(label).row).toHaveAccessibleName(label);
     // No tag, no tag text.
-    expect(screen.queryByText(TAG.label)).not.toBeOnTheScreen();
+    expect(screen.queryByText(TAG.label, { includeHiddenElements: true })).not.toBeOnTheScreen();
     await screen.unmount();
 
     await render(brand, mode, { status: TAG, accessibilityLabel: 'Open Apex' });
@@ -144,7 +150,7 @@ describe.each(THEMES)('report customer card in %s %s', (brand, mode) => {
     setLanguage('gu');
     await render(brand, mode, { subtitle: ['6 items', '38 GRNs'], status: TAG });
     // The tag's label sits in the content column, which holds the name and both facts too.
-    let tag = screen.getByText(TAG.label);
+    let tag = screen.getByText(TAG.label, { includeHiddenElements: true });
     while (flat(tag.parent!).flex !== 1) tag = tag.parent!;
     const content = tag.parent!;
     expect(flat(content)).toMatchObject({ flex: 1 });
@@ -195,11 +201,11 @@ describe('report customer card, a long name or a large text size', () => {
     expect((await layoutOf({ title: SHORT })).valueUnderName).toBe(false);
   });
 
-  it('moves the value under the name at 1.3 times the text size, the name on up to four lines', async () => {
+  it('moves the value under the name at 1.3 times the text size, the name on up to three lines', async () => {
     atTextSize(1.3);
     expect(await layoutOf({ title: SHORT })).toEqual({
       valueUnderName: true,
-      titleLines: 4,
+      titleLines: 3,
       // The label still has the whole name and the figure, read once.
       label: `${SHORT}, Average age 353 days, 1,200 units`,
       shares: true,
@@ -218,14 +224,14 @@ describe('report customer card, a long name or a large text size', () => {
     atTextSize(fontScale);
     const layout = await layoutOf({ title: SHORT });
     expect(layout.valueUnderName).toBe(under);
-    expect(layout.titleLines).toBe(under ? 4 : 2);
+    expect(layout.titleLines).toBe(under ? 3 : 2);
   });
 
   it('moves the value under a name longer than 28 characters at any text size, in Gujarati too', async () => {
     expect([...LONG].length).toBeGreaterThan(28);
     expect(await layoutOf({ title: LONG })).toEqual({
       valueUnderName: true,
-      titleLines: 4,
+      titleLines: 3,
       label: `${LONG}, Average age 353 days, 1,200 units`,
       shares: true,
       shareInsideRow: false,
@@ -237,53 +243,48 @@ describe('report customer card, a long name or a large text size', () => {
   });
 });
 
-describe('report customer card, the share button under a stacked card', () => {
+describe('report customer card, the share button stays at row end when stacked (WH-502)', () => {
   const SHORT = 'Apex Cold Storage Traders';
-  const { space, iconSize, touchTarget } = jest.requireActual('@/theme/tokens');
+  const { space, touchTarget } = jest.requireActual('@/theme/tokens');
 
-  /** The row, the share button (host views), the line holding the button, and the card around both. */
+  /** The row, the share button (host views), the slot holding the button, and the card around both. */
   async function shareParts() {
     await render('orange', 'light', { title: SHORT, subtitle: ['6 items', '38 GRNs'], onShare: jest.fn() });
     const row = screen.getAllByRole('button').find(node => String(node.props.accessibilityLabel).startsWith(SHORT))!;
     const share = screen.getByRole('button', { name: `Share PDF for ${SHORT}` });
-    const line = share.parent!;
-    const card = line.parent!;
+    const slot = share.parent!;
+    const card = slot.parent!;
     const facts = screen.getByText('6 items · 38 GRNs');
-    return { row, share, line, card, facts };
+    return { row, share, slot, card, facts };
   }
 
-  it('stacked: the share icon sits a small gap under the facts, its full touch area below the row', async () => {
+  it('stacked: keeps the touchTarget share button at the end of the row on the same horizontal row, with no shareBelow second row', async () => {
     atTextSize(1.3);
-    const { row, share, line, card, facts } = await shareParts();
-    // The facts are the last line of the row's content; the row and the share line are the card's two parts.
+    const { row, share, slot, card, facts } = await shareParts();
     expect(row.queryAll(node => node === facts).length).toBe(1);
-    expect(card.queryAll(node => node === row).length).toBe(1);
     expect(row.queryAll(node => node === share).length).toBe(0);
+    expect(card.queryAll(node => node === row).length).toBe(1);
+    expect(card.children).toHaveLength(2);
+    expect(flat(card).flexDirection).toBe('row');
+    expect(flat(card).alignItems).toBe('stretch');
 
-    // No stretched spacer between the facts and the share line.
-    for (const part of [card, line]) {
-      const style = flat(part);
-      expect(style.flex).toBeUndefined();
-      expect(style.flexGrow).toBeUndefined();
-      expect(style.minHeight).toBeUndefined();
-      expect(style.height).toBeUndefined();
-      expect(style.paddingTop ?? 0).toBe(0);
-      expect(style.marginTop ?? 0).toBe(0);
-    }
+    // No second-row shareBelow wrapper and no extra vertical padding around the slot.
+    const slotStyle = flat(slot);
+    expect(slotStyle.flexGrow).toBeUndefined();
+    expect(slotStyle.height).toBeUndefined();
+    expect(slotStyle.paddingTop ?? 0).toBe(0);
+    expect(slotStyle.marginTop ?? 0).toBe(0);
+    expect(slotStyle.paddingBottom ?? 0).toBe(0);
+    expect(slotStyle.justifyContent).toBe('center');
+    expect(slotStyle.paddingRight).toBe(space.sm);
 
-    // Facts to the icon: the row's bottom padding plus the space above the icon in its button.
-    const rowStyle = flat(row);
-    const button = flat(share);
-    const aboveIcon = ((button.height as number) - iconSize.lg) / 2;
-    const rowBottom = (rowStyle.paddingBottom ?? rowStyle.paddingVertical ?? rowStyle.padding ?? 0) as number;
-    expect(rowBottom + aboveIcon).toBeLessThanOrEqual(space.sm);
-
-    // The touch area is still a full target, all of it under the row (they never overlap) and inside its line.
-    const slop = share.props.hitSlop ?? {};
-    expect((button.height as number) + (slop.top ?? 0) + (slop.bottom ?? 0)).toBeGreaterThanOrEqual(touchTarget);
-    expect(button.width).toBe(touchTarget);
-    expect(slop.top ?? 0).toBe(0);
-    expect(flat(line).paddingBottom).toBeGreaterThanOrEqual(slop.bottom ?? 0);
+    // The row takes the free width while keeping its vertical padding; share stays a full touchTarget square.
+    expect(flat(row).flex).toBe(1);
+    expect(flat(row).paddingRight).toBe(0);
+    expect(flat(row).paddingVertical).toBe(space.md);
+    expect(flat(row).paddingBottom).toBeUndefined();
+    expect(flat(share)).toMatchObject({ width: touchTarget, height: touchTarget });
+    expect(share.props.hitSlop).toBeUndefined();
   });
 
   it('side by side: the share button keeps its full square target and the row its padding', async () => {

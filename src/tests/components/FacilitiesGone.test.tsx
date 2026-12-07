@@ -56,7 +56,9 @@ it('tags a facility that is no longer listed Unavailable and does not open it by
   await render(<FacilitiesScreen />);
   await flush();
   expect(openFacility).not.toHaveBeenCalled();
-  expect(screen.getByTestId(`facility-status-${DEV.origin}`)).toHaveTextContent('Unavailable');
+  expect(screen.queryByText('Unavailable')).toBeNull();
+  expect(screen.getByTestId(`facility-status-${DEV.origin}`, { includeHiddenElements: true })).toHaveTextContent('Unavailable');
+  expect(screen.getByTestId(`facility-${DEV.origin}`)).toHaveAccessibleName(/Unavailable/);
 });
 
 it('still opens the sole approved facility by itself when it is listed', async () => {

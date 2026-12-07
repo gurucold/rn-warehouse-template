@@ -162,6 +162,21 @@ export interface DispatchFormState {
    * were last read again (D5). Null for a form that is not made from an order. Not changed by editing the lines.
    */
   orderLots?: Record<string, OrderLotAsk> | null;
+  /**
+   * One-shot GRN id to auto-expand in ChooseGoodsSheet when opening step 2 from a GRN's "Create dispatch" button (WH-481).
+   * Cleared on customer change, resetForm, or consumption on step 2.
+   */
+  initialChooseGoodsGrnId?: string | null;
+  /**
+   * Customer id pre-filled by the calling screen (`prepareCreateForCustomer`, WH-481 / WH-498).
+   * Step 1 counts `header.customer_id` as user-entered only when it differs from this value.
+   */
+  prefilledCustomerId?: string | null;
+  /**
+   * True when the create-mode wizard was launched from another screen (GRN details or Order page via
+   * `prepareCreateForCustomer`, WH-481 / WH-498) so Back from step 1 and Close/Discard unwind back to the caller.
+   */
+  returnToCaller?: boolean;
 }
 
 // ============================================================================

@@ -75,7 +75,7 @@ const STATEMENT = {
   figures: { invoices_amount: 1000, not_invoiced_left: 0, not_invoiced_in_store: 0 },
   lots_without_rate: 0,
   unlinked_paid_amount: null,
-  left: [],
+  left: [{ gr_id: 'g1', gr_no: 'A0001', bags: 10, amount: 1000 }],
   in_store: [],
   invoices: [],
 };
@@ -130,4 +130,16 @@ it('offers no Share PDF while the figures have not come', async () => {
   await waitFor(() => expect(getCustomerStatement).toHaveBeenCalled());
   expect(screen.queryByLabelText('Share PDF')).not.toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Share PDF' })).not.toBeOnTheScreen();
+});
+
+it('hides Share PDF once loaded with 0 rows (WH-502)', async () => {
+  jest.mocked(getCustomerStatement).mockResolvedValue({
+    success: true,
+    message: '',
+    data: { ...STATEMENT, left: [], in_store: [], invoices: [] },
+  } as never);
+  await render(<StatementScreen />);
+  await screen.findByText('Green Valley Traders');
+  expect(screen.queryByRole('button', { name: 'Share PDF' })).not.toBeOnTheScreen();
+  expect(iconNames()).not.toContain('file-pdf-box');
 });

@@ -1,6 +1,6 @@
 /** Gujarati text: invoice. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { invoice as source } from '../en/invoice';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const invoice: Translation<typeof source> = {
   // Words used on several invoice screens
@@ -28,7 +28,6 @@ export const invoice: Translation<typeof source> = {
     // The same words as baseAndTax (WH-104).
     beforeTax: 'ટેક્સ પહેલાં',
     totalAmount: 'કુલ રકમ',
-    percent: '{{value}}%',
     gst: 'GST',
     pan: 'PAN',
     loadingInvoice: 'ઇન્વૉઇસ લોડ થઈ રહ્યું છે…',
@@ -88,7 +87,6 @@ export const invoice: Translation<typeof source> = {
     grnChangeA11y: 'આવક પાવતી {{number}}. આવક પાવતી બદલો',
     grnPlaceholder: 'આવક પાવતી શોધો અને પસંદ કરો',
     viewGrnDetails: 'આવક પાવતીની વિગતો જુઓ',
-    searchGrns: 'આવક પાવતી શોધો',
     grnChangedWarning: 'આવક પાવતી બદલાઈ છે. આઇટમ હવે નવી આવક પાવતીમાંથી આવે છે.',
     changeGrnTitle: 'આવક પાવતી બદલવી છે?',
     changeGrnMessage:
@@ -167,6 +165,12 @@ export const invoice: Translation<typeof source> = {
     colQty: 'નંગ',
     // Draft for the owner's wording review (tweak 2026-10-19): the line table scrolls sideways.
     swipeHint: 'વધુ જોવા માટે ટેબલને બાજુમાં સરકાવો',
+    // WH-511 (Design): one form for both; {{count}} is a count (Gujarati digits). The customer is વેપારી, as everywhere
+    // (consistency.gu; Design's draft said ગ્રાહકને, and the existing word wins by Design's standing rule).
+    otherCustomerDispatches: {
+      one: 'આ આવક પાવતીની {{count}} જાવક બીજા વેપારીને ગઈ છે; તે આ ઇન્વૉઇસમાં નથી.',
+      other: 'આ આવક પાવતીની {{count}} જાવક બીજા વેપારીને ગઈ છે; તે આ ઇન્વૉઇસમાં નથી.',
+    },
     // Placeholder of an (all lines) field when the lines do not all have the same rate.
     mixed: 'જુદા જુદા',
     allDispatches: 'બધી જાવક',
@@ -317,6 +321,8 @@ export const invoice: Translation<typeof source> = {
     totalUnmatched: 'સર્વર પ્રમાણે કુલ રકમ {{current}} છે. તેની રકમો જોવા ઇન્વૉઇસ ફરી ખોલો.',
     // Gujarati draft (glossary): the rates changed after the invoice was opened; the lines now show the new ones.
     ratesChanged: 'આ ઇન્વૉઇસ ખોલ્યા પછી દર બદલાયા છે. નવી રકમો તપાસો.',
+    // WH-511 (Design): {{dispatch}} is the dispatch number (an identifier, 0-9).
+    dispatchLineChanged: 'જાવક {{dispatch}} આ ઇન્વૉઇસ શરૂ કર્યા પછી બદલાઈ છે. ઇન્વૉઇસ બંધ કરી ફરી શરૂ કરો.',
   },
   // The dialog after an invoice is saved
   success: {
@@ -411,33 +417,25 @@ export const invoice: Translation<typeof source> = {
     detailsNotAvailable: 'વિગતો ઉપલબ્ધ નથી',
     totalA11y: 'કુલ {{amount}}',
     taxA11y: 'ટેક્સ {{amount}}',
-    notSetA11y: 'સેટ નથી',
     callA11y: '{{name}} ને ફોન કરો, {{mobile}}',
     emailA11y: '{{name}}ને ઇમેઇલ કરો, {{email}}',
     linkedGrn: 'જોડાયેલી આવક પાવતી',
     opensGrnHint: 'આવક પાવતી ખોલે છે',
     reference: 'સંદર્ભ',
-    financialSummary: 'રકમનો સારાંશ',
-    financialYearValue: 'નાણાકીય વર્ષ {{year}}',
+    grnDate: 'આવક પાવતીની તારીખ',
     lineItems: 'આઇટમ',
     noLineItems: 'કોઈ આઇટમ નથી',
-    noLineItemsText: 'આ ઇન્વૉઇસમાં ગણેલી આઇટમ અહીં દેખાશે.',
     noLineItemsLong: 'આ ઇન્વૉઇસમાં કોઈ આઇટમ નથી. તેમાં ગણેલી આઇટમ અહીં દેખાશે.',
     loadingItems: 'આઇટમ લોડ થઈ રહી છે…',
-    itemsSummary: 'આઇટમનો સારાંશ',
-    totalItems: 'કુલ આઇટમ',
-    totalDispatchQty: 'જાવકના કુલ નંગ',
-    dispatchQty: 'જાવકના નંગ',
-    grnQty: 'આવકના નંગ',
   },
   breakdown: {
     chargesBreakdown: 'રકમનો હિસાબ',
     savedAmounts: 'ઇન્વૉઇસમાં સચવાયેલી રકમ',
-    percentOfTotalA11y: 'કુલના {{percent}}%',
     relatedDocuments: 'સંબંધિત દસ્તાવેજ',
     grns: 'આવક પાવતી',
     dispatches: 'જાવક',
-    viewDispatchA11y: 'જાવક {{number}} જુઓ',
+    dispatchRow: 'જાવક {{number}} · {{date}}',
+    reasonLine: '{{label}}: {{reason}}',
   },
   // A line item and its dispatches on the details screen
   // The Items tab of an invoice as one table (InvoiceLineItemsTab)

@@ -460,16 +460,19 @@ describe('status tags', () => {
 
   it('the card shows "Low stock" only when told, and says it in the header label', async () => {
     await show(baseProps({ stock: 10, lowStock: isLowStock(10, 100) }));
-    expect(screen.getByText('Low stock')).toBeOnTheScreen();
+    expect(screen.queryByText('Low stock')).toBeNull();
+    expect(screen.getByText('Low stock', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(header()).toHaveAccessibleName(/, Low stock$/);
 
     await show(baseProps({ stock: 65, lowStock: isLowStock(65, 100) }));
-    expect(screen.queryByText('Low stock')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Low stock', { includeHiddenElements: true })).not.toBeOnTheScreen();
   });
 
   it('an out-of-stock item: "Out of stock" tag, muted icon, no value, GRNs "dispatched"', async () => {
     await show(baseProps({ packaging: null, stock: 0, total: undefined, outOfStock: true, grnCount: 1 }));
-    for (const text of ['Out of stock', '1 GRN dispatched']) expect(screen.getByText(text)).toBeOnTheScreen();
+    expect(screen.queryByText('Out of stock')).toBeNull();
+    expect(screen.getByText('Out of stock', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('1 GRN dispatched')).toBeOnTheScreen();
     expect(screen.queryByText('units')).not.toBeOnTheScreen();
     expect(icons('cube-off-outline')).toHaveLength(1);
     expect(header()).toHaveAccessibleName('Example Potatoes, 1 GRN dispatched, Out of stock');

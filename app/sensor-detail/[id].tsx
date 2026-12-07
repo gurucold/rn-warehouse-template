@@ -34,6 +34,7 @@ import { KeyValueCell } from '@/components/fiori/KeyValueCell';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DetailSkeleton } from '@/components/skeletons/DetailSkeleton';
 import { ErrorStateView } from '@/components/ErrorBoundary';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { SensorHistoryChart, formatHumidity, formatTemperature } from '@/components/sensors/SensorHistoryChart';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
@@ -553,7 +554,14 @@ const SensorDetailScreen: React.FC = () => {
         title: device?.device_name || tr('sensors.sensor'),
         headerTitle: () => (
           <View style={styles.headerTitleBox}>
-            <Text style={styles.headerTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
+            <Text
+              style={styles.headerTitle}
+              numberOfLines={2}
+              accessibilityRole="header"
+              maxFontSizeMultiplier={1.5}
+              // Where the page can be pulled, the title's actions menu runs the same refresh (WH-519).
+              {...(device && deviceQuery.phase !== 'loading' ? listRefreshAccessibility(() => { void onRefresh(); }) : null)}
+            >
               {device?.device_name || tr('sensors.sensor')}
             </Text>
             {device?.location ? (

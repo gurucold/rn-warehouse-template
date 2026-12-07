@@ -1,6 +1,6 @@
 /** Gujarati text: auth. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { auth as source } from '../en/auth';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const auth: Translation<typeof source> = {
   signIn: 'લૉગિન કરો',
@@ -197,6 +197,7 @@ export const auth: Translation<typeof source> = {
     phoneNote: 'તમારા કોલ્ડ સ્ટોરેજમાં નોંધાયેલો મોબાઇલ નંબર નાખો.',
     codeTitle: 'કોલ્ડ સ્ટોરેજનો કોડ નાખો',
     codeLead: 'કોલ્ડ સ્ટોરેજનો ૬ અંકનો કોડ નાખો, નંબર',
+    incompleteMessage: 'કોલ્ડ સ્ટોરેજના કોડના બધા ૬ અંક નાખો.',
     changeFacility: 'બીજું કોલ્ડ સ્ટોરેજ પસંદ કરો',
     changeFacilityHint: 'કોલ્ડ સ્ટોરેજની યાદી પર પાછા જાય છે',
     couldNotSignInTitle: 'લૉગિન થઈ શક્યું નથી',

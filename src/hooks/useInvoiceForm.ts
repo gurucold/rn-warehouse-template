@@ -464,6 +464,8 @@ export function useInvoiceForm({ mode, step }: UseInvoiceFormOptions): UseInvoic
                 customer_name: loaded.customer_name,
                 gr_id: loaded.gr_id,
                 gr_no: loaded.gr_no,
+                // WH-511: the new GRN's dispatches to another customer, which the Items step names.
+                other_customer_dispatches: loaded.other_customer_dispatches,
               },
           items: result.data.items,
           grId,
@@ -952,6 +954,18 @@ export function useInvoiceForm({ mode, step }: UseInvoiceFormOptions): UseInvoic
         }
         report(t(failedTitleKey), message, { reloadLines: true });
         return { success: false, error: message, reloadLines: true };
+      }
+      // WH-511: the server names the dispatch line it refused (deleted, for another customer, or of another GRN since the form
+      // was read). Nothing was saved. Without a number to name, today's message below stays.
+      if (refusal?.reason === REFUSAL.DISPATCH_LINE_CHANGED) {
+        const lineId = refusalString(refusal, 'disp_trl_id');
+        const dispatchNo = refusalString(refusal, 'dispatch_no')
+          ?? store.getState().invoiceForm.items.find((line) => lineId !== undefined && line.disp_trl_id === lineId)?.dispatch_no;
+        if (dispatchNo) {
+          const message = t('invoice.refusal.dispatchLineChanged', { dispatch: formatIdentifier(dispatchNo) });
+          report(t(failedTitleKey), message);
+          return { success: false, error: message };
+        }
       }
       if (refusal?.reason === REFUSAL.STALE_RECORD && !isCreateMode) {
         // D1: someone else changed the invoice. The screen asks "Keep editing" or "Open it again"; the form is not touched.

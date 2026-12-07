@@ -1,10 +1,11 @@
 /**
  * InvoiceHeroHeader: object page header for an invoice (style guide §13.8).
  *
- * On the invoice's card colour (documentTint.invoice): the Imported and
- * Cancelled tags, then the key facts as label over figure in the GRN card's
- * type and the tint's text colours: the total on its own row, then items and
- * tax side by side (tax goes below only when one of the two does not fit its
+ * On the invoice's card colour (documentTint.invoice): the Imported tag, then
+ * the key facts as label over figure in the GRN card's type and the tint's
+ * text colours: the total on its own row (a cancelled invoice's with the
+ * Cancelled tag beside it, never struck through), then items and tax side by
+ * side (tax goes below only when one of the two does not fit its
  * half). The number, date and customer are on the card's tab above it, the
  * screen's heading.
  */
@@ -15,7 +16,7 @@ import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatInvoiceAmount } from '@/utils/invoiceCalculations';
-import { formatCount, formatNumber } from '@/utils/formatters';
+import { formatNumber } from '@/utils/formatters';
 import { t } from '@/i18n';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { ImportedTag } from '@/components/ui/ImportedTag';
@@ -27,7 +28,7 @@ interface InvoiceHeroHeaderProps {
   total_items: number;
   total_amount: number;
   tax_amount: number;
-  /** The invoice is cancelled (migration 134): a Cancelled tag above the facts, for staff and customers. */
+  /** The invoice is cancelled (migration 134): a Cancelled tag beside the total, for staff and customers. */
   cancelled?: boolean;
   /** Imported from the previous system (migration 191): an Imported tag above the facts. */
   imported?: boolean;
@@ -79,8 +80,15 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   containerCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   factsCompact: { gap: space.xs },
-  cancelledTag: { marginTop: space.sm },
+  // The figure, and beside it what is said about it; the tag goes below when the two do not fit.
+  valueRow: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: space.sm },
+  importedTag: { marginTop: space.sm },
 });
+
+/** The summary's "Cancelled" tag; also the folded summary's band (WH-478). */
+export function InvoiceCancelledTag() {
+  return <StatusTag status="negative" label={t('invoice.cancel.tag')} icon="cancel" testID="invoice-cancelled-tag" />;
+}
 
 // ============================================================================
 // COMPONENT
@@ -110,7 +118,7 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
       key: 'items',
       label: t('common.items'),
       value: formatNumber(safeItems),
-      a11y: formatCount(safeItems, 'item'),
+      a11y: `${t('common.items')}, ${formatNumber(safeItems)}`,
     },
     {
       key: 'tax',
@@ -120,10 +128,18 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
     },
   ];
 
-  const renderFact = (fact: Fact, style?: ViewStyle) => (
-    <View key={fact.key} style={style} accessible accessibilityLabel={fact.a11y}>
+  // A cancelled invoice's total has the Cancelled tag beside it, read with the total as one element.
+  const renderFact = (fact: Fact, style?: ViewStyle, tagged = false) => (
+    <View key={fact.key} style={style} accessible accessibilityLabel={tagged ? `${fact.a11y}, ${t('invoice.cancel.tag')}` : fact.a11y}>
       <Text style={styles.factLabel} numberOfLines={1} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.label}</Text>
-      <Text style={styles.factValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.value}</Text>
+      <View style={styles.valueRow}>
+        <Text style={styles.factValue} maxFontSizeMultiplier={HEADER_TEXT_CAP}>{fact.value}</Text>
+        {tagged ? (
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <InvoiceCancelledTag />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 
@@ -131,19 +147,13 @@ export const InvoiceHeroHeader: React.FC<InvoiceHeroHeaderProps> = ({
     // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
     <View style={[styles.container, compact && styles.containerCompact]} collapsable={false}>
       {imported && (
-        <View style={styles.cancelledTag}>
+        <View style={styles.importedTag}>
           <ImportedTag testID="invoice-imported-tag" />
         </View>
       )}
 
-      {cancelled && (
-        <View style={styles.cancelledTag}>
-          <StatusTag status="negative" label={t('invoice.cancel.tag')} icon="cancel" testID="invoice-cancelled-tag" />
-        </View>
-      )}
-
-      <View style={[styles.facts, compact && styles.factsCompact, !imported && !cancelled && styles.factsFirst]}>
-        {renderFact(total)}
+      <View style={[styles.facts, compact && styles.factsCompact, !imported && styles.factsFirst]}>
+        {renderFact(total, undefined, cancelled)}
         <View style={[styles.pair, compact && styles.pairCompact]}>
           {pair.map(fact => renderFact(fact, styles.fact))}
         </View>

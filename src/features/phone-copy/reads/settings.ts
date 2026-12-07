@@ -46,10 +46,17 @@ export async function readDocumentNumbering(q: CopyReader): Promise<Row | null> 
   return { success: true, rules };
 }
 
-/** `get_gst_details`: the details as the feed sends them (the body of the answer, without `success`). */
+/**
+ * `get_gst_details`: its `data`. The feed's `gst_details` row is `{ data }` (backend "sync GST details"); `bills_allowed`
+ * is not in it and comes from its own row. Null when the copy cannot say whether the details are saved: the server is
+ * then asked, and nothing reads a missing answer as "not saved" (WH-517).
+ */
 export async function readGstDetails(q: CopyReader): Promise<Row | null> {
   refuse(q, ['admin'], 'the GST details');
-  return body(q, 'gst_details');
+  const data = pick(await body(q, 'gst_details'), 'data') as Row | null;
+  if (typeof data?.saved !== 'boolean') return null;
+  const allowed = await readBillsAllowed(q);
+  return allowed === null ? data : { ...data, bills_allowed: allowed };
 }
 
 /** `can_make_bills`: `{ allowed }`, or null when the copy has none. */

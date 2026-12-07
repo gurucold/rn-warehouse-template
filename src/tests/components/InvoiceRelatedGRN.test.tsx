@@ -98,7 +98,7 @@ it('retains the legacy nested GRN number and UUID navigation', async () => {
 it('does not invent a navigation target from the printed number when the UUID is absent', async () => {
   await openBreakdown({ gr_no: 'IRP05' });
   // The breakdown is drawn (so a missing link is not a page that never loaded).
-  expect(await screen.findByText('Charges breakdown')).toBeOnTheScreen();
+  expect(await screen.findByRole('header', { name: 'Charges breakdown' })).toBeOnTheScreen();
   expect(grnLinks(true)).toHaveLength(0);
   expect(router.push).not.toHaveBeenCalled();
 });

@@ -7,6 +7,7 @@ import { View } from 'react-native';
 import { t as tr } from '@/i18n';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { layout, space } from '@/theme/tokens';
+import { PullableState } from '@/components/common/documentRefresh';
 import { NeedsConnectionLine } from './NeedsConnectionLine';
 
 const makeStyles = () => ({
@@ -15,9 +16,12 @@ const makeStyles = () => ({
 
 export const SectionNeedsConnection: React.FC<{ testID: string }> = ({ testID }) => {
   const styles = useThemedStyles(makeStyles);
+  // On a details screen the tab can still be pulled (WH-490).
   return (
-    <View style={styles.box}>
-      <NeedsConnectionLine testID={testID} text={tr('components.offlineRead.screenNeedsConnection')} icon />
-    </View>
+    <PullableState>
+      <View style={styles.box}>
+        <NeedsConnectionLine testID={testID} text={tr('components.offlineRead.screenNeedsConnection')} icon />
+      </View>
+    </PullableState>
   );
 };

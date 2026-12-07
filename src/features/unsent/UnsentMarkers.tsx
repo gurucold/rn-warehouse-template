@@ -86,13 +86,21 @@ const makeStyles = (t: ThemeTokens) => ({
   lineInset: { paddingHorizontal: space.lg },
 });
 
-/** Design 2.2: a footnote at the bottom of a card or row, icon and words, never a tag. Nothing when there is no marker. */
-export function UnsentFootnote({ marker, testID, inline = false, text }: { marker: Marker | null; testID: string; inline?: boolean; text?: string }) {
+/**
+ * Design 2.2: a footnote at the bottom of a card or row, icon and words, never a tag. Nothing when there is no marker.
+ * `saidByRow`: the card's own label already says these words, so the footnote is no stop of its own for a screen reader.
+ */
+export function UnsentFootnote({ marker, testID, inline = false, text, saidByRow = false }: { marker: Marker | null; testID: string; inline?: boolean; text?: string; saidByRow?: boolean }) {
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
   if (marker === null) return null;
   return (
-    <View style={[styles.footnote, inline && styles.footnoteInline]} testID={testID}>
+    <View
+      style={[styles.footnote, inline && styles.footnoteInline]}
+      importantForAccessibility={saidByRow ? 'no-hide-descendants' : 'auto'}
+      accessibilityElementsHidden={saidByRow}
+      testID={testID}
+    >
       <Icon name="cloud-upload-outline" size={iconSize.sm} color={tokens.status.informative.text} importantForAccessibility="no" />
       <Text style={styles.footnoteText}>{text ?? markerText(marker)}</Text>
     </View>

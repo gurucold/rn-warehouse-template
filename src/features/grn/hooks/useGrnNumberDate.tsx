@@ -186,14 +186,14 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   const numberLocked = !isCreateMode && !editingUnsent;
 
   // The number's button, by state (design: grn-header-number-date.md 2.1).
-  let numberPart: Pick<StepHeaderIdLineProps, 'numberText' | 'onNumberPress' | 'numberLabel' | 'numberIcon' | 'numberLoadingLabel' | 'numberLocked' | 'numberHint'>;
+  let numberPart: Pick<StepHeaderIdLineProps, 'numberText' | 'onNumberPress' | 'numberLabel' | 'numberLoadingLabel' | 'numberLocked' | 'numberHint'>;
   if (numberPending) {
     numberPart = { numberText: tr('offline.offlineNew.numberPending') };
   } else if (isCreateMode && isGeneratingNumber) {
     numberPart = { numberLoadingLabel: tr('grn.header.gettingNumber') };
   } else if (!number) {
     numberPart = canEditNumber
-      ? { numberText: tr('grn.header.enterNumber'), onNumberPress: openNumberDialog, numberLabel: tr('grn.header.enterNumber'), numberIcon: 'pencil-outline' }
+      ? { numberText: tr('grn.header.enterNumber'), onNumberPress: openNumberDialog, numberLabel: tr('grn.header.enterNumber') }
       : {};
   } else {
     numberPart = canEditNumber

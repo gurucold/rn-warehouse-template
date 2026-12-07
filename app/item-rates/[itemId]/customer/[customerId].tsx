@@ -15,6 +15,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { ListSkeletonCard } from '@/components/list/ListSkeletonCard';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { Button } from '@/components/ui/Button';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { historyPath, knownDeactivated } from '@/features/item-pricing/contract';
@@ -122,7 +123,14 @@ export default function CustomerRatePage() {
           title: customerName ? t('pricing.customerRate.title', { customer: customerName }) : itemTitle,
           headerTitle: () => (
             <View style={styles.titles}>
-              <Text style={styles.title} accessibilityRole="header" numberOfLines={2} maxFontSizeMultiplier={1.5}>
+              <Text
+                style={styles.title}
+                accessibilityRole="header"
+                numberOfLines={2}
+                maxFontSizeMultiplier={1.5}
+                // Where the page can be pulled, the title's actions menu runs the same refresh (WH-519).
+                {...(itemRates ? listRefreshAccessibility(() => { void onPull(); }) : null)}
+              >
                 {customerName ? t('pricing.customerRate.title', { customer: customerName }) : itemTitle}
               </Text>
               <Text style={styles.subtitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>{itemTitle}</Text>

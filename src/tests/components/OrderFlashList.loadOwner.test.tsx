@@ -156,8 +156,8 @@ it('loads a change made while hidden once on the return as a new first page, and
 
 it('reads "Recently dispatched" again, quietly, on a real return to the list and on a pull to refresh', async () => {
   await render(<OrderFlashList />);
-  // The list header holds the offline "Last updated" line (when offline) and the section: its props are the triggers.
-  const recent = () => (list().props.ListHeaderComponent.props.children[1].props as { refreshTrigger: number; quietRefreshTrigger: number });
+  // The list footer holds the page footer and then the section (WH-497, below the open orders): its props are the triggers.
+  const recent = () => (list().props.ListFooterComponent.props.children[1].props as { refreshTrigger: number; quietRefreshTrigger: number });
   expect(recent()).toMatchObject({ refreshTrigger: 0, quietRefreshTrigger: 0 });
 
   // Away (a dispatch is made from an order) and back: the section is told to read again, without a loading state.

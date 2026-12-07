@@ -80,6 +80,9 @@ describe('one word per idea', () => {
       'leave': 'leaving a screen (છોડી દો, like the other leave buttons) and leaving a facility (નીકળો: going out of a place, glossary)',
       'in stock': 'the status (સ્ટોકમાં છે) and the label beside a number (સ્ટોકમાં)',
       'grn': 'the bottom tab (આવક) and a narrow column (also આવક since the wording review); the full name is આવક પાવતી',
+      // Only dispatch.details.table.stackedGrn (આવક {{number}}); the other keys keep આવક પાવતી. Design ruled 2026-12-06 (WH-488): the
+      // glossary row "GRN in a narrow column or chip: આવક, આવક નં." applies, because the stacked Items cell is the narrow column.
+      'grn {{number}}': 'the stacked dispatch Items cell (આવક, a narrow column: glossary) and the full name elsewhere (આવક પાવતી)',
       'order': 'a customer order and the sort order (ક્રમ)',
       'invoices': 'the bottom tab only is બિલ: glossary',
       'recent': 'agrees with a different noun in each place',

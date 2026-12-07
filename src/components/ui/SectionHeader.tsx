@@ -7,7 +7,7 @@
  * - Uppercase section title in footnote, text.secondary (style guide §13.6)
  * - Optional count badge
  * - Optional action button (text or icon)
- * - 44pt touch targets for buttons
+ * - Buttons are at least touchTarget tall
  * - Accessibility support
  */
 
@@ -17,7 +17,6 @@ import {
   Text,
   Pressable,
   ViewStyle,
-  Insets,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
@@ -33,13 +32,6 @@ import {
   trackedText,
 } from '@/theme/tokens';
 import { localizeDigits, t as tr } from '@/i18n';
-
-/** Visual height of a text action; the touch area is padded to touchTarget. */
-const TEXT_BUTTON_HEIGHT = 28;
-const TEXT_BUTTON_HIT_SLOP: Insets = {
-  top: (touchTarget - TEXT_BUTTON_HEIGHT) / 2,
-  bottom: (touchTarget - TEXT_BUTTON_HEIGHT) / 2,
-};
 
 // ============================================================================
 // TYPES
@@ -156,7 +148,6 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
             accessibilityRole="button"
             accessibilityState={{ disabled: !!action.disabled }}
             accessibilityLabel={action.accessibilityLabel || action.label}
-            hitSlop={TEXT_BUTTON_HIT_SLOP}
           >
             <Text style={styles.buttonText}>{action.label}</Text>
           </Pressable>
@@ -210,7 +201,6 @@ export const SectionFooter: React.FC<SectionFooterProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          hitSlop={TEXT_BUTTON_HIT_SLOP}
         >
           <Text style={styles.buttonText}>{leftAction.label}</Text>
         </Pressable>
@@ -229,7 +219,6 @@ export const SectionFooter: React.FC<SectionFooterProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          hitSlop={TEXT_BUTTON_HIT_SLOP}
         >
           <Text style={styles.buttonText}>{rightAction.label}</Text>
         </Pressable>
@@ -315,7 +304,11 @@ const makeStyles = (t: ThemeTokens) => ({
   textButton: {
     flexShrink: 0,
     marginLeft: space.sm,
-    minHeight: TEXT_BUTTON_HEIGHT,
+    // A real touchTarget box (hitSlop does not grow the Android node, WH-495). The margins take back the
+    // header's own top and bottom padding, so the header is no taller for it.
+    minHeight: touchTarget,
+    marginTop: -space.lg,
+    marginBottom: -space.xs,
     paddingHorizontal: space.md,
     borderRadius: radius.button,
     alignItems: 'center' as const,
@@ -346,7 +339,7 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.text.secondary,
   },
   footerButton: {
-    minHeight: TEXT_BUTTON_HEIGHT,
+    minHeight: touchTarget,
     paddingHorizontal: space.md,
     borderRadius: radius.button,
     alignItems: 'center' as const,

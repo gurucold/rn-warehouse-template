@@ -6,11 +6,12 @@
  * with the word "estimate" that its label carries. The amounts are the server's, shown with 2 decimals.
  */
 import React from 'react';
-import { Text, View } from 'react-native';
-import { useThemedStyles } from '@/hooks/useTheme';
+import { Pressable, Text, View } from 'react-native';
+import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as tr } from '@/i18n';
 import type { DuesFigures as Figures, InvoicesBasis } from '@/services/reporting/statement-service';
-import { fontWeight, layout, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { formatCurrency, formatDateTime, formatNumber, formatSpokenDateTime } from '@/utils/formatters';
 
 /** An amount of the server's, in rupees with 2 decimals (Gujarati digits in Gujarati). */
@@ -38,7 +39,17 @@ const makeStyles = (t: ThemeTokens) => ({
   label: { ...typography.subhead, color: t.text.secondary },
   amount: { ...typography.title3, fontWeight: fontWeight.semibold, color: t.text.primary, fontVariant: ['tabular-nums' as const] },
   note: { ...typography.footnote, color: t.text.secondary },
-  warn: { ...typography.footnote, color: t.status.critical.text },
+  warnRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+  },
+  warnButton: {
+    minHeight: touchTarget,
+    borderRadius: radius.field,
+  },
+  warnPressed: { backgroundColor: t.surface.cardPressed },
+  warn: { ...typography.footnote, color: t.status.critical.text, flex: 1 },
 });
 
 interface DuesFiguresProps {
@@ -51,10 +62,15 @@ interface DuesFiguresProps {
   unlinkedPaid?: number | null;
   /** False when the age line above says when the figures were worked out (WH-305, Design 8.6 DQ2): one time on the screen. */
   showAsOf?: boolean;
+  /** Customer dues: tapping the no-rate line filters to customers with lots without a rate (WH-502). */
+  onLotsWithoutRatePress?: () => void;
 }
 
-export function DuesFigures({ figures, basis, asOf, lotsWithoutRate, unlinkedPaid, showAsOf = true }: DuesFiguresProps) {
+export function DuesFigures({ figures, basis, asOf, lotsWithoutRate, unlinkedPaid, showAsOf = true, onLotsWithoutRatePress }: DuesFiguresProps) {
   const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
+  const noRateText =
+    lotsWithoutRate > 0 ? tr('reports.statement.lotsNoRate', { count: lotsWithoutRate, value: formatNumber(lotsWithoutRate) }) : null;
   const lines: [string, number][] = [
     [invoicesLabel(basis), figures.invoices_amount],
     [tr('reports.statement.notInvoicedLeft'), figures.not_invoiced_left],
@@ -80,8 +96,24 @@ export function DuesFigures({ figures, basis, asOf, lotsWithoutRate, unlinkedPai
         <Text style={styles.label}>{tr('reports.statement.unlinkedPaid', { amount: rupees(unlinkedPaid) })}</Text>
       ) : null}
       <Text style={styles.note}>{tr('reports.statement.estimateNote')}</Text>
-      {lotsWithoutRate > 0 ? (
-        <Text style={styles.warn}>{tr('reports.statement.lotsNoRate', { count: lotsWithoutRate, value: formatNumber(lotsWithoutRate) })}</Text>
+      {noRateText ? (
+        onLotsWithoutRatePress ? (
+          <Pressable
+            style={({ pressed }) => [styles.warnRow, styles.warnButton, pressed && styles.warnPressed]}
+            onPress={onLotsWithoutRatePress}
+            accessibilityRole="button"
+            accessibilityLabel={noRateText}
+            accessibilityHint={tr('reports.dues.lotsNoRateHint')}
+          >
+            <Icon name="alert-outline" size={iconSize.sm} color={t.status.critical.text} importantForAccessibility="no" accessibilityElementsHidden />
+            <Text style={styles.warn}>{noRateText}</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.warnRow}>
+            <Icon name="alert-outline" size={iconSize.sm} color={t.status.critical.text} importantForAccessibility="no" accessibilityElementsHidden />
+            <Text style={styles.warn}>{noRateText}</Text>
+          </View>
+        )
       ) : null}
     </View>
   );

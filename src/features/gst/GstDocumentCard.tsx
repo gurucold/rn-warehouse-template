@@ -2,7 +2,8 @@
  * The GST facts of an invoice document on its details screen (WH-151): the type, the document made together with it (a
  * two-document save), the place of supply, the tax split and the numbers it was made with. Every figure is the server's
  * (`get_invoice_data` header: doc_type, linked_invoice, gst); nothing is worked out here. Shown for the five types on a
- * backend with migration 173, except that an 'invoice' has no tax facts and shows only its type.
+ * backend with migration 173, except that an 'invoice' has no tax facts and shows only its type. The page leaves the card
+ * and its section out when the invoice has neither GST facts nor a linked document (`hasGstContent`, WH-487).
  */
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -15,12 +16,14 @@ import { formatInvoiceAmount } from '@/utils/invoiceCalculations';
 import { formatIdentifier, t as tr } from '@/i18n';
 import { invoiceLabelOf } from '@/utils/invoiceLabel';
 import { asDocType, docTypeKey } from '@/features/gst/docType';
+import { flatCardEdge } from '@/components/common/DocumentContent';
 import { stateNameOf } from '@/features/gst/indianStates';
 import type { InvoiceDetail } from '@/services/invoice-service';
 
 const makeStyles = (t: ThemeTokens) =>
   StyleSheet.create({
-    card: { backgroundColor: t.surface.card, borderRadius: radius.card, marginBottom: space.md, overflow: 'hidden', ...t.shadow[2] },
+    // Flat under the document's tabs, as every other Overview card.
+    card: { backgroundColor: t.surface.card, borderRadius: radius.card, marginBottom: space.md, overflow: 'hidden', ...flatCardEdge(t) },
     body: { padding: space.lg, gap: space.sm },
     tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
     row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
@@ -42,6 +45,9 @@ interface Props {
   onOpenLinked?: (invoiceId: string) => void;
 }
 
+/** Whether the invoice has anything for the GST section: GST facts, or the other document of a pair. */
+export const hasGstContent = (header: Props['header']): boolean => Boolean(header.gst) || Boolean(header.linked_invoice);
+
 export function GstDocumentCard({ header, onOpenLinked }: Props) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -49,9 +55,10 @@ export function GstDocumentCard({ header, onOpenLinked }: Props) {
   const gst = header.gst ?? null;
   const linked = header.linked_invoice ?? null;
 
-  const rows: Array<{ key: string; label: string; value: string }> = [];
+  const rows: { key: string; label: string; value: string }[] = [];
   if (gst) {
-    const place = gst.place_of_supply?.name || stateNameOf(gst.place_of_supply?.code ?? null);
+    const named = gst.place_of_supply?.name;
+    const place = named !== undefined && named !== null && named !== '' ? named : stateNameOf(gst.place_of_supply?.code ?? null);
     if (place) rows.push({ key: 'place', label: tr('gst.detail.placeOfSupply'), value: place });
     if (gst.tax_head === 'cgst_sgst') {
       const cgst = amount(gst.cgst_amount);

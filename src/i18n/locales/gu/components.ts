@@ -58,6 +58,7 @@ export const components: Translation<typeof source> = {
     title: 'કંઈક ખોટું થયું',
     message: 'ઍપમાં સમસ્યા આવી અને આ સ્ક્રીન બતાવી શકાઈ નથી. ફરી પ્રયાસ કરો. આવું વારંવાર થાય તો ઍપ ફરી ચાલુ કરો.',
     retryHint: 'સ્ક્રીન ફરી લોડ કરે છે',
+    goToOrders: 'ઑર્ડરની યાદી પર જાઓ',
   },
   featureError: {
     grn: {
@@ -376,7 +377,6 @@ export const components: Translation<typeof source> = {
     deleteThisTitle: 'આ {{entity}} ડિલીટ કરીએ?',
     deleteMessage: 'તે બધા માટે નીકળી જશે. આ પાછું ફેરવી શકાશે નહીં.',
     deleteEntity: '{{entity}} ડિલીટ કરો',
-    printEntity: '{{entity}} પ્રિન્ટ કરો',
     grn: {
       deleteNumberedTitle: 'આવક પાવતી {{number}} ડિલીટ કરવી છે?',
       deleteThisTitle: 'આ આવક પાવતી ડિલીટ કરવી છે?',
@@ -399,6 +399,8 @@ export const components: Translation<typeof source> = {
   contact: {
     call: '{{name}}ને ફોન કરો, {{phone}}',
     email: '{{name}}ને ઇમેઇલ કરો, {{email}}',
+    callFailed: 'આ ફોનથી કૉલ થઈ શકતો નથી. નંબર સ્ક્રીન પર છે.',
+    emailFailed: 'આ ફોનમાં ઇમેઇલ ઍપ નથી. સરનામું સ્ક્રીન પર છે.',
   },
   notes: {
     remarks: 'નોંધ',
@@ -528,7 +530,6 @@ export const components: Translation<typeof source> = {
   },
   progress: {
     label: 'પ્રગતિ, {{percent}}%',
-    segmented: 'ભાગ પ્રમાણે પ્રગતિ',
   },
   tabBar: {
     tabWithBadge: '{{label}}, {{count}} બાકી',

@@ -74,6 +74,7 @@ const mockForm = {
   validationErrors: {},
   heldBags: {} as Record<string, number>,
   isCreateMode: true,
+  returnToCaller: false,
   isChanged: false,
   isSaving: false,
   isCheckingAnswer: false,
@@ -95,7 +96,7 @@ const mockForm = {
 };
 
 const mockProps: {
-  indicator?: { onStepPress: (step: number) => unknown; backOnFirstStep?: { hasData: boolean } };
+  indicator?: { onStepPress: (step: number) => unknown; onCancel?: () => void; backOnFirstStep?: { hasData: boolean } };
   swipe?: { onSwipeRight: () => unknown; onSwipeLeft: () => unknown };
   goods?: { onSelect: (grn: GRNDetailHeader, lot: GRNDetailItem) => unknown };
 } = {};
@@ -232,7 +233,9 @@ beforeEach(() => {
   mockForm.items = [];
   mockForm.heldBags = {};
   mockForm.isCreateMode = true;
+  mockForm.returnToCaller = false;
   mockForm.isChanged = false;
+  jest.mocked(router.canGoBack).mockReturnValue(true);
   mockForm.navigateToStep.mockImplementation(async () => true);
   back = installHardwareBack();
   showHandlers = [];
@@ -881,5 +884,42 @@ describe('the X of an edited dispatch, the line on screen', () => {
 
     expect(mockForm.updateFormItem).toHaveBeenCalledTimes(1);
     expect(asksBeforeX()).toBe(false);
+  });
+});
+
+describe('cancelling from step 2 in create mode (WH-481)', () => {
+  it('when returnToCaller is true and router.canGoBack() is true, resets form and calls router.back()', async () => {
+    mockForm.returnToCaller = true;
+    jest.mocked(router.canGoBack).mockReturnValue(true);
+    await mount(<DispatchItemsStep mode="create" />);
+
+    await call(() => indicator().onCancel!());
+
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('when returnToCaller is true and router.canGoBack() is false, resets form and falls back to /(tabs)/dispatch', async () => {
+    mockForm.returnToCaller = true;
+    jest.mocked(router.canGoBack).mockReturnValue(false);
+    await mount(<DispatchItemsStep mode="create" />);
+
+    await call(() => indicator().onCancel!());
+
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/dispatch');
+  });
+
+  it('when returnToCaller is false, resets form and replaces to /dispatch', async () => {
+    mockForm.returnToCaller = false;
+    await mount(<DispatchItemsStep mode="create" />);
+
+    await call(() => indicator().onCancel!());
+
+    expect(mockForm.resetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith('/dispatch');
   });
 });

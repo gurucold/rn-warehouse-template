@@ -8,7 +8,8 @@
  *   busy line     over the filter bar's bottom edge while new results load with rows on screen
  *
  * It is shown in every state of the list, so a search or filter can always be
- * changed or cleared: while loading, on an error and when nothing matches.
+ * changed or cleared: while loading, on an error and when nothing matches. On the
+ * four list tabs it scrolls away over rows on screen (`ScrollAwayHeader`, WH-441).
  */
 import React from 'react';
 import { Pressable, View } from 'react-native';
@@ -55,6 +56,8 @@ export interface FilteredListHeaderProps {
   onRefresh?: () => void;
   /** Shown between the title row and the search field. */
   children?: React.ReactNode;
+  /** Told whether the search field has the focus or text (ListSearchField `onInUseChange`); a header that scrolls away stays then (WH-441). */
+  onSearchInUseChange?: (inUse: boolean) => void;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -70,7 +73,7 @@ const makeStyles = (t: ThemeTokens) => ({
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
 
-export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children }: FilteredListHeaderProps) {
+export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, onSearchInUseChange }: FilteredListHeaderProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const countable = FILTER_CONFIGS[config.listKey];
@@ -114,6 +117,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           onSearch={filters.setSearch}
           placeholder={config.search.placeholder}
           loading={loading}
+          onInUseChange={onSearchInUseChange}
         />
       ) : null}
       {countable && (config.fields.length > 0 || config.sort) ? (

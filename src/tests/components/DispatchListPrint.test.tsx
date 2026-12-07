@@ -26,6 +26,21 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
+// The REAL ReanimatedSwipeable, which also records each mounted row's props. A drag cannot be made under Jest, so a row is
+// opened by calling the open callback the library fires after one (a closed row's Print action is hidden from a screen reader, WH-513).
+const mockSwipeables: { onSwipeableWillOpen: () => void }[] = [];
+jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
+  const mockReact = require('react');
+  const Actual = jest.requireActual('react-native-gesture-handler/ReanimatedSwipeable').default;
+  return {
+    __esModule: true,
+    default: mockReact.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+      const slot = mockReact.useRef(mockSwipeables.length);
+      mockSwipeables[slot.current] = props as unknown as { onSwipeableWillOpen: () => void };
+      return mockReact.createElement(Actual, { ...props, ref });
+    }),
+  };
+});
 let mockPrinting = true;
 jest.mock('@/hooks/useCapability', () => ({ useCapability: () => mockPrinting }));
 const mockFetch = jest.fn();
@@ -97,6 +112,7 @@ async function renderList() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSwipeables.length = 0;
   mockFetch.mockReset();
   mockRole = 'staff';
   mockPrinting = true;
@@ -110,12 +126,16 @@ afterEach(() => {
 });
 
 const user = userEvent.setup({ delay: 0 });
-const printAction = (n: number) => screen.queryAllByLabelText(`Print Dispatch DD000${n}`);
+// The action is drawn behind a closed row but hidden from a screen reader (WH-513): a check that it is offered or not must also see the hidden one.
+const printAction = (n: number, hidden = true) => screen.queryAllByLabelText(`Print Dispatch DD000${n}`, { includeHiddenElements: hidden });
 // The print dialog is open while its own Print button is on the screen.
 const dialogPrint = () => screen.queryByRole('button', { name: 'Print' });
 const openPrint = async (n: number) => {
-  // The swipe's action sits behind a closed swipe (a pointer press does not reach it in Jest), so a tap on it is the host's click.
-  await act(async () => { printAction(n)[0].props.onClick({}); });
+  // The row is swiped open first, as a person does (the library's open callback), which brings its Print action into a screen reader's reach.
+  // A pointer press does not reach the action in Jest, so a tap on it is the host's click.
+  await act(async () => { mockSwipeables[n - 1].onSwipeableWillOpen(); });
+  const action = await screen.findByLabelText(`Print Dispatch DD000${n}`);
+  await act(async () => { action.props.onClick({}); });
   await screen.findByRole('button', { name: 'Print' });
 };
 const pressDialogPrint = () => user.press(screen.getByRole('button', { name: 'Print' }));
@@ -227,5 +247,18 @@ describe('screen-reader Refresh (WH-220)', () => {
     await fireEvent(title[0], 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
     expect(jest.mocked(getDispatchListWithItems).mock.calls.length).toBe(before + 1);
     mockFilters.sort = { field: 'disp_no', order: 'desc' };
+  });
+});
+
+describe('screen readers (WH-513)', () => {
+  it('a closed card hides its Print action from a screen reader, and swiping the card open brings it back', async () => {
+    await renderList();
+    expect(printAction(1, false)).toHaveLength(0);
+    expect(printAction(1).length).toBeGreaterThan(0);
+
+    await act(async () => { mockSwipeables[0].onSwipeableWillOpen(); });
+    expect(printAction(1, false).length).toBeGreaterThan(0);
+    // Only the card that was swiped.
+    expect(printAction(2, false)).toHaveLength(0);
   });
 });

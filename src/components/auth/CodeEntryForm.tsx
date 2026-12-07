@@ -18,6 +18,7 @@ import {
   Platform,
   ScrollView,
   Pressable,
+  AccessibilityInfo,
 } from 'react-native';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,10 +37,10 @@ import {
   trackedText,
 } from '@/theme/tokens';
 
-import { showAlert } from '@/utils/alert';
+import { useInlineError } from '@/hooks/useInlineError';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, normalizeDigits, t as tr } from '@/i18n';
-import type { TextInputRef } from '@/types/nativeRefs';
+import type { ScrollViewRef, TextInputRef } from '@/types/nativeRefs';
 
 export const CODE_LENGTH = 6;
 
@@ -98,6 +99,26 @@ export function CodeEntryForm({
   const styles = useThemedStyles(makeStyles);
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = rateLimit.countdown;
+  // "Verify code" pressed with fewer than six digits: told in the same line as a refusal.
+  const { error: shortCode, showError: showShortCode, clearError: clearShortCode } = useInlineError();
+  const codeError = shortCode ?? refusal;
+
+  // The line under the boxes stays in view when the keyboard shortens the screen: it is scrolled to when it is
+  // drawn and when the visible height changes. Its top wins when it is taller than what is left.
+  const scrollRef = useRef<ScrollViewRef | null>(null);
+  const viewportHeightRef = useRef(0);
+  const errorPlaceRef = useRef<{ y: number; height: number } | null>(null);
+  const revealError = () => {
+    const place = errorPlaceRef.current;
+    if (!place || viewportHeightRef.current === 0) return;
+    const bottomInView = place.y + place.height + space.md - viewportHeightRef.current;
+    scrollRef.current?.scrollTo({ y: Math.max(0, Math.min(place.y, bottomInView)), animated: false });
+  };
+
+  // Android reads the line as a live region; iOS has none.
+  useEffect(() => {
+    if (refusal && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(refusal);
+  }, [refusal]);
 
   useEffect(() => {
     // Start countdown timers
@@ -119,9 +140,12 @@ export function CodeEntryForm({
 
   const submit = (code: string) => {
     if (code.length !== CODE_LENGTH) {
-      showAlert(tr('auth.otp.incompleteTitle'), tr('auth.otp.incompleteMessage'));
+      showShortCode(tr(facilityMade ? 'auth.facilityCode.incompleteMessage' : 'auth.otp.incompleteMessage'));
+      // A line already drawn is not laid out again, and may have been scrolled away.
+      revealError();
       return;
     }
+    clearShortCode();
     // One submit per code: the button must not be followed by the sixth-digit timer.
     if (autoSubmitTimerRef.current) {
       clearTimeout(autoSubmitTimerRef.current);
@@ -135,6 +159,7 @@ export function CodeEntryForm({
     const numericValue = normalizeDigits(value).replace(/[^0-9]/g, '').slice(0, CODE_LENGTH);
     setOtpCode(numericValue);
     setFocusedIndex(numericValue.length);
+    clearShortCode();
 
     if (autoSubmitTimerRef.current) {
       clearTimeout(autoSubmitTimerRef.current);
@@ -166,6 +191,7 @@ export function CodeEntryForm({
       setExpiryTimer(300); // Reset to 5 minutes
       setOtpCode('');
       setFocusedIndex(0);
+      clearShortCode();
     }
   };
 
@@ -208,6 +234,11 @@ export function CodeEntryForm({
         keyboardVerticalOffset={Platform.OS === 'ios' ? space.md : 0}
       >
         <ScrollView
+          ref={scrollRef}
+          onLayout={event => {
+            viewportHeightRef.current = event.nativeEvent.layout.height;
+            if (codeError) revealError();
+          }}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: insets.bottom + space.max },
@@ -273,18 +304,24 @@ export function CodeEntryForm({
               )}
             </View>
 
-            {refusal ? (
+            {codeError ? (
               <View
                 style={styles.messageStrip}
                 accessible={true}
                 accessibilityRole="alert"
-                accessibilityLabel={refusal}
+                accessibilityLabel={codeError}
                 accessibilityLiveRegion="polite"
                 testID="code-refusal"
+                onLayout={event => {
+                  // Measured in `content`, which starts at the top of the scrolled area.
+                  const { y, height } = event.nativeEvent.layout;
+                  errorPlaceRef.current = { y, height };
+                  revealError();
+                }}
               >
                 <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
                 <View style={styles.messageStripContent}>
-                  <Text style={styles.messageStripTitle}>{refusal}</Text>
+                  <Text style={styles.messageStripTitle}>{codeError}</Text>
                 </View>
               </View>
             ) : null}

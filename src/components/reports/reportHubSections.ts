@@ -4,15 +4,16 @@
  *   pinned      the reports this account pinned, in the order it pinned them
  *   recent      up to three reports it opened last, most recent first, none of them pinned
  *   stock, movement, financial, operations
- *               every report it may open, by the registry's category, in registry order
+ *               every other report it may open, by the registry's category, in registry order
  *
- * A section with no report is left out. A stored id that the registry does not know, or
+ * Each report is listed once. A section with no report is left out. A stored id that the registry does not know, or
  * that names a report this role may not open, is skipped (and does not count toward the
  * three recent ones): the stored lists outlive a role change and an app update.
  */
 import { backendHasFeature } from '@/config/backendFeatures';
 import { canOpenScreen } from '@/config/roles';
 import type { FacilityCapabilities } from '@/config/facilityCapabilities';
+import { matchesSearch, searchTerms } from '@/features/filters/searchMatch';
 import { REPORTS, reportById, type ReportCategory, type ReportDefinition } from '@/features/reports/reportRegistry';
 
 export type ReportHubSectionId = 'pinned' | 'recent' | ReportCategory;
@@ -53,6 +54,18 @@ function openable(role: string | null | undefined, ids: readonly string[], capab
   return reports;
 }
 
+/** The sections while the tab is searched: no Pinned or Recent, and every report the role may open whose name matches. */
+export function reportHubSearchSections(
+  role: string | null | undefined,
+  search: string,
+  capabilities?: FacilityCapabilities
+): ReportHubSection[] {
+  const terms = searchTerms(search);
+  return reportHubSections(role, [], [], capabilities)
+    .map((section) => ({ id: section.id, reports: section.reports.filter((report) => matchesSearch(terms, [report.title])) }))
+    .filter((section) => section.reports.length > 0);
+}
+
 export function reportHubSections(
   role: string | null | undefined,
   pinned: readonly string[],
@@ -63,12 +76,15 @@ export function reportHubSections(
   const recentReports = openable(role, recent, capabilities)
     .filter((report) => !pinnedReports.includes(report))
     .slice(0, HUB_RECENT_LIMIT);
+  const listedAbove = [...pinnedReports, ...recentReports];
   const sections: ReportHubSection[] = [
     { id: 'pinned', reports: pinnedReports },
     { id: 'recent', reports: recentReports },
     ...CATEGORIES.map((category) => ({
       id: category,
-      reports: REPORTS.filter((report) => report.category === category && mayOpenReport(role, report, capabilities)),
+      reports: REPORTS.filter(
+        (report) => report.category === category && !listedAbove.includes(report) && mayOpenReport(role, report, capabilities)
+      ),
     })),
   ];
   return sections.filter((section) => section.reports.length > 0);

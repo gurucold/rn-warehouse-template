@@ -21,16 +21,16 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  LayoutAnimation,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { animateExpand } from '@/utils/layoutMotion';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 import { formatDate, formatSpokenDate, formatCount } from '@/utils/formatters';
 import { t as translate, formatIdentifier } from '@/i18n';
 import type { RecentDispatchedOrder } from '@/types/dispatch.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
-  fontWeight,
   iconSize,
   layout,
   radius,
@@ -143,6 +143,10 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.footnote,
     color: t.text.secondary,
   },
+  // Holds the tag where it was: the full width of the attribute stack.
+  statusTagSlot: {
+    alignSelf: 'stretch' as const,
+  },
   statusTag: {
     marginTop: space.xs,
   },
@@ -185,6 +189,7 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const reduceMotion = useReducedMotion();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const hasItems = dispatch.items && dispatch.items.length > 0;
@@ -194,9 +199,9 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
   const dateLabel = formatDate(dispatch.disp_date);
 
   const handleToggleExpand = useCallback(() => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateExpand(reduceMotion);
     setIsExpanded(prev => !prev);
-  }, []);
+  }, [reduceMotion]);
 
   // One combined label for the row (guide §11.3)
   const accessibilityDescription = [
@@ -270,7 +275,10 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
           <View style={styles.attributeStack}>
             <Text style={styles.quantityValue}>{bagsLabel}</Text>
             <Text style={styles.itemCountText}>{itemsLabel}</Text>
-            <StatusTag status="positive" label={translate('lists.order.statusDispatched')} style={styles.statusTag} />
+            {/* The card's own label says the status, so the tag adds no stop for a screen reader. */}
+            <View style={styles.statusTagSlot} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status="positive" label={translate('lists.order.statusDispatched')} style={styles.statusTag} />
+            </View>
           </View>
         </View>
       </Pressable>
@@ -300,7 +308,7 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
           accessibilityState={{ expanded: isExpanded }}
         >
           <Text style={styles.expandButtonText}>
-            {isExpanded ? translate('lists.recent.hideItems') : translate('lists.recent.showItems', { items: itemsLabel })}
+            {isExpanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
           </Text>
           <Icon
             name={isExpanded ? 'chevron-up' : 'chevron-down'}

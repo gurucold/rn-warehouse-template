@@ -5,6 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tanstackQuery from '@tanstack/eslint-plugin-query';
 import testingLibrary from 'eslint-plugin-testing-library';
 import jest from 'eslint-plugin-jest';
+import pressableNeedsLabel from './scripts/eslint-rules/pressable-needs-label.mjs';
 
 
 // Style guide guard (docs/STYLE_GUIDE.md §2 and §16): UI code takes colours, type and
@@ -234,6 +235,13 @@ export default [
     ignores: [...CODE_GUIDE_IGNORES, ...CLASS_COMPONENT_BOUNDARIES],
     plugins: { 'code-guide': codeGuidePlugin },
     rules: { 'code-guide/no-class-components': 'warn' },
+  },
+  {
+    // WH-271: every pressable carries a testID or an accessibilityLabel (or a labelled child, or accessible={false} for a backdrop).
+    files: CODE_GUIDE_FILES,
+    ignores: CODE_GUIDE_IGNORES,
+    plugins: { 'a11y-local': { rules: { 'pressable-needs-label': pressableNeedsLabel } } },
+    rules: { 'a11y-local/pressable-needs-label': 'warn' },
   },
   {
     // CG-35, CG-36, CG-37: TanStack Query recommended rules (exhaustive-deps,

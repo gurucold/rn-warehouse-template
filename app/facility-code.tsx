@@ -30,6 +30,7 @@ import { useAppDispatch } from '@/store/hooks';
 import { setUserProfile } from '@/store/slices/authSlice';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import { useInlineError } from '@/hooks/useInlineError';
 import { showAlert } from '@/utils/alert';
 import { t as tr, type TranslationKey } from '@/i18n';
 import { clearSignInDraft } from '@/utils/signInDraft';
@@ -64,8 +65,10 @@ export default function FacilityCodeScreen() {
   const [tooOld, setTooOld] = useState<AppTooOldInfo | null>(null);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [verifying, setVerifying] = useState(false);
-  // A used, expired or locked code is told under the code boxes, where the typed code stays.
+  // A wrong, used, expired or locked code is told under the code boxes, where the typed code stays.
   const [codeRefusal, setCodeRefusal] = useState<string | null>(null);
+  // What is wrong with the number, said under the field until it is typed in again.
+  const { error: phoneError, showError: showPhoneError, clearError: clearPhoneError } = useInlineError();
   // A ref, not the state: a second submit made from an older render still sees it.
   const busy = useRef(false);
 
@@ -81,11 +84,12 @@ export default function FacilityCodeScreen() {
 
   const goBack = useCallback(() => {
     setCodeRefusal(null);
+    clearPhoneError();
     if (step === 'address') setStep('choose');
     else if (step === 'code') setStep('phone');
     else if (step === 'phone') setStep('choose');
     else router.back();
-  }, [step]);
+  }, [step, clearPhoneError]);
 
   // Android Back goes one step back inside the screen, and leaves it only from the first step.
   useEffect(() => {
@@ -124,13 +128,14 @@ export default function FacilityCodeScreen() {
 
   const continueWithNumber = () => {
     if (!phoneNumber.trim()) {
-      showAlert(tr('auth.login.enterMobileTitle'), tr('auth.login.enterMobileMessage'));
+      showPhoneError(tr('auth.login.enterMobileMessage'));
       return;
     }
     if (!isValidMobile(phoneNumber)) {
-      showAlert(tr('auth.login.checkMobileTitle'), tr('auth.login.checkMobileMessage'));
+      showPhoneError(tr('auth.login.checkMobileMessage'));
       return;
     }
+    clearPhoneError();
     setStep('code');
   };
 
@@ -146,7 +151,7 @@ export default function FacilityCodeScreen() {
         clearSignInDraft();
         dispatch(setUserProfile(result.data.userProfile));
         router.replace('/');
-      } else if (!result.success && (result.reason === 'code_used' || result.reason === 'code_expired' || result.reason === 'code_locked')) {
+      } else if (!result.success && (result.reason === 'refused' || result.reason === 'code_used' || result.reason === 'code_expired' || result.reason === 'code_locked')) {
         setCodeRefusal(tr(REFUSAL_TEXT[result.reason]));
       } else if (!result.success) {
         showAlert(tr('auth.facilityCode.couldNotSignInTitle'), tr(REFUSAL_TEXT[result.reason]));
@@ -180,12 +185,19 @@ export default function FacilityCodeScreen() {
         facility={{
           name: chosen.name,
           host: chosen.origin.replace(/^https:\/\//, ''),
-          onChange: () => setStep('choose'),
+          onChange: () => {
+            clearPhoneError();
+            setStep('choose');
+          },
           changeLabel: tr('auth.facilityCode.changeFacility'),
         }}
         subtitle={tr('auth.facilityCode.phoneNote')}
         phoneNumber={phoneNumber}
-        onChangePhone={setPhoneNumber}
+        onChangePhone={value => {
+          setPhoneNumber(value);
+          clearPhoneError();
+        }}
+        phoneError={phoneError}
         busy={false}
         rateLimit={NO_RATE_LIMIT}
         onSubmit={continueWithNumber}
@@ -206,7 +218,7 @@ export default function FacilityCodeScreen() {
         resending={false}
         rateLimit={NO_RATE_LIMIT}
         onVerify={verify}
-        onResend={async () => false}
+        onResend={() => Promise.resolve(false)}
         onBack={goBack}
         facilityMade
         refusal={codeRefusal}

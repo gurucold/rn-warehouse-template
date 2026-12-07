@@ -5,7 +5,7 @@
  * Shows a spinner while the list loads, a clear button (which also closes the
  * keyboard), and the last searches of this session when the field is focused and empty.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -15,6 +15,7 @@ import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, t
 import { SEARCH_MIN_LENGTH, recentSearches, rememberSearch } from '../recentSearches';
 import { hasTooManyWords } from '../searchMatch';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
+import type { TextInputRef } from '@/types/nativeRefs';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 /** The server reads at most this much of a search (search_terms, backend migrations 35 and 36). */
@@ -27,6 +28,8 @@ export interface ListSearchFieldProps {
   value: string;
   onSearch: (text: string) => void;
   placeholder: string;
+  /** What a screen reader calls the field, when the placeholder is not enough. Without one, the placeholder. */
+  accessibilityLabel?: string;
   /** The list is loading results for the current search. */
   loading?: boolean;
   /** The list's refresh: offered to screen readers as a "Refresh" action on the field itself (WH-220). */
@@ -35,6 +38,18 @@ export interface ListSearchFieldProps {
   testID?: string;
   /** Fewest characters that are searched for. A list that answers from the first letter passes 1. */
   minLength?: number;
+  /**
+   * Told whether the field is in use: it has the focus, or something is typed in it. A field that is given this also
+   * lets go of the focus when the keyboard is closed (the Android Back key closes it and leaves the focus), so
+   * "in use" ends there too (WH-252). Pass a stable function.
+   */
+  onInUseChange?: (inUse: boolean) => void;
+  /**
+   * For a screen that shows the last searches itself: the field draws no row of its own, and tells the screen whether
+   * it is empty, with or without the focus (WH-500). It lets go of the focus with the keyboard, as with
+   * `onInUseChange`. Pass a stable function.
+   */
+  onBlankChange?: (blank: boolean) => void;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -46,21 +61,23 @@ const makeStyles = (t: ThemeTokens) => ({
   field: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
-    minHeight: 44,
+    minHeight: touchTarget,
     paddingLeft: space.md,
     borderRadius: radius.button,
     backgroundColor: t.background.base,
   },
+  // The input is the node Android measures, so it is a touchTarget tall itself (WH-495).
   input: {
     ...typography.body,
     flex: 1,
+    minHeight: touchTarget,
     color: t.text.primary,
     paddingVertical: space.sm,
     paddingHorizontal: space.sm,
   },
   trailing: {
     width: touchTarget,
-    minHeight: 44,
+    minHeight: touchTarget,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
@@ -70,6 +87,7 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     gap: space.sm,
   },
+  recentRowCentred: { flexWrap: 'wrap' as const, justifyContent: 'center' as const },
   recentTarget: { minHeight: touchTarget, justifyContent: 'center' as const },
   recentLabel: { ...typography.footnote, color: t.text.secondary },
   hint: { ...typography.footnote, color: t.text.secondary, paddingTop: space.xs },
@@ -86,12 +104,71 @@ const makeStyles = (t: ThemeTokens) => ({
   recentText: { ...typography.footnote, fontWeight: fontWeight.medium, color: t.text.primary },
 });
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH }: ListSearchFieldProps) {
+interface RecentSearchChipsProps {
+  entries: readonly string[];
+  onPick: (text: string) => void;
+  /** Centred and wrapping, for an empty state; otherwise one row that scrolls sideways. */
+  centred?: boolean;
+}
+
+/** "Recent" and one chip for each of the last searches. */
+export function RecentSearchChips({ entries, onPick, centred = false }: RecentSearchChipsProps) {
+  const styles = useThemedStyles(makeStyles);
+  const row = (
+    <View style={[styles.recentRow, centred && styles.recentRowCentred]}>
+      <Text style={styles.recentLabel}>{translate('filters.search.recent')}</Text>
+      {entries.map(entry => (
+        <Pressable
+          key={entry}
+          // The whole touch target is pressable; the pill is drawn inside it (§11.2).
+          style={styles.recentTarget}
+          onPress={() => onPick(entry)}
+          accessibilityRole="button"
+          accessibilityLabel={translate('filters.search.searchAgain', { text: entry })}
+        >
+          {({ pressed }) => (
+            <View style={[styles.recentChip, pressed && styles.recentChipPressed]}>
+              <Text style={styles.recentText} numberOfLines={1} maxFontSizeMultiplier={1.6}>{entry}</Text>
+            </View>
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+  if (centred) return row;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      {row}
+    </ScrollView>
+  );
+}
+
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onBlankChange }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
   const [focused, setFocused] = useState(false);
   const committed = useRef(value);
+  const inputRef = useRef<TextInputRef>(null);
+
+  const inUse = focused || text !== '';
+  useEffect(() => {
+    onInUseChange?.(inUse);
+  }, [inUse, onInUseChange]);
+
+  const blank = text.trim() === '';
+  useEffect(() => {
+    onBlankChange?.(blank);
+  }, [blank, onBlankChange]);
+
+  const blursWithKeyboard = onInUseChange !== undefined || onBlankChange !== undefined;
+  useEffect(() => {
+    if (!blursWithKeyboard) return undefined;
+    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+      if (inputRef.current?.isFocused()) inputRef.current.blur();
+    });
+    return () => subscription.remove();
+  }, [blursWithKeyboard]);
 
   // The search changed from outside (Clear all, a recent search): show it.
   useEffect(() => {
@@ -109,14 +186,17 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, loading
     onSearch(effective);
   };
 
+  // The timer starts when the text changes, and calls the latest `commit` (and so the latest onSearch) when it fires.
+  const latestCommit = useRef(commit);
+  useLayoutEffect(() => {
+    latestCommit.current = commit;
+  });
   useEffect(() => {
-    const timer = setTimeout(() => commit(text), SEARCH_DEBOUNCE_MS);
+    const timer = setTimeout(() => latestCommit.current(text), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-    // `commit` reads refs and the latest onSearch only when the timer fires.
-     
   }, [text]);
 
-  const recent = focused && text.trim() === '' ? recentSearches(listKey) : [];
+  const recent = focused && blank && !onBlankChange ? recentSearches(listKey) : [];
   // One letter is shown in the field but not searched for; say so, or the field and the list disagree.
   const tooShort = text.trim().length > 0 && text.trim().length < minLength;
 
@@ -128,13 +208,14 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, loading
       <View style={styles.field}>
         <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
         <TextInput
+          ref={inputRef}
           style={styles.input}
           testID={testID}
           value={text}
           onChangeText={setText}
           placeholder={placeholder}
           placeholderTextColor={t.text.placeholder}
-          accessibilityLabel={placeholder}
+          accessibilityLabel={accessibilityLabel}
           {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}
           returnKeyType="search"
           // Names and numbers are typed here; a number range is put in capitals when it is read.
@@ -178,30 +259,13 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, loading
         <Text style={styles.hint} accessibilityLiveRegion="polite">{translate('filters.search.tooManyWords')}</Text>
       ) : null}
       {recent.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <View style={styles.recentRow}>
-            <Text style={styles.recentLabel}>{translate('filters.search.recent')}</Text>
-            {recent.map(entry => (
-              <Pressable
-                key={entry}
-                // The whole touch target is pressable; the pill is drawn inside it (§11.2).
-                style={styles.recentTarget}
-                onPress={() => {
-                  setText(entry);
-                  commit(entry);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={translate('filters.search.searchAgain', { text: entry })}
-              >
-                {({ pressed }) => (
-                  <View style={[styles.recentChip, pressed && styles.recentChipPressed]}>
-                    <Text style={styles.recentText} numberOfLines={1} maxFontSizeMultiplier={1.6}>{entry}</Text>
-                  </View>
-                )}
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
+        <RecentSearchChips
+          entries={recent}
+          onPick={entry => {
+            setText(entry);
+            commit(entry);
+          }}
+        />
       )}
     </View>
   );

@@ -147,6 +147,8 @@ interface ItemCatalogBrowserProps {
    * selection; afterwards they only say which rows carry the "In order" badge.
    */
   currentOrderItems?: PickerLine[];
+  /** Optional single-GRN filter when opened from GRN details "Add to order" (WH-481). */
+  grnFilter?: { id: string; number: string } | null;
 }
 
 /** How the user asked to leave the picker. */
@@ -191,7 +193,10 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
   customerId,
   currentOrderItems = NO_ORDER_ITEMS,
   offline = false,
+  grnFilter = null,
 }) => {
+  const grnFilterId = grnFilter?.id ?? null;
+  const grnFilterNumber = grnFilter?.number ?? null;
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   // Adding needs the server; "Cancel adding items" only closes the sheet and stays enabled (Design 2.10b, DQ2).
@@ -333,49 +338,86 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
     try {
       setLoading(true);
       if (__DEV__) console.log('[ItemCatalogBrowser] Fetching items for customer:', customerId);
-      
-      const result = await OrderService.getAvailableItems({
-        customer_id: customerId,
-        in_stock_only: inStockOnly,
-        catalog_id: selectedCatalog || undefined,
-        offset: 0,
-        page_size: CATALOG_PAGE_SIZE,
-      });
-      if (!isCurrent()) return;
 
-      if (__DEV__) console.log('[ItemCatalogBrowser] Items fetch result:', {
-        success: result.success,
-        dataLength: result.data?.length,
-        message: result.message,
-        error: result.error
-      });
-
-      if (result.success && result.data) {
-        setAllItems(result.data);
-        setBrowseHasMore(result.metadata?.has_more ?? false);
-        
-        // Extract unique catalogs
-        const uniqueCatalogs = new Map<string, Catalog>();
-        result.data.forEach(item => {
-          if (item.catalog) {
-            uniqueCatalogs.set(item.catalog.id, item.catalog);
+      let loadedItems: GRNItem[];
+      let hasMore = false;
+      let failedMessage: string | null = null;
+      if (grnFilterId && grnFilterNumber) {
+        const collected: GRNItem[] = [];
+        let offset = 0;
+        let more = true;
+        while (more) {
+          const result = await OrderService.getAvailableItems({
+            customer_id: customerId,
+            in_stock_only: inStockOnly,
+            catalog_id: selectedCatalog ?? undefined,
+            grn_id: grnFilterNumber,
+            offset,
+            page_size: 500,
+          });
+          if (!isCurrent()) return;
+          if (!result.success || !result.data) {
+            failedMessage = result.message;
+            break;
           }
-        });
-        setCatalogs(Array.from(uniqueCatalogs.values()));
-        
-        if (__DEV__) console.log('[ItemCatalogBrowser] Items loaded successfully:', {
-          itemCount: result.data.length,
-          catalogCount: uniqueCatalogs.size,
-          firstItem: result.data[0] ? {
-            id: result.data[0].id,
-            name: result.data[0].name,
-            stock: result.data[0].current_stock
-          } : null
-        });
+          collected.push(...result.data);
+          more = Boolean(result.metadata?.has_more) && result.data.length > 0;
+          offset += result.data.length;
+        }
+        loadedItems = collected.filter(item => item.gr_id === grnFilterId);
       } else {
-        console.error('[ItemCatalogBrowser] Failed to load items:', result.message);
-        showAlert(tr('orders.catalog.couldNotLoadTitle'), tr('common.checkConnection'));
+        const result = await OrderService.getAvailableItems({
+          customer_id: customerId,
+          in_stock_only: inStockOnly,
+          catalog_id: selectedCatalog || undefined,
+          offset: 0,
+          page_size: CATALOG_PAGE_SIZE,
+        });
+        if (!isCurrent()) return;
+
+        if (__DEV__) console.log('[ItemCatalogBrowser] Items fetch result:', {
+          success: result.success,
+          dataLength: result.data?.length,
+          message: result.message,
+          error: result.error
+        });
+
+        if (!result.success || !result.data) {
+          failedMessage = result.message;
+          loadedItems = [];
+        } else {
+          loadedItems = result.data;
+          hasMore = result.metadata?.has_more ?? false;
+        }
       }
+
+      if (failedMessage !== null) {
+        console.error('[ItemCatalogBrowser] Failed to load items:', failedMessage);
+        showAlert(tr('orders.catalog.couldNotLoadTitle'), tr('common.checkConnection'));
+        return;
+      }
+
+      setAllItems(loadedItems);
+      setBrowseHasMore(hasMore);
+
+      // Extract unique catalogs
+      const uniqueCatalogs = new Map<string, Catalog>();
+      loadedItems.forEach(item => {
+        if (item.catalog) {
+          uniqueCatalogs.set(item.catalog.id, item.catalog);
+        }
+      });
+      setCatalogs(Array.from(uniqueCatalogs.values()));
+
+      if (__DEV__) console.log('[ItemCatalogBrowser] Items loaded successfully:', {
+        itemCount: loadedItems.length,
+        catalogCount: uniqueCatalogs.size,
+        firstItem: loadedItems[0] ? {
+          id: loadedItems[0].id,
+          name: loadedItems[0].name,
+          stock: loadedItems[0].current_stock
+        } : null
+      });
     } catch (error) {
       if (!isCurrent()) return;
       console.error('[ItemCatalogBrowser] Error fetching items:', error);
@@ -383,7 +425,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [customerId, inStockOnly, selectedCatalog]);
+  }, [customerId, inStockOnly, selectedCatalog, grnFilterId, grnFilterNumber]);
 
   // Search filters for one page of a remote search.
   const buildSearchFilters = useCallback((query: string, offset: number): EnhancedSearchFilters => {
@@ -462,10 +504,12 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
     }
   }, [customerId]);
 
-  // Load customer items on mount
+  // Load customer items on mount (skipped when scoped to a single GRN)
   useEffect(() => {
-    loadCustomerAllItems();
-  }, [loadCustomerAllItems]);
+    if (!grnFilterId) {
+      loadCustomerAllItems();
+    }
+  }, [loadCustomerAllItems, grnFilterId]);
 
   // Debounced search effect: remote searches wait 250 ms after the last edit
   // and only the newest request may update the list.
@@ -478,7 +522,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
     const isCurrent = () => isMountedRef.current && requestId === searchRequestRef.current;
 
     const handleSearch = async () => {
-      if (useEnhancedSearch && searchQuery.trim()) {
+      if (useEnhancedSearch && searchQuery.trim() && !grnFilterId) {
         setIsSearching(true);
         try {
           const searchFilters = buildSearchFilters(searchQuery, 0);
@@ -538,7 +582,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
       }
     };
 
-    if (useEnhancedSearch && searchQuery.trim()) {
+    if (useEnhancedSearch && searchQuery.trim() && !grnFilterId) {
       // Remote search: wait for the operator to pause typing.
       searchTimeoutRef.current = setTimeout(() => {
         searchTimeoutRef.current = null;
@@ -557,7 +601,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
       // Any response still in flight for this edit is now stale.
       searchRequestRef.current += 1;
     };
-  }, [searchQuery, useEnhancedSearch, buildSearchFilters, allItems]);
+  }, [searchQuery, useEnhancedSearch, buildSearchFilters, allItems, grnFilterId]);
 
   // Next page of the current search or of the browse list.
   const handleLoadMore = useCallback(async () => {
@@ -1150,7 +1194,9 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
               </Animated.Text>
               <Text style={styles.stockLabel}>{tr('orders.catalog.ofTotal', { total: formatPackages(item.original_quantity, item.packaging) })}</Text>
             </View>
-            <StatusTag status={stockStatus} label={stockWord} style={styles.statusBadge} />
+            <View style={styles.statusBadge} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status={stockStatus} label={stockWord} />
+            </View>
           </View>
         </View>
 
@@ -1362,16 +1408,18 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
         </View>
       </View>
 
-      {/* Recent Items Quick Add */}
-      <RecentItemsQuickAdd
-        customerId={customerId}
-        onItemSelected={handleRecentItemSelected}
-        isLoading={loading}
-        allItems={customerAllItems.map(toQuickAdd)}
-        selectedItemName={searchQuery}
-        refreshTrigger={recentItemsRefreshTrigger}
-        recentlyAddedItems={recentlyAddedItems.map(toQuickAdd)}
-      />
+      {/* Recent Items Quick Add (hidden when scoped to a single GRN) */}
+      {!grnFilterId && (
+        <RecentItemsQuickAdd
+          customerId={customerId}
+          onItemSelected={handleRecentItemSelected}
+          isLoading={loading}
+          allItems={customerAllItems.map(toQuickAdd)}
+          selectedItemName={searchQuery}
+          refreshTrigger={recentItemsRefreshTrigger}
+          recentlyAddedItems={recentlyAddedItems.map(toQuickAdd)}
+        />
+      )}
 
       {/* A lot's answer was lost: the whole picker is locked while the server is asked, and says so here. */}
       {checking ? (
@@ -1390,7 +1438,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
         </View>
       ) : null}
     </>
-  ), [styles, t, requestClose, handleAddItems, changeCount, saving, checking, checkingText, failedReasons.size, customerId, handleRecentItemSelected, loading, customerAllItems, searchQuery, getSearchPlaceholder, recentItemsRefreshTrigger, recentlyAddedItems]);
+  ), [styles, t, requestClose, handleAddItems, changeCount, saving, checking, checkingText, failedReasons.size, customerId, handleRecentItemSelected, loading, customerAllItems, searchQuery, getSearchPlaceholder, recentItemsRefreshTrigger, recentlyAddedItems, grnFilterId]);
 
   // Memoized ListEmptyComponent
   const listEmptyComponent = useMemo(() => {

@@ -26,7 +26,7 @@ jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => ({ 
 
 void storeHooks;
 
-const REQUIRED = "Add your GST details. Bills can't be made until then.";
+const REQUIRED = "Add your GST details. New bills can't be made until then.";
 
 async function show(role: string, saved: boolean, extra: Record<string, unknown> = {}) {
   mockStore = makeInvoiceStore({ role });

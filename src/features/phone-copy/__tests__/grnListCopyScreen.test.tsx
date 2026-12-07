@@ -458,15 +458,23 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
-    expect(await screen.findByTestId('grn-card-g-A2')).toBeOnTheScreen();
-    expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();
-    expect(screen.queryByText('Partly invoiced')).not.toBeOnTheScreen();
+    const card = await screen.findByTestId('grn-card-g-A2');
+    expect(card).toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByText('Partly invoiced', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(card.props.accessibilityLabel).not.toContain('Partly invoiced');
   });
 
   it('online over the same copy: the card shows its "Partly invoiced" tag', async () => {
     await loadCopy();
     await render(<GRNListFiori />);
-    expect(await screen.findByTestId('grn-card-invoice-state-g-A2')).toHaveTextContent('Partly invoiced');
+    const tag = await screen.findByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true });
+    expect(tag).toHaveTextContent('Partly invoiced');
+    expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Partly invoiced')).not.toBeOnTheScreen();
+    expect(tag.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tag.parent).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.getByTestId('grn-card-g-A2').props.accessibilityLabel).toContain('Partly invoiced');
   });
 });
 
@@ -475,14 +483,22 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
-    expect(await screen.findByTestId('grn-card-g-A2')).toBeOnTheScreen();
-    expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();
-    expect(screen.queryByText('Partly invoiced')).not.toBeOnTheScreen();
+    const card = await screen.findByTestId('grn-card-g-A2');
+    expect(card).toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByText('Partly invoiced', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(card.props.accessibilityLabel).not.toContain('Partly invoiced');
   });
 
   it('online over the same copy: the card shows its "Partly invoiced" tag', async () => {
     await loadCopy();
     await render(<GRNListFiori />);
-    expect(await screen.findByTestId('grn-card-invoice-state-g-A2')).toHaveTextContent('Partly invoiced');
+    const tag = await screen.findByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true });
+    expect(tag).toHaveTextContent('Partly invoiced');
+    expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Partly invoiced')).not.toBeOnTheScreen();
+    expect(tag.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tag.parent).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.getByTestId('grn-card-g-A2').props.accessibilityLabel).toContain('Partly invoiced');
   });
 });

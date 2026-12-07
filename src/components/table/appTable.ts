@@ -55,11 +55,15 @@ export const appFeatures = tableFeatures({
 });
 
 export type AppFeatures = typeof appFeatures;
-export type AppTable<TData extends RowData> = ReactTable<AppFeatures, TData, any>;
+export type AppTable<TData extends RowData> = ReactTable<AppFeatures, TData>;
 export type AppRow<TData extends RowData> = Row<AppFeatures, TData>;
 
 export const { useAppTable, createAppColumnHelper } = createTableHook({
   features: appFeatures,
+  // An open row stays open when the rows load or are read again (WH-485). By default the library resets `expanded`
+  // whenever `data` is a new array, which shut rows on every load, refresh or re-render with a rebuilt array. Open
+  // rows are remembered by row id, so a table with expanding rows needs a `getRowId` that is stable.
+  autoResetExpanded: false,
   // Sorting is per column: a table shows sort headers only where a column sets `enableSorting: true`. (The table
   // option `enableSorting: false` would switch every column off, whatever the column says.)
   defaultColumn: { enableSorting: false },

@@ -54,6 +54,9 @@ const ALLOWED: Record<string, { why: string; clearedBy?: readonly string[] }> = 
   'src/features/item-pricing/contract.ts': {
     why: "listeners: screen subscriptions; changeCounts: per-item counters that only grow (a reset could make a stale read look fresh), item ids only",
   },
+  'src/features/invoice/components/items/swipeHintMemory.ts': {
+    why: "listeners: screen subscriptions removed on unmount; swiped: whether the person has swiped a line table sideways since the app started (WH-487), a flag of the person's own use of the screen, kept in memory only; no facility or account data",
+  },
   'src/features/settings/preferenceSheetMemory.ts': {
     why: "reopen: the name of a preferences sheet, held for one rebuild of the navigation tree; no facility data",
   },

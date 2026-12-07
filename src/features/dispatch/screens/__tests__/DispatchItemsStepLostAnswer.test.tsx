@@ -7,16 +7,20 @@
 import React from 'react';
 import { Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { t } from '@/i18n';
+import { showAlert } from '@/utils/alert';
 import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
 
 const DISPATCH_ID = '11111111-2222-4333-8444-555555555555';
 
 const mockItems = [reviewLine(1)];
 let mockCreateMode = true;
+let mockReturnToCaller = false;
 let mockChecking = false;
 const mockSubmitForm = jest.fn();
+const mockResetFormState = jest.fn();
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) =>
@@ -35,6 +39,7 @@ jest.mock('@/hooks/useDispatchForm', () => ({
     numberHint: null,
     numberReason: null,
     isCreateMode: mockCreateMode,
+    returnToCaller: mockReturnToCaller,
     dispatchId: mockCreateMode ? null : 'd1',
     submitForm: mockSubmitForm,
     getLoadedUpdatedAt: jest.fn(),
@@ -42,7 +47,7 @@ jest.mock('@/hooks/useDispatchForm', () => ({
     updateHeaderField: jest.fn(),
     handleDispNoChange: jest.fn(),
     navigateToStep: jest.fn(),
-    resetFormState: jest.fn(),
+    resetFormState: mockResetFormState,
     addImageToForm: jest.fn(),
     updateImageStatus: jest.fn(),
     removeImageFromForm: jest.fn(),
@@ -103,7 +108,7 @@ jest.mock('@/services/orderEffects', () => ({
   previewUpdateDispatch: jest.fn(async () => null),
 }));
 jest.mock('expo-router', () => ({
-  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() },
+  router: { replace: jest.fn(), back: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useLocalSearchParams: () => ({}),
   useFocusEffect: jest.fn(),
 }));
@@ -158,8 +163,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, 'log').mockImplementation(() => {});
   mockCreateMode = true;
+  mockReturnToCaller = false;
   mockChecking = false;
   mockDialogs = {};
+  jest.mocked(router.canGoBack).mockReturnValue(true);
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -292,5 +299,57 @@ describe('the confirm that was busy when the answer was lost', () => {
 
     expect(showAlert).not.toHaveBeenCalled();
     expect(successDialog()).not.toBeOnTheScreen();
+  });
+});
+
+describe('useDispatchSave handleCancel on numberMaybeSaved Close (WH-481)', () => {
+  const triggerNumberMaybeSavedAndClose = async () => {
+    setPlatform('android');
+    mockSubmitForm.mockResolvedValue({
+      success: false,
+      error: 'Dispatch I0042 may already have been saved.',
+      numberMaybeSaved: { message: 'Dispatch I0042 may already have been saved.' },
+    });
+    await show('create');
+    await userEvent.setup({ delay: 0 }).press(submitButton());
+    expect(await screen.findByText(confirmTitle())).toBeOnTheScreen();
+    await act(async () => { await confirmProps().onConfirm(); });
+
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    const buttons = jest.mocked(showAlert).mock.calls[0][2]!;
+    const closeBtn = buttons.find((b) => b.text === t('common.close'))!;
+    await act(async () => { closeBtn.onPress?.(); });
+  };
+
+  it('when returnToCaller is true and router.canGoBack() is true, resets form and calls router.back()', async () => {
+    mockReturnToCaller = true;
+    jest.mocked(router.canGoBack).mockReturnValue(true);
+
+    await triggerNumberMaybeSavedAndClose();
+
+    expect(mockResetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('when returnToCaller is true and router.canGoBack() is false, resets form and replaces to /(tabs)/dispatch', async () => {
+    mockReturnToCaller = true;
+    jest.mocked(router.canGoBack).mockReturnValue(false);
+
+    await triggerNumberMaybeSavedAndClose();
+
+    expect(mockResetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/dispatch');
+  });
+
+  it('when returnToCaller is false, resets form and replaces to /dispatch', async () => {
+    mockReturnToCaller = false;
+
+    await triggerNumberMaybeSavedAndClose();
+
+    expect(mockResetFormState).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith('/dispatch');
   });
 });

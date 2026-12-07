@@ -13,6 +13,7 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
+import { RefreshableText } from '@/components/lists/RefreshableText';
 import { SettingsRow, SettingsSection } from '@/features/settings/components/SettingsList';
 import { NumberingEditSheet } from '@/features/numbering/NumberingEditSheet';
 import { describeRuleLines } from '@/features/numbering/numberingModel';
@@ -163,7 +164,8 @@ export default function DocumentNumberingScreen() {
         {needsConnection ? (
           <NeedsConnectionLine inset testID="numbering-needs-connection" text={tr('components.offlineRead.needsConnection')} />
         ) : null}
-        <Text style={styles.intro}>{tr('numbering.screen.intro')}</Text>
+        {/* The intro's actions menu runs the same read as the pull (WH-519). */}
+        <RefreshableText style={styles.intro} onRefresh={() => void load()}>{tr('numbering.screen.intro')}</RefreshableText>
         {rules === null && busy ? (
           <ActivityIndicator style={styles.loading} color={t.brand.tint} accessibilityLabel={tr('common.loading')} />
         ) : null}

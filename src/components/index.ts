@@ -91,7 +91,6 @@ export type { AppVersionFooterProps, AppVersionInfo } from './AppVersionFooter';
 // ============================================================================
 export { default as ItemCatalogBrowser } from './ItemCatalogBrowser';
 export { default as OrderManagement } from './OrderManagement';
-export { default as InvoiceDetails } from './InvoiceDetails';
 export { default as RecentItemsQuickAdd } from './RecentItemsQuickAdd';
 
 // UI utilities

@@ -4,7 +4,7 @@
  * decide CGST and SGST or IGST. A state typed before as free text that is not on the list is shown as it was saved, with a note
  * to choose one; nothing is changed until a state is chosen.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { SearchableBottomSheet } from '@/components/common/SearchableBottomSheet';
@@ -72,15 +72,25 @@ interface Props {
   inputRef?: (node: { focus: () => void } | null) => void;
   /** Scrolls the form to this node. */
   scrollIntoView?: (node: ViewRef) => void;
+  /** For the keyboard's Next of the field before: opens the sheet. */
+  ref?: Ref<CustomerStatePickerHandle>;
+  /** A state (or "No state") was picked in a sheet opened by `openFromNext`, and the sheet has closed. */
+  onPickedFromNext?: () => void;
 }
 
-export function CustomerStatePicker({ value, onChange, error, inputRef, scrollIntoView }: Props) {
+export interface CustomerStatePickerHandle {
+  openFromNext: () => void;
+}
+
+export function CustomerStatePicker({ value, onChange, error, inputRef, scrollIntoView, ref, onPickedFromNext }: Props) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const [open, setOpen] = useState(false);
   const boxRef = useRef<ViewRef>(null);
   const scrollRef = useRef(scrollIntoView);
-  scrollRef.current = scrollIntoView;
+  useLayoutEffect(() => {
+    scrollRef.current = scrollIntoView;
+  });
 
   useEffect(() => {
     if (!inputRef) return undefined;
@@ -94,6 +104,28 @@ export function CustomerStatePicker({ value, onChange, error, inputRef, scrollIn
     });
     return () => inputRef(null);
   }, [inputRef]);
+
+  // Opened by the keyboard's Next of the field before: a pick then goes on to the field after (WH-222).
+  const openedFromNext = useRef(false);
+  const pickedFromNext = useRef(false);
+  useImperativeHandle(
+    ref,
+    () => ({
+      openFromNext: () => {
+        if (boxRef.current) scrollRef.current?.(boxRef.current);
+        openedFromNext.current = true;
+        setOpen(true);
+      },
+    }),
+    [],
+  );
+  // After the sheet has gone, so that nothing of it takes the cursor back.
+  useEffect(() => {
+    if (open || !pickedFromNext.current) return;
+    pickedFromNext.current = false;
+    onPickedFromNext?.();
+  }, [open, onPickedFromNext]);
+
   const text = value.trim();
   const onList = INDIAN_STATES.some((state) => state.name === text);
 
@@ -102,17 +134,17 @@ export function CustomerStatePicker({ value, onChange, error, inputRef, scrollIn
   const [lastQuery, setLastQuery] = useState('');
 
   // All states are held in the app: searching is a filter, in the English and the Gujarati name whatever the language.
-  const searchFn = useCallback(async (query: string): Promise<StateRow[]> => {
+  const searchFn = useCallback((query: string): Promise<StateRow[]> => {
     setLastQuery(query.trim());
     const noState: StateRow[] = query.trim() ? [] : [{ id: '', name: '', label: tr('gst.customer.noState') }];
-    return [
+    return Promise.resolve([
       ...noState,
       ...INDIAN_STATES.filter((state) => stateMatchesSearch(state, query)).map((state) => ({
         id: state.name,
         name: state.name,
         label: stateDisplayName(state.name),
       })),
-    ];
+    ]);
   }, []);
 
   const renderRow = useCallback(
@@ -141,7 +173,10 @@ export function CustomerStatePicker({ value, onChange, error, inputRef, scrollIn
       <Pressable
         ref={boxRef}
         style={({ pressed }) => [styles.box, pressed && styles.boxPressed, !!error && styles.boxError]}
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          openedFromNext.current = false;
+          setOpen(true);
+        }}
         accessibilityRole="button"
         accessibilityLabel={`${tr('gst.customer.state')}, ${text ? stateDisplayName(text) : tr('gst.customer.notChosen')}`}
         accessibilityHint={tr('gst.customer.chooseState')}
@@ -164,7 +199,10 @@ export function CustomerStatePicker({ value, onChange, error, inputRef, scrollIn
         <SearchableBottomSheet<StateRow>
           isVisible
           onClose={() => setOpen(false)}
-          onSelect={(row) => onChange(row.id)}
+          onSelect={(row) => {
+            onChange(row.id);
+            pickedFromNext.current = openedFromNext.current;
+          }}
           title={tr('gst.customer.chooseState')}
           placeholder={tr('gst.customer.searchStates')}
           searchFn={searchFn}

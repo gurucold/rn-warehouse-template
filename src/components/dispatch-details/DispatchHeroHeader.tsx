@@ -2,14 +2,15 @@
  * DispatchHeroHeader Component (SAP Fiori object header)
  *
  * Object page header on the dispatch's card colour (documentTint.dispatch,
- * docs/STYLE_GUIDE.md §13.8): the status tag, then the key facts (items and
- * bags) straight on the card as label over figure, in the GRN card's type and
- * the tint's own colours. The number, date and customer are on the card's tab
- * above it, the screen's heading. Never brand-filled.
+ * docs/STYLE_GUIDE.md §13.8): a status tag only while the dispatch is not
+ * complete (WH-488), then the key facts (items and bags) straight on the card
+ * as label over figure, in the GRN card's type and the tint's own colours. The
+ * number, date and customer are on the card's tab above it, the screen's
+ * heading. Never brand-filled.
  */
 
 import React from 'react';
-import { View, Text, useWindowDimensions } from 'react-native';
+import { View, Text, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -66,9 +67,16 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   surfaceCompact: { paddingTop: space.sm, paddingBottom: space.sm },
   statsCompact: { marginTop: space.sm },
-  // Right under the status tag, whose own bottom margin is the gap.
+  // With no Imported tag above them: the status tag's bottom margin, or the surface's top padding, is the gap.
   statsUnderStatus: { marginTop: 0 },
 });
+
+/** The summary's status tag; null for a complete dispatch, the normal state. Also the folded summary's band (WH-478). */
+export function dispatchStateTag(totalQuantity: number, style?: StyleProp<ViewStyle>): React.ReactElement | null {
+  const status = getDispatchStatus({ total_qty: Number(totalQuantity) || 0 });
+  if (status.kind === 'positive') return null;
+  return <StatusTag status={status.kind} icon={status.icon} label={status.label} style={style} testID="dispatch-status-tag" />;
+}
 
 // ============================================================================
 // COMPONENT
@@ -86,12 +94,12 @@ export const DispatchHeroHeader: React.FC<DispatchHeroHeaderProps> = ({
   // Ensure all numeric values are valid numbers (handle null/undefined)
   const safeItems = Number(total_items) || 0;
   const safeQuantity = Number(total_quantity) || 0;
-  const status = getDispatchStatus({ total_qty: safeQuantity });
 
   return (
     // One native view, so its rows read top to bottom (see DocumentCardTop's reading order).
     <View style={[styles.surface, compact && styles.surfaceCompact]} collapsable={false}>
-      <StatusTag status={status.kind} icon={status.icon} label={status.label} style={styles.tag} testID="dispatch-status-tag" />
+      {/* Complete is the normal state and is not said; every other state keeps its tag. */}
+      {dispatchStateTag(safeQuantity, styles.tag)}
 
       {imported ? <ImportedTag testID="dispatch-imported-tag" /> : null}
 

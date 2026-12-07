@@ -135,7 +135,8 @@ describe.each(THEMES)('sign-in flow in %s %s', (brand, mode) => {
     await renderIn(<PendingEnrollmentScreen />, brand, mode);
     shows('Waiting for approval');
     shows('Fictional Cold Store');
-    shows('Requested');
+    expect(screen.getAllByText('Requested', { includeHiddenElements: true })[0]).toBeOnTheScreen();
+    expect(screen.getByLabelText('Fictional Cold Store, Requested')).toBeOnTheScreen();
     expect(hasBackground(t.status.critical.background)).toBe(true);
   });
 

@@ -223,9 +223,13 @@ describe.each(BRANDS.flatMap(brand => MODES.map(mode => [brand, mode] as const))
     } as never);
     await renderBrowser();
     expect(StyleSheet.flatten(screen.getByTestId('catalog-list').props.contentContainerStyle)).toEqual(expect.objectContaining({ backgroundColor: t.background.base }));
-    expect(screen.getByText('Low stock')).toHaveStyle({ color: t.status.critical.text });
-    expect(screen.getByText('Out of stock')).toHaveStyle({ color: t.status.negative.text });
-    expect(screen.queryByText(/OUT|LOW/)).not.toBeOnTheScreen();
+    expect(screen.queryByText('Low stock')).toBeNull();
+    expect(screen.queryByText('Out of stock')).toBeNull();
+    expect(screen.getByText('Low stock', { includeHiddenElements: true })).toHaveStyle({ color: t.status.critical.text });
+    expect(screen.getByText('Out of stock', { includeHiddenElements: true })).toHaveStyle({ color: t.status.negative.text });
+    expect(screen.getByLabelText(/Fictional potatoes.*Low stock/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/Fictional onions.*Out of stock/)).toBeOnTheScreen();
+    expect(screen.queryByText(/OUT|LOW/, { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(searchBox().props.placeholderTextColor).toBe(t.text.placeholder);
     // The cells sit on the card surface: some drawn element carries it.
     const cell = screen.getByTestId('catalog-item-lot-a');

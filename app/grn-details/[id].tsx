@@ -7,27 +7,26 @@
  * a missing GRN get their own full-screen states.
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { View, Platform } from 'react-native';
 import { DetailSkeleton } from '@/components/skeletons';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { isAbortError } from '@/hooks/useAbortableFetch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, router, Stack, useFocusEffect } from 'expo-router';
+import { useLocalSearchParams, router, Stack, useFocusEffect, type Href } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { withNativeHandoff } from '@/config/nativeHandoff';
-import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   getGRNDetails,
-  GRNDetailsResponse,
+  type GRNDetailsResponse,
   getGRNItemDispatches,
-  DispatchRecord,
-  ProcessedImage,
+  type DispatchRecord,
+  type ProcessedImage,
   deleteGRN,
   settleLostDelete,
   photoPathsOf,
   removeGRNPhotoFiles,
-  RpcGrnDetails,
+  type RpcGrnDetails,
   withPhotoLink,
 } from '@/services/grn-detail-service';
 import { generateGRNPDF, pdfRefusalText } from '@/services/pdf-service';
@@ -36,7 +35,11 @@ import { downloadAndSharePDF } from '@/utils/shareDocument';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import { useAppDispatch, useAppSelector, useAppStore } from '@/store/hooks';
 import { resetForm as resetInvoiceForm } from '@/store/slices/invoiceFormSlice';
+import { prepareCreateForCustomer } from '@/store/slices/dispatchFormSlice';
 import { openFormBlocking } from '@/features/invoice/utils/openInvoiceForms';
+import { endDispatchFormSession } from '@/features/dispatch/utils/dispatchFormSession';
+import { openDispatchFormBlocking } from '@/features/dispatch/utils/openDispatchForms';
+import { showOpenDispatchFormRefusal } from '@/features/dispatch/utils/refuseOpenForm';
 import { startInvoiceFromGrn } from '@/features/invoice/utils/invoiceFormOrigin';
 import { prepareInvoiceFromGrn } from '@/features/invoice/utils/prepareInvoiceFromGrn';
 import { backendHasFeature } from '@/config/backendFeatures';
@@ -48,7 +51,11 @@ import { LostAnswerNotice } from '@/features/grn/components/LostAnswerNotice';
 import { CustomerAgeStrip } from '@/features/phone-copy/components/CustomerAgeStrip';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
 import { useGRNDetailTab } from '@/hooks/useGRNDetailTab';
-import { ImageOverlay, ImageData } from '@/components/ImageOverlay';
+import { useGrnServerSummaries, type GrnSummariesAnswer } from '@/hooks/useGrnServerSummaries';
+import { getGRNServerSummaries, serverSummariesOf } from '@/services/grn-server-summaries';
+import { usePageRefresh } from '@/components/common/documentRefresh';
+import { usePageFold } from '@/components/common/documentFold';
+import { ImageOverlay, type ImageData } from '@/components/ImageOverlay';
 import {
   GRNHeroHeader,
   GRNTabNavigator,
@@ -57,14 +64,14 @@ import {
   GRNDispatchesTab,
   GRNImagesTab,
   GRNInvoicesTab,
-  TabKey,
-  GRNItem,
-  GRNImageData,
+  type TabKey,
+  type GRNItem,
+  type GRNImageData,
 } from '@/components/grn-details';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
-import { DocumentContent } from '@/components/common/documentContent';
+import { DocumentContent } from '@/components/common/DocumentContent';
 import { parseOrderEffects, previewDeleteGrn, withOrderEffects } from '@/services/orderEffects';
 import { space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -76,7 +83,8 @@ import { deleteGRNImage, uploadGRNImage } from '@/features/grn/services/imageUpl
 
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
-import { formatCount, formatDate, formatSpokenDate } from '@/utils/formatters';
+import { formatCount, formatDate, formatLoadedAt, formatSpokenDate } from '@/utils/formatters';
+import { StaleListStrip } from '@/components/lists/ListLoadErrors';
 import { sharedPackaging } from '@/utils/packagingWord';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { serverText, failureText } from '@/utils/serverText';
@@ -97,6 +105,20 @@ import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentAc
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
 const log = createLogger('grn');
+
+/** One read of the dispatches of a GRN's lots; `history` is null when it threw. */
+interface DispatchHistoryRead {
+  history: {
+    all: DispatchRecord[];
+    byItem: Record<string, DispatchRecord[]>;
+    summaries: Record<string, { total_dispatched: number; dispatch_count: number }>;
+  } | null;
+  error: string | null;
+}
+
+/** The invoices summary the Invoices tab's rows were read against. */
+const invoiceRowsKey = (grnId: string, summary: { total_invoices?: number | null; total_amount?: number | null }) =>
+  `${grnId}|${summary.total_invoices ?? 0}|${summary.total_amount ?? 0}`;
 
 const makeStyles = (t: ThemeTokens) => ({
   container: {
@@ -129,6 +151,14 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: space.lg,
   },
 });
+
+/** The photos the service adds to the GRN and to each of its lots, with their links. */
+interface GrnHeaderPhotos {
+  processed_header_images?: ProcessedImage[] | null;
+}
+interface LotPhotos {
+  processed_images?: ProcessedImage[] | null;
+}
 
 /** A photo of either list (the Images tab's or an item's): it may be a frame, not a picture. */
 interface PhotoRef {
@@ -164,8 +194,9 @@ function GRNDetailScreen() {
 
   // State
   const [activeTab, setActiveTab] = useGRNDetailTab(id, tab);
+  // The lot "View dispatches" was pressed on: the Dispatches tab opens it.
+  const [dispatchLot, setDispatchLot] = useState<string>();
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GRNDetailsResponse['data'] | null>(null);
   const [allDispatches, setAllDispatches] = useState<DispatchRecord[]>([]);
@@ -179,12 +210,11 @@ function GRNDetailScreen() {
   // (`key`); null invoices: they could not be read, so the table falls back to the summary.
   const [grnInvoices, setGrnInvoices] = useState<{ key: string; invoices: Invoice[] | null } | null>(null);
   const invoiceRequestKey = useRef<string | null>(null);
-  const { canManageOrders: isWarehouseRole, assignedCustomerIds } = useRoleBasedAccess();
-  const [canEdit, setCanEdit] = useState(false);
+  const { canManageOrders: isWarehouseRole, assignedCustomerIds, isCustomerAccount } = useRoleBasedAccess();
   const [isShareLoading, setIsShareLoading] = useState(false);
   const [showPrintDialog, setShowPrintDialog] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
-  const [isDeletingImage, setIsDeletingImage] = useState(false);
+  const [, setIsDeletingImage] = useState(false);
   const imageMutationRef = useRef(false);
   // The GRN is being deleted: a synchronous guard (a second press of Delete never starts a second delete),
   // the state for the button, and Back is ignored until the answer is in.
@@ -202,6 +232,8 @@ function GRNDetailScreen() {
 
   // AbortController for cancelling requests on unmount
   const abortControllerRef = useRef<AbortController | null>(null);
+  // The details a pull put on the page together with their dispatches.
+  const pulledDataRef = useRef<object | null>(null);
 
   // Auth check
   useEffect(() => {
@@ -211,10 +243,12 @@ function GRNDetailScreen() {
   }, [user, session, userProfile]);
 
   // Use centralized permission system
-  const { canCreate, canUpdate, canDelete } = usePermissions();
+  const { canCreate, canUpdate, canDelete, isCustomer } = usePermissions();
   const reduxDispatch = useAppDispatch();
   // WH-162: set by the first tap on "Create invoice" until this page is in front again (one form for a double tap).
   const openingInvoiceRef = useRef(false);
+  // WH-481: set by the first tap on "Create dispatch" or "Add to order" until this page is in front again.
+  const openingActionRef = useRef(false);
   const reduxStore = useAppStore();
   // The GRN's preview and the suggested number are being read for "Create invoice": the button shows its spinner.
   const [preparingInvoice, setPreparingInvoice] = useState(false);
@@ -251,10 +285,7 @@ function GRNDetailScreen() {
             : needsConnectionLabel(tr('common.edit'))
           : undefined;
 
-  // Check edit permissions
-  useEffect(() => {
-    setCanEdit(canUpdate);
-  }, [canUpdate]);
+  const canEdit = canUpdate;
 
   // Convert ProcessedImage to ImageData for overlay
   const convertToImageData = (images: ProcessedImage[]): ImageData[] => {
@@ -270,7 +301,7 @@ function GRNDetailScreen() {
   };
 
   // Handle image press
-  const handleImagePress = (images: PhotoRef[], initialIndex: number = 0) => {
+  const handleImagePress = (images: PhotoRef[], initialIndex = 0) => {
     // A photo that is not on the phone has nothing to open (WH-299).
     const shown = images.filter(img => !img.needsConnection && !img.needs_connection);
     const tapped = images[initialIndex];
@@ -326,7 +357,7 @@ function GRNDetailScreen() {
     if (imageMutationRef.current || deleteRunningRef.current) return;
     // A GRN keeps at least one GRN photo (the Edit form asks for one too): the only one is not offered for deletion.
     // The server refuses it as well; this saves the question and the trip.
-    const grnPhotoCount = ((data?.grn as any)?.processed_header_images || []).length;
+    const grnPhotoCount = (data?.grn as GrnHeaderPhotos | undefined)?.processed_header_images?.length ?? 0;
     if (image.category === 'header' && grnPhotoCount <= 1) {
       showToast(tr('grn.refusal.lastPhoto'));
       return;
@@ -360,6 +391,33 @@ function GRNDetailScreen() {
     ]);
   };
 
+  // Puts a successful read of the GRN on the page.
+  const showGrnRead = useCallback((result: GRNDetailsResponse, controller: AbortController) => {
+    setData(result.data ?? null);
+    setError(null);
+    // WH-456: a photo not kept on the phone is a frame now; its link fills it when it arrives. A refresh, another
+    // GRN or leaving the page aborts this controller, and a link for a photo this page does not hold changes nothing.
+    result.photoLinks?.((imageId, url) => {
+      if (controller.signal.aborted) return;
+      setData(prev => {
+        if (!prev) return prev;
+        const grn = withPhotoLink(prev.grn, imageId, url);
+        return grn === prev.grn ? prev : { ...prev, grn };
+      });
+    });
+  }, []);
+
+  const noteReadSource = useCallback((result: GRNDetailsResponse) => {
+    fromCopyRef.current = result.source?.kind === 'copy';
+    setRatesNeedServer(result.needsServer?.includes('rates') === true);
+  }, []);
+
+  // WH-490: when what is shown was loaded (a ref: a good read alone draws nothing), which route id is on screen,
+  // and, once a reload or pull has failed since, the time the strip under the tabs names; null while there is no strip.
+  const loadedAtRef = useRef<number | null>(null);
+  const loadedGrnIdRef = useRef<string | null>(null);
+  const [staleSince, setStaleSince] = useState<number | null>(null);
+
   // Fetch GRN details
   const fetchGRNDetails = useCallback(async () => {
     if (!id) return;
@@ -381,59 +439,51 @@ function GRNDetailScreen() {
         return;
       }
 
-      fromCopyRef.current = result.source?.kind === 'copy';
-      setRatesNeedServer(result.needsServer?.includes('rates') === true);
       if (result.success && result.data) {
-        setData(result.data);
-        setError(null);
-        // WH-456: a photo not kept on the phone is a frame now; its link fills it when it arrives. A refresh, another
-        // GRN or leaving the page aborts this controller, and a link for a photo this page does not hold changes nothing.
-        result.photoLinks?.((imageId, url) => {
-          if (controller.signal.aborted) return;
-          setData(prev => {
-            if (!prev) return prev;
-            const grn = withPhotoLink(prev.grn, imageId, url);
-            return grn === prev.grn ? prev : { ...prev, grn };
-          });
-        });
-      } else if (result.notFound) {
-        // The server answered that there is no such GRN: the page says so, not "couldn't load".
+        noteReadSource(result);
+        showGrnRead(result, controller);
+        loadedGrnIdRef.current = result.data.grn ? id : null;
+        loadedAtRef.current = Date.now();
+        setStaleSince(null);
+      } else if (result.notFound || (isCustomer && result.refused)) {
+        // The server answered that there is no such GRN (or, for a customer account, refused access to it):
+        // the page says so, not "couldn't load".
+        loadedGrnIdRef.current = null;
         setData(null);
         setError(null);
+        setStaleSince(null);
+      } else if (loadedGrnIdRef.current === id) {
+        setStaleSince(loadedAtRef.current ?? Date.now());
       } else {
+        loadedGrnIdRef.current = null;
         setData(null);
         setError(loadFailureText(result.error, tr('common.checkConnection')));
+        setStaleSince(null);
       }
     } catch (err) {
-      if (isAbortError(err)) {
+      if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       log.error('Exception', loggableError(err));
-      setData(null);
-      setError(
-        tr('grn.details.loadFailedConnection')
-      );
+      if (loadedGrnIdRef.current === id) {
+        setStaleSince(loadedAtRef.current ?? Date.now());
+      } else {
+        loadedGrnIdRef.current = null;
+        setData(null);
+        setError(tr('grn.details.loadFailedConnection'));
+        setStaleSince(null);
+      }
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
-        setRefreshing(false);
       }
     }
-  }, [id]);
+  }, [id, isCustomer, noteReadSource, showGrnRead, setStaleSince]);
 
-  // Fetch all dispatches for all items
-  const fetchAllDispatches = async () => {
-    // WH-381: a lot's dispatches are not asked of the server while a connection is needed (the tab says so, DS1).
-    if (!data?.grn?.items || phoneNeedsConnection) return;
-
-    setLoadingDispatches(true);
-    setDispatchError(null);
+  // Reads the dispatches of every lot. `history` is null when the read threw: what was shown stays.
+  const readDispatchHistory = async (lots: readonly { id: string }[]): Promise<DispatchHistoryRead> => {
     try {
-      const dispatchPromises = data.grn.items.map((item) =>
-        getGRNItemDispatches(item.id)
-      );
-
-      const results = await Promise.all(dispatchPromises);
+      const results = await Promise.all(lots.map((item) => getGRNItemDispatches(item.id)));
 
       const combined: DispatchRecord[] = [];
       const byItem: Record<string, DispatchRecord[]> = {};
@@ -444,7 +494,7 @@ function GRNDetailScreen() {
       let firstError: string | null = null;
 
       results.forEach((result, index) => {
-        const itemId = data.grn.items?.[index]?.id;
+        const itemId = lots[index]?.id;
 
         if (result.success && result.data) {
           if (result.data.dispatches) {
@@ -464,11 +514,10 @@ function GRNDetailScreen() {
               dispatch_count: result.data.summary.total_dispatches || 0,
             };
           }
-        } else if (!firstError) {
-          firstError =
-            // result.error is the raw PostgREST text and stays in the log; the reader gets
-            // the reason in the app's words, or the service's own message.
-            failureText(result.error, result.message, tr('grn.details.dispatchHistoryFailed'));
+        } else {
+          // result.error is the raw PostgREST text and stays in the log; the reader gets
+          // the reason in the app's words, or the service's own message.
+          firstError ??= failureText(result.error, result.message, tr('grn.details.dispatchHistoryFailed'));
         }
       });
 
@@ -477,15 +526,31 @@ function GRNDetailScreen() {
           new Date(b.disp_date).getTime() - new Date(a.disp_date).getTime()
       );
 
-      setAllDispatches(combined);
-      setDispatchesByItem(byItem);
-      setItemDispatchSummaries(summaries);
-      setDispatchError(firstError);
+      return { history: { all: combined, byItem, summaries }, error: firstError };
     } catch (error) {
       log.error('Error loading dispatches', loggableError(error));
-      setDispatchError(
-        tr('grn.details.dispatchHistoryFailedConnection')
-      );
+      return { history: null, error: tr('grn.details.dispatchHistoryFailedConnection') };
+    }
+  };
+
+  const showDispatchHistory = ({ history, error: failure }: DispatchHistoryRead) => {
+    if (history) {
+      setAllDispatches(history.all);
+      setDispatchesByItem(history.byItem);
+      setItemDispatchSummaries(history.summaries);
+    }
+    setDispatchError(failure);
+  };
+
+  // Fetch all dispatches for all items
+  const fetchAllDispatches = async () => {
+    // WH-381: a lot's dispatches are not asked of the server while a connection is needed (the tab says so, DS1).
+    if (!data?.grn?.items || phoneNeedsConnection) return;
+
+    setLoadingDispatches(true);
+    setDispatchError(null);
+    try {
+      showDispatchHistory(await readDispatchHistory(data.grn.items));
     } finally {
       setLoadingDispatches(false);
     }
@@ -493,7 +558,7 @@ function GRNDetailScreen() {
 
   useEffect(() => {
     if (userProfile || (user && session)) {
-      fetchGRNDetails();
+      void fetchGRNDetails();
     }
 
     return () => {
@@ -511,7 +576,9 @@ function GRNDetailScreen() {
   // not taken off the stack from under it).
   const focusedRef = useRef(true);
   const fetchGRNDetailsRef = useRef(fetchGRNDetails);
-  fetchGRNDetailsRef.current = fetchGRNDetails;
+  useLayoutEffect(() => {
+    fetchGRNDetailsRef.current = fetchGRNDetails;
+  });
   // A sync that changed what this page shows: read it again at once (WH-299, Product's PR9).
   useEffect(
     () =>
@@ -524,6 +591,7 @@ function GRNDetailScreen() {
     useCallback(() => {
       focusedRef.current = true;
       openingInvoiceRef.current = false;
+      openingActionRef.current = false;
       releaseNewBill();
       focusCountRef.current += 1;
       if (focusCountRef.current > 1) void fetchGRNDetailsRef.current();
@@ -561,41 +629,133 @@ function GRNDetailScreen() {
     },
   });
 
+  // Reads the dispatches when none are on the page yet; the latest render's, so the effect runs only for what it names.
+  const loadMissingDispatchesRef = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    loadMissingDispatchesRef.current = () => {
+      if (allDispatches.length === 0) void fetchAllDispatches();
+    };
+  });
+
   useEffect(() => {
-    if (
-      (activeTab === 'dispatches' || activeTab === 'items') &&
-      data &&
-      !phoneNeedsConnection &&
-      allDispatches.length === 0
-    ) {
-      fetchAllDispatches();
+    // The dispatches of the details a pull just put on the page were read with them (WH-490).
+    if (data && pulledDataRef.current === data) {
+      pulledDataRef.current = null;
+      return;
+    }
+    if ((activeTab === 'dispatches' || activeTab === 'items') && data && !phoneNeedsConnection) {
+      loadMissingDispatchesRef.current();
     }
   }, [activeTab, data, phoneNeedsConnection]);
 
+  // WH-477: the GRN's invoices and dispatches as the server gave them, also when its own rows were read from the phone copy;
+  // null while they are read, offline, or with no answer (never 0 from the copy).
+  const [pulledSummaries, setPulledSummaries] = useState<GrnSummariesAnswer | null>(null);
+  const summaries = useGrnServerSummaries(data?.grn, pulledSummaries);
+  const knownInvoices = summaries.state === 'known' ? summaries.summaries.invoices_summary : null;
+  const knownDispatches = summaries.state === 'known' ? summaries.summaries.dispatches_summary : null;
   // The summary the Invoices tab's rows must match; a refetch that changes it reads them again.
-  const invoiceKey = data?.grn
-    ? `${data.grn.id}|${data.grn.invoices_summary?.total_invoices ?? 0}|${data.grn.invoices_summary?.total_amount ?? 0}`
-    : null;
+  const invoiceKey = data?.grn && knownInvoices ? invoiceRowsKey(data.grn.id, knownInvoices) : null;
+  const readInvoiceRows = useCallback(
+    (grn: RpcGrnDetails) =>
+      getGrnInvoiceRows({
+        grnId: grn.id,
+        grnNo: grn.gr_no ?? '',
+        customerId: grn.customer_details?.id,
+        warehouseRole: isWarehouseRole,
+        assignedCustomerIds,
+      }),
+    [isWarehouseRole, assignedCustomerIds]
+  );
   useEffect(() => {
     const grn = data?.grn;
     // WH-381: the invoice rows are read from the server only with a connection (the tab says so, DS1).
-    if (activeTab !== 'invoices' || !grn || !invoiceKey || phoneNeedsConnection) return;
-    if ((grn.invoices_summary?.total_invoices ?? 0) === 0) return;
+    if (activeTab !== 'invoices' || !grn || !invoiceKey || !knownInvoices || phoneNeedsConnection) return;
+    if ((knownInvoices.total_invoices ?? 0) === 0) return;
     if (grnInvoices?.key === invoiceKey || invoiceRequestKey.current === invoiceKey) return;
     invoiceRequestKey.current = invoiceKey;
-    getGrnInvoiceRows({
-      grnId: grn.id,
-      grnNo: grn.gr_no ?? '',
-      customerId: grn.customer_details?.id,
-      warehouseRole: isWarehouseRole,
-      assignedCustomerIds,
-    }).then((result) => {
+    void readInvoiceRows(grn).then((result) => {
       // A later summary (or another GRN) replaced this request: drop the answer.
       if (invoiceRequestKey.current !== invoiceKey) return;
       invoiceRequestKey.current = null;
       setGrnInvoices({ key: invoiceKey, invoices: result.success ? result.invoices : null });
     });
-  }, [activeTab, data, invoiceKey, grnInvoices, isWarehouseRole, assignedCustomerIds, phoneNeedsConnection]);
+  }, [activeTab, data, invoiceKey, knownInvoices, grnInvoices, readInvoiceRows, phoneNeedsConnection]);
+
+  // WH-490: a pull on any tab reads again what the page shows: the details, the server's counts, and the invoice rows
+  // and lot dispatches once they have been asked for. All is read first and shown at once, with no skeleton and nothing
+  // cleared; what could not be read stays as it was, and the strip under the tabs says so. It starts no sync of the
+  // phone copy.
+  const refreshPage = async () => {
+    // An unsent GRN has nothing on the server: it keeps showing from the phone. Nothing is read while a delete runs.
+    if (!id || !data?.grn || newDocument.isNew || deleteRunningRef.current) return;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let result: GRNDetailsResponse;
+    try {
+      result = await getGRNDetails(id);
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) return;
+      log.error('Refresh exception', loggableError(err));
+      setStaleSince(loadedAtRef.current ?? Date.now());
+      return;
+    }
+    if (controller.signal.aborted) return;
+    if (!result.success || !result.data) {
+      if (result.notFound || (isCustomer && result.refused)) {
+        // Deleted meanwhile (or no longer the customer's): the page's own state for that.
+        loadedGrnIdRef.current = null;
+        setData(null);
+        setError(null);
+        setStaleSince(null);
+      } else {
+        setStaleSince(loadedAtRef.current ?? Date.now());
+      }
+      return;
+    }
+
+    const grn = result.data.grn;
+    const carried = serverSummariesOf(grn);
+    const asked = carried ? null : await getGRNServerSummaries(grn.id);
+    const known = carried ?? asked ?? (summaries.state === 'known' ? summaries.summaries : null);
+    const rowsWanted =
+      known !== null && (known.invoices_summary.total_invoices ?? 0) > 0 && (grnInvoices !== null || activeTab === 'invoices');
+    const historyWanted =
+      allDispatches.length > 0 || dispatchError !== null || activeTab === 'dispatches' || activeTab === 'items';
+    const [rows, history] = await Promise.all([
+      rowsWanted ? readInvoiceRows(grn) : null,
+      historyWanted ? readDispatchHistory(grn.items ?? []) : null,
+    ]);
+    if (controller.signal.aborted) return;
+
+    let failed = carried === null && asked === null;
+    if (history) pulledDataRef.current = result.data;
+    noteReadSource(result);
+    showGrnRead(result, controller);
+    loadedGrnIdRef.current = result.data.grn ? id : null;
+    if (!carried) setPulledSummaries({ read: grn.invoices_summary, grnId: grn.id, summaries: known });
+    if (rows && known) {
+      invoiceRequestKey.current = null;
+      setGrnInvoices({
+        key: invoiceRowsKey(grn.id, known.invoices_summary),
+        invoices: rows.success ? rows.invoices : (grnInvoices?.invoices ?? null),
+      });
+      if (!rows.success) failed = true;
+    }
+    if (history) {
+      if (history.error === null) showDispatchHistory(history);
+      // The Dispatches tab already shows its error: it takes the new one. Otherwise its rows stay.
+      else if (dispatchError !== null) setDispatchError(history.error);
+      else failed = true;
+    }
+    if (!failed) loadedAtRef.current = Date.now();
+    setStaleSince(failed ? (loadedAtRef.current ?? Date.now()) : null);
+  };
+  const pageRefresh = usePageRefresh(refreshPage);
+  // WH-478: the summary folds away while a tab is read.
+  const pageFold = usePageFold();
 
   // WH-162: "Create invoice" opens the invoice form for this GRN straight at Review. The GRN's preview and the suggested
   // number are read first, here: when the preview fails or does not answer nothing opens and this page says why. A step
@@ -623,12 +783,15 @@ function GRNDetailScreen() {
     reduxDispatch(resetInvoiceForm());
     let prepared: Awaited<ReturnType<typeof prepareInvoiceFromGrn>>;
     try {
-      prepared = await prepareInvoiceFromGrn(reduxDispatch, reduxStore.getState, current.id, () => mine() && focusedRef.current && !openFormBlocking({ kind: 'create' }));
+      prepared = await prepareInvoiceFromGrn(reduxDispatch, () => reduxStore.getState(), current.id, () => mine() && focusedRef.current && !openFormBlocking({ kind: 'create' }));
     } finally {
       setPreparingInvoice(false);
     }
-    // Stopped before anything was written (a newer tap, the page left or another form opened): the form is not ours to reset.
+    // Dropped (a newer tap, the page left or another form opened): nothing opens. The GRN's preview may already be in the
+    // form (the page left while the number was read), so it is reset while this request is still the latest and no other
+    // invoice form is open; otherwise the form is not ours to reset.
     if ((!prepared.ok && prepared.stale) || !mine()) {
+      if (mine() && !openFormBlocking({ kind: 'create' })) reduxDispatch(resetInvoiceForm());
       openingInvoiceRef.current = false;
       if (mine()) releaseNewBill();
       return;
@@ -688,16 +851,16 @@ function GRNDetailScreen() {
     router.push(`/grn-edit/${id}/step1`);
   };
 
-  // Handle item image press
-  const handleViewItemImages = (item: GRNItem) => {
-    if (item.processed_images && item.processed_images.length > 0) {
-      handleImagePress(item.processed_images as ProcessedImage[], 0);
-    }
+  // "View dispatches" on a lot: the Dispatches tab with that lot open.
+  const handleViewItemDispatches = (item: GRNItem) => {
+    setDispatchLot(item.id);
+    setActiveTab('dispatches');
   };
 
-  // Handle item dispatches press
-  const handleViewItemDispatches = () => {
-    setActiveTab('dispatches');
+  // A tab chosen on the tab row starts as it always does: the lot asked for is forgotten.
+  const handleTabChange = (next: TabKey) => {
+    setDispatchLot(undefined);
+    setActiveTab(next);
   };
 
   // Handle delete GRN
@@ -852,11 +1015,46 @@ function GRNDetailScreen() {
     setShowPrintDialog(true);
   };
 
+  // WH-481: "Create dispatch" (warehouse roles) — refusal checks first, then pre-fill customer and auto-open this GRN on step 2.
+  const handleCreateDispatch = () => {
+    const current = data?.grn;
+    const customerId = current?.customer_details?.id;
+    if (openingActionRef.current || deleteRunningRef.current || !current || !customerId) return;
+    if (refuseAtLimit()) return;
+    const blocker = openDispatchFormBlocking();
+    if (blocker) {
+      showOpenDispatchFormRefusal(blocker);
+      return;
+    }
+    openingActionRef.current = true;
+    endDispatchFormSession();
+    reduxDispatch(
+      prepareCreateForCustomer({
+        customerId,
+        customerName: current.customer_details?.name ?? '',
+        initialGrnId: current.id,
+      })
+    );
+    router.push('/dispatch-form/step1');
+  };
+
+  // WH-481: "Add to order" (customer accounts) — open this business's order page directly with the Add items sheet scoped to this GRN.
+  const handleAddToOrder = () => {
+    const current = data?.grn;
+    const customerId = current?.customer_details?.id;
+    if (openingActionRef.current || deleteRunningRef.current || !current || !customerId) return;
+    openingActionRef.current = true;
+    const grNo = current.gr_no ?? '';
+    router.push(
+      `/orders/${customerId}?openAddGrnId=${encodeURIComponent(current.id)}&openAddGrnNo=${encodeURIComponent(grNo)}` as Href
+    );
+  };
+
   // ============================================================================
   // LOADING / ERROR STATES
   // ============================================================================
   // Check both data and data.grn to prevent crash when grn is undefined
-  if (!data || !data.grn) {
+  if (!data?.grn) {
     // A failed load has `error`; a missing GRN is the server's own answer (`notFound`) and leaves `error` empty.
     const displayError = error;
 
@@ -879,14 +1077,14 @@ function GRNDetailScreen() {
           <CustomerAgeStrip />
           <View style={styles.centerContainer}>
             {loading ? (
-              <DetailSkeleton tabCount={4} cardCount={4} />
+              <DetailSkeleton tabCount={5} cardCount={4} />
             ) : displayError ? (
               <ErrorStateView
                 title={tr('grn.details.loadFailedTitle')}
                 message={displayError}
                 onRetry={() => {
                   setLoading(true);
-                  fetchGRNDetails();
+                  void fetchGRNDetails();
                 }}
                 secondaryActionLabel={tr('common.goBack')}
                 onSecondaryAction={() => router.back()}
@@ -913,7 +1111,7 @@ function GRNDetailScreen() {
   // none, and the Items table counts received less in stock instead of showing 0 dispatched.
   const items: GRNItem[] = (grn.items || []).map((item) => ({
     ...item,
-    dispatch_summary: (item as { dispatch_summary?: GRNItem['dispatch_summary'] }).dispatch_summary ||
+    dispatch_summary: (item as { dispatch_summary?: GRNItem['dispatch_summary'] }).dispatch_summary ??
       itemDispatchSummaries[item.id],
   }));
 
@@ -925,12 +1123,18 @@ function GRNDetailScreen() {
     total_dispatched: 0,
   };
 
-  // Invoices summary (snake_case)
-  const invoiceSummary = grn.invoices_summary || {
-    total_invoices: 0,
-    total_amount: 0,
-    invoice_numbers: [],
-  };
+  const hasStockLeft =
+    (grn.statistics ? statistics.total_stock > 0 : items.some((item) => (item.stock ?? 0) > 0)) &&
+    (items.length === 0 || items.some((item) => (item.stock ?? 0) > 0));
+  const canOfferTopAction =
+    hasStockLeft &&
+    !needsConnection &&
+    summaries.state === 'known' &&
+    Boolean(grn.customer_details?.id);
+  const canOfferCreateDispatch =
+    canOfferTopAction && canCreate && !isCustomerAccount && openDispatchFormBlocking() === null;
+  const canOfferAddToOrder = canOfferTopAction && isCustomerAccount && !canCreate;
+
   // Rows only when they were read for this summary; otherwise the summary's numbers.
   const invoiceRows = grnInvoices?.key === invoiceKey ? grnInvoices.invoices : null;
   const invoiceTable = invoiceTableFrom(
@@ -941,19 +1145,17 @@ function GRNDetailScreen() {
       invoice_date: invoice.invoice_date,
       total: invoice.total,
     })),
-    invoiceSummary
+    knownInvoices
   );
-  const invoicesLoading = invoiceSummary.total_invoices > 0 && grnInvoices?.key !== invoiceKey;
-
-  // Dispatches summary (snake_case)
-  const dispatchSummary = grn.dispatches_summary || {
-    total_dispatches: 0,
-    dispatch_numbers: [],
-  };
+  // WH-477: while the server is asked for a GRN read from the phone copy, the tab waits: no "No invoices" and no "Create invoice".
+  const invoicesLoading =
+    summaries.state === 'reading' || ((knownInvoices?.total_invoices ?? 0) > 0 && grnInvoices?.key !== invoiceKey);
+  // The state tag: the server's when it answered; while it is asked, the one the phone copy was last told.
+  const invoiceState = parseInvoiceState(knownInvoices ? knownInvoices.invoice_state : grn.invoices_summary?.invoice_state);
 
   // Prepare all images for images tab (using processed_images with signed URLs)
   const allImages: GRNImageData[] = [
-    ...((grn as any).processed_header_images || []).map((img: ProcessedImage) => ({
+    ...((grn as GrnHeaderPhotos).processed_header_images ?? []).map((img) => ({
       id: img.id,
       image_url: img.image_url,
       file_name: img.file_name,
@@ -961,7 +1163,7 @@ function GRNDetailScreen() {
       needsConnection: img.needs_connection === true,
     })),
     ...items.flatMap((item) =>
-      ((item as any).processed_images || []).map((img: ProcessedImage) => ({
+      ((item as LotPhotos).processed_images ?? []).map((img) => ({
         id: img.id,
         image_url: img.image_url,
         file_name: img.file_name,
@@ -1013,6 +1215,9 @@ function GRNDetailScreen() {
           titleLine={titleLine}
           subtitle={customerName}
           headingLabel={headingLabel}
+          // The heading's actions menu runs the same refresh as the pull (WH-515).
+          onRefresh={pageRefresh.onRefresh}
+          fold={pageFold.card}
           endAction={
             editOffered
               ? { label: tr('common.edit'), onPress: handleEditGRN, disabled: editDisabled, accessibilityLabel: editA11yLabel, testID: 'grn-details-edit' }
@@ -1032,6 +1237,7 @@ function GRNDetailScreen() {
                 total_stock={statistics.total_stock}
                 total_dispatched={statistics.total_dispatched}
                 imported={grn.imported === true}
+                packaging={sharedPackaging(items.map((item) => item.packaging))}
               />
             </View>
           }
@@ -1061,16 +1267,26 @@ function GRNDetailScreen() {
         <GRNTabNavigator
           belowStrip={stripsHeight > 0}
           activeTab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={handleTabChange}
           item_count={items.length}
-          dispatch_count={dispatchSummary.total_dispatches}
+          dispatch_count={knownDispatches?.total_dispatches}
           image_count={allImages.length}
-          invoice_count={invoiceSummary.total_invoices}
+          invoice_count={knownInvoices?.total_invoices}
         />
 
         {/* Tab Content */}
-        <DocumentContent>
+        <DocumentContent refresh={pageRefresh} fold={pageFold.scroll}>
         <View style={styles.tabContent}>
+          {staleSince !== null ? (
+            <StaleListStrip
+              title={tr('grn.details.staleTitle')}
+              text={tr('grn.details.staleText', { time: formatLoadedAt(staleSince) })}
+              retryLabel={tr('grn.details.retryLoad')}
+              onRetry={pageRefresh.onRefresh}
+              retrying={pageRefresh.refreshing}
+              testID="grn-details-stale-strip"
+            />
+          ) : null}
           {activeTab === 'overview' && (
             <GRNOverviewTab
               customer_details={grn.customer_details}
@@ -1092,10 +1308,12 @@ function GRNDetailScreen() {
               can_delete={canDelete && grn.imported !== true}
               is_deleting={isDeleting}
               is_checking_orders={checkingOrders}
-              onDelete={handleDeleteGRN}
-              onSharePDF={handleSharePDF}
+              onDelete={() => void handleDeleteGRN()}
+              onSharePDF={() => void handleSharePDF()}
               is_share_loading={isShareLoading}
               onPrint={canPrint ? handlePrint : undefined}
+              onCreateDispatch={canOfferCreateDispatch ? handleCreateDispatch : undefined}
+              onAddToOrder={canOfferAddToOrder ? handleAddToOrder : undefined}
             />
           )}
 
@@ -1103,7 +1321,6 @@ function GRNDetailScreen() {
             <GRNItemsTab
               items={items}
               loading={loading}
-              onViewItemImages={handleViewItemImages}
               onViewItemDispatches={handleViewItemDispatches}
               grnNumber={grn.gr_no}
               removedLotIds={unsentOverlay.lotsRemoved?.(String(grn.id)) ?? []}
@@ -1126,10 +1343,11 @@ function GRNDetailScreen() {
           {activeTab === 'dispatches' && (
             <GRNDispatchesTab
               items={items}
+              openLotId={dispatchLot}
               dispatchesByItem={dispatchesByItem}
               loading={loadingDispatches}
               error={dispatchError}
-              onRetry={fetchAllDispatches}
+              onRetry={() => void fetchAllDispatches()}
             />
           )}
 
@@ -1137,7 +1355,7 @@ function GRNDetailScreen() {
             <GRNImagesTab
               images={allImages}
               onImagePress={(images, index) => handleImagePress(images, index)}
-              onUpload={canEdit && grn.imported !== true ? handleAddHeaderImage : undefined}
+              onUpload={canEdit && grn.imported !== true ? () => void handleAddHeaderImage() : undefined}
               onDeleteImage={canEdit && grn.imported !== true ? handleDeleteImage : undefined}
               isUploading={isUploadingImage}
               missingCount={grn.photos_missing ?? 0}
@@ -1149,13 +1367,14 @@ function GRNDetailScreen() {
               invoices={invoiceTable}
               loading={invoicesLoading}
               onViewInvoice={handleViewInvoice}
-              state={parseInvoiceState(grn.invoices_summary?.invoice_state)}
+              state={invoiceState}
               onCreateInvoice={
-                canCreate && backendHasFeature('grnCreateInvoice') && grn.invoices_summary?.can_create_invoice === true
+                canCreate && backendHasFeature('grnCreateInvoice') && knownInvoices?.can_create_invoice === true
                   ? () => void handleCreateInvoice()
                   : undefined
               }
               creatingInvoice={preparingInvoice}
+              serverUnanswered={summaries.state === 'unknown'}
             />
           )}
         </View>
@@ -1195,7 +1414,7 @@ function GRNDetailScreen() {
           setShowPrintDialog(false);
         }}
         title={tr('grn.details.printTitle')}
-        defaultNumber={grn.gr_no || ''}
+        defaultNumber={grn.gr_no ?? ''}
         entity="grn"
         placeholder={tr('grn.details.printPlaceholder', { example: 'Z0797' })}
       />

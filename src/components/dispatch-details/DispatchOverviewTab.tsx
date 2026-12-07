@@ -15,7 +15,11 @@ import {
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
+import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { shownParticipant } from '@/utils/deletedAccount';
+import { useDocumentScroll } from '@/components/common/documentFold';
+import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 
 // Using snake_case to match backend RPC types
 interface CustomerDetails {
@@ -27,6 +31,7 @@ interface CustomerDetails {
 interface SupervisorDetails {
   name: string;
   mobile?: string | null;
+  is_deleted?: boolean;
 }
 
 interface DispatchOverviewTabProps {
@@ -69,17 +74,31 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
 }) => {
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
+  const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
 
   return (
     <ScrollView
+      {...foldScroll}
       style={[overviewStyles.container, colorStyles.container]}
       contentContainerStyle={overviewStyles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
     >
+      {/* TOP ACTIONS (WH-480): Share PDF and Print first; the destructive one stays at the bottom. */}
+      <ShareAndPrintActions
+        entity="dispatch"
+        entityNumber={disp_no}
+        onSharePDF={onSharePDF}
+        isShareLoading={is_share_loading}
+        onPrint={onPrint}
+        isPrintLoading={is_print_loading}
+      />
+
       {/* SECTION: PARTICIPANTS */}
       {(customer_details ?? supervisor_details) && (
         <>
-          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          {/* The tab's first heading: the top actions' own space.lg (or the content's space.md) already stands above it. */}
           <SectionHeader title={tr('dispatch.details.participants')} inset={false} style={FIRST_HEADING} />
 
           <ParticipantsCard
@@ -99,8 +118,7 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
                 ? [{
                     key: 'supervisor',
                     type: tr('dispatch.form.supervisor'),
-                    name: supervisor_details.name,
-                    phone: supervisor_details.mobile,
+                    ...shownParticipant(supervisor_details),
                     iconName: 'account-tie' as const,
                   }]
                 : []),
@@ -126,15 +144,11 @@ export const DispatchOverviewTab: React.FC<DispatchOverviewTabProps> = ({
       {/* SECTION: NOTES */}
       {note && <NotesSection note={note} />}
 
-      {/* SECTION: ACTIONS */}
+      {/* SECTION: ACTIONS (the destructive one only) */}
       <ActionsSection
         entity="dispatch"
         entityNumber={disp_no}
         entityId={dispatch_id}
-        onSharePDF={onSharePDF}
-        isShareLoading={is_share_loading}
-        onPrint={onPrint}
-        isPrintLoading={is_print_loading}
         canEdit={can_edit}
         canDelete={can_delete}
         onDelete={onDelete}

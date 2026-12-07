@@ -31,6 +31,7 @@ import {
 import { useAppSelector } from '@/store/hooks';
 import { RolePickerBottomSheet } from '@/components/RolePickerBottomSheet';
 import { SearchableBottomSheet } from '@/components/common/SearchableBottomSheet';
+import { SheetScreen } from '@/components/common/sheetBehind';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { Button } from '@/components/ui/Button';
@@ -588,7 +589,9 @@ export default function UserEditScreen() {
             {!!meta && <Text style={styles.searchResultMeta}>{meta}</Text>}
           </View>
           {assigned ? (
-            <StatusTag status="neutral" label={tr('users.edit.assignedTag')} icon="check" />
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <StatusTag status="neutral" label={tr('users.edit.assignedTag')} icon="check" />
+            </View>
           ) : (
             <Icon name="plus" size={iconSize.lg} color={t.brand.tint} />
           )}
@@ -677,7 +680,40 @@ export default function UserEditScreen() {
   const shownName = user.name || tr('users.thisUser');
 
   return (
-    <View style={styles.container}>
+    <SheetScreen
+      style={styles.container}
+      overlays={
+        <>
+          {/* Role Picker Bottom Sheet */}
+          <RolePickerBottomSheet
+            isVisible={showRolePicker}
+            onClose={() => setShowRolePicker(false)}
+            onSelect={handleRoleSelect}
+            currentRole={selectedRole}
+            callerRole={callerRole}
+            assignableRoles={assignableRoles}
+          />
+
+          {/* Customer Search Bottom Sheet */}
+          <SearchableBottomSheet<CustomerSearchResult>
+            isVisible={showCustomerSearch}
+            onClose={() => setShowCustomerSearch(false)}
+            onSelect={handleAddCustomer}
+            title={tr('users.edit.assignCustomer')}
+            placeholder={tr('users.edit.searchPlaceholder')}
+            searchFn={searchCustomers}
+            searchErrorText={tr('customers.search.failed')}
+            renderItem={renderCustomerSearchItem}
+            keyExtractor={(item) => item.id}
+            emptyInitialText={tr('users.edit.searchEmpty')}
+            emptySubText={tr('users.edit.searchHint')}
+            keepOpenOnSelect
+            resultLimit={CUSTOMER_SEARCH_LIMIT}
+            limitText={tr('users.edit.searchCapped', { count: CUSTOMER_SEARCH_LIMIT })}
+          />
+        </>
+      }
+    >
       {header}
 
       <ScrollView
@@ -699,7 +735,11 @@ export default function UserEditScreen() {
                 <View style={styles.flex}>
                   <Text style={styles.userName}>{displayName}</Text>
                   {showMobile && <Text style={styles.userMobile}>{formatMobile(user.mobile)}</Text>}
-                  {statusTag && <StatusTag status={statusTag.status} label={statusTag.label} style={styles.statusTag} />}
+                  {statusTag && (
+                    <View style={styles.statusTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                      <StatusTag status={statusTag.status} label={statusTag.label} />
+                    </View>
+                  )}
                 </View>
               </View>
             </View>
@@ -886,7 +926,11 @@ export default function UserEditScreen() {
                         accessibilityLabel={[customer.customer_name, deactivated ? tr('common.deactivated') : null, meta].filter(Boolean).join(', ')}
                       >
                         <Text style={styles.assignmentName}>{customer.customer_name}</Text>
-                        {deactivated && <StatusTag status="neutral" label={tr('common.deactivated')} style={styles.statusTag} />}
+                        {deactivated && (
+                          <View style={styles.statusTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                            <StatusTag status="neutral" label={tr('common.deactivated')} />
+                          </View>
+                        )}
                         {!!meta && <Text style={styles.assignmentMeta}>{meta}</Text>}
                       </View>
                       {canChangeAssignments && (
@@ -930,35 +974,7 @@ export default function UserEditScreen() {
           </View>
         )}
       </ScrollView>
-
-      {/* Role Picker Bottom Sheet */}
-      <RolePickerBottomSheet
-        isVisible={showRolePicker}
-        onClose={() => setShowRolePicker(false)}
-        onSelect={handleRoleSelect}
-        currentRole={selectedRole}
-        callerRole={callerRole}
-        assignableRoles={assignableRoles}
-      />
-
-      {/* Customer Search Bottom Sheet */}
-      <SearchableBottomSheet<CustomerSearchResult>
-        isVisible={showCustomerSearch}
-        onClose={() => setShowCustomerSearch(false)}
-        onSelect={handleAddCustomer}
-        title={tr('users.edit.assignCustomer')}
-        placeholder={tr('users.edit.searchPlaceholder')}
-        searchFn={searchCustomers}
-        searchErrorText={tr('customers.search.failed')}
-        renderItem={renderCustomerSearchItem}
-        keyExtractor={(item) => item.id}
-        emptyInitialText={tr('users.edit.searchEmpty')}
-        emptySubText={tr('users.edit.searchHint')}
-        keepOpenOnSelect
-        resultLimit={CUSTOMER_SEARCH_LIMIT}
-        limitText={tr('users.edit.searchCapped', { count: CUSTOMER_SEARCH_LIMIT })}
-      />
-    </View>
+    </SheetScreen>
   );
 }
 

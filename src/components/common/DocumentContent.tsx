@@ -10,12 +10,28 @@
 import React, { createContext, useContext } from 'react';
 import type { ViewStyle } from 'react-native';
 import type { ThemeTokens } from '@/theme/tokens';
+import { PageFoldContext, type DocumentFoldScroll } from './documentFold';
+import { PageRefreshContext, type PageRefresh } from './documentRefresh';
 
 const InDocumentContent = createContext(false);
 
-export const DocumentContent: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <InDocumentContent.Provider value={true}>{children}</InDocumentContent.Provider>
-);
+interface DocumentContentProps {
+  children: React.ReactNode;
+  /** The page's pull to refresh (documentRefresh.tsx), given to what scrolls under the tabs. */
+  refresh?: PageRefresh;
+  /** The page's folding summary (documentFold.tsx), told by what scrolls under the tabs. */
+  fold?: DocumentFoldScroll;
+}
+
+export function DocumentContent({ children, refresh, fold }: DocumentContentProps) {
+  return (
+    <InDocumentContent.Provider value={true}>
+      <PageRefreshContext.Provider value={refresh ?? null}>
+        <PageFoldContext.Provider value={fold ?? null}>{children}</PageFoldContext.Provider>
+      </PageRefreshContext.Provider>
+    </InDocumentContent.Provider>
+  );
+}
 
 /** Whether this is drawn under the tabs of a document's details screen. */
 export function useInDocumentContent(): boolean {

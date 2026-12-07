@@ -7,6 +7,7 @@ import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useAppSelector } from '@/store/hooks';
 import { router } from 'expo-router';
 import OrderManagement from '@/components/OrderManagement';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import ChangeLogBottomSheet from '@/components/ChangeLogBottomSheet';
 import { ChangeLogService } from '@/services/change-log-service';
 import type { ChangeLogEntry, ChangeLogAnalytics, CustomerSummary } from '@/types/order.types';
@@ -19,18 +20,32 @@ import { ServerOnlyScreen } from '@/features/phone-copy/components/ServerOnlyScr
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { isWarehouseUser } from '@/config/roles';
+import { getRolePermissions } from '@/config/permissions';
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 function CustomerOrderScreenOnline() {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
 
-  const { customerId } = useLocalSearchParams<{ customerId: string }>();
+  const params = useLocalSearchParams<{
+    customerId: string;
+    openAddGrnId?: string;
+    openAddGrnNo?: string;
+  }>();
+  const customerId = params.customerId;
+  const addGrnId = firstParam(params.openAddGrnId);
+  const addGrnNo = firstParam(params.openAddGrnNo);
   // A yes or no, not the auth objects: a token renewal or a profile read gives
   // new objects for the same person, and nothing here should run again for that.
   const signedIn = useAppSelector(
     (state) => Boolean(state.auth.userProfile) || Boolean(state.auth.user && state.auth.session)
   );
-  const staffView = useAppSelector((state) => isWarehouseUser(state.auth.userProfile?.role));
+  const userRole = useAppSelector((state) => state.auth.userProfile?.role);
+  const staffView = isWarehouseUser(userRole);
+  const canCreate = getRolePermissions(userRole).canCreate;
   // Reading the phone copy with no connection: History and adding items need the server (Design 2.10b, Product PQ1).
   const needsConnection = useNeedsConnectionV3();
   const [customerName, setCustomerName] = useState<string>('');
@@ -53,8 +68,12 @@ function CustomerOrderScreenOnline() {
   const [deactivatedFor, setDeactivatedFor] = useState<string | undefined>(undefined);
   const businessDeactivated = deactivatedFor !== undefined && deactivatedFor === customerId;
   const [showItemCatalog, setShowItemCatalog] = useState(false);
+  const [catalogGrnFilter, setCatalogGrnFilter] = useState<{ id: string; number: string } | null>(null);
+  const [consumedAutoAddKey, setConsumedAutoAddKey] = useState<string | null>(null);
   // The number of the open order, once it is read (an order that does not exist yet has none).
   const [orderNo, setOrderNo] = useState<string | undefined>(undefined);
+  // The editor's pull to refresh, while it can be pulled.
+  const [orderPull, setOrderPull] = useState<{ refresh: () => void } | null>(null);
 
   // Changelog state
   const [changelogVisible, setChangelogVisible] = useState(false);
@@ -66,11 +85,13 @@ function CustomerOrderScreenOnline() {
   const [changelogError, setChangelogError] = useState<string | undefined>(undefined);
 
   const handleOpenItemCatalog = useCallback(() => {
+    setCatalogGrnFilter(null);
     setShowItemCatalog(true);
   }, []);
 
   const handleCloseItemCatalog = useCallback(() => {
     setShowItemCatalog(false);
+    setCatalogGrnFilter(null);
   }, []);
 
   // Fetch changelog entries
@@ -175,6 +196,21 @@ function CustomerOrderScreenOnline() {
     fetchCustomerName();
   }, [signedIn, customerId, fetchCustomerName]);
 
+  const autoAddKey = customerId && addGrnId && addGrnNo ? `${customerId}:${addGrnId}:${addGrnNo}` : null;
+  if (
+    autoAddKey &&
+    consumedAutoAddKey !== autoAddKey &&
+    !loading &&
+    !businessDeleted &&
+    !needsConnection &&
+    addGrnId &&
+    addGrnNo
+  ) {
+    setConsumedAutoAddKey(autoAddKey);
+    setCatalogGrnFilter({ id: addGrnId, number: addGrnNo });
+    setShowItemCatalog(true);
+  }
+
   if (!signedIn) {
     return null; // Will redirect in useEffect
   }
@@ -196,11 +232,18 @@ function CustomerOrderScreenOnline() {
         headerTitle: () =>
           loading ? null : (
             <View style={styles.headerTitleContainer}>
-              <Text style={styles.headerTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
+              <Text
+                style={styles.headerTitle}
+                numberOfLines={2}
+                accessibilityRole="header"
+                maxFontSizeMultiplier={1.5}
+                // Where the order can be pulled, the title's actions menu runs the same refresh (WH-519).
+                {...(orderPull ? listRefreshAccessibility(orderPull.refresh) : null)}
+              >
                 {tr('orders.screen.title', { name: customerName })}
               </Text>
               {orderNo ? (
-                <Text style={styles.headerSubtitle} numberOfLines={1} maxFontSizeMultiplier={1.5} testID="order-screen-number">
+                <Text style={styles.headerSubtitle} maxFontSizeMultiplier={1.5} testID="order-screen-number">
                   {tr('orders.screen.orderNumber', { number: formatIdentifier(orderNo) })}
                 </Text>
               ) : null}
@@ -256,14 +299,18 @@ function CustomerOrderScreenOnline() {
         <View style={styles.container}>
           <OrderManagement
             customerId={customerId}
+            customerName={customerName}
             itemCatalogOpen={showItemCatalog}
+            catalogGrnFilter={catalogGrnFilter}
             onOpenItemCatalog={handleOpenItemCatalog}
             onCloseItemCatalog={handleCloseItemCatalog}
             staffView={staffView}
+            canCreateDispatch={canCreate && staffView}
             businessDeactivated={businessDeactivated}
             businessRecordUnread={businessRecordUnread}
             onBusinessDeleted={() => setRefusedFor(customerId)}
             onOrderNumber={setOrderNo}
+            onPullChange={setOrderPull}
           />
         </View>
 

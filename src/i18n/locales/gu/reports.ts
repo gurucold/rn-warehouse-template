@@ -68,6 +68,9 @@ export const reports: Translation<typeof source> = {
     operations: 'કામગીરી',
     pin: '{{title}} સૌથી ઉપર પિન કરો',
     unpin: '{{title}} અનપિન કરો',
+    search: 'અહેવાલ શોધો',
+    searchLabel: 'નામથી અહેવાલ શોધો',
+    noMatch: '"{{search}}" સાથે મળતો કોઈ અહેવાલ નથી',
   },
   sort: {
     grns: 'આવક પાવતી',
@@ -195,6 +198,7 @@ export const reports: Translation<typeof source> = {
     grns: 'આવક પાવતી',
     dispatches: 'જાવક',
     pendingOrders: 'બાકી ઑર્ડર',
+    tileOpensLabel: '{{value}} {{label}}, {{list}} ખોલે છે',
     activeCustomers: 'સક્રિય વેપારી',
     totalStock: 'કુલ સ્ટોક',
     staffOnly: 'ફક્ત એડમિન અને સુપરવાઇઝર માટે',
@@ -416,6 +420,9 @@ export const reports: Translation<typeof source> = {
     loadError: 'વેપારીઓની બાકી રકમ લોડ ન થઈ. કનેક્શન તપાસીને ફરી પ્રયાસ કરો.',
     errorTitle: 'વેપારીઓની બાકી રકમ લોડ ન થઈ',
     opensStatementHint: 'વેપારીનું સ્ટેટમેન્ટ ખોલે છે',
+    sortMostDue: 'સૌથી વધુ બાકી',
+    lotsWithoutRate: 'દર વગરના જથ્થા',
+    lotsNoRateHint: 'આ જથ્થાવાળા વેપારીઓ બતાવે છે',
   },
   export: {
     sharePdf: 'PDF શેર કરો',

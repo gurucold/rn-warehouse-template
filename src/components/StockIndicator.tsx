@@ -93,7 +93,9 @@ const StockIndicator: React.FC<StockIndicatorProps> = ({
       accessibilityLabel={`${stock.label}, ${quantityText}`}
     >
       <View style={styles.row}>
-        <StatusTag status={stock.status} label={stock.label} />
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <StatusTag status={stock.status} label={stock.label} />
+        </View>
         <Text style={[styles.stockText, flashRed && styles.stockTextFlash]}>
           {quantityText}
         </Text>

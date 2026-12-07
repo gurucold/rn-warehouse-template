@@ -279,7 +279,7 @@ export const makeTableStyles = (t: ThemeTokens) => ({
     overflow: 'hidden' as const,
     ...t.shadow[2],
   },
-  /** Laid over `card` under a document's tabs (`documentContent`): flat, its outline the only edge. */
+  /** Laid over `card` under a document's tabs (`DocumentContent`): flat, its outline the only edge. */
   cardFlat: {
     ...t.shadow[0],
   },

@@ -19,7 +19,7 @@ import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { KeyValueCell, KeyValueGroup } from '@/components/fiori/KeyValueCell';
 import { StepperInput } from '@/components/fiori/StepperInput';
 import StockIndicator from '@/components/StockIndicator';
-import { FioriLinearProgress, FioriSegmentedProgress } from '@/components/FioriLinearProgress';
+import { FioriLinearProgress } from '@/components/FioriLinearProgress';
 import StepIndicator from '@/components/StepIndicator';
 import { GenericStepIndicatorHeader } from '@/components/GenericStepIndicatorHeader';
 import FormFieldWrapper from '@/components/FormFieldWrapper';
@@ -115,7 +115,6 @@ function Gallery() {
       <StockIndicator currentStock={20} originalStock={200} flashRed />
       <FioriLinearProgress progress={0.4} showPercentage label="Upload" />
       <FioriLinearProgress progress={0.4} variant="error" coloredTrack size="prominent" />
-      <FioriSegmentedProgress total={10} showLabels segments={[{ value: 4, label: 'Dispatched' }, { value: 6, label: 'In stock' }]} />
       <StepIndicator steps={steps} currentStep={2} completedSteps={[1]} onStepPress={jest.fn()} />
       <GenericStepIndicatorHeader steps={steps} currentStep={2} completedSteps={[1]} onCancel={jest.fn()} entityName="GRN"
         entityId="Z0813" onStepPress={jest.fn()} />
@@ -205,9 +204,16 @@ describe.each(THEMES)('shared controls in %s %s', (brand, mode) => {
         <StockIndicator currentStock={1} originalStock={1} />
       </>
     );
-    for (const word of ['Low stock', 'In stock', 'Out of stock', '1 of 1 unit', '19 of 100 units']) {
+    for (const tag of ['Low stock', 'In stock', 'Out of stock']) {
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getAllByText(tag, { includeHiddenElements: true }).length).toBeGreaterThan(0);
+    }
+    for (const word of ['1 of 1 unit', '19 of 100 units']) {
       expect(screen.getAllByText(word).length).toBeGreaterThan(0);
     }
+    expect(screen.getByLabelText('Low stock, 19 of 100 units')).toBeOnTheScreen();
+    expect(screen.getByLabelText('In stock, 20 of 100 units')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Out of stock, 0 of 100 units')).toBeOnTheScreen();
   });
 
   it('fill plain counts with brand.fill and "needs action" counts with destructive.fill', async () => {

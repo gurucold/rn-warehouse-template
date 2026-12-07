@@ -88,6 +88,8 @@ export const offline = {
     keep: 'Keep',
     confirm: 'Delete',
     notPassedOn: "The server refused it ({{reason}}) and it couldn't be passed to a supervisor. Note it down or record it again before deleting.",
+    failedTitle: "Couldn't delete",
+    failedMessage: "It's still in the list. Try again.",
   },
   /** The holding list for refused items (WH-304; product/design/offline-capture.md Part 7, 7.9, 7.10, 7.11). */
   holding: {
@@ -154,8 +156,11 @@ export const offline = {
       duplicateNoRef: 'Look for it in the GRN list to compare; Accept if both are real, or reject.',
       belowDispatched: 'Correct the quantity, or reject.',
       followsHeld: 'Decide the earlier item, then Accept or Reject this one.',
+      waitingPhotos: 'These photos are sent by themselves once the earlier item is accepted. If it is rejected, they are kept with the rejected item.',
       moved: 'Accept or reject as usual.',
       other: 'Open the record and check it; Accept if it is right, or reject.',
+      otherNoAccept: 'Open the record and check it; correct it, or reject.',
+      othersDecide: 'A supervisor or administrator will accept or reject this from the Holding list.',
     },
   },
   moveHolding: {

@@ -25,7 +25,7 @@ describe('new GST texts', () => {
     expect(at(en, 'gst.billsBlocked.admin')).toBe("Save your GST details first. Bills can't be made until then.");
     expect(at(en, 'gst.billsBlocked.other')).toBe("Ask an administrator to save the GST details. Bills can't be made until then.");
     expect(at(en, 'gst.billsBlocked.open')).toBe('Open GST details');
-    expect(at(en, 'gst.strip.text')).toBe("Add your GST details. Bills can't be made until then.");
+    expect(at(en, 'gst.strip.text')).toBe("Add your GST details. New bills can't be made until then.");
     expect(at(en, 'gst.settings.gstinRequired')).toBe('Enter the GSTIN.');
   });
 

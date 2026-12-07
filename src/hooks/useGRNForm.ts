@@ -330,7 +330,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
           // Box now "Given when sent": nothing to put in it.
         } else if (currentGrnFormSession() !== currentSessionId) {
           // Check if session changed before updating state (prevents stale updates after navigation)
-          console.log('[useGRNForm] GRN number generation cancelled - session changed from', currentSessionId, 'to', currentGrnFormSession());
+          log.debug('GRN number generation cancelled: the form session changed', { from: currentSessionId, to: currentGrnFormSession() });
           return;
         } else if (request <= appliedRequest.current || request <= supersededUpTo.current || getFormNumberMode('grn') !== 'online') {
           // A newer request put a number in the box meanwhile, or the date went back to the year of the number held,

@@ -200,17 +200,27 @@ function groupsOf(rows: readonly ItemRow[], candidate: (row: ItemRow) => boolean
   return groups;
 }
 
+const isHeldOnServer = (row: ItemRow): boolean => row.state === 'held' || (row.held_id !== null && row.held_id !== undefined);
+
 /** The request key of the item `row` follows, when the server holds it or gets it in the same call. */
-function followsKeyOf(row: ItemRow, byId: ReadonlyMap<string, ItemRow>, inCall: ReadonlySet<string>): string | null {
+function followsKeyOf(
+  row: ItemRow,
+  byId: ReadonlyMap<string, ItemRow>,
+  heldOnServer: ReadonlySet<string>,
+  inCall: ReadonlySet<string>
+): string | null {
   if (row.depends_on === null) return null;
   const before = byId.get(row.depends_on);
   if (!before) return null;
-  const heldByServer = before.state === 'held' || (before.held_id !== null && before.held_id !== undefined);
-  return heldByServer || inCall.has(before.id) ? before.request_key : null;
+  return heldOnServer.has(before.id) || inCall.has(before.id) ? before.request_key : null;
 }
 
 /** What the server answered for each row of a call, written to the file: held, or marked as not passed on. */
-async function settle(rows: readonly ItemRow[], result: Extract<CallResult, { kind: 'held' }>): Promise<void> {
+async function settle(
+  rows: readonly ItemRow[],
+  result: Extract<CallResult, { kind: 'held' }>,
+  heldOnServer: Set<string>
+): Promise<void> {
   for (const row of rows) {
     const entry = result.answered.get(row.request_key);
     if (!entry || entry.reused || entry.id === null) {
@@ -219,6 +229,7 @@ async function settle(rows: readonly ItemRow[], result: Extract<CallResult, { ki
     }
     // A photos item is held only when its files are on the server too (contract 3); until then it stays refused, counted as waiting photos.
     await updateItem(row.id, { held_id: entry.id, handover_failed: 0, ...(row.kind === 'photos' ? {} : { state: 'held' }) });
+    heldOnServer.add(row.id);
   }
 }
 
@@ -235,6 +246,7 @@ export async function handOverRefused(
     if (!holdingOn() || isCopyOffline() || cannotSendUnsent()) return NOTHING;
     const rows = await itemsOfScope(scope);
     const byId = new Map(rows.map(row => [row.id, row]));
+    const heldOnServer = new Set(rows.filter(isHeldOnServer).map(row => row.id));
     // An item whose own refusal says the server lacks the function is never handed over, nor what follows it.
     const barred = new Set<string>();
     for (const row of rows) {
@@ -260,14 +272,14 @@ export async function handOverRefused(
       for (let start = 0; start < group.length; start += CALL_LIMIT) {
         const chunk = group.slice(start, start + CALL_LIMIT);
         const inCall = new Set(chunk.map(row => row.id));
-        const items = await Promise.all(chunk.map(row => itemOf(row, followsKeyOf(row, byId, inCall))));
+        const items = await Promise.all(chunk.map(row => itemOf(row, followsKeyOf(row, byId, heldOnServer, inCall))));
         if (signal?.aborted) return { stop: true, transient, deferMs };
         const result = await callHoldItems(items, undefined, options);
         // The answer came after the session ended: write nothing; the rows stay refused and not held, so a later run offers them again.
         if (signal?.aborted || result.kind === 'stop') return { stop: true, transient, deferMs };
         if (result.kind === 'held') {
           try {
-            await settle(chunk, result);
+            await settle(chunk, result, heldOnServer);
           } catch (error) {
             // The server holds them and the phone could not record it: they wait before they are handed over again (WH-421).
             chunk.forEach(row => options?.onStoreFailure?.(row.id));
@@ -318,18 +330,20 @@ const MOVABLE: readonly string[] = ['saved', 'sending', 'refused'];
 export async function moveOtherPersonToHolding(subject: string): Promise<MoveOutcome> {
   const own = async (): Promise<ItemRow[]> => (await subjectRows(subject)).filter(row => MOVABLE.includes(row.state));
   try {
-    const before = await own();
+    const allSubjectRows = await subjectRows(subject);
+    const before = allSubjectRows.filter(row => MOVABLE.includes(row.state));
     if (normalizeRole(currentPersonRole()) !== 'admin') return { moved: 0, remaining: before.length, failed: 'adminOnly' };
     if (isCopyOffline()) return { moved: 0, remaining: before.length, failed: 'needsConnection' };
-    // A row the server already holds (its photos still going up from an earlier move) is not handed over again.
+    // A row the server already holds (its photos still going up from an earlier move, or waiting for a later chunk) is not handed over again.
     const movable = before.filter(row => (row.held_id ?? null) === null);
-    const byId = new Map(before.map(row => [row.id, row]));
+    const byId = new Map(allSubjectRows.map(row => [row.id, row]));
+    const heldOnServer = new Set(allSubjectRows.filter(isHeldOnServer).map(row => row.id));
     let moved = 0;
     let failed: string | undefined;
     for (let start = 0; start < movable.length && failed === undefined; start += CALL_LIMIT) {
       const chunk = movable.slice(start, start + CALL_LIMIT);
       const inCall = new Set(chunk.map(row => row.id));
-      const items = await Promise.all(chunk.map(row => itemOf(row, followsKeyOf(row, byId, inCall))));
+      const items = await Promise.all(chunk.map(row => itemOf(row, followsKeyOf(row, byId, heldOnServer, inCall))));
       const result = await callHoldItems(items, subject);
       if (result.kind === 'stop') failed = 'transient';
       else if (result.kind === 'transient') failed = 'transient';
@@ -340,6 +354,7 @@ export async function moveOtherPersonToHolding(subject: string): Promise<MoveOut
           if (!entry || entry.reused || entry.id === null) continue;
           // A photos row stays `refused` while its files go up in this session (contract 2.5); the others wait to be deleted below.
           await updateItem(row.id, { held_id: entry.id, ...(row.kind === 'photos' ? { state: 'refused' } : {}) });
+          heldOnServer.add(row.id);
           moved += 1;
         }
         if (chunk.some(row => result.answered.get(row.request_key)?.reused !== false)) failed = 'REQUEST_KEY_REUSED';
@@ -352,10 +367,18 @@ export async function moveOtherPersonToHolding(subject: string): Promise<MoveOut
     if ((sent.stop || sent.transient) && failed === undefined) failed = 'transient';
     const handedById = new Map(handed.map(row => [row.id, row]));
     const keep = new Set<string>();
+    const keepChain = (start: ItemRow): void => {
+      for (let at: ItemRow | undefined = start; at && !keep.has(at.id); at = at.depends_on === null ? undefined : handedById.get(at.depends_on)) {
+        keep.add(at.id);
+      }
+    };
     for (const row of photoRows) {
-      if (sent.finished.has(row.id)) continue;
       // A photos item still to send keeps the record it follows, and what that follows, on the phone.
-      for (let at: ItemRow | undefined = row; at && !keep.has(at.id); at = at.depends_on === null ? undefined : handedById.get(at.depends_on)) keep.add(at.id);
+      if (!sent.finished.has(row.id)) keepChain(row);
+    }
+    for (const row of handed) {
+      // An unmoved item (e.g. a later chunk after a failure) keeps what it follows on the phone so deleteItems does not cascade-delete it or drop follows_key on retry.
+      if ((row.held_id ?? null) === null && MOVABLE.includes(row.state)) keepChain(row);
     }
     // A row an earlier try already moved is `held` (its photos were still to send); a retry removes it too once nothing follows it.
     const done = handed.filter(row => (row.held_id ?? null) !== null && (MOVABLE.includes(row.state) || row.state === 'held'));

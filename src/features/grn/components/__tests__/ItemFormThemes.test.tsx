@@ -100,10 +100,14 @@ describe.each(THEMES)('GRN item form components in %s %s', (brand, mode) => {
     expect(used).toContain(t.surface.selected);
     expect(used).toContain(t.status.critical.text);
     expect(used).toContain(t.text.primary);
-    for (const text of ['1,200', '1,250.5 kg each', '1', 'Editing', 'Quantity locked']) {
+    for (const text of ['1,200', '1']) {
       expect(screen.getAllByText(text).length).toBeGreaterThan(0);
     }
-    expect(screen.queryByText('1,250.5 kg')).not.toBeOnTheScreen();
+    for (const tag of ['1,250.5 kg each', 'Editing', 'Quantity locked']) {
+      expect(screen.queryByText(tag)).toBeNull();
+      expect(screen.getAllByText(tag, { includeHiddenElements: true }).length).toBeGreaterThan(0);
+    }
+    expect(screen.queryByText('1,250.5 kg', { includeHiddenElements: true })).not.toBeOnTheScreen();
   });
 
   it('renders the item entry strip and its parts', async () => {

@@ -4,11 +4,13 @@
  * sits above the value.
  */
 import React from 'react';
-import { Dimensions } from 'react-native';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { Dimensions, StyleSheet } from 'react-native';
+import { act, render, screen, userEvent, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import ProfileScreen from '../../../app/profile';
-import { setLanguage } from '@/i18n';
+import { adminUserService } from '@/services/admin-user-service';
+import { setLanguage, t as tr } from '@/i18n';
+import { getTokens } from '@/theme/tokens';
 
 let mockState: Record<string, unknown>;
 jest.mock('@/store/hooks', () => ({
@@ -94,5 +96,74 @@ describe('Profile at large text (G-13)', () => {
   it('at 1.3 the label and value share a line', async () => {
     await draw(1.3);
     expect(screen.queryAllByTestId('profile-row-stacked', hidden)).toHaveLength(0);
+  });
+});
+
+describe('Profile WH-505: isolated delete account section and key-value colours', () => {
+  it('places Delete my account in profile-section-delete outside settings-section-account as a secondary negative button with subtitle below', async () => {
+    await draw();
+    const t = getTokens('orange', 'light');
+    const accountSection = screen.getByTestId('settings-section-account');
+    const deleteSection = screen.getByTestId('profile-section-delete');
+
+    expect(within(accountSection).getByTestId('account-sign-out')).toBeOnTheScreen();
+    expect(within(accountSection).queryByTestId('account-delete')).not.toBeOnTheScreen();
+
+    const deleteButton = within(deleteSection).getByTestId('account-delete');
+    expect(deleteButton).toBeOnTheScreen();
+    expect(within(deleteSection).getByText(tr('settings.account.deleteAccountSubtitle'))).toBeOnTheScreen();
+
+    // Secondary + negative button styling: transparent fill, negative border, negative label text.
+    expect(StyleSheet.flatten(deleteButton.props.style)).toMatchObject({
+      backgroundColor: 'transparent',
+      borderWidth: 1,
+      borderColor: t.status.negative.border,
+    });
+    const labelText = within(deleteButton).getByText(tr('settings.account.deleteAccount'));
+    expect(StyleSheet.flatten(labelText.props.style)).toMatchObject({ color: t.status.negative.text });
+  });
+
+  it('preserves checking loading state and tap handling on the isolated delete button', async () => {
+    let resolveAdmins!: (value: unknown) => void;
+    jest.mocked(adminUserService.getUsersList).mockImplementation(
+      () => new Promise(resolve => { resolveAdmins = resolve; }) as never
+    );
+
+    await draw();
+    await user.press(screen.getByTestId('account-delete'));
+
+    const deleteSection = screen.getByTestId('profile-section-delete');
+    expect(within(deleteSection).getByText(tr('common.checking'))).toBeOnTheScreen();
+    expect(screen.getByTestId('account-delete').props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+
+    await act(async () => {
+      resolveAdmins({
+        success: true,
+        data: { users: [{ id: 'a1' }, { id: 'a2' }], pagination: { has_more: false } },
+      });
+    });
+
+    expect(await screen.findByText(tr('settings.deleteAccount.warningTitle'))).toBeOnTheScreen();
+  });
+
+  it.each(['light', 'dark'] as const)('uses text.secondary for keyValueLabel and text.primary for keyValueValue in %s theme', async (preference) => {
+    mockState = {
+      ...mockState,
+      theme: { preference, brand: 'orange', language: 'en' },
+    };
+    const t = getTokens('orange', preference);
+
+    await draw();
+    const mobileLabel = screen.getByText('Mobile number');
+    const mobileValue = screen.getByText('+91 90000 00001');
+    expect(StyleSheet.flatten(mobileLabel.props.style)).toMatchObject({ color: t.text.secondary });
+    expect(StyleSheet.flatten(mobileValue.props.style)).toMatchObject({ color: t.text.primary });
+
+    // Large-text stacked layout keeps the same label/value colours.
+    await screen.unmount();
+    await draw(2);
+    expect(screen.getByTestId('profile-row-stacked')).toBeOnTheScreen();
+    expect(StyleSheet.flatten(screen.getByText('Mobile number').props.style)).toMatchObject({ color: t.text.secondary });
+    expect(StyleSheet.flatten(screen.getByText('+91 90000 00001').props.style)).toMatchObject({ color: t.text.primary });
   });
 });

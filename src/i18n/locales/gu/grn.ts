@@ -583,7 +583,11 @@ export const grn: Translation<typeof source> = {
   details: {
     titleWithNumber: 'આવક પાવતી {{number}}',
     titleWithDate: '{{title}} · {{date}}',
+    addToOrderA11y: 'આવક પાવતી {{number}}નો માલ ઑર્ડરમાં ઉમેરો',
     loadFailedTitle: 'આવક પાવતી લોડ કરી શકાઈ નથી',
+    staleTitle: 'આ આવક પાવતી રિફ્રેશ કરી શકાઈ નથી.',
+    staleText: '{{time}} વાગ્યે લોડ થયેલી વિગતો દેખાય છે.',
+    retryLoad: 'આવક પાવતી ફરી લોડ કરો',
     loadFailed: 'આવક પાવતી લોડ થઈ શકી નથી. ફરી પ્રયાસ કરો.',
     loadFailedConnection: 'આવક પાવતી લોડ થઈ શકી નથી. તમારું કનેક્શન તપાસો અને ફરી પ્રયાસ કરો.',
     notFoundTitle: 'આવક પાવતી મળી નથી',
@@ -645,7 +649,9 @@ export const grn: Translation<typeof source> = {
     received: 'આવક',
     inStock: 'સ્ટોકમાં',
     dispatched: 'જાવક',
-    splitLabel: '{{stock}}% સ્ટોકમાં, {{dispatched}}% જાવક',
+    splitLabel: '{{stock}} સ્ટોકમાં, {{dispatched}} જાવક',
+    shareUnderOne: '<૧%',
+    shareUnderOneSpoken: '૧ ટકાથી ઓછું',
     receivedCount: 'આવક {{quantity}}',
   },
 

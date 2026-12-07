@@ -444,6 +444,8 @@ export const dispatch = {
     notFoundTitle: 'Dispatch not found',
     notFoundMessage: 'It may have been deleted. Go back to the dispatch list.',
     loadFailedTitle: "Couldn't load the dispatch",
+    staleTitle: "Couldn't refresh this dispatch.",
+    staleText: 'Showing what was loaded at {{time}}.',
     retryLoad: 'Try loading the dispatch again',
     unknownItem: 'Unknown Item',
     deletedTitle: 'Dispatch deleted',
@@ -496,6 +498,8 @@ export const dispatch = {
       sourceGrn: 'Source GRN',
       sourceGrnReceived: 'GRN/Received',
       grnNumbered: 'GRN {{number}}',
+      /** The GRN cell under the item, when the table is stacked (a narrow place). */
+      stackedGrn: 'GRN {{number}}',
       // {{things}}: "Bags", "Boxes" or "Crates", by what the lines are counted in.
       bagsDispatched: '{{things}} dispatched',
       itemLines: 'Item lines',

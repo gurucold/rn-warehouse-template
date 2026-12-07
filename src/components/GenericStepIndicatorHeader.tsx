@@ -33,6 +33,7 @@ import {
   type ThemeTokens,
 } from '@/theme/tokens';
 import type { StepConfig } from '@/components/StepIndicator';
+import { StepDotsBelowContext } from '@/components/StepHeaderIdLine';
 
 import { showAlert } from '@/utils/alert';
 import { useFirstStepBack } from '@/hooks/useFirstStepBack';
@@ -135,11 +136,13 @@ export interface FirstStepBack {
   exitRoute: string;
   /** See useFirstStepBack: `dismissTo` leaves one entry of the list's tab. */
   exitWith?: 'replace' | 'dismissTo';
+  /** Custom exit handler when `!hasData` (e.g. reset form and unwind back to the calling screen). */
+  onExit?: () => void;
 }
 
 /** Listens for the Back key while the header is given `backOnFirstStep`; draws nothing. */
-function FirstStepBackKey({ hasData, enabled, exitRoute, exitWith, askToDiscard }: FirstStepBack & { askToDiscard: () => void }) {
-  useFirstStepBack({ hasData, enabled, exitRoute, exitWith, askToDiscard });
+function FirstStepBackKey({ hasData, enabled, exitRoute, exitWith, onExit, askToDiscard }: FirstStepBack & { askToDiscard: () => void }) {
+  useFirstStepBack({ hasData, enabled, exitRoute, exitWith, onExit, askToDiscard });
   return null;
 }
 
@@ -186,6 +189,8 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   leaveWarning,
 }) => {
   const insets = useSafeAreaInsets();
+  // Asked for by the id line when a number or a date cannot stay whole beside the dots (a large font on a narrow phone).
+  const [dotsBelow, setDotsBelow] = useState(false);
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const cancelMessage = cancelMessageProp ?? tr('components.steps.cancelMessage');
@@ -359,12 +364,30 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   const progressPercentage = Math.round((completedSteps.length / steps.length) * 100);
   const current = steps[currentStep - 1];
 
+  // The lines of the name column under the title, or beside the entity icon.
+  const idLines = (
+    <>
+      {entityIdSlot ??
+        (entityId && (
+          <Text style={styles.entityIdText} numberOfLines={1}>
+            {entityId}
+          </Text>
+        ))}
+      {!!contextLine && (
+        <Text style={styles.entityIdText} numberOfLines={1} ellipsizeMode="tail">
+          {contextLine}
+        </Text>
+      )}
+    </>
+  );
+
   return (
     <>
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
       {backOnFirstStep && <FirstStepBackKey {...backOnFirstStep} askToDiscard={handleCancelPress} />}
       <View style={[styles.container, { paddingTop: insets.top + space.sm }]}>
-        <View style={styles.headerRow}>
+        {/* With an entity icon the row is aligned at the top: a date that wraps under the number leaves the rest in place */}
+        <View style={[styles.headerRow, !!entityIcon && styles.headerRowTop, dotsBelow && styles.headerRowWrap]}>
           {/* Cancel: icon button, then the document being created */}
           <Pressable
             style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed, cancelDisabled && styles.cancelButtonDisabled]}
@@ -378,31 +401,30 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
             <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
           </Pressable>
           <View style={[styles.entityTextContainer, !!entityIcon && styles.entityTextRow]}>
-            {/* Two lines: the wider step targets leave the title less room, and "Edit invoice" or a Gujarati title would be cut at 320 dp */}
             {entityIcon ? (
-              <View style={styles.entityIconBox} accessible accessibilityRole="header" accessibilityLabel={entityName}>
-                <Icon name={entityIcon} size={iconSize.md} color={t.icon.secondary} />
-              </View>
+              <>
+                {/* The icon never leaves the row: what does not fit wraps inside the column beside it */}
+                <View style={styles.entityIconBox} accessible accessibilityRole="header" accessibilityLabel={entityName}>
+                  <Icon name={entityIcon} size={iconSize.md} color={t.icon.secondary} />
+                </View>
+                <View style={styles.entityIdColumn}>
+                  <StepDotsBelowContext.Provider value={setDotsBelow}>{idLines}</StepDotsBelowContext.Provider>
+                </View>
+              </>
             ) : (
-              <Text style={styles.entityName} numberOfLines={TITLE_LINES} accessibilityRole="header">
-                {entityName}
-              </Text>
-            )}
-            {entityIdSlot ??
-              (entityId && (
-                <Text style={styles.entityIdText} numberOfLines={1}>
-                  {entityId}
+              <>
+                {/* Two lines: the wider step targets leave the title less room, and "Edit invoice" or a Gujarati title would be cut at 320 dp */}
+                <Text style={styles.entityName} numberOfLines={TITLE_LINES} accessibilityRole="header">
+                  {entityName}
                 </Text>
-              ))}
-            {!!contextLine && (
-              <Text style={styles.entityIdText} numberOfLines={1} ellipsizeMode="tail">
-                {contextLine}
-              </Text>
+                {idLines}
+              </>
             )}
           </View>
 
           {/* Step circles with connectors */}
-          <View style={styles.stepsRow}>
+          {/* The last circle ends on the page margin (space.lg: the container's padding and the row's), as the cards below */}
+          <View style={[styles.stepsRow, !!entityIcon && styles.stepsRowBesideIcon, dotsBelow && styles.stepsRowBelow]} testID="step-header-dots">
             {steps.map((step, index) => (
               <React.Fragment key={index}>
                 {renderStepCircle(step, index, getStepState(index))}
@@ -464,6 +486,12 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
   },
+  headerRowTop: {
+    alignItems: 'flex-start' as const,
+  },
+  headerRowWrap: {
+    flexWrap: 'wrap' as const,
+  },
   cancelButton: {
     width: touchTarget,
     height: touchTarget,
@@ -486,14 +514,21 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.headline,
     color: t.text.primary,
   },
+  // The margins are tight so that a GRN's number and date fit beside three step dots (font scale 1.3, 411 dp).
   entityTextRow: {
     flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    flexWrap: 'wrap' as const,
-    columnGap: space.sm,
+    alignItems: 'flex-start' as const,
+    columnGap: space.xs,
+    marginLeft: 0,
   },
   entityIconBox: {
+    height: touchTarget,
     alignItems: 'flex-start' as const,
+    justifyContent: 'center' as const,
+  },
+  entityIdColumn: {
+    flex: 1,
+    minHeight: touchTarget,
     justifyContent: 'center' as const,
   },
   entityIdText: {
@@ -505,6 +540,14 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     paddingRight: space.sm,
+  },
+  stepsRowBesideIcon: {
+    minHeight: touchTarget,
+  },
+  // A line of its own under the number and date: the full width takes it there, and the circles stay at the end.
+  stepsRowBelow: {
+    width: '100%' as const,
+    justifyContent: 'flex-end' as const,
   },
   stepCircle: {
     width: STEP_SIZE,

@@ -138,7 +138,7 @@ describe('showToast with ToastHost', () => {
     await mount();
     await act(() => showToast('Must include 12 kg', { durationMs: 2000 }));
     await act(() => handlers.keyboardDidShow({ endCoordinates: { height: 300 } }));
-    expect(bottom()).toBe(300 + space.xl);
+    expect(bottom()).toBe(300 + space.md);
     await act(() => handlers.keyboardDidHide());
     expect(bottom()).toBe(BOTTOM_INSET + space.xl);
     listen.mockRestore();

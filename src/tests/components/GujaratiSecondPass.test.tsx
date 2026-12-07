@@ -188,12 +188,14 @@ describe('order screen', () => {
     expect(lines.find(line => line.includes('·'))).toMatch(/^Saved .* · Ramesh Patel$/);
   });
 
-  it('Gujarati puts the time and the name on separate lines, with no separator to cut', async () => {
+  it('Gujarati keeps "{time} સચવાયું · name" whole without a one-line cap', async () => {
     setLanguage('gu');
     await render(<CustomerOrderSummary order={order} />);
-    expect(texts(true).some(line => line.includes('·'))).toBe(false);
-    expect(texts()).toContain('Ramesh Patel');
-    expect(texts().some(line => line.endsWith('સચવાયું'))).toBe(true);
+    const savedLine = screen.getByText(/સચવાયું · Ramesh Patel/, { includeHiddenElements: true });
+    expect(savedLine.props.numberOfLines).toBeUndefined();
+    const lines = texts(true);
+    expect(lines.filter(line => line.includes('·'))).toHaveLength(1);
+    expect(lines.find(line => line.includes('·'))).toMatch(/સચવાયું · Ramesh Patel$/);
   });
 
   it('the catalog search placeholder is short enough for one line', () => {

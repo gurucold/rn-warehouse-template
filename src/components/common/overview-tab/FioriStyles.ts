@@ -19,7 +19,7 @@ import {
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { flatCardEdge, useInDocumentContent } from '@/components/common/documentContent';
+import { flatCardEdge, useInDocumentContent } from '@/components/common/DocumentContent';
 
 
 // =============================================================================
@@ -150,6 +150,10 @@ const makeOverviewStyles = () => ({
     gap: space.md,
     marginBottom: space.lg,
   },
+  // A button that stands `space.lg` below the one above it (the container's gap and the rest).
+  apartFromAbove: {
+    marginTop: space.lg - space.md,
+  },
 
   // Primary button (§13.1)
   primaryButton: {
@@ -162,22 +166,6 @@ const makeOverviewStyles = () => ({
     gap: space.sm,
   },
   primaryButtonText: {
-    ...typography.callout,
-  },
-
-  // Secondary tint button
-  secondaryTintButton: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    backgroundColor: 'transparent',
-    minHeight: touchTarget,
-    borderRadius: radius.button,
-    paddingHorizontal: space.lg,
-    borderWidth: 1,
-    gap: space.sm,
-  },
-  secondaryTintButtonText: {
     ...typography.callout,
   },
 
@@ -229,7 +217,7 @@ export function useOverviewStyles() {
 const makeOverviewColorStyles = (t: ThemeTokens) => ({
   container: { backgroundColor: t.background.base } as ViewStyle,
   card: { backgroundColor: t.surface.card, ...t.shadow[2] } as ViewStyle,
-  /** The card under a document's tabs: flat, with an edge (see `documentContent`). */
+  /** The card under a document's tabs: flat, with an edge (see `DocumentContent`). */
   cardFlat: { backgroundColor: t.surface.card, ...flatCardEdge(t) } as ViewStyle,
   cardPressed: { backgroundColor: t.surface.cardPressed } as ViewStyle,
   objectCellLabel: { color: t.text.secondary } as TextStyle,
@@ -246,9 +234,8 @@ const makeOverviewColorStyles = (t: ThemeTokens) => ({
   primaryButton: { backgroundColor: t.brand.fill } as ViewStyle,
   primaryButtonPressed: { backgroundColor: t.brand.fillPressed } as ViewStyle,
   primaryButtonText: { color: t.brand.onFill } as TextStyle,
-  secondaryTintButton: { borderColor: t.border.button } as ViewStyle,
-  secondaryTintButtonPressed: { backgroundColor: t.brand.subtle } as ViewStyle,
-  secondaryTintButtonText: { color: t.brand.tint } as TextStyle,
+  secondaryNormalButton: { borderColor: t.border.button } as ViewStyle,
+  secondaryNormalButtonText: { color: t.text.primary } as TextStyle,
   secondaryNegativeButton: { borderColor: t.status.negative.border } as ViewStyle,
   secondaryNegativeButtonPressed: { backgroundColor: t.status.negative.background } as ViewStyle,
   secondaryNegativeButtonText: { color: t.status.negative.text } as TextStyle,

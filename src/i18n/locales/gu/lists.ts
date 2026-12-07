@@ -87,6 +87,7 @@ export const lists: Translation<typeof source> = {
     hideDetailsOf: 'જાવક {{number}}ની આઇટમની વિગતો છુપાવો',
     showDetailsOf: 'આ જાવકમાં {{items}}. આઇટમની વિગતો બતાવો',
     create: 'જાવક બનાવો',
+    createForCustomer: '{{name}} માટે જાવક બનાવો',
     loadingMore: 'વધુ જાવક લોડ થઈ રહી છે…',
     loadFailedTitle: 'જાવક લોડ કરી શકાઈ નથી',
     // Draft for the owner's wording review (list review 2026-10-18).

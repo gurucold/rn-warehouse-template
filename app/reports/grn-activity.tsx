@@ -428,7 +428,11 @@ const GRNCard = memo(function GRNCard({ grn, words, showDate, onOpen }: GRNCardP
           <View style={styles.titleRow}>
             {/* A document number is never cut short (§4). */}
             <HighlightedText style={styles.title} text={number} words={words} />
-            {grn.image_count > 0 && <StatusTag status="neutral" label={formatNumber(grn.image_count)} icon="camera-outline" />}
+            {grn.image_count > 0 && (
+              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <StatusTag status="neutral" label={formatNumber(grn.image_count)} icon="camera-outline" />
+              </View>
+            )}
           </View>
           <HighlightedText style={styles.subtitle} numberOfLines={2} text={people} words={words} />
           {showDate ? <Text style={styles.footnote}>{formatIndiaDate(grn.grn_date)}</Text> : null}
@@ -444,7 +448,9 @@ const GRNCard = memo(function GRNCard({ grn, words, showDate, onOpen }: GRNCardP
       </View>
 
       <View style={styles.statusRow}>
-        <StatusTag status={invoiced ? 'positive' : 'critical'} label={invoiceLabel} />
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <StatusTag status={invoiced ? 'positive' : 'critical'} label={invoiceLabel} />
+        </View>
         {dispatchLabel && <Text style={styles.footnote}>{dispatchLabel}</Text>}
       </View>
     </Pressable>

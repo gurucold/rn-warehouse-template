@@ -19,6 +19,7 @@ import { showToast } from '@/utils/toast';
 import { useRateSaveKey } from './useRateSaveKey';
 import { notifyRatesChanged, type EditorMode, type EditorParams } from './contract';
 import {
+  addBandRefusal,
   bandBlockedByPlanned,
   copyTiersFrom,
   correcting,
@@ -337,6 +338,8 @@ export function useRateEditor(args: UseRateEditorArgs): UseRateEditor {
   const submit = async (replaceLater = false, leaveHeavier = false) => {
     if (!open || saving) return;
     const { draft: data, ctx: context } = open;
+    // The message of the last save goes when the person saves again.
+    setStrip(null);
     // Left open past midnight (India): the day chips move to the new day and the person looks again.
     const moved = resyncToday(data, context, todayNow());
     if (moved) {
@@ -381,7 +384,6 @@ export function useRateEditor(args: UseRateEditorArgs): UseRateEditor {
       }
     }
     setSaving(true);
-    setStrip(null);
     try {
       const input = { ...toReplaceInput(data, context), ...(replaceLater ? { replace_later: true } : {}) };
       // One key per unchanged form: a second press after a lost answer is the identical request.
@@ -414,6 +416,14 @@ export function useRateEditor(args: UseRateEditorArgs): UseRateEditor {
         // The change may be saved: the pages behind read the item again, and the rows that come back are not "another phone".
         maybeSaved.current = true;
         notifyRatesChanged(context.itemId);
+      }
+      // Add rate on a rate in force: its own bands have no fields, so a refusal that no new field carries is said at the
+      // top (WH-75). INVALID_DATE has its own handling below.
+      const topRefusal = result.errorCode === 'INVALID_DATE' ? null : addBandRefusal(result, data, context);
+      if (topRefusal) {
+        setStrip(topRefusal);
+        view?.current?.scrollToTop();
+        return;
       }
       if (result.errorCode === 'BANDS_OVERLAP' || result.errorCode === 'BANDS_GAP') {
         // The bands as a whole are wrong: the message sits under the bands as well as in the strip.

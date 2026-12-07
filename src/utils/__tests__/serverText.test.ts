@@ -576,3 +576,59 @@ describe('the PDF functions\' own refusals (400 limit, 503 changed while printin
     expect(t('errors.pdf.rendererUnavailable')).toMatch(/Try again/);
   });
 });
+
+describe('gated fetch and download refusals (WH-208)', () => {
+  const EN_SESSION_CHANGED = 'Your session changed. Sign in again and try once more.';
+  const EN_WAREHOUSE_NOT_VERIFIED = "Couldn't verify this warehouse. Check your warehouse and connection, then try again.";
+  const GU_SESSION_CHANGED = 'તમારું લૉગિન બદલાઈ ગયું છે. ફરી લૉગિન કરીને ફરી પ્રયાસ કરો.';
+  const GU_WAREHOUSE_NOT_VERIFIED = 'કોલ્ડ સ્ટોરેજની ચકાસણી થઈ શકી નથી. તમારું કોલ્ડ સ્ટોરેજ અને કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.';
+
+  it('keeps errors.auth.sessionChanged untouched while using the WH-208 translations for errors.parsed', () => {
+    expect(t('errors.auth.sessionChanged', undefined, 'en')).toBe('Session changed');
+    expect(t('errors.auth.sessionChanged', undefined, 'gu')).toBe('લૉગિન બદલાઈ ગયું છે');
+    expect(t('errors.parsed.sessionChanged', undefined, 'en')).toBe(EN_SESSION_CHANGED);
+    expect(t('errors.parsed.sessionChanged', undefined, 'gu')).toBe(GU_SESSION_CHANGED);
+    expect(t('errors.parsed.warehouseNotVerified', undefined, 'en')).toBe(EN_WAREHOUSE_NOT_VERIFIED);
+    expect(t('errors.parsed.warehouseNotVerified', undefined, 'gu')).toBe(GU_WAREHOUSE_NOT_VERIFIED);
+  });
+
+  it.each([
+    ['Session changed', EN_SESSION_CHANGED, GU_SESSION_CHANGED],
+    ['Error: Session changed', EN_SESSION_CHANGED, GU_SESSION_CHANGED],
+    ['Warehouse identity verification required', EN_WAREHOUSE_NOT_VERIFIED, GU_WAREHOUSE_NOT_VERIFIED],
+    ['Error: Warehouse identity verification required', EN_WAREHOUSE_NOT_VERIFIED, GU_WAREHOUSE_NOT_VERIFIED],
+  ])('maps %s to exact WH-208 wording in English and Gujarati', (input, enExpected, guExpected) => {
+    expect(serverReason(input)).toBe(enExpected);
+    expect(serverText(input, 'Fallback')).toBe(enExpected);
+    expect(failureText(input, 'Fallback', 'Fallback')).toBe(enExpected);
+
+    setLanguage('gu');
+    expect(serverReason(input)).toBe(guExpected);
+    expect(serverText(input, 'ફૉલબૅક')).toBe(guExpected);
+    expect(failureText(input, 'ફૉલબૅક', 'ફૉલબૅક')).toBe(guExpected);
+  });
+
+  it('keeps both WH-208 app-owned sentences when passed back through serverText', () => {
+    expect(serverText({ message: EN_SESSION_CHANGED, code: '23505' }, 'Fallback')).toBe(EN_SESSION_CHANGED);
+    expect(serverText({ message: EN_WAREHOUSE_NOT_VERIFIED, code: '23505' }, 'Fallback')).toBe(EN_WAREHOUSE_NOT_VERIFIED);
+
+    setLanguage('gu');
+    expect(serverText(GU_SESSION_CHANGED, 'ફૉલબૅક')).toBe(GU_SESSION_CHANGED);
+    expect(serverText(GU_WAREHOUSE_NOT_VERIFIED, 'ફૉલબૅક')).toBe(GU_WAREHOUSE_NOT_VERIFIED);
+  });
+
+  it('does not falsely match longer unanchored strings', () => {
+    for (const longer of [
+      'Session changed while editing',
+      'Error: Session changed while editing',
+      'Warehouse identity verification required for this step',
+    ]) {
+      setLanguage('en');
+      expect(serverReason(longer)).toBeUndefined();
+      expect(serverText(longer, 'Fallback')).toBe(longer.replace(/^Error:\s*/, ''));
+      setLanguage('gu');
+      expect(serverReason(longer)).toBeUndefined();
+      expect(serverText(longer, 'ફૉલબૅક')).toBe('ફૉલબૅક');
+    }
+  });
+});

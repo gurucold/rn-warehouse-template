@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { View, Text, Pressable, Linking } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -18,7 +18,8 @@ import type { ThemeTokens } from '@/theme/tokens';
 import { t } from '@/i18n';
 import { formatContactPhone } from './ContactCard';
 import { useOverviewColors, useOverviewStyles } from './FioriStyles';
-import { useInDocumentContent } from '@/components/common/documentContent';
+import { useInDocumentContent } from '@/components/common/DocumentContent';
+import { callNumber, writeEmail } from '@/utils/contactLinks';
 
 export interface Participant {
   key: string;
@@ -110,7 +111,7 @@ const ParticipantRow: React.FC<{ person: Participant; first: boolean }> = ({ per
         {phone ? (
           <Pressable
             style={({ pressed }) => [styles.call, pressed && styles.callPressed]}
-            onPress={() => void Linking.openURL(`tel:${phone}`)}
+            onPress={() => void callNumber(phone)}
             accessibilityRole="button"
             accessibilityLabel={t('components.contact.call', { name: actionName, phone: displayPhone })}
           >
@@ -126,7 +127,7 @@ const ParticipantRow: React.FC<{ person: Participant; first: boolean }> = ({ per
             colorStyles.contactActionBorder,
             pressed && colorStyles.contactActionPressed,
           ]}
-          onPress={() => void Linking.openURL(`mailto:${email}`)}
+          onPress={() => void writeEmail(email)}
           accessibilityRole="button"
           accessibilityLabel={t('components.contact.email', { name: actionName, email })}
         >

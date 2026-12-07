@@ -18,9 +18,10 @@ const mockGetGRNDetails = jest.fn();
 // The navigator keeps the options a screen set before and lays the new ones over them.
 let mockHeaderOptions: { title?: string; headerTitle?: () => React.ReactNode; headerShown?: boolean } = {};
 let mockFocus: () => void = () => {};
+let mockDocId = 'grn-1';
 
 jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({ id: 'grn-1' }),
+  useLocalSearchParams: () => ({ id: mockDocId }),
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
   // Draws the header title as the navigator would: nothing while the bar is hidden (the loaded page draws its own top),
   // else the page's own `headerTitle`, else the plain `title`.
@@ -146,6 +147,7 @@ const dated = (title: string, date: string) => `${title.split(' ').join(NBSP)}${
 beforeEach(() => {
   jest.clearAllMocks();
   mockHeaderOptions = {};
+  mockDocId = 'grn-1';
   setLanguage('en');
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -240,19 +242,42 @@ describe('GRN details title: the date beside it and the customer under it (WH-47
     expect(lines(await heading('GRN A0090'))).toEqual(['GRN A0090']);
   });
 
-  it.each([
-    ['not found', { success: false, notFound: true }, 'GRN not found'],
-    ['failed', { success: false, error: 'boom' }, 'GRN'],
-  ])('goes back to a one-line title when a later read ends %s', async (_name, answer, plainTitle) => {
+  it('goes back to a one-line title when a later read ends not found', async () => {
     await open('A0090', { date: '2026-04-06', customer: 'Sample Traders' });
     expect(await heading('GRN A0090, 6 Apr 2026, Sample Traders')).toBeOnTheScreen();
-    mockGetGRNDetails.mockResolvedValue(answer);
+    mockGetGRNDetails.mockResolvedValue({ success: false, notFound: true });
     // The screen comes back into view and reads the GRN again.
     await act(async () => { mockFocus(); });
     await settle();
     expect(mockGetGRNDetails).toHaveBeenCalledTimes(2);
     // The bar draws the plain title again (the body of the page has its own heading).
-    expect(await screen.findByTestId('plain-title')).toHaveTextContent(plainTitle, { exact: true });
+    expect(await screen.findByTestId('plain-title')).toHaveTextContent('GRN not found', { exact: true });
+    expect(mockHeaderOptions.headerTitle).toBeUndefined();
+    expect(screen.queryByText(/Sample Traders/)).not.toBeOnTheScreen();
+  });
+
+  it('keeps the two-line card title and shows the stale strip when a later read of the same GRN fails (WH-490 rework 1)', async () => {
+    await open('A0090', { date: '2026-04-06', customer: 'Sample Traders' });
+    expect(await heading('GRN A0090, 6 Apr 2026, Sample Traders')).toBeOnTheScreen();
+    mockGetGRNDetails.mockResolvedValue({ success: false, error: 'boom' });
+    await act(async () => { mockFocus(); });
+    await settle();
+    expect(mockGetGRNDetails).toHaveBeenCalledTimes(2);
+    expect(await heading('GRN A0090, 6 Apr 2026, Sample Traders')).toBeOnTheScreen();
+    expect(screen.getByTestId('grn-details-stale-strip')).toBeOnTheScreen();
+    expect(screen.queryByTestId('plain-title')).not.toBeOnTheScreen();
+  });
+
+  it('goes back to a one-line title when navigating to a different GRN id that fails to load (WH-490 rework 1)', async () => {
+    await open('A0090', { date: '2026-04-06', customer: 'Sample Traders' });
+    expect(await heading('GRN A0090, 6 Apr 2026, Sample Traders')).toBeOnTheScreen();
+    mockDocId = 'grn-2';
+    mockGetGRNDetails.mockResolvedValue({ success: false, error: 'boom' });
+    await screen.rerender(<GRNDetailScreen />);
+    await settle();
+    expect(mockGetGRNDetails).toHaveBeenLastCalledWith('grn-2');
+    expect(await screen.findByTestId('plain-title')).toHaveTextContent('GRN', { exact: true });
+    expect(mockHeaderOptions.headerTitle).toBeUndefined();
     expect(screen.queryByText(/Sample Traders/)).not.toBeOnTheScreen();
   });
 });

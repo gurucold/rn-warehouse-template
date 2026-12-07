@@ -47,6 +47,8 @@ import type { ItemsLayout } from '@/features/invoice/components/items/itemsLayou
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
 import { ReadOnlyLineTable, readOnlyLayout, type ReadOnlyLine } from '@/features/invoice/components/items/ReadOnlyLineTable';
+import { invoiceItemKey } from '@/features/invoice/utils/invoiceLineItems';
+import { markLineTableSwiped, useLineTableSwiped } from '@/features/invoice/components/items/swipeHintMemory';
 
 // Legacy interface for backward compatibility
 export interface InvoiceLineItem {
@@ -151,10 +153,8 @@ export const groupItemsByGrnItem = (items: InvoiceLineItem[]): InvoiceLineItemGr
   const groupMap = new Map<string, InvoiceLineItemGroupData>();
 
   items.forEach((item) => {
-    // Lines of one GRN item form a group. Without the GRN item id there is no
-    // telling whether two lines belong together (two lots can share a name and
-    // a received quantity), so such a line stays a group of its own.
-    const groupKey = item.grn_item_id || `line:${item.id}`;
+    // Lines of one GRN item form a group; a line without its id is a group of its own.
+    const groupKey = invoiceItemKey(item);
 
     if (!groupMap.has(groupKey)) {
       groupMap.set(groupKey, {
@@ -379,14 +379,17 @@ interface DispatchLinesProps {
   /** The table geometry over all the invoice's lots. */
   layout: ItemsLayout;
   onViewDispatch?: (dispatch_id: string) => void;
+  /** The person has swiped a line table: the swipe hint is not drawn any more. */
+  swiped: boolean;
+  onSwipe: () => void;
 }
 
 /** The dispatch lines under an open lot: the read-only sideways table of the invoice form's Step 2, and the base and tax of the lot. */
-const DispatchLines = React.memo(function DispatchLines({ group, lines, layout, onViewDispatch }: DispatchLinesProps) {
+const DispatchLines = React.memo(function DispatchLines({ group, lines, layout, onViewDispatch, swiped, onSwipe }: DispatchLinesProps) {
   const styles = useThemedStyles(makeTableStyles);
   return (
     <>
-      <ReadOnlyLineTable groupKey={group.grn_item_id} lines={lines} oneTime={group.one_time} layout={layout} onViewDispatch={onViewDispatch} />
+      <ReadOnlyLineTable groupKey={group.grn_item_id} lines={lines} oneTime={group.one_time} layout={layout} onViewDispatch={onViewDispatch} swiped={swiped} onSwipe={onSwipe} />
       <DotLine
         style={styles.secondary}
         text={tr('invoice.detailsTable.baseAndTax', {
@@ -435,6 +438,8 @@ export const InvoiceLineItemsTab: React.FC<InvoiceLineItemsTabProps> = ({
     (crowded(rowWidth(screen), [amountWidth], undefined, screen.scale) || amountWidth > rowWidth(screen) * LAST_COLUMN_SHARE);
   // A single lot starts open; a tap flips any lot.
   const open = useDefaultOpen(groups.length === 1 ? [groups[0].grn_item_id] : []);
+  // The swipe hint goes once the person has swiped any lot's table, until the app is closed (WH-487).
+  const swiped = useLineTableSwiped();
 
   const columns = useMemo(
     () =>
@@ -562,6 +567,8 @@ export const InvoiceLineItemsTab: React.FC<InvoiceLineItemsTabProps> = ({
           lines={lotLines.get(row.original.grn_item_id) ?? []}
           layout={lineLayout}
           onViewDispatch={on_view_dispatch}
+          swiped={swiped}
+          onSwipe={markLineTableSwiped}
         />
       )}
       rowLabel={(row) => {

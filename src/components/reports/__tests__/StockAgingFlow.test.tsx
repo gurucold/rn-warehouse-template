@@ -373,7 +373,8 @@ describe('stock aging, every customer', () => {
     await open(makeStore());
     const tokens = getTokens('orange', 'light');
     // Average ages 400, 200, 130 and 50 days.
-    const tags = screen.getAllByLabelText(/^Average: /);
+    expect(screen.queryAllByLabelText(/^Average: /)).toEqual([]);
+    const tags = screen.getAllByLabelText(/^Average: /, { includeHiddenElements: true });
     expect(tags.map(contentOf)).toEqual(['Average: Over 364 days', 'Average: 121–240 days', 'Average: 121–240 days', 'Average: 0–120 days']);
     expect(tags.map(tag => StyleSheet.flatten(tag.props.style)?.backgroundColor)).toEqual([
       tokens.status.negative.background,

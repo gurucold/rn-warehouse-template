@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { useFacilityName } from '@/features/reports/useFacilityName';
@@ -34,6 +35,8 @@ export interface ReportHeaderAction {
   disabled?: boolean;
   /** True for a local action (such as Change customer) that stays enabled while the phone is offline (WH-306). */
   worksOffline?: boolean;
+  /** True for a Share PDF export action, which ReportScaffold hides once loaded with 0 rows (WH-502). */
+  isExport?: boolean;
 }
 
 interface ReportHeaderProps {
@@ -53,6 +56,8 @@ interface ReportHeaderProps {
   actionLabel?: string;
   /** Further right-side actions, shown after `actionIcon` */
   actions?: ReportHeaderAction[];
+  /** Where the page under the header can be pulled to refresh: the title's "Refresh" screen-reader action (WH-519). */
+  onRefresh?: () => void;
 }
 
 const makeStyles = (t: ThemeTokens) =>
@@ -121,6 +126,7 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
   onAction,
   actionLabel,
   actions = [],
+  onRefresh,
 }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -155,11 +161,11 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
         </View>
 
         <View style={styles.center}>
-          <Text style={styles.title} numberOfLines={2} accessibilityRole="header">
+          <Text style={styles.title} numberOfLines={2} accessibilityRole="header" {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}>
             {title}
           </Text>
           {facility ? (
-            <Text style={styles.facility} numberOfLines={1} accessibilityLabel={tr('reports.shared.facilityLabel', { name: facility })}>
+            <Text style={styles.facility} numberOfLines={2} accessibilityLabel={tr('reports.shared.facilityLabel', { name: facility })}>
               {facility}
             </Text>
           ) : null}

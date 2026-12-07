@@ -9,6 +9,8 @@ import { BRANDS, getTokens, type Mode } from '@/theme/tokens';
 import { setLanguage } from '@/i18n';
 import { MemoizedDispatchItem } from '@/components/list-items/MemoizedDispatchItem';
 import { RecentDispatchedOrderCard } from '@/components/list-items/RecentDispatchedOrderCard';
+import { UnsentFootnote } from '@/features/unsent/UnsentMarkers';
+import * as unsentOverlay from '@/features/phone-copy/unsentOverlay';
 import type { Dispatch } from '@/services/dispatch-service';
 import type { RecentDispatchedOrder } from '@/types/dispatch.types';
 
@@ -83,14 +85,24 @@ const recent: RecentDispatchedOrder = {
 describe.each(THEMES)('%s %s', (brand, mode) => {
   const t = getTokens(brand, mode);
 
-  it('renders MemoizedDispatchItem as a token object cell with a status word', async () => {
+  it('renders MemoizedDispatchItem as a token object cell without a Complete pill', async () => {
     await renderIn(brand, mode, <MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} />);
     const bgs = hostStyles().map(s => s.backgroundColor);
     expect(bgs).toContain(t.surface.card);
-    expect(bgs).toContain(t.status.positive.background);
+    expect(bgs).not.toContain(t.status.positive.background);
     expect(bgs).not.toContain(t.brand.fill);
-    expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', 'Complete', '120 bags']));
+    expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', '120 bags']));
+    expect(texts()).not.toContain('Complete');
     expect(texts().some(text => /kg/i.test(text))).toBe(false);
+  });
+
+  it('renders MemoizedDispatchItem non-positive status pill (Pending) with token colours', async () => {
+    await renderIn(brand, mode, <MemoizedDispatchItem dispatch={{ ...dispatch, total_qty: 0 } as unknown as Dispatch} onPress={jest.fn()} />);
+    const bgs = hostStyles().map(s => s.backgroundColor);
+    expect(bgs).toContain(t.surface.card);
+    expect(bgs).toContain(t.status.critical.background);
+    expect(bgs).not.toContain(t.brand.fill);
+    expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', 'Pending', '0 bags']));
   });
 
   it('renders RecentDispatchedOrderCard as a token object cell with a status word', async () => {
@@ -326,5 +338,112 @@ describe('the item cell of the dispatch cards', () => {
   it('dispatch card: "311/200" is one figure on one line, in a column sized to it', async () => {
     await open(fiveBags());
     expect(textNode('311/200')).toHaveProp('numberOfLines', 1);
+  });
+});
+
+describe('WH-518: dispatch and recent dispatch tags and unsent footnote are hidden from screen readers and spoken in the card label', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('MemoizedDispatchItem hides Imported tag and unsent footnote from screen readers and omits Complete', async () => {
+    const baseOverlay = unsentOverlay.getUnsentOverlay();
+    jest.spyOn(unsentOverlay, 'getUnsentOverlay').mockReturnValue({
+      ...baseOverlay,
+      marker: (kind, id) => (kind === 'dispatch' && id === 'd1' ? 'notSent' : null),
+    });
+
+    await draw(<MemoizedDispatchItem dispatch={{ ...dispatch, imported: true } as Dispatch} onPress={jest.fn()} />);
+
+    expect(screen.queryByText('Complete', { includeHiddenElements: true })).toBeNull();
+    for (const tagText of ['Imported', 'Not sent yet']) {
+      expect(screen.queryByText(tagText)).not.toBeOnTheScreen();
+      expect(screen.getByText(tagText, { includeHiddenElements: true })).toBeOnTheScreen();
+    }
+
+    const importedText = screen.getByText('Imported', { includeHiddenElements: true });
+    const tagsWrapper = importedText.parent?.parent;
+    expect(tagsWrapper).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tagsWrapper).toHaveProp('accessibilityElementsHidden', true);
+
+    const footnote = screen.getByTestId('dispatch-row-unsent-d1', { includeHiddenElements: true });
+    expect(footnote).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(footnote).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.queryByTestId('dispatch-row-unsent-d1')).not.toBeOnTheScreen();
+
+    const cardLabel = screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel as string;
+    expect(cardLabel).toContain('Imported');
+    expect(cardLabel).not.toContain('Complete');
+    expect(cardLabel.endsWith('Not sent yet')).toBe(true);
+  });
+
+  it('MemoizedDispatchItem hides Pending status tag from screen readers and speaks it in the card label', async () => {
+    await draw(<MemoizedDispatchItem dispatch={{ ...dispatch, total_qty: 0, imported: false } as Dispatch} onPress={jest.fn()} />);
+    expect(screen.queryByText('Pending')).toBeNull();
+    const pendingText = screen.getByText('Pending', { includeHiddenElements: true });
+    expect(pendingText).toBeOnTheScreen();
+    const tagsWrapper = pendingText.parent?.parent;
+    expect(tagsWrapper).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tagsWrapper).toHaveProp('accessibilityElementsHidden', true);
+    const cardLabel = screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel as string;
+    expect(cardLabel).toContain('Pending');
+  });
+
+  it('UnsentFootnote remains accessible when saidByRow is not set', async () => {
+    await draw(<UnsentFootnote marker="notSent" testID="plain-unsent" />);
+    const footnote = screen.getByTestId('plain-unsent');
+    expect(footnote).toHaveProp('importantForAccessibility', 'auto');
+    expect(footnote).toHaveProp('accessibilityElementsHidden', false);
+    expect(screen.getByText('Not sent yet')).toBeOnTheScreen();
+  });
+
+  it('RecentDispatchedOrderCard hides Dispatched tag from screen readers and speaks it in the card label', async () => {
+    await draw(<RecentDispatchedOrderCard dispatch={recent} onPress={jest.fn()} />);
+    expect(screen.queryByText('Dispatched')).not.toBeOnTheScreen();
+    const tagText = screen.getByText('Dispatched', { includeHiddenElements: true });
+    expect(tagText.parent?.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(tagText.parent?.parent).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.getByRole('button', { name: /Dispatch 43/ }).props.accessibilityLabel).toContain('Dispatched');
+  });
+});
+
+describe('WH-499: unified expand footers, lighter dispatch cards, showDate', () => {
+  it('MemoizedDispatchItem uses "Show items" / "Hide items" in English and Gujarati', async () => {
+    await draw(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} expanded={false} onToggle={jest.fn()} />);
+    expect(screen.getByText('Show items')).toBeOnTheScreen();
+    expect(screen.queryByText('Show details', { includeHiddenElements: true })).toBeNull();
+
+    await screen.rerender(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} expanded onToggle={jest.fn()} />);
+    expect(screen.getByText('Hide items')).toBeOnTheScreen();
+
+    setLanguage('gu');
+    await screen.rerender(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} expanded={false} onToggle={jest.fn()} />);
+    expect(screen.getByText('આઇટમ બતાવો')).toBeOnTheScreen();
+    await screen.rerender(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} expanded onToggle={jest.fn()} />);
+    expect(screen.getByText('આઇટમ છુપાવો')).toBeOnTheScreen();
+  });
+
+  it('RecentDispatchedOrderCard uses "Show items" / "Hide items" in English and Gujarati', async () => {
+    const withLine = recentFiveBags();
+    await draw(<RecentDispatchedOrderCard dispatch={withLine} onPress={jest.fn()} />);
+    expect(screen.getByText('Show items')).toBeOnTheScreen();
+    await openToggle();
+    expect(screen.getByText('Hide items')).toBeOnTheScreen();
+
+    setLanguage('gu');
+    await openRecent(withLine);
+    expect(screen.getByText('આઇટમ છુપાવો')).toBeOnTheScreen();
+    await userEvent.press(screen.getByRole('button', { expanded: true }));
+    expect(screen.getByText('આઇટમ બતાવો')).toBeOnTheScreen();
+  });
+
+  it('MemoizedDispatchItem puts " · " between vehicle and items, allows 2 lines for customer, and hides visible date when showDate={false}', async () => {
+    await draw(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} showDate={false} />);
+    expect(screen.getByText('Patel Traders')).toHaveProp('numberOfLines', 2);
+    expect(screen.getByText(' · ', { includeHiddenElements: true })).toHaveProp('accessible', false);
+    expect(screen.queryByText('09/10/26', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel).toContain('9 Oct 2026');
+
+    await screen.rerender(<MemoizedDispatchItem dispatch={{ ...dispatch, registration: null } as unknown as Dispatch} onPress={jest.fn()} showDate />);
+    expect(screen.getByText('09/10/26')).toBeOnTheScreen();
+    expect(screen.queryByText(' · ', { includeHiddenElements: true })).toBeNull();
   });
 });

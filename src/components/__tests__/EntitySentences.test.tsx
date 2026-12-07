@@ -8,6 +8,7 @@ import { render, screen, userEvent } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { GenericStepIndicatorHeader } from '@/components/GenericStepIndicatorHeader';
 import { ActionsSection } from '@/components/common/overview-tab';
+import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import { DocumentSuccessDialog } from '@/components/DocumentSuccessDialog';
 import { showAlert } from '@/utils/alert';
@@ -98,14 +99,19 @@ describe('GenericStepIndicatorHeader', () => {
   });
 });
 
-describe('ActionsSection', () => {
-  const actions = (props: Partial<React.ComponentProps<typeof ActionsSection>>) => (
-    <ActionsSection entityNumber="311" entityId="g1" canEdit onDelete={jest.fn()} onPrint={jest.fn()} {...props} />
+// WH-480: Print is in ShareAndPrintActions at the top of Overview, Delete in ActionsSection at the bottom; both are
+// drawn here so each sentence is still checked in both languages.
+describe('ActionsSection and ShareAndPrintActions', () => {
+  const actions = (props: Partial<React.ComponentProps<typeof ActionsSection>> & { entity: 'grn' | 'dispatch' | 'invoice' }) => (
+    <>
+      <ShareAndPrintActions entity={props.entity} entityNumber="311" onPrint={jest.fn()} />
+      <ActionsSection entityNumber="311" entityId="g1" canEdit onDelete={jest.fn()} {...props} />
+    </>
   );
 
   it.each([
     ['grn', ['Print GRN', 'Delete GRN'], ['આવક પાવતી પ્રિન્ટ કરો', 'આવક પાવતી ડિલીટ કરો']],
-    ['dispatch', ['Print Dispatch', 'Delete Dispatch'], ['જાવક પ્રિન્ટ કરો', 'જાવક ડિલીટ કરો']],
+    ['dispatch', ['Print Dispatch', 'Delete dispatch'], ['જાવક પ્રિન્ટ કરો', 'જાવક ડિલીટ કરો']],
     ['invoice', ['Print Invoice', 'Delete Invoice'], ['ઇન્વૉઇસ પ્રિન્ટ કરો', 'ઇન્વૉઇસ ડિલીટ કરો']],
   ] as const)('labels the buttons for %s in both languages', async (entity, english, gujarati) => {
     await render(actions({ entity }));
@@ -126,7 +132,12 @@ describe('ActionsSection', () => {
   });
 
   it('shows neither Edit nor Delete unless the caller says the role may', async () => {
-    await render(<ActionsSection entity="grn" entityNumber="311" entityId="g1" onDelete={jest.fn()} onPrint={jest.fn()} />);
+    await render(
+      <>
+        <ShareAndPrintActions entity="grn" entityNumber="311" onPrint={jest.fn()} />
+        <ActionsSection entity="grn" entityNumber="311" entityId="g1" onDelete={jest.fn()} />
+      </>
+    );
     expect(screen.getByText('Print GRN')).toBeOnTheScreen();
     expect(screen.queryByText('Edit GRN')).not.toBeOnTheScreen();
     expect(screen.queryByText('Delete GRN')).not.toBeOnTheScreen();
@@ -141,7 +152,13 @@ describe('ActionsSection', () => {
   });
 
   it('still accepts a caller word alone, for English', async () => {
-    await render(actions({ entityType: 'GRN' }));
+    // Print has no older word: ShareAndPrintActions always takes `entity`.
+    await render(
+      <>
+        <ShareAndPrintActions entity="grn" entityNumber="311" onPrint={jest.fn()} />
+        <ActionsSection entityType="GRN" entityNumber="311" entityId="g1" canEdit onDelete={jest.fn()} />
+      </>
+    );
     expect(screen.getByText('Print GRN')).toBeOnTheScreen();
     expect(screen.getByText('Delete GRN')).toBeOnTheScreen();
   });

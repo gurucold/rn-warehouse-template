@@ -9,7 +9,7 @@
  * A load that was asked for before Deactivate / Activate finished never undoes it.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { Button } from '@/components/ui/Button';
@@ -17,6 +17,8 @@ import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { CustomerOverviewTab } from '@/components/customer-details/CustomerOverviewTab';
 import { CustomerTabNavigator, type CustomerTabKey } from '@/components/customer-details/CustomerTabNavigator';
 import { CustomerPricingTab } from '@/features/item-pricing/components/CustomerPricingTab';
+import type { PricingTabHandle } from '@/features/item-pricing/contract';
+import { RefreshableText } from '@/components/lists/RefreshableText';
 import { DetailSkeleton } from '@/components/skeletons/DetailSkeleton';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
@@ -58,6 +60,7 @@ export default function CustomerPage() {
   const busyRef = useRef(false);
   const currentId = useRef(id);
   currentId.current = id;
+  const pricingTab = useRef<PricingTabHandle>(null);
 
   useEffect(() => {
     if (!isFocused || !id) return;
@@ -168,9 +171,16 @@ export default function CustomerPage() {
           title: shown?.name ?? '',
           headerTitle: () =>
             shown ? (
-              <Text style={styles.navTitle} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
+              <RefreshableText
+                style={styles.navTitle}
+                numberOfLines={2}
+                accessibilityRole="header"
+                maxFontSizeMultiplier={1.5}
+                // On the Pricing tab, which can be pulled, the title's actions menu runs the same refresh (WH-519).
+                onRefresh={activeTab === 'pricing' ? () => pricingTab.current?.refresh() : undefined}
+              >
                 {shown.name}
-              </Text>
+              </RefreshableText>
             ) : null,
           headerLeft: () => <HeaderBackButton />,
           headerRight: () =>
@@ -234,6 +244,7 @@ export default function CustomerPage() {
 
       {shown && activeTab === 'pricing' && (
         <CustomerPricingTab
+          ref={pricingTab}
           customerId={shown.id}
           customerName={shown.name}
           deactivated={!shown.active}

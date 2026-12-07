@@ -45,7 +45,7 @@ const answer = (data: unknown[], total: number) => ({ success: true, message: ''
 const renderItems = async () => { await render(<GestureHandlerRootView><ItemsScreen /></GestureHandlerRootView>); };
 
 const type = async (text: string) => {
-  const field = screen.getByLabelText('Search by name, packaging or description');
+  const field = screen.getByLabelText('Search item or packaging');
   await user.clear(field);
   await user.type(field, text);
   await act(async () => { await jest.advanceTimersByTimeAsync(300); });
@@ -61,7 +61,7 @@ describe('Items search', () => {
   it('has a search field (labelled by its placeholder) and a count line under it, not in the header', async () => {
     jest.mocked(itemService.getItemList).mockResolvedValue(answer(ROWS(['Dry Red Chillies', 'Garlic', 'Onions']), 91) as never);
     await renderItems();
-    expect(screen.getAllByLabelText('Search by name, packaging or description').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Search item or packaging').length).toBeGreaterThan(0);
     expect(await screen.findByText(/91 items/)).toBeOnTheScreen();
   });
 

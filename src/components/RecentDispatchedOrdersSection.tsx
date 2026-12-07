@@ -16,16 +16,18 @@
  * @module components/RecentDispatchedOrdersSection
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
   Pressable,
-  LayoutAnimation,
   ActivityIndicator,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { animateExpand } from '@/utils/layoutMotion';
+import { createLogger } from '@/utils/logger';
 import { getRecentDispatchedOrders } from '@/services/dispatch-service';
 import { Button } from '@/components/ui/Button';
 import { RecentDispatchedOrderCard } from './list-items/RecentDispatchedOrderCard';
@@ -113,6 +115,8 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 });
 
+const logger = createLogger('RecentDispatchedOrdersSection');
+
 /** Read when the load fails, so it is in the app's language (docs/I18N.md rule 2). */
 const loadError = () => translate('lists.recent.loadFailed');
 
@@ -123,6 +127,7 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
+  const reduceMotion = useReducedMotion();
   const [isExpanded, setIsExpanded] = useState(false); // Collapsed by default
   const [dispatches, setDispatches] = useState<RecentDispatchedOrder[]>([]);
   // How many order dispatches there are in all (the server's count); only the newest `limit` are listed.
@@ -137,7 +142,7 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
 
   // Fetch recent dispatched orders. `quietAsked`: keep what is shown while the read runs, and keep it if the read fails.
   // A quiet read that takes over from a read that is still showing "loading" does that read's work (loading, error).
-  const fetchDispatches = useCallback(async (quietAsked: boolean = false) => {
+  const fetchDispatches = useCallback(async (quietAsked = false) => {
     const request = ++requestRef.current;
     const latest = () => isMountedRef.current && request === requestRef.current;
     const quiet = quietAsked && loudRef.current === 0;
@@ -149,7 +154,7 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
 
     try {
       if (__DEV__) {
-        console.log('[RecentDispatchedOrdersSection] Fetching recent dispatched orders');
+        logger.debug('Fetching recent dispatched orders');
       }
 
       const result = await getRecentDispatchedOrders(limit, 0);
@@ -159,7 +164,7 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
       if (result.success && result.data) {
         const rows = result.data.dispatches || [];
         if (__DEV__) {
-          console.log('[RecentDispatchedOrdersSection] Fetched:', {
+          logger.debug('Fetched:', {
             count: rows.length,
             total: result.data.total_count || 0,
           });
@@ -173,13 +178,17 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
       }
     } catch (err) {
       if (!latest()) return;
-      console.error('[RecentDispatchedOrdersSection] Error:', err);
+      logger.error('Error:', err);
       if (!quiet) setError(loadError());
     } finally {
       if (loudRef.current === request) loudRef.current = 0;
       if (latest()) setLoading(false);
     }
   }, [limit]);
+  const fetchDispatchesRef = useRef(fetchDispatches);
+  useLayoutEffect(() => {
+    fetchDispatchesRef.current = fetchDispatches;
+  });
 
   // Cleanup on unmount
   useEffect(() => {
@@ -191,7 +200,7 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
 
   // Initial fetch and refresh on trigger change
   useEffect(() => {
-    fetchDispatches();
+    void fetchDispatchesRef.current();
   }, [fetchDispatches, refreshTrigger]);
 
   // A quiet refresh on a return to the queue: not on mount (the fetch above is the first read).
@@ -202,11 +211,11 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
     void fetchDispatches(true);
   }, [fetchDispatches, quietRefreshTrigger]);
 
-  // Toggle expand/collapse with animation
+  // Toggle expand/collapse with animation (skipped under Reduce Motion, §9)
   const toggleExpand = useCallback(() => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateExpand(reduceMotion);
     setIsExpanded(prev => !prev);
-  }, []);
+  }, [reduceMotion]);
 
   // A GRN cell of a line opens that GRN's details
   const handleViewGRN = useCallback((grnId: string) => {
@@ -216,7 +225,7 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
   // Navigate to dispatch details on card press
   const handleDispatchPress = useCallback((dispatch: RecentDispatchedOrder) => {
     if (__DEV__) {
-      console.log('[RecentDispatchedOrdersSection] Navigating to dispatch:', dispatch.dispatch_id);
+      logger.debug('Navigating to dispatch:', dispatch.dispatch_id);
     }
     router.push(`/dispatch-details/${dispatch.dispatch_id}`);
   }, []);

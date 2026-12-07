@@ -244,3 +244,48 @@ describe('GRN details, Create invoice, answered "allowed" after the person went 
     expect(String(jest.mocked(router.push).mock.calls[0][0])).toMatch(/^\/invoice-form\/step/);
   });
 });
+
+// WH-213: the bill number is still being read when the page is left. The GRN's preview is already in the form by then.
+describe('GRN details, Create invoice, left while the bill number is still loading', () => {
+  const previewInForm = () => flowStore().getState().invoiceForm.items.length;
+  /** Taps Create invoice and lets the preview reach the form with the number requests held; returns their release. */
+  const tapAndHoldNumber = async () => {
+    const suggest = server.hold('suggest_document_number');
+    const legacy = server.hold('get_next_invoice_number');
+    await tapGrn();
+    await release(0, true);
+    await settle();
+    expect(previewInForm()).toBe(1);
+    expect(flowStore().getState().invoiceForm.header.gr_id).toBe(IDS.grn);
+    return () => { suggest.release(); legacy.release(); };
+  };
+
+  it('empties the form when this page was left and no other form is open', async () => {
+    const releaseNumber = await tapAndHoldNumber();
+    await act(async () => { setScreenFocused(false); });
+    releaseNumber();
+    await settle();
+
+    const { items, header } = flowStore().getState().invoiceForm;
+    expect(items).toHaveLength(0);
+    expect(header.gr_id).not.toBe(IDS.grn);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(grnCreate().props.accessibilityState).toEqual({ busy: false });
+  });
+
+  it('leaves another open invoice form alone', async () => {
+    const releaseNumber = await tapAndHoldNumber();
+    unregister = registerInvoiceForm({ kind: 'create' });
+    typeInOtherForm();
+    await act(async () => { setScreenFocused(false); });
+    const resetsBefore = resets();
+    releaseNumber();
+    await settle();
+
+    expect(resets()).toBe(resetsBefore);
+    typedInputKept();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(grnCreate().props.accessibilityState).toEqual({ busy: false });
+  });
+});

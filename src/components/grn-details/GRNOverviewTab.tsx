@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { View, ScrollView } from 'react-native';
+import { View, ScrollView, StyleSheet } from 'react-native';
 import {
   useOverviewStyles,
   useOverviewColors,
@@ -14,10 +14,16 @@ import {
   NotesSection,
   ActionsSection,
 } from '@/components/common/overview-tab';
+import { ShareAndPrintActions } from '@/components/common/overview-tab/ShareAndPrintActions';
+import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { t as tr } from '@/i18n';
+import { space } from '@/theme/tokens';
+import { t as tr, formatIdentifier } from '@/i18n';
+import { shownParticipant } from '@/utils/deletedAccount';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { GrnItemRates } from '@/features/grn/rates/GrnItemRates';
+import { useDocumentScroll } from '@/components/common/documentFold';
+import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
 
 // Using snake_case to match backend RPC types
@@ -31,6 +37,7 @@ interface CustomerDetails {
 interface SupervisorDetails {
   name: string;
   mobile?: string | null;
+  is_deleted?: boolean;
 }
 
 interface GRNOverviewTabProps {
@@ -38,7 +45,8 @@ interface GRNOverviewTabProps {
   supervisor_details?: SupervisorDetails | null;
   registration?: string | null;
   note?: string | null;
-  pricing_mode?: 'monthly' | 'one_time' | 'MONTHLY' | 'ONE_TIME' | string | null;
+  /** 'monthly' or 'one_time', in either case. */
+  pricing_mode?: string | null;
   grn_id?: string;
   gr_no?: string | null;
   can_edit?: boolean;
@@ -56,6 +64,10 @@ interface GRNOverviewTabProps {
   is_share_loading?: boolean;
   onPrint?: () => void;
   is_print_loading?: boolean;
+  /** WH-481: warehouse role primary CTA to start a dispatch for this GRN's customer. */
+  onCreateDispatch?: () => void;
+  /** WH-481: customer account primary CTA to add this GRN's goods to their order. */
+  onAddToOrder?: () => void;
   /** Rates for this GRN only (backend migration 86). */
   rates?: RpcGrnRate[] | null;
   /** The rates are not on the phone (WH-299): the section keeps its heading and says it needs a connection. */
@@ -91,6 +103,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
   is_share_loading = false,
   onPrint,
   is_print_loading = false,
+  onCreateDispatch,
+  onAddToOrder,
   rates,
   ratesNeedConnection = false,
   needsConnection = false,
@@ -100,18 +114,78 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
 }) => {
   const colorStyles = useOverviewColors();
   const overviewStyles = useOverviewStyles();
+  const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
   const isOneTime = pricing_mode?.toUpperCase() === 'ONE_TIME';
+  const hasParticipants = Boolean(customer_details ?? supervisor_details);
+  const hasFacts = Boolean(registration?.trim()) || Boolean(pricing_mode);
+  const hasShareOrPrint = Boolean((onSharePDF ?? onPrint) && gr_no);
+  const topActionSpacing = hasShareOrPrint ? styles.primaryBeforePair : styles.primarySolo;
 
   return (
     <ScrollView
+      {...foldScroll}
       style={[overviewStyles.container, colorStyles.container]}
       contentContainerStyle={overviewStyles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
     >
+      {/* PRIMARY ACTION (WH-481): role-appropriate CTA first in Overview when stock remains, sent, online, and server answered. */}
+      {onCreateDispatch ? (
+        <Button
+          type="primary"
+          variant="tint"
+          size="fullWidth"
+          leftIcon="truck-delivery-outline"
+          labelWraps
+          onPress={onCreateDispatch}
+          testID="grn-overview-create-dispatch"
+          accessibilityLabel={
+            customer_details?.name
+              ? tr('lists.dispatch.createForCustomer', { name: customer_details.name })
+              : tr('lists.dispatch.create')
+          }
+          style={topActionSpacing}
+        >
+          {tr('lists.dispatch.create')}
+        </Button>
+      ) : onAddToOrder ? (
+        <Button
+          type="primary"
+          variant="tint"
+          size="fullWidth"
+          leftIcon="clipboard-list-outline"
+          labelWraps
+          onPress={onAddToOrder}
+          testID="grn-overview-add-to-order"
+          accessibilityLabel={
+            gr_no
+              ? tr('grn.details.addToOrderA11y', { number: formatIdentifier(gr_no) })
+              : tr('orders.catalog.addToOrder')
+          }
+          style={topActionSpacing}
+        >
+          {tr('orders.catalog.addToOrder')}
+        </Button>
+      ) : null}
+
+      {/* TOP ACTIONS (WH-480): Share PDF and Print first; the destructive one stays at the bottom. Offline, its line keeps
+          the testID the one line of the actions had. */}
+      <ShareAndPrintActions
+        entity="grn"
+        entityNumber={gr_no ?? undefined}
+        onSharePDF={onSharePDF}
+        isShareLoading={is_share_loading}
+        onPrint={onPrint}
+        isPrintLoading={is_print_loading}
+        needsConnectionTestId={needsConnection ? 'grn-details-bottom-bar-needs-connection' : undefined}
+        needsConnectionNote={needsConnectionNote}
+      />
+
       {/* SECTION: PARTICIPANTS */}
-      {(customer_details || supervisor_details) && (
+      {hasParticipants && (
         <>
-          {/* The tab's first heading: the content's own space.md already stands under the tab row. */}
+          {/* The tab's first heading: the top actions' own space.lg (or the content's space.md) already stands above it. */}
           <SectionHeader title={tr('grn.overview.participants')} inset={false} style={FIRST_HEADING} />
 
           <ParticipantsCard
@@ -131,8 +205,7 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
                 ? [{
                     key: 'supervisor',
                     type: tr('grn.header.supervisor'),
-                    name: supervisor_details.name,
-                    phone: supervisor_details.mobile,
+                    ...shownParticipant(supervisor_details),
                     iconName: 'account-supervisor-outline' as const,
                   }]
                 : []),
@@ -141,7 +214,9 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
         </>
       )}
 
-      {/* SECTION: VEHICLE AND BILLING (one card; a row with no value is left out, and the card when both are) */}
+      {/* SECTION: VEHICLE AND BILLING (one card; a row with no value is left out, and the card and its heading when both
+          are). The heading is the dispatch page's. */}
+      {hasFacts && <SectionHeader title={tr('dispatch.details.additionalInfo')} inset={false} style={hasParticipants ? undefined : FIRST_HEADING} />}
       <LabelValueCard
         testID="grn-overview-facts"
         rows={[
@@ -168,15 +243,11 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
       {/* SECTION: NOTES */}
       {note && <NotesSection note={note} />}
 
-      {/* SECTION: ACTIONS */}
+      {/* SECTION: ACTIONS (the destructive one only) */}
       <ActionsSection
         entity="grn"
         entityNumber={gr_no ?? undefined}
         entityId={grn_id}
-        onSharePDF={onSharePDF}
-        isShareLoading={is_share_loading}
-        onPrint={onPrint}
-        isPrintLoading={is_print_loading}
         canEdit={can_edit}
         canDelete={can_delete}
         onDelete={onDelete}
@@ -185,7 +256,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
         // The GRN page asks its own, fuller question (the items leave stock; a GRN with dispatches or invoices can't be
         // deleted): the person is asked once, not twice.
         confirmDelete={false}
-        needsConnectionTestId={needsConnection ? 'grn-details-bottom-bar-needs-connection' : undefined}
+        // A screen away from the top line, so this section says why once more (Design, WH-480 part 5).
+        needsConnectionTestId={needsConnection ? 'grn-details-destructive-needs-connection' : undefined}
         needsConnectionNote={needsConnectionNote}
       />
 
@@ -194,3 +266,8 @@ export const GRNOverviewTab: React.FC<GRNOverviewTabProps> = ({
     </ScrollView>
   );
 };
+
+const styles = StyleSheet.create({
+  primaryBeforePair: { marginBottom: space.sm },
+  primarySolo: { marginBottom: space.lg },
+});

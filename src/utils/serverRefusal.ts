@@ -147,6 +147,12 @@ export const REFUSAL = {
   // Backend migration 190 (WH-180).
   /** An edit or delete of a document imported from the previous system (`document`: grn, dispatch, invoice or payment). */
   IMPORTED_READ_ONLY: 'IMPORTED_READ_ONLY',
+  // WH-511 (backend afb818a).
+  /**
+   * save_invoice or update_invoice names the one dispatch line it refuses (`dispatch_no`, `disp_trl_id`): deleted, for
+   * another customer, or of another GRN since the form was read. Nothing was saved. A refusal that names no line has no reason.
+   */
+  DISPATCH_LINE_CHANGED: 'DISPATCH_LINE_CHANGED',
 } as const;
 
 export type RefusalReason = (typeof REFUSAL)[keyof typeof REFUSAL];
@@ -178,7 +184,7 @@ const nonEmpty = (value: unknown): string | undefined =>
  * - a service result that already holds one (`success === false` and a `refusal`).
  */
 export function refusalOf(answer: unknown): ServerRefusal | undefined {
-  const body = rpcBody(answer);
+  const body: unknown = rpcBody(answer);
   if (!isRecord(body) || body.success !== false) return undefined;
 
   const reason = nonEmpty(body.reason);
@@ -234,5 +240,5 @@ export const refusalNumber = (r: ServerRefusal, key: string): number | undefined
  */
 export const refusalStrings = (r: ServerRefusal, key: string): string[] | undefined => {
   const value = r.fields[key];
-  return Array.isArray(value) && value.every(entry => typeof entry === 'string') ? (value as string[]) : undefined;
+  return Array.isArray(value) && value.every(entry => typeof entry === 'string') ? value : undefined;
 };

@@ -251,6 +251,7 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
           <Pressable
             style={styles.modalOverlay}
             onPress={closeIOSPicker}
+            accessibilityViewIsModal
             accessibilityRole="button"
             accessibilityLabel={tr('common.close')}
           >

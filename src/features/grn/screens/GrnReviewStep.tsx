@@ -139,7 +139,7 @@ import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConne
 import { isCopyOffline, waitForSyncAfterWrite } from '@/features/phone-copy/syncEngine';
 import { offlineEditOf } from '@/features/grn/offline-edit/grnEditSave';
 import { saveGrnEditAndWait, saveGrnEditOffline } from '@/features/grn/offline-edit/grnEditKind';
-import { acceptWithChanges, heldIdOfRoute } from '@/features/holding/heldForm';
+import { acceptWithChanges, heldIdOfRoute, heldReturnRoute } from '@/features/holding/heldForm';
 import { correctedGrnBody, loadHeldGrnOf } from '@/features/holding/heldGrn';
 import { correctedGrnEditBody } from '@/features/holding/heldGrnEdit';
 import { getHeldItem, type HeldItemDetail } from '@/features/holding/holdingApi';
@@ -1387,7 +1387,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
           if (decided.kind === 'accepted' && decided.durationMs !== undefined) showToast(decided.toast, { durationMs: decided.durationMs });
           else showToast(decided.toast);
           resetFormState();
-          router.dismissTo('/holding-list');
+          router.dismissTo(heldReturnRoute());
         } else {
           void triggerError();
           showAlert(saveFailedTitle(), decided.kind === 'refused' ? decided.message : connectionHint());
@@ -2110,7 +2110,7 @@ const GrnReviewItemCell = React.memo(function GrnReviewItemCell({ item, weightTe
     <>
       <Text style={table.primaryStrong}>{item.item_name}</Text>
       {item.packaging ? <Text style={table.secondary} numberOfLines={1}>{item.packaging}</Text> : null}
-      <View style={styles.itemTags}>
+      <View style={styles.itemTags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {weightText !== null && <StatusTag wrap status="neutral" label={weightText} icon="weight-kilogram" />}
         {rack ? <StatusTag wrap status="neutral" label={rack} accessibilityLabel={tr('grn.item.rackWithValue', { rack })} icon="view-grid-outline" /> : null}
         {packageMark ? <StatusTag wrap status="neutral" label={packageMark} accessibilityLabel={tr('grn.item.markWithValue', { mark: packageMark })} icon="label-outline" /> : null}

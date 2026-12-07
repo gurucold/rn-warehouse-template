@@ -188,3 +188,43 @@ describe('expanding a row and View GRN (point 19)', () => {
     expect(within(screen.getByTestId('dispatch-items-details-u2')).queryByText(/Order asks/)).not.toBeOnTheScreen();
   });
 });
+
+// WH-485: an open line holds the item being added or edited (WH-460); it stays open, with its actions, when the
+// rows are read again and after the line is edited.
+describe('an open line stays open when the lines are read again (WH-485)', () => {
+  const again = (items: DispatchItemData[]) => screen.rerender(<Harness items={items} />);
+  const detailsOf = (id: string) => screen.queryByTestId(`dispatch-items-details-${id}`, hidden);
+
+  it('stays open with its Edit and Remove when step 2 reloads its rows as new objects', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    await show(ordinary());
+    await user.press(row('u1'));
+    expect(detailsOf('u1')).toBeOnTheScreen();
+
+    await again(ordinary());
+    expect(detailsOf('u1')).toBeOnTheScreen();
+    expect(within(detailsOf('u1')!).getByRole('button', { name: 'Edit' })).toBeOnTheScreen();
+    expect(within(detailsOf('u1')!).getByRole('button', { name: 'Remove' })).toBeOnTheScreen();
+    expect(detailsOf('u2')).not.toBeOnTheScreen();
+  });
+
+  it('stays open, showing the new quantity, after the line is edited', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    await show(ordinary());
+    await user.press(row('u1'));
+
+    await again([reviewLine(1, { grn: 'A101', received: 100, quantity: 9 }) as DispatchItemData, ordinary()[1]]);
+    expect(within(detailsOf('u1')!).getByText('9 bags')).toBeOnTheScreen();
+  });
+
+  it('leaves no empty open panel when the open line is removed meanwhile', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    await show(ordinary());
+    await user.press(row('u1'));
+
+    await again([ordinary()[1]]);
+    expect(detailsOf('u1')).not.toBeOnTheScreen();
+    expect(detailsOf('u2')).not.toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^dispatch-items-details-/, hidden)).toHaveLength(0);
+  });
+});

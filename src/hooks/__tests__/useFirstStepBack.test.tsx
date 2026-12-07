@@ -90,6 +90,31 @@ describe('Back on the first step of a create form', () => {
     await tree.unmount();
   });
 
+  it('calls onExit instead of router.replace or router.dismissTo when !hasData and onExit is provided (WH-481)', async () => {
+    const onExit = jest.fn();
+    const tree = await mount(<FirstStep hasData={false} exitWith="dismissTo" onExit={onExit} />);
+
+    expect(back.press()).toBe(true);
+
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(askToDiscard).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.dismissTo).not.toHaveBeenCalled();
+    await tree.unmount();
+  });
+
+  it('still asks to discard and does not call onExit when hasData is true', async () => {
+    const onExit = jest.fn();
+    const tree = await mount(<FirstStep hasData onExit={onExit} />);
+
+    expect(back.press()).toBe(true);
+
+    expect(askToDiscard).toHaveBeenCalledTimes(1);
+    expect(onExit).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    await tree.unmount();
+  });
+
   it('follows the form: empty, then filled, then emptied again', async () => {
     const tree = await mount(<FirstStep hasData={false} />);
     await tree.rerender(<FirstStep hasData />);

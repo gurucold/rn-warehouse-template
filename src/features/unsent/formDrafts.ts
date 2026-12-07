@@ -194,12 +194,15 @@ async function listFilesTheStateNames(db: UnsentDb, row: { id: string; state: st
   }
 }
 
-/** Ends one unfinished form: the person's Discard, "Start new" after its confirm, the row's Delete, or a saved form. */
-export async function endFormDraft(kind: FormKind, grnId?: string | null): Promise<void> {
+/**
+ * Ends one unfinished form: the person's Discard, "Start new" after its confirm, the row's Delete, or a saved form. Never
+ * throws; false when it failed (logged here), for a caller that tells the person.
+ */
+export async function endFormDraft(kind: FormKind, grnId?: string | null): Promise<boolean> {
   epoch += 1;
   try {
     const scope = await ownScope();
-    if (!scope) return;
+    if (!scope) return true;
     const db = await getUnsentDb();
     const files: string[] = [];
     await db.transaction(async tx => {
@@ -209,8 +212,10 @@ export async function endFormDraft(kind: FormKind, grnId?: string | null): Promi
     });
     for (const uri of files) removePhotoFile(uri);
     await announceUnsentChange();
+    return true;
   } catch (error) {
     logger.warn('An unfinished form could not be ended', loggableError(error));
+    return false;
   }
 }
 

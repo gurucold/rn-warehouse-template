@@ -4,7 +4,7 @@
  * job batch, no reads while closed, and a pull to refresh that joins reads in flight.
  */
 import React, { createRef } from 'react';
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import { getPrintJobs, getPrinterStatus, type PrintJob } from '@/services/print-service';
 import PrintJobsBottomSheet, { type PrintJobsBottomSheetRef } from '../PrintJobsBottomSheet';
@@ -182,4 +182,42 @@ test('closing the sheet stops reads and a late answer does not change it', async
   getJobs.mockClear();
   await advance(120_000);
   expect(getJobs).toHaveBeenCalledTimes(0);
+});
+
+// WH-515: a screen reader cannot pull, so the sheet's title offers Refresh in its actions menu.
+describe('the sheet title\'s screen reader Refresh action (WH-515)', () => {
+  const title = () => screen.getByRole('header', { name: 'Print jobs' });
+  const choose = (actionName: string) =>
+    fireEvent(title(), 'accessibilityAction', { nativeEvent: { actionName } });
+
+  it('offers Refresh, and choosing it reads the jobs again', async () => {
+    latest = job('j1', 'completed');
+    queued = [];
+    await openSheet();
+    expect(title().props.accessibilityActions).toEqual([{ name: 'refresh', label: 'Refresh' }]);
+    getJobs.mockClear();
+    await choose('refresh');
+    await advance(0);
+    expect(jobReads()).toBeGreaterThan(0);
+  });
+
+  it('another action reads nothing', async () => {
+    latest = job('j1', 'completed');
+    queued = [];
+    await openSheet();
+    getJobs.mockClear();
+    await choose('print');
+    await advance(0);
+    expect(getJobs).not.toHaveBeenCalled();
+  });
+
+  it('keeps the same handler when the sheet renders again with nothing changed', async () => {
+    latest = job('j1', 'completed');
+    queued = [];
+    const { ref } = await openSheet();
+    const before = title().props.onAccessibilityAction;
+    expect(before).toEqual(expect.any(Function));
+    await screen.rerender(<PrintJobsBottomSheet ref={ref} />);
+    expect(title().props.onAccessibilityAction).toBe(before);
+  });
 });

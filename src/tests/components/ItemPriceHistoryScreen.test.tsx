@@ -468,6 +468,18 @@ describe('price history states', () => {
     expect(screen.getByRole('alert', { name: "Error: Couldn't refresh. These are the changes loaded earlier. Try again in a moment." })).toBeOnTheScreen();
   });
 
+  // WH-515: a screen reader cannot pull, so the title's actions menu offers Refresh.
+  it('the title offers the screen reader Refresh action, and choosing it loads the first page again', async () => {
+    history.mockResolvedValueOnce(page([INSERT])).mockResolvedValueOnce(page([UPDATE, INSERT]));
+    await render(<ItemPriceHistoryScreen />);
+    const title = screen.getByRole('header', { name: /^Changes/ });
+    expect(title.props.accessibilityActions).toEqual([{ name: 'refresh', label: 'Refresh' }]);
+    await fireEvent(title, 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
+    expect(history).toHaveBeenCalledTimes(2);
+    expect(history).toHaveBeenLastCalledWith({ limit: 50, offset: 0, itemId: 'item-all' });
+    expect(cardIds()).toEqual(['14', '13']);
+  });
+
   // Finding 2: 50 or more changes written between two pages make the next page all repeats.
   it('asks for the page after one that held only entries already shown', async () => {
     history

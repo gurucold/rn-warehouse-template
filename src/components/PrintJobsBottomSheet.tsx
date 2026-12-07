@@ -31,10 +31,12 @@ import {
   ActivityIndicator,
   Pressable,
   BackHandler,
+  type StyleProp,
+  type TextStyle,
 } from 'react-native';
 import BottomSheet, {
   BottomSheetBackdrop,
-  BottomSheetBackdropProps,
+  type BottomSheetBackdropProps,
   BottomSheetFlatList,
 } from '@gorhom/bottom-sheet';
 import { SHEET_A11Y, SHEET_BACKDROP_A11Y } from './common/sheetA11y';
@@ -53,12 +55,27 @@ import {
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { getPrintJobs, cancelPrintJob, getPrinterStatus, serverNowMs, PrintJob, PrinterStatus } from '@/services/print-service';
+import { getPrintJobs, cancelPrintJob, getPrinterStatus, serverNowMs, type PrintJob, type PrinterStatus } from '@/services/print-service';
+import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
+import { createLogger, loggableError } from '@/utils/logger';
 import { usePrintJobPolling } from '@/hooks/usePrintJobPolling';
 import type { IsCurrent } from '@/hooks/usePolling';
 import { formatRelativeTime } from '@/utils/formatters';
 import { StatusTag, type StatusKind } from '@/components/ui/StatusTag';
 import { localizeDigits, t as tr, type TranslationKey, formatIdentifier } from '@/i18n';
+
+const log = createLogger('print-jobs');
+
+/** The sheet's title. Its actions menu runs the list's refresh for screen readers, which cannot pull (WH-515). */
+function RefreshableTitle({ style, title, onRefresh }: { style: StyleProp<TextStyle>; title: string; onRefresh: () => Promise<void> }) {
+  // Kept from one render to the next: a render of the sheet alone must not hand the title a new handler.
+  const refreshAccessibility = useMemo(() => listRefreshAccessibility(() => { void onRefresh(); }), [onRefresh]);
+  return (
+    <Text style={style} accessibilityRole="header" {...refreshAccessibility}>
+      {title}
+    </Text>
+  );
+}
 
 /** Key of the message shown when the list cannot be loaded. */
 const LOAD_ERROR_KEY: TranslationKey = 'components.printJobs.loadFailed';
@@ -124,7 +141,8 @@ export interface PrintJobsBottomSheetRef {
 
 interface PrintJobsBottomSheetProps {
   onDismiss?: () => void;
-  documentType?: 'grn' | 'dispatch' | 'invoice' | string;
+  /** 'grn', 'dispatch' or 'invoice'. */
+  documentType?: string;
 }
 
 const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
@@ -213,7 +231,7 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
         } else if (recentJob.status === 'failed') {
           // ❌ Printer offline (last job failed)
           setPrinterStatus('offline');
-          setPrinterMessage(recentJob.error_message || tr('components.printJobs.message.lastFailed'));
+          setPrinterMessage(recentJob.error_message?.length ? recentJob.error_message : tr('components.printJobs.message.lastFailed'));
         } else if (recentJob.status === 'printing') {
           // 🔄 Currently printing
           setPrinterStatus('busy');
@@ -236,7 +254,7 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
           setPrinterMessage(tr('components.printJobs.message.ready'));
         }
       } catch (error) {
-        console.error('[PrintJobsBottomSheet] Error fetching printer status:', error);
+        log.error('Error fetching printer status', loggableError(error));
         if (!isCurrent()) return;
         setPrinterStatus(null);
         setPrinterMessage(tr('components.printJobs.message.unavailable'));
@@ -281,17 +299,9 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
             ? unknownSettled.value
             : { success: false, error: 'Failed to fetch unconfirmed jobs' };
 
-          if (__DEV__) console.log('[PrintJobsBottomSheet] In Progress results:', {
-            pending: {
-              success: pendingResult.success,
-              count: pendingResult.data?.length || 0,
-              data: pendingResult.data
-            },
-            printing: {
-              success: printingResult.success,
-              count: printingResult.data?.length || 0,
-              data: printingResult.data
-            },
+          log.debug('In progress results', {
+            pending: pendingResult.data?.length ?? 0,
+            printing: printingResult.data?.length ?? 0,
           });
 
           if (pendingResult.success && pendingResult.data) {
@@ -307,8 +317,8 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
 
           // Check for errors
           if (!pendingResult.success || !printingResult.success || !unknownResult.success) {
-            const error = pendingResult.error || printingResult.error || unknownResult.error;
-            console.error('[PrintJobsBottomSheet] Failed to fetch in-progress jobs:', error);
+            const error = pendingResult.error ?? printingResult.error ?? unknownResult.error;
+            log.error('Failed to fetch in-progress jobs', loggableError(error));
             if (!isRefreshing) {
               setSnackbarMessage(tr(LOAD_ERROR_KEY));
               setSnackbarVisible(true);
@@ -356,8 +366,8 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
 
           // Check for errors
           if (!completedResult.success || !failedResult.success || !cancelledResult.success || !unknownResult.success) {
-            const error = completedResult.error || failedResult.error || cancelledResult.error || unknownResult.error;
-            console.error('[PrintJobsBottomSheet] Failed to fetch completed jobs:', error);
+            const error = completedResult.error ?? failedResult.error ?? cancelledResult.error ?? unknownResult.error;
+            log.error('Failed to fetch completed jobs', loggableError(error));
             if (!isRefreshing) {
               setSnackbarMessage(tr(LOAD_ERROR_KEY));
               setSnackbarVisible(true);
@@ -368,15 +378,12 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
         // Sort by created_at descending (most recent first)
         allJobs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-        if (__DEV__) console.log('[PrintJobsBottomSheet] Final merged jobs:', {
-          count: allJobs.length,
-          jobs: allJobs
-        });
+        log.debug('Final merged jobs', { count: allJobs.length });
 
         setNow(serverNowMs());
         setPrintJobs(allJobs);
       } catch (error) {
-        console.error('[PrintJobsBottomSheet] Error fetching jobs:', error);
+        log.error('Error fetching jobs', loggableError(error));
         if (isCurrent() && !isRefreshing) {
           setSnackbarMessage(tr(LOAD_ERROR_KEY));
           setSnackbarVisible(true);
@@ -394,9 +401,15 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
       if (!isOpen || !hasUnconfirmed) return;
       // A server without migration 183 sends no time (serverNowMs is null): the phone's clock keeps the recheck moving.
       const readNow = () => serverNowMs() ?? Date.now();
-      setNow(readNow());
+      let live = true;
+      void Promise.resolve().then(() => {
+        if (live) setNow(readNow());
+      });
       const id = setInterval(() => setNow(readNow()), UNCONFIRMED_RECHECK_MS);
-      return () => clearInterval(id);
+      return () => {
+        live = false;
+        clearInterval(id);
+      };
     }, [isOpen, hasUnconfirmed]);
 
     // The strip leaves "not confirmed" in the same tick as the job leaves In progress.
@@ -450,7 +463,7 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
           setSnackbarVisible(true);
         }
       } catch (error) {
-        console.error('[PrintJobsBottomSheet] Error cancelling job:', error);
+        log.error('Error cancelling job', loggableError(error));
         setSnackbarMessage(tr('components.printJobs.cancelFailed'));
         setSnackbarVisible(true);
       }
@@ -497,7 +510,7 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
       }
 
       if (route) {
-        if (__DEV__) console.log('[PrintJobsBottomSheet] Navigating with range filter:', route);
+        log.debug('Navigating with a range filter');
         router.push(route);
       }
     }, []);
@@ -537,7 +550,9 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
                 {typeLabel}
               </Text>
             </View>
-            {renderStatusTag(status.kind, status.icon, statusLabel)}
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              {renderStatusTag(status.kind, status.icon, statusLabel)}
+            </View>
           </View>
 
           {/* Range */}
@@ -669,9 +684,7 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
             {/* Header */}
             <View style={styles.header}>
               <View style={styles.headerLeft}>
-                <Text style={styles.title} accessibilityRole="header">
-                  {tr('components.printJobs.title')}
-                </Text>
+                <RefreshableTitle style={styles.title} title={tr('components.printJobs.title')} onRefresh={handleRefresh} />
                 <View
                   style={styles.jobCountBadge}
                   accessible

@@ -13,6 +13,7 @@ import {
   invoiceCustomersView,
   invoiceRecordsView,
 } from '../configs/reports/invoiceHistory';
+import { customerDuesConfig, customerDuesView } from '../configs/reports/customerDues';
 import { groupStockAgingLines } from '../configs/reports/stockAging';
 import { currentSort, isDefaultSort, isFieldActive, isRequiredField, visibleFields } from '../filterModel';
 import type { FilterContext, FilterFieldDef, FilterValue, SortState } from '../types';
@@ -575,5 +576,40 @@ describe('the days a daily average is divided by', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('customer dues config and view (WH-502)', () => {
+  const rows = [
+    { customer_id: 'c2', name: 'Zed Farms', active: true, invoices_amount: 400, not_invoiced_left: 900, not_invoiced_in_store: 100, lots_without_rate: 2, unlinked_paid_amount: null },
+    { customer_id: 'c1', name: 'Alpha Cold', active: true, invoices_amount: 1200, not_invoiced_left: 200, not_invoiced_in_store: 800, lots_without_rate: 0, unlinked_paid_amount: null },
+    { customer_id: 'c3', name: 'Beta Growers', active: false, invoices_amount: 700, not_invoiced_left: 500, not_invoiced_in_store: 300, lots_without_rate: 1, unlinked_paid_amount: null },
+  ];
+
+  it('defaults to Most due keeping server order, reverses on asc, and sorts all 4 other columns', () => {
+    const cfg = customerDuesConfig('due', true);
+    expect(cfg.sort?.default).toEqual({ field: 'mostDue', order: 'desc' });
+    expect(cfg.sort?.options.map(o => o.field)).toEqual(['mostDue', 'invoices', 'notInvoicedLeft', 'notInvoicedInStore', 'name']);
+    expect(cfg.sort?.options[1].label).toBe('Due on invoices');
+    expect(customerDuesConfig('invoiced', false).sort?.options[1].label).toBe('Invoiced');
+
+    expect(customerDuesView(rows, cfg.toRequest({}, { field: 'mostDue', order: 'desc' }, staff).view).map(r => r.customer_id)).toEqual(['c2', 'c1', 'c3']);
+    expect(customerDuesView(rows, cfg.toRequest({}, { field: 'mostDue', order: 'asc' }, staff).view).map(r => r.customer_id)).toEqual(['c3', 'c1', 'c2']);
+    expect(customerDuesView(rows, cfg.toRequest({}, { field: 'invoices', order: 'desc' }, staff).view).map(r => r.customer_id)).toEqual(['c1', 'c3', 'c2']);
+    expect(customerDuesView(rows, cfg.toRequest({}, { field: 'notInvoicedLeft', order: 'desc' }, staff).view).map(r => r.customer_id)).toEqual(['c2', 'c3', 'c1']);
+    expect(customerDuesView(rows, cfg.toRequest({}, { field: 'notInvoicedInStore', order: 'desc' }, staff).view).map(r => r.customer_id)).toEqual(['c1', 'c3', 'c2']);
+    expect(customerDuesView(rows, cfg.toRequest({}, { field: 'name', order: 'asc' }, staff).view).map(r => r.customer_id)).toEqual(['c1', 'c3', 'c2']);
+  });
+
+  it('filters by customer search and exposes Lots with no rate toggle only when unrated lots exist', () => {
+    const withUnrated = customerDuesConfig('due', true);
+    expect(withUnrated.fastFilters).toEqual(['lotsWithoutRate']);
+    expect(customerDuesView(rows, withUnrated.toRequest({ search: 'beta' }, undefined, staff).view).map(r => r.customer_id)).toEqual(['c3']);
+    expect(customerDuesView(rows, withUnrated.toRequest({ lotsWithoutRate: true }, undefined, staff).view).map(r => r.customer_id)).toEqual(['c2', 'c3']);
+
+    const noneUnrated = customerDuesConfig('due', false);
+    expect(noneUnrated.fastFilters).toEqual([]);
+    expect(noneUnrated.fields).toEqual([]);
+    expect(customerDuesView(rows, noneUnrated.toRequest({ lotsWithoutRate: true }, undefined, staff).view).map(r => r.customer_id)).toEqual(['c2', 'c1', 'c3']);
   });
 });

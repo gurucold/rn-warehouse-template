@@ -9,6 +9,8 @@
  * - The weight of one bag sits under the item. The source GRN number and the bags received on
  *   the lot share a cell ("0161/100", owner's choice of 2026-10-16), with the lot's package mark
  *   under them (in place of the GRN date, which the GRNs tab shows).
+ * - When the table stacks (from font 1.5) there is no heading over the cell, so under the item it says what
+ *   each figure is, "GRN 0161" over "Received 100", and the mark wraps in full (WH-488).
  * - The GRN cell opens the GRN only when the line has a GRN id.
  * - Footer: bags dispatched, item lines and distinct source GRNs.
  * - Bags dispatched sorts from its heading (not sorted, ascending, descending); the footer stays the sum of every line.
@@ -20,12 +22,13 @@ import React, { useMemo } from 'react';
 import { View, Text, ActivityIndicator, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, layout, space, typography } from '@/theme/tokens';
+import { iconSize, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { formatPackages, packNounCapital } from '@/utils/packagingWord';
+import { formatPackages } from '@/utils/packagingWord';
 import { formatDate, formatNumber, formatWeightEach, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { itemTotals, type DispatchItem } from './dispatchDetailsModel';
+import { dispatchedHeading } from './dispatchedHeading';
 import {
   CUT_LINE,
   ONE_LINE,
@@ -41,6 +44,7 @@ import {
 } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
+import { PullableState } from '@/components/common/documentRefresh';
 
 export type { DispatchItem } from './dispatchDetailsModel';
 
@@ -62,7 +66,6 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
     padding: space.xxxl,
-    minHeight: 400,
   },
   emptyIcon: {
     marginBottom: space.md,
@@ -145,7 +148,104 @@ function sourceSpoken(item: Pick<DispatchItem, 'grn_no' | 'original_quantity' | 
     .join(', ');
 }
 
+interface GrnCellProps {
+  item: DispatchItem;
+  /** Under the item, with no column heading over it: the figures say what they are and the mark wraps. */
+  stacked: boolean;
+  onViewGRN?: (grn_id: string) => void;
+}
+
+/** The source GRN of a line: its number, what was received on the lot and the lot's mark. */
+const GrnCell: React.FC<GrnCellProps> = ({ item, stacked, onViewGRN }) => {
+  const styles = useThemedStyles(makeTableStyles);
+  const grnId = item.grn_id;
+  const canOpenGrn = !!(grnId && onViewGRN);
+  return (
+    <Pressable
+      onPress={() => {
+        if (grnId) onViewGRN?.(grnId);
+      }}
+      disabled={!canOpenGrn}
+      // The row is one element for a screen reader; it offers this as an action instead.
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={({ pressed }) => [styles.linkTarget, pressed && canOpenGrn && styles.linkPressed]}
+      testID={`dispatch-item-grn-${item.id}`}
+    >
+      <Text style={canOpenGrn ? styles.link : styles.primary} {...ONE_LINE}>
+        {stacked ? tr('dispatch.details.table.stackedGrn', { number: formatIdentifier(item.grn_no ?? '—') }) : sourceText(item)}
+      </Text>
+      {stacked && item.original_quantity !== undefined ? (
+        <Text style={styles.secondary}>{tr('dispatch.details.received', { bags: formatNumber(item.original_quantity) })}</Text>
+      ) : null}
+      {item.package_mark ? (
+        <Text style={styles.secondary} {...(stacked ? {} : CUT_LINE)}>{item.package_mark}</Text>
+      ) : null}
+    </Pressable>
+  );
+};
+
 const helper = createAppColumnHelper<DispatchItem>();
+
+interface ItemColumnsInput {
+  stacked: boolean;
+  grnWidth: number;
+  bagsWidth: number;
+  packaging: string | undefined;
+  onViewGRN?: (grn_id: string) => void;
+}
+
+/** The table's columns; stacked, the GRN cell goes under the item and has no column of its own. */
+function useItemColumns({ stacked, grnWidth, bagsWidth, packaging, onViewGRN }: ItemColumnsInput) {
+  const styles = useThemedStyles(makeTableStyles);
+  const own = useThemedStyles(makeStyles);
+  const grnHeading = tr('dispatch.details.table.sourceGrnReceived');
+  const bagsHeading = dispatchedHeading(packaging);
+  return useMemo(
+    () =>
+      helper.columns([
+        helper.accessor('item_name', {
+          id: 'item',
+          header: tr('dispatch.details.table.item'),
+          meta: { width: 'grow' },
+          cell: (info) => {
+            const item = info.row.original;
+            const weight = formatWeightEach(item.weight);
+            return (
+              <>
+                <Text style={styles.primary}>{item.item_name}</Text>
+                {weight !== null ? <Text style={styles.secondary}>{nb(weight)}</Text> : null}
+                {stacked ? (
+                  <View style={own.stackedGrn}>
+                    <GrnCell item={item} stacked onViewGRN={onViewGRN} />
+                  </View>
+                ) : null}
+              </>
+            );
+          },
+        }),
+        ...(stacked
+          ? []
+          : [
+              helper.accessor('grn_no', {
+                id: 'grn',
+                header: grnHeading,
+                meta: { width: grnWidth, headerOneLine: true },
+                cell: (info) => <GrnCell item={info.row.original} stacked={false} onViewGRN={onViewGRN} />,
+              }),
+            ]),
+        helper.accessor('dispatch_quantity', {
+          id: 'bags',
+          header: bagsHeading,
+          enableSorting: true,
+          sortFn: 'basic',
+          meta: { width: bagsWidth, numeric: true },
+          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.dispatch_quantity)}</Text>,
+        }),
+      ]),
+    [stacked, grnWidth, bagsWidth, grnHeading, bagsHeading, styles, own, onViewGRN]
+  );
+}
 
 export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   items,
@@ -170,66 +270,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     if (item.grn_id && onViewGRN) onViewGRN(item.grn_id);
   };
 
-
-  const grnCell = (item: DispatchItem) => {
-    const grnId = item.grn_id;
-    const canOpenGrn = !!(grnId && onViewGRN);
-    return (
-      <Pressable
-        onPress={() => openGrn(item)}
-        disabled={!canOpenGrn}
-        // The row is one element for a screen reader; it offers this as an action instead.
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        style={({ pressed }) => [styles.linkTarget, pressed && canOpenGrn && styles.linkPressed]}
-        testID={`dispatch-item-grn-${item.id}`}
-      >
-        <Text style={canOpenGrn ? styles.link : styles.primary} {...ONE_LINE}>{sourceText(item)}</Text>
-        {item.package_mark ? <Text style={styles.secondary} {...CUT_LINE}>{item.package_mark}</Text> : null}
-      </Pressable>
-    );
-  };
-
-  const columns = useMemo(
-    () =>
-      helper.columns([
-        helper.accessor('item_name', {
-          id: 'item',
-          header: tr('dispatch.details.table.item'),
-          meta: { width: 'grow' },
-          cell: (info) => {
-            const item = info.row.original;
-            const weight = formatWeightEach(item.weight);
-            return (
-              <>
-                <Text style={styles.primary}>{item.item_name}</Text>
-                {weight !== null ? <Text style={styles.secondary}>{nb(weight)}</Text> : null}
-                {stacked ? <View style={own.stackedGrn}>{grnCell(item)}</View> : null}
-              </>
-            );
-          },
-        }),
-        ...(stacked
-          ? []
-          : [
-              helper.accessor('grn_no', {
-                id: 'grn',
-                header: grnHeading,
-                meta: { width: grnWidth, headerOneLine: true },
-                cell: (info) => grnCell(info.row.original),
-              }),
-            ]),
-        helper.accessor('dispatch_quantity', {
-          id: 'bags',
-          header: tr('dispatch.details.table.bagsDispatched', { things: packNounCapital(totals.packaging) }),
-          enableSorting: true,
-          sortFn: 'basic',
-          meta: { width: bagsWidth, numeric: true },
-          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.dispatch_quantity)}</Text>,
-        }),
-      ]),
-    [stacked, grnWidth, bagsWidth, grnHeading, styles, own, onViewGRN, totals.packaging]
-  );
+  const columns = useItemColumns({ stacked, grnWidth, bagsWidth, packaging: totals.packaging, onViewGRN });
   const grid = useAppTable({ data: items, columns, getRowId: (item) => item.id });
 
   const footer = (
@@ -271,11 +312,13 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
 
   if (items.length === 0) {
     return (
-      <View style={[styles.list, own.emptyContainer]}>
-        <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
-        <Text style={own.emptyTitle}>{tr('dispatch.details.itemsEmptyTitle')}</Text>
-        <Text style={own.emptySubtitle}>{tr('dispatch.details.itemsEmptyMessage')}</Text>
-      </View>
+      <PullableState>
+        <View style={[styles.list, own.emptyContainer]}>
+          <Icon name="cube-outline" size={iconSize.hero} color={t.icon.secondary} style={own.emptyIcon} />
+          <Text style={own.emptyTitle}>{tr('dispatch.details.itemsEmptyTitle')}</Text>
+          <Text style={own.emptySubtitle}>{tr('dispatch.details.itemsEmptyMessage')}</Text>
+        </View>
+      </PullableState>
     );
   }
 

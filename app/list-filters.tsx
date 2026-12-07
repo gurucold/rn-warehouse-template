@@ -171,7 +171,7 @@ function SortAndFilterPage({ config }: { config: CountableFilterList }) {
           <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
         </Pressable>
       )}
-      <Text style={styles.headerTitle} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.6}>
+      <Text style={styles.headerTitle} accessibilityRole="header">
         {picker ? picker.label : translate('filters.page.title')}
       </Text>
       {/* The whole side is the target, as for close: at least touchTarget square (§11.2). */}

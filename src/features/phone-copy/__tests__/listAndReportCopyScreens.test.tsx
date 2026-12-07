@@ -254,12 +254,18 @@ const REPORTS: [string, () => React.JSX.Element][] = [
 const LINE = 'Sharing and PDFs need a connection.';
 
 describe.each(REPORTS)('the %s report over the copy', (id, screenOf) => {
-  it('S1: shows the copy\'s figures with no time line of its own', async () => {
+  it('S1: shows Last updated online over the copy and hides it offline behind OfflineStatusBar', async () => {
     await loadCopy();
     await render(screenOf());
     await screen.findByText('Bhavin Foods');
-    expect(screen.queryByText(/Last updated/)).not.toBeOnTheScreen();
+    expect(screen.getByText(/Last updated/)).toBeOnTheScreen();
     expect(serverCalls).toEqual([]);
+
+    await connection(true);
+    await screen.unmount();
+    await render(screenOf());
+    await screen.findByText('Bhavin Foods');
+    expect(screen.queryByText(/Last updated/)).not.toBeOnTheScreen();
   });
 
   it('S3b: offline, sharing is disabled and says why, with one line under the header', async () => {

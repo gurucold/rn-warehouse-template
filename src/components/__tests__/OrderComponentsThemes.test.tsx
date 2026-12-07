@@ -83,8 +83,10 @@ describe.each(THEMES)('order components in %s %s', (brand, mode) => {
 
   it('order row shows a positive Dispatched tag with its icon', async () => {
     await renderIn(<MemoizedOrderItem order={dispatchedOrder} onPress={jest.fn()} />, brand, mode);
-    expect(screen.getByText('Dispatched')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Dispatched')).toHaveStyle({ backgroundColor: t.status.positive.background });
+    expect(screen.queryByText('Dispatched')).toBeNull();
+    expect(screen.getByText('Dispatched', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Dispatched', { includeHiddenElements: true })).toHaveStyle({ backgroundColor: t.status.positive.background });
+    expect(screen.getByRole('button')).toHaveAccessibleName(/Dispatched/);
     const icons = iconsNamed('check-circle');
     expect(icons).toHaveLength(1);
     expect(icons[0].props.color).toBe(t.status.positive.text);

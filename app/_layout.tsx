@@ -44,7 +44,8 @@ interface ErrorUtilsType {
 }
 
 declare const ErrorUtils: ErrorUtilsType | undefined;
-import { Stack } from 'expo-router';
+import { Stack, type NativeStackHeaderProps, type NativeStackNavigationOptions } from 'expo-router';
+import { getHeaderTitle } from 'expo-router/react-navigation';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider, useSafeAreaInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context';
@@ -66,6 +67,8 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { store, persistor } from '@/store';
 import { queryClient } from '@/lib/queryClient';
 import { getTokens, radius, typography, type ThemeTokens } from '@/theme/tokens';
+import { DocumentStateBar } from '@/components/common/DocumentStateBar';
+import { BehindSheet, SheetLayer } from '@/components/common/sheetBehind';
 import { useTheme, useTokens } from '@/hooks/useTheme';
 import ConfigService from '@/services/configService';
 import { initializeSupabase } from '@/config/supabaseConfig';
@@ -301,9 +304,14 @@ export const createNavigationTheme = (t: ThemeTokens) => {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const splashImage = require('../assets/splash-icon-1024.png') as ImageSourcePropType;
 
+// Before the store is rehydrated the saved language is not known, and the start does not wait for it:
+// the splash is then spoken in both languages (WH-356).
+const loadingInBothLanguages = () =>
+  [translate('nav.loading', undefined, 'gu'), translate('nav.loading', undefined, 'en')].join(', ');
+
 // Splash/loading screen. Shown before the store is rehydrated, so it matches
 // the build-time native splash rather than a user-chosen brand.
-const SplashScreen = () => (
+const SplashScreen = ({ languageUnread = false }: { languageUnread?: boolean }) => (
   <View
     style={{
       flex: 1,
@@ -312,7 +320,7 @@ const SplashScreen = () => (
       backgroundColor: buildSplashBackground,
     }}
     accessible
-    accessibilityLabel={translate('nav.loading')}
+    accessibilityLabel={languageUnread ? loadingInBothLanguages() : translate('nav.loading')}
   >
     <Image
       source={splashImage}
@@ -354,6 +362,26 @@ function BelowOfflineBanner({ children }: { children: React.ReactNode }) {
     </WindowInsetsContext.Provider>
   );
 }
+
+/**
+ * The bar of a GRN, dispatch or invoice page while it loads, or when the document is not found, failed to load or
+ * was deleted (WH-482). The loaded page draws its own top (DocumentCardTop) and turns the bar off. On iOS a native bar
+ * turned off after it was shown could stay drawn over that top, hiding the title, the date, the customer and Edit:
+ * there the stack draws DocumentStateBar from the page's own title and Back, and the native bar stays hidden from the
+ * first frame, so it is never turned on or off. Android keeps the native bar.
+ */
+function documentPageBar({ options, route, back }: NativeStackHeaderProps) {
+  return (
+    <DocumentStateBar
+      title={getHeaderTitle(options, route.name)}
+      start={options.headerLeft?.({ tintColor: options.headerTintColor, canGoBack: back !== undefined })}
+    />
+  );
+}
+
+/** The root options of the three document pages: each page sets the bar per state (see documentPageBar). */
+const DOCUMENT_PAGE_OPTIONS: NativeStackNavigationOptions =
+  Platform.OS === 'ios' ? { headerShown: false, header: documentPageBar } : { headerShown: false };
 
 /** The root stack; exported so a test can list the routes it declares. */
 export function NavigationStack({ screenBackground }: { screenBackground: string }) {
@@ -421,9 +449,9 @@ export function NavigationStack({ screenBackground }: { screenBackground: string
         name="list-filters"
         options={{ headerShown: false, animation: 'slide_from_bottom', gestureEnabled: false }}
       />
-      <Stack.Screen name="grn-details/[id]" options={{ headerShown: false }} />
-      <Stack.Screen name="dispatch-details/[id]" options={{ headerShown: false }} />
-      <Stack.Screen name="invoice-details/[id]" options={{ headerShown: false }} />
+      <Stack.Screen name="grn-details/[id]" options={DOCUMENT_PAGE_OPTIONS} />
+      <Stack.Screen name="dispatch-details/[id]" options={DOCUMENT_PAGE_OPTIONS} />
+      <Stack.Screen name="invoice-details/[id]" options={DOCUMENT_PAGE_OPTIONS} />
 
       {/* Form screens */}
       {/* The forms are left by their own Cancel and Back, which ask first: no swipe back from the root route either. */}
@@ -598,16 +626,24 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
           <SafeAreaProvider>
             <GestureHandlerRootView style={{ flex: 1 }}>
               <ForceUpdateModal />
-              {/* The phone copy's bar where the feature is on (WH-298), today's banner elsewhere. */}
-              {copyBar ? copyBarShown ? <OfflineStatusBar mode={copyBarDisplay.mode} closing={copyBarDisplay.closing} /> : null : <OfflineBanner />}
-              {unsentOnlyBar ? <OfflineStatusBar unsentOnly /> : null}
-              {copySession ? <PhoneCopyLifecycle /> : null}
-              <UpgradingBanner belowCopyBar={copyBarShown || unsentOnlyBar} />
-              <BottomSheetModalProvider>
-                <BelowOfflineBanner>
-                  <NavigationStack key={language} screenBackground={screenBackground} />
-                </BelowOfflineBanner>
-              </BottomSheetModalProvider>
+              {/* A BottomSheetModal is drawn at the provider, over the banners and the screens: both are
+                  hidden from screen readers while one is open (WH-494). */}
+              <SheetLayer>
+                <BehindSheet>
+                  {/* The phone copy's bar where the feature is on (WH-298), today's banner elsewhere. */}
+                  {copyBar ? copyBarShown ? <OfflineStatusBar mode={copyBarDisplay.mode} closing={copyBarDisplay.closing} /> : null : <OfflineBanner />}
+                  {unsentOnlyBar ? <OfflineStatusBar unsentOnly /> : null}
+                  {copySession ? <PhoneCopyLifecycle /> : null}
+                  <UpgradingBanner belowCopyBar={copyBarShown || unsentOnlyBar} />
+                </BehindSheet>
+                <BottomSheetModalProvider>
+                  <BehindSheet style={{ flex: 1 }}>
+                    <BelowOfflineBanner>
+                      <NavigationStack key={language} screenBackground={screenBackground} />
+                    </BelowOfflineBanner>
+                  </BehindSheet>
+                </BottomSheetModalProvider>
+              </SheetLayer>
             </GestureHandlerRootView>
           </SafeAreaProvider>
         </PaperProvider>
@@ -1008,7 +1044,7 @@ function RootLayout() {
 
   return (
     <Provider store={store}>
-      <PersistGate loading={<SplashScreen />} persistor={persistor}>
+      <PersistGate loading={<SplashScreen languageUnread />} persistor={persistor}>
         <BootstrapApp />
         {/* Here, not in ThemedContent: the bootstrap screens (config error, server choice) show dialogs too, and the queue must not lose its host. It needs only Redux (theme). */}
         <AlertHost />

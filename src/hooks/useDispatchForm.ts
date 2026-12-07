@@ -89,6 +89,8 @@ import {
   selectDispatchFormChanged,
   selectItemCount,
   selectIsReadyToSubmit,
+  selectPrefilledCustomerId,
+  selectReturnToCaller,
 } from '@/store/slices/dispatchFormSlice';
 import type {
   DispatchHeaderData,
@@ -249,6 +251,10 @@ export interface UseDispatchFormReturn {
   isReloading: boolean;
   validationErrors: Record<string, string>;
   isCreateMode: boolean;
+  /** Customer id pre-filled by the calling screen (`prepareCreateForCustomer`, WH-481 / WH-498); null otherwise. */
+  prefilledCustomerId: string | null;
+  /** True when the create form was opened from another screen (GRN details or Order page) so Back/Close unwinds to it. */
+  returnToCaller: boolean;
   hasFormData: boolean;
   /** An edit form differs from the dispatch as it was read (false in a new dispatch). */
   isChanged: boolean;
@@ -350,6 +356,8 @@ export function useDispatchForm({
   const isChanged = useAppSelector(selectDispatchFormChanged);
   const itemCount = useAppSelector(selectItemCount);
   const isReadyToSubmit = useAppSelector(selectIsReadyToSubmit);
+  const prefilledCustomerId = useAppSelector(selectPrefilledCustomerId);
+  const returnToCaller = useAppSelector(selectReturnToCaller);
 
   const isCreateMode = mode === 'create';
 
@@ -1257,6 +1265,8 @@ export function useDispatchForm({
     isReloading,
     validationErrors,
     isCreateMode,
+    prefilledCustomerId,
+    returnToCaller,
     hasFormData,
     isChanged,
     itemCount,

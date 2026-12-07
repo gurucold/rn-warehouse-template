@@ -41,6 +41,19 @@ export interface ReasonContext {
   data: unknown;
   /** What the item before this one is, for `followsHeld`; null when the screen does not know. */
   followsWhat: string | null;
+  /** The buttons of the held item page's bar (Reject is always there); left out where the page draws no bar. */
+  bar?: HeldBar;
+}
+
+export interface HeldBar {
+  accept: boolean;
+  correct: boolean;
+}
+
+/** The hint of `other`. Under a bar without Accept it names only the buttons shown (WH-521). */
+function otherHint(bar: HeldBar | undefined): string {
+  if (bar === undefined || bar.accept) return tr('offline.holding.hint.other');
+  return bar.correct ? tr('offline.holding.hint.otherNoAccept') : tr('offline.holding.hint.deleted');
 }
 
 const documentWord = (kind: string, what: unknown): string => {
@@ -141,8 +154,9 @@ function sentenceOf(reason: HeldReason, ctx: ReasonContext): string | null {
 function hintOf(reason: HeldReason, ctx: ReasonContext): string {
   const data = isFields(ctx.data) ? ctx.data : {};
   if (reason === 'noRate') {
-    return ctx.customer === null ? tr('offline.holding.hint.other') : tr('offline.holding.hint.noRate', { customer: ctx.customer });
+    return ctx.customer === null ? otherHint(ctx.bar) : tr('offline.holding.hint.noRate', { customer: ctx.customer });
   }
+  if (reason === 'other') return otherHint(ctx.bar);
   if (reason === 'duplicate') {
     const ref = duplicateRef(data);
     return ref === null ? tr('offline.holding.hint.duplicateNoRef') : tr('offline.holding.hint.duplicate', { other: ref.other });

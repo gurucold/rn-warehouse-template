@@ -40,9 +40,17 @@ jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock('react-native-gesture-handler', () => ({
-  GestureHandlerRootView: require('react-native').View,
-}));
+jest.mock('react-native-gesture-handler', () => {
+  const chain: Record<string, unknown> = {};
+  chain.runOnJS = () => chain;
+  chain.onUpdate = () => chain;
+  chain.onFinalize = () => chain;
+  return {
+    GestureHandlerRootView: require('react-native').View,
+    Gesture: { Pan: () => chain },
+    GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+  };
+});
 jest.mock('@/components/GenericStepIndicatorHeader', () => ({ GenericStepIndicatorHeader: () => null }));
 jest.mock('@/components/RolePickerBottomSheet', () => ({ RolePickerBottomSheet: () => null }));
 jest.mock('@/components/common', () => ({ SearchableBottomSheet: () => null }));

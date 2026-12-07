@@ -54,7 +54,7 @@ type Node = Parameters<typeof within>[0];
 const textOf = (node?: Node): string =>
   // A no-break space keeps a number with its unit on screen; read it as a space here.
   (node ? within(node) : screen)
-    .queryAllByText(/[\s\S]*/)
+    .queryAllByText(/[\s\S]*/, { includeHiddenElements: true })
     .map((n) => [n.props.children].flat().join('').replace(/\u00A0/g, ' '))
     .join('|');
 // Rows, tables and totals have no role: they are found by test id.
@@ -75,6 +75,8 @@ describe('GRN Items table', () => {
     await render(<GRNItemsTab items={[potatoes, onions, garlic]} />);
 
     expect(textOf(byTestId('grn-item-row-o'))).toBe('Onions|Low stock|60|5');
+    expect(screen.queryByText('Low stock')).toBeNull();
+    expect(screen.getByText('Low stock', { includeHiddenElements: true })).toBeOnTheScreen();
     // Nothing left: the In stock column says 0, no tag repeats it.
     expect(textOf(byTestId('grn-item-row-g'))).toBe('Garlic|G1|10|0');
     expect(textOf(byTestId('grn-item-row-p'))).not.toMatch(/In stock/);
@@ -87,7 +89,7 @@ describe('GRN Items table', () => {
 
     expect(has('grn-item-details-p')).toBe(false);
     await press('grn-item-row-p');
-    expect(textOf(byTestId('grn-item-details-p'))).toBe('Dispatched 20 Jute bag|B-14|Packaging Jute bag|View dispatches');
+    expect(textOf(byTestId('grn-item-details-p'))).toBe('Dispatched 20 Jute bag|Rack B-14|Packaging Jute bag|View dispatches');
     expect(byTestId('grn-item-row-p')).toBeExpanded();
     await press('grn-item-dispatches-p');
     expect(onViewItemDispatches).toHaveBeenCalledWith(potatoes);
@@ -111,7 +113,7 @@ describe('GRN Items table', () => {
     await render(<GRNItemsTab items={[lot({ id: 'x', stock: 100, dispatch_summary: { total_dispatched: 0 } }), lot({ id: 'y', stock: 70, dispatch_summary: { total_dispatched: 25 } })]} onViewItemDispatches={jest.fn()} />);
 
     await press('grn-item-row-x');
-    expect(textOf(byTestId('grn-item-details-x'))).toBe('Dispatched 0 Jute bag|B-14|Packaging Jute bag');
+    expect(textOf(byTestId('grn-item-details-x'))).toBe('Dispatched 0 Jute bag|Rack B-14|Packaging Jute bag');
     await press('grn-item-row-y');
     expect(textOf(byTestId('grn-item-details-y'))).toMatch(/^Dispatched 25 Jute bag\|/);
   });
@@ -165,6 +167,24 @@ describe('GRN Dispatches table', () => {
     expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|10 received · 1 dispatch|10');
     expect(textOf(byTestId('grn-dispatch-lines-p'))).toBe('Dispatch|Date|Jute bag|DD0041|09/10/26|12|DD0042|11/10/26|8');
     expect(has('grn-dispatch-lines-g')).toBe(false);
+  });
+
+  it('opens the lot it was asked for (View dispatches on a lot), not the first with dispatches (WH-489)', async () => {
+    await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} openLotId="g" />);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(byTestId('grn-dispatch-row-g')).toBeExpanded();
+    expect(has('grn-dispatch-lines-p')).toBe(false);
+  });
+
+  it('opens the lot it was asked for also when its dispatches arrive after the tab, and again after a re-read (WH-489)', async () => {
+    const lots = [onions, potatoes, garlic];
+    await render(<GRNDispatchesTab items={lots} dispatchesByItem={{}} openLotId="g" />);
+    await screen.rerender(<GRNDispatchesTab items={lots.map((l) => ({ ...l }))} dispatchesByItem={byItem} openLotId="g" />);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(has('grn-dispatch-lines-p')).toBe(false);
+    await screen.rerender(<GRNDispatchesTab items={lots.map((l) => ({ ...l }))} dispatchesByItem={{ ...byItem }} openLotId="g" />);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(has('grn-dispatch-lines-p')).toBe(false);
   });
 
   it('does not open a lot that has no dispatches', async () => {
@@ -384,5 +404,78 @@ describe('GRN Invoices table, sorting', () => {
     expect(has('grn-invoices-table-sort-date')).toBe(false);
     await press('grn-invoices-table-sort-invoice');
     expect(rowIds('grn-invoice-row-')).toEqual(['c', 'a', 'b']);
+  });
+});
+
+// WH-485: an open lot stays open when the page's rows are read again (the page builds new arrays on each load).
+describe('GRN tables keep open lots open when their rows are read again (WH-485)', () => {
+  const copy = (items: GRNItem[]) => items.map((item) => ({ ...item }));
+
+  it('Items: an open lot stays open when new items arrive, and a shut one stays shut', async () => {
+    const lots = [potatoes, onions, garlic];
+    await render(<GRNItemsTab items={lots} />);
+    await press('grn-item-row-o');
+    expect(has('grn-item-details-o')).toBe(true);
+
+    // The dispatches finish loading: the lots come again, with their dispatch summaries.
+    await screen.rerender(<GRNItemsTab items={copy(lots).map((item) => ({ ...item, dispatch_summary: { total_dispatched: 3 } }))} />);
+    expect(has('grn-item-details-o')).toBe(true);
+    expect(byTestId('grn-item-row-o')).toBeExpanded();
+    expect(has('grn-item-details-p')).toBe(false);
+    expect(has('grn-item-details-g')).toBe(false);
+  });
+
+  it('Items: sorting keeps an open lot open', async () => {
+    const lots = [potatoes, onions, garlic];
+    await render(<GRNItemsTab items={lots} />);
+    await press('grn-item-row-p');
+    await press('grn-items-table-sort-stock');
+    expect(rowIds('grn-item-row-')).toEqual(['g', 'o', 'p']);
+    expect(has('grn-item-details-p')).toBe(true);
+    await screen.rerender(<GRNItemsTab items={copy(lots)} />);
+    expect(has('grn-item-details-p')).toBe(true);
+  });
+
+  const byItem = {
+    p: [record('r1', 'd1', 'DD0041', '2026-10-09', 12)],
+    g: [record('r3', 'd2', 'DD0042', '2026-10-11', 10)],
+  };
+
+  it('Dispatches: the first lot with dispatches stays open when the dispatches are read again', async () => {
+    const lots = [onions, potatoes, garlic];
+    await render(<GRNDispatchesTab items={lots} dispatchesByItem={byItem} />);
+    expect(has('grn-dispatch-lines-p')).toBe(true);
+    await screen.rerender(<GRNDispatchesTab items={copy(lots)} dispatchesByItem={{ ...byItem }} />);
+    expect(has('grn-dispatch-lines-p')).toBe(true);
+    expect(byTestId('grn-dispatch-row-p')).toBeExpanded();
+    expect(has('grn-dispatch-lines-g')).toBe(false);
+  });
+
+  it('Dispatches: a lot the person opened stays open when the dispatches are read again', async () => {
+    const lots = [onions, potatoes, garlic];
+    await render(<GRNDispatchesTab items={lots} dispatchesByItem={byItem} />);
+    await press('grn-dispatch-row-g');
+    await screen.rerender(<GRNDispatchesTab items={copy(lots)} dispatchesByItem={{ ...byItem }} />);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(has('grn-dispatch-lines-p')).toBe(true);
+  });
+
+  it('Dispatches: an earlier lot that gains dispatches stays shut', async () => {
+    const lots = [onions, potatoes, garlic];
+    await render(<GRNDispatchesTab items={lots} dispatchesByItem={byItem} />);
+    expect(has('grn-dispatch-lines-p')).toBe(true);
+    await screen.rerender(
+      <GRNDispatchesTab items={copy(lots)} dispatchesByItem={{ ...byItem, o: [record('r9', 'd9', 'DD0049', '2026-10-12', 4)] }} />
+    );
+    expect(has('grn-dispatch-lines-o')).toBe(false);
+    expect(byTestId('grn-dispatch-row-o')).not.toBeExpanded();
+    expect(has('grn-dispatch-lines-p')).toBe(true);
+  });
+
+  it('Dispatches: the first lot with dispatches opens when the dispatches arrive after the lots', async () => {
+    const lots = [onions, potatoes, garlic];
+    await render(<GRNDispatchesTab items={lots} dispatchesByItem={{}} />);
+    await screen.rerender(<GRNDispatchesTab items={copy(lots)} dispatchesByItem={byItem} />);
+    expect(has('grn-dispatch-lines-p')).toBe(true);
   });
 });

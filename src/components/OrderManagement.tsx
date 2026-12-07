@@ -17,7 +17,13 @@ import {
   Surface,
   ActivityIndicator,
 } from 'react-native-paper';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
+import { useAppDispatch } from '@/store/hooks';
+import { prepareCreateForCustomer } from '@/store/slices/dispatchFormSlice';
+import { endDispatchFormSession } from '@/features/dispatch/utils/dispatchFormSession';
+import { openDispatchFormBlocking } from '@/features/dispatch/utils/openDispatchForms';
+import { showOpenDispatchFormRefusal } from '@/features/dispatch/utils/refuseOpenForm';
+import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { useWindowInsets } from '@/hooks/useBelowCopyBar';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
@@ -64,6 +70,9 @@ const NO_LINES: OrderItem[] = [];
 type LineCheck = 'save' | 'remove';
 const NO_CHECKS: ReadonlyMap<string, LineCheck> = new Map();
 const isOpenLine = (item: OrderItem) => (item.item_status || '').toLowerCase() !== 'fulfilled';
+// Some component tests mock expo-router without useFocusEffect; fall back to a stable no-op at module load.
+const useScreenFocusEffect: typeof useFocusEffect =
+  typeof useFocusEffect === 'function' ? useFocusEffect : () => undefined;
 
 /**
  * True when a read of the order, made after a failed call, no longer has the open line: it is gone for certain.
@@ -118,11 +127,17 @@ function keepUnchanged(previous: Order | null, next: Order): Order {
 
 interface OrderManagementProps {
   customerId?: string;
+  /** Customer display name from the route screen, used for "Create dispatch" a11y label and dispatch header. */
+  customerName?: string;
   onOpenItemCatalog?: () => void;
   itemCatalogOpen?: boolean;
+  /** Optional single-GRN filter for ItemCatalogBrowser when opened from GRN details (WH-481). */
+  catalogGrnFilter?: { id: string; number: string } | null;
   onCloseItemCatalog?: () => void;
   /** A warehouse login (admin, supervisor, staff), not a customer's own. */
   staffView?: boolean;
+  /** Warehouse role who can create a dispatch (`usePermissions().canCreate`, never customer accounts). */
+  canCreateDispatch?: boolean;
   /** The customer record says the business is deactivated in Customers (it can still order its goods out). */
   businessDeactivated?: boolean;
   /** Not used since WH-127: the refusal screen no longer tells deleted from deactivated (a deactivated business's orders work). */
@@ -131,20 +146,33 @@ interface OrderManagementProps {
   onBusinessDeleted?: () => void;
   /** The open order's number as it is read (undefined while there is no order). */
   onOrderNumber?: (orderNo: string | undefined) => void;
+  /** The pull to refresh while the screen can be pulled, else null: for the header title's "Refresh" screen-reader action (WH-519). */
+  onPullChange?: (pull: { refresh: () => void } | null) => void;
 }
 
 const OrderManagement: React.FC<OrderManagementProps> = ({
   customerId,
+  customerName,
   onOpenItemCatalog,
   itemCatalogOpen,
+  catalogGrnFilter = null,
   onCloseItemCatalog,
   staffView = false,
+  canCreateDispatch = false,
   businessDeactivated = false,
   onBusinessDeleted,
   onOrderNumber,
+  onPullChange,
 }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
+  const reduxDispatch = useAppDispatch();
+  const openingDispatchRef = useRef(false);
+  useScreenFocusEffect(
+    useCallback(() => {
+      openingDispatchRef.current = false;
+    }, [])
+  );
 
   const insets = useWindowInsets();
   const [loading, setLoading] = useState(false);
@@ -1021,6 +1049,38 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
 
   // The open lines, kept while the order's lines are unchanged.
   const openItems = useMemo(() => order?.items?.filter(isOpenLine) ?? NO_LINES, [order?.items]);
+  const resolvedCustomerId = [customerId, order?.customer_id, selectedCustomer?.id].find(Boolean) ?? '';
+  const resolvedCustomerName = [customerName?.trim(), selectedCustomer?.name?.trim(), order?.customer?.name?.trim()].find(Boolean) ?? '';
+  const canOfferCreateDispatch =
+    canCreateDispatch &&
+    !needsConnection &&
+    !disconnected &&
+    !loading &&
+    !businessDeleted &&
+    !openError &&
+    order !== null &&
+    openItems.length > 0 &&
+    Boolean(resolvedCustomerId);
+
+  const handleCreateDispatch = useCallback(() => {
+    if (openingDispatchRef.current || !resolvedCustomerId) return;
+    if (refuseAtLimit()) return;
+    const blocker = openDispatchFormBlocking();
+    if (blocker) {
+      showOpenDispatchFormRefusal(blocker);
+      return;
+    }
+    openingDispatchRef.current = true;
+    endDispatchFormSession();
+    reduxDispatch(
+      prepareCreateForCustomer({
+        customerId: resolvedCustomerId,
+        customerName: resolvedCustomerName,
+        initialGrnId: null,
+      })
+    );
+    router.push('/dispatch-form/step1');
+  }, [reduxDispatch, resolvedCustomerId, resolvedCustomerName]);
   // The same lines as the picker takes them. Kept while the lines are unchanged:
   // the picker seeds its selection from them once, when it opens.
   const pickerLines = useMemo(
@@ -1031,6 +1091,13 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
     })),
     [openItems]
   );
+
+  // The loading, could-not-open and business-deleted states below cannot be pulled.
+  const pullable = !((loading || openError) && !order) && !businessDeleted;
+  useEffect(() => {
+    onPullChange?.(pullable ? { refresh: () => { void onRefresh(); } } : null);
+    return () => onPullChange?.(null);
+  }, [pullable, onRefresh, onPullChange]);
 
   if (loading && !order) {
     return (
@@ -1100,7 +1167,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
       {/* Order Items */}
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, canOfferCreateDispatch && styles.scrollContentWithCreate]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -1112,6 +1179,27 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
         }
         showsVerticalScrollIndicator={false}
       >
+        {canOfferCreateDispatch ? (
+          <View style={styles.createDispatchContainer}>
+            <Button
+              type="primary"
+              variant="tint"
+              size="fullWidth"
+              leftIcon="truck-delivery-outline"
+              labelWraps
+              onPress={handleCreateDispatch}
+              testID="order-page-create-dispatch"
+              accessibilityLabel={
+                resolvedCustomerName
+                  ? tr('lists.dispatch.createForCustomer', { name: resolvedCustomerName })
+                  : tr('lists.dispatch.create')
+              }
+            >
+              {tr('lists.dispatch.create')}
+            </Button>
+          </View>
+        ) : null}
+
         {/* Recent Dispatches Section - Show customer's recent dispatch history */}
         {customerId && (
           <RecentDispatchesSection customerId={customerId} />
@@ -1168,7 +1256,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
         onRequestClose={closeCustomerSearch}
         statusBarTranslucent
       >
-        <View style={styles.modalOverlay}>
+        <View style={styles.modalOverlay} accessibilityViewIsModal>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={closeCustomerSearch}
@@ -1242,6 +1330,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
           currentOrderId={order?.id}
           customerId={order ? selectedCustomer!.id : noOrderFor!}
           currentOrderItems={pickerLines}
+          grnFilter={catalogGrnFilter}
         />
       )}
     </Surface>
@@ -1270,6 +1359,13 @@ const makeStyles = (t: ThemeTokens) => ({
   scrollContent: {
     paddingTop: space.xl,
     paddingBottom: space.max + space.lg, // Space for the sticky summary bar
+  },
+  scrollContentWithCreate: {
+    paddingTop: 0,
+  },
+  createDispatchContainer: {
+    paddingHorizontal: layout.marginCompact,
+    paddingVertical: space.md,
   },
   // Empty state (style guide §13.6)
   offBanner: {

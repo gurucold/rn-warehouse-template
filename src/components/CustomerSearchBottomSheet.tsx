@@ -359,7 +359,9 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                                             </Text>
                                         )}
                                         {item.inactive ? (
-                                            <StatusTag status="neutral" label={tr('common.deactivated')} style={styles.customerItemTag} />
+                                            <View style={styles.customerItemTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                                                <StatusTag status="neutral" label={tr('common.deactivated')} />
+                                            </View>
                                         ) : null}
                                     </View>
                                     <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />

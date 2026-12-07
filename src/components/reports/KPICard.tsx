@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Pressable, View, Text, StyleSheet } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -53,6 +53,14 @@ interface KPICardProps {
   isLoading?: boolean;
   /** Compact mode for smaller cards */
   compact?: boolean;
+  /** Optional press handler: turns the tile into a button with surface.cardPressed and top-end chevron (§13.11). */
+  onPress?: () => void;
+  /** Filter toggle state: when defined, the tile acts as a filter button (check-circle when selected, no chevron). */
+  selected?: boolean;
+  /** Explicit screen-reader label when interactive. */
+  accessibilityLabel?: string;
+  /** Optional screen-reader hint for interactive tiles. */
+  accessibilityHint?: string;
 }
 
 const makeStyles = (t: ThemeTokens) =>
@@ -74,6 +82,27 @@ const makeStyles = (t: ThemeTokens) =>
       paddingHorizontal: space.sm,
       gap: space.xs,
       minHeight: layout.objectCellMinHeight,
+    },
+    cardFilter: {
+      borderWidth: 2,
+      borderColor: 'transparent',
+    },
+    cardSelected: {
+      backgroundColor: t.surface.selected,
+      borderWidth: 2,
+      borderColor: t.brand.tint,
+    },
+    cardPressed: {
+      backgroundColor: t.surface.cardPressed,
+    },
+    chevron: {
+      position: 'absolute',
+      top: space.md,
+      right: space.md,
+    },
+    chevronCompact: {
+      top: space.sm,
+      right: space.sm,
     },
     iconCircle: {
       width: layout.avatar.md,
@@ -195,6 +224,10 @@ export const KPICard: React.FC<KPICardProps> = ({
   spokenNote,
   isLoading = false,
   compact = false,
+  onPress,
+  selected,
+  accessibilityLabel,
+  accessibilityHint,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -242,8 +275,30 @@ export const KPICard: React.FC<KPICardProps> = ({
     .filter(Boolean)
     .join(', ');
 
-  return (
-    <View style={[styles.card, compact && styles.cardCompact]} accessible accessibilityLabel={a11yLabel}>
+  const isFilter = selected !== undefined;
+
+  const content = (
+    <>
+      {isFilter ? (
+        selected ? (
+          <View
+            style={[styles.chevron, compact && styles.chevronCompact]}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
+            <Icon name="check-circle" size={iconSize.sm} color={t.brand.tint} />
+          </View>
+        ) : null
+      ) : onPress ? (
+        <View
+          style={[styles.chevron, compact && styles.chevronCompact]}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        >
+          <Icon name="chevron-right" size={iconSize.sm} color={t.icon.secondary} />
+        </View>
+      ) : null}
+
       <View style={[styles.iconCircle, compact && styles.iconCircleCompact, circle]}>
         <Icon name={icon} size={compact ? iconSize.md : iconSize.xl} color={glyph} />
       </View>
@@ -260,7 +315,7 @@ export const KPICard: React.FC<KPICardProps> = ({
         {unit ? <Text style={[styles.unit, compact && styles.unitCompact]}>{unit}</Text> : null}
       </View>
 
-      <Text style={styles.label} numberOfLines={2}>
+      <Text style={styles.label} numberOfLines={onPress ? undefined : 2}>
         {label}
       </Text>
 
@@ -270,6 +325,33 @@ export const KPICard: React.FC<KPICardProps> = ({
           <Text style={[styles.trendText, trendStyle]}>{trendValue}</Text>
         </View>
       )}
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        style={({ pressed }) => [
+          styles.card,
+          compact && styles.cardCompact,
+          isFilter && styles.cardFilter,
+          selected && styles.cardSelected,
+          pressed && styles.cardPressed,
+        ]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={isFilter ? { selected } : undefined}
+        accessibilityLabel={accessibilityLabel ?? a11yLabel}
+        accessibilityHint={accessibilityHint}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return (
+    <View style={[styles.card, compact && styles.cardCompact]} accessible accessibilityLabel={a11yLabel}>
+      {content}
     </View>
   );
 };

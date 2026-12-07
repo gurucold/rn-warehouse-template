@@ -8,7 +8,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { configureStore } from '@reduxjs/toolkit';
-import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
 import { GrnHeaderStep } from '@/features/grn/screens/GrnHeaderStep';
 import { useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
@@ -141,8 +141,13 @@ describe('WH-447: GRN number and date in the header', () => {
 
     expect(screen.getByTestId('icon-package-down')).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'GRN' })).toBeOnTheScreen();
-    expect(screen.getByTestId('grn-header-number')).toHaveTextContent('A0301');
-    expect(screen.getByTestId('grn-header-date')).toHaveTextContent('29/11/26');
+    // WH-508: each changeable part ends in the pencil (the mocked icon adds its name to the text, so read the text apart).
+    const number = screen.getByTestId('grn-header-number');
+    const date = screen.getByTestId('grn-header-date');
+    expect(within(number).getByText('A0301')).toBeOnTheScreen();
+    expect(within(number).getByTestId('icon-pencil-outline')).toBeOnTheScreen();
+    expect(within(date).getByText('29/11/26')).toBeOnTheScreen();
+    expect(within(date).getByTestId('icon-pencil-outline')).toBeOnTheScreen();
     expect(screen.queryByText(/^Step \d+ of 3/)).not.toBeOnTheScreen();
     expect(screen.queryByRole('progressbar', { name: /Step \d+ of 3/ })).not.toBeOnTheScreen();
     expect(screen.queryByText('GRN')).not.toBeOnTheScreen();
@@ -177,6 +182,8 @@ describe('WH-447: GRN number and date in the header', () => {
     expect(numberBtn.props.accessibilityLabel).toContain('locked');
     expect(dateBtn.props.accessibilityLabel).toContain('locked');
     expect(screen.getAllByTestId('icon-lock-outline')).toHaveLength(2);
+    // WH-508: a locked part shows the lock and no pencil.
+    expect(screen.queryByTestId('icon-pencil-outline')).not.toBeOnTheScreen();
 
     await user().press(numberBtn);
     expect(alertSpy).toHaveBeenCalledWith(

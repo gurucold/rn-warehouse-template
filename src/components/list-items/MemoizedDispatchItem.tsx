@@ -15,7 +15,6 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
-import type { IconName } from '@/types/icon.types';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 import { formatDate, formatSpokenDate, formatCount, formatNumber, formatWeightEach } from '@/utils/formatters';
 import { t as translate, formatIdentifier } from '@/i18n';
@@ -27,7 +26,6 @@ import { HighlightedText, matchesAnyWord } from '@/features/filters/components/H
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
-  fontWeight,
   iconSize,
   layout,
   radius,
@@ -82,6 +80,8 @@ export interface MemoizedDispatchItemProps {
   words?: string[];
   /** Open a GRN (its id) from the GRN cell of a line; without it, or for a line without a GRN id, the cell is plain text. */
   onViewGRN?: (grnId: string) => void;
+  /** Whether to show the dispatch date on the card; omit under a matching day section heading (still spoken). */
+  showDate?: boolean;
 }
 
 // ============================================================================
@@ -152,6 +152,12 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.xs,
     flexShrink: 0,
   },
+  // Vehicle + " · " + items: keeps " · " flush between them without double gap.
+  footerVehicle: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    flexWrap: 'wrap' as const,
+  },
   footerText: {
     ...typography.footnote,
     color: t.text.secondary,
@@ -165,6 +171,10 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.headline,
     color: t.text.primary,
     fontVariant: ['tabular-nums' as const],
+  },
+  attributeTags: {
+    alignItems: 'flex-end' as const,
+    gap: space.xxs,
   },
   statusTag: {
     alignSelf: 'flex-end' as const,
@@ -368,7 +378,7 @@ export const DispatchLinesTable = React.memo<{ items: DispatchLine[]; words: str
             cell: ({ row }) => {
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
-              const mark = item.package_mark || null;
+              const mark = item.package_mark ?? null;
               return (
                 <>
                   <HighlightedText style={table.primary} numberOfLines={2} ellipsizeMode="tail" text={item.item_name ?? ''} words={words} />
@@ -449,6 +459,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   onToggle,
   words = NO_WORDS,
   onViewGRN,
+  showDate = true,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -459,9 +470,11 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
 
   // Calculate totals (using snake_case properties). No total weight: a lot stores
   // the weight of one bag, and total weights are not shown (style guide 12.3).
-  const totalQty = dispatch.total_qty || 0;
-  const totalItems = dispatch.total_items || (dispatch.items?.length ?? 0);
-  const hasItems = dispatch.items && dispatch.items.length > 0;
+  const totalQty = dispatch.total_qty ?? 0;
+  // A total of 0 or none is counted from the lines.
+  const totalItems = Number(dispatch.total_items) || (dispatch.items?.length ?? 0);
+  const lines = dispatch.items ?? [];
+  const hasItems = lines.length > 0;
   const itemsLabel = formatCount(totalItems, 'item');
   const bagsLabel = formatPackages(totalQty, sharedPackaging((dispatch.items ?? []).map((item) => item.packaging)));
   const dateLabel = formatDate(dispatch.disp_date);
@@ -476,7 +489,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   // A change of this dispatch that this phone has not sent (WH-301, Design 2.2).
   const unsentMarker = useUnsentOverlay().marker('dispatch', String(dispatchId));
 
-  // One combined label for the row (guide §11.3)
+  // One combined label for the row (guide §11.3): tags shown on the card are spoken here (WH-518); Complete is not shown or said (WH-488).
+  const showStatusTag = statusConfig.kind !== 'positive';
   const accessibilityDescription = [
     translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) }),
     dispatch.customer_name,
@@ -484,7 +498,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
     bagsLabel,
     dispatch.registration ? translate('lists.card.vehicle', { number: formatIdentifier(dispatch.registration) }) : null,
     formatSpokenDate(dispatch.disp_date),
-    statusConfig.label,
+    dispatch.imported ? translate('common.importedTag') : null,
+    showStatusTag ? statusConfig.label : null,
     matched.length > 0 ? translate('lists.card.matched', { matches: matched.join(', ') }) : null,
     unsentMarker === null ? null : markerText(unsentMarker),
   ].filter(Boolean).join(', ');
@@ -517,21 +532,28 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
           {/* Main content */}
           <View style={styles.mainContent}>
             <HighlightedText style={styles.titleText} numberOfLines={2} text={translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) })} words={words} />
-            <HighlightedText style={styles.subtitleText} numberOfLines={1} text={dispatch.customer_name ?? ''} words={words} />
+            <HighlightedText style={styles.subtitleText} numberOfLines={2} text={dispatch.customer_name ?? ''} words={words} />
 
-            {/* Footnote: date, vehicle, item count */}
+            {/* Footnote: date (when not under a day heading), vehicle, item count */}
             <View style={styles.footerRow}>
-              <View style={styles.footerItem}>
-                <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
-                <Text style={styles.footerText} {...singleLineText()}>{dateLabel}</Text>
-              </View>
-              {dispatch.registration && (
+              {showDate ? (
                 <View style={styles.footerItem}>
-                  <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
-                  <HighlightedText style={styles.footerText} text={dispatch.registration} words={words} />
+                  <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
+                  <Text style={styles.footerText} {...singleLineText()}>{dateLabel}</Text>
                 </View>
+              ) : null}
+              {dispatch.registration ? (
+                <View style={styles.footerVehicle}>
+                  <View style={styles.footerItem}>
+                    <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
+                    <HighlightedText style={styles.footerText} text={dispatch.registration} words={words} />
+                  </View>
+                  <Text style={styles.footerText} accessible={false}>{' · '}</Text>
+                  <Text style={styles.footerText} {...singleLineText()}>{itemsLabel}</Text>
+                </View>
+              ) : (
+                <Text style={styles.footerText} {...singleLineText()}>{itemsLabel}</Text>
               )}
-              <Text style={styles.footerText} {...singleLineText()}>{itemsLabel}</Text>
             </View>
 
             {/* Why this dispatch matched, when the match is inside the collapsed items */}
@@ -540,11 +562,19 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
             ) : null}
           </View>
 
-          {/* Attribute stack (right): main value, status tag */}
+          {/* Attribute stack (right): main value, non-complete/imported tags */}
           <View style={styles.attributeStack}>
             <Text style={styles.quantityValue}>{bagsLabel}</Text>
-            {dispatch.imported ? <ImportedTag style={{ alignSelf: 'flex-end' }} /> : null}
-            <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} style={styles.statusTag} />
+            {/* The card's own label says every tag, so the tags add no stops for a screen reader. */}
+            {dispatch.imported || showStatusTag ? (
+              <View style={styles.attributeTags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                {dispatch.imported ? <ImportedTag style={{ alignSelf: 'flex-end' }} /> : null}
+                {/* Complete is the normal state and is not said; every other state keeps its tag (WH-488). */}
+                {showStatusTag ? (
+                  <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} style={styles.statusTag} />
+                ) : null}
+              </View>
+            ) : null}
           </View>
         </View>
       </Pressable>
@@ -554,11 +584,11 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
         // No `entering` animation here: `animateExpand` already fades the section in, and a second opacity animation
         // on a recycled list cell left the first expand blank (device re-test 2026-11-01).
         <View style={styles.expandedSection}>
-          <DispatchLinesTable items={dispatch.items!} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} />
+          <DispatchLinesTable items={lines}words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} />
         </View>
       )}
 
-      <UnsentFootnote marker={unsentMarker} testID={`dispatch-row-unsent-${dispatchId}`} />
+      <UnsentFootnote saidByRow marker={unsentMarker} testID={`dispatch-row-unsent-${dispatchId}`} />
 
       {/* Expand/Collapse Button */}
       {hasItems && (
@@ -571,7 +601,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
           accessibilityState={{ expanded: isExpanded }}
         >
           <Text style={styles.expandButtonText}>
-            {isExpanded ? translate('lists.card.hideDetails') : translate('lists.card.showDetails')}
+            {isExpanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
           </Text>
           <Icon
             name={isExpanded ? 'chevron-up' : 'chevron-down'}
@@ -622,7 +652,8 @@ const areEqual = (
     prevProps.expanded === nextProps.expanded &&
     prevProps.onToggle === nextProps.onToggle &&
     prevProps.words === nextProps.words &&
-    prevProps.onViewGRN === nextProps.onViewGRN
+    prevProps.onViewGRN === nextProps.onViewGRN &&
+    prevProps.showDate === nextProps.showDate
   );
 };
 

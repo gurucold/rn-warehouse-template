@@ -72,8 +72,12 @@ describe('Replaced entries report', () => {
     expect(screen.getAllByText('Fictional Traders')).toHaveLength(2);
     // The day shown depends on today's date (the sentence helper's own tests fix the clock), so the times are matched loosely.
     expect(screen.getAllByText(/^Rack: D-5 \(Meena Fictional, .*4:15 pm\) was replaced by C-2 \(Ravi Fictional, .*4:20 pm\)\.$/)).toHaveLength(2);
-    expect(screen.getByTestId('replaced-entry-tag-e1')).toHaveTextContent('To check');
-    expect(screen.getByTestId('replaced-entry-tag-e2')).toHaveTextContent('Checked');
+    expect(screen.queryByText('To check')).toBeNull();
+    expect(screen.queryByText('Checked')).toBeNull();
+    expect(screen.getByTestId('replaced-entry-tag-e1', { includeHiddenElements: true })).toHaveTextContent('To check');
+    expect(screen.getByTestId('replaced-entry-tag-e2', { includeHiddenElements: true })).toHaveTextContent('Checked');
+    expect(screen.getByTestId('replaced-entry-e1')).toHaveAccessibleName(/To check$/);
+    expect(screen.getByTestId('replaced-entry-e2')).toHaveAccessibleName(/Checked, Asha Fictional$/);
 
     expect(rpc).toHaveBeenCalledTimes(1);
     const [name, args] = rpc.mock.calls[0] as [string, { p_from: string; p_to: string; p_state: unknown }];

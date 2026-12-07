@@ -7,8 +7,9 @@
  *  - A failure stays in the dialog with its own text; an unconfirmed job closes the dialog and shows an alert.
  */
 import React from 'react';
-import { fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import MemoizedInvoiceItem from '@/components/list-items/MemoizedInvoiceItem';
 import InvoiceFlashList from '@/components/lists/InvoiceFlashList';
 import { getInvoicesList } from '@/services/invoice-service';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
@@ -26,6 +27,21 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
+// The REAL ReanimatedSwipeable, which also records each mounted row's props. A drag cannot be made under Jest, so a row is
+// opened by calling the open callback the library fires after one (a closed row's Print action is hidden from a screen reader, WH-513).
+const mockSwipeables: { onSwipeableWillOpen: () => void }[] = [];
+jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
+  const mockReact = require('react');
+  const Actual = jest.requireActual('react-native-gesture-handler/ReanimatedSwipeable').default;
+  return {
+    __esModule: true,
+    default: mockReact.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+      const slot = mockReact.useRef(mockSwipeables.length);
+      mockSwipeables[slot.current] = props as unknown as { onSwipeableWillOpen: () => void };
+      return mockReact.createElement(Actual, { ...props, ref });
+    }),
+  };
+});
 let mockPrinting = true;
 jest.mock('@/hooks/useCapability', () => ({ useCapability: () => mockPrinting }));
 const mockFetch = jest.fn();
@@ -100,6 +116,7 @@ async function renderList() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSwipeables.length = 0;
   mockFetch.mockReset();
   mockRole = 'staff';
   mockPrinting = true;
@@ -123,9 +140,10 @@ const textOf = (node: Host) => [node.props.children].flat(Infinity).filter((c) =
 const texts = (hidden = false) => screen.queryAllByText(/^/, { includeHiddenElements: hidden }).map(textOf);
 const dialog = () => allHosts().filter((node) => node.props.accessibilityViewIsModal === true);
 const openPrint = async (n: number) => {
-  // Opening the swipe's action renders it; its Pressable is the Print action of that card.
+  // The row is swiped open first, as a person does (the library's open callback), which brings its Print action into a screen reader's reach.
   // The action sits in the swipe's gesture view, so a press does not reach it; its Pressable answers the screen reader's click.
-  await fireEvent(printAction(n)[0], 'click', { stopPropagation: jest.fn(), preventDefault: jest.fn() });
+  await act(async () => { mockSwipeables[n - 1].onSwipeableWillOpen(); });
+  await fireEvent(await screen.findByLabelText(`Print Invoice ${2554 + n}`), 'click', { stopPropagation: jest.fn(), preventDefault: jest.fn() });
 };
 const pressDialogPrint = async () => { await user().press(screen.getByRole('button', { name: 'Print' })); };
 const sentBody = () => JSON.parse(mockFetch.mock.calls[0][1].body);
@@ -134,7 +152,8 @@ describe('who sees Print', () => {
   it.each(['admin', 'supervisor', 'staff'])('%s: the card offers Print as a swipe action and a screen-reader action', async (role) => {
     mockRole = role;
     await renderList();
-    expect(printAction(1).length).toBeGreaterThan(0);
+    // The action is drawn (hidden from a screen reader while the row is closed, which has its own cases below).
+    expect(printAction(1, true).length).toBeGreaterThan(0);
     const pressable = screen.getAllByHintText('Opens the invoice. Print is in the actions menu.')[0];
     expect(pressable.props.accessibilityActions).toEqual([{ name: 'print', label: 'Print' }]);
   });
@@ -217,7 +236,7 @@ describe('invoices that need care', () => {
     await render(<GestureHandlerRootView><InvoiceFlashList /></GestureHandlerRootView>);
     await screen.findByText('Invoices');
     expect(printAction(1, true)).toHaveLength(0);
-    expect(printAction(2).length).toBeGreaterThan(0);
+    expect(printAction(2, true).length).toBeGreaterThan(0);
   });
 
   it('an invoice whose year is not a number is printed without a year, never with NaN or null', async () => {
@@ -246,5 +265,34 @@ describe('screen-reader Refresh (WH-220)', () => {
     await fireEvent(title[0], 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
     await waitFor(() => expect(jest.mocked(getInvoicesList).mock.calls.length).toBe(before + 1));
     mockFilters.sort = { field: 'inv_no', order: 'desc' };
+  });
+});
+
+describe('screen readers (WH-513)', () => {
+  it('a closed card hides its Print action from a screen reader, and swiping the card open brings it back', async () => {
+    await renderList();
+    expect(printAction(1)).toHaveLength(0);
+    expect(printAction(1, true).length).toBeGreaterThan(0);
+
+    await act(async () => { mockSwipeables[0].onSwipeableWillOpen(); });
+    expect(printAction(1).length).toBeGreaterThan(0);
+    // Only the card that was swiped.
+    expect(printAction(2)).toHaveLength(0);
+  });
+
+  it('a card cell reused for another invoice starts closed, not swiped open', async () => {
+    // One card, as FlashList reuses it: the same mounted cell gets another invoice.
+    const cell = (n: number) => (
+      <GestureHandlerRootView>
+        <MemoizedInvoiceItem invoice={invoiceOf(n) as never} onPress={jest.fn()} canPrint onPrint={jest.fn()} />
+      </GestureHandlerRootView>
+    );
+    const { rerender } = await render(cell(1));
+    await act(async () => { mockSwipeables[0].onSwipeableWillOpen(); });
+    expect(printAction(1).length).toBeGreaterThan(0);
+
+    await rerender(cell(2));
+    expect(printAction(2, true).length).toBeGreaterThan(0);
+    expect(printAction(2)).toHaveLength(0);
   });
 });

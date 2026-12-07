@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { BRANDS, getTokens, radius, space, touchTarget, type Mode } from '@/theme/tokens';
 import { ChoiceChips } from '../components/ChoiceChips';
 import { FilterBar } from '../components/FilterBar';
@@ -303,5 +303,40 @@ describe('FilterBar wording', () => {
     await render(<FilterBar config={withToggle} filters={filters} />);
     const labels = screen.getAllByRole('button').map(node => node.props.accessibilityLabel as string);
     expect(labels).toEqual(['With items, on. Turn off', 'Remove filter With items', 'Clear all filters and the search']);
+  });
+});
+
+describe('FilterBar scroll cue (WH-499)', () => {
+  const findChipScrollView = () => allBelow(screen.root as El).find((node) => node.type === 'RCTScrollView');
+
+  it('shows start/end fade and chevron cues only on edges with more chips', async () => {
+    await renderBar(makeFilters({}));
+    expect(screen.queryByTestId('filter-bar-fade-start', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByTestId('filter-bar-fade-end', { includeHiddenElements: true })).toBeNull();
+
+    const scrollView = findChipScrollView() as El;
+    expect(scrollView).toBeTruthy();
+
+    await fireEvent(scrollView, 'layout', { nativeEvent: { layout: { width: 300 } } });
+    await fireEvent(scrollView, 'contentSizeChange', 520, 48);
+
+    expect(screen.queryByTestId('filter-bar-fade-start', { includeHiddenElements: true })).toBeNull();
+    const endCue = screen.getByTestId('filter-bar-fade-end', { includeHiddenElements: true });
+    expect(endCue).toHaveProp('pointerEvents', 'none');
+    expect(endCue).toHaveProp('accessibilityElementsHidden', true);
+    expect(endCue).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(screen.queryByTestId('filter-bar-fade-end')).toBeNull();
+
+    await fireEvent.scroll(scrollView, { nativeEvent: { contentOffset: { x: 80, y: 0 } } });
+    expect(screen.getByTestId('filter-bar-fade-start', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByTestId('filter-bar-fade-end', { includeHiddenElements: true })).toBeOnTheScreen();
+
+    await fireEvent.scroll(scrollView, { nativeEvent: { contentOffset: { x: 220, y: 0 } } });
+    expect(screen.getByTestId('filter-bar-fade-start', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByTestId('filter-bar-fade-end', { includeHiddenElements: true })).toBeNull();
+
+    await fireEvent(scrollView, 'contentSizeChange', 280, 48);
+    expect(screen.queryByTestId('filter-bar-fade-start', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByTestId('filter-bar-fade-end', { includeHiddenElements: true })).toBeNull();
   });
 });

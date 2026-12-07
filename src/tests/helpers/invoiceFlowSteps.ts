@@ -3,6 +3,8 @@
  */
 import type { FlowApp } from '@/tests/helpers/invoiceFlowHarness';
 
+/** The one GRN picker of step 1: "Select GRN" before a GRN is chosen, "GRN <number>. Change GRN" after (WH-508). */
+export const GRN_PICKER = /^(Select GRN|GRN .+\. Change GRN)$/;
 export const SEARCH_FIELD = 'Search GRN number or customer';
 export const NUMBER_FIELD = 'Invoice number';
 export const DISCOUNT = 'invoice-summary-discount';
@@ -15,7 +17,7 @@ export async function openNewInvoice(app: FlowApp) {
 
 /** Opens the GRN picker, types the number, taps the GRN in the results and waits for its lines. */
 export async function pickGrn(app: FlowApp, grNo: string) {
-  await app.tap('Search GRNs');
+  await app.tap(GRN_PICKER);
   await app.typeKeys(SEARCH_FIELD, grNo, { stayInField: true });
   await app.settle();
   await app.tap(new RegExp(`^GRN ${grNo},`));

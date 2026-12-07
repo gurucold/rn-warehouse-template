@@ -45,13 +45,17 @@ afterEach(async () => {
 describe('7.11a (b): the accepted row names its document', () => {
   it('a GRN reads "Accepted · GRN B1"', async () => {
     await show(accepted());
-    expect(screen.getByTestId('unsent-row-tag-acc-1')).toHaveTextContent('Accepted · GRN B1');
+    expect(screen.queryByText('Accepted · GRN B1')).toBeNull();
+    expect(screen.getByTestId('unsent-row-tag-acc-1', { includeHiddenElements: true })).toHaveTextContent('Accepted · GRN B1');
+    expect(screen.getByRole('button')).toHaveAccessibleName(/Accepted · GRN B1/);
   });
 
   it('Gujarati GRN with the number in 0-9', async () => {
     await setLanguage('gu');
     await show(accepted());
-    expect(screen.getByTestId('unsent-row-tag-acc-1')).toHaveTextContent('સ્વીકાર્યું · આવક પાવતી B1');
+    expect(screen.queryByText('સ્વીકાર્યું · આવક પાવતી B1')).toBeNull();
+    expect(screen.getByTestId('unsent-row-tag-acc-1', { includeHiddenElements: true })).toHaveTextContent('સ્વીકાર્યું · આવક પાવતી B1');
+    expect(screen.getByRole('button')).toHaveAccessibleName(/સ્વીકાર્યું · આવક પાવતી B1/);
   });
 });
 

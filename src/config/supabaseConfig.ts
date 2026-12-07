@@ -741,6 +741,8 @@ type OperatorEnvelope = {
   errorCode?: OtpLimitCode;
   /** How long the server said to wait, when it said (the 60 s resend wait or the 15 minute slow lane). */
   retryAfterSeconds?: number;
+  /** Set when a code check was refused because of the code itself (wrong or expired). */
+  wrongCode?: true;
 };
 
 /** The longest wait the app will count down; anything longer is not a wait the server sends. */
@@ -843,7 +845,9 @@ async function operatorOtpRequest(
     const retryAfterSeconds = retryAfterSecondsOf(response, result);
     const limit = otpLimit(response.status, result.error || result.message, retryAfterSeconds);
     if (limit) return { success: false, ...limit, retryAfterSeconds };
-    return { success: false, error: serverText(upgradingBody(result) ?? (result.error || result.message), t('errors.auth.requestFailedHttp', { status: String(response.status) })) };
+    // The endpoint sends a sentence and no code for this refusal, so the sentence is what is read.
+    const wrongCode = action === 'verify' && response.status === 400 && result.error === 'Invalid or expired OTP';
+    return { success: false, error: serverText(upgradingBody(result) ?? (result.error || result.message), t('errors.auth.requestFailedHttp', { status: String(response.status) })), ...(wrongCode ? { wrongCode } : {}) };
   }
   return result;
 }
@@ -994,6 +998,8 @@ interface AuthFailureResult {
   error: string;
   /** Set when `error` is the app's own sentence for a server limit: show it as it is. */
   errorCode?: OtpLimitCode;
+  /** The code was refused: the code screen says so under the code boxes. */
+  wrongCode?: true;
 }
 
 type AuthResult = AuthSuccessResult | AuthPendingResult | AuthFailureResult;
@@ -1362,7 +1368,7 @@ export const verifyOTP = async (
         return { success: false, error: rpcResponse.error ?? t('errors.auth.verificationFailed'), errorCode: rpcResponse.errorCode };
       }
       const errorMsg = serverText(rpcResponse?.error || rpcResponse?.message, t('errors.auth.verificationFailed'));
-      return { success: false, error: errorMsg };
+      return { success: false, error: errorMsg, ...(rpcResponse?.wrongCode ? { wrongCode: true as const } : {}) };
     }
 
     return await completeOperatorSignIn(rpcResponse.data, generation, targetFacilityUrl);

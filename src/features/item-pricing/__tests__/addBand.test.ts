@@ -16,6 +16,7 @@ import {
   removeBand,
   setStartsOn,
   startMoved,
+  summaryLines,
   toReplaceInput,
   validate,
   type Draft,
@@ -465,5 +466,29 @@ describe('why only Today is offered: a planned later rate, or another cause (WH-
     expect(context.othersAtRisk).toBe(false);
     expect(context.todayOnlyReason).toBeNull();
     expect(context.plannedStart).toBeNull();
+  });
+});
+
+describe('"What changes" names the rate\'s own band by its stored range (WH-75)', () => {
+  // 0-50 and 61-500: a gap at 51-60 that Add rate cannot repair.
+  const gappedRows = () => [row(0, 50, 20, 10, 18, '2026-01-01'), row(61, 500, 15, 10, 18, '2026-01-01')];
+
+  it('a locked band after a gap keeps its stored 61-500 kg, not 51-500 kg', () => {
+    const { draft, context } = open(gappedRows());
+    expect(summaryLines(typed(draft, '600', '12'), context)).toEqual([
+      'From 01/01/26, 0–50 kg: ₹20.00 per bag, per month',
+      'From 01/01/26, 61–500 kg: ₹15.00 per bag, per month',
+      'From 01/01/26, 501–600 kg: ₹12.00 per bag, per month',
+    ]);
+  });
+
+  it('a locked band that overlaps the one before keeps its stored range', () => {
+    const rows = [row(0, 30, 20, 10, 18, '2026-01-01'), row(25, 40, 15, 10, 18, '2026-01-01')];
+    const { draft, context } = open(rows);
+    expect(summaryLines(typed(draft, '60', '12'), context)).toEqual([
+      'From 01/01/26, 0–30 kg: ₹20.00 per bag, per month',
+      'From 01/01/26, 25–40 kg: ₹15.00 per bag, per month',
+      'From 01/01/26, 41–60 kg: ₹12.00 per bag, per month',
+    ]);
   });
 });

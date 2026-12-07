@@ -6,7 +6,7 @@
  *
  * Mounted only while the tab is shown, so the facility's rates are not read for a customer page that never opens it.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react';
 import { Platform, RefreshControl, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,7 +18,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t } from '@/i18n';
 import { formatTime } from '@/utils/formatters';
 import { layout, space, type ThemeTokens } from '@/theme/tokens';
-import { customerRateAddPath, customerRatePath, itemRatesPath } from '../contract';
+import { customerRateAddPath, customerRatePath, itemRatesPath, type PricingTabHandle } from '../contract';
 import { customerItemRows } from '../customerRates';
 import { todayDay } from '../rateText';
 import { useItemRates } from '../useItemRates';
@@ -35,6 +35,8 @@ export interface CustomerPricingTabProps {
   openItemId?: string;
   /** Told when `openItemId` was opened, so the page does not open it again when the tab is shown again. */
   onOpened?: () => void;
+  /** The tab's pull to refresh, for the page title's "Refresh" screen-reader action (WH-519). */
+  ref?: Ref<PricingTabHandle>;
 }
 
 const SKELETON_ROWS = [0, 1, 2];
@@ -46,7 +48,7 @@ const makeStyles = (th: ThemeTokens) => ({
   strip: { paddingHorizontal: layout.marginCompact, paddingTop: space.sm },
 });
 
-export function CustomerPricingTab({ customerId, customerName, deactivated = false, openItemId, onOpened }: CustomerPricingTabProps) {
+export function CustomerPricingTab({ customerId, customerName, deactivated = false, openItemId, onOpened, ref }: CustomerPricingTabProps) {
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
   const insets = useSafeAreaInsets();
@@ -88,6 +90,7 @@ export function CustomerPricingTab({ customerId, customerName, deactivated = fal
     await refresh();
     setPulling(false);
   }, [refresh]);
+  useImperativeHandle(ref, () => ({ refresh: () => { void onPull(); } }), [onPull]);
 
   const addAction = deactivated
     ? undefined

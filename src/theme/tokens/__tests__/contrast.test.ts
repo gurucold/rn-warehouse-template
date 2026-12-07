@@ -51,12 +51,9 @@ function pairs(brand: (typeof BRANDS)[number], mode: Mode) {
   for (const s of STATUS) text(`status.${s}.text on its background`, t.status[s].text, t.status[s].background);
   for (const k of ['grn', 'dispatch', 'invoice'] as const) {
     const d = t.documentTint[k];
-    // Named exception (owner decision, 2026-12-04; STYLE_GUIDE documentTint): white text on the
-    // GRN orange of the light theme is held to 3:1 only. No other pair may use the lower floor;
-    // the dark theme's darker orange carries its white text at 4.5:1 (owner decision, 2026-12-05).
-    const onTint = k === 'grn' && mode === 'light' ? ui : text;
-    onTint(`documentTint.${k}.text on its background`, d.text, d.background);
-    onTint(`documentTint.${k}.textSecondary on its background`, d.textSecondary, d.background);
+    // No exception: the GRN orange is #C25700 in both themes, so every document's text pairs hold 4.5:1 (WH-479, WH-491).
+    text(`documentTint.${k}.text on its background`, d.text, d.background);
+    text(`documentTint.${k}.textSecondary on its background`, d.textSecondary, d.background);
     ui(`documentTint.${k}.accent on its background`, d.accent, d.background);
   }
   return list;
@@ -65,6 +62,20 @@ function pairs(brand: (typeof BRANDS)[number], mode: Mode) {
 describe.each(BRANDS.flatMap(brand => MODES.map(mode => [brand, mode] as const)))('%s %s', (brand, mode) => {
   it.each(pairs(brand, mode))('%s', (_name, fg, bg, min) => {
     expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(min);
+  });
+});
+
+// WH-479, WH-491: a document's text pairs are held to the text floor (4.5:1) in every brand and theme, the light GRN
+// orange and the dark invoice grey included; the list must keep them, so nothing can quietly lower one again.
+describe.each(BRANDS.flatMap(brand => MODES.map(mode => [brand, mode] as const)))('document colours, %s %s', (brand, mode) => {
+  const listed = pairs(brand, mode);
+  it.each(['grn', 'dispatch', 'invoice'] as const)('lists %s text and textSecondary at the 4.5:1 floor', kind => {
+    for (const name of [`documentTint.${kind}.text on its background`, `documentTint.${kind}.textSecondary on its background`]) {
+      const entry = listed.find(([listedName]) => listedName === name);
+      expect(entry).toBeDefined();
+      expect(entry![3]).toBe(AA.text);
+      expect(contrastRatio(entry![1], entry![2])).toBeGreaterThanOrEqual(AA.text);
+    }
   });
 });
 
