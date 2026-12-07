@@ -97,6 +97,7 @@ export function buildInvoiceLineItems(
     grn_item_id: filled(item.grnItemId, item.dispatchId) ?? item.id,
     // Dispatch details
     dispatch_id: item.dispatchId,
+    dispatch_can_open: item.dispatchCanOpen,
     dispatch_no: item.dispatchNo,
     dispatch_date: item.dispatchDate,
     dispatch_qty: item.dispatchQty,

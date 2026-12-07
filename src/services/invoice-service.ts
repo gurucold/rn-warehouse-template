@@ -770,6 +770,8 @@ export interface InvoiceItemDetailed {
   // Dispatch details
   /** dispatch id (uuid): what the dispatch screen is opened with. */
   dispatchId: string;
+  /** Whether this account may open the dispatch (WH-545). Absent on an older server. */
+  dispatchCanOpen?: boolean;
   /** Dispatch number as written, e.g. "I2660". */
   dispatchNo?: string;
   dispatchDate?: string;
@@ -858,6 +860,7 @@ interface RpcInvoiceItemRaw {
     disp_id?: string;
     dispatch_no?: string;
     dispatch_date?: string;
+    can_open?: boolean | null;
   };
   grn_item_id?: string;
 }
@@ -903,6 +906,7 @@ function mapDetailedInvoiceItem(item: RpcInvoiceItemRaw): InvoiceItemDetailed {
     grnItemId: grnItem.id || item.grn_item_id || undefined,
     // Dispatch details. The number is kept as written ("I2660"): it is a label, the id opens the dispatch.
     dispatchId: dispatch.disp_id || item.dispatch_id || item.disp_id || '',
+    dispatchCanOpen: item.dispatch?.can_open ?? undefined,
     dispatchNo: dispatchNo !== undefined && dispatchNo !== null && String(dispatchNo) !== '' ? String(dispatchNo) : undefined,
     dispatchDate: dispatch.dispatch_date || item.dispatch_date || item.dispatchDate || undefined,
     // Package details from grn_item
