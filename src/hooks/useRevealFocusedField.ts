@@ -346,11 +346,12 @@ export function useRevealFocusedField(
     }
   }, [barRef, scrollRef]);
 
-  // The keyboard showed (force), or the bar was measured again (only a moved bar top scrolls).
+  // The keyboard showed or reveal became active (force), or the bar was measured again (only a moved bar top scrolls).
   useEffect(() => {
-    const justShown = keyboardShown && !wasShown.current;
-    wasShown.current = keyboardShown;
-    if (!keyboardShown) {
+    const active = keyboardShown && Boolean(scrollRef);
+    const justShown = active && !wasShown.current;
+    wasShown.current = active;
+    if (!active) {
       runs.current++;
       last.current = emptyLastSeen(null);
       return;
