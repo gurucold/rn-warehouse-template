@@ -49,7 +49,7 @@ jest.mock('@/config/supabaseConfig', () => ({
           error: null,
         });
       }
-      if (name === 'get_grn_prefixes_with_stock') return Promise.resolve({ data: [], error: null });
+      if (name === 'get_grn_prefixes_with_stock') return Promise.resolve({ data: [{ prefix: 'A', grn_count: 4 }], error: null });
       if (name === 'get_grn_details') {
         mockServer.log.push(`lots:${args.p_grn_id}`);
         const grn = mockServer.grns.find((one) => one.id === args.p_grn_id)!;
@@ -233,6 +233,36 @@ describe('from how many typed characters other customers show', () => {
 
     await waitFor(() => expect(heading()).not.toBeOnTheScreen());
     expect(asked('other')).toEqual([]);
+  });
+});
+
+describe('with a prefix button chosen, the prefix does not count: other customers show from 3 digits', () => {
+  const usePrefix = async () => {
+    await user().press(await screen.findByRole('button', { name: /^Use GRN prefix A,/ }, LATER));
+  };
+
+  it.each([[''], ['2'], ['24']])('sends no second request for the prefix and the digits "%s"', async (typed) => {
+    await opened();
+    await usePrefix();
+
+    await digits(typed);
+
+    await waitFor(() => expect(asked('own').length).toBeGreaterThan(0));
+    expect(asked('other')).toEqual([]);
+    expect(heading()).not.toBeOnTheScreen();
+  });
+
+  it('sends it on the third digit, and its pattern still starts with the prefix, as the own search does', async () => {
+    await opened();
+    await usePrefix();
+
+    await digits('24');
+    expect(asked('other')).toEqual([]);
+    await digits('4');
+
+    await waitFor(() => expect(asked('other')).toEqual(['other:A%244%']));
+    expect(asked('own')).toContain('own:A%244%');
+    expect(await screen.findByRole('header', { name: 'Other customers' }, LATER)).toBeOnTheScreen();
   });
 });
 
