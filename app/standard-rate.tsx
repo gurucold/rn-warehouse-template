@@ -505,7 +505,7 @@ const makeStyles = (th: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: th.border.divider,
   },
-  headerTitle: { ...typography.headline, color: th.text.primary, flexShrink: 1 },
+  headerTitle: { ...typography.headline, color: th.text.primary, flex: 1 },
   center: { flex: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
   body: {
     padding: layout.marginCompact,

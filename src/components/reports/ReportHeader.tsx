@@ -104,6 +104,8 @@ const makeStyles = (t: ThemeTokens) =>
       ...typography.headline,
       color: t.text.primary,
       textAlign: 'center',
+      // The box's width, not the text's own: Gujarati sized from its text can lose its last word.
+      alignSelf: 'stretch',
     },
     subtitle: {
       ...typography.footnote,

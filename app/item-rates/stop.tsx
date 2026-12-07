@@ -112,7 +112,7 @@ const RateStopScreen: React.FC = () => {
   const header = (
     <View style={[styles.header, { paddingTop: insets.top + space.xs }]}>
       <HeaderBackButton />
-      <Text style={styles.headerTitle} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+      <Text style={styles.headerTitle} accessibilityRole="header" numberOfLines={2}>
         {t('pricing.stop.title')}
       </Text>
     </View>
@@ -208,7 +208,7 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  headerTitle: { ...typography.title2, color: t.text.primary, flexShrink: 1 },
+  headerTitle: { ...typography.title2, color: t.text.primary, flex: 1 },
   center: { flex: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
   content: {
     padding: layout.marginCompact,

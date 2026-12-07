@@ -255,7 +255,7 @@ const UserEditScreen: React.FC = () => {
   const header = (
     <View style={[styles.header, { paddingTop: insets.top + space.xs }]}>
       <HeaderBackButton style={styles.headerSide} />
-      <Text style={styles.title} accessibilityRole="header">
+      <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
         {tr('users.selfEdit.title')}
       </Text>
       <View style={styles.headerSide} />
@@ -527,7 +527,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   title: {
     ...typography.headline,
-    flexShrink: 1,
+    flex: 1,
     color: t.text.primary,
     textAlign: 'center' as const,
   },
