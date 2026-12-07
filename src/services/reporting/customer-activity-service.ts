@@ -290,14 +290,20 @@ export async function getCustomerActivityDetail(
     // Map recent dispatches
     const recentDispatches: RecentDispatchPreview[] = (
       responseData?.recent_dispatches ?? []
-    ).map((dispatch: any) => ({
-      dispatch_id: dispatch.dispatch_id,
-      dispatch_no: dispatch.dispatch_no,
-      dispatch_date: dispatch.dispatch_date,
-      total_qty: dispatch.total_qty ?? 0,
-      supervisor_name: dispatch.supervisor_name ?? '',
-      packaging: dispatch.packaging, // as sent: null means the lots differ, absent means an older server
-    }));
+    ).map((dispatch: any) => {
+      const canOpen = typeof dispatch === 'object' && dispatch !== null
+        ? (dispatch as Record<string, unknown>).can_open
+        : undefined;
+      return {
+        dispatch_id: dispatch.dispatch_id,
+        dispatch_no: dispatch.dispatch_no,
+        dispatch_date: dispatch.dispatch_date,
+        total_qty: dispatch.total_qty ?? 0,
+        supervisor_name: dispatch.supervisor_name ?? '',
+        packaging: dispatch.packaging, // as sent: null means the lots differ, absent means an older server
+        ...(typeof canOpen === 'boolean' ? { can_open: canOpen } : {}),
+      };
+    });
 
     // Map top stock items
     const topStockItems: StockItemPreview[] = (

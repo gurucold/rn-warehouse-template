@@ -542,6 +542,7 @@ function ItemRow({ item, words, isLast, onOpenGrn }: ItemRowProps) {
     .filter(Boolean)
     .join(', ');
 
+  const canOpenGrn = Boolean(item.source_grn_id && item.can_open_grn !== false);
   const content = (
     <>
       <View style={styles.itemContent}>
@@ -565,11 +566,11 @@ function ItemRow({ item, words, isLast, onOpenGrn }: ItemRowProps) {
           {ofQuantity ? <Text style={styles.itemSecondary}>{tr('reports.dispatchActivity.ofQuantity', { quantity: ofQuantity })}</Text> : null}
         </View>
       </View>
-      {item.source_grn_id ? <Icon name="chevron-right" size={iconSize.sm} color={t.icon.secondary} /> : null}
+      {canOpenGrn ? <Icon name="chevron-right" size={iconSize.sm} color={t.icon.secondary} /> : null}
     </>
   );
 
-  if (item.source_grn_id) {
+  if (canOpenGrn && item.source_grn_id) {
     const grnId = item.source_grn_id;
     return (
       <Pressable

@@ -442,6 +442,8 @@ export interface BackendDispatchData {
     /** The customer of the line's GRN (WH-537); an older backend sends neither. */
     grn_customer_id?: string | null;
     grn_customer_name?: string | null;
+    /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
+    can_open_grn?: boolean;
   }[];
   createdAt?: string;
   created_at?: string;

@@ -551,6 +551,8 @@ export interface RpcDispatchItemDetails {
     sender_name?: string | null;
     invoiced?: boolean | null;
     out_of_stock?: boolean | null;
+    /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
+    can_open?: boolean;
   } | null;
   item_details: RpcItemDetails | null;
   /** The invoice that bills this line; `total` is the whole invoice's total. */

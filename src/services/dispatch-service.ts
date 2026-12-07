@@ -179,6 +179,8 @@ export interface DispatchItemDetail {
   /** The customer of the line's GRN (WH-537); absent from an older backend. */
   grn_customer_id?: string;
   grn_customer_name?: string;
+  /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
+  can_open_grn?: boolean;
 }
 
 /**
@@ -297,6 +299,7 @@ export const mapBackendDispatch = (dispatch: BackendDispatchData): Dispatch => {
       // Whose GRN the line comes from (WH-537); an older backend sends neither, and the line is then unmarked.
       grn_customer_id: item.grn_customer_id ?? undefined,
       grn_customer_name: item.grn_customer_name ?? undefined,
+      ...(typeof item.can_open_grn === 'boolean' ? { can_open_grn: item.can_open_grn } : {}),
     })),
     created_at: dispatch.createdAt || dispatch.created_at || '',
     updated_at: dispatch.updatedAt || dispatch.updated_at || '',

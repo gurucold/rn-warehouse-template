@@ -38,6 +38,8 @@ export interface DispatchItem {
   packaging?: string | null;
   /** The GRN's customer, only when it is not the dispatch's (WH-537). */
   goods_of?: string;
+  /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
+  can_open_grn?: boolean;
 }
 
 export interface GrnGroup {
@@ -52,6 +54,8 @@ export interface GrnGroup {
   packaging?: string;
   /** The GRN's customer, only when it is not the dispatch's (WH-537). */
   goods_of?: string;
+  /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
+  can_open_grn?: boolean;
 }
 
 export type { InvoiceRow, InvoiceTable } from '@/components/common/invoiceTable';
@@ -93,6 +97,7 @@ export function mapDispatchItems(
       package_mark: text(line.grn_item_details?.package_mark),
       packaging: text(line.grn_item_details?.packaging) ?? text(line.item_details?.packaging),
       ...(owner ? { goods_of: owner } : {}),
+      ...(typeof line.grn_details?.can_open === 'boolean' ? { can_open_grn: line.grn_details.can_open } : {}),
     };
   });
 }
@@ -121,7 +126,15 @@ export function groupBySourceGrn(items: readonly DispatchItem[]): GrnGroup[] {
     group.lines.push(item);
     group.bags += item.dispatch_quantity;
   }
-  return Array.from(groups.values()).map((group) => ({ ...group, packaging: sharedPackaging(group.lines.map((line) => line.packaging)) }));
+  return Array.from(groups.values()).map((group) => {
+    const hasFalse = group.lines.some((line) => line.can_open_grn === false);
+    const hasTrue = group.lines.some((line) => line.can_open_grn === true);
+    return {
+      ...group,
+      packaging: sharedPackaging(group.lines.map((line) => line.packaging)),
+      ...(hasFalse ? { can_open_grn: false } : hasTrue ? { can_open_grn: true } : {}),
+    };
+  });
 }
 
 export interface ItemTotals {
