@@ -16,6 +16,7 @@ import {
   ScrollView,
   TextInput,
   Pressable,
+  Platform,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
@@ -73,7 +74,7 @@ const UserEditScreen: React.FC = () => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const insets = useSafeAreaInsets();
-  const { ref: barRef, lift, onLayout: measureLift } = useKeyboardCoverLift();
+  const { ref: barRef, lift, keyboardShown, onLayout: measureLift } = useKeyboardCoverLift();
   const dispatch = useAppDispatch();
   const { userProfile: currentUserProfile } = useAppSelector((state) => state.auth);
 
@@ -459,7 +460,14 @@ const UserEditScreen: React.FC = () => {
       </ScrollView>
 
       {/* The save button sits under the form, not on it (style guide §14.4) */}
-      <View ref={barRef} onLayout={measureLift} style={[styles.bottomBar, { marginBottom: lift, paddingBottom: insets.bottom + space.md }]}>
+      <View
+        ref={barRef}
+        onLayout={measureLift}
+        style={[
+          styles.bottomBar,
+          { marginBottom: lift, paddingBottom: (Platform.OS === 'ios' && !keyboardShown ? insets.bottom : 0) + space.md },
+        ]}
+      >
         <Button size="fullWidth" onPress={handleSave} loading={saving} disabled={saving} testID="self-edit-save">
           {tr('users.selfEdit.saveLabel')}
         </Button>
