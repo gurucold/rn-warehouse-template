@@ -50,6 +50,8 @@ export interface GrnGroup {
   bags: number;
   /** What every line of the GRN is counted in, undefined (bags) when they differ. */
   packaging?: string;
+  /** The GRN's customer, only when it is not the dispatch's (WH-537). */
+  goods_of?: string;
 }
 
 export type { InvoiceRow, InvoiceTable } from '@/components/common/invoiceTable';
@@ -105,7 +107,15 @@ export function groupBySourceGrn(items: readonly DispatchItem[]): GrnGroup[] {
     const key = item.grn_id ?? `line:${item.id}`;
     let group = groups.get(key);
     if (!group) {
-      group = { key, grn_id: item.grn_id, grn_no: item.grn_no, grn_date: item.grn_date, lines: [], bags: 0 };
+      group = {
+        key,
+        grn_id: item.grn_id,
+        grn_no: item.grn_no,
+        grn_date: item.grn_date,
+        lines: [],
+        bags: 0,
+        ...(item.goods_of ? { goods_of: item.goods_of } : {}),
+      };
       groups.set(key, group);
     }
     group.lines.push(item);
