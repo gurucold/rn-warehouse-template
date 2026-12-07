@@ -833,10 +833,12 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                     style={styles.upperScroll}
                     contentContainerStyle={styles.upperContent}
                     keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="none"
                     showsVerticalScrollIndicator={false}
                     enableOnAndroid={true}
-                    // WizardBottomBar keeps the focused field and the "Enter N bags or fewer" line under it above
-                    // itself (useRevealFocusedField): no automatic scroll, no keyboard room.
+                    // While the keyboard is up and WizardBottomBar is hidden, KeyboardStripSlot (`docked`, `scrollRef`)
+                    // shrinks the scroll area above the strip + keyboard and keeps the focused quantity block
+                    // (`FIELD_BLOCK_ID`) above the strip (useRevealFocusedField): no automatic scroll, no keyboard room.
                     enableAutomaticScroll={false}
                 >
                     {panelOpen ? null : (
@@ -962,7 +964,12 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
 
             {/* Drawn over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2).
                 Keep it LAST (WH-464: a zIndex sibling before a Modal re-creates the dialog). */}
-            <KeyboardStripSlot ref={stripSlotRef} />
+            <KeyboardStripSlot
+                ref={stripSlotRef}
+                docked
+                // eslint-disable-next-line react-hooks/refs -- KeyboardStripSlot reads scrollRef only inside effects and callbacks
+                scrollRef={scrollViewRef}
+            />
         </View>
     );
 }
@@ -990,6 +997,7 @@ const makeStyles = (t: ThemeTokens) => ({
         flexGrow: 1,
         flexShrink: 1000,
         minHeight: 0,
+        overflow: 'hidden' as const,
         paddingHorizontal: layout.marginCompact,
         paddingBottom: space.sm,
     },
