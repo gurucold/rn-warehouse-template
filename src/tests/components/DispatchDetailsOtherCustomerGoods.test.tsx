@@ -5,8 +5,8 @@
  * facility's answer to `get_dispatch_details` (the detail service) is a stand-in.
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
-import { setLanguage } from '@/i18n';
+import { render, screen, userEvent } from '@testing-library/react-native';
+import { setLanguage, t } from '@/i18n';
 import DispatchDetailScreen from '../../../app/dispatch-details/[id]';
 
 const mockGetDispatchDetails = jest.fn();
@@ -122,4 +122,56 @@ it("shows the mark to the customer's own account too, when the answer carries th
   expect(screen.getAllByText('Potatoes').length).toBeGreaterThan(0);
   expect(goodsOf('a')).toHaveTextContent('Goods of Fictional Stores');
   expect(goodsOf('b')).not.toBeOnTheScreen();
+});
+
+describe('the GRNs tab: "Goods of <owner>" under the GRN of another customer (WH-537)', () => {
+  const grnMark = (id: string) => screen.queryByTestId(`dispatch-grn-goods-of-grn-${id}`);
+  const openGrnsTab = async () => {
+    await userEvent.setup({ delay: 0 }).press(await screen.findByLabelText(new RegExp(`^${t('dispatch.tabs.grns')}`)));
+  };
+  const withGrnsTab = async (items: unknown[]) => {
+    await open(items);
+    await openGrnsTab();
+  };
+
+  it("shows the mark under the GRN of another customer, spoken after its date, and on no GRN of the dispatch customer's own", async () => {
+    await withGrnsTab([line('a', { customer_id: OWNER }), line('b', { customer_id: DISPATCH_CUSTOMER, customer_name: 'Example Traders' })]);
+
+    expect(grnMark('a')).toHaveTextContent('Goods of Fictional Stores');
+    expect(grnMark('b')).not.toBeOnTheScreen();
+    expect(screen.getAllByLabelText(/^GRN A0244, [^,]*, goods of Fictional Stores, /)).toHaveLength(1);
+    expect(screen.queryByLabelText(/goods of Example Traders/)).not.toBeOnTheScreen();
+  });
+
+  it("shows it to the customer's own account too", async () => {
+    mockCustomerAccount = true;
+
+    await withGrnsTab([line('a', { customer_id: OWNER })]);
+
+    expect(grnMark('a')).toHaveTextContent('Goods of Fictional Stores');
+    expect(screen.getAllByLabelText(/^GRN A0244, [^,]*, goods of Fictional Stores, /)).toHaveLength(1);
+  });
+
+  it('shows nothing when an older server sends no customer_id for the GRN', async () => {
+    await withGrnsTab([line('a', {})]);
+
+    expect(grnMark('a')).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/goods of/i)).not.toBeOnTheScreen();
+  });
+
+  it('is in Gujarati, in the cell and in the spoken label', async () => {
+    setLanguage('gu');
+    mockGetDispatchDetails.mockResolvedValue({
+      success: true,
+      data: {
+        dispatch: { id: 'dispatch-1', disp_no: 'D7', disp_date: '2026-12-05', customer_details: { id: DISPATCH_CUSTOMER, name: 'Example Traders' }, items: [line('a', { customer_id: OWNER })], processed_images: [] },
+      },
+    });
+    await render(<DispatchDetailScreen />);
+    await screen.findByRole('header');
+    await openGrnsTab();
+
+    expect(grnMark('a')).toHaveTextContent('Fictional Storesનો માલ');
+    expect(screen.getAllByLabelText(/^[^,]*, [^,]*, Fictional Storesનો માલ, /)).toHaveLength(1);
+  });
 });
