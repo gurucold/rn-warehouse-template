@@ -463,10 +463,7 @@ export function useInvoiceForm({ mode, step }: UseInvoiceFormOptions): UseInvoic
                 customer_id: loaded.customer_id,
                 customer_name: loaded.customer_name,
                 gr_id: loaded.gr_id,
-                gr_no: loaded.gr_no,
-                // WH-511: the new GRN's dispatches to another customer, which the Items step names.
-                other_customer_dispatches: loaded.other_customer_dispatches,
-              },
+                gr_no: loaded.gr_no,              },
           items: result.data.items,
           grId,
         }));
@@ -955,8 +952,8 @@ export function useInvoiceForm({ mode, step }: UseInvoiceFormOptions): UseInvoic
         report(t(failedTitleKey), message, { reloadLines: true });
         return { success: false, error: message, reloadLines: true };
       }
-      // WH-511: the server names the dispatch line it refused (deleted, for another customer, or of another GRN since the form
-      // was read). Nothing was saved. Without a number to name, today's message below stays.
+      // WH-511: the server names the dispatch line it refused (deleted, or of another GRN since the form was read).
+      // Nothing was saved. Without a number to name, today's message below stays.
       if (refusal?.reason === REFUSAL.DISPATCH_LINE_CHANGED) {
         const lineId = refusalString(refusal, 'disp_trl_id');
         const dispatchNo = refusalString(refusal, 'dispatch_no')

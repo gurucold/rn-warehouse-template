@@ -149,8 +149,8 @@ export const REFUSAL = {
   IMPORTED_READ_ONLY: 'IMPORTED_READ_ONLY',
   // WH-511 (backend afb818a).
   /**
-   * save_invoice or update_invoice names the one dispatch line it refuses (`dispatch_no`, `disp_trl_id`): deleted, for
-   * another customer, or of another GRN since the form was read. Nothing was saved. A refusal that names no line has no reason.
+   * save_invoice or update_invoice names the one dispatch line it refuses (`dispatch_no`, `disp_trl_id`): deleted, or of
+   * another GRN since the form was read. Nothing was saved. A refusal that names no line has no reason.
    */
   DISPATCH_LINE_CHANGED: 'DISPATCH_LINE_CHANGED',
 } as const;

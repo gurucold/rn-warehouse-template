@@ -165,12 +165,6 @@ export const invoice: Translation<typeof source> = {
     colQty: 'નંગ',
     // Draft for the owner's wording review (tweak 2026-10-19): the line table scrolls sideways.
     swipeHint: 'વધુ જોવા માટે ટેબલને બાજુમાં સરકાવો',
-    // WH-511 (Design): one form for both; {{count}} is a count (Gujarati digits). The customer is વેપારી, as everywhere
-    // (consistency.gu; Design's draft said ગ્રાહકને, and the existing word wins by Design's standing rule).
-    otherCustomerDispatches: {
-      one: 'આ આવક પાવતીની {{count}} જાવક બીજા વેપારીને ગઈ છે; તે આ ઇન્વૉઇસમાં નથી.',
-      other: 'આ આવક પાવતીની {{count}} જાવક બીજા વેપારીને ગઈ છે; તે આ ઇન્વૉઇસમાં નથી.',
-    },
     // Placeholder of an (all lines) field when the lines do not all have the same rate.
     mixed: 'જુદા જુદા',
     allDispatches: 'બધી જાવક',

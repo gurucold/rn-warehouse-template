@@ -49,11 +49,6 @@ export interface InvoiceHeaderData {
    * and as the save sends it back (`charging`); the invoice's own stored rule for an edit. Absent on a backend before migration 164.
    */
   charging?: ChargingRule;
-  /**
-   * WH-511: how many of the GRN's dispatches not billed yet went to another customer; the server leaves their lines out of
-   * the form (`other_customer_dispatches` of the preview). Client only, never sent. Absent: none, or a server that does not say.
-   */
-  other_customer_dispatches?: number;
   labour: number; // Calculated sum
   tax_amount: number; // Calculated sum
   total: number; // Calculated grand total
