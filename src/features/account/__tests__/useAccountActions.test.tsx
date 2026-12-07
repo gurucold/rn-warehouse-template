@@ -2,7 +2,7 @@
  * SR-01, SR-09, SR-13: the account actions Settings and Profile share.
  *
  * Without central login: one "Sign out" that opens the sign-in screen. With
- * central login and the association sign-in: "Leave this facility" (the
+ * central login and the association sign-in: "Switch facility" (the
  * association sign-in stays) and "Sign out of this phone" (both end). With
  * central login but no association sign-in: one "Sign out" through the
  * facility cleanup. Deletion names the facility in both steps with central
@@ -143,14 +143,15 @@ describe('without central login', () => {
 });
 
 describe('central login, signed in to the association', () => {
-  it('offers "Leave this facility" with the name and "Sign out of this phone"', async () => {
+  it('offers "Switch facility" with the name and "Sign out of this phone"', async () => {
     await render();
     expect(hook.mode).toBe('central');
     expect(hook.facilityName).toBe('North Cold Store');
     expect(ids()).toEqual(['leaveFacility', 'signOutPhone']);
     expect(hook.actions[0]).toMatchObject({
-      label: 'Leave this facility',
-      subtitle: 'Leave North Cold Store and return to My facilities. You stay signed in to the association.',
+      label: 'Switch facility',
+      subtitle:
+        'Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.',
       destructive: false,
     });
     expect(hook.actions[1]).toMatchObject({
@@ -160,14 +161,15 @@ describe('central login, signed in to the association', () => {
     });
   });
 
-  it('"Leave this facility" asks, then leaves through the facility cleanup only; no screen is pushed', async () => {
+  it('"Switch facility" asks, then leaves through the facility cleanup only; no screen is pushed', async () => {
     await render();
     await act(() => hook.request('leaveFacility'));
     expect(hook.dialog).toMatchObject({
       visible: true,
-      title: 'Leave North Cold Store?',
-      message: 'Unsaved forms are discarded. You stay signed in to the association and can open this facility again from My facilities.',
-      confirmText: 'Leave',
+      title: 'Switch facility?',
+      message:
+        "North Cold Store's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
+      confirmText: 'Switch',
     });
     expect(leaveFacility).not.toHaveBeenCalled();
     // The leaving count is held while the leave runs (the strip and the refusals read it), and released after.
@@ -191,7 +193,7 @@ describe('central login, signed in to the association', () => {
 
   it.each([
     ['busy', ['Operation in progress', 'A save is still being sent. Wait a few seconds, then try again.']],
-    ['failed', ['Left North Cold Store', "Some of North Cold Store's data couldn't be removed from this phone. Restart the app before someone else uses it."]],
+    ['failed', ['Closed North Cold Store', "Some of North Cold Store's data couldn't be removed from this phone. Restart the app before someone else uses it."]],
   ] as const)('says why leaving did not happen (%s)', async (outcome, alert) => {
     jest.mocked(leaveFacility).mockResolvedValue(outcome);
     await render();
