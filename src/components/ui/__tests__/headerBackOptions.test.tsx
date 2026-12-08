@@ -14,6 +14,11 @@ jest.mock('@/components/ui/HeaderBackButton', () => {
   return { HeaderBackButton: () => <Pressable accessibilityRole="button" accessibilityLabel="Back" /> };
 });
 
+function need<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`${what} is missing from the options`);
+  return value;
+}
+
 function optionsOn(os: 'ios' | 'android'): NativeStackNavigationOptions {
   let loaded: NativeStackNavigationOptions = {};
   jest.isolateModules(() => {
@@ -28,13 +33,13 @@ describe('headerBackOptions', () => {
   it('android: no left items, and headerLeft draws the Back button', async () => {
     const options = optionsOn('android');
     expect('unstable_headerLeftItems' in options).toBe(false);
-    await render(<>{options.headerLeft!({ canGoBack: true })}</>);
+    await render(<>{need(options.headerLeft, 'headerLeft')({ canGoBack: true })}</>);
     expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
   });
 
   it('ios: one custom left item with the shared background hidden, holding the Back button', async () => {
     const options = optionsOn('ios');
-    const items = options.unstable_headerLeftItems!({ canGoBack: true });
+    const items = need(options.unstable_headerLeftItems, 'unstable_headerLeftItems')({ canGoBack: true });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ type: 'custom', hidesSharedBackground: true });
     const element = (items[0] as { element: React.ReactElement }).element;
@@ -45,7 +50,7 @@ describe('headerBackOptions', () => {
 
   it('ios: headerLeft is still there', async () => {
     const options = optionsOn('ios');
-    await render(<>{options.headerLeft!({ canGoBack: true })}</>);
+    await render(<>{need(options.headerLeft, 'headerLeft')({ canGoBack: true })}</>);
     expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
   });
 });

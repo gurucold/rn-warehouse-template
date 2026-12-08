@@ -8,6 +8,11 @@ import type { NativeStackNavigationOptions } from 'expo-router';
 
 jest.mock('expo-router', () => ({}));
 
+function need<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`${what} is missing from the options`);
+  return value;
+}
+
 function optionsOn(os: 'ios' | 'android', render: () => React.ReactElement | null): NativeStackNavigationOptions {
   let loaded: NativeStackNavigationOptions = {};
   jest.isolateModules(() => {
@@ -30,7 +35,7 @@ describe('headerRightOptions', () => {
 
   it('ios: one custom right item with the shared background hidden, holding the element render gave', () => {
     const options = optionsOn('ios', render);
-    const items = options.unstable_headerRightItems!({ canGoBack: true });
+    const items = need(options.unstable_headerRightItems, 'unstable_headerRightItems')({ canGoBack: true });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ type: 'custom', hidesSharedBackground: true });
     expect((items[0] as { element: React.ReactElement }).element).toBe(buttons);
@@ -42,6 +47,6 @@ describe('headerRightOptions', () => {
 
   it('ios: no items at all when render gives null', () => {
     const options = optionsOn('ios', () => null);
-    expect(options.unstable_headerRightItems!({ canGoBack: true })).toEqual([]);
+    expect(need(options.unstable_headerRightItems, 'unstable_headerRightItems')({ canGoBack: true })).toEqual([]);
   });
 });
