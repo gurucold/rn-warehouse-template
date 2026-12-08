@@ -13,7 +13,7 @@
  */
 import { heldCopyRows } from '@/features/holding/heldRows';
 import { HEADER_FIELDS, HEADER_FIELD_LABELS, LOT_FIELDS as EDIT_LOT_FIELDS, LOT_FIELD_LABELS as EDIT_LOT_LABELS } from '@/features/grn/offline-edit/grnEditChanges';
-import type { TranslationKey } from '@/i18n';
+import { t, type TranslationKey } from '@/i18n';
 import { formatDate, formatQuantity, formatWeight } from '@/utils/formatters';
 import { displayPackaging } from '@/utils/packagingWord';
 import { createLogger, loggableError } from '@/utils/logger';
@@ -30,9 +30,20 @@ export interface HeldField {
   value: unknown;
 }
 
-/** What is held, by GRN id (every field, the GRN's own and its lots') and by lot id (that lot's fields). */
+/** One field held on a GRN: `lotId` when it belongs to a lot (null for the GRN's own fields). */
+export interface HeldGrnField extends HeldField {
+  lotId: string | null;
+}
+
+/** What is held on one GRN: its fields, and whether lines were added or removed (no field and value to say; Design 7.11h). */
+export interface HeldGrn {
+  fields: HeldGrnField[];
+  lines: boolean;
+}
+
+/** What is held, by GRN id and by lot id (that lot's fields). */
 export interface HeldChanges {
-  byGrn: ReadonlyMap<string, readonly HeldField[]>;
+  byGrn: ReadonlyMap<string, HeldGrn>;
   byLot: ReadonlyMap<string, readonly HeldField[]>;
 }
 
@@ -41,24 +52,27 @@ const NONE: HeldChanges = { byGrn: new Map(), byLot: new Map() };
 const isFields = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const toOf = (change: unknown): { found: boolean; value: unknown } => (isFields(change) && 'to' in change ? { found: true, value: change.to } : { found: false, value: null });
 
-// The fields whose value has words today. Leon (yes or no), the pricing mode and lines added or removed have no value words in
-// PQ8, so they give no mark until Design says how they read.
-const VALUE_FIELDS: ReadonlySet<string> = new Set(['date', 'customer_id', 'sender', 'supervisor', 'registration', 'note', 'item', 'packaging', 'qty', 'weight', 'rack', 'package_mark']);
+const grnOf = (into: Map<string, HeldGrn>, id: string): HeldGrn => {
+  const found = into.get(id);
+  if (found) return found;
+  const made: HeldGrn = { fields: [], lines: false };
+  into.set(id, made);
+  return made;
+};
 
-function add(into: Map<string, HeldField[]>, id: string, entry: HeldField): void {
-  if (!VALUE_FIELDS.has(entry.field)) return;
-  into.set(id, [...(into.get(id) ?? []), entry]);
+function addLot(into: Map<string, HeldField[]>, lotId: string, entry: HeldField): void {
+  into.set(lotId, [...(into.get(lotId) ?? []), entry]);
 }
 
 /** Adds what one held body changes: a `grnEdit` (header and lot fields) or a `lotChange` (rack and mark of one lot). */
-function addBody(kind: string, body: unknown, byGrn: Map<string, HeldField[]>, byLot: Map<string, HeldField[]>): void {
+function addBody(kind: string, body: unknown, byGrn: Map<string, HeldGrn>, byLot: Map<string, HeldField[]>): void {
   if (!isFields(body) || typeof body.grnId !== 'string') return;
   const grnId = body.grnId;
   if (kind === 'grnEdit') {
     const header = isFields(body.header) ? body.header : {};
     for (const field of HEADER_FIELDS) {
       const to = toOf(header[field]);
-      if (to.found) add(byGrn, grnId, { label: HEADER_FIELD_LABELS[field], field, value: to.value });
+      if (to.found) grnOf(byGrn, grnId).fields.push({ label: HEADER_FIELD_LABELS[field], field, value: to.value, lotId: null });
     }
     const lots = isFields(body.lots) ? body.lots : {};
     for (const [lotId, changes] of Object.entries(lots)) {
@@ -67,10 +81,13 @@ function addBody(kind: string, body: unknown, byGrn: Map<string, HeldField[]>, b
         const to = toOf(changes[field]);
         if (!to.found) continue;
         const entry = { label: EDIT_LOT_LABELS[field], field, value: to.value };
-        add(byGrn, grnId, entry);
-        add(byLot, lotId, entry);
+        grnOf(byGrn, grnId).fields.push({ ...entry, lotId });
+        addLot(byLot, lotId, entry);
       }
     }
+    const added = Array.isArray(body.linesAdded) && body.linesAdded.length > 0;
+    const removed = Array.isArray(body.linesRemoved) && body.linesRemoved.length > 0;
+    if (added || removed) grnOf(byGrn, grnId).lines = true;
     return;
   }
   if (kind === 'lotChange' && typeof body.lotId === 'string' && isFields(body.changes)) {
@@ -78,8 +95,8 @@ function addBody(kind: string, body: unknown, byGrn: Map<string, HeldField[]>, b
       const to = toOf(body.changes[field]);
       if (!to.found) continue;
       const entry = { label: QUICK_LOT_LABELS[field], field, value: to.value };
-      add(byGrn, grnId, entry);
-      add(byLot, body.lotId, entry);
+      grnOf(byGrn, grnId).fields.push({ ...entry, lotId: body.lotId });
+      addLot(byLot, body.lotId, entry);
     }
   }
 }
@@ -110,7 +127,7 @@ export function currentHeldChanges(): HeldChanges {
 
 function build(rows: readonly ItemRow[], scope: string | null, copy: ReturnType<typeof heldCopyRows>): HeldChanges {
   if (scope === null) return NONE;
-  const byGrn = new Map<string, HeldField[]>();
+  const byGrn = new Map<string, HeldGrn>();
   const byLot = new Map<string, HeldField[]>();
   // The copy's row is the same item as the file's row with that held id, and it knows the decision: it wins.
   const inCopy = new Set(copy.filter(row => row.own).map(row => row.id));
@@ -122,14 +139,17 @@ function build(rows: readonly ItemRow[], scope: string | null, copy: ReturnType<
   return byGrn.size === 0 ? NONE : { byGrn, byLot };
 }
 
-/** A held value in the app's words and digits: a count or weight in the language's digits, a date by the formatter, a name. */
-export function heldValueText(entry: HeldField, empty: string): string {
+/** A held value as the form writes it (Design 7.11h): a count or weight in the language's digits, a date by the formatter, a name,
+ * Lien On or Off, the pricing mode's option; rack and mark as typed; a cleared value is `empty`. */
+export function heldValueText(entry: HeldField): string {
   const value = entry.value;
-  if (value === null || value === undefined || value === '') return empty;
-  if (isFields(value)) return typeof value.name === 'string' && value.name !== '' ? value.name : empty;
+  if (entry.field === 'leon' && typeof value === 'boolean') return t(value ? 'common.on' : 'common.off');
+  if (value === null || value === undefined || value === '') return t('offline.replaced.empty');
+  if (isFields(value)) return typeof value.name === 'string' && value.name !== '' ? value.name : t('offline.replaced.empty');
+  if (entry.field === 'pricing_mode' && typeof value === 'string') return t(value === 'ONE_TIME' ? 'grn.header.oneTime' : 'grn.header.monthly');
   if (entry.field === 'qty' && typeof value === 'number') return formatQuantity(value);
   if (entry.field === 'weight' && typeof value === 'number') return formatWeight(value);
   if (entry.field === 'date' && typeof value === 'string') return formatDate(value);
   if (entry.field === 'packaging' && typeof value === 'string') return displayPackaging(value);
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : empty;
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : t('offline.replaced.empty');
 }

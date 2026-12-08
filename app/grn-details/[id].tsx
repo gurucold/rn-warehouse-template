@@ -1256,9 +1256,9 @@ function GRNDetailScreen() {
             busy={markingChecked}
             repeatedItemNames={repeatedItemNames(items)}
           />
+          {/* WH-567 (Design 7.9 PQ8, 7.11h): the person's own change to this GRN that a supervisor holds, above the unsent strip; the fields show the server's values. */}
+          <HeldChangeStrip grnId={String(id)} lotIds={items.map(item => String(item.id))} />
           <UnsentDetailsStrip kind="grn" id={String(id)} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
-          {/* WH-567 (Design 7.9 PQ8): the person's own change to this GRN that a supervisor holds; the fields show the server's values. */}
-          <HeldChangeStrip grnId={String(id)} />
           {unsentEditState === 'being-sent' ? (
             <View style={styles.editNote}>
               <NeedsConnectionLine testID="grn-details-edit-needs-connection" text={tr('offline.offlineNew.beingSent')} />

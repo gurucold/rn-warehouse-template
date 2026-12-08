@@ -103,6 +103,8 @@ export const offline = {
     heldFootnote: 'Held: {{reason}}',
     heldChangeStrip: 'Held for a supervisor: you set {{field}} to {{value}}.',
     heldChangeRow: 'Held: {{field}} {{value}}',
+    heldChangePair: '{{field}} to {{value}}',
+    heldChangeGeneral: 'Held for a supervisor: your changes to this GRN.',
     acceptCorrected: 'Accept with changes',
     accept: 'Accept',
     correct: 'Correct',
