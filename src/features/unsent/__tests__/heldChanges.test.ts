@@ -55,6 +55,10 @@ async function deliver(phone: HoldingPhone, row: FeedRow, position = '1048577') 
   expect(await phone.sync()).toBe('done');
 }
 
+// The first case boots the whole phone (modules are required lazily after the registry reset); on a loaded host with a cold
+// transform cache that took over the 5 s default (seen when many files ran together). Later cases take well under 1 s.
+jest.setTimeout(20000);
+
 beforeEach(() => {
   jest.useFakeTimers({ now: new Date('2026-11-27T09:00:00+05:30'), doNotFake: ['setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] });
   resetEnv();
