@@ -73,11 +73,15 @@ function applyHeader(body: GrnEditBody, header: GRNHeaderData): GRNHeaderData {
   return next;
 }
 
-/** The server's lines with the held changes: lot fields written in, removed lines dropped, added lines appended. */
+/**
+ * The server's lines with the held changes: lot fields written in, removed lines dropped, added lines appended. A held change the
+ * server's lock now refuses is left out.
+ */
 function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
   const removed = new Set((body.linesRemoved ?? []).map(line => line.lotId));
   const kept = lines
-    .filter(line => !removed.has(line.grn_trl_id))
+    // WH-570: a lot dispatched or moved before, or on an order, can't be removed (LINE_DISPATCHED_BEFORE, LINE_ON_ORDER): it stays.
+    .filter(line => !removed.has(line.grn_trl_id) || line.locks?.hasHistory === true || line.locks?.onOrder === true)
     .map((line): GRNItemData => {
       const changes = body.lots?.[line.grn_trl_id];
       if (!changes) return line;
@@ -85,14 +89,16 @@ function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
       // WH-566: a lot now on an invoice keeps its item, packing, quantity and weight (the server refuses a change to any of them,
       // LOT_INVOICED): the form shows and sends the server's values there, so the other held changes can still be accepted.
       const invoiced = line.locks?.invoiced === true;
-      if (changes.item && !invoiced) {
+      // WH-570: a dispatched lot keeps its item and packing too (LOT_DISPATCHED); its quantity and weight stay open.
+      const itemLocked = invoiced || line.locks?.dispatched === true;
+      if (changes.item && !itemLocked) {
         const named = namedOf(changes.item.to);
         if (named) {
           next.item_table_id = named.id;
           next.item_name = named.name;
         }
       }
-      if (changes.packaging && !invoiced) next.packaging = textOf(changes.packaging.to);
+      if (changes.packaging && !itemLocked) next.packaging = textOf(changes.packaging.to);
       // WH-566: the held quantity is what is being corrected, so a dispatched lot does not lock it here (the form keeps the floor).
       if (changes.qty && !invoiced) {
         next.qty = numberOf(changes.qty.to, line.qty);
