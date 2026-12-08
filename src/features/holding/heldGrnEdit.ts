@@ -90,7 +90,11 @@ function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
         }
       }
       if (changes.packaging) next.packaging = textOf(changes.packaging.to);
-      if (changes.qty) next.qty = numberOf(changes.qty.to, line.qty);
+      if (changes.qty) {
+        next.qty = numberOf(changes.qty.to, line.qty);
+        // WH-566: the held quantity is what is being corrected, so a dispatched lot does not lock it here (the form keeps the floor).
+        if (line.locks) next.locks = { ...line.locks, heldQty: true };
+      }
       if (changes.weight) next.weight = numberOf(changes.weight.to, line.weight);
       if (changes.rack) next.rack = textOf(changes.rack.to);
       if (changes.package_mark) next.package_mark = textOf(changes.package_mark.to);

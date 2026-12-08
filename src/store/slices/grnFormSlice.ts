@@ -47,6 +47,11 @@ export interface GRNLineLocks {
   dispatched: boolean;
   /** Bags that have left the lot, from the lock data (WH-303; absent on an older server). */
   dispatchedQty?: number;
+  /**
+   * WH-566: set only on the Correct form of a held edit, on a line whose quantity the held change set. That quantity stays
+   * open on a dispatched lot, down to `dispatchedQty` (the item and packing stay locked).
+   */
+  heldQty?: boolean;
   /** A dispatch line or a stock movement exists for the lot: the line can't be removed. */
   hasHistory: boolean;
   /** The lot is on a live invoice: item, packing and weight are locked. */

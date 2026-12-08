@@ -256,7 +256,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const currentItemHasDispatches = useMemo(() => {
     if (!editingItemId || isCreateMode) return false;
     // The server's word when it gave one (owner decision D2); the quantity-differs-from-stock rule is the older server's.
-    if (currentLocks) return currentLocks.dispatched;
+    // WH-566: on the Correct form of a held edit, the quantity the held change set stays open, down to what has left
+    // (belowDispatchedMessage in commitOpenItem); an invoiced lot's quantity stays locked.
+    if (currentLocks) return currentLocks.dispatched && !(currentLocks.heldQty === true && !currentLocks.invoiced);
     return itemsWithDispatchesOnLoad.has(editingItemId);
   }, [editingItemId, itemsWithDispatchesOnLoad, isCreateMode, currentLocks]);
 
@@ -576,6 +578,23 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           : tr('grn.itemsStep.quantityWholeEachItem')
       );
       return;
+    }
+
+    // WH-566: a saved line below what has left its lot (a held quantity on the Correct form, never touched) opens with the
+    // error under Quantity instead of going to Review.
+    if (!creating) {
+      for (const { itemToSave, parsedQty } of parsedItems) {
+        const stored = storedItems.find((line) => line.grn_trl_id === itemToSave.grn_trl_id);
+        const below = stored && parsedQty !== null ? belowDispatchedMessage(stored.grn_trl_id, parsedQty, itemToSave.packaging, stored.locks) : null;
+        if (below) {
+          const errors = { qty: below };
+          loadForm({ ...itemToSave, errors }, itemToSave.grn_trl_id);
+          showAlert(tr('grn.itemsStep.checkItemTitle'), tr('grn.itemsStep.fixHighlightedSave'), [
+            { text: tr('common.ok'), onPress: () => showFirstError(errors) },
+          ]);
+          return;
+        }
+      }
     }
 
     dispatch(setValidationErrors({}));
