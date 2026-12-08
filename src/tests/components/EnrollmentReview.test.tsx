@@ -179,4 +179,14 @@ describe('G-53: the back control', () => {
     await render(<>{options.headerLeft()}</>);
     expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
   });
+
+  it('Back in the header goes back', async () => {
+    await mount();
+    const { options } = jest.mocked(Stack.Screen).mock.calls[0][0] as { options: { headerLeft: () => React.ReactElement } };
+    await screen.unmount();
+    jest.mocked(router.back).mockClear();
+    await render(<>{options.headerLeft()}</>);
+    await user.press(screen.getByRole('button', { name: 'Back' }));
+    expect(router.back).toHaveBeenCalledTimes(1);
+  });
 });
