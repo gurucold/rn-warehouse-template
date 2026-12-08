@@ -92,6 +92,10 @@ const makeStyles = (t: ThemeTokens) => ({
         minHeight: touchTarget,
         paddingHorizontal: space.md,
     },
+    // A picker box grows with its value, which wraps and is never cut.
+    pickerBox: {
+        paddingVertical: space.sm,
+    },
     inputContainerPressed: {
         backgroundColor: t.surface.cardPressed,
     },
@@ -567,6 +571,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                             <Pressable
                                 style={({ pressed }) => [
                                     styles.inputContainer,
+                                    styles.pickerBox,
                                     pressed && styles.inputContainerPressed,
                                     validationErrors.customer_id && styles.inputContainerError,
                                 ]}
@@ -574,10 +579,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                                 accessibilityRole="button"
                                 accessibilityLabel={header.customer_name ? tr('dispatch.form.customerLabel', { name: header.customer_name }) : tr('dispatch.form.chooseCustomer')}
                             >
-                                <Text
-                                    style={[styles.valueText, !header.customer_name && styles.placeholderText]}
-                                    numberOfLines={1}
-                                >
+                                <Text style={[styles.valueText, !header.customer_name && styles.placeholderText]}>
                                     {header.customer_name || tr('dispatch.form.chooseCustomer')}
                                 </Text>
                                 <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
@@ -626,6 +628,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                             <Pressable
                                 style={({ pressed }) => [
                                     styles.inputContainer,
+                                    styles.pickerBox,
                                     pressed && styles.inputContainerPressed,
                                     validationErrors.supervisor_id && styles.inputContainerError,
                                 ]}
@@ -633,10 +636,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                                 accessibilityRole="button"
                                 accessibilityLabel={header.supervisor_name ? tr('dispatch.form.supervisorLabel', { name: header.supervisor_name }) : tr('dispatch.form.chooseSupervisor')}
                             >
-                                <Text
-                                    style={[styles.valueText, !header.supervisor_name && styles.placeholderText]}
-                                    numberOfLines={1}
-                                >
+                                <Text style={[styles.valueText, !header.supervisor_name && styles.placeholderText]}>
                                     {header.supervisor_name || tr('dispatch.form.chooseSupervisor')}
                                 </Text>
                                 <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
