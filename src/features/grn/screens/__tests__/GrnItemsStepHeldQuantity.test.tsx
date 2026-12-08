@@ -11,7 +11,9 @@ import { render, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { GrnItemsStep } from '@/features/grn/screens/GrnItemsStep';
 import { LOCK_TAG, type LineLock } from '@/features/grn/utils/lineLock';
-import { updateItem } from '@/store/slices/grnFormSlice';
+import * as yup from 'yup';
+import { receiptQuantitySchema, receiptStockSchema } from '@/features/grn/schemas/grnValidation';
+import { reconcileItems, updateItem } from '@/store/slices/grnFormSlice';
 
 const GRN_ID = '11111111-2222-4333-8444-555555555555';
 const LINE_ID = '55555555-2222-4333-8444-555555555555';
@@ -240,5 +242,91 @@ describe('what stays locked', () => {
     expect(screen.getByTestId('sheet-lock-tag')).toHaveTextContent('Quantity, item, packing and weight locked');
     await press(`Edit ${LINE_ID}`);
     expect(screen.getByTestId('qty-state')).toHaveTextContent('qty locked');
+  });
+});
+
+/**
+ * WH-566 send-back: a lot with 200 received, 197 in stock and 3 dispatched. A corrected held quantity moves the stock with it
+ * (quantity less what has left), and the stored line then passes the form's own rule "Stock cannot exceed the received quantity".
+ */
+describe('the stock follows a corrected held quantity (200 received, 197 in stock, 3 dispatched)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(require('react-native').Vibration, 'vibrate').mockImplementation(() => {});
+    jest.spyOn(global, 'requestAnimationFrame').mockImplementation((run: FrameRequestCallback) => { run(0); return 0; });
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  /** The line as the Correct form holds it: the server's stock 197 beside the quantity the held change set. */
+  const line = (qty: number, stock: number, locks: Record<string, unknown>) => ({ ...storedLine(qty, locks), stock });
+  /** The form's own rule, run on what the step stored. */
+  const passesStockRule = (qty: number, stock: number) => yup.object({ qty: receiptQuantitySchema, stock: receiptStockSchema }).isValid({ qty, stock });
+  const storedFrom = (action: string) => {
+    const call = mockDispatch.mock.calls.map(([a]) => a).find((a: { type: string }) => a.type === action);
+    return call;
+  };
+
+  it('a held 5 on a line never opened: Next stores stock 2, which passes the stock rule, and goes to Review', async () => {
+    useForm([line(5, 197, heldOpen)]);
+    await show();
+    await press('Next');
+
+    const stored = (storedFrom(reconcileItems.type) as { payload: { qty: number; stock: number }[] }).payload[0];
+    expect(stored).toMatchObject({ qty: 5, stock: 2 });
+    expect(await passesStockRule(stored.qty, stored.stock)).toBe(true);
+    expect(router.push).toHaveBeenCalledWith(`/grn-edit/${GRN_ID}/step3`);
+  });
+
+  it('a held 1 opened and retyped to 5: the line save stores stock 2, which passes the stock rule', async () => {
+    useForm([line(1, 197, heldOpen)]);
+    await show();
+    await press(`Edit ${LINE_ID}`);
+    await setQty('5');
+    await press('Save line');
+
+    const stored = (storedFrom(updateItem.type) as { payload: { item: { qty: number; stock: number } } }).payload.item;
+    expect(stored).toMatchObject({ qty: 5, stock: 2 });
+    expect(await passesStockRule(stored.qty, stored.stock)).toBe(true);
+  });
+
+  it('retyped to 250, above the server\'s quantity: stock 247 and it passes', async () => {
+    useForm([line(1, 197, heldOpen)]);
+    await show();
+    await press(`Edit ${LINE_ID}`);
+    await setQty('250');
+    await press('Save line');
+
+    const stored = (storedFrom(updateItem.type) as { payload: { item: { qty: number; stock: number } } }).payload.item;
+    expect(stored).toMatchObject({ qty: 250, stock: 247 });
+    expect(await passesStockRule(stored.qty, stored.stock)).toBe(true);
+  });
+
+  it('retyped to 2, below what has left: still refused with the below-dispatched error and nothing stored', async () => {
+    useForm([line(1, 197, heldOpen)]);
+    await show();
+    await press(`Edit ${LINE_ID}`);
+    await setQty('2');
+    await press('Save line');
+
+    expect(screen.getByText('2 Bag is less than the 3 Bag already dispatched from this lot.')).toBeOnTheScreen();
+    expect(storedFrom(updateItem.type)).toBeUndefined();
+  });
+
+  it('a lot on an invoice keeps the server\'s quantity and stock (190: 7 of the 197 left by a move)', async () => {
+    useForm([line(200, 190, invoicedHeld)]);
+    await show();
+    await press('Next');
+
+    expect((storedFrom(reconcileItems.type) as { payload: unknown[] }).payload[0]).toMatchObject({ qty: 200, stock: 190 });
+  });
+
+  it('a plain Edit GRN (no held quantity) on a dispatched line keeps its stored stock', async () => {
+    useForm([line(200, 190, plainDispatched)]);
+    await show();
+    await press('Next');
+
+    expect((storedFrom(reconcileItems.type) as { payload: unknown[] }).payload[0]).toMatchObject({ qty: 200, stock: 190 });
   });
 });

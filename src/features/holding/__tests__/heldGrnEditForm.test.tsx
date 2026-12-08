@@ -754,3 +754,33 @@ describe('WH-571: a held header change the server\'s lock now refuses is left ou
     expect(sentBody().lots).toEqual(RACK);
   });
 });
+
+describe('WH-566 send-back: a lot with 200 received, 197 in stock and 3 dispatched, corrected through the real Review validation', () => {
+  const dispatched = { dispatched: true, dispatchedQty: 3, hasHistory: true, invoiced: false, onOrder: false };
+  const hold = (to: number) => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty: 200, stock: 197, locks: dispatched } as never;
+    mockServerRead.mockImplementation(async () => ({ success: true, data: server }));
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'belowDispatched', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', lots: { [LOT1]: { qty: { from: 200, to } } } } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+
+  it.each([[5, 2], [250, 247]])('a held %i: the stock follows (%i), the accept passes the stock rule and sends the quantity and no stock', async (to, stock) => {
+    hold(to);
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ qty: to, stock });
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+
+    const titles = (showAlert as jest.Mock).mock.calls.map(([title]) => title);
+    expect(titles).not.toContain('Check the GRN details');
+    expect(decideCalls()).toHaveLength(1);
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { qty: { from: 200, to } } });
+    expect(JSON.stringify(decideCalls()[0][1].p_body)).not.toMatch(/stock/);
+  });
+});
