@@ -90,9 +90,11 @@ function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
         }
       }
       if (changes.packaging) next.packaging = textOf(changes.packaging.to);
-      if (changes.qty) {
+      // WH-566: the held quantity is what is being corrected, so a dispatched lot does not lock it here (the form keeps the floor).
+      // A lot now on an invoice keeps its quantity locked (the server refuses it, LOT_INVOICED): the form shows and sends the
+      // server's quantity, so the other held changes can still be accepted.
+      if (changes.qty && line.locks?.invoiced !== true) {
         next.qty = numberOf(changes.qty.to, line.qty);
-        // WH-566: the held quantity is what is being corrected, so a dispatched lot does not lock it here (the form keeps the floor).
         if (line.locks) next.locks = { ...line.locks, heldQty: true };
       }
       if (changes.weight) next.weight = numberOf(changes.weight.to, line.weight);
