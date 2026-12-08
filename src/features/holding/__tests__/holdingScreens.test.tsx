@@ -427,6 +427,54 @@ describe('S3: the Holding list', () => {
     expect(mockServer.calls.filter(c => c.name === 'get_held_items')).toHaveLength(0);
   });
 
+  describe('WH-569: the stack header is shown in every state (the root stack hides headers unless the screen asks)', () => {
+    const headerIsShown = () => {
+      expect(mockHeader.options).toMatchObject({ title: 'Holding list', headerShown: true, headerTitleAlign: 'center' });
+    };
+    const backGoesBack = async () => {
+      await user.press(screen.getByRole('button', { name: /Back/ }));
+      expect(mockRouter.back).toHaveBeenCalled();
+    };
+
+    beforeEach(() => {
+      mockHeader.options = undefined;
+    });
+
+    it('loaded: the header is shown, titled "Holding list", and Back goes back', async () => {
+      mockServer.answers.get_held_items = () => listAnswer([listRow('a')]);
+      await show(HoldingListScreen());
+      await screen.findByTestId('holding-row-a');
+      headerIsShown();
+      await backGoesBack();
+    });
+
+    it('empty: the header is shown, titled "Holding list", and Back goes back', async () => {
+      mockServer.answers.get_held_items = () => listAnswer([]);
+      await show(HoldingListScreen());
+      await screen.findByTestId('holding-empty');
+      headerIsShown();
+      await backGoesBack();
+    });
+
+    it('offline: the header is shown, titled "Holding list", and Back goes back', async () => {
+      mockNet.offline = true;
+      await setReachable(false);
+      engine.setCopyOffline(true);
+      await show(HoldingListScreen());
+      await screen.findByTestId('holding-needs-connection');
+      headerIsShown();
+      await backGoesBack();
+    });
+
+    it('loading: the header is shown while the list is still being read', async () => {
+      mockServer.answers.get_held_items = () => new Promise<Answer>(() => undefined);
+      await show(HoldingListScreen());
+      expect(screen.queryByTestId('holding-screen')).not.toBeOnTheScreen();
+      headerIsShown();
+      await backGoesBack();
+    });
+  });
+
   it('S11: Gujarati words of the note, tags and empty state', async () => {
     await setLanguage('gu');
     mockServer.answers.get_held_items = () => listAnswer([
