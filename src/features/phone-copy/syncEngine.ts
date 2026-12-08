@@ -14,6 +14,7 @@ import { isOfflineState } from '@/config/netOffline';
 import { hasActiveUploadHold, subscribeFacilityWrite, subscribeUploadHoldReleased } from '@/config/facilityWrite';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
+import { getSessionGeneration } from '@/config/sessionLifecycle';
 import { noteRpcSupport } from '@/config/facilityRpcSupport';
 import { captureMessage } from '@/config/sentryConfig';
 import { getSessionCacheScope } from '@/utils/cacheManager';
@@ -907,11 +908,15 @@ export async function syncNow(trigger: SyncTrigger): Promise<SyncOutcome> {
 /** The access change is told once every listener has read what it needed; a failed read is tried after the next run. */
 async function tellAccessChanged(): Promise<void> {
   engine.accessChangeOwed = false;
+  const epoch = engine.epoch;
+  const generation = getSessionGeneration();
+  // A session that ended while a listener ran owes nothing: the next one reads its own profile at sign-in.
+  const sameSession = () => epoch === engine.epoch && generation === getSessionGeneration();
   for (const listener of [...engine.accessListeners]) {
     try {
-      if (!(await listener())) engine.accessChangeOwed = true;
+      if (!(await listener()) && sameSession()) engine.accessChangeOwed = true;
     } catch (error) {
-      engine.accessChangeOwed = true;
+      if (sameSession()) engine.accessChangeOwed = true;
       logger.warn('A listener of an access change failed', loggableError(error));
     }
   }
