@@ -147,7 +147,8 @@ export function HoldingListScreen() {
 
   return (
     <View testID={loaded ? 'holding-screen' : undefined} style={styles.screen}>
-      <Stack.Screen options={{ title: tr('offline.holding.title'), headerLeft: () => <HeaderBackButton /> }} />
+      {/* The root stack hides headers unless a screen asks for its own. */}
+      <Stack.Screen options={{ title: tr('offline.holding.title'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }} />
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       {loaded ? (
         <Text testID="holding-list-note" style={styles.note}>
