@@ -3,9 +3,9 @@
  * supervisor or administrator, oldest first, each item that follows another directly under it. It needs the server: offline it
  * says so (Part 2) and asks for nothing. A row opens the item.
  */
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useFocusEffect } from 'expo-router';
 import { FlashList } from '@shopify/flash-list';
 import { useQuery } from '@tanstack/react-query';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
@@ -24,6 +24,7 @@ import type { ThemeTokens } from '@/theme/tokens';
 import { formatLoadedAt } from '@/utils/formatters';
 import { getHeldItems, type HeldListRow } from './holdingApi';
 import { describeReason } from './heldReason';
+import { heldNeedingDecision, subscribeHeldRows } from './heldRows';
 import { heldWhatText } from './heldWhat';
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -89,7 +90,19 @@ export function HoldingListScreen() {
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
   const offline = useCopyOffline();
-  const query = useQuery({ queryKey: queryKeys.holding.list(), queryFn: getHeldItems, enabled: !offline, retry: false });
+  // WH-568: the list is read every time it opens or comes back into view, and again when the held count of the strip and the bar
+  // changes, so it never shows an older answer than they do (it used to keep an answer for the app's 5-minute default).
+  const query = useQuery({ queryKey: queryKeys.holding.list(), queryFn: getHeldItems, enabled: !offline, retry: false, staleTime: 0 });
+  const heldCount = useSyncExternalStore(subscribeHeldRows, heldNeedingDecision, heldNeedingDecision);
+  const { refetch } = query;
+  const reread = useCallback(() => {
+    // A read already running is joined, not started again.
+    if (!offline) void refetch({ cancelRefetch: false });
+  }, [offline, refetch]);
+  useFocusEffect(reread);
+  useEffect(() => {
+    reread();
+  }, [heldCount, reread]);
   const rows = useMemo(() => query.data ?? [], [query.data]);
   const open = useCallback((id: string) => router.push(`/held-item/${id}`), []);
 
