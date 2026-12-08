@@ -11,7 +11,7 @@ import { Stack, useIsFocused } from 'expo-router';
 import { Button } from '@/components/ui/Button';
 import { FormSaveBar } from '@/components/ui/FormSaveBar';
 import { Input } from '@/components/ui/Input';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -143,7 +143,7 @@ export default function AccountantExportScreen() {
           title: tr('settings.accountantExport.title'),
           headerShown: true,
           headerTitleAlign: 'center',
-          headerLeft: () => <HeaderBackButton />,
+          ...headerBackOptions,
         }}
       />
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />

@@ -44,7 +44,7 @@ import {
   DEFAULT_ITEM_FILTERS,
 } from '@/types/item.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { MasterListHeader } from '@/components/common/MasterListHeader';
 import { railKey, railLetters, sortForRail } from '@/features/customer/railKey';
 import { AlphabeticalRail } from '@/features/customer/AlphabeticalRail';
@@ -736,9 +736,7 @@ export default function ItemsScreen() {
           headerShadowVisible: false,
           headerTintColor: t.brand.tint,
           headerTitleAlign: 'center',
-          headerLeft: () => (
-            <HeaderBackButton />
-          ),
+          ...headerBackOptions,
           headerTitle: () => (
             <View style={styles.titleContainer} accessible accessibilityRole="header">
               <Text style={styles.headerTitle}>{tr('common.items')}</Text>

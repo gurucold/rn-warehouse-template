@@ -17,7 +17,7 @@ import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { ListSkeletonCard } from '@/components/list/ListSkeletonCard';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { historyPath, knownDeactivated } from '@/features/item-pricing/contract';
 import { rateRights } from '@/features/item-pricing/rateRights';
 import { dateText, todayDay } from '@/features/item-pricing/rateText';
@@ -136,7 +136,7 @@ export default function CustomerRatePage() {
               <Text style={styles.subtitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>{itemTitle}</Text>
             </View>
           ),
-          headerLeft: () => <HeaderBackButton />,
+          ...headerBackOptions,
           headerRight: () =>
             rights.canSeeChanges && itemRates ? (
               <Button

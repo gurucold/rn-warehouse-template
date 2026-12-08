@@ -10,7 +10,7 @@ import { FlashList } from '@shopify/flash-list';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { holdingOn, moveOtherPersonToHolding } from '@/features/holding/handOver';
 import { useIsOffline } from '@/hooks/useNetworkStatus';
@@ -262,7 +262,7 @@ export function UnsentItemsScreen() {
 
   return (
     <View testID="unsent-screen" style={styles.screen}>
-      <Stack.Screen options={{ title: tr('offline.unsent.title'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }} />
+      <Stack.Screen options={{ title: tr('offline.unsent.title'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }} />
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       <FlashList
         data={entries}

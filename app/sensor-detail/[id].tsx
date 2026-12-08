@@ -31,7 +31,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { KeyValueCell } from '@/components/fiori/KeyValueCell';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { DetailSkeleton } from '@/components/skeletons/DetailSkeleton';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
@@ -571,7 +571,7 @@ const SensorDetailScreen: React.FC = () => {
             ) : null}
           </View>
         ),
-        headerLeft: () => <HeaderBackButton />,
+        ...headerBackOptions,
         headerRight: () =>
           device ? (
             <View style={styles.headerActions}>

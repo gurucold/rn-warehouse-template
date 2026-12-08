@@ -23,7 +23,7 @@ import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { ReportEmptyState } from '@/components/reports/ReportEmptyState';
 import { DetailSkeleton } from '@/components/skeletons/DetailSkeleton';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { ScreenNeedsConnection } from '@/features/phone-copy/components/ScreenNeedsConnection';
 import { syncNow } from '@/features/phone-copy/syncEngine';
 import { useCopyOffline } from '@/features/phone-copy/useCopyOffline';
@@ -241,7 +241,7 @@ function OwnHeldItem() {
   const tokens = useTokens();
   return (
     <View testID="held-item-screen" style={styles.screen}>
-      <Stack.Screen options={{ title: tr('offline.holding.itemTitle'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }} />
+      <Stack.Screen options={{ title: tr('offline.holding.itemTitle'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }} />
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       <OwnHeldFacts canDecide={false} />
     </View>
@@ -595,7 +595,7 @@ function ManagerHeldItem({ own }: { own: boolean }) {
 
   return (
     <View testID={loaded ? 'held-item-screen' : undefined} style={styles.screen}>
-      <Stack.Screen options={{ title: tr('offline.holding.itemTitle'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }} />
+      <Stack.Screen options={{ title: tr('offline.holding.itemTitle'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }} />
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       {body}
     </View>

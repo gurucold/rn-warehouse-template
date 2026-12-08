@@ -13,7 +13,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { ReportEmptyState } from '@/components/reports';
 import { FormSaveBar } from '@/components/ui/FormSaveBar';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { Input } from '@/components/ui/Input';
 import { invalidateSensorQueries } from '@/features/sensors/sensorQueries';
 import {
@@ -170,7 +170,7 @@ const SensorEditScreen: React.FC = () => {
 
   const header = (
     <Stack.Screen
-      options={{ title: tr('sensors.edit.title'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }}
+      options={{ title: tr('sensors.edit.title'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }}
     />
   );
 

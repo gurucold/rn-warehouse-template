@@ -11,7 +11,7 @@ import { View } from 'react-native';
 import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { ItemOverviewTab } from '@/components/item-details/ItemOverviewTab';
 import { ItemTabNavigator, type ItemTabKey } from '@/components/item-details/ItemTabNavigator';
 import { ItemPricingTab } from '@/features/item-pricing/components/ItemPricingTab';
@@ -201,7 +201,7 @@ export default function ItemPage() {
                 {shown.name}
               </RefreshableText>
             ) : null,
-          headerLeft: () => <HeaderBackButton />,
+          ...headerBackOptions,
           headerRight: () =>
             shown ? (
               <Button

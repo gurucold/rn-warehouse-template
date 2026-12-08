@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { FormSaveBar } from '@/components/ui/FormSaveBar';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RefreshableText } from '@/components/lists/RefreshableText';
@@ -198,7 +198,7 @@ export default function ChargingScreen() {
         title: tr('charging.screen.title'),
         headerShown: true,
         headerTitleAlign: 'center',
-        headerLeft: () => <HeaderBackButton />,
+        ...headerBackOptions,
       }}
     />
   );

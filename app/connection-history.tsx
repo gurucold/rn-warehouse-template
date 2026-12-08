@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { ListSkeletonCard } from '@/components/list/ListSkeletonCard';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { SettingsSection } from '@/features/settings/components/SettingsList';
 import { useAppSelector } from '@/store/hooks';
@@ -79,7 +79,7 @@ export default function ConnectionHistoryScreen() {
       options={{
         headerShown: true,
         title: tr('connectionHistory.title'),
-        headerLeft: () => <HeaderBackButton />,
+        ...headerBackOptions,
       }}
     />
   );
