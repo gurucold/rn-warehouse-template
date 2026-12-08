@@ -12,6 +12,7 @@ import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { Button } from '@/components/ui/Button';
 import { headerBackOptions } from '@/components/ui/headerBackOptions';
+import { headerRightOptions } from '@/components/ui/headerRightOptions';
 import { ItemOverviewTab } from '@/components/item-details/ItemOverviewTab';
 import { ItemTabNavigator, type ItemTabKey } from '@/components/item-details/ItemTabNavigator';
 import { ItemPricingTab } from '@/features/item-pricing/components/ItemPricingTab';
@@ -202,7 +203,7 @@ export default function ItemPage() {
               </RefreshableText>
             ) : null,
           ...headerBackOptions,
-          headerRight: () =>
+          ...headerRightOptions(() =>
             shown ? (
               <Button
                 type="tertiary"
@@ -214,7 +215,7 @@ export default function ItemPage() {
               >
                 {tr('common.edit')}
               </Button>
-            ) : null,
+            ) : null),
         }}
       />
 

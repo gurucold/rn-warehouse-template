@@ -13,6 +13,7 @@ import { ChangeLogService } from '@/services/change-log-service';
 import type { ChangeLogEntry, ChangeLogAnalytics, CustomerSummary } from '@/types/order.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { headerBackOptions } from '@/components/ui/headerBackOptions';
+import { headerRightOptions } from '@/components/ui/headerRightOptions';
 import { iconSize, radius, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { getOrderScreenCustomer } from '@/services/order-service';
 import { needsConnectionLabel, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
@@ -250,7 +251,7 @@ function CustomerOrderScreenOnline() {
             </View>
           ),
         ...headerBackOptions,
-        headerRight: () =>
+        ...headerRightOptions(() =>
           loading ? null : (
             <View style={styles.headerActions}>
               <Pressable
@@ -276,7 +277,7 @@ function CustomerOrderScreenOnline() {
                 <Icon name="plus" size={iconSize.lg} color={businessDeleted || needsConnection ? t.text.disabled : t.brand.tint} />
               </Pressable>
             </View>
-          ),
+          )),
       }}
     />
   );

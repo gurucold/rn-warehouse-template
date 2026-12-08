@@ -14,6 +14,7 @@ import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { Button } from '@/components/ui/Button';
 import { headerBackOptions } from '@/components/ui/headerBackOptions';
+import { headerRightOptions } from '@/components/ui/headerRightOptions';
 import { CustomerOverviewTab } from '@/components/customer-details/CustomerOverviewTab';
 import { CustomerTabNavigator, type CustomerTabKey } from '@/components/customer-details/CustomerTabNavigator';
 import { CustomerPricingTab } from '@/features/item-pricing/components/CustomerPricingTab';
@@ -183,7 +184,7 @@ export default function CustomerPage() {
               </RefreshableText>
             ) : null,
           ...headerBackOptions,
-          headerRight: () =>
+          ...headerRightOptions(() =>
             shown ? (
               <Button
                 type="tertiary"
@@ -195,7 +196,7 @@ export default function CustomerPage() {
               >
                 {tr('common.edit')}
               </Button>
-            ) : null,
+            ) : null),
         }}
       />
 
