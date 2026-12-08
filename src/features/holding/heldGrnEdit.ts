@@ -70,7 +70,9 @@ function applyHeader(body: GrnEditBody, header: GRNHeaderData, items: GRNItemDat
     next.customer_id = named?.id ?? '';
     next.customer_name = named?.name ?? '';
   }
-  if (changes.sender) {
+  // WH-571: choosing the customer also sets the sender, so a sender held with a customer change left out goes with it (the server's shows).
+  const senderDropped = !!changes.customer_id && customerLocked;
+  if (changes.sender && !senderDropped) {
     const named = namedOf(changes.sender.to);
     next.sender_id = named?.id ?? '';
     next.sender_name = named?.name ?? '';
