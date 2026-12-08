@@ -102,6 +102,8 @@ import { GuardedScreen, useRootRouteGuard } from '@/navigation/RouteGuard';
 import { REPORTS } from '@/features/reports/reportRegistry';
 import { t as translate } from '@/i18n';
 import { holdWritesUntilRoleReread, initializeAuth } from '@/store/slices/authSlice';
+import { rereadProfileAfterAccessChange } from '@/store/accessChangeReread';
+import { subscribeAccessChanged } from '@/features/phone-copy/syncEngine';
 import { logout } from '@/store/slices/authSlice';
 import { clearSessionScopedState } from '@/store/sessionScopedState';
 import { sweepSharedDocuments } from '@/utils/shareDocument';
@@ -900,6 +902,9 @@ function BootstrapApp() {
     // Whenever the server gave no answer and the role is unconfirmed, the open session's writes wait for it to be
     // read again (WH-353). Installed before the verifier below, which is what marks it on a return to the front.
     const stopRoleHold = onRoleUnconfirmed(() => store.dispatch(holdWritesUntilRoleReread()));
+    // When the server says the person's access changed, their customers are read again, so the lists ask for the
+    // customers the account holds now and not the ones it held at start (WH-562).
+    const stopAccessReread = subscribeAccessChanged(() => store.dispatch(rereadProfileAfterAccessChange()));
     const unsubscribe = onOperatorServerChange(() => { void retryBootstrap(); });
     const removeVerifier = operatorResumeGate.installVerifier(async current => {
       const run = bootstrapRun.current;
@@ -932,7 +937,7 @@ function BootstrapApp() {
     });
     return () => {
       bootstrapRun.current += 1;
-      lifecycle.remove(); removeVerifier(); unsubscribe(); stopLanCheck(); stopRoleHold(); operatorResumeGate.suspend();
+      lifecycle.remove(); removeVerifier(); unsubscribe(); stopLanCheck(); stopRoleHold(); stopAccessReread(); operatorResumeGate.suspend();
     };
   }, [bootstrapApp, retryBootstrap]);
 
