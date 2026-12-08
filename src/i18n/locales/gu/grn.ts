@@ -130,6 +130,8 @@ export const grn: Translation<typeof source> = {
     lockedDispatched: 'નંગ, આઇટમ અને પેકિંગ લૉક છે',
     // Draft for the owner's wording review (2026-10-20).
     lockedInvoiced: 'નંગ, આઇટમ, પેકિંગ અને વજન લૉક છે',
+    // WH-566, Design 7.11i.
+    lockedDispatchedQtyOpen: 'આઇટમ અને પેકિંગ લૉક છે',
     weightInputLabel: 'દરેકનું વજન, કિલોમાં',
     weightUnit: 'કિલો',
     floor: 'માળ',
