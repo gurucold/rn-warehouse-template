@@ -257,6 +257,32 @@ describe('Dispatch list table: the GRN cell opens the GRN', () => {
     await open({ grn_id: 'grn-77' }, undefined);
     expect(link()).toHaveLength(0);
   });
+
+  it('renders plain text with no Open GRN action when can_open_grn is false, and stays tappable for true and omitted (WH-551)', async () => {
+    const onViewGRN = jest.fn();
+    await open({ grn_id: 'grn-77', can_open_grn: false }, onViewGRN);
+    expect(link()).toHaveLength(0);
+    const closedRow = screen.getByTestId('d1-item-g1-0');
+    expect(closedRow.props.accessibilityActions).toBeUndefined();
+    const grnText = screen.getByText('RV15001/5', { includeHiddenElements: true });
+    await userEvent.press(grnText);
+    await fireEvent(closedRow, 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
+    expect(onViewGRN).not.toHaveBeenCalled();
+
+    await screen.unmount();
+    await open({ grn_id: 'grn-78', can_open_grn: true }, onViewGRN);
+    expect(link()).toHaveLength(1);
+    expect(screen.getByTestId('d1-item-g1-0').props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }]);
+    await userEvent.press(link()[0]);
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-78');
+
+    await screen.unmount();
+    await open({ grn_id: 'grn-79' }, onViewGRN);
+    expect(link()).toHaveLength(1);
+    expect(screen.getByTestId('d1-item-g1-0').props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }]);
+    await userEvent.press(link()[0]);
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-79');
+  });
 });
 
 describe('Dispatch card lines: figures and long marks (phone run GL, 2026-10-18)', () => {

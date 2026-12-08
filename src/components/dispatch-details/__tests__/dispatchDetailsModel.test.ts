@@ -14,7 +14,7 @@ import type { RpcDispatchItemDetails } from '@/types/rpc-canonical.types';
 type Over = {
   id?: string;
   qty?: number;
-  grn?: { id: string | null; gr_no: string | null; date: string | null } | null;
+  grn?: { id: string | null; gr_no: string | null; date: string | null; can_open?: boolean } | null;
   topGrnId?: string | null;
   lot?: Partial<NonNullable<RpcDispatchItemDetails['grn_item_details']>> | null;
   itemName?: string | null;
@@ -101,6 +101,21 @@ describe('mapDispatchItems', () => {
     const rows = mapDispatchItems([line({ id: '' }), line({ id: '' })], 'Unknown Item');
     expect(new Set(rows.map((r) => r.id)).size).toBe(2);
   });
+
+  it('preserves grn_details.can_open (false, true, or omitted for older backend)', () => {
+    const rows = mapDispatchItems(
+      [
+        line({ id: 'a', grn: { id: 'g-1', gr_no: '0001', date: '2026-10-15', can_open: false } }),
+        line({ id: 'b', grn: { id: 'g-2', gr_no: '0002', date: '2026-10-15', can_open: true } }),
+        line({ id: 'c', grn: { id: 'g-3', gr_no: '0003', date: '2026-10-15' } }),
+      ],
+      'Unknown Item'
+    );
+    expect(rows[0].can_open_grn).toBe(false);
+    expect(rows[1].can_open_grn).toBe(true);
+    expect(rows[2].can_open_grn).toBeUndefined();
+    expect('can_open_grn' in rows[2]).toBe(false);
+  });
 });
 
 describe('groupBySourceGrn', () => {
@@ -145,6 +160,27 @@ describe('groupBySourceGrn', () => {
       ['line:a', null, 1],
       ['line:b', null, 1],
     ]);
+  });
+
+  it('preserves can_open_grn (false overrides true/omitted, true stays true, omitted stays undefined)', () => {
+    const groups = groupBySourceGrn(
+      mapDispatchItems(
+        [
+          line({ id: 'a1', grn: { id: 'g-closed', gr_no: '0001', date: '2026-10-15', can_open: true } }),
+          line({ id: 'a2', grn: { id: 'g-closed', gr_no: '0001', date: '2026-10-15', can_open: false } }),
+          line({ id: 'b1', grn: { id: 'g-open', gr_no: '0002', date: '2026-10-15', can_open: true } }),
+          line({ id: 'b2', grn: { id: 'g-open', gr_no: '0002', date: '2026-10-15' } }),
+          line({ id: 'c1', grn: { id: 'g-legacy', gr_no: '0003', date: '2026-10-15' } }),
+        ],
+        'Unknown Item'
+      )
+    );
+    expect(groups.map((g) => [g.key, g.can_open_grn])).toEqual([
+      ['g-closed', false],
+      ['g-open', true],
+      ['g-legacy', undefined],
+    ]);
+    expect('can_open_grn' in groups[2]).toBe(false);
   });
 });
 

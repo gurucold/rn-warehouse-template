@@ -557,6 +557,51 @@ describe('dispatch activity, one customer', () => {
     expect(report.texts()).not.toContain('Garlic');
   });
 
+  it('renders items with can_open_grn === false as plain text (no chevron/hint/push), while true and omitted open /grn-details (WH-551)', async () => {
+    mockParams = GREEN;
+    customerActivity.mockResolvedValue({
+      success: true,
+      message: '',
+      data: {
+        summary: { total_dispatches: 1, total_quantity: 60 },
+        dispatches: [
+          dispatch('d1', 'DD0010', '2026-10-12', 60, 'Asha Example', 0, [
+            item('Garlic', { qty: 10, source_grn: 'A0010', source_grn_id: 'g-closed', can_open_grn: false }),
+            item('Cumin', { qty: 20, source_grn: 'A0011', source_grn_id: 'g-open', can_open_grn: true }),
+            item('Turmeric', { qty: 30, source_grn: 'A0012', source_grn_id: 'g-legacy' }),
+          ]),
+        ],
+      },
+    } as never);
+    const report = await open(makeStore());
+    await report.press('Dispatch DD0010, 12 Oct 2026, Asha Example, 60 bags');
+
+    // can_open_grn === false: plain accessible View, no button role, no chevron, no hint, tap does not push
+    expect(report.has('Garlic, 10 bags, GRN A0010')).toBe(false);
+    const closedItem = screen.getByLabelText('Garlic, 10 bags, GRN A0010');
+    expect(closedItem.props.accessibilityRole).toBeUndefined();
+    expect(closedItem.props.accessibilityHint).toBeUndefined();
+    expect(closedItem.queryAll(node => node.type === 'Icon' && node.props.name === 'chevron-right')).toEqual([]);
+    await userEvent.press(screen.getByText('Garlic'));
+    expect(mockRouterPush).not.toHaveBeenCalled();
+
+    // can_open_grn === true: button with chevron, hint, pushes /grn-details/g-open
+    const openItem = report.control('Cumin, 20 bags, GRN A0011');
+    expect(openItem.props.accessibilityRole).toBe('button');
+    expect(openItem.props.accessibilityHint).toBeTruthy();
+    expect(openItem.queryAll(node => node.type === 'Icon' && node.props.name === 'chevron-right')).toHaveLength(1);
+    await report.press('Cumin, 20 bags, GRN A0011');
+    expect(mockRouterPush).toHaveBeenLastCalledWith('/grn-details/g-open');
+
+    // can_open_grn omitted (older server): remains tappable and pushes /grn-details/g-legacy
+    const legacyItem = report.control('Turmeric, 30 bags, GRN A0012');
+    expect(legacyItem.props.accessibilityRole).toBe('button');
+    expect(legacyItem.props.accessibilityHint).toBeTruthy();
+    expect(legacyItem.queryAll(node => node.type === 'Icon' && node.props.name === 'chevron-right')).toHaveLength(1);
+    await report.press('Turmeric, 30 bags, GRN A0012');
+    expect(mockRouterPush).toHaveBeenLastCalledWith('/grn-details/g-legacy');
+  });
+
   it('a customer account with one customer: that customer at once, and again for a new period; never the list', async () => {
     const account = { userProfile: { id: 'user-a', role: 'customer', assignedCustomerIds: ['c1'], assignedCustomers: [{ id: 'c1', name: 'Green Valley Traders', active: true }] } };
     const report = await open(makeStore(account));
