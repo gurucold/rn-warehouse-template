@@ -215,6 +215,11 @@ function useItemColumns({ stacked, grnWidth, bagsWidth, packaging, onViewGRN }: 
               <>
                 <Text style={styles.primary}>{item.item_name}</Text>
                 {weight !== null ? <Text style={styles.secondary}>{nb(weight)}</Text> : null}
+                {item.goods_of ? (
+                  <Text style={styles.secondary} testID={`dispatch-details-goods-of-${item.id}`}>
+                    {tr('dispatch.items.goodsOf', { owner: item.goods_of })}
+                  </Text>
+                ) : null}
                 {stacked ? (
                   <View style={own.stackedGrn}>
                     <GrnCell item={item} stacked onViewGRN={onViewGRN} />
@@ -330,7 +335,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         const item = row.original;
         const weight = formatWeightEach(item.weight);
         return tr('dispatch.details.table.itemRowLabel', {
-          item: item.item_name,
+          item: item.goods_of ? `${item.item_name}, ${tr('dispatch.items.goodsOfSpoken', { owner: item.goods_of })}` : item.item_name,
           details: weight ? `, ${weight}` : '',
           source: sourceSpoken(item),
           bags: bags(item.dispatch_quantity, item.packaging),

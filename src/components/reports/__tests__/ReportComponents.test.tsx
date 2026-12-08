@@ -3,6 +3,7 @@ import { render as renderScreen, screen, userEvent, within } from '@testing-libr
 import type { TestInstance } from 'test-renderer';
 import { Dimensions, StyleSheet } from 'react-native';
 import { setLanguage } from '@/i18n';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 import { BRANDS, fontWeight, getTokens, space, type Brand, type Mode } from '@/theme/tokens';
 import { KPIGrid } from '../KPIGrid';
 import { KPICard } from '../KPICard';
@@ -119,6 +120,11 @@ describe.each(THEMES)('report components in %s %s', (brand, mode) => {
     expect(ofType('Icon').every(node => node.props.color === t.brand.tint)).toBe(true);
     await user.press(screen.getByRole('button', { name: 'Share stock PDF' }));
     expect(onShare).toHaveBeenCalled();
+  });
+
+  it('header title allows two lines and takes the width between the sides (WH-535)', async () => {
+    await render(brand, mode, <ReportHeader title="Stock summary" subtitle="All customers" />);
+    expectTwoLineTitle('Stock summary', 'container');
   });
 
   it('empty and error states use the hero icon colours and offer the action', async () => {

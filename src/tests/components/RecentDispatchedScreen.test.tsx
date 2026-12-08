@@ -4,6 +4,8 @@
  * dispatch. For administrators, supervisors and staff only.
  */
 import React from 'react';
+import { setLanguage } from '@/i18n';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -278,5 +280,21 @@ describe('screen-reader Refresh (WH-220)', () => {
     await fireEvent(target, 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
     expect(read.mock.calls.length).toBe(before + 1);
     expect(read).toHaveBeenLastCalledWith(20, 0);
+  });
+});
+
+describe('Recent dispatches header title (WH-535)', () => {
+  it.each([
+    ['English', 'en', 'Recently dispatched'],
+    ['Gujarati', 'gu', 'તાજેતરની જાવક'],
+  ] as const)('allows two lines in %s, in a column that takes the width beside Back', async (_name, language, title) => {
+    setLanguage(language);
+    try {
+      serve(3);
+      await open();
+      expectTwoLineTitle(title, 'container');
+    } finally {
+      setLanguage('en');
+    }
   });
 });

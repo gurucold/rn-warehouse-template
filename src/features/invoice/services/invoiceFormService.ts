@@ -82,16 +82,6 @@ const isOneTime = (pricingMode: unknown): boolean => String(pricingMode ?? '').t
 
 type RpcClient = Awaited<ReturnType<typeof getAuthenticatedClient>>;
 
-/**
- * WH-511: `other_customer_dispatches` of the invoice form's preview: how many of the GRN's dispatches not billed yet went to
- * another customer (the server leaves their lines out). 0 when there are none, or the server does not send it.
- */
-function otherCustomerDispatchesOf(answer: unknown): number {
-  if (typeof answer !== 'object' || answer === null || !('other_customer_dispatches' in answer)) return 0;
-  const count = answer.other_customer_dispatches;
-  return typeof count === 'number' && Number.isInteger(count) && count > 0 ? count : 0;
-}
-
 /** A money value the server sent, as a number; null when it sent none. */
 function serverAmount(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -570,9 +560,6 @@ export const loadInvoiceFormData = async (
       'MONTHLY';
     const isOneTimeCharge = isOneTime(rawPricingMode);
 
-    // WH-511: the GRN's dispatches to another customer, whose lines the server left out (absent from an older server).
-    const otherCustomerDispatches = otherCustomerDispatchesOf(responseData);
-
     // Transform header to mobile format
     const header = {
       customer_id: headerData.customer_id,
@@ -580,9 +567,7 @@ export const loadInvoiceFormData = async (
       gr_id: headerData.grn_id,
       gr_no: headerData.grn_no,
       one_time_charge: isOneTimeCharge,
-      ...(rule ? { charging: rule } : {}),
-      ...(otherCustomerDispatches > 0 ? { other_customer_dispatches: otherCustomerDispatches } : {}),
-    };
+      ...(rule ? { charging: rule } : {}),    };
 
     // Transform items to include temp_id and mobile-specific fields
     // Backend uses snake_case exclusively for all field names

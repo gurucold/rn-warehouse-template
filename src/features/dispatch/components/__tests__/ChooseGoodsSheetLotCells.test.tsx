@@ -6,7 +6,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
-import { getCustomerGRNsWithStock, getGRNDetailByNumber, getGRNPrefixesWithStock } from '@/features/dispatch/services/grnDetailService';
+import { getCustomerGRNsWithStock, getGRNDetailById, getGRNPrefixesWithStock } from '@/features/dispatch/services/grnDetailService';
 import { setLanguage } from '@/i18n';
 
 jest.mock('@/store/hooks', () => ({
@@ -27,7 +27,7 @@ jest.mock('@/hooks/useBelowCopyBar', () => ({
 }));
 jest.mock('@/features/dispatch/services/grnDetailService', () => ({
   getCustomerGRNsWithStock: jest.fn(),
-  getGRNDetailByNumber: jest.fn(),
+  getGRNDetailById: jest.fn(),
   getGRNPrefixesWithStock: jest.fn(),
   searchGRNNumbers: jest.fn(),
 }));
@@ -45,7 +45,7 @@ const BARE = {
 const open = async (lots: unknown[]) => {
   jest.mocked(getCustomerGRNsWithStock).mockResolvedValue([GRN] as never);
   jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'A', count: 1 }] as never);
-  jest.mocked(getGRNDetailByNumber).mockResolvedValue({
+  jest.mocked(getGRNDetailById).mockResolvedValue({
     success: true,
     data: { grn: { id: 'g1', gr_no: 'A0298', date: '2026-11-16', customer_id: 'c1', customer_name: 'Fictional Traders' }, items: lots },
   } as never);

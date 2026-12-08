@@ -1,6 +1,6 @@
 /** Gujarati text: central. Follows docs/GUJARATI_GLOSSARY.md. A draft for the owner's wording review. */
 import type { central as source } from '../en/central';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const central: Translation<typeof source> = {
   signIn: {
@@ -106,18 +106,20 @@ export const central: Translation<typeof source> = {
       'આ ફોનમાં સુરક્ષિત રીતે સાચવેલું ઍસોસિએશનનું તમારું લૉગિન કાઢી શકાયું નથી. ઍપ બંધ કરીને ફરી ખોલો અને બીજું કોઈ આ ફોન વાપરે તે પહેલાં તપાસો કે તમે લૉગઆઉટ થઈ ગયા છો.',
   },
   leave: {
-    action: 'આ કોલ્ડ સ્ટોરેજમાંથી નીકળો',
-    subtitle: '{{facility}}માંથી નીકળીને મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. ઍસોસિએશનમાં તમારું લૉગિન ચાલુ રહેશે.',
-    subtitleNoName: 'મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. ઍસોસિએશનમાં તમારું લૉગિન ચાલુ રહેશે.',
-    confirmTitle: '{{facility}}માંથી નીકળવું છે?',
-    confirmTitleNoName: 'આ કોલ્ડ સ્ટોરેજમાંથી નીકળવું છે?',
+    action: 'કોલ્ડ સ્ટોરેજ બદલો',
+    subtitle:
+      'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. {{facility}} તમારી યાદીમાં રહેશે; ફરી ખોલો ત્યાં સુધી તેની માહિતી આ ફોનમાંથી નીકળી જશે.',
+    subtitleNoName: 'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. ફરી ખોલો ત્યાં સુધી આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાંથી નીકળી જશે.',
+    confirmTitle: 'કોલ્ડ સ્ટોરેજ બદલવું છે?',
     confirmMessage:
-      'સાચવ્યા વગરના ફૉર્મ જતા રહેશે. ઍસોસિએશનમાં તમારું લૉગિન ચાલુ રહેશે અને તમે આ કોલ્ડ સ્ટોરેજ મારાં કોલ્ડ સ્ટોરેજમાંથી ફરી ખોલી શકો છો.',
-    confirmAction: 'નીકળો',
+      '{{facility}}ની માહિતી આ ફોનમાંથી નીકળી જશે. મારાં કોલ્ડ સ્ટોરેજમાંથી ફરી ખોલવા કનેક્શન જોઈએ, અને માહિતી ફરી લોડ થશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.',
+    confirmMessageNoName:
+      'આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાંથી નીકળી જશે. મારાં કોલ્ડ સ્ટોરેજમાંથી ફરી ખોલવા કનેક્શન જોઈએ, અને માહિતી ફરી લોડ થશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.',
+    confirmAction: 'બદલો',
     // Draft for the owner's wording review (Settings, Profile and Account review, 2026-10-20).
     saveInFlight: 'એક ફેરફાર હજુ સચવાઈ રહ્યો છે. થોડી સેકન્ડ રાહ જુઓ, પછી ફરી પ્રયાસ કરો.',
     thisFacility: 'આ કોલ્ડ સ્ટોરેજ',
-    leftTitle: '{{facility}}માંથી નીકળી ગયા',
+    leftTitle: '{{facility}} બંધ કર્યું',
     signedOutTitle: 'લૉગઆઉટ થયું',
     accountDeletedTitle: 'તમારું ખાતું કાઢી નાખ્યું', // Draft for the owner's wording review
     cleanupFailed: '{{facility}}નો કેટલોક ડેટા આ ફોનમાંથી કાઢી શકાયો નથી. બીજું કોઈ વાપરે તે પહેલાં ઍપ ફરી શરૂ કરો.',

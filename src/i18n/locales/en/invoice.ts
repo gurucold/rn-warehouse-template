@@ -160,11 +160,6 @@ export const invoice = {
     colQty: 'Qty',
     // Under the heading of the line table, which scrolls sideways (owner decision 2026-10-19).
     swipeHint: 'Swipe the table sideways to see more',
-    // WH-511 (Design): at the top of the step when some of the GRN's dispatches went to another customer. {{count}} is a count.
-    otherCustomerDispatches: {
-      one: '{{count}} dispatch from this GRN went to another customer and is not on this invoice.',
-      other: '{{count}} dispatches from this GRN went to another customer and are not on this invoice.',
-    },
     // Placeholder of an (all lines) field when the lines do not all have the same rate.
     mixed: 'Mixed',
     allDispatches: 'All dispatches',

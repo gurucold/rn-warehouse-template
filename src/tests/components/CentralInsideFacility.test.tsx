@@ -1,5 +1,5 @@
 /**
- * Inside a facility with central login on: "Leave this facility" and "Sign out
+ * Inside a facility with central login on: "Switch facility" and "Sign out
  * of this phone" on Profile and account (moved there from Settings in WH-431), deletion
  * at this facility, the facility line of the facility's own sign-in screen, and
  * the waiting screen. With central login off each of them is as it was.
@@ -90,7 +90,8 @@ beforeEach(() => {
 
 /** The confirming button of the open dialog: the last one with that name. */
 const confirmButton = (label: string) => screen.getAllByRole('button', { name: label }).pop()!;
-const LEAVE_ROW = 'Leave this facility, Leave North Cold Store and return to My facilities. You stay signed in to the association.';
+const LEAVE_ROW =
+  'Switch facility, Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.';
 const PHONE_ROW = 'Sign out of this phone, Ends your association sign-in and this facility on this phone.';
 const SIGN_OUT_ROW = 'Sign out, Sign out of this facility on this phone.';
 const DELETE_BUTTON = 'Delete my account at North Cold Store';
@@ -108,7 +109,7 @@ describe('Settings leaves account actions to Profile and account (WH-431)', () =
   it.each([true, false])('shows no leave, sign-out, delete or change-server rows when central login is %s', async centralOn => {
     mockCentralOn = centralOn;
     await render(<SettingsScreen />);
-    for (const label of ['Leave this facility', 'Sign out of this phone', 'Sign out', 'Change warehouse server', /Delete my account/]) {
+    for (const label of ['Leave this facility', 'Switch facility', 'Sign out of this phone', 'Sign out', 'Change warehouse server', /Delete my account/]) {
       expect(screen.queryByText(label, { includeHiddenElements: true })).not.toBeOnTheScreen();
     }
   });
@@ -117,24 +118,26 @@ describe('Settings leaves account actions to Profile and account (WH-431)', () =
 describe('Profile with central login on', () => {
   const element = () => <ProfileScreen />;
 
-  it('offers "Leave this facility" with the facility and "Sign out of this phone", not a plain "Sign out"', async () => {
+  it('offers "Switch facility" with the facility and "Sign out of this phone", not a plain "Sign out"', async () => {
     await render(element());
-    expect(screen.getByText('Leave this facility')).toBeOnTheScreen();
-    expect(screen.getByText('Leave North Cold Store and return to My facilities. You stay signed in to the association.')).toBeOnTheScreen();
+    expect(screen.getByText('Switch facility')).toBeOnTheScreen();
+    expect(screen.getByText(
+      'Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.'
+    )).toBeOnTheScreen();
     expect(screen.getByText('Sign out of this phone')).toBeOnTheScreen();
     expect(screen.queryByText('Change warehouse server', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(screen.queryByText('Sign out of this facility on this phone.', { includeHiddenElements: true })).not.toBeOnTheScreen();
   });
 
-  it('"Leave this facility" asks first, then leaves through the shared cleanup; the association sign-in stays', async () => {
+  it('"Switch facility" asks first, then leaves through the shared cleanup; the association sign-in stays', async () => {
     await render(element());
     await press(LEAVE_ROW);
-    expect(screen.getByText('Leave North Cold Store?')).toBeOnTheScreen();
+    expect(screen.getByText('Switch facility?')).toBeOnTheScreen();
     expect(screen.getByText(
-      'Unsaved forms are discarded. You stay signed in to the association and can open this facility again from My facilities.'
+      "North Cold Store's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
     )).toBeOnTheScreen();
     expect(leaveFacility).not.toHaveBeenCalled();
-    await userEvent.press(confirmButton('Leave'));
+    await userEvent.press(confirmButton('Switch'));
     expect(leaveFacility).toHaveBeenCalledTimes(1);
     expect(leaveFacility).toHaveBeenCalledWith(mockDispatch);
     expect(signOutEverywhere).not.toHaveBeenCalled();
@@ -149,7 +152,7 @@ describe('Profile with central login on', () => {
     jest.mocked(leaveFacility).mockResolvedValue('busy');
     await render(element());
     await press(LEAVE_ROW);
-    await userEvent.press(confirmButton('Leave'));
+    await userEvent.press(confirmButton('Switch'));
     expect(alerts()[0]).toEqual(['Operation in progress', 'A save is still being sent. Wait a few seconds, then try again.']);
   });
 

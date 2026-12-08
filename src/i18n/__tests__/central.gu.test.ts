@@ -3,9 +3,11 @@
  * sentences with a facility name or a wait, identifiers that keep 0-9, and the
  * words the glossary fixes.
  */
-import { localizeDigits, setLanguage, t } from '..';
+import { localizeDigits, setLanguage, t, type TranslationKey } from '..';
 import { central as english } from '../locales/en/central';
 import { central as gujarati } from '../locales/gu/central';
+import { offline as englishOffline } from '../locales/en/offline';
+import { offline as gujaratiOffline } from '../locales/gu/offline';
 
 afterEach(() => setLanguage('en'));
 
@@ -57,7 +59,72 @@ describe('central login in Gujarati', () => {
     expect(t('central.open.revoked', { facility: 'North Cold Store' }, 'gu')).toBe(
       'North Cold Storeએ તમારી મંજૂરી પાછી લઈ લીધી છે. આ ભૂલ લાગતી હોય તો કોલ્ડ સ્ટોરેજના એડમિનનો સંપર્ક કરો.'
     );
-    expect(t('central.leave.confirmTitle', { facility: 'North Cold Store' }, 'gu')).toBe('North Cold Storeમાંથી નીકળવું છે?');
+    expect(t('central.leave.confirmTitle', { facility: 'North Cold Store' }, 'gu')).toBe('કોલ્ડ સ્ટોરેજ બદલવું છે?');
+  });
+
+  describe('Switch facility (WH-435)', () => {
+    const facility = { facility: 'North Cold Store' };
+    const gu = (key: TranslationKey, values?: Record<string, string>) => t(key, values, 'gu');
+
+    it('words the row, question and button in Gujarati as Design wrote them', () => {
+      expect(gu('central.leave.action')).toBe('કોલ્ડ સ્ટોરેજ બદલો');
+      expect(gu('central.leave.confirmTitle')).toBe('કોલ્ડ સ્ટોરેજ બદલવું છે?');
+      expect(gu('central.leave.confirmAction')).toBe('બદલો');
+      expect(gu('central.leave.leftTitle', facility)).toBe('North Cold Store બંધ કર્યું');
+      expect(gu('offline.refuse.switchTitle')).toBe('હજુ કોલ્ડ સ્ટોરેજ બદલી શકાય નહીં');
+    });
+
+    it('says in Gujarati what the switch costs, with the facility name and without it', () => {
+      expect(gu('central.leave.subtitle', facility)).toBe(
+        'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. North Cold Store તમારી યાદીમાં રહેશે; ફરી ખોલો ત્યાં સુધી તેની માહિતી આ ફોનમાંથી નીકળી જશે.'
+      );
+      expect(gu('central.leave.subtitleNoName')).toBe(
+        'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. ફરી ખોલો ત્યાં સુધી આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાંથી નીકળી જશે.'
+      );
+      expect(gu('central.leave.confirmMessage', facility)).toBe(
+        'North Cold Storeની માહિતી આ ફોનમાંથી નીકળી જશે. મારાં કોલ્ડ સ્ટોરેજમાંથી ફરી ખોલવા કનેક્શન જોઈએ, અને માહિતી ફરી લોડ થશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.'
+      );
+      expect(gu('central.leave.confirmMessageNoName')).toBe(
+        'આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાંથી નીકળી જશે. મારાં કોલ્ડ સ્ટોરેજમાંથી ફરી ખોલવા કનેક્શન જોઈએ, અને માહિતી ફરી લોડ થશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.'
+      );
+    });
+
+    it('says in English what the switch costs, with the facility name and without it', () => {
+      expect(t('central.leave.action')).toBe('Switch facility');
+      expect(t('central.leave.confirmTitle')).toBe('Switch facility?');
+      expect(t('central.leave.confirmAction')).toBe('Switch');
+      expect(t('central.leave.leftTitle', facility)).toBe('Closed North Cold Store');
+      expect(t('offline.refuse.switchTitle')).toBe("Can't switch facility yet");
+      expect(t('central.leave.subtitle', facility)).toBe(
+        'Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.'
+      );
+      expect(t('central.leave.subtitleNoName')).toBe(
+        'Go back to My facilities to open another one. This facility\'s records are removed from this phone until you open it again.'
+      );
+      expect(t('central.leave.confirmMessage', facility)).toBe(
+        "North Cold Store's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
+      );
+      expect(t('central.leave.confirmMessageNoName')).toBe(
+        "This facility's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
+      );
+    });
+
+    it('promises no code, no immediate opening and no work without a connection', () => {
+      for (const language of ['en', 'gu'] as const) {
+        const text = (['central.leave.subtitle', 'central.leave.subtitleNoName', 'central.leave.confirmMessage', 'central.leave.confirmMessageNoName'] as const).map(key => t(key, facility, language)).join(' ');
+        expect(text).not.toMatch(/at once|no code|without a connection/i);
+        expect(text).not.toContain('Unsaved forms are discarded');
+      }
+    });
+
+    it('no longer has the removed keys, in either language', () => {
+      for (const table of [english, gujarati]) {
+        expect(leaves(table).map(([key]) => key)).not.toContain('leave.confirmTitleNoName');
+      }
+      for (const table of [englishOffline, gujaratiOffline]) {
+        expect(leaves(table).map(([key]) => key)).not.toContain('refuse.leaveTitle');
+      }
+    });
   });
 
   it('shows a wait in Gujarati digits and a phone number as stored', () => {

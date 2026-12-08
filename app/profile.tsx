@@ -105,8 +105,8 @@ const UserProfileScreen: React.FC = () => {
 
       {/* Fiori Navigation Bar */}
       <View style={styles.navigationBar}>
-        <HeaderBackButton style={styles.navBackButton} />
-        <Text style={styles.navTitle} accessibilityRole="header">
+        <HeaderBackButton />
+        <Text style={styles.navTitle} accessibilityRole="header" numberOfLines={2}>
           {tr('users.profile.title')}
         </Text>
         <View style={styles.navPlaceholder} />
@@ -270,15 +270,16 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  navBackButton: {
-    minWidth: 80,
-  },
+  // The title takes all the width between Back and its mirror. A box sized from the text can come
+  // out a pixel short in Gujarati, which drops the last word to a clipped line.
   navTitle: {
     ...typography.headline,
     color: t.text.primary,
+    flex: 1,
+    textAlign: 'center' as const,
   },
   navPlaceholder: {
-    width: 80,
+    width: touchTarget,
   },
 
   scrollView: {

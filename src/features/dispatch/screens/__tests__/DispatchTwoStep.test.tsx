@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-lib
 import { router, useFocusEffect } from 'expo-router';
 import { DispatchHeaderStep } from '@/features/dispatch/screens/DispatchHeaderStep';
 import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
-import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
+import { getGRNDetailById, getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
 import { getRecentVehicles } from '@/features/dispatch/services/recentVehiclesService';
 import { showAlert } from '@/utils/alert';
 import type { DispatchItemData, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
@@ -152,7 +152,7 @@ jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({
     return null;
   },
 }));
-jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
+jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn(), getGRNDetailById: jest.fn() }));
 jest.mock('@/services/orderEffects', () => ({
   ...jest.requireActual('@/services/orderEffects'),
   previewCreateDispatch: jest.fn(async () => null),
@@ -524,7 +524,8 @@ describe('Dispatch Edit: a slow line read against a live stock read (WH-452)', (
     await act(async () => { focusStock()(); }); // first focus only marks the screen as focused once
 
     let resolveSlow!: (value: unknown) => void;
-    jest.mocked(getGRNDetailByNumber).mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }) as never);
+    // The line's own read goes by the GRN's id; the live stock reads (the hook) still go by number.
+    jest.mocked(getGRNDetailById).mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }) as never);
     await user.press(screen.getByTestId('dispatch-items-line-u1'));
     await user.press(screen.getByTestId('dispatch-items-edit-u1'));
     expect(await screen.findByText('45 in stock')).toBeOnTheScreen(); // the live figure 40 plus the 5 bags held

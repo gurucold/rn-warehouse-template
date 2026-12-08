@@ -77,7 +77,6 @@ export const offline: Translation<typeof source> = {
   refuse: {
     subtitle: { one: '૧ એન્ટ્રી હજુ મોકલવાની બાકી છે. પહેલાં મોકલો.', other: '{{count}} એન્ટ્રી મોકલવાની બાકી છે. પહેલાં મોકલો.' },
     signOutTitle: 'હજુ લૉગઆઉટ થઈ શકે નહીં',
-    leaveTitle: 'હજુ આ કોલ્ડ સ્ટોરેજ છોડી શકાય નહીં',
     switchTitle: 'હજુ કોલ્ડ સ્ટોરેજ બદલી શકાય નહીં',
     deleteAccountTitle: 'હજુ તમારું એકાઉન્ટ ડિલીટ થઈ શકે નહીં',
     message: {

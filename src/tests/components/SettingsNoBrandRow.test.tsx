@@ -4,6 +4,7 @@
  * neutral build.
  */
 import React from 'react';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 import { render, screen } from '@testing-library/react-native';
 import SettingsScreen from '../../../app/settings';
 import SettingsGroupScreen from '../../../app/settings-group/[group]';
@@ -73,5 +74,12 @@ describe('the App colours row', () => {
     await screen.unmount();
     await render(<SettingsGroupScreen />);
     expect(screen.getByTestId('settings-pref-brand')).toHaveAccessibleName('App colours, Orange');
+  });
+});
+
+describe('Settings header title (WH-535)', () => {
+  it('allows two lines and takes the width between the sides', async () => {
+    await render(<SettingsScreen />);
+    expectTwoLineTitle('Settings');
   });
 });

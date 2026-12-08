@@ -117,7 +117,7 @@ export async function signOutPhoneWithMessages(dispatch: Dispatch): Promise<Cent
 /**
  * Tells the person why leaving the facility did not happen. True when it did.
  * `failed` means the server part is done and the phone's own clean-up failed, so it says that, not "check your connection".
- * `title` replaces "Left <facility>" (Sign out says "Signed out", deleting the account says it was deleted).
+ * `title` replaces "Closed <facility>"(Sign out says "Signed out", deleting the account says it was deleted).
  */
 function reportLeave(outcome: 'left' | 'busy' | 'failed' | 'reported', facility: string, title?: string): boolean {
   if (outcome === 'busy') showAlert(t('auth.server.busyTitle'), t('central.leave.saveInFlight'));
@@ -167,7 +167,7 @@ export function useCurrentDeviceSignOut(): {
           const facility = facilityName || currentFacilityLabel();
           const outcome = await whileLeaving(() => leaveFacility(dispatch));
           options?.beforeFinish?.();
-          // Sign out (no central sign-in) says "Signed out"; leaving the facility says "Left <facility>".
+          // Sign out (no central sign-in) says "Signed out"; switching facility says "Closed <facility>".
           reportLeave(outcome, facility, action === 'leaveFacility' ? undefined : t('central.leave.signedOutTitle'));
         } else {
           try {
@@ -279,8 +279,8 @@ export function useAccountActions(): {
   const dialogText = (id: AccountActionId | null): Pick<ConfirmDialogProps, 'title' | 'message' | 'confirmText' | 'variant' | 'icon'> => {
     if (id === 'leaveFacility')
       return {
-        title: facilityName ? t('central.leave.confirmTitle', { facility: facilityName }) : t('central.leave.confirmTitleNoName'),
-        message: t('central.leave.confirmMessage'),
+        title: t('central.leave.confirmTitle'),
+        message: facilityName ? t('central.leave.confirmMessage', { facility: facilityName }) : t('central.leave.confirmMessageNoName'),
         confirmText: t('central.leave.confirmAction'),
         variant: 'default',
         icon: 'exit-to-app',

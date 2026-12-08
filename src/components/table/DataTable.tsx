@@ -12,6 +12,7 @@
  *   whether it is sorted. The cycle is not sorted → ascending → descending. Footers stay totals of every row.
  * - A table with rows that open something (`renderDetail` or `onRowPress`) draws a row that cannot (no dispatches yet,
  *   no invoice id) as a disabled button, as the hand-written tables did; `rowPressable` says which rows can press.
+ *   A nested row named by `rowAsText` is not a button at all: it is read as text.
  *
  * Column layout comes from the column meta: `width` ('grow' or dp) and `numeric`. A table that stacks columns at
  * large text builds the narrower column set itself (and puts the moved figure in the item cell).
@@ -52,6 +53,8 @@ export interface DataTableProps<TData extends RowData> {
   onRowPress?: (row: AppRow<TData>) => void;
   /** False for a row that cannot open anything (an invoice without an id); default: every row can. */
   rowPressable?: (row: AppRow<TData>) => boolean;
+  /** Nested table with `onRowPress`: true for a row this person is never offered to open (no button role, press effect or hint). */
+  rowAsText?: (row: AppRow<TData>) => boolean;
   /** TalkBack actions of the row as one element (the row itself does nothing when pressed). */
   rowActions?: (row: AppRow<TData>) => AccessibilityActionInfo[] | undefined;
   onRowAction?: (row: AppRow<TData>, actionName: string) => void;
@@ -159,6 +162,7 @@ export function DataTable<TData extends RowData>({
   renderDetail,
   onRowPress,
   rowPressable,
+  rowAsText,
   rowActions,
   onRowAction,
   rowStyle,
@@ -239,7 +243,7 @@ export function DataTable<TData extends RowData>({
     const pressable = !expandable && !!onRowPress && (rowPressable?.(row) ?? true);
     if (nested) {
       const rowStyles = [styles.nestedRow, rowStyle, index > 0 && styles.nestedDivider];
-      if (!onRowPress) {
+      if (!onRowPress || rowAsText?.(row)) {
         const nestedActions = rowActions?.(row);
         return (
           <View

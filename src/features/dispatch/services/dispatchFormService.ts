@@ -13,8 +13,7 @@ import { submissionIdempotencyKey } from '@/utils/submissionIdempotency';
 import { beginOperatorMutation, getAuthenticatedClient } from '@/config/supabaseConfig';
 import { executeRPC, handleGlobalAuthError } from '@/utils/serviceErrorHandler';
 import { createLogger } from '@/utils/logger';
-import { formatIdentifier, t } from '@/i18n';
-import { grnNumbersOfOtherCustomerRefusal } from '@/features/dispatch/utils/lotOwnership';
+import { t } from '@/i18n';
 import { nextDocumentNumber, type NumberOffer } from '@/services/documentNumberingService';
 import type {
   DispatchHeaderData,
@@ -84,15 +83,13 @@ function wordedRefusal(answer: unknown, fallback: string): DispatchApiResponse |
 }
 
 /**
- * The text of a failed save: the sentence naming the GRNs when the server refused a line of another customer's stock (the
- * server's English names the lots as "item (GRN)"), else the server's text made fit to show.
+ * The text of a failed save. A server older than WH-537 refuses another customer's stock, naming the lots in English:
+ * the app's own sentence says it instead. Everything else is the server's text made fit to show.
  */
-function failureText(raw: unknown, fallback: string, options: Parameters<typeof serverText>[2]): string {
-  const text =
-    typeof raw === 'string' ? raw : typeof (raw as { message?: unknown } | null)?.message === 'string' ? (raw as { message: string }).message : '';
-  const grns = grnNumbersOfOtherCustomerRefusal(text);
-  if (grns) return t('dispatch.validation.otherCustomerLots', { grns: grns.map((grNo) => formatIdentifier(grNo)).join(', ') });
-  return serverText(raw, fallback, options);
+function saveFailureText(raw: unknown, fallback: string): string {
+  const message = typeof raw === 'string' ? raw : (raw as { message?: unknown } | null)?.message;
+  if (typeof message === 'string' && /belongs? to another customer/i.test(message)) return t('errors.parsed.otherCustomer');
+  return serverText(raw, fallback, { write: true, form: true });
 }
 
 /** The vehicle number is longer than the column holds (migration 130: `error_code: 'registration_too_long'`, limit 20). */
@@ -498,7 +495,7 @@ export const createDispatch = async (payload: {
       if (isNumberTakenAnswer(error)) {
         return numberTakenResponse(numberOfRefusal(error, payload.header.disp_no));
       }
-      throw new Error(failureText(error, t('dispatch.service.createFailed'), { write: true, form: true }));
+      throw new Error(saveFailureText(error, t('dispatch.service.createFailed')));
     }
 
     // Check if RPC returned success: false (business logic error, not Postgres error)
@@ -513,7 +510,7 @@ export const createDispatch = async (payload: {
       const worded = wordedRefusal(data, t('dispatch.service.createFailed'));
       if (worded) return worded;
       if (isRegistrationTooLong(data)) throw new Error(t('dispatch.validation.registrationMax'));
-      throw markRefusal(new Error(failureText(data.error || data.message, t('dispatch.service.createFailed'), { write: true, form: true })), typeof data.reason === 'string' ? data.reason : undefined);
+      throw markRefusal(new Error(saveFailureText(data.error || data.message, t('dispatch.service.createFailed'))), typeof data.reason === 'string' ? data.reason : undefined);
     }
 
     log.info('Dispatch created', { dispatchId: data?.dispatch_id });
@@ -689,7 +686,7 @@ export const updateDispatch = async (
       if (isNumberTakenAnswer(error)) {
         return numberTakenResponse(numberOfRefusal(error, payload.header.disp_no));
       }
-      throw new Error(failureText(error, t('dispatch.service.updateFailed'), { write: true, form: true }));
+      throw new Error(saveFailureText(error, t('dispatch.service.updateFailed')));
     }
 
     if (data && data.success === false) {
@@ -703,7 +700,7 @@ export const updateDispatch = async (
       const worded = wordedRefusal(data, t('dispatch.service.updateFailed'));
       if (worded) return worded;
       if (isRegistrationTooLong(data)) throw new Error(t('dispatch.validation.registrationMax'));
-      throw markRefusal(new Error(failureText(data.error || data.message, t('dispatch.service.updateFailed'), { write: true, form: true })), typeof data.reason === 'string' ? data.reason : undefined);
+      throw markRefusal(new Error(saveFailureText(data.error || data.message, t('dispatch.service.updateFailed'))), typeof data.reason === 'string' ? data.reason : undefined);
     }
 
     log.info('Dispatch updated', { dispatchId });
@@ -821,9 +818,9 @@ export const loadDispatchData = async (
       .map((item: any) => {
         return {
           unique_id: item.id,
-          // The server keeps a dispatch's lines with its own customer, so a saved line belongs to the customer the dispatch
-          // was loaded with: changing the customer in the edit form then finds the lines of the old one.
-          grns_customer_id: header.customer_id || undefined,
+          // The GRN's customer: the line is marked "Goods of ..." when it is not the dispatch's (WH-537). An older server sends
+          // none; the line then counts as the dispatch customer's, and the panel learns the owner from its own GRN read.
+          grns_customer_id: item.grn_details?.customer_id || header.customer_id || undefined,
           grns_id: item.grn_details?.id || '',
           grns_gr_no: item.grn_details?.gr_no || '',
           grns_date: item.grn_details?.date || '',

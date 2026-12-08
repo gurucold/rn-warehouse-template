@@ -117,10 +117,11 @@ const bags = (qty: number, packaging?: string | null) => formatPackages(qty, pac
 const markOf = (line: Pick<DispatchItem, 'package_mark'>): string | null =>
   line.package_mark === '' ? null : (line.package_mark ?? null);
 
-function grnSpoken(group: Pick<GrnGroup, 'grn_no' | 'grn_date'>): string {
+function grnSpoken(group: Pick<GrnGroup, 'grn_no' | 'grn_date' | 'goods_of'>): string {
   if (!group.grn_no) return tr('dispatch.details.table.grnUnavailable');
   const date = toDate(group.grn_date) ? formatSpokenDate(group.grn_date) : tr('dispatch.details.table.dateUnavailable');
-  return tr('dispatch.details.grnLabelWithDate', { number: formatIdentifier(group.grn_no), date });
+  const source = tr('dispatch.details.grnLabelWithDate', { number: formatIdentifier(group.grn_no), date });
+  return group.goods_of ? `${source}, ${tr('dispatch.items.goodsOfSpoken', { owner: group.goods_of })}` : source;
 }
 
 /** Column widths for the whole table, so every row lines up; `nestedStacked` for the lines under a GRN. */
@@ -276,6 +277,11 @@ export const DispatchGRNsTab: React.FC<DispatchGRNsTabProps> = ({
               <>
                 <Text style={styles.primaryStrong}>{group.grn_no ?? '—'}</Text>
                 <Text style={styles.secondary}>{grnDateText(group.grn_date)}</Text>
+                {group.goods_of ? (
+                  <Text style={styles.secondary} testID={`dispatch-grn-goods-of-${group.key}`}>
+                    {tr('dispatch.items.goodsOf', { owner: group.goods_of })}
+                  </Text>
+                ) : null}
                 {stacked ? <Text style={styles.secondary}>{nb(tr('dispatch.details.table.lineCount', { count: group.lines.length }))}</Text> : null}
               </>
             );

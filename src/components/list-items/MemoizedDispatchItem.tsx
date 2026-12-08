@@ -20,6 +20,7 @@ import { formatDate, formatSpokenDate, formatCount, formatNumber, formatWeightEa
 import { t as translate, formatIdentifier } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
+import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
 import type { Dispatch } from '@/services/dispatch-service';
 import { PrintSwipe } from './PrintSwipe';
 import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
@@ -256,6 +257,9 @@ export interface DispatchLine {
   packaging?: string | null;
   grn_item_id?: string;
   grn_id?: string | null;
+  /** The customer of the line's GRN (WH-537); an older backend sends neither. */
+  grn_customer_id?: string | null;
+  grn_customer_name?: string | null;
 }
 const lineHelper = createAppColumnHelper<DispatchLine>();
 /** Number columns at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
@@ -314,8 +318,9 @@ const GrnLineCell: React.FC<{
 };
 
 /** What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one. */
-function lineLabel(item: DispatchLine): string {
-  const itemWithMark = [item.item_name, item.package_mark].filter(Boolean).join(', ');
+function lineLabel(item: DispatchLine, owner: string | null): string {
+  const goodsOf = owner ? translate('dispatch.items.goodsOfSpoken', { owner }) : null;
+  const itemWithMark = [item.item_name, goodsOf, item.package_mark].filter(Boolean).join(', ');
   const weightEach = formatWeightEach(kgEachOf(item));
   return weightEach === null
     ? translate(item.rack ? 'dispatch.listRow.noWeightRack' : 'dispatch.listRow.noWeight', {
@@ -355,8 +360,16 @@ export function dispatchLinesLayout(
   return { stacked, qtyUnder: stacked && lastColumnAlone(row, qtyWidth, screen.scale, DISPATCH_LINES_FIRST_COLUMN) };
 }
 
-export const DispatchLinesTable = React.memo<{ items: DispatchLine[]; words: string[]; rowKey: string; testID?: string; onViewGRN?: (grnId: string) => void }>(
-  ({ items, words, rowKey, testID, onViewGRN }) => {
+export const DispatchLinesTable = React.memo<{
+  items: DispatchLine[];
+  words: string[];
+  rowKey: string;
+  testID?: string;
+  onViewGRN?: (grnId: string) => void;
+  /** The dispatch's customer: a line from another customer's GRN says whose goods it holds (WH-537). */
+  customerId?: string | null;
+}>(
+  ({ items, words, rowKey, testID, onViewGRN, customerId }) => {
     const table = useThemedStyles(makeTableStyles);
     const styles = useThemedStyles(makeStyles);
     const screen = useTableLayout();
@@ -379,6 +392,7 @@ export const DispatchLinesTable = React.memo<{ items: DispatchLine[]; words: str
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
               const mark = item.package_mark ?? null;
+              const owner = otherGoodsOwner(customerId, item.grn_customer_id, item.grn_customer_name);
               return (
                 <>
                   <HighlightedText style={table.primary} numberOfLines={2} ellipsizeMode="tail" text={item.item_name ?? ''} words={words} />
@@ -386,6 +400,11 @@ export const DispatchLinesTable = React.memo<{ items: DispatchLine[]; words: str
                   {mark ? <HighlightedText style={table.secondary} {...CUT_LINE} text={nb(mark)} words={words} /> : null}
                   {item.rack ? <Text style={table.secondary}>({item.rack})</Text> : null}
                   {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
+                  {owner ? (
+                    <Text style={table.secondary} testID={`dispatch-items-goods-of-${item.grn_item_id ?? item.gr_no}`}>
+                      {translate('dispatch.items.goodsOf', { owner })}
+                    </Text>
+                  ) : null}
                   {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} wrap onViewGRN={onViewGRN} /> : null}
                   {qtyUnder ? <Text style={table.numberStrong} numberOfLines={1}>{formatNumber(item.disp_qty)}</Text> : null}
                 </>
@@ -418,7 +437,7 @@ export const DispatchLinesTable = React.memo<{ items: DispatchLine[]; words: str
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, qtyWidth, table, styles, words, onViewGRN]
+      [stacked, qtyUnder, kgWidth, grnWidth, qtyWidth, table, styles, words, onViewGRN, customerId]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
 
@@ -428,7 +447,7 @@ export const DispatchLinesTable = React.memo<{ items: DispatchLine[]; words: str
         variant="nested"
         headerOneLine={false}
         rowStyle={styles.lineCompact}
-        rowLabel={(row) => lineLabel(row.original)}
+        rowLabel={(row) => lineLabel(row.original, otherGoodsOwner(customerId, row.original.grn_customer_id, row.original.grn_customer_name))}
         rowActions={(row) =>
           row.original.grn_id && onViewGRN
             ? [{ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) }]
@@ -584,7 +603,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
         // No `entering` animation here: `animateExpand` already fades the section in, and a second opacity animation
         // on a recycled list cell left the first expand blank (device re-test 2026-11-01).
         <View style={styles.expandedSection}>
-          <DispatchLinesTable items={lines}words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} />
+          <DispatchLinesTable items={lines} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} customerId={dispatch.customer_id} />
         </View>
       )}
 

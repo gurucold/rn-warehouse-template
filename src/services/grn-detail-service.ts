@@ -71,9 +71,14 @@ export interface DispatchRecord {
   disp_quantity: number;
   disp_date: string;
   customer_name: string;
-  registration: string;
+  /** The vehicle and note may be left out of a customer account's answer (an older server, WH-544). */
+  registration?: string | null;
   supervisor_name: string;
-  note?: string;
+  note?: string | null;
+  /** Sent only for a dispatch made for a customer other than the GRN's (WH-541). Absent on an older server. */
+  dispatch_customer_name?: string | null;
+  /** Whether this account may open the dispatch (WH-545). Absent on an older server. */
+  can_open?: boolean | null;
 }
 
 // Summary from get_grn_item_dispatches

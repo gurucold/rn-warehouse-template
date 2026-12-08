@@ -41,6 +41,8 @@ interface RelatedDocument {
   number: string;
   /** A dispatch's date, shown beside its number. */
   date?: string;
+  /** This account may not open the document: it is read as text, not offered as a button (WH-545). */
+  closed?: boolean;
   type: 'grn' | 'dispatch';
 }
 
@@ -280,6 +282,14 @@ export const InvoiceBreakdownTab: React.FC<InvoiceBreakdownTabProps> = ({
     hasNavigation: boolean,
   ) => {
     const { text, spoken } = documentTexts(doc);
+    if (doc.closed) {
+      return (
+        <View key={doc.id} style={styles.docButton} accessible accessibilityLabel={spoken}>
+          <Icon name={iconName} size={iconSize.md} color={t.icon.secondary} />
+          <Text style={styles.docNumber}>{text}</Text>
+        </View>
+      );
+    }
     return (
       <Pressable
         key={doc.id}

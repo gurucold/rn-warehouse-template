@@ -9,6 +9,7 @@ import { router } from 'expo-router';
 import { getStandardRate, setStandardRate } from '@/services/item-pricing-service';
 import { clearStandardRateCache, rememberStandardRate } from '@/features/item-pricing/useStandardRate';
 import { setLanguage } from '@/i18n';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 
 import { showToast } from '@/utils/toast';
 import { askAlert } from '@/utils/alert';
@@ -478,5 +479,12 @@ describe('Standard rate', () => {
     measuredTop = { 'Rent per bag': 500 };
     await pressSave();
     expect(ScrollView.prototype.scrollTo).toHaveBeenCalledWith({ y: 640, animated: true });
+  });
+});
+
+describe('Standard rate header title (WH-535)', () => {
+  it('allows two lines and takes the width beside Back', async () => {
+    await open();
+    expectTwoLineTitle('Standard rate');
   });
 });

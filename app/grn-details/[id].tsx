@@ -1348,6 +1348,7 @@ function GRNDetailScreen() {
               loading={loadingDispatches}
               error={dispatchError}
               onRetry={() => void fetchAllDispatches()}
+              customerAccount={isCustomerAccount}
             />
           )}
 

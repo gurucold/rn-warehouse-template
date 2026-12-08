@@ -544,6 +544,8 @@ export interface RpcDispatchItemDetails {
     gr_no: string;
     date: string | null;
     registration?: string | null;
+    /** The GRN's customer (WH-537); an older server sends no id. */
+    customer_id?: string | null;
     customer_name?: string | null;
     supervisor_name?: string | null;
     sender_name?: string | null;

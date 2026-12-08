@@ -15,6 +15,9 @@ import type {
 } from '@/types/dispatch.types';
 import { serverText } from '@/utils/serverText';
 import { rpcRefusal } from '@/utils/rpcRefusal';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('dispatch');
 
 // ============================================================================
 // SEARCH GRN NUMBERS (Autocomplete)
@@ -40,8 +43,8 @@ export const anchoredPattern = (query: string, prefix: string): string => {
 
 /**
  * Search GRN numbers with autocomplete
- * Used in GRNAutocompleteBottomSheet, which always passes the dispatch's
- * customer: a dispatch may only take that customer's stock. With `startsWith` (the prefix button tapped) the number
+ * Used for the dispatch customer's own GRNs: "Choose goods" and GRNAutocompleteBottomSheet always pass that
+ * customer (other customers' GRNs come from searchOtherCustomersGRNs). With `startsWith` (the prefix button tapped) the number
  * must begin with that prefix, then any letters, then the digits typed after it ("D" + "0102" finds "DV0102", also on
  * older servers whose prefix is one letter); otherwise the text only has to be contained.
  */
@@ -94,6 +97,45 @@ export const searchGRNNumbers = async (
     console.error('[GRNDetailService] Exception searching GRN numbers:', error);
     throw error;
   }
+};
+
+/** At most this many GRNs of other customers are offered, the newest numbers first (WH-537). */
+const OTHER_CUSTOMERS_LIMIT = 20;
+
+/**
+ * Other customers' GRNs with stock whose number matches the typed text (WH-537): the same pattern as the customer's own
+ * search, never `customerId`'s and never a deleted GRN. A customer account gets none (row level security). Throws when
+ * the read fails.
+ */
+export const searchOtherCustomersGRNs = async (
+  query: string,
+  customerId: string,
+  options?: { startsWith?: string }
+): Promise<GRNDetailHeader[]> => {
+  const authenticatedClient = await getAuthenticatedClient();
+  const { data, error } = await authenticatedClient
+    .from('goodsreceived')
+    .select('id, gr_no, date, customer_id, customer_name')
+    .ilike('gr_no', options?.startsWith ? anchoredPattern(query, options.startsWith) : grnSearchPattern(query))
+    .eq('out_of_stock', false)
+    .is('deleted_at', null)
+    .neq('customer_id', customerId)
+    .order('gr_no', { ascending: false })
+    .limit(OTHER_CUSTOMERS_LIMIT);
+
+  if (error) {
+    log.warn("Search of other customers' GRNs failed", { code: error.code });
+    throw new Error(serverText(error.message, t('dispatch.service.grnSearchFailed')));
+  }
+
+  const rows = (data ?? []) as GRNDetailHeader[];
+  return rows.map((row) => ({
+    id: row.id,
+    gr_no: row.gr_no,
+    date: row.date,
+    customer_id: row.customer_id,
+    customer_name: row.customer_name,
+  }));
 };
 
 // ============================================================================
@@ -345,10 +387,11 @@ export const getGRNDetailByNumber = async (
 
 /**
  * Fetch complete GRN detail by GRN ID
- * Alternative to getGRNDetailByNumber when ID is known
+ * Used by "Choose goods" and the edit of a dispatch line: two GRNs can hold the same number (imported history, WH-537)
  * Uses get_grn_details() RPC function
+ * @param includeZeroStock - If true, include items with stock=0 (useful for edit mode)
  */
-export const getGRNDetailById = async (grnId: string): Promise<GRNDetailResponse> => {
+export const getGRNDetailById = async (grnId: string, includeZeroStock = false): Promise<GRNDetailResponse> => {
   try {
     console.log('[GRNDetailService] Fetching GRN detail for ID:', grnId);
 
@@ -386,10 +429,10 @@ export const getGRNDetailById = async (grnId: string): Promise<GRNDetailResponse
     };
 
     // Items are nested inside grn.items
-    // Transform items - only include items with stock > 0
+    // Transform items - filter based on includeZeroStock parameter
     // Handle both camelCase and snake_case field names
     const items: GRNDetailItem[] = (grnData.items || [])
-      .filter((item: any) => item.stock > 0)
+      .filter((item: any) => includeZeroStock || item.stock > 0)
       .map((item: any) => ({
         id: item.id, // This is gr_trl_id - the lot ID
         item_id: item.itemDetails?.id || item.item_details?.id || item.item_id || '', // Item master ID

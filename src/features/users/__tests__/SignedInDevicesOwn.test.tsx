@@ -11,6 +11,7 @@
  * 7. Gujarati labels on `/signed-in-devices`.
  */
 import React from 'react';
+import { expectTwoLineTitle } from '@/tests/helpers/headerTitleRule';
 import { act, render, screen, userEvent, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import ProfileScreen from '../../../../app/profile';
@@ -548,5 +549,19 @@ describe('Case 7: Gujarati labels on /signed-in-devices', () => {
     expect(screen.getAllByText('લૉગિન થયેલા ઉપકરણો')).toHaveLength(1);
     expect(screen.getByText('આ ઉપકરણ')).toBeOnTheScreen();
     expect(screen.getByText('આ ઉપકરણ લૉગઆઉટ કરો')).toBeOnTheScreen();
+  });
+});
+
+describe('Case 8: header title (WH-535)', () => {
+  it.each([
+    ['en', 'Signed-in devices'],
+    ['gu', 'લૉગિન થયેલા ઉપકરણો'],
+  ] as const)('allows two lines and takes the width between the sides (%s)', async (language, title) => {
+    setLanguage(language);
+    const Screen = getSignedInDevicesScreen();
+    mockRpc.mockResolvedValueOnce(sessionsReply([sessionRow('s1', { is_current: true })]));
+    await render(<Screen />);
+    expect(await screen.findByTestId('session-row-s1')).toBeOnTheScreen();
+    expectTwoLineTitle(title);
   });
 });

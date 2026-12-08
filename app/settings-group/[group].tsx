@@ -111,8 +111,8 @@ const SettingsGroupScreen: React.FC = () => {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       <View style={styles.navigationBar}>
-        <HeaderBackButton style={styles.navBackButton} onPress={goBack} />
-        <Text style={styles.navTitle} accessibilityRole="header">
+        <HeaderBackButton onPress={goBack} />
+        <Text style={styles.navTitle} accessibilityRole="header" numberOfLines={2}>
           {title}
         </Text>
         <View style={styles.navPlaceholder} />
@@ -148,9 +148,8 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  navBackButton: { minWidth: 80 },
-  navTitle: { ...typography.headline, color: t.text.primary },
-  navPlaceholder: { width: 80 },
+  navTitle: { ...typography.headline, color: t.text.primary, flex: 1, textAlign: 'center' as const },
+  navPlaceholder: { width: touchTarget },
   scrollView: { flex: 1 },
 });
 

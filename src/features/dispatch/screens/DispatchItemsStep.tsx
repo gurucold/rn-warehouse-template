@@ -36,7 +36,7 @@ import { DispatchSaveDialogs } from '@/features/dispatch/components/DispatchSave
 import { LostAnswerStrip } from '@/features/dispatch/components/LostAnswerStrip';
 import { useDispatchSave } from '@/features/dispatch/hooks/useDispatchSave';
 import { DispatchNumberDateDialogs, useDispatchNumberDate } from '@/features/dispatch/hooks/useDispatchNumberDate';
-import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
+import { getGRNDetailById } from '@/features/dispatch/services/grnDetailService';
 import { validateSingleItem, checkDuplicateLots } from '@/features/dispatch/schemas/dispatchValidation';
 import type { GRNDetailHeader, GRNDetailItem, DispatchItemData, ItemFormData, OrderLotAsk } from '@/types/dispatch.types';
 import { EMPTY_DISPATCH_ITEM } from '@/types/dispatch.types';
@@ -136,7 +136,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // The line being added or changed (the open panel), when there is one
     const [currentItem, setCurrentItem] = useState<ItemFormData>(emptyItem);
     const [panelOpen, setPanelOpen] = useState(false);
-    // Tracks live-stock load cycles (`lotStock`) vs per-edit `getGRNDetailByNumber` / `handleGoodsPick` reads, so
+    // Tracks live-stock load cycles (`lotStock`) vs per-edit `getGRNDetailById` / `handleGoodsPick` reads, so
     // an older cached `stockOf` never overwrites fresher stock while a later `stockOf` refresh updates the panel.
     const [stockEpoch, setStockEpoch] = useState(0);
     // The latest epoch for an edit read that resolves later (its closure holds the epoch of its own render).
@@ -203,24 +203,6 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         }
     };
 
-    // The GRN (or the item being typed) belongs to a customer other than the dispatch's.
-    const showOtherCustomerAlert = useCallback((grNo: string | undefined, customerName: string | undefined) => {
-        showAlert(
-            tr('dispatch.items.otherCustomerTitle'),
-            tr('dispatch.items.otherCustomerMessage', {
-                grn: formatIdentifier(grNo),
-                customer: customerName ?? tr('common.unknown'),
-            })
-        );
-    }, []);
-
-    /** True (after telling the user) when the item being typed is another customer's stock. */
-    const currentItemIsOtherCustomers = () => {
-        if (!isOtherCustomersStock(header.customer_id, currentItem.grns_customer_id)) return false;
-        showOtherCustomerAlert(currentItem.grns_gr_no, currentItem.grns_customer_name);
-        return true;
-    };
-
     const resetEditState = () => {
         editRequestRef.current++;
         setEditingItemId(null);
@@ -241,11 +223,6 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
 
     // A lot was chosen in "Choose goods": GRN, item and lot come together, and the quantity opens.
     const handleGoodsPick = (grn: GRNDetailHeader, lot: GRNDetailItem) => {
-        // A dispatch only takes stock of its own customer.
-        if (isOtherCustomersStock(header.customer_id, grn.customer_id)) {
-            showOtherCustomerAlert(grn.gr_no, grn.customer_name);
-            return;
-        }
         // The bags the saved dispatch held on this lot count towards its stock limit (the server gives them back on a
         // save). They are the ones the dispatch held when it was read, per lot, and they do not move with a line.
         const heldBagsOfLot = heldBags[lot.id] ?? 0;
@@ -339,8 +316,6 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
 
         try {
             const isEditing = editingItemId !== null;
-
-            if (currentItemIsOtherCustomers()) return;
 
             const validation = await validateSingleItem(currentItem);
             const hasRejectedQuantity = rejectedQuantityText !== null;
@@ -446,11 +421,11 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
 
         const startedEpoch = stockEpochRef.current;
         try {
-            // Now the GRN's customer and current lot stock are known, so editing and saving check fresh stock.
-            const result = await getGRNDetailByNumber(item.grns_gr_no, true);
+            // The GRN is read by its id (two can hold one number): its customer, for the notice, and the lot's stock now.
+            const result = await getGRNDetailById(item.grns_id, true);
             if (requestId !== editRequestRef.current) return;
             if (result.success && result.data) {
-                const customerId = result.data.grn.customer_id;
+                const { customer_id: customerId, customer_name: customerName } = result.data.grn;
                 const found = result.data.items.find((entry) => entry.id === item.grnItems_id);
                 // A live stock read started since this one began: its figure is newer than this answer and stays.
                 const lot = stockEpochRef.current > startedEpoch ? undefined : found;
@@ -462,13 +437,14 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                         ? {
                               ...prev,
                               grns_customer_id: customerId,
+                              grns_customer_name: customerName || prev.grns_customer_name,
                               ...(prev.grnItems_id === item.grnItems_id && lot !== undefined ? { grnItems_stock: lot.stock } : {}),
                           }
                         : prev
                 );
             }
         } catch {
-            // The save checks the customer on the server in any case.
+            // The panel keeps what the line says; the save checks the stock on the server in any case.
         }
     };
 
@@ -558,6 +534,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
         onRemove: handleDeleteItem,
         disabled: stepsLocked,
         hideTotal: keyboardShown,
+        customerId: header.customer_id,
     });
     const [prevStockStatus, setPrevStockStatus] = useState(lotStock.status);
     const [prevStockOf, setPrevStockOf] = useState(() => lotStock.stockOf);
@@ -664,6 +641,22 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                     <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
                 </Pressable>
             </View>
+
+            {/* Another customer's goods: said, not refused (WH-537). */}
+            {isOtherCustomersStock(header.customer_id, currentItem.grns_customer_id) ? (
+                <View style={styles.otherCustomerNotice}>
+                    <InlineValidation
+                        variant="info"
+                        announce
+                        testID="dispatch-items-other-customer-notice"
+                        message={tr('dispatch.items.otherCustomerNotice', {
+                            owner: currentItem.grns_customer_name ?? tr('common.unknown'),
+                            grn: formatIdentifier(currentItem.grns_gr_no),
+                            customer: header.customer_name ?? tr('common.unknown'),
+                        })}
+                    />
+                </View>
+            ) : null}
 
             {/* The lot's mark, rack and weight, each with its icon, above the quantity; a part the lot does not have is left out */}
             <LotFacts
@@ -1034,6 +1027,10 @@ const makeStyles = (t: ThemeTokens) => ({
         padding: space.md,
         gap: space.sm,
         ...t.shadow[2],
+    },
+    // The strip brings space.xs of its own above it; the panel's gap is the space.sm asked for above and below.
+    otherCustomerNotice: {
+        marginTop: -space.xs,
     },
     goodsRow: {
         flexDirection: 'row' as const,

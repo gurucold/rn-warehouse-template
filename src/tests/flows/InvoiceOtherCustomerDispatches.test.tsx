@@ -1,8 +1,8 @@
 /**
- * WH-511 (app part): a GRN's dispatches that went to another customer are not on the invoice. The Items step says so
- * (an info strip, only when the preview's `other_customer_dispatches` is above 0), and a save the server refuses with
- * DISPATCH_LINE_CHANGED names the dispatch under "Couldn't save the invoice". Only the facility's `rpc` is a stand-in
- * (invoiceFlowServer); every screen, the hook, the slice and the service are the app's own.
+ * WH-536 (was WH-511): every dispatch of a GRN is on its invoice, so the Items step shows no strip about dispatches
+ * that went to another customer, even if the preview still sends `other_customer_dispatches` above 0. A save the server
+ * refuses with DISPATCH_LINE_CHANGED still names the dispatch under "Couldn't save the invoice". Only the facility's
+ * `rpc` is a stand-in (invoiceFlowServer); every screen, the hook, the slice and the service are the app's own.
  */
 import 'expo-router/build/testing-library/mocks';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
@@ -44,7 +44,6 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 let server: FlowServer;
 let app: FlowApp;
 
-const STRIP = 'invoice-items-other-customer-dispatches';
 const FAILED_TITLES = { create: "Couldn't save the invoice", edit: "Couldn't update the invoice" } as const;
 
 beforeEach(async () => {
@@ -80,59 +79,33 @@ async function reachItems() {
   expect(app.pathname()).toBe('/invoice-form/step2');
 }
 
-describe('the Items step strip for dispatches that went to another customer', () => {
-  it('says so with the one-dispatch sentence, and reads the same sentence to a screen reader', async () => {
-    server.previewExtra = { other_customer_dispatches: 1 };
-
-    await reachItems();
-
-    const sentence = '1 dispatch from this GRN went to another customer and is not on this invoice.';
-    expect(t('invoice.items.otherCustomerDispatches', { count: 1 })).toBe(sentence);
-    expect(app.texts()).toContain(sentence);
-    expect(app.byTestID(STRIP).props.accessibilityLabel).toBe(sentence);
-    expect(form().header.other_customer_dispatches).toBe(1);
-  });
-
-  it('says so with the several-dispatches sentence', async () => {
-    server.previewExtra = { other_customer_dispatches: 3 };
-
-    await reachItems();
-
-    const sentence = '3 dispatches from this GRN went to another customer and are not on this invoice.';
-    expect(app.texts()).toContain(sentence);
-    expect(app.byTestID(STRIP).props.accessibilityLabel).toBe(sentence);
-  });
-
-  it('is in Gujarati, with the count in Gujarati digits', async () => {
-    server.previewExtra = { other_customer_dispatches: 3 };
-
-    await open();
-    await openNewInvoice(app);
-    await pickGrn(app, 'A0010');
-    // Step 1 stays as it was drawn; the Items step is drawn in Gujarati.
-    setLanguage('gu');
-    await app.tap('Next');
-    expect(app.pathname()).toBe('/invoice-form/step2');
-
-    const sentence = t('invoice.items.otherCustomerDispatches', { count: 3 });
-    expect(sentence).toContain('આ આવક પાવતીની');
-    expect(app.texts()).toContain(sentence);
-    expect(app.byTestID(STRIP).props.accessibilityLabel).toBe(sentence);
-    expect(sentence).toContain('૩');
-    expect(sentence).not.toContain('3');
-  });
-
+describe('the Items step shows no strip for dispatches that went to another customer (WH-536)', () => {
   it.each([
-    ['is 0', { other_customer_dispatches: 0 }],
-    ['is absent (an older server)', {}],
-  ])('shows nothing when the count %s', async (_name, extra) => {
+    ['a count of 1', { other_customer_dispatches: 1 }],
+    ['a count of 3', { other_customer_dispatches: 3 }],
+    ['a count of 0', { other_customer_dispatches: 0 }],
+    ['no count (an older server)', {}],
+  ])('shows nothing when the server sends %s', async (_name, extra) => {
     server.previewExtra = extra;
 
     await reachItems();
 
     expect(app.testIDs(/^invoice-items-other-customer-dispatches$/)).toEqual([]);
     expect(app.texts().filter((text) => /went to another customer/.test(text))).toEqual([]);
-    expect(form().header.other_customer_dispatches).toBeUndefined();
+  });
+
+  it('shows nothing in Gujarati either, when the server sends a count', async () => {
+    server.previewExtra = { other_customer_dispatches: 3 };
+
+    await open();
+    await openNewInvoice(app);
+    await pickGrn(app, 'A0010');
+    setLanguage('gu');
+    await app.tap('Next');
+    expect(app.pathname()).toBe('/invoice-form/step2');
+
+    expect(app.testIDs(/^invoice-items-other-customer-dispatches$/)).toEqual([]);
+    expect(app.texts().filter((text) => text.includes('આ આવક પાવતીની'))).toEqual([]);
   });
 });
 

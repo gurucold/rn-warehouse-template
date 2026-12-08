@@ -5,7 +5,7 @@
 import React from 'react';
 import { render, screen, userEvent } from '@testing-library/react-native';
 import { showAlert } from '@/utils/alert';
-import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
+import { getGRNDetailById } from '@/features/dispatch/services/grnDetailService';
 import type { DispatchItemData } from '@/types/dispatch.types';
 import { DispatchItemsStep } from '../DispatchItemsStep';
 
@@ -80,22 +80,22 @@ jest.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: 'ConfirmDialog' 
 jest.mock('@/components/SwipeableFormStep', () => ({ __esModule: true, default: 'SwipeableFormStep' }));
 jest.mock('@/components/DispatchStepIndicator', () => ({ DispatchStepIndicator: 'DispatchStepIndicator', dispatchSteps: () => [] }));
 jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({ ChooseGoodsSheet: () => null }));
-jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
+jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailById: jest.fn() }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 
 beforeEach(async () => {
   jest.clearAllMocks();
   jest.spyOn(console, 'log').mockImplementation(() => {});
   mockForm.items = [INVOICED, PLAIN];
-  jest.mocked(getGRNDetailByNumber).mockResolvedValue({
+  jest.mocked(getGRNDetailById).mockResolvedValue({
     success: true,
     data: {
       grn: { id: INVOICED.grns_id, gr_no: 'G0311', date: '2026-10-01', customer_id: CUSTOMER, customer_name: 'Example Traders' },
       items: [],
     },
-  } as unknown as Awaited<ReturnType<typeof getGRNDetailByNumber>>);
+  } as unknown as Awaited<ReturnType<typeof getGRNDetailById>>);
   await render(<DispatchItemsStep mode="edit" />);
-  jest.mocked(getGRNDetailByNumber).mockClear();
+  jest.mocked(getGRNDetailById).mockClear();
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -105,7 +105,7 @@ it('a line on an invoice is read only: opening it says "This line can\'t be chan
   await user.press(screen.getByTestId('dispatch-items-edit-line-1'));
 
   expect(showAlert).toHaveBeenCalledWith("This line can't be changed", 'On invoice INV7. Delete or edit the invoice first.');
-  expect(getGRNDetailByNumber).not.toHaveBeenCalled();
+  expect(getGRNDetailById).not.toHaveBeenCalled();
 });
 
 it('the other line of the same dispatch opens for editing', async () => {
@@ -114,5 +114,5 @@ it('the other line of the same dispatch opens for editing', async () => {
   await user.press(screen.getByTestId('dispatch-items-edit-line-2'));
 
   expect(showAlert).not.toHaveBeenCalled();
-  expect(getGRNDetailByNumber).toHaveBeenCalledWith('G0311', true);
+  expect(getGRNDetailById).toHaveBeenCalledWith(PLAIN.grns_id, true);
 });

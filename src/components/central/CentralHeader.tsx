@@ -36,7 +36,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   side: { minWidth: SIDE_WIDTH },
   end: { minWidth: SIDE_WIDTH, alignItems: 'flex-end' as const },
-  title: { ...typography.headline, color: t.text.primary, flexShrink: 1, textAlign: 'center' as const },
+  title: { ...typography.headline, color: t.text.primary, flex: 1, textAlign: 'center' as const },
 });
 
 export function CentralHeader({ title, onBack, action, onRefresh }: CentralHeaderProps) {
@@ -45,7 +45,7 @@ export function CentralHeader({ title, onBack, action, onRefresh }: CentralHeade
   return (
     <View style={[styles.bar, { paddingTop: insets.top }]}>
       <View style={styles.side}>{onBack ? <HeaderBackButton onPress={onBack} /> : null}</View>
-      <Text style={styles.title} accessibilityRole="header" numberOfLines={1} {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}>
+      <Text style={styles.title} accessibilityRole="header" numberOfLines={2} {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}>
         {title}
       </Text>
       <View style={styles.end}>{action}</View>

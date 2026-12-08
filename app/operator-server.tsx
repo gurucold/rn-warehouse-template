@@ -31,9 +31,9 @@ export default function OperatorServerScreen() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       <View style={styles.navigationBar}>
-        <HeaderBackButton style={styles.navBackButton} />
+        <HeaderBackButton />
         {signedIn ? (
-          <Text style={styles.navTitle} accessibilityRole="header">
+          <Text style={styles.navTitle} accessibilityRole="header" numberOfLines={2}>
             {t('auth.server.change')}
           </Text>
         ) : (
@@ -62,16 +62,13 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  navBackButton: {
-    minWidth: 80,
-  },
   navTitle: {
     ...typography.headline,
     color: t.text.primary,
-    flexShrink: 1,
+    flex: 1,
     textAlign: 'center' as const,
   },
   navPlaceholder: {
-    width: 80,
+    width: touchTarget,
   },
 });

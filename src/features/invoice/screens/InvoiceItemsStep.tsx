@@ -8,11 +8,9 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { Button } from '@/components/ui/Button';
-import { space } from '@/theme/tokens';
 import WizardBottomBar from '@/components/WizardBottomBar';
 import { router, type Href } from 'expo-router';
 import { useThemedStyles } from '@/hooks/useTheme';
@@ -77,31 +75,18 @@ export function InvoiceItemsStep({ mode }: InvoiceStepProps) {
     [updateItemPricing]
   );
   const language = getLanguage();
-  // WH-511: the GRN's dispatches to another customer are not on this invoice. Said above the first line, and read first.
-  const otherCustomerDispatches = header.other_customer_dispatches ?? 0;
   const listHeader = useMemo(
     () => (
-      <>
-        {otherCustomerDispatches > 0 && (
-          <View style={localStyles.notice}>
-            <InlineValidation
-              variant="info"
-              message={tr('invoice.items.otherCustomerDispatches', { count: otherCustomerDispatches })}
-              testID="invoice-items-other-customer-dispatches"
-            />
-          </View>
-        )}
-        <Button
-          type="tertiary"
-          leftIcon="information-outline"
-          onPress={() => setHelpVisible(true)}
-        >
-          {tr('invoice.items.howPricingWorks')}
-        </Button>
-      </>
+      <Button
+        type="tertiary"
+        leftIcon="information-outline"
+        onPress={() => setHelpVisible(true)}
+      >
+        {tr('invoice.items.howPricingWorks')}
+      </Button>
     ),
     // `language` is not read inside: the texts are, and they follow it.
-    [language, otherCustomerDispatches]
+    [language]
   );
 
   // The handlers below are stable: they read what they need at press time (the latest hook functions from this ref,
@@ -256,10 +241,5 @@ export function InvoiceItemsStep({ mode }: InvoiceStepProps) {
     </View>
   );
 }
-
-// The list header lines its content up at the start; the strip takes the full width, with the help button under it.
-const localStyles = StyleSheet.create({
-  notice: { alignSelf: 'stretch', marginBottom: space.sm },
-});
 
 export default InvoiceItemsStep;

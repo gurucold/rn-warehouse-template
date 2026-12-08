@@ -13,7 +13,7 @@ import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@tes
 import { ChooseGoodsSheet } from '@/features/dispatch/components/ChooseGoodsSheet';
 import {
   getCustomerGRNsWithStock,
-  getGRNDetailByNumber,
+  getGRNDetailById,
   getGRNPrefixesWithStock,
   searchGRNNumbers,
 } from '@/features/dispatch/services/grnDetailService';
@@ -36,7 +36,7 @@ jest.mock('@/hooks/useBelowCopyBar', () => ({
 }));
 jest.mock('@/features/dispatch/services/grnDetailService', () => ({
   getCustomerGRNsWithStock: jest.fn(),
-  getGRNDetailByNumber: jest.fn(),
+  getGRNDetailById: jest.fn(),
   getGRNPrefixesWithStock: jest.fn(),
   searchGRNNumbers: jest.fn(),
 }));
@@ -82,8 +82,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(getCustomerGRNsWithStock).mockResolvedValue([GRN_MULTI, GRN_SINGLE] as never);
   jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'A', count: 2 }] as never);
-  jest.mocked(getGRNDetailByNumber).mockImplementation(async (grNo: string) => {
-    if (grNo === 'A0298') {
+  jest.mocked(getGRNDetailById).mockImplementation(async (grnId: string) => {
+    if (grnId === 'g1') {
       return {
         success: true,
         data: { grn: { id: 'g1', gr_no: 'A0298', date: '2026-11-16', customer_id: 'c1', customer_name: 'Fictional Traders' }, items: [LOT_1, LOT_2] },

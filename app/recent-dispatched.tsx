@@ -151,7 +151,7 @@ function RecentDispatchedOnline() {
       <View style={styles.titleRow}>
         <HeaderBackButton />
         <View style={styles.titles}>
-          <Text style={styles.title} accessibilityRole="header" numberOfLines={1} {...listRefreshAccessibility(onRefresh)}>
+          <Text style={styles.title} accessibilityRole="header" numberOfLines={2} {...listRefreshAccessibility(onRefresh)}>
             {tr('lists.recent.title')}
           </Text>
           {dispatches.length > 0 ? (
@@ -274,7 +274,7 @@ function RecentDispatchedOffline() {
         <View style={styles.titleRow}>
           <HeaderBackButton />
           <View style={styles.titles}>
-            <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
+            <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
               {tr('lists.recent.title')}
             </Text>
           </View>
