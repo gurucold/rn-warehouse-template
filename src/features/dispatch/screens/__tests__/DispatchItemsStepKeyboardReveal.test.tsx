@@ -138,19 +138,19 @@ it('Dispatch Items: shows the open item\'s Add alone in the bottom bar while the
   // WH-460 (design point 25): panel open, keyboard down: the bar holds the item's Add alone. Create dispatch and the
   // old "Add or close the open item first." note are gone.
   expect(screen.getByTestId('dispatch-items-bar-add')).toBeOnTheScreen();
-  expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Create dispatch' })).not.toBeOnTheScreen();
   expect(screen.queryByTestId('dispatch-items-finish-open')).not.toBeOnTheScreen();
 
   await act(async () => { showHandlers.forEach((h) => h({ endCoordinates: { screenY: 1350, height: 800 } })); });
 
   expect(screen.queryByTestId('dispatch-items-bar-add')).not.toBeOnTheScreen();
-  expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Create dispatch' })).not.toBeOnTheScreen();
   expect(screen.queryByTestId('dispatch-items-finish-open')).not.toBeOnTheScreen();
 
   await act(async () => { hideHandlers.forEach((h) => h({})); });
 
   expect(screen.getByTestId('dispatch-items-bar-add')).toBeOnTheScreen();
-  expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Create dispatch' })).not.toBeOnTheScreen();
   expect(screen.queryByTestId('dispatch-items-finish-open')).not.toBeOnTheScreen();
 });
 
@@ -197,7 +197,7 @@ it('Dispatch Items (WH-557): keeps keyboardDismissMode="none" on upperScroll, do
 
   const totalText = screen.getByText('Total');
   expect(totalText).toBeOnTheScreen();
-  expect(screen.getByTestId('dispatch-review-submit')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Create dispatch' })).toBeOnTheScreen();
 
   // Walk up from Total to the tableArea View (whose parent is stepColumn with flex: 1).
   let tableArea: typeof totalText | null = totalText.parent;
@@ -208,10 +208,10 @@ it('Dispatch Items (WH-557): keeps keyboardDismissMode="none" on upperScroll, do
   expect((StyleSheet.flatten(tableArea?.props.style) as Record<string, unknown>).overflow).toBe('hidden');
 
   await act(async () => { showHandlers.forEach((h) => h({ endCoordinates: { screenY: 1350, height: 800 } })); });
-  expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Create dispatch' })).not.toBeOnTheScreen();
   expect(screen.queryByText('Total')).not.toBeOnTheScreen();
 
   await act(async () => { hideHandlers.forEach((h) => h({})); });
-  expect(screen.getByTestId('dispatch-review-submit')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Create dispatch' })).toBeOnTheScreen();
   expect(screen.getByText('Total')).toBeOnTheScreen();
 });
