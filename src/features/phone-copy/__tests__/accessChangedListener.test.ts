@@ -97,4 +97,22 @@ describe('WH-562: the access listener', () => {
     expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
     expect(told).not.toHaveBeenCalled();
   });
+
+  it('a first load whose page answers another copy id tells the listener once after the run that ends well, and not again after the next run', async () => {
+    const phone = bootPhone();
+    await phone.engine.startPhoneCopy();
+    const told = jest.fn(async () => true);
+    phone.engine.subscribeAccessChanged(told);
+    env.feed.pageCopy = '1.other-log.access-changed';
+    env.feed.hold(c => {
+      if (c.name === 'get_sync_start' && env.feed.named('get_sync_start').length === 2) env.feed.pageCopy = null;
+      return false;
+    });
+    expect(await phone.engine.syncNow('open')).toBe('done');
+    expect(env.feed.named('get_sync_start')).toHaveLength(2);
+    expect(told).toHaveBeenCalledTimes(1);
+    env.feed.changeAnswers.push(emptyPage());
+    expect(await phone.engine.syncNow('interval')).toBe('done');
+    expect(told).toHaveBeenCalledTimes(1);
+  });
 });
