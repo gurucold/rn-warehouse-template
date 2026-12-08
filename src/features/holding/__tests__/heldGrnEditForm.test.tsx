@@ -638,3 +638,119 @@ describe('WH-570: a held change the server\'s lock now refuses is left out of th
     expect(decideCalls()[0][1].p_body.linesRemoved).toEqual([{ lotId: LOT2, item_name: 'Example Rice', qty: 30 }]);
   });
 });
+
+describe('WH-571: a held header change the server\'s lock now refuses is left out of the Correct form and of the accept', () => {
+  const SENDER = { id: '88888888-2222-4333-8444-000000000001', name: 'Sender Two' };
+  const RACK = { [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } };
+  type Lock = { invoice?: { id: string; invNo: string } | null; grnInvoiced?: boolean; firstDispatchDate?: string | null; lotLocks?: Record<string, unknown> };
+  const dispatchedLot = { dispatched: true, dispatchedQty: 3, hasHistory: true, invoiced: false, onOrder: false };
+  /** The server's GRN with the given locks, and a held body of the given header changes plus a rack change on the first lot. */
+  const hold = (header: Record<string, unknown>, lock: Lock = {}, lots: Record<string, unknown> = RACK) => {
+    const server = { ...serverGrn(), invoice: lock.invoice ?? null, grnInvoiced: lock.grnInvoiced ?? false, firstDispatchDate: lock.firstDispatchDate ?? null };
+    if (lock.lotLocks) server.items[0] = { ...server.items[0], locks: lock.lotLocks } as never;
+    mockServerRead.mockImplementation(async () => ({ success: true, data: server }));
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'locked', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', header, lots } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+  const accept = () => user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+  const sentBody = () => decideCalls()[0][1].p_body;
+  const sameAsServer = () => {
+    expect(screen.getByTestId('held-same-as-server')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Accept with changes, Same as on the server now/ })).toBeDisabled();
+    expect(decideCalls()).toHaveLength(0);
+  };
+  const date = { date: { from: '2026-11-20', to: '2026-11-25' } };
+  const customer = { customer_id: { from: CUST_A, to: CUST_B } };
+  const sender = { sender: { from: null, to: SENDER } };
+
+  describe('date', () => {
+    it('on an invoiced GRN the server\'s date shows and is not sent; the rack is', async () => {
+      hold(date, { invoice: { id: 'inv-1', invNo: 'INV-1' } });
+      const edit = await openCorrection();
+      expect(edit.header.date).toBe('2026-11-20');
+      await accept();
+      expect(sentBody().header).toBeUndefined();
+      expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('as the only change on an invoiced GRN: nothing to send, Accept is off with "Same as on the server now"', async () => {
+      hold(date, { invoice: { id: 'inv-1', invNo: 'INV-1' } }, {});
+      await openCorrection();
+      sameAsServer();
+    });
+
+    it('a date refused only because it is after a dispatch is still laid over and sent (it can be picked back)', async () => {
+      hold(date, { firstDispatchDate: '2026-11-22' });
+      const edit = await openCorrection();
+      expect(edit.header.date).toBe('2026-11-25');
+      await accept();
+      expect(sentBody().header).toMatchObject({ date: { from: '2026-11-20', to: '2026-11-25' } });
+    });
+  });
+
+  describe('customer', () => {
+    it.each([
+      ['a dispatch (the GRN\'s first dispatch date)', { firstDispatchDate: '2026-11-22' }],
+      ['a dispatched lot', { lotLocks: dispatchedLot }],
+      ['an order line', { lotLocks: { ...dispatchedLot, dispatched: false, hasHistory: false, onOrder: true } }],
+      ['an invoice', { invoice: { id: 'inv-1', invNo: 'INV-1' } }],
+    ] as [string, Lock][])('on a GRN with %s the server\'s customer shows and is not sent; the rack is', async (_name, lock) => {
+      hold(customer, lock);
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ customer_id: CUST_A.id, customer_name: CUST_A.name });
+      await accept();
+      expect(sentBody().header).toBeUndefined();
+      expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('as the only change: nothing to send, Accept is off with "Same as on the server now"', async () => {
+      hold(customer, { firstDispatchDate: '2026-11-22' }, {});
+      await openCorrection();
+      sameAsServer();
+    });
+
+    it('on a GRN with no dispatch, order line or invoice it is still laid over and sent', async () => {
+      hold(customer);
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ customer_id: CUST_B.id, customer_name: CUST_B.name });
+      await accept();
+      expect(sentBody().header).toMatchObject({ customer_id: { from: CUST_A, to: CUST_B } });
+      expect(sentBody().lots).toEqual(RACK);
+    });
+  });
+
+  describe('sender', () => {
+    it('held with a customer change that is left out: the server\'s sender shows and is not sent; the rack is', async () => {
+      hold({ ...customer, ...sender }, { firstDispatchDate: '2026-11-22' });
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ sender_id: '', sender_name: 'Typed Sender', customer_id: CUST_A.id });
+      await accept();
+      expect(sentBody().header).toBeUndefined();
+      expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('held with no customer change, even on a locked GRN: shown and sent as before', async () => {
+      hold(sender, { firstDispatchDate: '2026-11-22' });
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ sender_id: SENDER.id, sender_name: SENDER.name });
+      await accept();
+      expect(sentBody().header).toMatchObject({ sender: { to: SENDER } });
+      expect(sentBody().lots).toEqual(RACK);
+    });
+  });
+
+  it('pricing mode is unchanged on a locked GRN: laid over and sent', async () => {
+    hold({ pricing_mode: { from: 'MONTHLY', to: 'ONE_TIME' } }, { firstDispatchDate: '2026-11-22', invoice: { id: 'inv-1', invNo: 'INV-1' } });
+    const edit = await openCorrection();
+    expect(edit.header.pricing_mode).toBe('ONE_TIME');
+    await accept();
+    expect(sentBody().header).toMatchObject({ pricing_mode: { from: 'MONTHLY', to: 'ONE_TIME' } });
+    expect(sentBody().lots).toEqual(RACK);
+  });
+});
