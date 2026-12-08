@@ -784,3 +784,22 @@ describe('WH-566 send-back: a lot with 200 received, 197 in stock and 3 dispatch
     expect(JSON.stringify(decideCalls()[0][1].p_body)).not.toMatch(/stock/);
   });
 });
+
+describe('WH-566: a held quantity on a server line with no lock data (an older server): the stock follows by what has left', () => {
+  const applied = (qty: number, stock: number, to: number) => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty, stock } as never;
+    const body = { ...heldBody(), header: undefined, linesAdded: undefined, linesRemoved: undefined, lots: { [LOT1]: { qty: { from: qty, to } } } };
+    return applyGrnEdit(body, server).items[0];
+  };
+
+  it('quantity 100, stock 60 (40 have left), held 80: stock 40', () => {
+    expect(applied(100, 60, 80)).toMatchObject({ qty: 80, stock: 40 });
+  });
+  it('quantity 100, stock 100 (nothing has left), held 80: stock 80', () => {
+    expect(applied(100, 100, 80)).toMatchObject({ qty: 80, stock: 80 });
+  });
+  it('quantity 100, stock 60, held 30 (below what has left): stock 0, never negative', () => {
+    expect(applied(100, 60, 30)).toMatchObject({ qty: 30, stock: 0 });
+  });
+});
