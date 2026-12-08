@@ -107,6 +107,7 @@ export const offline: Translation<typeof source> = {
     heldChangeStrip: 'સુપરવાઇઝરના નિર્ણય માટે રોકેલું: તમે {{field}} {{value}} કર્યું હતું.',
     heldChangeRow: 'રોકેલું: {{field}} {{value}}',
     heldChangePair: '{{field}} {{value}}',
+    heldChangeRowPair: '{{field}} {{value}}',
     heldChangeGeneral: 'સુપરવાઇઝરના નિર્ણય માટે રોકેલું: આ આવક પાવતીમાં તમારા ફેરફાર.',
     acceptCorrected: 'ફેરફાર સાથે સ્વીકારો',
     accept: 'સ્વીકારો',

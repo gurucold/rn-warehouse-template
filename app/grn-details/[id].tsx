@@ -101,7 +101,7 @@ import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { ReplacedStrip } from '@/components/grn-details/ReplacedStrip';
 import { markGrnReplacementsChecked } from '@/services/replacedEntriesService';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
-import { HeldChangeStrip } from '@/features/unsent/HeldChangeMarkers';
+import { HeldChangeStrip } from '@/features/unsent/HeldChangeStrip';
 import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
 

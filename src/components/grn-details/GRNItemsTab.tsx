@@ -43,7 +43,8 @@ import {
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
-import { HeldLotNote, useHeldLotNote } from '@/features/unsent/HeldChangeMarkers';
+import { HeldLotNote } from '@/features/unsent/HeldLotNote';
+import { useHeldLotNote } from '@/features/unsent/useHeldLotNote';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { QuickChangeButton } from '@/features/quick-change/QuickChangeButton';
