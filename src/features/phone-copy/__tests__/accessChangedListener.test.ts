@@ -98,6 +98,36 @@ describe('WH-562: the access listener', () => {
     expect(told).not.toHaveBeenCalled();
   });
 
+  describe('a listener that could not read, while its session ended during the wait, is owed nothing (WH-562)', () => {
+    // bootPhone loads the modules afresh, so the end of the session is made on the booted copies of them.
+    const ends = {
+      'the session generation changed': (_phone: Phone) => {
+        (require('@/config/sessionLifecycle') as typeof import('@/config/sessionLifecycle')).advanceSessionGeneration();
+      },
+      'the copy was stopped (engine epoch changed)': (phone: Phone) => { void phone.engine.stopPhoneCopy(); },
+    };
+    const outcomes = {
+      'answers false': async () => false,
+      'throws': async () => { throw new Error('offline'); },
+    };
+    for (const [endName, end] of Object.entries(ends)) {
+      for (const [outcomeName, outcome] of Object.entries(outcomes)) {
+        it(`${outcomeName} after ${endName}: the next good run does not tell it again`, async () => {
+          const phone = await loaded();
+          const told = jest.fn(async () => { end(phone); return outcome(); });
+          phone.engine.subscribeAccessChanged(told);
+          env.feed.changeAnswers.push(reloadAll('ACCESS_CHANGED'));
+          expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
+          expect(told).toHaveBeenCalledTimes(1);
+          await phone.engine.startPhoneCopy();
+          env.feed.changeAnswers.push(emptyPage());
+          expect(await phone.engine.syncNow('interval')).toBe('done');
+          expect(told).toHaveBeenCalledTimes(1);
+        });
+      }
+    }
+  });
+
   it('a first load whose page answers another copy id tells the listener once after the run that ends well, and not again after the next run', async () => {
     const phone = bootPhone();
     await phone.engine.startPhoneCopy();
