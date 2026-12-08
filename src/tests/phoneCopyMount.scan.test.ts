@@ -39,6 +39,18 @@ describe('the status bar is mounted once, at the root', () => {
     expect(layout.match(/<PhoneCopyLifecycle\b/g)).toHaveLength(1);
   });
 
+  // WH-562 (CG-73): a source scan, as above, because a mounted root layout needs the large set of stand-ins named in the header.
+  it('app/_layout.tsx subscribes the access-change listener to the profile re-read and returns its answer to the engine', () => {
+    expect(layout).toMatch(/=\s*subscribeAccessChanged\(\s*\(\)\s*=>\s*store\.dispatch\(rereadProfileAfterAccessChange\(\)\)\s*\)/);
+  });
+
+  it('the effect cleanup in app/_layout.tsx calls the stop function that subscribeAccessChanged returned', () => {
+    const stop = /const\s+(\w+)\s*=\s*subscribeAccessChanged\(/.exec(layout)?.[1];
+    expect(stop).toBeDefined();
+    const cleanup = layout.slice(layout.indexOf('return () => {', layout.indexOf('subscribeAccessChanged(')));
+    expect(cleanup.slice(0, cleanup.indexOf('}, [')).includes(`${stop}();`)).toBe(true);
+  });
+
   it('no other screen or layout mounts the bar or the lifecycle (one bar, not one per tab)', () => {
     const others = [...walk('app'), ...walk('src')].filter(file => file !== path.join('app', '_layout.tsx'));
     const mounts = others.filter(file => /<(OfflineStatusBar|PhoneCopyLifecycle)\b/.test(read(file)));
