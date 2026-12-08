@@ -43,7 +43,7 @@ import {
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
-import { HeldLotNotes, useHeldLotNotes } from '@/features/unsent/HeldChangeMarkers';
+import { HeldLotNote, useHeldLotNote } from '@/features/unsent/HeldChangeMarkers';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { QuickChangeButton } from '@/features/quick-change/QuickChangeButton';
@@ -215,7 +215,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // The dispatches of a lot need the server (WH-381): the button stays, disabled, with its reason under it.
   const needsConnection = useNeedsConnection();
   // WH-567 (Design 7.9 PQ8): a change of the person's to a lot that a supervisor holds, under the row and at the end of its label.
-  const heldNotes = useHeldLotNotes();
+  const heldNote = useHeldLotNote();
   const totals = useMemo(
     () => ({
       received: items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0),
@@ -262,7 +262,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
                   </View>
                 ) : null}
                 <UnsentLotLines lotId={String(item.id)} removed={removed} />
-                <HeldLotNotes lotId={String(item.id)} notes={heldNotes(String(item.id))} />
+                <HeldLotNote lotId={String(item.id)} note={heldNote(String(item.id))} />
               </>
             );
           },
@@ -288,7 +288,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.stock)}</Text>,
         }),
       ]),
-    [stacked, width, styles, own, removedLotIds, t, heldNotes]
+    [stacked, width, styles, own, removedLotIds, t, heldNote]
   );
 
   const grid = useAppTable({ data: items, columns, getRowId: (item) => item.id, getRowCanExpand: () => true });
@@ -332,7 +332,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       }),
       tag?.label,
       removedLotIds.includes(String(item.id)) ? tr('offline.lineRemovedNotSent') : undefined,
-      ...heldNotes(String(item.id)),
+      heldNote(String(item.id)) ?? undefined,
     ]
       .filter(Boolean)
       .join(', ');

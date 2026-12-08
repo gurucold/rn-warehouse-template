@@ -34,12 +34,21 @@ export function heldStripText(held: HeldGrn, lotOrder: readonly string[]): strin
   return tr('offline.holding.heldChangeStrip', { field: tr(first.label), value });
 }
 
-/** The words of a lot row's held footnotes, one per held field, or none: also the end of the row's spoken label (Design 2.2). */
-export function useHeldLotNotes(): (lotId: string) => string[] {
+/**
+ * The words of a lot row's held footnote, or null: one footnote for all the lot's held fields, pair by pair joined by ", " as in
+ * the strip (7.11h: "Held: Rack C-2, Mark X"); also the end of the row's spoken label (Design 2.2). `heldChangeRow`'s
+ * "{{field}} {{value}}" is the first pair; the others are written the same way after the first value.
+ */
+export function useHeldLotNote(): (lotId: string) => string | null {
   const held = useHeldChanges();
   // Stable while nothing held changes: the table's columns depend on it.
   return useCallback(
-    (lotId: string) => (held.byLot.get(lotId) ?? []).map(entry => tr('offline.holding.heldChangeRow', { field: tr(entry.label), value: heldValueText(entry) })),
+    (lotId: string) => {
+      const [first, ...rest] = held.byLot.get(lotId) ?? [];
+      if (!first) return null;
+      const value = [heldValueText(first), ...rest.map(entry => `${tr(entry.label)} ${heldValueText(entry)}`)].join(', ');
+      return tr('offline.holding.heldChangeRow', { field: tr(first.label), value });
+    },
     [held]
   );
 }
@@ -65,19 +74,15 @@ export function HeldChangeStrip({ grnId, lotIds }: { grnId: string; lotIds: read
   );
 }
 
-/** A lot row's held footnotes in Part 2's footnote slot; the row's own label already says them. */
-export function HeldLotNotes({ lotId, notes }: { lotId: string; notes: readonly string[] }) {
+/** A lot row's held footnote in Part 2's footnote slot: one icon, the words wrapping when they must; the row's own label says them. */
+export function HeldLotNote({ lotId, note }: { lotId: string; note: string | null }) {
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
-  if (notes.length === 0) return null;
+  if (note === null) return null;
   return (
-    <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden testID={`grn-lot-held-change-${lotId}`}>
-      {notes.map(note => (
-        <View key={note} style={styles.footnote}>
-          <Icon name="alert-circle-outline" size={iconSize.sm} color={tokens.status.critical.text} importantForAccessibility="no" />
-          <Text style={styles.footnoteText}>{note}</Text>
-        </View>
-      ))}
+    <View style={styles.footnote} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden testID={`grn-lot-held-change-${lotId}`}>
+      <Icon name="alert-circle-outline" size={iconSize.sm} color={tokens.status.critical.text} importantForAccessibility="no" />
+      <Text style={styles.footnoteText}>{note}</Text>
     </View>
   );
 }
