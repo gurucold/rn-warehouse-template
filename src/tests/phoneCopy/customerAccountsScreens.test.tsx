@@ -390,7 +390,7 @@ describe('WH-561: the GRN list\'s quiet re-read keeps the scope of the load it r
   const upsertLot = () => ({ e: 'goodsreceived_trl', id: 'l06', op: 'upsert', v: 'a3f09c2b11d4e5f6', row: { ...lotNamed('l06'), rack: 'Z-9' } });
   async function syncOneLotChange() {
     env.feed.changeAnswers.push({ position: '1048600', as_of: env.feed.asOf, more: false, reload_all: null, reload: [], changes: [upsertLot()] as never });
-    await act(async () => { expect(await engine.syncNow('interval')).toBe('done'); });
+    expect(await engine.syncNow('interval')).toBe('done');
   }
   async function openCustomerList(role: 'customer' | 'staff') {
     if (role === 'customer') seedCustomerAccount(['c1']); else seedWarehouse();
@@ -409,9 +409,12 @@ describe('WH-561: the GRN list\'s quiet re-read keeps the scope of the load it r
   beforeEach(() => { names.length = 0; });
 
   it('a customer account: the re-read after a sync that changed a lot never calls get_all_grn_items', async () => {
+    const read = jest.spyOn(grnService, 'getGRNListPage');
     await openCustomerList('customer');
+    read.mockClear();
     await syncOneLotChange();
-    await wait(400);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await read.mock.results[0].value;
     expect(screen.getByTestId('grn-card-g-B1')).toBeOnTheScreen();
     expect(names).not.toContain('get_all_grn_items');
   });
