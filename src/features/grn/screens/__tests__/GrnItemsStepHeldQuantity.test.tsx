@@ -197,6 +197,15 @@ describe('Correct form of a held Edit GRN: a dispatched line whose quantity the 
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it('plain Edit GRN (no held quantity): a saved line below what has left, with its quantity locked, does not block Next', async () => {
+    useForm([storedLine(1, plainDispatched)]);
+    await show();
+    await press('Next');
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith(`/grn-edit/${GRN_ID}/step3`);
+  });
+
   it('never opened and covering what has left: Next goes on to Review', async () => {
     useForm([storedLine(4, heldOpen)]);
     await show();

@@ -521,3 +521,41 @@ describe('WH-566: a held quantity on a lot that has dispatches or is invoiced', 
     expect(decideCalls()).toHaveLength(0);
   });
 });
+
+describe('WH-566: a lot invoiced after the hold keeps the server\'s quantity and weight on the Correct form', () => {
+  const invoicedServer = () => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty: 5, stock: 2, weight: 50, locks: { dispatched: true, dispatchedQty: 3, hasHistory: true, invoiced: true, onOrder: false } } as never;
+    return server;
+  };
+  const holdLots = (lots: Record<string, unknown>) => {
+    mockServerRead.mockImplementation(async () => ({ success: true, data: invoicedServer() }));
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'belowDispatched', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', lots } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+
+  it('a held quantity, weight and rack: the form shows the server\'s quantity and weight, and the accept sends only the rack', async () => {
+    holdLots({ [LOT1]: { qty: { from: 5, to: 1 }, weight: { from: 50, to: 20 }, rack: { from: 'D-4', to: 'C-2' } } });
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ grn_trl_id: LOT1, qty: 5, weight: 50, rack: 'C-2' });
+
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+    expect(decideCalls()).toHaveLength(1);
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } });
+  });
+
+  it('a held quantity and weight and nothing else: nothing differs, so Accept is off with "Same as on the server now"', async () => {
+    holdLots({ [LOT1]: { qty: { from: 5, to: 1 }, weight: { from: 50, to: 20 } } });
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ qty: 5, weight: 50 });
+    expect(screen.getByTestId('held-same-as-server')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Accept with changes, Same as on the server now/ })).toBeDisabled();
+    expect(decideCalls()).toHaveLength(0);
+  });
+});
