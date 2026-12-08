@@ -14,6 +14,7 @@ import { isOfflineState } from '@/config/netOffline';
 import { hasActiveUploadHold, subscribeFacilityWrite, subscribeUploadHoldReleased } from '@/config/facilityWrite';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
+import { getSessionGeneration } from '@/config/sessionLifecycle';
 import { noteRpcSupport } from '@/config/facilityRpcSupport';
 import { captureMessage } from '@/config/sentryConfig';
 import { getSessionCacheScope } from '@/utils/cacheManager';
@@ -134,6 +135,13 @@ const engine = {
   offlineListeners: new Set<() => void>(),
   /** Listeners told when a sync run ended well (the unsent work is sent again then). */
   runEndListeners: new Set<() => void | Promise<void>>(),
+  /**
+   * The server said the person's access changed (WH-562): their profile and customers are read again after the next
+   * run that ends well, until a listener has read them.
+   */
+  accessChangeOwed: false,
+  /** Told after such a run; each answers whether it read what it needed (false: asked again after the next run). */
+  accessListeners: new Set<() => Promise<boolean>>(),
   backoff: 0,
   timer: null as ReturnType<typeof setTimeout> | null,
   currentTimer: null as ReturnType<typeof setTimeout> | null,
@@ -326,7 +334,10 @@ async function firstLoad(run: Run): Promise<void> {
   let pending = cursor ? fetchPage(run, cursor) : null;
   while (cursor && pending) {
     const page = await pending;
-    if (page.copy !== copy) throw new RestartLoadError();
+    if (page.copy !== copy) {
+      engine.accessChangeOwed = true;
+      throw new RestartLoadError();
+    }
     const next = nextOf(cursor.entity, page.nextAfter);
     // The next page is asked for while this one is written.
     pending = next ? fetchPage(run, next) : null;
@@ -422,6 +433,7 @@ async function beginReload(run: Run, entities: EntityName[], position: string): 
 async function reloadAll(run: Run, reason: string): Promise<void> {
   logger.info(`Reload of the whole copy ordered: ${reason}`);
   run.reloadedAll = true;
+  if (reason === 'ACCESS_CHANGED') engine.accessChangeOwed = true;
   const { freeBytes } = readCopyStorage(run.db.path);
   if (KEEP_OLD_REASONS.includes(reason) && !isSpaceShort(freeBytes) && (await phaseOf(run.db)) === 'ready') {
     publish({ running: 'reload' });
@@ -866,6 +878,7 @@ export async function syncNow(trigger: SyncTrigger): Promise<SyncOutcome> {
     flushWriteWaiters();
     return outcome;
   }
+  if (outcome === 'done' && engine.accessChangeOwed) await tellAccessChanged();
   if (outcome === 'done') {
     // A listener that works (WH-304: the held rows are read, an opened rejection is sent) is waited for, so what a caller reads after the run is current.
     for (const listener of [...engine.runEndListeners]) {
@@ -890,6 +903,23 @@ export async function syncNow(trigger: SyncTrigger): Promise<SyncOutcome> {
     scheduleAfter(outcome);
   }
   return outcome;
+}
+
+/** The access change is told once every listener has read what it needed; a failed read is tried after the next run. */
+async function tellAccessChanged(): Promise<void> {
+  engine.accessChangeOwed = false;
+  const epoch = engine.epoch;
+  const generation = getSessionGeneration();
+  // A session that ended while a listener ran owes nothing: the next one reads its own profile at sign-in.
+  const sameSession = () => epoch === engine.epoch && generation === getSessionGeneration();
+  for (const listener of [...engine.accessListeners]) {
+    try {
+      if (!(await listener()) && sameSession()) engine.accessChangeOwed = true;
+    } catch (error) {
+      if (sameSession()) engine.accessChangeOwed = true;
+      logger.warn('A listener of an access change failed', loggableError(error));
+    }
+  }
 }
 
 /** Phase 'ready', and the feature not off. */
@@ -932,6 +962,17 @@ export function subscribeSyncRunEnd(listener: () => void | Promise<void>): () =>
   engine.runEndListeners.add(listener);
   return () => {
     engine.runEndListeners.delete(listener);
+  };
+}
+
+/**
+ * Told after a sync run that ended well once the server has said the person's access changed (ACCESS_CHANGED, WH-562).
+ * The listener answers whether it read what it needed; false or a throw tells it again after the next such run.
+ */
+export function subscribeAccessChanged(listener: () => Promise<boolean>): () => void {
+  engine.accessListeners.add(listener);
+  return () => {
+    engine.accessListeners.delete(listener);
   };
 }
 
@@ -1020,6 +1061,11 @@ registerSessionScoped('after-write-sync', () => {
   engine.writePending = false;
   engine.writeSeq = 0;
   flushWriteWaiters();
+});
+
+// An access change belongs to the session it was said in: the next session reads its own profile at sign-in.
+registerSessionScoped('access-change', () => {
+  engine.accessChangeOwed = false;
 });
 
 subscribeFacilityWrite(noteOnlineWrite);

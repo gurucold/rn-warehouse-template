@@ -623,7 +623,7 @@ function quickAccessPreviews(report: QuickReport, data: CustomerActivityDetailDa
           sublabel={formatIndiaDate(dispatch.dispatch_date)}
           spokenSublabel={formatIndiaSpokenDate(dispatch.dispatch_date)}
           value={formatPackages(dispatch.total_qty, stockPackaging(dispatch))}
-          onPress={dispatch.dispatch_id ? () => openDocument(`/dispatch-details/${dispatch.dispatch_id}`) : undefined}
+          onPress={dispatch.dispatch_id && dispatch.can_open !== false ? () => openDocument(`/dispatch-details/${dispatch.dispatch_id}`) : undefined}
           accessibilityHint={tr('grn.dispatches.openHint')}
         />
       ));

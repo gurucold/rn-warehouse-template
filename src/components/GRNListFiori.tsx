@@ -745,7 +745,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     const asked = latestRequest.current;
     const offset = loadedCount.current;
     const params = withReceiptPages({ ...request, p_limit: Math.max(PAGE_SIZE, offset), p_offset: 0 });
-    const result = await getGRNListPage(params, null);
+    // The same scope as the load it repeats: a customer account reads its own customers' GRNs, never the staff-only
+    // all-GRNs read (WH-561).
+    const result = await getGRNListPage(params, isCustomerAccount ? assignedCustomerIds : null);
     // A load that began meanwhile replaces the rows itself; a failure leaves them as they are.
     if (asked !== latestRequest.current || !result.success || result.fromCache) return;
     const asOf = result.source?.asOf ?? null;

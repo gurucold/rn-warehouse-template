@@ -92,6 +92,10 @@ const makeStyles = (t: ThemeTokens) => ({
         minHeight: touchTarget,
         paddingHorizontal: space.md,
     },
+    // A picker box grows with its value, which wraps and is never cut.
+    pickerBox: {
+        paddingVertical: space.sm,
+    },
     inputContainerPressed: {
         backgroundColor: t.surface.cardPressed,
     },
@@ -410,6 +414,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
     // primary "Next" fixed at its right end, shown when the vehicle holds a value and the other required fields are
     // filled; it does what the bottom bar's Next does. No recent vehicles: the strip is just "Next", or none.
     const showStripNext = header.registration.trim() !== '' && !!header.customer_id && !!header.supervisor_id;
+    const stripHidesBar = vehicleFocused && showStripNext;
     const stripContent =
         vehicleFocused && (vehicles.length > 0 || showStripNext) ? (
             <KeyboardStrip
@@ -485,8 +490,14 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                     {/* The number's dialog and the date picker, opened by the header's two buttons */}
                     <DispatchNumberDateDialogs control={numberDate} />
 
-                    {/* Drawn last, so it is over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2) */}
-                    <KeyboardStripSlot ref={stripSlotRef} />
+                    {/* Drawn last, so it is over the bottom bar: the keyboard strip on the keyboard's top edge (STYLE_GUIDE 5.2).
+                        When it hides WizardBottomBar (`stripHidesBar`), dock it in-flow and hand it `scrollRef` so the scroll view
+                        shrinks above the strip + keyboard and keeps the focused Vehicle block revealed (WH-558). */}
+                    <KeyboardStripSlot
+                        ref={stripSlotRef}
+                        docked={stripHidesBar}
+                        scrollRef={stripHidesBar ? scrollRef : undefined}
+                    />
                 </>
             }
         >
@@ -529,9 +540,11 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                     style={styles.scrollView}
                     contentContainerStyle={styles.scrollContent}
                     keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="none"
                     showsVerticalScrollIndicator={false}
                     enableOnAndroid={true}
-                    // WizardBottomBar keeps the focused field above itself (useRevealFocusedField): no automatic scroll, no keyboard room.
+                    // WizardBottomBar (or KeyboardStripSlot while `stripHidesBar` hides WizardBottomBar) keeps the
+                    // focused field above itself (useRevealFocusedField): no automatic scroll, no keyboard room.
                     enableAutomaticScroll={false}
                 >
                     {/* Form Section Card */}
@@ -558,6 +571,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                             <Pressable
                                 style={({ pressed }) => [
                                     styles.inputContainer,
+                                    styles.pickerBox,
                                     pressed && styles.inputContainerPressed,
                                     validationErrors.customer_id && styles.inputContainerError,
                                 ]}
@@ -565,10 +579,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                                 accessibilityRole="button"
                                 accessibilityLabel={header.customer_name ? tr('dispatch.form.customerLabel', { name: header.customer_name }) : tr('dispatch.form.chooseCustomer')}
                             >
-                                <Text
-                                    style={[styles.valueText, !header.customer_name && styles.placeholderText]}
-                                    numberOfLines={1}
-                                >
+                                <Text style={[styles.valueText, !header.customer_name && styles.placeholderText]}>
                                     {header.customer_name || tr('dispatch.form.chooseCustomer')}
                                 </Text>
                                 <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
@@ -617,6 +628,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                             <Pressable
                                 style={({ pressed }) => [
                                     styles.inputContainer,
+                                    styles.pickerBox,
                                     pressed && styles.inputContainerPressed,
                                     validationErrors.supervisor_id && styles.inputContainerError,
                                 ]}
@@ -624,10 +636,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
                                 accessibilityRole="button"
                                 accessibilityLabel={header.supervisor_name ? tr('dispatch.form.supervisorLabel', { name: header.supervisor_name }) : tr('dispatch.form.chooseSupervisor')}
                             >
-                                <Text
-                                    style={[styles.valueText, !header.supervisor_name && styles.placeholderText]}
-                                    numberOfLines={1}
-                                >
+                                <Text style={[styles.valueText, !header.supervisor_name && styles.placeholderText]}>
                                     {header.supervisor_name || tr('dispatch.form.chooseSupervisor')}
                                 </Text>
                                 <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
@@ -689,7 +698,7 @@ export function DispatchHeaderStep({ mode }: DispatchHeaderStepProps) {
             </SwipeableFormStep>
 
             {/* Same bottom bar as every wizard step (guide §14.3); Next validates like the swipe. Hidden while the strip shows its own "Next": one Next at a time for a screen reader. */}
-            {vehicleFocused && showStripNext ? null : (
+            {stripHidesBar ? null : (
                 <WizardBottomBar
                     currentStep={1}
                     totalSteps={DISPATCH_STEP_COUNT}

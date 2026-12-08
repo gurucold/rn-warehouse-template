@@ -159,11 +159,11 @@ interface GrnCellProps {
 const GrnCell: React.FC<GrnCellProps> = ({ item, stacked, onViewGRN }) => {
   const styles = useThemedStyles(makeTableStyles);
   const grnId = item.grn_id;
-  const canOpenGrn = !!(grnId && onViewGRN);
+  const canOpenGrn = Boolean(grnId && item.can_open_grn !== false && onViewGRN);
   return (
     <Pressable
       onPress={() => {
-        if (grnId) onViewGRN?.(grnId);
+        if (canOpenGrn && grnId) onViewGRN?.(grnId);
       }}
       disabled={!canOpenGrn}
       // The row is one element for a screen reader; it offers this as an action instead.
@@ -272,7 +272,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   const table = useStackedWhen(screen, crowded(rowWidth(screen), [grnWidth, bagsWidth], 0, screen.scale));
   const stacked = table.stacked;
   const openGrn = (item: DispatchItem) => {
-    if (item.grn_id && onViewGRN) onViewGRN(item.grn_id);
+    if (item.grn_id && item.can_open_grn !== false && onViewGRN) onViewGRN(item.grn_id);
   };
 
   const columns = useItemColumns({ stacked, grnWidth, bagsWidth, packaging: totals.packaging, onViewGRN });
@@ -342,7 +342,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         });
       }}
       rowActions={(row) =>
-        row.original.grn_id && onViewGRN
+        row.original.grn_id && row.original.can_open_grn !== false && onViewGRN
           ? [{ name: 'openGrn', label: tr('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.grn_no) }) }]
           : undefined
       }

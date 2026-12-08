@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { configure, render, screen, userEvent, within } from '@testing-library/react-native';
+import { configure, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { BRANDS, getTokens, type Mode } from '@/theme/tokens';
 import { OPEN_ACCENT, TABLE_OUTLINE } from '@/components/common/DetailTable';
@@ -145,6 +145,40 @@ describe('Items table', () => {
     expect(byTestId('dispatch-item-grn-x')).toBeDisabled();
     expect(byTestId('dispatch-item-row-x').props.accessibilityActions).toBeUndefined();
     expect(byTestId('dispatch-item-row-r').props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN 0161' }]);
+  });
+
+  it('hides GRN link, action, and tap navigation when can_open_grn is false, while keeping true and omitted openable (WH-551)', async () => {
+    const onViewGRN = jest.fn();
+    const closed = item({ id: 'closed', grn_id: 'grn-closed', grn_no: '0160', can_open_grn: false });
+    const openTrue = item({ id: 'open-true', grn_id: 'grn-open', grn_no: '0161', can_open_grn: true });
+    const legacy = item({ id: 'legacy', grn_id: 'grn-legacy', grn_no: '0162' });
+    await render(<DispatchItemsTab items={[closed, openTrue, legacy]} onViewGRN={onViewGRN} />);
+
+    // can_open_grn === false: plain text, disabled cell, no Open GRN accessibility action, tap & action do nothing
+    expect(byTestId('dispatch-item-grn-closed')).toBeDisabled();
+    expect(byTestId('dispatch-item-row-closed').props.accessibilityActions).toBeUndefined();
+    const closedLinkText = within(byTestId('dispatch-item-grn-closed')).getByText('0160/100');
+    const t = getTokens('orange', 'light');
+    expect(StyleSheet.flatten(closedLinkText.props.style)).toMatchObject({ color: t.text.primary });
+    expect((StyleSheet.flatten(closedLinkText.props.style) as Record<string, unknown>).textDecorationLine).toBeUndefined();
+    await press('dispatch-item-grn-closed');
+    await fireEvent(byTestId('dispatch-item-row-closed'), 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
+    expect(onViewGRN).not.toHaveBeenCalled();
+
+    // can_open_grn === true: tappable link and Open GRN action
+    expect(byTestId('dispatch-item-grn-open-true')).not.toBeDisabled();
+    expect(byTestId('dispatch-item-row-open-true').props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN 0161' }]);
+    const openLinkText = within(byTestId('dispatch-item-grn-open-true')).getByText('0161/100');
+    expect(StyleSheet.flatten(openLinkText.props.style)).toMatchObject({ color: t.brand.tint });
+    await press('dispatch-item-grn-open-true');
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-open');
+
+    // can_open_grn omitted (older backend): remains tappable and keeps Open GRN action
+    expect(byTestId('dispatch-item-grn-legacy')).not.toBeDisabled();
+    expect(byTestId('dispatch-item-row-legacy').props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN 0162' }]);
+    await fireEvent(byTestId('dispatch-item-row-legacy'), 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-legacy');
+    expect(onViewGRN).toHaveBeenCalledTimes(2);
   });
 
   it('says the GRN, the bags received and the mark, and shows "—" for a missing GRN number', async () => {
@@ -387,6 +421,29 @@ describe('GRNs table', () => {
     await press('dispatch-grn-row-line:a');
     expect(has('dispatch-grn-view-line:a')).toBe(false);
     expect(textOf(byTestId('dispatch-grn-row-line:a'))).toBe('0161|—|1|25');
+  });
+
+  it('omits View GRN when can_open_grn is false, while keeping it for true and omitted (WH-551)', async () => {
+    const onViewGRN = jest.fn();
+    const closed = item({ id: 'c1', grn_id: 'grn-closed', grn_no: '0160', can_open_grn: false });
+    const openTrue = item({ id: 'o1', grn_id: 'grn-open', grn_no: '0161', can_open_grn: true });
+    const legacy = item({ id: 'l1', grn_id: 'grn-legacy', grn_no: '0162' });
+    await render(<DispatchGRNsTab items={[closed, openTrue, legacy]} onViewGRN={onViewGRN} />);
+
+    await press('dispatch-grn-row-grn-closed');
+    expect(has('dispatch-grn-lines-grn-closed')).toBe(true);
+    expect(has('dispatch-grn-view-grn-closed')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'View GRN 0160' })).not.toBeOnTheScreen();
+
+    await press('dispatch-grn-row-grn-open');
+    expect(has('dispatch-grn-view-grn-open')).toBe(true);
+    await press('dispatch-grn-view-grn-open');
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-open');
+
+    await press('dispatch-grn-row-grn-legacy');
+    expect(has('dispatch-grn-view-grn-legacy')).toBe(true);
+    await press('dispatch-grn-view-grn-legacy');
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-legacy');
   });
 
   it('counts two lots of one item as two item lines', async () => {

@@ -495,6 +495,45 @@ describe('customer activity, one customer', () => {
     expect(report.controls(label => label.startsWith('Garlic'))).toEqual([]);
   });
 
+  it('renders unopenable recent dispatches as plain text with no chevron or hint, while true and omitted open /dispatch-details (WH-551)', async () => {
+    openGreenValley();
+    detail.mockResolvedValue(
+      answerDetail({
+        recent_dispatches: [
+          { dispatch_id: 'd-closed', dispatch_no: 'D0004', dispatch_date: '2026-10-07', total_qty: 20, supervisor_name: 'Ravi Example', can_open: false },
+          { dispatch_id: 'd-open', dispatch_no: 'D0005', dispatch_date: '2026-10-08', total_qty: 40, supervisor_name: 'Ravi Example', can_open: true },
+          { dispatch_id: 'd-legacy', dispatch_no: 'D0006', dispatch_date: '2026-10-09', total_qty: 10, supervisor_name: 'Ravi Example' },
+        ] as RecentDispatchPreview[] as typeof DETAIL.recent_dispatches,
+      }) as never,
+    );
+    const report = await open(makeStore());
+
+    // can_open === false: plain accessible View (no button role, no chevron, no hint, tap does nothing)
+    expect(report.controls(label => label.startsWith('Dispatch D0004, '))).toEqual([]);
+    const closedRow = screen.getByLabelText(/^Dispatch D0004, /);
+    expect(closedRow.props.accessibilityRole).toBeUndefined();
+    expect(closedRow.props.accessibilityHint).toBeUndefined();
+    expect(closedRow.queryAll(node => node.type === 'Icon' && node.props.name === 'chevron-right')).toEqual([]);
+    await userEvent.press(screen.getByText('Dispatch D0004'));
+    expect(mockRouterPush).not.toHaveBeenCalled();
+
+    // can_open === true: button with chevron, hint, and pushes /dispatch-details/d-open
+    const openRow = report.controls(label => label.startsWith('Dispatch D0005, '))[0];
+    expect(openRow.props.accessibilityRole).toBe('button');
+    expect(openRow.props.accessibilityHint).toBeTruthy();
+    expect(openRow.queryAll(node => node.type === 'Icon' && node.props.name === 'chevron-right')).toHaveLength(1);
+    await report.pressStarting('Dispatch D0005, ');
+    expect(mockRouterPush).toHaveBeenLastCalledWith('/dispatch-details/d-open');
+
+    // can_open omitted (older server): remains tappable and pushes /dispatch-details/d-legacy
+    const legacyRow = report.controls(label => label.startsWith('Dispatch D0006, '))[0];
+    expect(legacyRow.props.accessibilityRole).toBe('button');
+    expect(legacyRow.props.accessibilityHint).toBeTruthy();
+    expect(legacyRow.queryAll(node => node.type === 'Icon' && node.props.name === 'chevron-right')).toHaveLength(1);
+    await report.pressStarting('Dispatch D0006, ');
+    expect(mockRouterPush).toHaveBeenLastCalledWith('/dispatch-details/d-legacy');
+  });
+
   describe('the status tag of the latest invoices', () => {
     const NORTH = { origin: 'https://warehouse.example.test', instanceId: 'instance-a' };
     const invoiceLabel = (report: Awaited<ReturnType<typeof open>>) => report.labels().find(label => label.startsWith('Invoice 2026-0042, ')) ?? '';

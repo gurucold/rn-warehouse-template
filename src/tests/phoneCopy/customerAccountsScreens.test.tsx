@@ -17,15 +17,16 @@
  * ===============================================================================================
  */
 import React from 'react';
-import { act, render, screen, userEvent, within } from '@testing-library/react-native';
+import { act, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
+import * as grnService from '@/services/grn-service';
 import * as engine from '@/features/phone-copy/syncEngine';
 import * as syncStore from '@/features/phone-copy/syncStore';
 import * as copyDb from '@/features/phone-copy/copyDb';
 import { env, resetEnv, setReachable } from '@/tests/phoneCopy/phoneEnv';
 import { seedCustomerAccount } from '@/tests/phoneCopy/customerAccountFeed';
-import { seedWarehouse } from '@/tests/phoneCopy/grnDataset';
+import { lotNamed, seedWarehouse } from '@/tests/phoneCopy/grnDataset';
 import { saveOperatorServer } from '@/config/operatorServer';
 import { resetFacilityCapabilities, setFacilityCapabilities } from '@/config/facilityCapabilities';
 import { resetFacilityRelease, setFacilityRelease } from '@/config/backendFeatures';
@@ -381,5 +382,58 @@ describe('WH-381: a customer account\'s GRN list and the Invoicing filter (contr
     expect(screen.queryByTestId('grn-invoicing-filter-off')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('grn-invoicing-wait')).not.toBeOnTheScreen();
     expect(screen.queryByTestId(/^grn-card-invoice-state-/)).not.toBeOnTheScreen();
+  });
+});
+
+describe('WH-561: the GRN list\'s quiet re-read keeps the scope of the load it repeats', () => {
+  const names: string[] = [];
+  const upsertLot = () => ({ e: 'goodsreceived_trl', id: 'l06', op: 'upsert', v: 'a3f09c2b11d4e5f6', row: { ...lotNamed('l06'), rack: 'Z-9' } });
+  async function syncOneLotChange() {
+    env.feed.changeAnswers.push({ position: '1048600', as_of: env.feed.asOf, more: false, reload_all: null, reload: [], changes: [upsertLot()] as never });
+    expect(await engine.syncNow('interval')).toBe('done');
+  }
+  async function openCustomerList(role: 'customer' | 'staff') {
+    if (role === 'customer') seedCustomerAccount(['c1']); else seedWarehouse();
+    signIn(role, ['c1']);
+    await loadCopy();
+    const feedRpc = env.feed.rpc;
+    env.feed.rpc = async (name: string, args: Record<string, unknown> = {}) => {
+      if (!name.startsWith('get_sync_')) names.push(name);
+      return feedRpc(name, args);
+    };
+    await render(<Tab />);
+    await screen.findByTestId('grn-card-g-B1');
+    await wait(50);
+    names.length = 0;
+  }
+  beforeEach(() => { names.length = 0; });
+
+  it('a customer account: the re-read after a sync that changed a lot never calls get_all_grn_items', async () => {
+    const read = jest.spyOn(grnService, 'getGRNListPage');
+    await openCustomerList('customer');
+    read.mockClear();
+    await syncOneLotChange();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await read.mock.results[0].value;
+    expect(screen.getByTestId('grn-card-g-B1')).toBeOnTheScreen();
+    expect(names).not.toContain('get_all_grn_items');
+  });
+
+  it('the re-read asks the service for the account\'s own customers', async () => {
+    const read = jest.spyOn(grnService, 'getGRNListPage');
+    await openCustomerList('customer');
+    read.mockClear();
+    await syncOneLotChange();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(read.mock.calls[0][1]).toEqual(['c1']);
+  });
+
+  it('a staff account\'s re-read has no customer scope, as before', async () => {
+    const read = jest.spyOn(grnService, 'getGRNListPage');
+    await openCustomerList('staff');
+    read.mockClear();
+    await syncOneLotChange();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(read.mock.calls[0][1]).toBeNull();
   });
 });

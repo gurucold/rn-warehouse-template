@@ -5,6 +5,9 @@
  * A row has an icon (or its own leading element, such as brand swatches), a
  * label, an optional subtitle, an optional current value shown before the
  * chevron, and is read as "label, value, subtitle".
+ *
+ * A value is never cut: one that does not fit beside the label goes on its own
+ * line under it, and the chevron stays at the end of the row.
  */
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -64,8 +67,19 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
-  rowContent: {
+  // The label and the value share a line while the value fits in what the label's basis leaves;
+  // a wider value wraps to a line of its own.
+  rowMain: {
     flex: 1,
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
+    rowGap: space.xxs,
+  },
+  rowContent: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '45%' as const,
     marginRight: space.sm,
   },
   rowLabel: {
@@ -91,9 +105,7 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.body,
     color: t.text.secondary,
     flexShrink: 1,
-    textAlign: 'right' as const,
     marginRight: space.xs,
-    maxWidth: '45%' as const,
   },
 });
 
@@ -184,24 +196,22 @@ export function SettingsRow({
         />
       ) : null}
       <View style={[styles.rowBody, !last && styles.rowDivider]}>
-        <View style={styles.rowContent}>
-          <Text style={[styles.rowLabel, destructive && styles.rowLabelDestructive]}>{label}</Text>
-          {stacked ? (
-            <Text style={styles.rowValueStacked} testID="settings-row-value-stacked">
-              {value}
-            </Text>
-          ) : null}
-          {subtitle ? (
-            <Text style={styles.rowSubtitle} testID={subtitleTestID}>
-              {subtitle}
-            </Text>
-          ) : null}
+        <View style={styles.rowMain}>
+          <View style={styles.rowContent}>
+            <Text style={[styles.rowLabel, destructive && styles.rowLabelDestructive]}>{label}</Text>
+            {stacked ? (
+              <Text style={styles.rowValueStacked} testID="settings-row-value-stacked">
+                {value}
+              </Text>
+            ) : null}
+            {subtitle ? (
+              <Text style={styles.rowSubtitle} testID={subtitleTestID}>
+                {subtitle}
+              </Text>
+            ) : null}
+          </View>
+          {value && !stacked ? <Text style={styles.rowValue}>{value}</Text> : null}
         </View>
-        {value && !stacked ? (
-          <Text style={styles.rowValue} numberOfLines={1}>
-            {value}
-          </Text>
-        ) : null}
         {busy ? <ActivityIndicator size="small" color={t.brand.tint} /> : null}
         {showChevron && !busy && <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />}
       </View>

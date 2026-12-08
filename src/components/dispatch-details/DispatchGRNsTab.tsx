@@ -149,7 +149,7 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
   const t = useTokens();
   const { mark: markWidth, lineBags: lineBagsWidth, nestedStacked } = widths;
   const grnId = group.grn_id;
-  const canOpen = !!(grnId && onViewGRN);
+  const canOpen = Boolean(grnId && group.can_open_grn !== false && onViewGRN);
 
   const columns = useMemo(
     () =>

@@ -136,6 +136,8 @@ export interface DispatchItemDetail {
   rack?: string; // Rack location from source GRN
   /** What the line is counted in (Bag, Box, Crate); absent on a server that does not send it (read as bags). */
   packaging?: string | null;
+  /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
+  can_open_grn?: boolean;
 }
 
 /**
@@ -745,6 +747,8 @@ export interface RecentDispatchPreview {
   supervisor_name: string;
   /** What the receipt's or dispatch's lots are counted in; null when they differ (read as units); absent on an older server. */
   packaging?: string | null;
+  /** Whether the caller may open this dispatch (WH-551); absent on an older server (treat as openable). */
+  can_open?: boolean;
 }
 
 /**

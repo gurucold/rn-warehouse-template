@@ -260,6 +260,8 @@ export interface DispatchLine {
   /** The customer of the line's GRN (WH-537); an older backend sends neither. */
   grn_customer_id?: string | null;
   grn_customer_name?: string | null;
+  /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
+  can_open_grn?: boolean;
 }
 const lineHelper = createAppColumnHelper<DispatchLine>();
 /** Number columns at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
@@ -303,7 +305,7 @@ const GrnLineCell: React.FC<{
 }> = ({ item, words, plain, wrap, onViewGRN }) => {
   const table = useThemedStyles(makeTableStyles);
   const grnId = item.grn_id;
-  if (!grnId || !onViewGRN) return <GrnLineText style={plain} item={item} words={words} wrap={wrap} />;
+  if (!grnId || item.can_open_grn === false || !onViewGRN) return <GrnLineText style={plain} item={item} words={words} wrap={wrap} />;
   return (
     <Pressable
       onPress={() => onViewGRN(grnId)}
@@ -449,12 +451,12 @@ export const DispatchLinesTable = React.memo<{
         rowStyle={styles.lineCompact}
         rowLabel={(row) => lineLabel(row.original, otherGoodsOwner(customerId, row.original.grn_customer_id, row.original.grn_customer_name))}
         rowActions={(row) =>
-          row.original.grn_id && onViewGRN
+          row.original.grn_id && row.original.can_open_grn !== false && onViewGRN
             ? [{ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) }]
             : undefined
         }
         onRowAction={(row, actionName) => {
-          if (actionName === 'openGrn' && row.original.grn_id) onViewGRN?.(row.original.grn_id);
+          if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
         }}
         rowTestID={(row) => row.id}
         testID={testID}

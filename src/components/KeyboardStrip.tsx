@@ -6,12 +6,15 @@
  * wrapping. A tap on it never closes the keyboard (`keyboardShouldPersistTaps="always"`).
  * `KeyboardStripSlot` is where a screen puts the row: over the keyboard's top edge while the keyboard is up
  * (`useKeyboardCoverLift`, as the wizard bar is lifted), in the screen's column above its bottom bar while it is not
- * (a hardware keyboard). A form hands its row to the slot with `show`.
+ * (a hardware keyboard). A form hands its row to the slot with `show`. With `docked`, it stays in-flow at the bottom
+ * of the column instead of floating, so a `flex: 1` scroll area above stops at the strip's (or keyboard's) top edge;
+ * with `scrollRef`, `useRevealFocusedField` keeps the focused field above the slot while the keyboard is up.
  */
 import React, { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
+import { useRevealFocusedField, type RevealScrollRef } from '@/hooks/useRevealFocusedField';
 import { space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import type { ScrollViewRef } from '@/types/nativeRefs';
@@ -84,18 +87,23 @@ export interface KeyboardStripSlotHandle {
 
 interface KeyboardStripSlotProps {
   ref?: Ref<KeyboardStripSlotHandle>;
+  /** Stay in-flow at the bottom of the screen column while the keyboard is up instead of floating. */
+  docked?: boolean;
+  /** Scroll ref to keep the focused field revealed above the slot while the keyboard is up. */
+  scrollRef?: RevealScrollRef;
 }
 
-export function KeyboardStripSlot({ ref }: KeyboardStripSlotProps) {
+export function KeyboardStripSlot({ ref, docked = false, scrollRef }: KeyboardStripSlotProps) {
   const [content, setContent] = useState<ReactNode>(null);
   useImperativeHandle(ref, () => ({ show: setContent }), []);
-  const { ref: viewRef, lift, keyboardShown, onLayout } = useKeyboardCoverLift();
+  const { ref: viewRef, lift, keyboardShown, revision, onLayout } = useKeyboardCoverLift();
+  useRevealFocusedField(viewRef, scrollRef, keyboardShown, revision);
   return (
     <View
       ref={viewRef}
       onLayout={onLayout}
       pointerEvents="box-none"
-      style={keyboardShown ? [slotStyles.floating, { marginBottom: lift }] : undefined}
+      style={keyboardShown ? (docked ? { marginBottom: lift } : [slotStyles.floating, { marginBottom: lift }]) : undefined}
     >
       {content}
     </View>

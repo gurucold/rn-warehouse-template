@@ -10,7 +10,7 @@ import { act, render, type RenderResult } from '@testing-library/react-native';
 import { space, typography } from '@/theme/tokens';
 import { FIELD_BLOCK_ID, roomUnderFocusedField, useRevealFocusedField, type KeyboardRevealTarget } from '../useRevealFocusedField';
 
-type Props = { keyboardShown: boolean; revision: number };
+type Props = { keyboardShown: boolean; revision: number; useScroll?: boolean };
 let barTop: number;
 let focus: { top: number; height: number } | null;
 const scroll = jest.fn();
@@ -23,8 +23,8 @@ const scrollRef: { current: KeyboardRevealTarget; userScrolled: boolean; onScrol
 const barRef = { current: { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, barTop, 1080, 100) } };
 let tree: RenderResult | undefined;
 
-function Harness({ keyboardShown, revision }: Props) {
-  useRevealFocusedField(barRef as never, scrollRef, keyboardShown, revision);
+function Harness({ keyboardShown, revision, useScroll = true }: Props) {
+  useRevealFocusedField(barRef as never, useScroll ? scrollRef : undefined, keyboardShown, revision);
   return null;
 }
 const mount = async (props: Props) => {
@@ -260,5 +260,34 @@ describe('useRevealFocusedField, a block that grows while the keyboard is up', (
     await mount({ keyboardShown: true, revision: 1 });
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(scroll).not.toHaveBeenCalled();
+  });
+});
+
+describe('useRevealFocusedField, scrollRef toggled while keyboard stays up (WH-558)', () => {
+  it('toggling scrollRef from undefined to defined triggers a fresh reveal', async () => {
+    focus = { top: 1150, height: 60 };
+    await mount({ keyboardShown: true, revision: 1, useScroll: false });
+    expect(scroll).not.toHaveBeenCalled();
+
+    await mount({ keyboardShown: true, revision: 1, useScroll: true });
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith(Math.ceil(1210 + room() - 1200));
+  });
+
+  it('toggling scrollRef from defined to undefined to defined resets reveal state and triggers a fresh reveal', async () => {
+    focus = { top: 1150, height: 60 };
+    await mount({ keyboardShown: true, revision: 1, useScroll: true });
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    scrollRef.onScrollBeginDrag();
+    scroll.mockClear();
+
+    await mount({ keyboardShown: true, revision: 1, useScroll: false });
+    expect(scroll).not.toHaveBeenCalled();
+
+    await mount({ keyboardShown: true, revision: 1, useScroll: true });
+    expect(scrollRef.userScrolled).toBe(false);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith(Math.ceil(1210 + room() - 1200));
   });
 });

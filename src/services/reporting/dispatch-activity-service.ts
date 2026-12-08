@@ -126,17 +126,23 @@ export async function getCustomerDispatchActivity(
       disp_date: disp.disp_date,
       supervisor_name: disp.supervisor_name ?? '',
       total_qty: disp.total_qty ?? 0,
-      items: (disp.items ?? []).map((item: any) => ({
-        item_name: item.item_name,
-        qty: item.qty ?? 0,
-        source_grn: item.source_grn ?? '',
-        source_grn_id: item.source_grn_id, // GRN ID for navigation
-        weight: item.weight,
-        orig_qty: item.orig_qty, // Original quantity from source GRN
-        package_mark: item.package_mark, // Package mark from source GRN
-        rack: item.rack, // Rack location from source GRN
-        packaging: item.packaging, // passed through as sent: null and absent mean different things
-      })),
+      items: (disp.items ?? []).map((item: any) => {
+        const canOpenGrn = typeof item === 'object' && item !== null
+          ? (item as Record<string, unknown>).can_open_grn
+          : undefined;
+        return {
+          item_name: item.item_name,
+          qty: item.qty ?? 0,
+          source_grn: item.source_grn ?? '',
+          source_grn_id: item.source_grn_id, // GRN ID for navigation
+          weight: item.weight,
+          orig_qty: item.orig_qty, // Original quantity from source GRN
+          package_mark: item.package_mark, // Package mark from source GRN
+          rack: item.rack, // Rack location from source GRN
+          packaging: item.packaging, // passed through as sent: null and absent mean different things
+          ...(typeof canOpenGrn === 'boolean' ? { can_open_grn: canOpenGrn } : {}),
+        };
+      }),
     }));
 
     return {
