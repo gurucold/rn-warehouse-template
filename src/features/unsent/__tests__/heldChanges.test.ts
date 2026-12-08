@@ -248,3 +248,16 @@ describe('Gujarati keys exist for every English key WH-566 and WH-567 added', ()
     expect(gujarati).not.toBe(english);
   });
 });
+
+describe('the key a lot footnote\'s further pairs go through (offline.holding.heldChangeRowPair)', () => {
+  it('has an English and a Gujarati template that put the field before the value (no Gujarati word between them, as Design 7.11h)', () => {
+    expect(en.offline.holding.heldChangeRowPair).toBe('{{field}} {{value}}');
+    expect(typeof gu.offline.holding.heldChangeRowPair).toBe('string');
+    expect(gu.offline.holding.heldChangeRowPair).toBe('{{field}} {{value}}');
+  });
+
+  it('a lot with two held fields renders its second pair through the key: "Held: Rack C-2, Mark X"', async () => {
+    await recorder([ownRow('held-key', 'grnEdit', grnEditBody({ lots: { [LOT]: { rack: { from: 'D-4', to: 'C-2' }, package_mark: { from: '', to: 'X' } } } }))]);
+    expect(await note(LOT)).toBe('Held: Rack C-2, Mark X');
+  });
+});
