@@ -585,7 +585,8 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     if (!creating) {
       for (const { itemToSave, parsedQty } of parsedItems) {
         const stored = storedItems.find((line) => line.grn_trl_id === itemToSave.grn_trl_id);
-        const below = stored && parsedQty !== null ? belowDispatchedMessage(stored.grn_trl_id, parsedQty, itemToSave.packaging, stored.locks) : null;
+        // Only a line whose held quantity is open: a locked line is the server's to decide, as before.
+        const below = stored?.locks?.heldQty === true && parsedQty !== null ? belowDispatchedMessage(stored.grn_trl_id, parsedQty, itemToSave.packaging, stored.locks) : null;
         if (below) {
           const errors = { qty: below };
           loadForm({ ...itemToSave, errors }, itemToSave.grn_trl_id);

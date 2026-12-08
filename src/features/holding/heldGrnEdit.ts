@@ -82,22 +82,23 @@ function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
       const changes = body.lots?.[line.grn_trl_id];
       if (!changes) return line;
       const next: GRNItemData = { ...line };
-      if (changes.item) {
+      // WH-566: a lot now on an invoice keeps its item, packing, quantity and weight (the server refuses a change to any of them,
+      // LOT_INVOICED): the form shows and sends the server's values there, so the other held changes can still be accepted.
+      const invoiced = line.locks?.invoiced === true;
+      if (changes.item && !invoiced) {
         const named = namedOf(changes.item.to);
         if (named) {
           next.item_table_id = named.id;
           next.item_name = named.name;
         }
       }
-      if (changes.packaging) next.packaging = textOf(changes.packaging.to);
+      if (changes.packaging && !invoiced) next.packaging = textOf(changes.packaging.to);
       // WH-566: the held quantity is what is being corrected, so a dispatched lot does not lock it here (the form keeps the floor).
-      // A lot now on an invoice keeps its quantity locked (the server refuses it, LOT_INVOICED): the form shows and sends the
-      // server's quantity, so the other held changes can still be accepted.
-      if (changes.qty && line.locks?.invoiced !== true) {
+      if (changes.qty && !invoiced) {
         next.qty = numberOf(changes.qty.to, line.qty);
         if (line.locks) next.locks = { ...line.locks, heldQty: true };
       }
-      if (changes.weight) next.weight = numberOf(changes.weight.to, line.weight);
+      if (changes.weight && !invoiced) next.weight = numberOf(changes.weight.to, line.weight);
       if (changes.rack) next.rack = textOf(changes.rack.to);
       if (changes.package_mark) next.package_mark = textOf(changes.package_mark.to);
       return next;
