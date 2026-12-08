@@ -1,37 +1,53 @@
 /**
- * WH-228: on the dispatch items step the bags field and its "Enter N bags or fewer" line end above the lifted
- * WizardBottomBar while the keyboard is up. The real step, the real bar and the real useRevealFocusedField; the
- * keyboard, the window and the scroll view (its scroll offset moves the field) are recorded stand-ins.
+ * WH-228 / WH-557: on the dispatch items step the bags field and its "Enter N bags or fewer" line end above the
+ * lifted WizardBottomBar / docked KeyboardStripSlot while the keyboard is up, upperScroll keeps the keyboard open on
+ * drag (`keyboardDismissMode="none"`), tableArea clips with `overflow: 'hidden'`, and WH-460 / WH-462 stay intact.
  */
 import React from 'react';
-import { Keyboard, PixelRatio } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Keyboard, PixelRatio, StyleSheet, TextInput, View } from 'react-native';
+import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { expectRevealWired, recordedRevealRefs } from '@/tests/helpers/revealWiring';
+import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
+import type { DispatchItemData } from '@/types/dispatch.types';
 import { DispatchItemsStep } from '../DispatchItemsStep';
 
 const CUSTOMER = '22222222-3333-4444-8555-666666666666';
 const GRN = '11111111-2222-4333-8444-555555555555';
+
+const mockForm = {
+  header: { disp_no: 'DD0001', customer_id: '22222222-3333-4444-8555-666666666666', customer_name: 'Example Traders' },
+  items: [] as DispatchItemData[],
+  images: [] as unknown[],
+  validationErrors: {},
+  heldBags: {} as Record<string, number>,
+  orderLots: {} as Record<string, unknown>,
+  isCreateMode: true,
+  isChanged: false,
+  isSaving: false,
+  isCheckingAnswer: false,
+  isReloading: false,
+  isGeneratingNumber: false,
+  invoicedNumber: null,
+  numberHint: null,
+  numberReason: null,
+  addFormItems: jest.fn(),
+  updateFormItem: jest.fn(),
+  removeFormItem: jest.fn(),
+  navigateToStep: jest.fn(),
+  resetFormState: jest.fn(),
+  submitForm: jest.fn(),
+  getLoadedUpdatedAt: jest.fn(),
+  reloadDispatch: jest.fn(),
+  updateHeaderField: jest.fn(),
+  handleDispNoChange: jest.fn(),
+};
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) =>
     selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', role: 'staff' } } }),
 }));
-jest.mock('@/hooks/useDispatchForm', () => {
-  const form = {
-    header: { disp_no: 'DD0001', customer_id: '22222222-3333-4444-8555-666666666666', customer_name: 'Example Traders' },
-    items: [],
-    images: [],
-    validationErrors: {},
-    isCreateMode: true,
-    addFormItems: jest.fn(),
-    updateFormItem: jest.fn(),
-    removeFormItem: jest.fn(),
-    navigateToStep: jest.fn(),
-    resetFormState: jest.fn(),
-  };
-  return { useDispatchForm: () => form };
-});
+jest.mock('@/hooks/useDispatchForm', () => ({ useDispatchForm: () => mockForm }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => ({}),
@@ -49,12 +65,13 @@ const mockScrolls: number[] = [];
 jest.mock('react-native-keyboard-aware-scroll-view', () => {
   const React = require('react');
   return {
-    KeyboardAwareScrollView: React.forwardRef((props: { children?: unknown; onScrollBeginDrag?: () => void; onTouchStartCapture?: () => void; onTouchEndCapture?: () => void; onTouchCancelCapture?: () => void; onChangeCapture?: () => void }, ref: unknown) => {
+    KeyboardAwareScrollView: React.forwardRef((props: { children?: unknown; keyboardDismissMode?: string; onScrollBeginDrag?: () => void; onTouchStartCapture?: () => void; onTouchEndCapture?: () => void; onTouchCancelCapture?: () => void; onChangeCapture?: () => void }, ref: unknown) => {
       React.useImperativeHandle(ref, () => ({
         scrollForExtraHeightOnAndroid: (by: number) => { mockScrolls.push(by); },
         scrollToPosition: jest.fn(),
       }));
       return React.createElement('View', {
+        keyboardDismissMode: props.keyboardDismissMode,
         onScrollBeginDrag: props.onScrollBeginDrag,
         onTouchStartCapture: props.onTouchStartCapture,
         onTouchEndCapture: props.onTouchEndCapture,
@@ -75,12 +92,18 @@ jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({
   },
 }));
 jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
+jest.mock('@/services/orderEffects', () => ({
+  ...jest.requireActual('@/services/orderEffects'),
+  previewCreateDispatch: jest.fn(async () => null),
+  previewUpdateDispatch: jest.fn(async () => null),
+}));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 
 let showHandlers: Array<(event?: unknown) => void> = [];
 let hideHandlers: Array<(event?: unknown) => void> = [];
 
 beforeEach(async () => {
+  mockForm.items = [];
   mockScrolls.length = 0;
   showHandlers = [];
   hideHandlers = [];
@@ -96,7 +119,7 @@ beforeEach(async () => {
   recordedRevealRefs.length = 0;
   await render(<DispatchItemsStep mode="create" />);
   await act(async () => {
-    mockSelectGoods!(
+    mockSelectGoods?.(
       { id: GRN, gr_no: 'G0311', date: '2026-10-01', customer_id: CUSTOMER, customer_name: 'Example Traders' },
       { id: 'lot-1', item_id: 'potato', item_name: 'Example Potatoes', quantity: 100, stock: 40, package_mark: 'M1', rack: 'R1', weight: 50 },
     );
@@ -132,9 +155,63 @@ it('Dispatch Items: shows the open item\'s Add alone in the bottom bar while the
 });
 
 it('Dispatch Items: notes a drag on its scroll view (useRevealScrollRef), so a moved bar does not scroll back', () => {
-  const scrolls = screen.root!.queryAll((n) => n.type === 'View' && typeof n.props.onScrollBeginDrag === 'function', { includeSelf: true });
+  if (!screen.root) throw new Error('Expected rendered root');
+  const scrolls = screen.root.queryAll((n) => n.type === 'View' && typeof n.props.onScrollBeginDrag === 'function', { includeSelf: true });
   expect(scrolls).toHaveLength(1);
   // WH-243: the scroll view carries the step's own reveal handlers (a dropped spread fails here)
   expect(recordedRevealRefs).toHaveLength(1);
   expectRevealWired(scrolls[0], recordedRevealRefs[0]);
+});
+
+it('Dispatch Items (WH-557): keeps keyboardDismissMode="none" on upperScroll, docks KeyboardStripSlot with scrollRef, and clips tableArea with overflow: "hidden"', async () => {
+  if (!screen.root) throw new Error('Expected rendered root');
+  const scrolls = screen.root.queryAll((n) => n.type === 'View' && typeof n.props.onScrollBeginDrag === 'function', { includeSelf: true });
+  expect(scrolls[0]).toHaveProp('keyboardDismissMode', 'none');
+
+  // KeyboardStripSlot stays in-flow (docked) and wires scrollRef so covered focused quantity scrolls above the strip.
+  jest
+    .spyOn(View.prototype as unknown as { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void }, 'measureInWindow')
+    .mockImplementation(function (this: { props?: { pointerEvents?: string } }, cb) {
+      if (this.props?.pointerEvents === 'box-none') cb(0, 1400, 1080, 100); // bottom 1500, lift 150, barTop 1250
+    });
+  const focusedInput = {
+    measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 1360, 900, 60), // bottom 1420 > barTop 1400
+  };
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(focusedInput as never);
+
+  await act(async () => { showHandlers.forEach((h) => h({ endCoordinates: { screenY: 1350, height: 800 } })); });
+
+  const stripSlot = screen.root.queryAll((n) => n.type === 'View' && n.props.pointerEvents === 'box-none', { includeSelf: true })[0];
+  const slotStyle = (StyleSheet.flatten(stripSlot.props.style) ?? {}) as Record<string, unknown>;
+  expect(slotStyle.position).toBeUndefined();
+  expect(slotStyle.marginBottom).toBe(150);
+  expect(mockScrolls.length).toBeGreaterThanOrEqual(1);
+  expect(mockScrolls[mockScrolls.length - 1]).toBeGreaterThan(0);
+
+  // Saved items: tableArea has overflow: 'hidden' and WH-460/WH-462 hide bottom bar & Total while keyboard is up.
+  await act(async () => { hideHandlers.forEach((h) => h({})); });
+  mockForm.items = [reviewLine(1)];
+  await screen.rerender(<DispatchItemsStep mode="create" />);
+  // Close the open item panel so WH-460's no-panel bar + tableArea are shown cleanly.
+  await userEvent.press(screen.getByRole('button', { name: 'Clear this item' }));
+
+  const totalText = screen.getByText('Total');
+  expect(totalText).toBeOnTheScreen();
+  expect(screen.getByTestId('dispatch-review-submit')).toBeOnTheScreen();
+
+  // Walk up from Total to the tableArea View (whose parent is stepColumn with flex: 1).
+  let tableArea: typeof totalText | null = totalText.parent;
+  while (tableArea && !(tableArea.type === 'View' && (StyleSheet.flatten(tableArea.props.style) as Record<string, unknown> | undefined)?.flexShrink === 1000)) {
+    tableArea = tableArea.parent;
+  }
+  expect(tableArea).not.toBeNull();
+  expect((StyleSheet.flatten(tableArea?.props.style) as Record<string, unknown>).overflow).toBe('hidden');
+
+  await act(async () => { showHandlers.forEach((h) => h({ endCoordinates: { screenY: 1350, height: 800 } })); });
+  expect(screen.queryByTestId('dispatch-review-submit')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Total')).not.toBeOnTheScreen();
+
+  await act(async () => { hideHandlers.forEach((h) => h({})); });
+  expect(screen.getByTestId('dispatch-review-submit')).toBeOnTheScreen();
+  expect(screen.getByText('Total')).toBeOnTheScreen();
 });
