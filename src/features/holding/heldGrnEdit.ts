@@ -5,6 +5,7 @@
  * corrected body is compared with. Its Save is `decide_held_item` with that body.
  */
 import { loadGRNData as loadServerGrn } from '@/features/grn/services/grnFormService';
+import { stockFollowingQuantity } from '@/features/grn/offline-edit/belowDispatched';
 import { diffGrnEdit, isGrnEditBody, type GrnEditBody, type Named } from '@/features/grn/offline-edit/grnEditChanges';
 import type { GrnRate } from '@/features/grn/rates/types';
 import type { GRNHeaderData, GRNInvoiceRef, GRNItemData, GRNLoadedBaseline } from '@/store/slices/grnFormSlice';
@@ -118,6 +119,11 @@ function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
       // WH-566: the held quantity is what is being corrected, so a dispatched lot does not lock it here (the form keeps the floor).
       if (changes.qty && !invoiced) {
         next.qty = numberOf(changes.qty.to, line.qty);
+        // The stock follows the held quantity (what has left stays gone), so a quantity below the server's stock passes the form's
+        // stock check. Without lock data what has left is the server's quantity less its stock.
+        next.stock = line.locks
+          ? stockFollowingQuantity(line.grn_trl_id, next.qty, line.locks)
+          : Math.max(0, next.qty - Math.max(0, line.qty - line.stock));
         if (line.locks) next.locks = { ...line.locks, heldQty: true };
       }
       if (changes.weight && !invoiced) next.weight = numberOf(changes.weight.to, line.weight);

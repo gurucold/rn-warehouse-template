@@ -40,7 +40,7 @@ import WizardBottomBar from '@/components/WizardBottomBar';
 import { useKeyboardShown } from '@/hooks/useKeyboardShown';
 import { KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
-import { belowDispatchedMessage } from '@/features/grn/offline-edit/belowDispatched';
+import { belowDispatchedMessage, stockFollowingQuantity } from '@/features/grn/offline-edit/belowDispatched';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
 import { lineLock, type LineLock } from '@/features/grn/utils/lineLock';
 import { generateTempGRNId, uploadGRNItemImage, validateImageFile } from '@/features/grn/services/imageUploadService';
@@ -113,6 +113,9 @@ const isItemDirty = (item: ItemFormData, baseline: ItemFormData): boolean =>
   item.package_mark !== baseline.package_mark ||
   (item.rack || '').trim() !== (baseline.rack || '').trim() ||
   photoIds(item) !== photoIds(baseline);
+
+/** WH-566: the line's quantity is a held one on the Correct form (an invoiced lot keeps the server's quantity and stock). */
+const followsHeldQty = (locks: GRNLineLocks | undefined): boolean => locks?.heldQty === true && !locks.invoiced;
 
 /** The field errors of one item, or null when it can be saved. */
 const validateItem = async (item: ItemFormData, keepWeight: boolean): Promise<Record<string, string> | null> => {
@@ -457,7 +460,10 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       }
       // Use the original stock value from the Map (preserved from initial load)
       const originalStock = dispatched.get(item.grn_trl_id);
-      const preservedStock = hasDispatches && originalStock !== undefined ? originalStock : parsedQty;
+      // WH-566: a held quantity being corrected moves the stock with it (what has left stays gone).
+      const preservedStock = followsHeldQty(stored?.locks)
+        ? stockFollowingQuantity(item.grn_trl_id, parsedQty, stored?.locks)
+        : hasDispatches && originalStock !== undefined ? originalStock : parsedQty;
 
       // The rack is free text; only the spaces typed at its ends are dropped.
       const savedItem: ItemFormData = { ...item, rack: (item.rack || '').trim(), errors: {} };
@@ -611,10 +617,13 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       if (parsedQty === null) return;
       const existingInStore = storedById.get(itemToSave.grn_trl_id);
       const hasDispatches = !creating && dispatched.has(itemToSave.grn_trl_id);
-      // A line with dispatches keeps its stored stock; any other line's stock is its quantity.
-      const stockValue = hasDispatches
-        ? existingInStore?.stock ?? parsedQty
-        : parsedQty;
+      // A line with dispatches keeps its stored stock; any other line's stock is its quantity. WH-566: a held quantity being
+      // corrected moves the stock with it, opened or not.
+      const stockValue = followsHeldQty(existingInStore?.locks)
+        ? stockFollowingQuantity(itemToSave.grn_trl_id, parsedQty, existingInStore?.locks)
+        : hasDispatches
+          ? existingInStore?.stock ?? parsedQty
+          : parsedQty;
 
       storeItems.push({
         grn_trl_id: itemToSave.grn_trl_id,
