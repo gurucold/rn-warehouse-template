@@ -3,7 +3,7 @@
  * and the number formatting. The only stand-in is the unsent overlay's figure for dispatches this phone has not sent.
  */
 import { setLanguage } from '@/i18n';
-import { belowDispatchedMessage, dispatchedFromLot } from '../belowDispatched';
+import { belowDispatchedMessage, dispatchedFromLot, stockFollowingQuantity } from '../belowDispatched';
 import type { GRNLineLocks } from '@/store/slices/grnFormSlice';
 
 let mockUnsent = new Map<string, number>();
@@ -56,5 +56,22 @@ describe('belowDispatchedMessage', () => {
     expect(message).toContain('૬');
     expect(message).toContain('૮');
     expect(message).not.toMatch(/[0-9]/);
+  });
+});
+
+describe('stockFollowingQuantity (WH-566): the quantity less what has left, never negative', () => {
+  it('200 received, 3 dispatched: 5 gives 2, 250 gives 247, 3 gives 0', () => {
+    expect(stockFollowingQuantity('l1', 5, locks(3))).toBe(2);
+    expect(stockFollowingQuantity('l1', 250, locks(3))).toBe(247);
+    expect(stockFollowingQuantity('l1', 3, locks(3))).toBe(0);
+  });
+
+  it('a quantity below what has left gives 0, not a negative stock', () => {
+    expect(stockFollowingQuantity('l1', 1, locks(3))).toBe(0);
+  });
+
+  it('no lock data, or no dispatched figure: nothing has left, so the stock is the quantity', () => {
+    expect(stockFollowingQuantity('l1', 5, undefined)).toBe(5);
+    expect(stockFollowingQuantity('l1', 5, locks(undefined))).toBe(5);
   });
 });

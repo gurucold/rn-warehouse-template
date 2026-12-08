@@ -36,7 +36,7 @@ import * as copyDb from '@/features/phone-copy/copyDb';
 import { env, resetEnv, setReachable } from '@/tests/phoneCopy/phoneEnv';
 import { seedWarehouse } from '@/tests/phoneCopy/grnDataset';
 import type { FeedRow } from '@/tests/phoneCopy/fakeFeed';
-import { resetScreenFocus } from '@/tests/components/focusHarness';
+import { resetScreenFocus, setScreenFocused } from '@/tests/components/focusHarness';
 import { saveOperatorServer } from '@/config/operatorServer';
 import { resetFacilityCapabilities, setFacilityCapabilities } from '@/config/facilityCapabilities';
 import { setFacilityRelease } from '@/config/backendFeatures';
@@ -427,6 +427,54 @@ describe('S3: the Holding list', () => {
     expect(mockServer.calls.filter(c => c.name === 'get_held_items')).toHaveLength(0);
   });
 
+  describe('WH-569: the stack header is shown in every state (the root stack hides headers unless the screen asks)', () => {
+    const headerIsShown = () => {
+      expect(mockHeader.options).toMatchObject({ title: 'Holding list', headerShown: true, headerTitleAlign: 'center' });
+    };
+    const backGoesBack = async () => {
+      await user.press(screen.getByRole('button', { name: /Back/ }));
+      expect(mockRouter.back).toHaveBeenCalled();
+    };
+
+    beforeEach(() => {
+      mockHeader.options = undefined;
+    });
+
+    it('loaded: the header is shown, titled "Holding list", and Back goes back', async () => {
+      mockServer.answers.get_held_items = () => listAnswer([listRow('a')]);
+      await show(HoldingListScreen());
+      await screen.findByTestId('holding-row-a');
+      headerIsShown();
+      await backGoesBack();
+    });
+
+    it('empty: the header is shown, titled "Holding list", and Back goes back', async () => {
+      mockServer.answers.get_held_items = () => listAnswer([]);
+      await show(HoldingListScreen());
+      await screen.findByTestId('holding-empty');
+      headerIsShown();
+      await backGoesBack();
+    });
+
+    it('offline: the header is shown, titled "Holding list", and Back goes back', async () => {
+      mockNet.offline = true;
+      await setReachable(false);
+      engine.setCopyOffline(true);
+      await show(HoldingListScreen());
+      await screen.findByTestId('holding-needs-connection');
+      headerIsShown();
+      await backGoesBack();
+    });
+
+    it('loading: the header is shown while the list is still being read', async () => {
+      mockServer.answers.get_held_items = () => new Promise<Answer>(() => undefined);
+      await show(HoldingListScreen());
+      expect(screen.queryByTestId('holding-screen')).not.toBeOnTheScreen();
+      headerIsShown();
+      await backGoesBack();
+    });
+  });
+
   it('S11: Gujarati words of the note, tags and empty state', async () => {
     await setLanguage('gu');
     mockServer.answers.get_held_items = () => listAnswer([
@@ -451,6 +499,52 @@ describe('S3: the Holding list', () => {
     const empty = await screen.findByTestId('holding-empty');
     expect(empty).toHaveTextContent(/કંઈ રોકેલું નથી/);
     expect(empty).toHaveTextContent(/સર્વર જે નકારે તે નિર્ણય માટે અહીં આવે છે\./);
+  });
+});
+
+describe('WH-568: the Holding list reads again when it opens or returns, and when the held count changes', () => {
+  const asked = () => mockServer.calls.filter(c => c.name === 'get_held_items').length;
+  /** The app's own default: an answer is kept for five minutes, so only a read the screen asks for can show a newer one. */
+  const keepingClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5 * 60_000 } } });
+  const heldRow = (id: string): FeedRow => ({ id, row: { id, kind: 'grnEdit', state: 'held', needs_decision: true, lines: null } });
+
+  it('a list that was empty shows an item held meanwhile once the screen is back in view', async () => {
+    mockServer.answers.get_held_items = () => listAnswer([]);
+    const Screen = HoldingListScreen();
+    await render(<QueryClientProvider client={keepingClient()}><Screen /></QueryClientProvider>);
+    expect(await screen.findByTestId('holding-empty')).toHaveTextContent(/Nothing held/);
+
+    await act(async () => { setScreenFocused(false); });
+    mockServer.answers.get_held_items = () => listAnswer([listRow('held-edit', { kind: 'grnEdit', reason: 'belowDispatched', reason_data: { requested: 1, dispatched_qty: 3 } })]);
+    expect(screen.queryByTestId('holding-row-held-edit')).not.toBeOnTheScreen();
+    await act(async () => { setScreenFocused(true); });
+
+    expect(await screen.findByTestId('holding-row-held-edit')).toBeOnTheScreen();
+    expect(screen.queryByTestId('holding-empty')).not.toBeOnTheScreen();
+  });
+
+  it('a held count that changes while the list is open reads the list again and shows the new item', async () => {
+    env.feed.format = 5;
+    env.feed.rows.held_items = [heldRow('h1')];
+    await engine.startPhoneCopy();
+    expect(await engine.syncNow('open')).toBe('done');
+    mockServer.answers.get_held_items = () => listAnswer([listRow('h1')]);
+    const Screen = HoldingListScreen();
+    await render(<QueryClientProvider client={keepingClient()}><Screen /></QueryClientProvider>);
+    await screen.findByTestId('holding-row-h1');
+    expect(screen.queryByTestId('holding-row-h2')).not.toBeOnTheScreen();
+    const before = asked();
+
+    mockServer.answers.get_held_items = () => listAnswer([listRow('h1'), listRow('h2')]);
+    const h2 = heldRow('h2');
+    env.feed.changeAnswers.push({
+      position: '1048577', as_of: env.feed.asOf, more: false, reload_all: null, reload: [],
+      changes: [{ e: 'held_items', id: h2.id, op: 'upsert', v: 'a'.repeat(16), row: h2.row }],
+    });
+    expect(await engine.syncNow('open')).toBe('done');
+
+    expect(await screen.findByTestId('holding-row-h2')).toBeOnTheScreen();
+    expect(asked()).toBeGreaterThan(before);
   });
 });
 

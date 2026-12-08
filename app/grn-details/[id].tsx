@@ -101,6 +101,7 @@ import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { ReplacedStrip } from '@/components/grn-details/ReplacedStrip';
 import { markGrnReplacementsChecked } from '@/services/replacedEntriesService';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
+import { HeldChangeStrip } from '@/features/unsent/HeldChangeStrip';
 import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
@@ -1255,6 +1256,8 @@ function GRNDetailScreen() {
             busy={markingChecked}
             repeatedItemNames={repeatedItemNames(items)}
           />
+          {/* WH-567 (Design 7.9 PQ8, 7.11h): the person's own change to this GRN that a supervisor holds, above the unsent strip; the fields show the server's values. */}
+          <HeldChangeStrip grnId={String(id)} lotIds={items.map(item => String(item.id))} />
           <UnsentDetailsStrip kind="grn" id={String(id)} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
           {unsentEditState === 'being-sent' ? (
             <View style={styles.editNote}>

@@ -5,6 +5,7 @@
  * corrected body is compared with. Its Save is `decide_held_item` with that body.
  */
 import { loadGRNData as loadServerGrn } from '@/features/grn/services/grnFormService';
+import { stockFollowingQuantity } from '@/features/grn/offline-edit/belowDispatched';
 import { diffGrnEdit, isGrnEditBody, type GrnEditBody, type Named } from '@/features/grn/offline-edit/grnEditChanges';
 import type { GrnRate } from '@/features/grn/rates/types';
 import type { GRNHeaderData, GRNInvoiceRef, GRNItemData, GRNLoadedBaseline } from '@/store/slices/grnFormSlice';
@@ -46,17 +47,33 @@ const namedOf = (value: unknown): Named | null =>
     ? { id: (value as Named).id, name: textOf((value as { name?: unknown }).name) }
     : null;
 
-/** The server's header with the held header changes written into it. */
-function applyHeader(body: GrnEditBody, header: GRNHeaderData): GRNHeaderData {
+/** What the server's read says locks the header of the GRN. */
+type HeaderLocks = Pick<ServerGrn, 'invoice' | 'grnInvoiced' | 'firstDispatchDate'>;
+
+/**
+ * The server's header with the held header changes written into it. A held change the server's lock now refuses is left out, where the
+ * form could not put the server's value back.
+ */
+function applyHeader(body: GrnEditBody, header: GRNHeaderData, items: GRNItemData[], locks: Partial<HeaderLocks>): GRNHeaderData {
   const next: GRNHeaderData = { ...header };
   const changes = body.header ?? {};
-  if (changes.date) next.date = textOf(changes.date.to) || next.date;
-  if (changes.customer_id) {
+  // WH-571: an invoiced GRN keeps its date (GRN_DATE_LOCKED), and the form locks the date then: the server's date shows and is not sent.
+  if (changes.date && !locks.invoice) next.date = textOf(changes.date.to) || next.date;
+  // WH-571: a GRN with dispatches, invoices or order lines keeps its customer (GRN_CUSTOMER_LOCKED). The form's customer picker also sets
+  // the sender and lists no deactivated customer, so the server's customer could not always be put back: it shows and is not sent.
+  const customerLocked =
+    !!locks.invoice ||
+    locks.grnInvoiced === true ||
+    !!locks.firstDispatchDate ||
+    items.some(line => line.locks?.dispatched === true || line.locks?.onOrder === true || line.locks?.invoiced === true);
+  if (changes.customer_id && !customerLocked) {
     const named = namedOf(changes.customer_id.to);
     next.customer_id = named?.id ?? '';
     next.customer_name = named?.name ?? '';
   }
-  if (changes.sender) {
+  // WH-571: choosing the customer also sets the sender, so a sender held with a customer change left out goes with it (the server's shows).
+  const senderDropped = !!changes.customer_id && customerLocked;
+  if (changes.sender && !senderDropped) {
     const named = namedOf(changes.sender.to);
     next.sender_id = named?.id ?? '';
     next.sender_name = named?.name ?? '';
@@ -73,25 +90,43 @@ function applyHeader(body: GrnEditBody, header: GRNHeaderData): GRNHeaderData {
   return next;
 }
 
-/** The server's lines with the held changes: lot fields written in, removed lines dropped, added lines appended. */
+/**
+ * The server's lines with the held changes: lot fields written in, removed lines dropped, added lines appended. A held change the
+ * server's lock now refuses is left out.
+ */
 function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
   const removed = new Set((body.linesRemoved ?? []).map(line => line.lotId));
   const kept = lines
-    .filter(line => !removed.has(line.grn_trl_id))
+    // WH-570: a lot dispatched or moved before, or on an order, can't be removed (LINE_DISPATCHED_BEFORE, LINE_ON_ORDER): it stays.
+    .filter(line => !removed.has(line.grn_trl_id) || line.locks?.hasHistory === true || line.locks?.onOrder === true)
     .map((line): GRNItemData => {
       const changes = body.lots?.[line.grn_trl_id];
       if (!changes) return line;
       const next: GRNItemData = { ...line };
-      if (changes.item) {
+      // WH-566: a lot now on an invoice keeps its item, packing, quantity and weight (the server refuses a change to any of them,
+      // LOT_INVOICED): the form shows and sends the server's values there, so the other held changes can still be accepted.
+      const invoiced = line.locks?.invoiced === true;
+      // WH-570: a dispatched lot keeps its item and packing too (LOT_DISPATCHED); its quantity and weight stay open.
+      const itemLocked = invoiced || line.locks?.dispatched === true;
+      if (changes.item && !itemLocked) {
         const named = namedOf(changes.item.to);
         if (named) {
           next.item_table_id = named.id;
           next.item_name = named.name;
         }
       }
-      if (changes.packaging) next.packaging = textOf(changes.packaging.to);
-      if (changes.qty) next.qty = numberOf(changes.qty.to, line.qty);
-      if (changes.weight) next.weight = numberOf(changes.weight.to, line.weight);
+      if (changes.packaging && !itemLocked) next.packaging = textOf(changes.packaging.to);
+      // WH-566: the held quantity is what is being corrected, so a dispatched lot does not lock it here (the form keeps the floor).
+      if (changes.qty && !invoiced) {
+        next.qty = numberOf(changes.qty.to, line.qty);
+        // The stock follows the held quantity (what has left stays gone), so a quantity below the server's stock passes the form's
+        // stock check. Without lock data what has left is the server's quantity less its stock.
+        next.stock = line.locks
+          ? stockFollowingQuantity(line.grn_trl_id, next.qty, line.locks)
+          : Math.max(0, next.qty - Math.max(0, line.qty - line.stock));
+        if (line.locks) next.locks = { ...line.locks, heldQty: true };
+      }
+      if (changes.weight && !invoiced) next.weight = numberOf(changes.weight.to, line.weight);
       if (changes.rack) next.rack = textOf(changes.rack.to);
       if (changes.package_mark) next.package_mark = textOf(changes.package_mark.to);
       return next;
@@ -114,8 +149,11 @@ function applyLines(body: GrnEditBody, lines: GRNItemData[]): GRNItemData[] {
 }
 
 /** The server's header and lines with a held edit's changes on top. Pure. */
-export function applyGrnEdit(body: GrnEditBody, server: { header: GRNHeaderData; items: GRNItemData[] }): { header: GRNHeaderData; items: GRNItemData[] } {
-  return { header: applyHeader(body, server.header), items: applyLines(body, server.items) };
+export function applyGrnEdit(
+  body: GrnEditBody,
+  server: { header: GRNHeaderData; items: GRNItemData[] } & Partial<HeaderLocks>
+): { header: GRNHeaderData; items: GRNItemData[] } {
+  return { header: applyHeader(body, server.header, server.items, server), items: applyLines(body, server.items) };
 }
 
 /** The server's values the corrected body is compared with: no photos, no locks. */

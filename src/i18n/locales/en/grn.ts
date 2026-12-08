@@ -127,6 +127,8 @@ export const grn = {
     lockedHint: 'Locked. Tap to see why.',
     lockedDispatched: 'Quantity, item and packing locked',
     lockedInvoiced: 'Quantity, item, packing and weight locked',
+    // WH-566, Design 7.11i: a held line whose quantity is being corrected.
+    lockedDispatchedQtyOpen: 'Item and packing locked',
     weightInputLabel: 'Weight each, in kilograms',
     weightUnit: 'kg',
     floor: 'Floor',

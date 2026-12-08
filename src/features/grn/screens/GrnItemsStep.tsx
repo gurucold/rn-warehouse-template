@@ -40,7 +40,7 @@ import WizardBottomBar from '@/components/WizardBottomBar';
 import { useKeyboardShown } from '@/hooks/useKeyboardShown';
 import { KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
-import { belowDispatchedMessage } from '@/features/grn/offline-edit/belowDispatched';
+import { belowDispatchedMessage, stockFollowingQuantity } from '@/features/grn/offline-edit/belowDispatched';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
 import { lineLock, type LineLock } from '@/features/grn/utils/lineLock';
 import { generateTempGRNId, uploadGRNItemImage, validateImageFile } from '@/features/grn/services/imageUploadService';
@@ -113,6 +113,9 @@ const isItemDirty = (item: ItemFormData, baseline: ItemFormData): boolean =>
   item.package_mark !== baseline.package_mark ||
   (item.rack || '').trim() !== (baseline.rack || '').trim() ||
   photoIds(item) !== photoIds(baseline);
+
+/** WH-566: the line's quantity is a held one on the Correct form (an invoiced lot keeps the server's quantity and stock). */
+const followsHeldQty = (locks: GRNLineLocks | undefined): boolean => locks?.heldQty === true && !locks.invoiced;
 
 /** The field errors of one item, or null when it can be saved. */
 const validateItem = async (item: ItemFormData, keepWeight: boolean): Promise<Record<string, string> | null> => {
@@ -256,7 +259,9 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   const currentItemHasDispatches = useMemo(() => {
     if (!editingItemId || isCreateMode) return false;
     // The server's word when it gave one (owner decision D2); the quantity-differs-from-stock rule is the older server's.
-    if (currentLocks) return currentLocks.dispatched;
+    // WH-566: on the Correct form of a held edit, the quantity the held change set stays open, down to what has left
+    // (belowDispatchedMessage in commitOpenItem); an invoiced lot's quantity stays locked.
+    if (currentLocks) return currentLocks.dispatched && !(currentLocks.heldQty === true && !currentLocks.invoiced);
     return itemsWithDispatchesOnLoad.has(editingItemId);
   }, [editingItemId, itemsWithDispatchesOnLoad, isCreateMode, currentLocks]);
 
@@ -455,7 +460,10 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       }
       // Use the original stock value from the Map (preserved from initial load)
       const originalStock = dispatched.get(item.grn_trl_id);
-      const preservedStock = hasDispatches && originalStock !== undefined ? originalStock : parsedQty;
+      // WH-566: a held quantity being corrected moves the stock with it (what has left stays gone).
+      const preservedStock = followsHeldQty(stored?.locks)
+        ? stockFollowingQuantity(item.grn_trl_id, parsedQty, stored?.locks)
+        : hasDispatches && originalStock !== undefined ? originalStock : parsedQty;
 
       // The rack is free text; only the spaces typed at its ends are dropped.
       const savedItem: ItemFormData = { ...item, rack: (item.rack || '').trim(), errors: {} };
@@ -578,6 +586,24 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       return;
     }
 
+    // WH-566: a saved line below what has left its lot (a held quantity on the Correct form, never touched) opens with the
+    // error under Quantity instead of going to Review.
+    if (!creating) {
+      for (const { itemToSave, parsedQty } of parsedItems) {
+        const stored = storedItems.find((line) => line.grn_trl_id === itemToSave.grn_trl_id);
+        // Only a line whose held quantity is open: a locked line is the server's to decide, as before.
+        const below = stored?.locks?.heldQty === true && parsedQty !== null ? belowDispatchedMessage(stored.grn_trl_id, parsedQty, itemToSave.packaging, stored.locks) : null;
+        if (below) {
+          const errors = { qty: below };
+          loadForm({ ...itemToSave, errors }, itemToSave.grn_trl_id);
+          showAlert(tr('grn.itemsStep.checkItemTitle'), tr('grn.itemsStep.fixHighlightedSave'), [
+            { text: tr('common.ok'), onPress: () => showFirstError(errors) },
+          ]);
+          return;
+        }
+      }
+    }
+
     dispatch(setValidationErrors({}));
 
     // One lookup of the stored lines, and one action for all of them: a line
@@ -591,10 +617,13 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       if (parsedQty === null) return;
       const existingInStore = storedById.get(itemToSave.grn_trl_id);
       const hasDispatches = !creating && dispatched.has(itemToSave.grn_trl_id);
-      // A line with dispatches keeps its stored stock; any other line's stock is its quantity.
-      const stockValue = hasDispatches
-        ? existingInStore?.stock ?? parsedQty
-        : parsedQty;
+      // A line with dispatches keeps its stored stock; any other line's stock is its quantity. WH-566: a held quantity being
+      // corrected moves the stock with it, opened or not.
+      const stockValue = followsHeldQty(existingInStore?.locks)
+        ? stockFollowingQuantity(itemToSave.grn_trl_id, parsedQty, existingInStore?.locks)
+        : hasDispatches
+          ? existingInStore?.stock ?? parsedQty
+          : parsedQty;
 
       storeItems.push({
         grn_trl_id: itemToSave.grn_trl_id,

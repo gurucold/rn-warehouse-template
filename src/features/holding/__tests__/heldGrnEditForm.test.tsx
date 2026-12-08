@@ -466,3 +466,340 @@ describe('the held route', () => {
     expect(formOfPath(`/grn-edit/${GRN}/step2`)).toEqual({ kind: 'grnEdit', grnId: GRN });
   });
 });
+
+describe('WH-566: a held quantity on a lot that has dispatches or is invoiced', () => {
+  const lockData = (extra: Record<string, unknown>) => ({ dispatched: false, hasHistory: true, invoiced: false, onOrder: false, ...extra });
+  /** The server's GRN with the first lot's quantity 5 (3 of it dispatched, or on an invoice), and a held body of the given lot changes. */
+  const serverWithLocks = (locks: Record<string, unknown>) => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty: 5, stock: 2, locks } as never;
+    return server;
+  };
+  const holdOnly = (lots: Record<string, unknown>) => {
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'belowDispatched', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', lots } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+
+  it('a dispatched lot opens at the held quantity with its quantity marked open, and the accept sends the corrected quantity against the server\'s own', async () => {
+    mockServerRead.mockImplementation(async () => ({ success: true, data: serverWithLocks(lockData({ dispatched: true, dispatchedQty: 3 })) }));
+    holdOnly({ [LOT1]: { qty: { from: 5, to: 1 } } });
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ grn_trl_id: LOT1, qty: 1, locks: { dispatched: true, dispatchedQty: 3, heldQty: true } });
+    expect(edit.baseline.items[0].qty).toBe(5);
+
+    await act(async () => { mockStore.dispatch(updateItem({ grn_trl_id: LOT1, item: { qty: 4 } })); });
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+    expect(decideCalls()).toHaveLength(1);
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { qty: { from: 5, to: 4 } } });
+  });
+
+  it('a lot on an invoice opens at the server\'s quantity, and the accept sends only the other held fields', async () => {
+    mockServerRead.mockImplementation(async () => ({ success: true, data: serverWithLocks(lockData({ dispatched: true, dispatchedQty: 3, invoiced: true })) }));
+    holdOnly({ [LOT1]: { qty: { from: 5, to: 1 }, rack: { from: 'D-4', to: 'C-2' } } });
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ grn_trl_id: LOT1, qty: 5, rack: 'C-2' });
+    expect(edit.items[0].locks?.heldQty).toBeUndefined();
+
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+    expect(decideCalls()).toHaveLength(1);
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } });
+  });
+
+  it('a lot on an invoice whose only held change is the quantity: nothing differs from the server, so Accept is off with the "Same as on the server" line', async () => {
+    mockServerRead.mockImplementation(async () => ({ success: true, data: serverWithLocks(lockData({ dispatched: true, dispatchedQty: 3, invoiced: true })) }));
+    holdOnly({ [LOT1]: { qty: { from: 5, to: 1 } } });
+    const edit = await openCorrection();
+    expect(edit.items[0].qty).toBe(5);
+    expect(screen.getByTestId('held-same-as-server')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Accept with changes, Same as on the server now/ })).toBeDisabled();
+    expect(decideCalls()).toHaveLength(0);
+  });
+});
+
+describe('WH-566: a lot invoiced after the hold keeps the server\'s quantity and weight on the Correct form', () => {
+  const invoicedServer = () => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty: 5, stock: 2, weight: 50, locks: { dispatched: true, dispatchedQty: 3, hasHistory: true, invoiced: true, onOrder: false } } as never;
+    return server;
+  };
+  const holdLots = (lots: Record<string, unknown>) => {
+    mockServerRead.mockImplementation(async () => ({ success: true, data: invoicedServer() }));
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'belowDispatched', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', lots } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+
+  it('a held quantity, weight and rack: the form shows the server\'s quantity and weight, and the accept sends only the rack', async () => {
+    holdLots({ [LOT1]: { qty: { from: 5, to: 1 }, weight: { from: 50, to: 20 }, rack: { from: 'D-4', to: 'C-2' } } });
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ grn_trl_id: LOT1, qty: 5, weight: 50, rack: 'C-2' });
+
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+    expect(decideCalls()).toHaveLength(1);
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } });
+  });
+
+  it('a held quantity and weight and nothing else: nothing differs, so Accept is off with "Same as on the server now"', async () => {
+    holdLots({ [LOT1]: { qty: { from: 5, to: 1 }, weight: { from: 50, to: 20 } } });
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ qty: 5, weight: 50 });
+    expect(screen.getByTestId('held-same-as-server')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Accept with changes, Same as on the server now/ })).toBeDisabled();
+    expect(decideCalls()).toHaveLength(0);
+  });
+});
+
+describe('WH-570: a held change the server\'s lock now refuses is left out of the Correct form and of the accept', () => {
+  const NEW_ITEM = { id: '66666666-2222-4333-8444-000000000009', name: 'Example Beans' };
+  const lockData = (extra: Record<string, unknown>) => ({ dispatched: false, hasHistory: false, invoiced: false, onOrder: false, ...extra });
+  /** The server's GRN with the given locks on the first lot (quantity 5) and, when asked, on the second. */
+  const holdWith = (lots: Record<string, unknown>, locks1: Record<string, unknown>, locks2: Record<string, unknown> = lockData({}), linesRemoved?: unknown[]) => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty: 5, stock: 2, locks: locks1 } as never;
+    server.items[1] = { ...server.items[1], locks: locks2 } as never;
+    mockServerRead.mockImplementation(async () => ({ success: true, data: server }));
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'locked', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', lots, linesRemoved } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+  const dispatched = lockData({ dispatched: true, dispatchedQty: 3, hasHistory: true });
+  const accept = () => user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+
+  it('held packing and rack on a dispatched lot: the form shows the server\'s packing and the held rack, and the accept sends the rack only', async () => {
+    holdWith({ [LOT1]: { packaging: { from: 'Bag', to: 'Box' }, rack: { from: 'D-4', to: 'C-2' } } }, dispatched);
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ grn_trl_id: LOT1, packaging: 'Bag', rack: 'C-2' });
+    await accept();
+    expect(decideCalls()).toHaveLength(1);
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } });
+  });
+
+  it('held item and rack on a dispatched lot: the server\'s item stays, and the accept sends the rack only', async () => {
+    holdWith({ [LOT1]: { item: { from: { id: ITEM_POTATO, name: 'Example Potatoes' }, to: NEW_ITEM }, rack: { from: 'D-4', to: 'C-2' } } }, dispatched);
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ item_table_id: ITEM_POTATO, item_name: 'Example Potatoes', rack: 'C-2' });
+    await accept();
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } });
+  });
+
+  it('packing as the only held change on a dispatched lot: nothing to send, Accept is off with "Same as on the server now"', async () => {
+    holdWith({ [LOT1]: { packaging: { from: 'Bag', to: 'Box' } } }, dispatched);
+    const edit = await openCorrection();
+    expect(edit.items[0].packaging).toBe('Bag');
+    expect(screen.getByTestId('held-same-as-server')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Accept with changes, Same as on the server now/ })).toBeDisabled();
+    expect(decideCalls()).toHaveLength(0);
+  });
+
+  it('a held weight on a dispatched (not invoiced) lot is applied and sent', async () => {
+    holdWith({ [LOT1]: { weight: { from: 50, to: 20 } } }, dispatched);
+    const edit = await openCorrection();
+    expect(edit.items[0].weight).toBe(20);
+    await accept();
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { weight: { from: 50, to: 20 } } });
+  });
+
+  it.each([
+    ['dispatched or moved before', lockData({ dispatched: true, hasHistory: true })],
+    ['moved before only', lockData({ hasHistory: true })],
+    ['on an order', lockData({ onOrder: true })],
+  ])('a held removal of a line now %s keeps the line and sends no removal, while a rack change on another line is sent', async (_name, locks2) => {
+    holdWith({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } }, lockData({}), locks2, [{ lotId: LOT2, item_name: 'Example Rice', qty: 30 }]);
+    const edit = await openCorrection();
+    expect(edit.items.map(line => line.grn_trl_id)).toEqual([LOT1, LOT2]);
+    await accept();
+    expect(decideCalls()).toHaveLength(1);
+    const body = decideCalls()[0][1].p_body;
+    expect(body.lots).toEqual({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } });
+    expect(body.linesRemoved).toBeUndefined();
+  });
+
+  it('a held removal of a free line still applies and is sent', async () => {
+    holdWith({ [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } }, lockData({}), lockData({}), [{ lotId: LOT2, item_name: 'Example Rice', qty: 30 }]);
+    const edit = await openCorrection();
+    expect(edit.items.map(line => line.grn_trl_id)).toEqual([LOT1]);
+    await accept();
+    expect(decideCalls()[0][1].p_body.linesRemoved).toEqual([{ lotId: LOT2, item_name: 'Example Rice', qty: 30 }]);
+  });
+});
+
+describe('WH-571: a held header change the server\'s lock now refuses is left out of the Correct form and of the accept', () => {
+  const SENDER = { id: '88888888-2222-4333-8444-000000000001', name: 'Sender Two' };
+  const RACK = { [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } };
+  type Lock = { invoice?: { id: string; invNo: string } | null; grnInvoiced?: boolean; firstDispatchDate?: string | null; lotLocks?: Record<string, unknown> };
+  const dispatchedLot = { dispatched: true, dispatchedQty: 3, hasHistory: true, invoiced: false, onOrder: false };
+  /** The server's GRN with the given locks, and a held body of the given header changes plus a rack change on the first lot. */
+  const hold = (header: Record<string, unknown>, lock: Lock = {}, lots: Record<string, unknown> = RACK) => {
+    const server = { ...serverGrn(), invoice: lock.invoice ?? null, grnInvoiced: lock.grnInvoiced ?? false, firstDispatchDate: lock.firstDispatchDate ?? null };
+    if (lock.lotLocks) server.items[0] = { ...server.items[0], locks: lock.lotLocks } as never;
+    mockServerRead.mockImplementation(async () => ({ success: true, data: server }));
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'locked', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', header, lots } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+  const accept = () => user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+  const sentBody = () => decideCalls()[0][1].p_body;
+  const sameAsServer = () => {
+    expect(screen.getByTestId('held-same-as-server')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Accept with changes, Same as on the server now/ })).toBeDisabled();
+    expect(decideCalls()).toHaveLength(0);
+  };
+  const date = { date: { from: '2026-11-20', to: '2026-11-25' } };
+  const customer = { customer_id: { from: CUST_A, to: CUST_B } };
+  const sender = { sender: { from: null, to: SENDER } };
+
+  describe('date', () => {
+    it('on an invoiced GRN the server\'s date shows and is not sent; the rack is', async () => {
+      hold(date, { invoice: { id: 'inv-1', invNo: 'INV-1' } });
+      const edit = await openCorrection();
+      expect(edit.header.date).toBe('2026-11-20');
+      await accept();
+      expect(sentBody().header).toBeUndefined();
+      expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('as the only change on an invoiced GRN: nothing to send, Accept is off with "Same as on the server now"', async () => {
+      hold(date, { invoice: { id: 'inv-1', invNo: 'INV-1' } }, {});
+      await openCorrection();
+      sameAsServer();
+    });
+
+    it('a date refused only because it is after a dispatch is still laid over and sent (it can be picked back)', async () => {
+      hold(date, { firstDispatchDate: '2026-11-22' });
+      const edit = await openCorrection();
+      expect(edit.header.date).toBe('2026-11-25');
+      await accept();
+      expect(sentBody().header).toMatchObject({ date: { from: '2026-11-20', to: '2026-11-25' } });
+    });
+  });
+
+  describe('customer', () => {
+    it.each([
+      ['a dispatch (the GRN\'s first dispatch date)', { firstDispatchDate: '2026-11-22' }],
+      ['a dispatched lot', { lotLocks: dispatchedLot }],
+      ['an order line', { lotLocks: { ...dispatchedLot, dispatched: false, hasHistory: false, onOrder: true } }],
+      ['an invoice', { invoice: { id: 'inv-1', invNo: 'INV-1' } }],
+    ] as [string, Lock][])('on a GRN with %s the server\'s customer shows and is not sent; the rack is', async (_name, lock) => {
+      hold(customer, lock);
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ customer_id: CUST_A.id, customer_name: CUST_A.name });
+      await accept();
+      expect(sentBody().header).toBeUndefined();
+      expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('as the only change: nothing to send, Accept is off with "Same as on the server now"', async () => {
+      hold(customer, { firstDispatchDate: '2026-11-22' }, {});
+      await openCorrection();
+      sameAsServer();
+    });
+
+    it('on a GRN with no dispatch, order line or invoice it is still laid over and sent', async () => {
+      hold(customer);
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ customer_id: CUST_B.id, customer_name: CUST_B.name });
+      await accept();
+      expect(sentBody().header).toMatchObject({ customer_id: { from: CUST_A, to: CUST_B } });
+      expect(sentBody().lots).toEqual(RACK);
+    });
+  });
+
+  describe('sender', () => {
+    it('held with a customer change that is left out: the server\'s sender shows and is not sent; the rack is', async () => {
+      hold({ ...customer, ...sender }, { firstDispatchDate: '2026-11-22' });
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ sender_id: '', sender_name: 'Typed Sender', customer_id: CUST_A.id });
+      await accept();
+      expect(sentBody().header).toBeUndefined();
+      expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('held with no customer change, even on a locked GRN: shown and sent as before', async () => {
+      hold(sender, { firstDispatchDate: '2026-11-22' });
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ sender_id: SENDER.id, sender_name: SENDER.name });
+      await accept();
+      expect(sentBody().header).toMatchObject({ sender: { to: SENDER } });
+      expect(sentBody().lots).toEqual(RACK);
+    });
+  });
+
+  it('pricing mode is unchanged on a locked GRN: laid over and sent', async () => {
+    hold({ pricing_mode: { from: 'MONTHLY', to: 'ONE_TIME' } }, { firstDispatchDate: '2026-11-22', invoice: { id: 'inv-1', invNo: 'INV-1' } });
+    const edit = await openCorrection();
+    expect(edit.header.pricing_mode).toBe('ONE_TIME');
+    await accept();
+    expect(sentBody().header).toMatchObject({ pricing_mode: { from: 'MONTHLY', to: 'ONE_TIME' } });
+    expect(sentBody().lots).toEqual(RACK);
+  });
+});
+
+describe('WH-566 send-back: a lot with 200 received, 197 in stock and 3 dispatched, corrected through the real Review validation', () => {
+  const dispatched = { dispatched: true, dispatchedQty: 3, hasHistory: true, invoiced: false, onOrder: false };
+  const hold = (to: number) => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty: 200, stock: 197, locks: dispatched } as never;
+    mockServerRead.mockImplementation(async () => ({ success: true, data: server }));
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, reason: 'belowDispatched', body: { v: 1, grnId: GRN, loadedAt: '2026-11-27T08:00:00.000Z', recordedAt: '2026-11-27T09:00:00+05:30', lots: { [LOT1]: { qty: { from: 200, to } } } } } };
+      }
+      if (name === 'decide_held_item') return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: GRN, gr_no: 'B1' }, now_acceptable: [] }, error: null };
+      return { data: { success: true }, error: null };
+    });
+  };
+
+  it.each([[5, 2], [250, 247]])('a held %i: the stock follows (%i), the accept passes the stock rule and sends the quantity and no stock', async (to, stock) => {
+    hold(to);
+    const edit = await openCorrection();
+    expect(edit.items[0]).toMatchObject({ qty: to, stock });
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+
+    const titles = (showAlert as jest.Mock).mock.calls.map(([title]) => title);
+    expect(titles).not.toContain('Check the GRN details');
+    expect(decideCalls()).toHaveLength(1);
+    expect(decideCalls()[0][1].p_body.lots).toEqual({ [LOT1]: { qty: { from: 200, to } } });
+    expect(JSON.stringify(decideCalls()[0][1].p_body)).not.toMatch(/stock/);
+  });
+});
+
+describe('WH-566: a held quantity on a server line with no lock data (an older server): the stock follows by what has left', () => {
+  const applied = (qty: number, stock: number, to: number) => {
+    const server = serverGrn();
+    server.items[0] = { ...server.items[0], qty, stock } as never;
+    const body = { ...heldBody(), header: undefined, linesAdded: undefined, linesRemoved: undefined, lots: { [LOT1]: { qty: { from: qty, to } } } };
+    return applyGrnEdit(body, server).items[0];
+  };
+
+  it('quantity 100, stock 60 (40 have left), held 80: stock 40', () => {
+    expect(applied(100, 60, 80)).toMatchObject({ qty: 80, stock: 40 });
+  });
+  it('quantity 100, stock 100 (nothing has left), held 80: stock 80', () => {
+    expect(applied(100, 100, 80)).toMatchObject({ qty: 80, stock: 80 });
+  });
+  it('quantity 100, stock 60, held 30 (below what has left): stock 0, never negative', () => {
+    expect(applied(100, 60, 30)).toMatchObject({ qty: 30, stock: 0 });
+  });
+});
