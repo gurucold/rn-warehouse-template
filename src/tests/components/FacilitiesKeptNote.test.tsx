@@ -4,13 +4,17 @@
  * the screen-reader label adds it after the town and before the status, nothing else on the row changes, and the footnote goes with the
  * records. "My facilities" asks for the 30-day sweep and the revocation check each time it is focused.
  *
- * Real: `FacilitiesScreen` (app/facilities.tsx), the kept index (`loadKept`, `isKept`), the list rules. Faked: the list the phone holds, the
- * router, the safe area, `openFacility`, and `sweepKept` / `checkKeptFacilities` (they have their own tests; here only that the focus asks).
+ * Real: `FacilitiesScreen` (app/facilities.tsx), the kept index (`loadKept`, `isKept`), the list rules, and the hook
+ * `useKeptFacilitiesOnFocus` (`@/features/kept-facilities/useKeptFacilitiesOnFocus`, section 15 answer 14). Faked: the list the phone holds,
+ * the router, the safe area, `openFacility`, and `sweepKept` / `checkKeptFacilities` (they have their own tests; here that the focus asks
+ * for them, the sweep first and the check after it has finished).
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import FacilitiesScreen from '../../../app/facilities';
+import { useKeptFacilitiesOnFocus } from '@/features/kept-facilities/useKeptFacilitiesOnFocus';
+import { resetScreenFocus, setScreenFocused } from './focusHarness';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { loadMyFacilities, type MyFacility } from '@/config/centralFacilities';
 import { loadKept } from '@/features/kept-facilities/keptIndex';
@@ -202,6 +206,56 @@ describe('§6, §7 focus asks for the sweep and the check', () => {
     expect(checkKeptFacilities).toHaveBeenCalled();
   });
 
-  // QUESTION for Development (§6, §7): which hook or effect in app/facilities.tsx calls sweepKept and checkKeptFacilities, and in which order (sweep first is assumed in the contract text)? The test above only requires that both are asked on focus; a test of the order waits for the answer.
-  // QUESTION for Development (§7): a tap on a kept facility's row calls openFacility(origin, name) as today (the kept open is inside openFacility, section 3): confirm the row's onPress needs no change.
 });
+
+describe('§15.14 useKeptFacilitiesOnFocus: the sweep first, then the check', () => {
+  /** The hook alone, drawn as the screen draws it. */
+  function Probe() {
+    useKeptFacilitiesOnFocus();
+    return null;
+  }
+  const order: string[] = [];
+  beforeEach(() => {
+    order.length = 0;
+    resetScreenFocus();
+    jest.mocked(sweepKept).mockImplementation(async () => { order.push('sweep'); });
+    jest.mocked(checkKeptFacilities).mockImplementation(async () => { order.push('check'); });
+  });
+  afterEach(() => resetScreenFocus());
+
+  it('§15.14 on focus the sweep runs first and the check after it, once each, with the phone\'s own clock', async () => {
+    await render(<Probe />);
+    await waitFor(() => expect(order).toEqual(['sweep', 'check']));
+    expect(sweepKept).toHaveBeenCalledWith();
+    expect(checkKeptFacilities).toHaveBeenCalledWith();
+  });
+
+  it('§15.14 the check is not started until the sweep has finished: no call is made for a facility the sweep erases', async () => {
+    let finishSweep!: () => void;
+    jest.mocked(sweepKept).mockImplementation(() => new Promise<void>(resolve => { finishSweep = () => { order.push('sweep done'); resolve(); }; }));
+    await render(<Probe />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(sweepKept).toHaveBeenCalledTimes(1);
+    expect(checkKeptFacilities).not.toHaveBeenCalled();
+    await act(async () => { finishSweep(); });
+    await waitFor(() => expect(order).toEqual(['sweep done', 'check']));
+  });
+
+  it('§15.14 each focus runs both again: leaving the screen and coming back', async () => {
+    await render(<Probe />);
+    await waitFor(() => expect(order).toEqual(['sweep', 'check']));
+    await act(async () => { setScreenFocused(false); });
+    expect(order).toEqual(['sweep', 'check']);
+    await act(async () => { setScreenFocused(true); });
+    await waitFor(() => expect(order).toEqual(['sweep', 'check', 'sweep', 'check']));
+  });
+
+  it('§15.14 "My facilities" itself runs them in that order, once per focus', async () => {
+    await render(<FacilitiesScreen />);
+    await waitFor(() => expect(order).toEqual(['sweep', 'check']));
+    expect(sweepKept).toHaveBeenCalledTimes(1);
+    expect(checkKeptFacilities).toHaveBeenCalledTimes(1);
+  });
+});
+// Section 15 confirms the row's onPress does not change: a tap on a kept facility calls openFacility(origin, name) as today, and
+// the kept open is inside openFacility (src/config/__tests__/openFacilityKept.test.ts).

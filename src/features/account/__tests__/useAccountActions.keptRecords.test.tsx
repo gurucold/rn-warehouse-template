@@ -17,7 +17,7 @@ import { leaveFacility } from '@/store/operatorSwitch';
 import { switchKeepingFacility } from '@/features/kept-facilities/keptFacilities';
 import { signOutEverywhere } from '@/store/centralSignOut';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
-import { setLanguage } from '@/i18n';
+import { setLanguage, t } from '@/i18n';
 import { showAlert } from '@/utils/alert';
 import { accountActionAllowed } from '@/features/unsent/workGate';
 
@@ -281,8 +281,41 @@ describe('§5 unsent work refuses all three rows, as today', () => {
   });
 });
 
-describe('§5 open questions', () => {
-  // QUESTION for Development (§4): "Remove from this phone" is leaveFacility(dispatch) "then remove the index entry". Which function removes the entry (inside leaveFacility, or a new wrapper the row calls)? The test above asserts leaveFacility; a case for the entry waits for the name.
-  // QUESTION for Development/Design (§2, §13): the "failed" answer of switchKeepingFacility (a secure-storage write was refused, the facility stays open) has no text in Design's file. Which alert title and message, in English and Gujarati? Contract section 13 only says the person "can try again or use Remove from this phone".
-  // QUESTION for Development (§1): the Account section of the profile also renders these rows; which screen test (SettingsRegroup, ProfileScreen) should assert the order, or is this hook test enough?
+describe('§15.7 a switch that left the facility but could not remove everything (cleanupFailed)', () => {
+  it('§15.7 shows today\'s "Closed {{facility}}" notice, as a removal that fails part-way does', async () => {
+    jest.mocked(switchKeepingFacility).mockResolvedValue('cleanupFailed');
+    await render();
+    await act(() => hook.request('leaveFacility'));
+    await act(async () => hook.dialog.onConfirm());
+    expect(alerts()).toEqual([[
+      'Closed North Cold Store',
+      "Some of North Cold Store's data couldn't be removed from this phone. Restart the app before someone else uses it.",
+    ]]);
+    expect(leaveFacility).not.toHaveBeenCalled();
+  });
+
+  it('§15.7 the notice in Gujarati is the existing one, with the facility\'s name', async () => {
+    setLanguage('gu');
+    jest.mocked(switchKeepingFacility).mockResolvedValue('cleanupFailed');
+    await render();
+    await act(() => hook.request('leaveFacility'));
+    await act(async () => hook.dialog.onConfirm());
+    expect(alerts()).toEqual([[
+      t('central.leave.leftTitle', { facility: 'North Cold Store' }),
+      t('central.leave.cleanupFailed', { facility: 'North Cold Store' }),
+    ]]);
+    expect(alerts()[0]![0]).toContain('North Cold Store');
+  });
 });
+
+describe('§2, §13 still open', () => {
+  // WAITS ON Product and Design (section 15 answer 7): the alert for a switch that answers `failed` (the phone refused to save the
+  // sign-in, the facility stays open, nothing removed). Development recommends the title "Couldn't switch facility", the message
+  // "{{facility}} is still open and nothing was removed. Try again, or use Remove from this phone." and the keys
+  // `central.leave.switchFailedTitle` / `central.leave.switchFailedMessage`; the English is Product's to accept and the Gujarati
+  // is Design's. No test of the words, the keys or the absence of the "Closed ..." notice is written until they are decided.
+});
+// Section 15 answer 6: the index entry of "Remove from this phone" is removed inside leaveFacility itself; the row still calls
+// `leaveFacility(dispatch)` with one argument (asserted above), and the entry's own cases are in
+// src/store/__tests__/leaveFacilityKept.test.ts. Section 15 confirms this hook test is enough for the order of the rows: the
+// screens draw what the hook returns.

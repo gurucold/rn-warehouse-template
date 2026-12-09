@@ -137,6 +137,22 @@ jest.mock('@/config/supabaseConfig', () => ({
 }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
+// WH-543 (contract section 15, answers 8, 10 and 14): "My facilities" runs the 30-day sweep and the revocation check on every
+// focus, and the route guard and openFacility hold until the kept records' owner check has run. This file is about navigation:
+// it stands for a phone that keeps no facility's records and whose owner check has run, so no test here starts the real sweep
+// or check through the real router. Their own tests: FacilitiesKeptNote, RouteGuardKeptHold, openFacilityKept, keptCheck, sweepKept.
+// `virtual`: the two modules arrive with the WH-543 build; the stand-ins hold before and after it.
+jest.mock('@/features/kept-facilities/keptFacilities', () => ({
+  isKeptPurging: () => false,
+  isKeptOwnerSettled: () => true,
+  subscribeKeptHold: () => () => undefined,
+  openKeptFacility: jest.fn(async () => null),
+  sweepKept: jest.fn(async () => undefined),
+}), { virtual: true });
+jest.mock('@/features/kept-facilities/keptCheck', () => ({
+  checkKeptFacilities: jest.fn(async () => undefined),
+  KEPT_CHECK_MIN_GAP_MS: 600_000,
+}), { virtual: true });
 
 /**
  * The facility session as the screens and the guard read it. It starts signed in centrally
