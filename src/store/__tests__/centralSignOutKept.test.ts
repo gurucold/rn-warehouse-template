@@ -34,7 +34,8 @@ async function mockNote(event: string) {
 }
 
 import * as SecureStore from 'expo-secure-store';
-import { deleteAccountEverywhere, signOutAllDevices, signOutEverywhere } from '../centralSignOut';
+import { deleteAccountEverywhere, deleteFacilityAccount, signOutAllDevices, signOutEverywhere } from '../centralSignOut';
+import { LEAVE_RETRY_WAIT_MS } from '../operatorSwitch';
 import { store } from '@/store';
 import { queryClient } from '@/lib/queryClient';
 import { signOutAllCentralSessions } from '@/config/centralSession';
@@ -42,10 +43,10 @@ import { getActiveOperatorServer } from '@/config/operatorServer';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
-import { leavePhone, signedInPhone } from '@/tests/helpers/offlineRoleServer';
+import { json, leavePhone, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
-  CENTRAL_USER, EAST, FID_SOUTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, entryOf, facilityLeft, readIndex, routeSouth, seedParked,
-  seedParkedSouth, southCalls, southLeft,
+  CENTRAL_USER, EAST, FID_NORTH, FID_SOUTH, NORTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, entryOf, facilityLeft, parkedKeysOf, readIndex,
+  routeSouth, seedParked, seedParkedSouth, southCalls, southLeft, writeIndex,
 } from '@/tests/helpers/keptPhone';
 
 beforeEach(async () => {
@@ -130,7 +131,71 @@ describe('§4 Sign out on all phones when the service refuses', () => {
   });
 });
 
-describe('§4 open questions', () => {
-  // QUESTION for Development (§4): "Delete my account at {{facility}}" (deleteFacilityAccount, centralSignOut.ts:168) removes the open facility's index entry and leaves the kept ones. Is its removal inside deleteFacilityAccount or inside leaveFacility? The test needs the delete endpoint faked and waits for the answer.
-  // QUESTION for Development (§4): when the central sign-out itself fails (local_clear_failed) after the kept records were erased, is that still the right order (erase first)? Section 4 says "before the association sign-out"; the tests assume so.
+// Section 15 confirms the order: the kept records are erased first, and a central sign-out that then fails leaves the person
+// signed in with nothing kept (the case above).
+
+describe('§4, §15.15 "Delete my account at {{facility}}": the open facility, through leaveFacility', () => {
+  const DELETE_PATH = '/rest/v1/rpc/delete_user_account';
+  /** North is in the index as the open facility, as it is from its open. */
+  const northOpen = async () => {
+    const index = (await readIndex())!;
+    await writeIndex([...index.entries, { fid: FID_NORTH, server: NORTH, state: 'open', lastOpenedAt: Date.now(), checkedAt: null }], index.owner);
+  };
+  /** The facility's answer to the deletion; every other request goes on to the facility fake. */
+  let deletionsAsked = 0;
+  const facilityAnswersDelete = (body: unknown) => {
+    const base = global.fetch;
+    deletionsAsked = 0;
+    global.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(typeof input === 'object' && 'url' in input ? input.url : input).endsWith(DELETE_PATH)) return base(input, init);
+      deletionsAsked += 1;
+      return Promise.resolve(json(body));
+    }) as typeof fetch;
+  };
+
+  it('§15.15 the account is deleted: the open facility\'s entry is removed, by the leave', async () => {
+    await northOpen();
+    facilityAnswersDelete({ success: true });
+    expect(await deleteFacilityAccount(store.dispatch)).toBe('left');
+    expect(deletionsAsked).toBe(1);
+    expect(await entryOf(FID_NORTH)).toBeUndefined();
+    expect(getActiveOperatorServer()).toBeNull();
+  });
+
+  it('§4 the kept facilities are left as they were: records, parked sign-ins and entries, and none is revoked', async () => {
+    await northOpen();
+    facilityAnswersDelete({ success: true });
+    await deleteFacilityAccount(store.dispatch);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(await facilityLeft(SOUTH)).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
+    expect(await facilityLeft(EAST)).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
+    expect(parkedKeysOf(FID_SOUTH)).toHaveLength(7);
+    expect(southCalls.filter(call => call.url.endsWith('/logout_session'))).toEqual([]);
+    expect((await readIndex())?.owner).toBe(CENTRAL_USER);
+  });
+
+  it('§15.15 the facility kept the account (refused): no leave runs, the entry stays open and the facility stays open', async () => {
+    await northOpen();
+    facilityAnswersDelete({ success: false, code: 'LAST_ADMIN' });
+    expect(await deleteFacilityAccount(store.dispatch)).toBe('reported');
+    expect(deletionsAsked).toBe(1);
+    expect(await entryOf(FID_NORTH)).toMatchObject({ state: 'open' });
+    expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
+    expect((await southLeft()).database).toBe(true);
+  });
+
+  it('§15.15 the leave is refused as busy: the entry stays open', async () => {
+    await northOpen();
+    facilityAnswersDelete({ success: true });
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      jest.spyOn(queryClient, 'isMutating').mockReturnValue(1);
+      const deleting = deleteFacilityAccount(store.dispatch);
+      await jest.advanceTimersByTimeAsync(LEAVE_RETRY_WAIT_MS + 1000);
+      expect(await deleting).toBe('busy_deleted');
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await entryOf(FID_NORTH)).toMatchObject({ state: 'open' });
+  });
 });

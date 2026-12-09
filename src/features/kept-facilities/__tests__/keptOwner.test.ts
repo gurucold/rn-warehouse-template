@@ -5,7 +5,8 @@
  *
  * Real: settleKeptOwner, eraseAllKept, leaveFacility with the app's store, the token store, the copy, the settings map. Faked at the
  * edge: the network, secure storage, SQLite, files.
- * Imports (section 10): `settleKeptOwner`, `isKeptPurging` from `@/features/kept-facilities/keptFacilities`.
+ * Imports (section 10, section 15 answer 10): `settleKeptOwner`, `isKeptPurging`, `isKeptOwnerSettled`, `subscribeKeptHold`,
+ * `resetKeptOwnerForTests` from `@/features/kept-facilities/keptFacilities`.
  */
 jest.mock('react-redux', () => ({ useDispatch: jest.fn(), useSelector: jest.fn(), useStore: jest.fn() }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
@@ -24,7 +25,9 @@ jest.mock('expo-file-system', () => require('@/tests/phoneCopy/fakeFiles').fileS
 jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule(), { virtual: true });
 
 import * as SecureStore from 'expo-secure-store';
-import { isKeptPurging, settleKeptOwner } from '@/features/kept-facilities/keptFacilities';
+import {
+  isKeptOwnerSettled, isKeptPurging, resetKeptOwnerForTests, settleKeptOwner, subscribeKeptHold,
+} from '@/features/kept-facilities/keptFacilities';
 import { getActiveOperatorServer } from '@/config/operatorServer';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
@@ -177,7 +180,77 @@ describe('§5 crash-safe', () => {
   });
 });
 
-describe('§5 open questions', () => {
-  // QUESTION for Development (§5): "before the first screen, RouteGuard shows the start splash and openFacility answers busy while purging is true or the owner check has not yet run in this run of the app": which names do the route-guard test and the openFacility test use for "the owner check has not run yet" (a second export next to isKeptPurging, or isKeptPurging true until the first settleKeptOwner)? The RouteGuard and openFacility wiring tests (slice 6/7) wait for it.
-  // QUESTION for Development (§14 Q6): the first person's unfinished GRN forms stay in unsent-work.db and are never shown to a second person (card, Product Q6). Existing unsentStore.test.ts proves another person's rows are never listed or deleted; confirm that is enough for the card, or a settleKeptOwner case is wanted.
+describe('§15.10 the owner check of this run: isKeptOwnerSettled, subscribeKeptHold, resetKeptOwnerForTests', () => {
+  beforeEach(() => resetKeptOwnerForTests());
+
+  it('§15.10 from the start of the app neither flag is set: not settled, not purging', () => {
+    expect(isKeptOwnerSettled()).toBe(false);
+    expect(isKeptPurging()).toBe(false);
+  });
+
+  it('§15.10 settled is false until the first settleKeptOwner of this run has FINISHED, then true', async () => {
+    await seedParkedSouth({ owner: CENTRAL_USER });
+    const settling = settleKeptOwner(CENTRAL_USER);
+    expect(isKeptOwnerSettled()).toBe(false);
+    await settling;
+    expect(isKeptOwnerSettled()).toBe(true);
+  });
+
+  it('§15.10 it stays false while a different person\'s erase is still running', async () => {
+    await seedParkedSouth({ owner: CENTRAL_USER });
+    const settledSeen: boolean[] = [];
+    const real = jest.mocked(SecureStore.deleteItemAsync).getMockImplementation()!;
+    jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async key => {
+      settledSeen.push(isKeptOwnerSettled());
+      return real(key);
+    });
+    await settleKeptOwner(OTHER_PERSON);
+    expect(settledSeen.length).toBeGreaterThan(0);
+    expect(settledSeen.every(seen => seen === false)).toBe(true);
+    expect(isKeptOwnerSettled()).toBe(true);
+  });
+
+  it('§15.10 purging is true before the first await of EVERY call, the same person\'s too, and false when done', async () => {
+    await seedParkedSouth({ owner: CENTRAL_USER });
+    const settling = settleKeptOwner(CENTRAL_USER);
+    expect(isKeptPurging()).toBe(true);
+    await settling;
+    expect(isKeptPurging()).toBe(false);
+    expect((await southLeft()).database).toBe(true);
+  });
+
+  it('§15.10 a later settle of the same run keeps settled true while it runs', async () => {
+    await settleKeptOwner(CENTRAL_USER);
+    const again = settleKeptOwner(CENTRAL_USER);
+    expect(isKeptOwnerSettled()).toBe(true);
+    expect(isKeptPurging()).toBe(true);
+    await again;
+    expect(isKeptOwnerSettled()).toBe(true);
+  });
+
+  it('§15.10 resetKeptOwnerForTests puts both back to the start of the app', async () => {
+    await settleKeptOwner(CENTRAL_USER);
+    expect(isKeptOwnerSettled()).toBe(true);
+    resetKeptOwnerForTests();
+    expect(isKeptOwnerSettled()).toBe(false);
+    expect(isKeptPurging()).toBe(false);
+  });
+
+  it('§15.10 subscribeKeptHold tells its listener when either flag changes, and no more after it is removed', async () => {
+    const listener = jest.fn();
+    const remove = subscribeKeptHold(listener);
+    const seen: Array<{ purging: boolean; settled: boolean }> = [];
+    listener.mockImplementation(() => { seen.push({ purging: isKeptPurging(), settled: isKeptOwnerSettled() }); });
+    await settleKeptOwner(CENTRAL_USER);
+    // Purging went up, and at the end purging went down and settled went up (in one notice or two).
+    expect(seen[0]).toEqual({ purging: true, settled: false });
+    expect(seen.at(-1)).toEqual({ purging: false, settled: true });
+    remove();
+    const calls = listener.mock.calls.length;
+    await settleKeptOwner(CENTRAL_USER);
+    expect(listener).toHaveBeenCalledTimes(calls);
+  });
 });
+// The route guard's hold on these two flags is in src/navigation/__tests__/RouteGuardKeptHold.test.tsx, and openFacility's in
+// src/config/__tests__/openFacilityKept.test.ts. Section 15 confirms that unsentStore.test.ts is enough for Product's Q6:
+// settleKeptOwner never touches unsent-work.db.

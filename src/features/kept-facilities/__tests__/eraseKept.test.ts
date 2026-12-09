@@ -117,12 +117,17 @@ describe('§4 the order: the file becomes unreadable first', () => {
   it('§4 the entry is removed last: while the settings record is being removed it is still "erasing"', async () => {
     await seedParkedSouth();
     let entryWhileSettingsLeft: string | undefined;
-    const realSet = AsyncStorage.setItem.bind(AsyncStorage);
-    jest.spyOn(AsyncStorage, 'setItem').mockImplementation(async (key, value) => {
+    // AsyncStorage's mock is a jest.fn: its own implementation is taken, replaced, and put back (a bound copy would call itself).
+    const realSet = jest.mocked(AsyncStorage.setItem).getMockImplementation()!;
+    jest.mocked(AsyncStorage.setItem).mockImplementation(async (key, value, ...rest) => {
       if (key === 'offline_start_v2' && !JSON.parse(value)[FID_SOUTH]) entryWhileSettingsLeft = (await entryOf(FID_SOUTH))?.state;
-      return realSet(key, value);
+      return realSet(key, value, ...rest);
     });
-    await eraseKeptFacility(FID_SOUTH, { revoke: false });
+    try {
+      await eraseKeptFacility(FID_SOUTH, { revoke: false });
+    } finally {
+      jest.mocked(AsyncStorage.setItem).mockImplementation(realSet);
+    }
     expect(entryWhileSettingsLeft).toBe('erasing');
   });
 });
