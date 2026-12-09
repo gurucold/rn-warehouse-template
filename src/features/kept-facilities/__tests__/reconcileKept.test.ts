@@ -178,6 +178,6 @@ describe('§1, §13 safety', () => {
 });
 
 describe('§9 open questions', () => {
-  it.todo('QUESTION for Development (§2 step 2): when one of the seven live values is absent (an ordinary sign-in has no session end and no warehouse network key), is it skipped when parking and when restoring, or parked as empty? The tests seed all seven.');
-  it.todo('QUESTION for Development (§9): which function adopts the single slot at the first start (see copyPerFacility.test.ts)? Test of reconcileKept for the "missing index with files present is repaired by section 9" case waits for it.');
+  // QUESTION for Development (§2 step 2): when one of the seven live values is absent (an ordinary sign-in has no session end and no warehouse network key), is it skipped when parking and when restoring, or parked as empty? The tests seed all seven.
+  // QUESTION for Development (§9): which function adopts the single slot at the first start (see copyPerFacility.test.ts)? Test of reconcileKept for the "missing index with files present is repaired by section 9" case waits for it.
 });

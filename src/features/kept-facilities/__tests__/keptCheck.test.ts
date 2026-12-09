@@ -301,9 +301,9 @@ describe('§7 which entries and in what order', () => {
 });
 
 describe('§7 open questions', () => {
-  it.todo('QUESTION for Development (§7): how does checkKeptFacilities know the phone is online (NetInfo state, or each call failing as no answer)? "No call at all when the phone is offline" is only a test once this is known; today each facility costs 2 no-answer calls offline.');
-  it.todo('QUESTION for Development (§7, Q4): how does the check recognise a facility on its local network only (entry.server.kind === \'local\') and "answers" for it (lanTransport reachability)? The test waits for the call it uses.');
-  it.todo('QUESTION for Development (§7): a check exactly KEPT_CHECK_MIN_GAP_MS after the last one: allowed or skipped? The tests pin only 1 ms below and 1 ms above.');
-  it.todo('QUESTION for Development (§7): where is checkKeptFacilities called when "My facilities" is focused (a hook in app/facilities.tsx)? The screen wiring test (slice 9) needs the name.');
-  it.todo('QUESTION for Development (§7): the facility\'s own answer for a refused kept session when the check was never run (open): "the open continues as a first open (exchange, full download, or the existing Revoked message)". Existing openFacility tests cover Revoked; confirm no new case.');
+  // QUESTION for Development (§7): how does checkKeptFacilities know the phone is online (NetInfo state, or each call failing as no answer)? "No call at all when the phone is offline" is only a test once this is known; today each facility costs 2 no-answer calls offline.
+  // QUESTION for Development (§7, Q4): how does the check recognise a facility on its local network only (entry.server.kind === 'local') and "answers" for it (lanTransport reachability)? The test waits for the call it uses.
+  // QUESTION for Development (§7): a check exactly KEPT_CHECK_MIN_GAP_MS after the last one: allowed or skipped? The tests pin only 1 ms below and 1 ms above.
+  // QUESTION for Development (§7): where is checkKeptFacilities called when "My facilities" is focused (a hook in app/facilities.tsx)? The screen wiring test (slice 9) needs the name.
+  // QUESTION for Development (§7): the facility's own answer for a refused kept session when the check was never run (open): "the open continues as a first open (exchange, full download, or the existing Revoked message)". Existing openFacility tests cover Revoked; confirm no new case.
 });

@@ -202,6 +202,6 @@ describe('§6, §7 focus asks for the sweep and the check', () => {
     expect(checkKeptFacilities).toHaveBeenCalled();
   });
 
-  it.todo('QUESTION for Development (§6, §7): which hook or effect in app/facilities.tsx calls sweepKept and checkKeptFacilities, and in which order (sweep first is assumed in the contract text)? The test above only requires that both are asked on focus; a test of the order waits for the answer.');
-  it.todo('QUESTION for Development (§7): a tap on a kept facility\'s row calls openFacility(origin, name) as today (the kept open is inside openFacility, section 3): confirm the row\'s onPress needs no change.');
+  // QUESTION for Development (§6, §7): which hook or effect in app/facilities.tsx calls sweepKept and checkKeptFacilities, and in which order (sweep first is assumed in the contract text)? The test above only requires that both are asked on focus; a test of the order waits for the answer.
+  // QUESTION for Development (§7): a tap on a kept facility's row calls openFacility(origin, name) as today (the kept open is inside openFacility, section 3): confirm the row's onPress needs no change.
 });

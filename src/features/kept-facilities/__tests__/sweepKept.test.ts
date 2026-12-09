@@ -142,6 +142,6 @@ describe('§6 what the sweep leaves', () => {
 });
 
 describe('§6 open questions', () => {
-  it.todo('QUESTION for Development (§6): is the facility that is OPEN (entry state "open") ever swept? Section 6 says "an entry is erased when now - lastOpenedAt > limit"; an open facility\'s lastOpenedAt is its open time and may be older than 30 days while it is in use. The tests assume only parked entries are swept.');
-  it.todo('QUESTION for Development (§6): when is sweepKept called besides app start and each focus of My facilities (section 6)? A test of "My facilities focused -> sweepKept" is a screen test (slice 9) and waits for the hook name.');
+  // QUESTION for Development (§6): is the facility that is OPEN (entry state "open") ever swept? Section 6 says "an entry is erased when now - lastOpenedAt > limit"; an open facility's lastOpenedAt is its open time and may be older than 30 days while it is in use. The tests assume only parked entries are swept.
+  // QUESTION for Development (§6): when is sweepKept called besides app start and each focus of My facilities (section 6)? A test of "My facilities focused -> sweepKept" is a screen test (slice 9) and waits for the hook name.
 });

@@ -265,7 +265,7 @@ describe('§3 switch and reopen', () => {
 });
 
 describe('§2 open questions', () => {
-  it.todo('QUESTION for Development (§2 step 2): the two live values an ordinary sign-in lacks (secure_session_ends_at, secure_lan_key): when absent, are they skipped or parked as empty, and does the restore remove a live value the parked set lacks? The tests above seed all seven.');
-  it.todo('QUESTION for Development (§2 step 2): what is the exact outcome and cleanup when the REMOVAL of already-written parked keys also fails during the rollback (answer failed, and does the entry stay "open")?');
-  it.todo('QUESTION for Development (§2): "Dispatch and invoice forms are discarded and an unfinished GRN is kept, as today": which existing test proves it for the switch, and is the keep-flag teardown expected to leave those reducers\' behaviour unchanged (decision 2)? A case in this file waits for the answer.');
+  // QUESTION for Development (§2 step 2): the two live values an ordinary sign-in lacks (secure_session_ends_at, secure_lan_key): when absent, are they skipped or parked as empty, and does the restore remove a live value the parked set lacks? The tests above seed all seven.
+  // QUESTION for Development (§2 step 2): what is the exact outcome and cleanup when the REMOVAL of already-written parked keys also fails during the rollback (answer failed, and does the entry stay "open")?
+  // QUESTION for Development (§2): "Dispatch and invoice forms are discarded and an unfinished GRN is kept, as today": which existing test proves it for the switch, and is the keep-flag teardown expected to leave those reducers' behaviour unchanged (decision 2)? A case in this file waits for the answer.
 });

@@ -138,5 +138,5 @@ describe('§1 keepOfflineStart (where the app adopts a facility\'s config)', () 
 });
 
 describe('§9 migration of the single record', () => {
-  it.todo('QUESTION for Development (§9): what triggers "offline_start_v1 is read once into offline_start_v2 and removed": the first readOfflineStart, reconcileKept at start, or another call? Tests wait for the name (seed v1 with the old record shape, trigger, expect the entry in v2 under the right fid, v1 removed, a second trigger changes nothing).');
+  // QUESTION for Development (§9): what triggers "offline_start_v1 is read once into offline_start_v2 and removed": the first readOfflineStart, reconcileKept at start, or another call? Tests wait for the name (seed v1 with the old record shape, trigger, expect the entry in v2 under the right fid, v1 removed, a second trigger changes nothing).
 });

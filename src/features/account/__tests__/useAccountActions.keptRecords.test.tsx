@@ -282,7 +282,7 @@ describe('§5 unsent work refuses all three rows, as today', () => {
 });
 
 describe('§5 open questions', () => {
-  it.todo('QUESTION for Development (§4): "Remove from this phone" is leaveFacility(dispatch) "then remove the index entry". Which function removes the entry (inside leaveFacility, or a new wrapper the row calls)? The test above asserts leaveFacility; a case for the entry waits for the name.');
-  it.todo('QUESTION for Development/Design (§2, §13): the "failed" answer of switchKeepingFacility (a secure-storage write was refused, the facility stays open) has no text in Design\'s file. Which alert title and message, in English and Gujarati? Contract section 13 only says the person "can try again or use Remove from this phone".');
-  it.todo('QUESTION for Development (§1): the Account section of the profile also renders these rows; which screen test (SettingsRegroup, ProfileScreen) should assert the order, or is this hook test enough?');
+  // QUESTION for Development (§4): "Remove from this phone" is leaveFacility(dispatch) "then remove the index entry". Which function removes the entry (inside leaveFacility, or a new wrapper the row calls)? The test above asserts leaveFacility; a case for the entry waits for the name.
+  // QUESTION for Development/Design (§2, §13): the "failed" answer of switchKeepingFacility (a secure-storage write was refused, the facility stays open) has no text in Design's file. Which alert title and message, in English and Gujarati? Contract section 13 only says the person "can try again or use Remove from this phone".
+  // QUESTION for Development (§1): the Account section of the profile also renders these rows; which screen test (SettingsRegroup, ProfileScreen) should assert the order, or is this hook test enough?
 });

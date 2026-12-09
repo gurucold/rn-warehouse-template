@@ -131,6 +131,6 @@ describe('§4 Sign out on all phones when the service refuses', () => {
 });
 
 describe('§4 open questions', () => {
-  it.todo('QUESTION for Development (§4): "Delete my account at {{facility}}" (deleteFacilityAccount, centralSignOut.ts:168) removes the open facility\'s index entry and leaves the kept ones. Is its removal inside deleteFacilityAccount or inside leaveFacility? The test needs the delete endpoint faked and waits for the answer.');
-  it.todo('QUESTION for Development (§4): when the central sign-out itself fails (local_clear_failed) after the kept records were erased, is that still the right order (erase first)? Section 4 says "before the association sign-out"; the tests assume so.');
+  // QUESTION for Development (§4): "Delete my account at {{facility}}" (deleteFacilityAccount, centralSignOut.ts:168) removes the open facility's index entry and leaves the kept ones. Is its removal inside deleteFacilityAccount or inside leaveFacility? The test needs the delete endpoint faked and waits for the answer.
+  // QUESTION for Development (§4): when the central sign-out itself fails (local_clear_failed) after the kept records were erased, is that still the right order (erase first)? Section 4 says "before the association sign-out"; the tests assume so.
 });

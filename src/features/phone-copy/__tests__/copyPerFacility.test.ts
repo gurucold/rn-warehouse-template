@@ -365,7 +365,7 @@ describe('§9 an install that already has a copy (the single slot)', () => {
     expect(await markerOf(phone, SCOPE_N)).toBeNull();
   });
 
-  it.todo('QUESTION for Development (§9): which function adopts the single slot at the first start (writes the index entry with legacyFiles: true)? Section 10 names none; reconcileKept is "at every start", the adoption is "at the first start of the new build". Tests of the adoption (a selected facility + secure_phone_copy_key whose scope names it -> entry with legacyFiles; no selected facility or no matching key -> legacy copy erased; repeating it changes nothing) wait for the name.');
-  it.todo('QUESTION for Development (§9): photoDirectory(fid) and erasePhotoFolder(fid) are synchronous/plain in section 10; for the legacy facility they must point at phone-copy-photos/ itself. How do they know the entry is legacy (index read first, or a cached flag)?');
-  it.todo('QUESTION for Development (§1): the module that exports copyFileOf(fid) (copyDriver.ts replaces COPY_FILE), and is COPY_FILE still exported for the legacy name?');
+  // QUESTION for Development (§9): which function adopts the single slot at the first start (writes the index entry with legacyFiles: true)? Section 10 names none; reconcileKept is "at every start", the adoption is "at the first start of the new build". Tests of the adoption (a selected facility + secure_phone_copy_key whose scope names it -> entry with legacyFiles; no selected facility or no matching key -> legacy copy erased; repeating it changes nothing) wait for the name.
+  // QUESTION for Development (§9): photoDirectory(fid) and erasePhotoFolder(fid) are synchronous/plain in section 10; for the legacy facility they must point at phone-copy-photos/ itself. How do they know the entry is legacy (index read first, or a cached flag)?
+  // QUESTION for Development (§1): the module that exports copyFileOf(fid) (copyDriver.ts replaces COPY_FILE), and is COPY_FILE still exported for the legacy name?
 });

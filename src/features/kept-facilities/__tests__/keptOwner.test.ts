@@ -178,6 +178,6 @@ describe('§5 crash-safe', () => {
 });
 
 describe('§5 open questions', () => {
-  it.todo('QUESTION for Development (§5): "before the first screen, RouteGuard shows the start splash and openFacility answers busy while purging is true or the owner check has not yet run in this run of the app": which names do the route-guard test and the openFacility test use for "the owner check has not run yet" (a second export next to isKeptPurging, or isKeptPurging true until the first settleKeptOwner)? The RouteGuard and openFacility wiring tests (slice 6/7) wait for it.');
-  it.todo('QUESTION for Development (§14 Q6): the first person\'s unfinished GRN forms stay in unsent-work.db and are never shown to a second person (card, Product Q6). Existing unsentStore.test.ts proves another person\'s rows are never listed or deleted; confirm that is enough for the card, or a settleKeptOwner case is wanted.');
+  // QUESTION for Development (§5): "before the first screen, RouteGuard shows the start splash and openFacility answers busy while purging is true or the owner check has not yet run in this run of the app": which names do the route-guard test and the openFacility test use for "the owner check has not run yet" (a second export next to isKeptPurging, or isKeptPurging true until the first settleKeptOwner)? The RouteGuard and openFacility wiring tests (slice 6/7) wait for it.
+  // QUESTION for Development (§14 Q6): the first person's unfinished GRN forms stay in unsent-work.db and are never shown to a second person (card, Product Q6). Existing unsentStore.test.ts proves another person's rows are never listed or deleted; confirm that is enough for the card, or a settleKeptOwner case is wanted.
 });
