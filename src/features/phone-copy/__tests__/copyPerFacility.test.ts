@@ -8,8 +8,13 @@
  *
  * ===== AGREE WITH DEVELOPMENT (names section 10 gives; assumptions are marked ASSUMED) =====
  *  - `@/features/kept-facilities/facilitySlot`: `facilitySlotId({origin, instanceId})` (slice 1).
- *  - `@/features/phone-copy/copyDriver`: `copyFileOf(fid)` = 'phone-copy-<fid>.db' (section 1 table). ASSUMED module: the table row
- *    that replaces COPY_FILE (copyDriver.ts:29) names `copyFileOf(fid)`; section 10 gives no path.
+ *  - `@/features/phone-copy/copyDriver`: `copyFileOf(fid)` = 'phone-copy-<fid>.db'; `COPY_FILE` is removed and the old name is
+ *    `LEGACY_COPY_FILE = 'phone-copy.db'` (section 15 answer 1).
+ *  - `@/features/kept-facilities/facilitySlot`: `fidOfScope(scope)` (answer 1): the fid of a copy from its scope, null when it does not parse.
+ *  - `@/features/kept-facilities/adoptSingleSlot`: `adoptSingleSlot(selected)` (answer 2), which uses `eraseLegacyCopy()` of copyDb.
+ *  - `@/features/kept-facilities/keptIndex`: `legacyFid()`, `clearLegacyFiles(fid)` (answer 3).
+ *  - `bootPhone()` loads every module afresh, AsyncStorage's mock included: the index is written and read through `phoneStorage()`,
+ *    the storage of the app that is running, after the last boot.
  *  - `@/features/phone-copy/copyKey`: `loadCopyKey(fid)`, `makeCopyKey(fid, scope)`, `forgetCopyKey(fid)`; secure-store key
  *    `secure_phone_copy_key.<fid>`, same JSON `{scope, keyHex}`, same WHEN_UNLOCKED_THIS_DEVICE_ONLY.
  *  - `@/features/phone-copy/photoFolder`: `photoDirectory(fid)` = `phone-copy-photos/<fid>/`, `erasePhotoFolder(fid)`.
@@ -50,6 +55,11 @@ const SCOPE_S = scopeOf(SOUTH);
 const keyName = (fid: string) => `secure_phone_copy_key.${fid}`;
 const LEGACY_KEY = 'secure_phone_copy_key';
 const dbName = (fid: string) => `phone-copy-${fid}.db`;
+/** AsyncStorage as the app started by the last bootPhone() sees it (each boot has its own mock). */
+const phoneStorage = () => {
+  const loaded = require('@react-native-async-storage/async-storage') as { default?: typeof AsyncStorage };
+  return loaded.default ?? (loaded as unknown as typeof AsyncStorage);
+};
 
 beforeEach(async () => {
   resetEnv();
@@ -72,6 +82,25 @@ describe('§1 file name', () => {
   it('§1 the copy file is phone-copy-<fid>.db', () => {
     const { copyFileOf } = require('@/features/phone-copy/copyDriver') as typeof import('@/features/phone-copy/copyDriver');
     expect(copyFileOf(FID_N)).toBe(`phone-copy-${FID_N}.db`);
+  });
+
+  it('§15.1 the single-slot name is LEGACY_COPY_FILE, and COPY_FILE is no longer exported', () => {
+    const driver = require('@/features/phone-copy/copyDriver') as typeof import('@/features/phone-copy/copyDriver');
+    expect(driver.LEGACY_COPY_FILE).toBe('phone-copy.db');
+    expect('COPY_FILE' in driver).toBe(false);
+  });
+
+  it('§15.1 fidOfScope gives the slot id of the scope\'s facility, whoever the person is', () => {
+    const { fidOfScope } = require('@/features/kept-facilities/facilitySlot') as typeof import('@/features/kept-facilities/facilitySlot');
+    expect(fidOfScope(SCOPE_N)).toBe(FID_N);
+    expect(fidOfScope(scopeOf(NORTH, 'user-2'))).toBe(FID_N);
+    expect(fidOfScope(SCOPE_S)).toBe(FID_S);
+  });
+
+  it('§15.1 fidOfScope is null for a scope that does not parse', () => {
+    const { fidOfScope } = require('@/features/kept-facilities/facilitySlot') as typeof import('@/features/kept-facilities/facilitySlot');
+    expect(fidOfScope('not json')).toBeNull();
+    expect(fidOfScope('')).toBeNull();
   });
 
   it('§1 openCopy makes the file of the scope\'s facility, and no single phone-copy.db', async () => {
@@ -304,7 +333,7 @@ describe('§1 photo folder', () => {
 describe('§9 an install that already has a copy (the single slot)', () => {
   const LEGACY_FILE = 'phone-copy.db';
   const server = { ...NORTH, displayName: 'North', companyName: 'North Cold Store' };
-  const seedIndex = (legacyFiles: boolean) => AsyncStorage.setItem('kept_facilities_v1', JSON.stringify({
+  const seedIndex = (legacyFiles: boolean) => phoneStorage().setItem('kept_facilities_v1', JSON.stringify({
     owner: 'central-user-1',
     entries: [{ fid: FID_N, server, state: 'open', ...(legacyFiles ? { legacyFiles: true } : {}), lastOpenedAt: 1_700_000_000_000, checkedAt: null }],
   }));
@@ -326,8 +355,8 @@ describe('§9 an install that already has a copy (the single slot)', () => {
   it('§9 a facility marked legacyFiles goes on using phone-copy.db and the single key: nobody downloads again', async () => {
     bootPhone();
     await oldInstall(SCOPE_N);
-    await seedIndex(true);
     const phone = bootPhone();
+    await seedIndex(true);
     expect(await markerOf(phone, SCOPE_N)).toBe('old-record');
     expect(fakeDatabaseNames()).toEqual([LEGACY_FILE]);
     expect(env.secure.has(keyName(FID_N))).toBe(false);
@@ -336,22 +365,22 @@ describe('§9 an install that already has a copy (the single slot)', () => {
   it('§9 when that copy is next reloaded, the new copy has the per-facility file and key and the legacy ones are gone', async () => {
     bootPhone();
     await oldInstall(SCOPE_N);
-    await seedIndex(true);
     const phone = bootPhone();
+    await seedIndex(true);
     await phone.copyDb.openCopy(SCOPE_N);
     await phone.copyDb.replaceWithEmptyCopy(SCOPE_N);
     expect(fakeDatabaseNames()).toEqual([dbName(FID_N)]);
     expect(env.secure.has(keyName(FID_N))).toBe(true);
     expect(env.secure.has(LEGACY_KEY)).toBe(false);
-    const stored = JSON.parse((await AsyncStorage.getItem('kept_facilities_v1'))!) as { entries: Array<{ legacyFiles?: true }> };
+    const stored = JSON.parse((await phoneStorage().getItem('kept_facilities_v1'))!) as { entries: Array<{ legacyFiles?: true }> };
     expect(stored.entries[0]!.legacyFiles).toBeUndefined();
   });
 
   it('§9 erasing the legacy facility\'s copy removes the single file and key', async () => {
     bootPhone();
     await oldInstall(SCOPE_N);
-    await seedIndex(true);
     const phone = bootPhone();
+    await seedIndex(true);
     await phone.copyDb.eraseCopy();
     expect(fakeDatabaseNames()).toEqual([]);
     expect(env.secure.has(LEGACY_KEY)).toBe(false);
@@ -360,12 +389,251 @@ describe('§9 an install that already has a copy (the single slot)', () => {
   it('§9 a single-slot file for a facility with no legacyFiles entry is never opened for it', async () => {
     bootPhone();
     await oldInstall(SCOPE_N);
-    await seedIndex(false);
     const phone = bootPhone();
+    await seedIndex(false);
     expect(await markerOf(phone, SCOPE_N)).toBeNull();
   });
 
-  // QUESTION for Development (§9): which function adopts the single slot at the first start (writes the index entry with legacyFiles: true)? Section 10 names none; reconcileKept is "at every start", the adoption is "at the first start of the new build". Tests of the adoption (a selected facility + secure_phone_copy_key whose scope names it -> entry with legacyFiles; no selected facility or no matching key -> legacy copy erased; repeating it changes nothing) wait for the name.
-  // QUESTION for Development (§9): photoDirectory(fid) and erasePhotoFolder(fid) are synchronous/plain in section 10; for the legacy facility they must point at phone-copy-photos/ itself. How do they know the entry is legacy (index read first, or a cached flag)?
-  // QUESTION for Development (§1): the module that exports copyFileOf(fid) (copyDriver.ts replaces COPY_FILE), and is COPY_FILE still exported for the legacy name?
+  describe('§15.3 the legacy facility\'s photos are the files directly in phone-copy-photos/', () => {
+    const legacyPhoto = (name: string) => `${DOCUMENT_DIRECTORY}phone-copy-photos/${name}`;
+    const keptIndex = () => require('@/features/kept-facilities/keptIndex') as typeof import('@/features/kept-facilities/keptIndex');
+    const photoFolder = () => require('@/features/phone-copy/photoFolder') as typeof import('@/features/phone-copy/photoFolder');
+
+    it('§15.3 legacyFid() is null before the first loadKept, and the legacy entry\'s fid after it', async () => {
+      bootPhone();
+      await seedIndex(true);
+      expect(keptIndex().legacyFid()).toBeNull();
+      await keptIndex().loadKept();
+      expect(keptIndex().legacyFid()).toBe(FID_N);
+    });
+
+    it('§15.3 legacyFid() is null when no entry is legacy, and for an unreadable index', async () => {
+      bootPhone();
+      await seedIndex(false);
+      await keptIndex().loadKept();
+      expect(keptIndex().legacyFid()).toBeNull();
+      await seedIndex(true);
+      await keptIndex().loadKept();
+      expect(keptIndex().legacyFid()).toBe(FID_N);
+      await phoneStorage().setItem('kept_facilities_v1', '{ not json');
+      await keptIndex().loadKept();
+      expect(keptIndex().legacyFid()).toBeNull();
+    });
+
+    it('§15.3 photoDirectory(fid) is phone-copy-photos/ itself for the legacy facility, and <fid>/ for every other', async () => {
+      bootPhone();
+      await seedIndex(true);
+      await keptIndex().loadKept();
+      expect(photoFolder().photoDirectory(FID_N).uri.replace(/\/+$/, '')).toBe(`${DOCUMENT_DIRECTORY}phone-copy-photos`);
+      expect(photoFolder().photoDirectory(FID_S).uri.replace(/\/+$/, '')).toBe(`${DOCUMENT_DIRECTORY}phone-copy-photos/${FID_S}`);
+    });
+
+    it('§15.3 erasePhotoFolder(legacy fid) deletes the files directly in the folder, never another facility\'s sub-folder', async () => {
+      bootPhone();
+      await seedIndex(true);
+      await keptIndex().loadKept();
+      files.held.set(legacyPhoto('old-1'), 5);
+      files.held.set(legacyPhoto('old-2'), 5);
+      files.held.set(photoUri(FID_S, 'a'), 5);
+      await photoFolder().erasePhotoFolder(FID_N);
+      expect(files.photos()).toEqual([photoUri(FID_S, 'a')]);
+    });
+
+    it('§15.3 erasePhotoFolder of another facility leaves the legacy facility\'s files', async () => {
+      bootPhone();
+      await seedIndex(true);
+      await keptIndex().loadKept();
+      files.held.set(legacyPhoto('old-1'), 5);
+      files.held.set(photoUri(FID_S, 'a'), 5);
+      await photoFolder().erasePhotoFolder(FID_S);
+      expect(files.photos()).toEqual([legacyPhoto('old-1')]);
+    });
+
+    it('§15.3 clearLegacyFiles(fid) removes the flag and keeps the entry; legacyFid() is null from then on', async () => {
+      bootPhone();
+      await seedIndex(true);
+      await keptIndex().loadKept();
+      await keptIndex().clearLegacyFiles(FID_N);
+      const stored = JSON.parse((await phoneStorage().getItem('kept_facilities_v1'))!) as { owner: string; entries: Array<Record<string, unknown>> };
+      expect(stored.owner).toBe('central-user-1');
+      expect(stored.entries).toEqual([{ fid: FID_N, server, state: 'open', lastOpenedAt: 1_700_000_000_000, checkedAt: null }]);
+      expect(keptIndex().legacyFid()).toBeNull();
+    });
+
+    it('§15.3 erasing the legacy facility\'s copy removes its photos and clears the flag; another facility\'s photos stay', async () => {
+      bootPhone();
+      await oldInstall(SCOPE_N);
+      const phone = bootPhone();
+      await seedIndex(true);
+      files.held.set(legacyPhoto('old-1'), 5);
+      files.held.set(photoUri(FID_S, 'a'), 5);
+      await phone.copyDb.openCopy(SCOPE_N);
+      await phone.copyDb.eraseCopy();
+      expect(files.photos()).toEqual([photoUri(FID_S, 'a')]);
+      const stored = JSON.parse((await phoneStorage().getItem('kept_facilities_v1'))!) as { entries: Array<{ fid: string; legacyFiles?: true }> };
+      expect(stored.entries.find(entry => entry.fid === FID_N)?.legacyFiles).toBeUndefined();
+    });
+  });
+
+  describe('§15.2 adoptSingleSlot(selected): the first start of the new build', () => {
+    const legacyPhoto = (name: string) => `${DOCUMENT_DIRECTORY}phone-copy-photos/${name}`;
+    const adopt = (selected: typeof server | null) =>
+      (require('@/features/kept-facilities/adoptSingleSlot') as typeof import('@/features/kept-facilities/adoptSingleSlot')).adoptSingleSlot(selected);
+    const indexText = () => phoneStorage().getItem('kept_facilities_v1');
+    const index = async () => JSON.parse((await indexText()) ?? 'null') as { owner: string | null; entries: Array<Record<string, unknown>> } | null;
+    /** The old build's phone, then the new build started on it. */
+    async function upgraded(scope = SCOPE_N) {
+      bootPhone();
+      await oldInstall(scope);
+      files.held.set(legacyPhoto('old-1'), 5);
+      return bootPhone();
+    }
+
+    it('§15.2 (d) the selected facility whose scope the single key names gets one entry: open, legacyFiles, owner unchanged', async () => {
+      await upgraded();
+      const before = Date.now();
+      await adopt(server);
+      const stored = (await index())!;
+      expect(stored.owner).toBeNull();
+      expect(stored.entries).toHaveLength(1);
+      expect(stored.entries[0]).toMatchObject({ fid: FID_N, server, state: 'open', legacyFiles: true, checkedAt: null });
+      expect(stored.entries[0]!.lastOpenedAt as number).toBeGreaterThanOrEqual(before);
+      expect(stored.entries[0]!.lastOpenedAt as number).toBeLessThanOrEqual(Date.now());
+    });
+
+    it('§15.2 (d) nothing of the old copy is touched, and it opens with its records: nobody downloads again', async () => {
+      const phone = await upgraded();
+      await adopt(server);
+      expect(fakeDatabaseNames()).toEqual([LEGACY_FILE]);
+      expect(env.secure.has(LEGACY_KEY)).toBe(true);
+      expect(files.photos()).toEqual([legacyPhoto('old-1')]);
+      expect(await markerOf(phone, SCOPE_N)).toBe('old-record');
+      expect(fakeDatabaseNames()).toEqual([LEGACY_FILE]);
+    });
+
+    it('§15.2 (d) the owner and the other entries of an index that exists stay as they were', async () => {
+      await upgraded();
+      const south = { fid: FID_S, server: { ...SOUTH, displayName: 'South', companyName: 'South Cold Store' }, state: 'parked', lastOpenedAt: 1_700_000_000_000, checkedAt: null };
+      await phoneStorage().setItem('kept_facilities_v1', JSON.stringify({ owner: 'central-user-1', entries: [south] }));
+      await adopt(server);
+      const stored = (await index())!;
+      expect(stored.owner).toBe('central-user-1');
+      expect(stored.entries).toHaveLength(2);
+      expect(stored.entries.find(entry => entry.fid === FID_S)).toEqual(south);
+      expect(stored.entries.find(entry => entry.fid === FID_N)).toMatchObject({ state: 'open', legacyFiles: true });
+    });
+
+    it('§15.2 it is safe to repeat: a second start changes nothing', async () => {
+      await upgraded();
+      await adopt(server);
+      const first = await indexText();
+      await adopt(server);
+      expect(await indexText()).toBe(first);
+      expect(fakeDatabaseNames()).toEqual([LEGACY_FILE]);
+      expect(env.secure.has(LEGACY_KEY)).toBe(true);
+    });
+
+    it('§15.2 (c) an index that already has a legacyFiles entry is left alone, with the old copy', async () => {
+      await upgraded();
+      await seedIndex(true);
+      const before = await indexText();
+      await adopt(null);
+      expect(await indexText()).toBe(before);
+      expect(fakeDatabaseNames()).toEqual([LEGACY_FILE]);
+      expect(env.secure.has(LEGACY_KEY)).toBe(true);
+    });
+
+    it('§15.2 (e) no facility selected: the old copy is erased (key, file, the photos directly in the folder) and no entry is written', async () => {
+      await upgraded();
+      files.held.set(photoUri(FID_S, 'a'), 5);
+      await adopt(null);
+      expect(env.secure.has(LEGACY_KEY)).toBe(false);
+      expect(fakeDatabaseNames()).toEqual([]);
+      expect(files.photos()).toEqual([photoUri(FID_S, 'a')]);
+      expect((await index())?.entries ?? []).toEqual([]);
+    });
+
+    it('§15.2 (e) the single key names another facility than the selected one: the old copy is erased and no entry is written', async () => {
+      await upgraded(SCOPE_S);
+      await adopt(server);
+      expect(env.secure.has(LEGACY_KEY)).toBe(false);
+      expect(fakeDatabaseNames()).toEqual([]);
+      expect(files.photos()).toEqual([]);
+      expect((await index())?.entries ?? []).toEqual([]);
+    });
+
+    it('§15.2 (e) the selected facility already has an entry without legacyFiles: the old copy is erased and the entry stays as it was', async () => {
+      await upgraded();
+      await seedIndex(false);
+      const before = await indexText();
+      await adopt(server);
+      expect(await indexText()).toBe(before);
+      expect(env.secure.has(LEGACY_KEY)).toBe(false);
+      expect(fakeDatabaseNames()).toEqual([]);
+    });
+
+    it('§15.2 (e) a file with no key at all is erased too', async () => {
+      await upgraded();
+      env.secure.delete(LEGACY_KEY);
+      await adopt(server);
+      expect(fakeDatabaseNames()).toEqual([]);
+      expect((await index())?.entries ?? []).toEqual([]);
+    });
+
+    it('§15.2 (e) the key goes before the file', async () => {
+      await upgraded();
+      const SecureStore = require('expo-secure-store') as { deleteItemAsync: jest.Mock };
+      let filesWhenKeyWent: string[] | null = null;
+      SecureStore.deleteItemAsync.mockImplementation(async (key: string) => {
+        if (key === LEGACY_KEY) filesWhenKeyWent = fakeDatabaseNames();
+        env.secure.delete(key);
+      });
+      await adopt(null);
+      expect(filesWhenKeyWent).toEqual([LEGACY_FILE]);
+      expect(fakeDatabaseNames()).toEqual([]);
+    });
+
+    it('§15.2 (b) an unreadable index: nothing more this start, nothing erased and nothing written', async () => {
+      await upgraded();
+      await phoneStorage().setItem('kept_facilities_v1', '{ not json');
+      await adopt(null);
+      expect(await indexText()).toBe('{ not json');
+      expect(fakeDatabaseNames()).toEqual([LEGACY_FILE]);
+      expect(env.secure.has(LEGACY_KEY)).toBe(true);
+      expect(files.photos()).toEqual([legacyPhoto('old-1')]);
+    });
+
+    it('§15.2 (b) secure storage does not answer for the single key: nothing erased, nothing written, and it does not throw', async () => {
+      await upgraded();
+      const SecureStore = require('expo-secure-store') as { getItemAsync: jest.Mock };
+      SecureStore.getItemAsync.mockImplementation(async (key: string) => {
+        if (key === LEGACY_KEY) throw new Error('keystore locked');
+        return env.secure.get(key) ?? null;
+      });
+      await expect(adopt(server)).resolves.toBeUndefined();
+      expect(await indexText()).toBeNull();
+      expect(fakeDatabaseNames()).toEqual([LEGACY_FILE]);
+      expect(env.secure.has(LEGACY_KEY)).toBe(true);
+    });
+
+    it('§15.2 a phone with no old copy: nothing is written and nothing is erased', async () => {
+      const phone = bootPhone();
+      await marker(phone, SCOPE_S, 'south-record');
+      await phone.copyDb.closeCopy();
+      await adopt(server);
+      expect((await index())?.entries ?? []).toEqual([]);
+      expect(fakeDatabaseNames()).toEqual([dbName(FID_S)]);
+      expect(env.secure.has(keyName(FID_S))).toBe(true);
+    });
+
+    it('§15.2 never throws, with a storage that fails', async () => {
+      await upgraded();
+      const setItem = jest.spyOn(phoneStorage(), 'setItem').mockRejectedValue(new Error('storage full'));
+      try {
+        await expect(adopt(server)).resolves.toBeUndefined();
+      } finally {
+        setItem.mockRestore();
+      }
+    });
+  });
 });

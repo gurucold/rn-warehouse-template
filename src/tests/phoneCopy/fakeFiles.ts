@@ -62,7 +62,17 @@ class FakeDirectory {
   private get inside() { return [...files.held.keys()].filter(path => path.startsWith(this.prefix)); }
   get exists() { return true; }
   create() { /* a folder holds nothing by itself */ }
-  list() { return this.inside.map(path => new FakeFile(path)); }
+  /** As on a phone: the files directly in the folder, and one Directory per sub-folder (never a sub-folder's files). */
+  list(): Array<FakeFile | FakeDirectory> {
+    const folders = new Set<string>();
+    const direct: FakeFile[] = [];
+    for (const path of this.inside) {
+      const rest = path.slice(this.prefix.length);
+      if (rest.includes('/')) folders.add(rest.slice(0, rest.indexOf('/')));
+      else direct.push(new FakeFile(path));
+    }
+    return [...direct, ...[...folders].map(name => new FakeDirectory(`${this.prefix}${name}`))];
+  }
   delete() { for (const path of this.inside) files.held.delete(path); }
 }
 
