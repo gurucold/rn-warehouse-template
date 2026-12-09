@@ -38,10 +38,17 @@ export const TWO_HOURS = 2 * HOUR;
 /** 10:00 in India: the moment the first sync of a booted phone ends. */
 export const TEN = new Date('2026-12-09T10:00:00+05:30').getTime();
 /**
- * The app is opened a minute before the first sync, so that sync's tick is not 0: the contract reads the kept tick back
- * with `Number(...) || null`, which cannot tell a tick of 0 from none (listed in the hand-back).
+ * The app is opened at 10:00 on a new phone and synced at once, so the first sync's tick is 0 on the work clock: a tick of
+ * 0 is a tick (contract, "Answers to Test's questions", 3), and every case here runs on one.
  */
-export const BOOT_AT = TEN - MIN;
+export const BOOT_AT = TEN;
+
+/** `parseTick` as contract section 3 gives it: null for null, '' and anything that is not a finite number >= 0; 0 is a tick. */
+export function parseTick(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
 
 export const alertShown = jest.fn();
 export const routerPush = jest.fn();
@@ -134,6 +141,8 @@ export async function bootLimitPhone({ role = 'staff', start = true, firstSync =
   await result.store.initUnsent();
   if (!env.reachable) engine.setCopyOffline(true);
   await engine.startPhoneCopy();
+  // Until the copy is open the snapshot has no tick and the limit reads "none": the cases assert only after this.
+  expect(result.snapshot().copyOpen).toBe(true);
   if (firstSync) {
     await jest.advanceTimersByTimeAsync(TEN - Date.now());
     expect(await result.sync('open')).toBe('done');
@@ -150,6 +159,13 @@ export async function syncedAtTen(options: Omit<BootLimitOptions, 'start' | 'fir
 /** A kill and reopen: the modules are loaded again over the phone's files, the copy is opened, no sync runs. */
 export const reopen = (options: Omit<BootLimitOptions, 'start' | 'firstSync'> = {}): Promise<LimitPhone> =>
   bootLimitPhone({ ...options, firstSync: false });
+
+/** The tick the copy's file holds (`meta.synced_tick`), read as the build reads it; null when there is none. */
+export async function tickInCopy(phone: LimitPhone): Promise<number | null> {
+  const db = await phone.phone.copyDb.openCopy((await phone.phone.scope())!);
+  const [row] = await db.all<{ v: string }>("SELECT v FROM meta WHERE k = 'synced_tick'");
+  return parseTick(row?.v ?? null);
+}
 
 /** One statement on the phone copy's file (a test that takes the tick out of it). */
 export async function runOnCopy(phone: LimitPhone, sql: string): Promise<void> {

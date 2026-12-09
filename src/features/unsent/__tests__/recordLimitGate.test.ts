@@ -430,13 +430,46 @@ describe('E9: the unsent file cannot be read', () => {
 describe('E11, E12: the ledger, and what a finished sync opens', () => {
   it('E11: a tick later than the work clock (the ledger row was deleted): stopped', async () => {
     const first = await syncedAtTen();
+    await advance(HOUR);
+    expect(await first.sync('interval')).toBe('done');
     await first.offline();
     await advance(10 * MIN);
     await rawRun("DELETE FROM meta WHERE key = 'clock'");
     const phone = await reopen();
-    // No ledger and nothing unsent: this run's work clock starts from 0, behind the tick of the last sync.
-    expect(phone.clock.workNow()).toBeLessThan(phone.snapshot().syncedTick!);
+    // No ledger and nothing unsent: this run's work clock starts from 0, behind the tick of the last sync (one hour).
+    expect(phone.snapshot().syncedTick).toBe(HOUR);
+    expect(phone.clock.workNow()).toBeLessThan(HOUR);
     expect(phone.gate.canStartWork()).toEqual(STOPPED);
+  });
+
+  it('a tick of 0 is a tick: synced at work clock 0 and reopened, open to record by 12:00, stopped at 12:00 (Answers, 3)', async () => {
+    const first = await syncedAtTen();
+    expect(first.snapshot().syncedTick).toBe(0);
+    await first.offline();
+    await advance(HOUR);
+    const phone = await reopen();
+    expect(phone.snapshot()).toMatchObject({ copyOpen: true, phase: 'ready', syncedTick: 0 });
+    expect(phone.gate.canStartWork()).toEqual(OPEN);
+    expectRecordBy(phone, TWELVE);
+    await advance(HOUR - SECOND);
+    expect(phone.gate.canStartWork()).toEqual(OPEN);
+    await advance(SECOND);
+    expect(phone.gate.canStartWork()).toEqual(STOPPED);
+  });
+
+  it('E16/E7: a sync that ended with the work clock never started leaves a ready copy with no tick: stopped until the next sync', async () => {
+    seedWarehouse();
+    const phone = await bootLimitPhone({ start: false });
+    await phone.phone.engine.startPhoneCopy();
+    const run = phone.sync('open');
+    await advance(5 * SECOND);
+    expect(await run).toBe('done');
+    await phone.store.initUnsent();
+    expect(phone.snapshot()).toMatchObject({ phase: 'ready' });
+    expect(phone.snapshot().syncedTick ?? null).toBeNull();
+    expect(phone.gate.canStartWork()).toEqual(STOPPED);
+    expect(await phone.sync('interval')).toBe('done');
+    expect(phone.gate.canStartWork()).toEqual(OPEN);
   });
 
   it('E12: online, a sync finished, one item still refused: recording is open (Product P3)', async () => {

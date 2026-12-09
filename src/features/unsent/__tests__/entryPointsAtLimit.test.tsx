@@ -124,8 +124,6 @@ beforeEach(async () => {
   store.dispatch(setUserProfile({ id: 'profile-1', role: 'staff', name: 'Asha Fictional' } as never));
   if (unsentFileNames().length > 0) { await rawRun('DELETE FROM forms'); await rawRun('DELETE FROM items'); }
   await initUnsent();
-  // The work clock reads a little more than 0, so a tick of "now" is not 0.
-  await new Promise(resolve => setTimeout(resolve, 5));
 });
 
 // A send pass started by the last case ends before the file is torn down.
@@ -243,6 +241,5 @@ describe('E12d: Save of a dispatch form (entry point 10)', () => {
     expect(flushFormDraft).not.toHaveBeenCalled();
   });
 
-  // QUESTION for Product (P8, open on the contract): should a dispatch meet the 2-hour limit at all? These cases follow
-  // the contract as written (P2: refused); if card point 4 holds instead, E12c and E12d turn round.
+  // Product P8 is closed (2026-12-09): P2 holds, a dispatch meets the 2-hour limit, so E12c and E12d stand as written.
 });

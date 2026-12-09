@@ -59,6 +59,41 @@ describe('recordLimit: when the phone cannot tell', () => {
     expect(after(5 * HOUR, { syncedTick: null, copyReady: false })).toEqual({ state: 'none' });
   });
 
-  // QUESTION for Development: a tick WITH a copy that is not ready (`syncedTick` set, `copyReady` false: for example the
-  // feature just turned off, or a staged reload) is not among the lines of section 1, so it has no case here.
+});
+
+describe('recordLimit: a tick of 0 is a tick (Answers to Test\'s questions, 3)', () => {
+  it('a sync that ended at work clock 0: open at that moment, to record by 2 hours later', () => {
+    expect(recordLimit({ syncedTick: 0, copyReady: true, workNow: 0, wallNow: WALL_AT_SYNC })).toEqual({
+      state: 'open',
+      recordBy: WALL_AT_SYNC + LIMIT,
+    });
+  });
+
+  it('from a tick of 0: open at 1 h 59 min 59 s, reached at 2 hours', () => {
+    expect(recordLimit({ syncedTick: 0, copyReady: true, workNow: LIMIT - 1000, wallNow: WALL_AT_SYNC + LIMIT - 1000 })).toEqual({
+      state: 'open',
+      recordBy: WALL_AT_SYNC + LIMIT,
+    });
+    expect(recordLimit({ syncedTick: 0, copyReady: true, workNow: LIMIT, wallNow: WALL_AT_SYNC + LIMIT })).toEqual({ state: 'reached' });
+  });
+
+  it('a tick of 0 with no ready copy is still a tick, not "none"', () => {
+    expect(recordLimit({ syncedTick: 0, copyReady: false, workNow: LIMIT, wallNow: WALL_AT_SYNC + LIMIT })).toEqual({ state: 'reached' });
+  });
+});
+
+describe('recordLimit: with a tick the tick decides; `copyReady` is read only when there is none (Answers, 2)', () => {
+  it('tick 1 hour old, the copy not ready: open, to record by an hour from now', () => {
+    expect(after(HOUR, { copyReady: false })).toEqual({ state: 'open', recordBy: WALL_AT_SYNC + LIMIT });
+  });
+
+  it('the copy not ready: open at 1 h 59 min 59 s, reached at 2 hours, as with a ready copy', () => {
+    expect(after(LIMIT - 1000, { copyReady: false })).toEqual(after(LIMIT - 1000));
+    expect(after(LIMIT - 1000, { copyReady: false }).state).toBe('open');
+    expect(after(LIMIT, { copyReady: false })).toEqual({ state: 'reached' });
+  });
+
+  it('tick ahead of the work clock, the copy not ready: reached', () => {
+    expect(after(-1, { copyReady: false })).toEqual({ state: 'reached' });
+  });
 });
