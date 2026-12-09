@@ -308,12 +308,66 @@ describe('§15.7 a switch that left the facility but could not remove everything
   });
 });
 
-describe('§2, §13 still open', () => {
-  // WAITS ON Product and Design (section 15 answer 7): the alert for a switch that answers `failed` (the phone refused to save the
-  // sign-in, the facility stays open, nothing removed). Development recommends the title "Couldn't switch facility", the message
-  // "{{facility}} is still open and nothing was removed. Try again, or use Remove from this phone." and the keys
-  // `central.leave.switchFailedTitle` / `central.leave.switchFailedMessage`; the English is Product's to accept and the Gujarati
-  // is Design's. No test of the words, the keys or the absence of the "Closed ..." notice is written until they are decided.
+describe('§2, §15.7 a switch that fails: the facility stays open and nothing was removed (Design, 2026-12-09)', () => {
+  /** "Switch facility" → "Switch" on a phone whose switch answers `failed`. */
+  async function switchFails() {
+    jest.mocked(switchKeepingFacility).mockResolvedValue('failed');
+    await render();
+    await act(() => hook.request('leaveFacility'));
+    await act(async () => hook.dialog.onConfirm());
+  }
+  /** A notice with one button: no buttons given (the alert's own single button), or exactly one. */
+  const buttonCounts = () => alerts().map(call => (call[2] === undefined ? 1 : call[2].length));
+  const said = () => alerts().map(call => [call[0], call[1]]);
+
+  it('§15.7 one notice: "Couldn\'t switch facility", the facility\'s name, and the row to use instead in quotes', async () => {
+    await switchFails();
+    expect(said()).toEqual([[
+      "Couldn't switch facility",
+      'North Cold Store is still open and nothing was removed. Try again, or use "Remove from this phone".',
+    ]]);
+  });
+
+  it('§15.7 the notice has exactly one button', async () => {
+    await switchFails();
+    expect(buttonCounts()).toEqual([1]);
+  });
+
+  it('§15.7 the notice in Gujarati, word for word', async () => {
+    setLanguage('gu');
+    await switchFails();
+    expect(said()).toEqual([[
+      'કોલ્ડ સ્ટોરેજ બદલી શકાયું નથી',
+      'North Cold Store હજુ ખુલ્લું છે અને કશું કાઢવામાં આવ્યું નથી. ફરી પ્રયાસ કરો, અથવા "આ ફોનમાંથી કાઢી નાખો" વાપરો.',
+    ]]);
+    expect(buttonCounts()).toEqual([1]);
+  });
+
+  it('§15.7 the row named in the notice is word for word the row\'s label, in each language', async () => {
+    await switchFails();
+    const english = action('removeFromPhone').label;
+    expect(english).toBe('Remove from this phone');
+    expect(said()[0]![1]).toContain(`"${english}"`);
+    jest.mocked(showAlert).mockClear();
+    setLanguage('gu');
+    await switchFails();
+    const gujarati = action('removeFromPhone').label;
+    expect(gujarati).toBe('આ ફોનમાંથી કાઢી નાખો');
+    expect(said()[0]![1]).toContain(`"${gujarati}"`);
+  });
+
+  it('§15.7 the keys: the built central.switch.failedTitle and the new central.leave.switchFailedMessage; no "Closed ..." notice', async () => {
+    await switchFails();
+    expect(said()).toEqual([[t('central.switch.failedTitle'), t('central.leave.switchFailedMessage', { facility: 'North Cold Store' })]]);
+    expect(said().flat()).not.toContain(t('central.leave.leftTitle', { facility: 'North Cold Store' }));
+  });
+
+  it('§15.7 the person stays in the facility: nothing is removed and no screen is opened', async () => {
+    await switchFails();
+    expect(leaveFacility).not.toHaveBeenCalled();
+    expect(signOutEverywhere).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
 });
 // Section 15 answer 6: the index entry of "Remove from this phone" is removed inside leaveFacility itself; the row still calls
 // `leaveFacility(dispatch)` with one argument (asserted above), and the entry's own cases are in
