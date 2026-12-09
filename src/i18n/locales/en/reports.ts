@@ -418,6 +418,9 @@ export const reports = {
     // Payments that name no invoice: shown under the three figures, added to nothing (WH-155, Product 2026-11-11).
     unlinkedPaid: 'Paid, not matched to an invoice: {{amount}}',
     unlinkedPaidLabel: 'Paid, not matched to an invoice',
+    unlinkedTakenOff: 'Already taken off: {{amount}} paid, not matched to an invoice.',
+    advancePaid: 'Paid in advance: {{amount}}',
+    advancePaidLabel: 'Paid in advance',
     invoices: 'Invoices',
     dueAmount: 'Due {{amount}}',
     loadError: "Couldn't load the statement. Check your connection and try again.",
