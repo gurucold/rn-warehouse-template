@@ -35,14 +35,15 @@ import * as SecureStore from 'expo-secure-store';
 import NetInfo from '@react-native-community/netinfo';
 import { KEPT_CHECK_MIN_GAP_MS, checkKeptFacilities } from '@/features/kept-facilities/keptCheck';
 import { openKeptFacility } from '@/features/kept-facilities/keptFacilities';
+import { isLocalOnlyOrigin, localOnlyOrigin } from '@/config/localFacility';
 import { addMyFacility, loadMyFacilities, updateMyFacility } from '@/config/centralFacilities';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { leavePhone, secure, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
-  CENTRAL_USER, EAST, FID_EAST, FID_SOUTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, T0, entryOf, facilityLeft, parkedName, readSettingsMap,
-  refresh, routeSouth, seedParked, seedParkedSouth, southCalls, southLeft,
+  CENTRAL_USER, EAST, FID_EAST, FID_SOUTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, T0, entryOf, facilityLeft, fidOf, parkedName, readSettingsMap,
+  readIndex, refresh, routeSouth, seedParked, seedParkedSouth, southCalls, southLeft, writeIndex,
 } from '@/tests/helpers/keptPhone';
 
 const refreshCalls = () => southCalls.filter(call => call.url === `${SOUTH.origin}/rest/v1/rpc/refresh_jwt_token`);
@@ -372,12 +373,97 @@ describe('§15.12 the phone is offline: one NetInfo.fetch() at the start', () =>
   });
 });
 
-describe('§7 still open', () => {
-  // WAITS ON Product (section 14 Q4, section 15 answer 12): a facility on its local network only (entry.server.kind === 'local').
-  // Product's Q4 says it "is checked when that network answers"; Development recommends that in this card the check skips such
-  // an entry (no call) and the facility is checked when it is next opened, and asks Product to choose. No test is written until
-  // Product has answered: either outcome would be a guess.
+describe('§15.12 a facility on its local network only is skipped by the check (Product, 2026-12-09, option A)', () => {
+  // entry.server.kind === 'local': its origin is the placeholder that never resolves and its only path is its address on the
+  // warehouse network (WH-146). The check makes no call for it; it is checked when it is next opened (openKeptFacility.test.ts).
+  const INSTANCE = '0f0e0d0c-0b0a-4a09-8807-060504030201';
+  const LOCAL = {
+    origin: localOnlyOrigin(INSTANCE), instanceId: INSTANCE, displayName: 'Yard', companyName: 'Yard Cold Store',
+    lan: 'http://192.168.1.50:18200', kind: 'local' as const,
+  };
+  const FID_LOCAL = fidOf(LOCAL);
+  let asked: string[];
+  /** Every request the phone makes from here on, whoever it is for. */
+  function recordEveryRequest() {
+    asked = [];
+    const base = global.fetch;
+    global.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      asked.push(String(typeof input === 'object' && 'url' in input ? input.url : input));
+      return base(input, init);
+    }) as typeof fetch;
+  }
+  const toLocal = () => asked.filter(url => url.startsWith(LOCAL.origin) || url.startsWith(LOCAL.lan));
+  const onItsNetwork = { type: 'wifi', isConnected: true, isInternetReachable: false, details: { ipAddress: '192.168.1.77', subnet: '255.255.255.0' } };
+
+  beforeEach(async () => {
+    await seedParked(LOCAL, { lastOpenedAt: T0 - 86_400_000, confirmedAt: T0 - 5 * 86_400_000 });
+    southCalls.length = 0;
+    recordEveryRequest();
+  });
+
+  it('§15.12 the fixture is a local-only entry: kind local, the placeholder origin, an address on the warehouse network', async () => {
+    expect((await entryOf(FID_LOCAL))?.server).toMatchObject({ kind: 'local', origin: LOCAL.origin, lan: LOCAL.lan });
+    expect(isLocalOnlyOrigin(LOCAL.origin)).toBe(true);
+  });
+
+  it('§15.12 no call is made for it, to its placeholder origin or to its address on the warehouse network', async () => {
+    await checkKeptFacilities(T0);
+    expect(toLocal()).toEqual([]);
+  });
+
+  it('§15.12 nothing of it changes: still parked, never marked checked, its records, sign-in and settings all there', async () => {
+    const before = await facilityLeft(LOCAL);
+    const profileBefore = secure.get(parkedName('cached_user_profile', FID_LOCAL));
+    await checkKeptFacilities(T0);
+    expect(await entryOf(FID_LOCAL)).toMatchObject({ state: 'parked', checkedAt: null });
+    expect(await facilityLeft(LOCAL)).toEqual(before);
+    expect(before).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
+    expect(secure.get(parkedName('cached_user_profile', FID_LOCAL))).toBe(profileBefore);
+  });
+
+  it('§15.12 the other kept facilities are still checked: one call to South, none to the local one', async () => {
+    await checkKeptFacilities(T0);
+    expect(refreshCalls()).toHaveLength(1);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBe(T0);
+    expect(asked.filter(url => url.endsWith('/rest/v1/rpc/refresh_jwt_token'))).toHaveLength(1);
+    expect(toLocal()).toEqual([]);
+  });
+
+  it('§15.12 it is skipped even when the phone is on that facility\'s own network', async () => {
+    jest.mocked(NetInfo.fetch).mockResolvedValue(onItsNetwork as never);
+    await checkKeptFacilities(T0);
+    expect(toLocal()).toEqual([]);
+    expect((await entryOf(FID_LOCAL))?.checkedAt).toBeNull();
+  });
+
+  it('§15.12 it is skipped at every showing, not only the first: a later check still makes no call for it', async () => {
+    await checkKeptFacilities(T0);
+    await checkKeptFacilities(T0 + KEPT_CHECK_MIN_GAP_MS);
+    await checkKeptFacilities(T0 + 3 * KEPT_CHECK_MIN_GAP_MS);
+    expect(toLocal()).toEqual([]);
+    expect(refreshCalls()).toHaveLength(3);
+  });
+
+  it('§15.12 a facility that would refuse is not erased by the check: its records wait for its next open or the 30 days', async () => {
+    refresh.answer = 'rejected';
+    await checkKeptFacilities(T0);
+    expect(await southLeft()).toEqual(NOTHING_LEFT);
+    expect(await facilityLeft(LOCAL)).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
+  });
+
+  it('§15.12 a phone that keeps only a local-only facility makes no call at all', async () => {
+    await writeIndex((await readIndex())!.entries.filter(entry => entry.fid === FID_LOCAL));
+    recordEveryRequest();
+    await checkKeptFacilities(T0);
+    expect(asked).toEqual([]);
+  });
 });
+// Product's option A, the other half: a local-only kept facility is checked at its open when its network answers (the root's
+// normal start renews the token over that network, and a refusal erases the records as for any facility), and opens from the
+// kept copy when it does not. The 7 days signed in with no connection (WH-576, `OFFLINE_SIGNED_IN_LIMIT_MS`) are counted per
+// facility from its own parked profile's confirmedAt: that rule and its constant are WH-576's contract, not this one's, so no
+// test of the 7 days is written here. What this contract does state is tested above: an accepted check confirms the parked
+// profile of that facility only ('§7 the parked profile is confirmed now ...').
 // Section 15 answer 14: the check is called from `useKeptFacilitiesOnFocus` on "My facilities", after the sweep; its test is in
 // src/tests/components/FacilitiesKeptNote.test.tsx. A refused kept session met at an open, with no check before it, is the
 // existing first open (openFacility's Revoked tests): section 15 confirms no new case.
