@@ -1,0 +1,119 @@
+/**
+ * WH-576 slice 1 (contract sections 0.1 to 0.3, 3 and 7; case E16): each finished sync notes the work clock's reading (the
+ * "synced tick") in the copy's `meta`, in the same write as `as_of`, and publishes it as `SyncSnapshot.syncedTick`. Nothing
+ * reads the tick in this slice.
+ *
+ * Real: the sync engine, the copy, the unsent store and its work clock. Faked at the edge: the server's answers to the sync
+ * calls (fakeFeed.ts), expo-sqlite, files, NetInfo, AppState, the signed-in person, the phone's clock (Jest's fake timers).
+ */
+import { eraseEverything, env, metaOf, resetEnv } from '@/tests/phoneCopy/phoneEnv';
+import { failStatement } from '@/tests/phoneCopy/fakeExpoSqlite';
+import { files } from '@/tests/phoneCopy/fakeFiles';
+import { seedWarehouse } from '@/tests/phoneCopy/grnDataset';
+import { clearPlannedFailures, server } from '@/tests/unsent/unsentPhone';
+import { BOOT_AT, bootLimitPhone, HOUR, MIN, reopen, syncedAtTen, TWO_HOURS } from '@/tests/unsent/recordLimitPhone';
+
+const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+const moveWall = (ms: number) => jest.setSystemTime(Date.now() + ms);
+/** The first statement of opening the unsent file (unsentDb.ts `openFile`); the copy's file never runs it. */
+const UNSENT_FILE_OPEN = /synchronous = FULL; PRAGMA foreign_keys = OFF/;
+
+beforeEach(() => { jest.useFakeTimers({ now: BOOT_AT }); resetEnv(); files.reset(); server.reset(); });
+afterEach(async () => {
+  clearPlannedFailures();
+  await jest.advanceTimersByTimeAsync(50);
+  await eraseEverything();
+  await jest.advanceTimersByTimeAsync(50);
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
+
+describe('the record limit is a constant of the work clock (section 3)', () => {
+  it('RECORD_LIMIT_MS is 2 hours, under its new name', async () => {
+    const phone = await syncedAtTen();
+    expect((phone.clock as unknown as { RECORD_LIMIT_MS: number }).RECORD_LIMIT_MS).toBe(TWO_HOURS);
+  });
+});
+
+describe('a finished sync notes the synced tick (sections 0.1, 0.3 and 3)', () => {
+  it('writes `synced_tick` to the copy with `as_of`, as the work clock read when the sync ended, and publishes it', async () => {
+    const phone = await syncedAtTen();
+    // The app was opened a minute before the sync, on a new phone: the work clock reads one minute.
+    expect(phone.clock.workNow()).toBe(MIN);
+    expect(await metaOf(phone.phone, 'as_of')).toBe(env.feed.asOf);
+    expect(Number(await metaOf(phone.phone, 'synced_tick'))).toBe(MIN);
+    expect(phone.snapshot().syncedTick).toBe(MIN);
+  });
+
+  it('each later sync that ends well moves the tick to the work clock of that moment', async () => {
+    const phone = await syncedAtTen();
+    await advance(40 * MIN);
+    expect(await phone.sync('interval')).toBe('done');
+    expect(phone.snapshot().syncedTick).toBe(41 * MIN);
+    expect(Number(await metaOf(phone.phone, 'synced_tick'))).toBe(41 * MIN);
+  });
+
+  it('a sync that fails leaves the tick of the last finished one', async () => {
+    const phone = await syncedAtTen();
+    await advance(40 * MIN);
+    env.feed.failWhen = call => call.name === 'get_sync_changes';
+    expect(await phone.sync('interval')).toBe('failed');
+    expect(phone.snapshot().syncedTick).toBe(MIN);
+    expect(Number(await metaOf(phone.phone, 'synced_tick'))).toBe(MIN);
+  });
+
+  it('after a kill the tick is read back from the copy when it is opened, with no sync', async () => {
+    const first = await syncedAtTen();
+    await first.offline();
+    await advance(20 * MIN);
+    const phone = await reopen();
+    expect(phone.snapshot()).toMatchObject({ phase: 'ready', syncedTick: MIN });
+  });
+
+  it('the tick goes with the copy: a phone whose copy was erased has none (section 7)', async () => {
+    const phone = await syncedAtTen();
+    await phone.phone.copyDb.eraseCopy();
+    const next = await reopen();
+    expect(next.snapshot().syncedTick ?? null).toBeNull();
+    expect(await metaOf(next.phone, 'synced_tick')).toBeNull();
+  });
+});
+
+describe('E16: a sync that finishes before the work clock has started', () => {
+  it('E16: the tick written is a real reading of the started clock (the write waited for it)', async () => {
+    seedWarehouse();
+    // An earlier run of the app leaves a ledger: 10 minutes on the work clock, then the phone is off for an hour.
+    const earlier = await bootLimitPhone({ firstSync: false });
+    await earlier.offline();
+    await advance(10 * MIN);
+    moveWall(HOUR);
+    // This run: the copy is opened and its sync begins before `initUnsent` has started the clock.
+    await earlier.online();
+    const phone = await bootLimitPhone({ start: false });
+    await phone.phone.engine.startPhoneCopy();
+    const run = phone.sync('open');
+    await phone.store.initUnsent();
+    expect(await run).toBe('done');
+    // The started clock reads the ledger's 10 minutes plus the hour away; a clock read before its start knows neither.
+    const tick = phone.snapshot().syncedTick;
+    expect(tick).toBeGreaterThanOrEqual(70 * MIN);
+    expect(tick).toBeLessThanOrEqual(phone.clock.workNow());
+    expect(Number(await metaOf(phone.phone, 'synced_tick'))).toBe(tick);
+  });
+
+  it('E16: with the unsent file unopenable the sync still ends, writes no tick and keeps the old one', async () => {
+    const first = await syncedAtTen();
+    expect(first.snapshot().syncedTick).toBe(MIN);
+    await advance(30 * MIN);
+    for (let i = 0; i < 40; i += 1) failStatement(UNSENT_FILE_OPEN, new Error('database disk image is malformed'));
+    const phone = await reopen();
+    expect(phone.store.getUnsentSummary().unreadable).toBe(true);
+    expect(await phone.sync('open')).toBe('done');
+    expect(await metaOf(phone.phone, 'as_of')).toBe(env.feed.asOf);
+    expect(Number(await metaOf(phone.phone, 'synced_tick'))).toBe(MIN);
+    expect(phone.snapshot().syncedTick).toBe(MIN);
+  });
+
+  // QUESTION for Development: `workTickWhenStarted()` "never waits for ever", but the contract does not say what ends the
+  // wait when `initUnsent` is never called in a run (a time limit? the capability?), so that case has no test here.
+});
