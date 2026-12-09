@@ -24,7 +24,7 @@ jest.mock('react-native-gesture-handler', () => ({
 }));
 jest.mock('../../services/grnDetailService', () => ({
   searchGRNNumbers: jest.fn(async () => []),
-  getGRNPrefixesWithStock: jest.fn(async () => [{ prefix: 'A', grnCount: 3 }]),
+  getGRNPrefixesWithStock: jest.fn(async () => [{ prefix: 'A', grnCount: 3, stockQuantity: 0 }]),
   getCustomerGRNsWithStock: jest.fn(async () => []),
 }));
 
@@ -95,18 +95,18 @@ describe('GRN picker search', () => {
   });
 
   it('ignores a slow reply for a previous customer when the answers arrive out of order', async () => {
-    const slowPrefixes = held<{ prefix: string; grnCount: number }[]>([]);
+    const slowPrefixes = held<{ prefix: string; grnCount: number; stockQuantity: number }[]>([]);
     const slowGrns = held<never[]>([]);
     jest.mocked(getGRNPrefixesWithStock)
       .mockImplementationOnce(() => slowPrefixes.promise)
-      .mockResolvedValueOnce([{ prefix: 'B', grnCount: 1 }]);
+      .mockResolvedValueOnce([{ prefix: 'B', grnCount: 1, stockQuantity: 0 }]);
     jest.mocked(getCustomerGRNsWithStock)
       .mockImplementationOnce(() => slowGrns.promise)
       .mockResolvedValueOnce([{ grnId: 'g-b', grNo: 'B-1', grnDate: '2026-01-01', customerName: 'Bee' }] as never);
     await open(CUSTOMER_A);
     await screen.rerender(sheet(CUSTOMER_B));
     await act(async () => {
-      slowPrefixes.resolve([{ prefix: 'A', grnCount: 9 }]);
+      slowPrefixes.resolve([{ prefix: 'A', grnCount: 9, stockQuantity: 0 }]);
       slowGrns.resolve([]);
     });
     expect(screen.getByRole('button', { name: 'Use GRN prefix B, 1 GRNs' })).toBeOnTheScreen();
@@ -115,7 +115,7 @@ describe('GRN picker search', () => {
   });
 
   it('a prefix button with several letters ("DV") searches that prefix, and digits go after it', async () => {
-    jest.mocked(getGRNPrefixesWithStock).mockResolvedValueOnce([{ prefix: 'DV', grnCount: 2 }, { prefix: 'A', grnCount: 1 }]);
+    jest.mocked(getGRNPrefixesWithStock).mockResolvedValueOnce([{ prefix: 'DV', grnCount: 2, stockQuantity: 0 }, { prefix: 'A', grnCount: 1, stockQuantity: 0 }]);
     await open(CUSTOMER_A);
 
     await tapKey('Use GRN prefix DV, 2 GRNs');
@@ -169,7 +169,7 @@ describe('GRN picker search', () => {
   });
 
   it('backspacing past the prefix, or Clear, goes back to a plain "contains" search', async () => {
-    jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'DV', grnCount: 2 }]);
+    jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'DV', grnCount: 2, stockQuantity: 0 }]);
     await open(CUSTOMER_A);
 
     await tapKey('Use GRN prefix DV, 2 GRNs');
@@ -187,7 +187,7 @@ describe('GRN picker search', () => {
 
   it('"Try again" after an anchored search keeps the anchored mode', async () => {
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-    jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'DV', grnCount: 2 }]);
+    jest.mocked(getGRNPrefixesWithStock).mockResolvedValue([{ prefix: 'DV', grnCount: 2, stockQuantity: 0 }]);
     await open(CUSTOMER_A);
     jest.mocked(searchGRNNumbers).mockRejectedValueOnce(new Error('500'));
 
@@ -344,14 +344,14 @@ describe('GRN picker search', () => {
     // The list may offer its own "Try again"; this is the keypad's.
     const retry = screen.getByTestId('grn-keypad-retry');
 
-    const prefixes = held<{ prefix: string; grnCount: number }[]>([{ prefix: 'A', grnCount: 3 }]);
+    const prefixes = held<{ prefix: string; grnCount: number; stockQuantity: number }[]>([{ prefix: 'A', grnCount: 3, stockQuantity: 0 }]);
     jest.mocked(getGRNPrefixesWithStock).mockImplementationOnce(() => prefixes.promise);
     await user().press(retry);
     expect(getGRNPrefixesWithStock).toHaveBeenCalledTimes(2);
     expect(getCustomerGRNsWithStock).toHaveBeenCalledTimes(1);
     expect(screen.getByText('GRN A-1')).toBeOnTheScreen();
     expect(screen.queryByText('Loading GRNs…')).not.toBeOnTheScreen();
-    await act(async () => { prefixes.resolve([{ prefix: 'A', grnCount: 3 }]); });
+    await act(async () => { prefixes.resolve([{ prefix: 'A', grnCount: 3, stockQuantity: 0 }]); });
   });
 
   it('the load-failed message is a shrinkable horizontal row, and Try again sits outside it, below', async () => {
