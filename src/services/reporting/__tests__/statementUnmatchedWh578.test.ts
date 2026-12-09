@@ -25,8 +25,14 @@ beforeEach(() => {
   jest.mocked(getAuthenticatedClient).mockResolvedValue({ rpc } as never);
 });
 
-/** The amounts of this card on a mapped statement or dues row. */
-const read = (mapped: { invoices_amount: number; unlinked_paid_amount: number | null; taken_off_amount: number | null; advance_paid_amount: number | null; subtracted: boolean }) => ({
+/** The fields the contract adds to CustomerStatement and CustomerDuesRow (section 6), written here so this file type-checks before the build. */
+interface Wh578Fields { taken_off_amount: number | null; advance_paid_amount: number | null; subtracted: boolean }
+/** The amounts of this card on a mapped statement or dues row, each read from its own field. */
+const read = (answer: { invoices_amount: number; unlinked_paid_amount: number | null }) => {
+  const mapped = answer as typeof answer & Wh578Fields;
+  return fields(mapped);
+};
+const fields = (mapped: { invoices_amount: number; unlinked_paid_amount: number | null } & Wh578Fields) => ({
   invoices_amount: mapped.invoices_amount,
   unlinked_paid_amount: mapped.unlinked_paid_amount,
   taken_off_amount: mapped.taken_off_amount,
@@ -129,7 +135,7 @@ describe('T1: "Customer dues" rows', () => {
   it('T1 each row is told apart by its own keys', () => {
     // Never a real answer (one server sends every row alike): it shows `subtracted` is read from the row, not from the list.
     const rows = mapKeptDues(unmatchedDues([unmatchedRow(K, OLD), unmatchedRow(N, B4)], 8000)).customers;
-    expect(rows.map(row => row.subtracted)).toEqual([false, true]);
+    expect(rows.map(row => read(row).subtracted)).toEqual([false, true]);
   });
 });
 

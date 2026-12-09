@@ -5,13 +5,16 @@
  *
  * Written BEFORE the build: `unlinkedTakenOff`, `advancePaid` and `advancePaidLabel` are the contract's key names.
  */
-import { setLanguage, t } from '..';
+import { setLanguage, t as translate, type TranslationKey } from '..';
 import { en } from '../locales/en';
 import { gu } from '../locales/gu';
 import { formatCurrency } from '@/utils/formatters';
 
 /** The `{{amount}}` of these texts, as DuesFigures' `rupees` writes it: rupees with 2 decimals, Gujarati digits in Gujarati. */
 const rupees = (amount: number) => formatCurrency(amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** The contract's key names are not in the text table before the build; named as text here so this file type-checks until then. */
+type StatementText = 'unlinkedTakenOff' | 'advancePaid' | 'advancePaidLabel' | 'unlinkedPaid' | 'unlinkedPaidLabel';
+const t = (key: `reports.statement.${StatementText}`, params?: Record<string, string>) => translate(key as TranslationKey, params);
 
 afterEach(() => setLanguage('en'));
 
