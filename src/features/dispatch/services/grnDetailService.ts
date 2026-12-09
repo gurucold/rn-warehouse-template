@@ -152,6 +152,13 @@ export interface GRNPrefixWithStock {
   stockQuantity: number;
 }
 
+/** The stock sum of a prefix row: 0 when the server sends none (an older server) or not a number. */
+const stockQuantityOf = (row: unknown): number => {
+  if (typeof row !== 'object' || row === null) return 0;
+  const n = Number((row as { stock_quantity?: unknown }).stock_quantity);
+  return Number.isFinite(n) ? n : 0;
+};
+
 /**
  * Get distinct GRN prefixes that have items with stock > 0
  * Used for dynamic quick-search buttons in GRNAutocompleteBottomSheet
@@ -185,7 +192,7 @@ export const getGRNPrefixesWithStock = async (
     const results: GRNPrefixWithStock[] = itemsArray.map((item: any) => ({
       prefix: item.prefix,
       grnCount: item.grn_count,
-      stockQuantity: Number.isFinite(Number(item.stock_quantity)) ? Number(item.stock_quantity) : 0,
+      stockQuantity: stockQuantityOf(item),
     }));
 
     console.log('[GRNDetailService] Found prefixes:', results.map(p => p.prefix).join(', '));
