@@ -148,6 +148,8 @@ export const searchOtherCustomersGRNs = async (
 export interface GRNPrefixWithStock {
   prefix: string;
   grnCount: number;
+  /** Sum of the stock of the customer's lots in this series; 0 when an older server does not send it. */
+  stockQuantity: number;
 }
 
 /**
@@ -183,6 +185,7 @@ export const getGRNPrefixesWithStock = async (
     const results: GRNPrefixWithStock[] = itemsArray.map((item: any) => ({
       prefix: item.prefix,
       grnCount: item.grn_count,
+      stockQuantity: Number.isFinite(Number(item.stock_quantity)) ? Number(item.stock_quantity) : 0,
     }));
 
     console.log('[GRNDetailService] Found prefixes:', results.map(p => p.prefix).join(', '));

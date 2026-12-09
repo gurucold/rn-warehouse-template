@@ -78,7 +78,7 @@ const DIGITS_FIRST = ['1', '2', '3', '4', '5'];
 const DIGITS_SECOND = ['6', '7', '8', '9', '0'];
 
 /** How many GRN letter keys the pad shows. */
-const PAD_LETTERS = 2;
+const PAD_LETTERS = 3;
 
 const SHADOW_STOPS = [1, 0.5, 0.15, 0] as const;
 const DARK_SHADOW_STOPS = [0.88, 0.55, 0.22, 0] as const;
@@ -90,16 +90,34 @@ const hexWithAlpha = (hex: string, opacity: number): string => {
 };
 
 /**
- * The GRN letters the pad shows: the series with the most GRNs with stock, the larger first, at most two.
- * A tie is alphabetical. The count may arrive as a number, a numeric string or not at all (counted as 0).
+ * The GRN letters the pad shows (WH-580), at most three, in the order picked: (1) the series holding the most stock by
+ * quantity, (2) the series with the most GRNs with stock, (3) the next by quantity; a series already picked is skipped.
+ * A tie goes to the other measure, then alphabetical. Only series with stock count. The figures may arrive as numbers,
+ * numeric strings or not at all (counted as 0); an older server sends no quantity, so then the GRN count decides.
  */
 export function padLetters(list: GRNPrefixWithStock[]): GRNPrefixWithStock[] {
-  const counted = list.map((item) => {
-    const n = Number(item.grnCount);
-    return { prefix: item.prefix, grnCount: Number.isFinite(n) ? n : 0 };
-  });
-  counted.sort((a, b) => b.grnCount - a.grnCount || a.prefix.localeCompare(b.prefix));
-  return counted.slice(0, PAD_LETTERS);
+  const num = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const counted = list
+    .map((item) => ({ prefix: item.prefix, grnCount: num(item.grnCount), stockQuantity: num(item.stockQuantity) }))
+    .filter((item) => item.grnCount > 0 || item.stockQuantity > 0);
+  const byQuantity = [...counted].sort(
+    (a, b) => b.stockQuantity - a.stockQuantity || b.grnCount - a.grnCount || a.prefix.localeCompare(b.prefix),
+  );
+  const byCount = [...counted].sort(
+    (a, b) => b.grnCount - a.grnCount || b.stockQuantity - a.stockQuantity || a.prefix.localeCompare(b.prefix),
+  );
+  const picked: GRNPrefixWithStock[] = [];
+  const take = (from: GRNPrefixWithStock[]): void => {
+    const next = from.find((item) => !picked.some((p) => p.prefix === item.prefix));
+    if (next && picked.length < PAD_LETTERS) picked.push(next);
+  };
+  take(byQuantity);
+  take(byCount);
+  take(byQuantity);
+  return picked;
 }
 
 /**
