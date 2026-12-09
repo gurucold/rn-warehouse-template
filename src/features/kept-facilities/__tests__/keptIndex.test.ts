@@ -127,7 +127,77 @@ describe('§10 subscribeKept', () => {
     stop();
   });
 
-  it.todo('QUESTION for Development: what makes subscribeKept listeners run? Section 10 names no writer in slice 1 (the index is written by switchKeepingFacility, eraseKeptFacility, reconcileKept). Every write, or also every loadKept that changes what isKept answers?');
-  it.todo('QUESTION for Development: what does loadKept() answer when "kept_facilities_v1" is missing: { owner: null, entries: [] } (section 9 "a missing index with files present is repaired")? Confirm so this can be a test.');
-  it.todo('QUESTION for Development: is isKept(origin) valid only after loadKept() has run once (a cache), or does it read storage? It is synchronous in section 10; how is it primed at app start?');
+  it('§10 listeners run after a load whose parked set differs from the cache', async () => {
+    const listener = jest.fn();
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'open')] });
+    await loadKept();
+    const stop = subscribeKept(listener);
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked')] });
+    await loadKept();
+    stop();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(isKept(NORTH.origin)).toBe(true);
+  });
+
+  it('§10 listeners do not run on a load that changes nothing', async () => {
+    const listener = jest.fn();
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked')] });
+    await loadKept();
+    const stop = subscribeKept(listener);
+    await loadKept();
+    stop();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('§10 a load that changes only an unparked entry does not run listeners (the parked set is what is watched)', async () => {
+    const listener = jest.fn();
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked'), entry('bbbbbbbbbbbbbbbb', SOUTH, 'open')] });
+    await loadKept();
+    const stop = subscribeKept(listener);
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked'), entry('bbbbbbbbbbbbbbbb', SOUTH, 'erasing')] });
+    await loadKept();
+    stop();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('§10 listeners run when an unreadable index empties the cache', async () => {
+    const listener = jest.fn();
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked')] });
+    await loadKept();
+    const stop = subscribeKept(listener);
+    await seed('not json');
+    await loadKept();
+    stop();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('§10 an unsubscribed listener is not run again', async () => {
+    const listener = jest.fn();
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'open')] });
+    await loadKept();
+    const stop = subscribeKept(listener);
+    stop();
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked')] });
+    await loadKept();
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('§1, §10 answers of Development, 2026-12-09', () => {
+  it('§1 a missing index answers { owner: null, entries: [] }', async () => {
+    expect(await loadKept()).toEqual({ owner: null, entries: [] });
+  });
+
+  it('§10 isKept is false before the first loadKept, and true after it', async () => {
+    let fresh!: typeof import('@/features/kept-facilities/keptIndex');
+    let storage!: typeof AsyncStorage;
+    jest.isolateModules(() => {
+      fresh = require('@/features/kept-facilities/keptIndex');
+      storage = require('@react-native-async-storage/async-storage').default;
+    });
+    await storage.setItem(INDEX_KEY, JSON.stringify({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked')] }));
+    expect(fresh.isKept(NORTH.origin)).toBe(false);
+    await fresh.loadKept();
+    expect(fresh.isKept(NORTH.origin)).toBe(true);
+  });
 });
