@@ -193,7 +193,8 @@ describe('§1, §10 answers of Development, 2026-12-09', () => {
     let storage!: typeof AsyncStorage;
     jest.isolateModules(() => {
       fresh = require('@/features/kept-facilities/keptIndex');
-      storage = require('@react-native-async-storage/async-storage').default;
+      const asyncStorageModule = require('@react-native-async-storage/async-storage');
+      storage = asyncStorageModule.default ?? asyncStorageModule;
     });
     await storage.setItem(INDEX_KEY, JSON.stringify({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked')] }));
     expect(fresh.isKept(NORTH.origin)).toBe(false);

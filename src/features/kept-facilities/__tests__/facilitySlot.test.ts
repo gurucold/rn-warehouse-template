@@ -30,9 +30,23 @@ describe('§10 facilitySlotId', () => {
     expect(facilitySlotId({ origin: NORTH.origin, instanceId: 'instance-replaced' })).not.toBe(facilitySlotId(NORTH));
   });
 
-  it('§0 keeps origin and instanceId apart (the separator is part of the input)', () => {
-    expect(facilitySlotId({ origin: 'https://a.example.test', instanceId: 'b|c' })).not.toBe(
-      facilitySlotId({ origin: 'https://a.example.test|b', instanceId: 'c' })
+  // Real values only: an origin is a validated http(s) origin and an instanceId matches /^[a-zA-Z0-9_-]{8,128}$/
+  // (src/config/operatorServer.ts:130), so neither can hold the '|' that joins them.
+  it('§0 the same instanceId at two origins gives two ids', () => {
+    expect(facilitySlotId({ origin: NORTH.origin, instanceId: 'shared-instance-1' })).not.toBe(
+      facilitySlotId({ origin: SOUTH.origin, instanceId: 'shared-instance-1' })
+    );
+  });
+
+  it('§0 two instanceIds at one origin give two ids', () => {
+    expect(facilitySlotId({ origin: NORTH.origin, instanceId: 'instance-north-1' })).not.toBe(
+      facilitySlotId({ origin: NORTH.origin, instanceId: 'instance-north-2' })
+    );
+  });
+
+  it('§0 an origin that is a prefix of another gives a different id', () => {
+    expect(facilitySlotId({ origin: 'https://cold.example.test', instanceId: 'instance-prefix' })).not.toBe(
+      facilitySlotId({ origin: 'https://cold.example.test:8443', instanceId: 'instance-prefix' })
     );
   });
 });
