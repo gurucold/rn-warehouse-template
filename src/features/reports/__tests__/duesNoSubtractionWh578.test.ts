@@ -29,6 +29,12 @@ const files = [...sourceFiles(join(ROOT, 'src')), ...sourceFiles(join(ROOT, 'app
 }));
 /** The code of a file without its comments, so a sentence about subtracting is not read as code. */
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+/** The code of one read file by its path, or a failure that names the path that was not read. */
+function codeOf(rel: string): string {
+  const file = files.find(candidate => candidate.rel === rel);
+  if (file === undefined) throw new Error(`${rel} is not among the source files read`);
+  return code(file.text);
+}
 const reading = (pattern: RegExp) => files.filter(file => pattern.test(code(file.text))).map(file => file.rel);
 
 /** Every name the unmatched money, the part taken off and the advance go by: the server's keys, the mapped fields, the props. */
@@ -57,14 +63,14 @@ describe('T10: which answer draws which text', () => {
     const readers = reading(/reports\.statement\.(?:unlinkedTakenOff|advancePaid|advancePaidLabel)\b/);
     // The Statement's two lines (DuesFigures) and the row's figure (Customer dues): contract section 4.
     expect(readers).toEqual(expect.arrayContaining(['src/features/reports/DuesFigures.tsx', 'app/reports/customer-dues.tsx']));
-    const blind = readers.filter(rel => !/\bsubtracted\b/.test(code(files.find(file => file.rel === rel)!.text)));
+    const blind = readers.filter(rel => !/\bsubtracted\b/.test(codeOf(rel)));
     expect(blind).toEqual([]);
   });
 
   it('T10 today\'s "Paid, not matched to an invoice" texts are read only by code that looks at `subtracted`', () => {
     const readers = reading(/reports\.statement\.(?:unlinkedPaid|unlinkedPaidLabel)\b/);
     expect(readers).toEqual(expect.arrayContaining(['src/features/reports/DuesFigures.tsx', 'app/reports/customer-dues.tsx']));
-    const blind = readers.filter(rel => !/\bsubtracted\b/.test(code(files.find(file => file.rel === rel)!.text)));
+    const blind = readers.filter(rel => !/\bsubtracted\b/.test(codeOf(rel)));
     expect(blind).toEqual([]);
   });
 });

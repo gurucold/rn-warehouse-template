@@ -25,6 +25,12 @@ beforeEach(() => {
   jest.mocked(getAuthenticatedClient).mockResolvedValue({ rpc } as never);
 });
 
+/** The data of a service answer, or a failure that says which answer had none. */
+function need<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`${what} is missing from the service's answer`);
+  return value;
+}
+
 /** The amounts of this card on a mapped dues row, or on a mapped statement with its due figure beside them: the service's own fields. */
 type Mapped = Pick<CustomerDuesRow, 'invoices_amount' | 'unlinked_paid_amount' | 'taken_off_amount' | 'advance_paid_amount' | 'subtracted'>;
 /** Each amount read from its own field. */
@@ -42,7 +48,7 @@ describe('T1: the Statement from a new server', () => {
     const result = await getCustomerStatement(K);
     expect(rpc).toHaveBeenCalledWith('get_customer_statement', { p_customer_id: K });
     expect(result.success).toBe(true);
-    const data = result.data!;
+    const data = need(result.data, 'the statement');
     expect(read({ ...data, invoices_amount: data.figures.invoices_amount })).toEqual({
       invoices_amount: 4000, unlinked_paid_amount: 1000, taken_off_amount: 1000, advance_paid_amount: 0, subtracted: true,
     });
@@ -50,7 +56,7 @@ describe('T1: the Statement from a new server', () => {
 
   it("T1 B2's answer: due 0, taken off 5000, advance 1000, subtracted", async () => {
     serverAnswers(unmatchedStatement(K, B2));
-    const data = (await getCustomerStatement(K)).data!;
+    const data = need((await getCustomerStatement(K)).data, 'the statement');
     expect(read({ ...data, invoices_amount: data.figures.invoices_amount })).toEqual({
       invoices_amount: 0, unlinked_paid_amount: 6000, taken_off_amount: 5000, advance_paid_amount: 1000, subtracted: true,
     });
@@ -58,7 +64,7 @@ describe('T1: the Statement from a new server', () => {
 
   it('T1 the invoice row keeps its own due (5000) beside the lowered figure', async () => {
     serverAnswers(unmatchedStatement(K, B1));
-    const data = (await getCustomerStatement(K)).data!;
+    const data = need((await getCustomerStatement(K)).data, 'the statement');
     expect(data.invoices).toHaveLength(1);
     expect(data.invoices[0]).toMatchObject({ total: 5000, due_amount: 5000, payment_status: 'due' });
   });
@@ -68,7 +74,7 @@ describe('T1: the Statement from a new server', () => {
     const body = { ...unmatchedStatement(K, B1), figures: { invoices_amount: 4000, not_invoiced_left: 0, not_invoiced_in_store: 0 },
       unlinked_paid_amount: 1000, invoices_unpaid_amount: 5000, unlinked_taken_off_amount: 123.45, advance_paid_amount: 67.89 };
     serverAnswers(body);
-    const data = (await getCustomerStatement(K)).data!;
+    const data = need((await getCustomerStatement(K)).data, 'the statement');
     expect(read({ ...data, invoices_amount: data.figures.invoices_amount })).toEqual({
       invoices_amount: 4000, unlinked_paid_amount: 1000, taken_off_amount: 123.45, advance_paid_amount: 67.89, subtracted: true,
     });
@@ -78,7 +84,7 @@ describe('T1: the Statement from a new server', () => {
 describe('T1: the Statement from an old answer (no new key)', () => {
   it('T1 an older server: 5000 as sent, the two amounts null, not subtracted', async () => {
     serverAnswers(unmatchedStatement(K, OLD));
-    const data = (await getCustomerStatement(K)).data!;
+    const data = need((await getCustomerStatement(K)).data, 'the statement');
     expect(read({ ...data, invoices_amount: data.figures.invoices_amount })).toEqual({
       invoices_amount: 5000, unlinked_paid_amount: 1000, taken_off_amount: null, advance_paid_amount: null, subtracted: false,
     });
@@ -107,7 +113,7 @@ describe('T1: "Customer dues" rows', () => {
     serverAnswers(unmatchedDues([unmatchedRow(K, B1), unmatchedRow(N, B4)], 7000));
     const result = await getCustomerDues();
     expect(rpc).toHaveBeenCalledWith('get_customer_dues', {});
-    const data = result.data!;
+    const data = need(result.data, 'the dues');
     expect(data.customers.map(row => row.customer_id)).toEqual([K, N]);
     expect(read(data.customers[0])).toEqual({ invoices_amount: 4000, unlinked_paid_amount: 1000, taken_off_amount: 1000, advance_paid_amount: 0, subtracted: true });
     expect(read(data.customers[1])).toEqual({ invoices_amount: 3000, unlinked_paid_amount: 0, taken_off_amount: 0, advance_paid_amount: 0, subtracted: true });
@@ -124,7 +130,7 @@ describe('T1: "Customer dues" rows', () => {
     const old = unmatchedDues([unmatchedRow(K, OLD)], 5000);
     serverAnswers(old);
     const expected = { invoices_amount: 5000, unlinked_paid_amount: 1000, taken_off_amount: null, advance_paid_amount: null, subtracted: false };
-    expect(read((await getCustomerDues()).data!.customers[0])).toEqual(expected);
+    expect(read(need((await getCustomerDues()).data, 'the dues').customers[0])).toEqual(expected);
     expect(read(mapKeptDues(JSON.parse(JSON.stringify(old))).customers[0])).toEqual(expected);
   });
 
@@ -138,7 +144,7 @@ describe('T1: "Customer dues" rows', () => {
 describe('T8b: the new keys present and null (Record payments off)', () => {
   it('T8b the Statement: subtracted, both amounts null, the invoiced total as sent', async () => {
     serverAnswers(unmatchedStatement(K, B9));
-    const data = (await getCustomerStatement(K)).data!;
+    const data = need((await getCustomerStatement(K)).data, 'the statement');
     expect(data.invoices_basis).toBe('invoiced');
     expect(read({ ...data, invoices_amount: data.figures.invoices_amount })).toEqual({
       invoices_amount: 5000, unlinked_paid_amount: null, taken_off_amount: null, advance_paid_amount: null, subtracted: true,
