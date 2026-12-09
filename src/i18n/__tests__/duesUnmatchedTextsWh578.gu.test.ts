@@ -3,18 +3,15 @@
  * texts of `reports.statement`, word for word from the card (Design, 2026-12-09, as corrected by "Design, 2026-12-09
  * (to dev): Q1"), and today's two texts, which stay as on origin/main 62fcf539 because an old answer still draws them.
  *
- * Written BEFORE the build: `unlinkedTakenOff`, `advancePaid` and `advancePaidLabel` are the contract's key names.
+ * Written before the build from the contract's key names; since the build it reads the text table's own keys.
  */
-import { setLanguage, t as translate, type TranslationKey } from '..';
+import { setLanguage, t } from '..';
 import { en } from '../locales/en';
 import { gu } from '../locales/gu';
 import { formatCurrency } from '@/utils/formatters';
 
 /** The `{{amount}}` of these texts, as DuesFigures' `rupees` writes it: rupees with 2 decimals, Gujarati digits in Gujarati. */
 const rupees = (amount: number) => formatCurrency(amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** The contract's key names are not in the text table before the build; named as text here so this file type-checks until then. */
-type StatementText = 'unlinkedTakenOff' | 'advancePaid' | 'advancePaidLabel' | 'unlinkedPaid' | 'unlinkedPaidLabel';
-const t = (key: `reports.statement.${StatementText}`, params?: Record<string, string>) => translate(key as TranslationKey, params);
 
 afterEach(() => setLanguage('en'));
 
@@ -62,11 +59,11 @@ describe('T7: today\'s texts are not changed (an old answer still draws them)', 
 });
 
 describe('T7: English and Gujarati hold the same keys', () => {
-  const NEW_KEYS = ['unlinkedTakenOff', 'advancePaid', 'advancePaidLabel'];
+  const NEW_KEYS = ['unlinkedTakenOff', 'advancePaid', 'advancePaidLabel'] as const;
 
   it('T7 both languages have the three new keys, each a text of its own in Gujarati', () => {
-    const english = en.reports.statement as Record<string, unknown>;
-    const gujarati = gu.reports.statement as Record<string, unknown>;
+    const english = en.reports.statement;
+    const gujarati = gu.reports.statement;
     for (const key of NEW_KEYS) {
       expect(typeof english[key]).toBe('string');
       expect(typeof gujarati[key]).toBe('string');

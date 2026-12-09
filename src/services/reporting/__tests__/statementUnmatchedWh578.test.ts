@@ -5,10 +5,10 @@
  * worked out from two others.
  *
  * Real: the service and its mappers. Faked at the edge: the server's reply to the RPC.
- * Written BEFORE the build: `taken_off_amount`, `advance_paid_amount` and `subtracted` are the contract's names (section 6).
+ * Written before the build from the contract's names (section 6); since the build it reads the service's own types.
  */
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
-import { getCustomerDues, getCustomerStatement, mapKeptDues, mapKeptStatement } from '../statement-service';
+import { getCustomerDues, getCustomerStatement, mapKeptDues, mapKeptStatement, type CustomerDuesRow } from '../statement-service';
 import { B1, B2, B9, K, N, OLD, B4, unmatchedDues, unmatchedRow, unmatchedStatement } from '@/tests/phoneCopy/duesUnmatchedDataset';
 
 jest.mock('@/config/supabaseConfig', () => ({ getAuthenticatedClient: jest.fn() }));
@@ -25,14 +25,10 @@ beforeEach(() => {
   jest.mocked(getAuthenticatedClient).mockResolvedValue({ rpc } as never);
 });
 
-/** The fields the contract adds to CustomerStatement and CustomerDuesRow (section 6), written here so this file type-checks before the build. */
-interface Wh578Fields { taken_off_amount: number | null; advance_paid_amount: number | null; subtracted: boolean }
-/** The amounts of this card on a mapped statement or dues row, each read from its own field. */
-const read = (answer: { invoices_amount: number; unlinked_paid_amount: number | null }) => {
-  const mapped = answer as typeof answer & Wh578Fields;
-  return fields(mapped);
-};
-const fields = (mapped: { invoices_amount: number; unlinked_paid_amount: number | null } & Wh578Fields) => ({
+/** The amounts of this card on a mapped dues row, or on a mapped statement with its due figure beside them: the service's own fields. */
+type Mapped = Pick<CustomerDuesRow, 'invoices_amount' | 'unlinked_paid_amount' | 'taken_off_amount' | 'advance_paid_amount' | 'subtracted'>;
+/** Each amount read from its own field. */
+const read = (mapped: Mapped) => ({
   invoices_amount: mapped.invoices_amount,
   unlinked_paid_amount: mapped.unlinked_paid_amount,
   taken_off_amount: mapped.taken_off_amount,
