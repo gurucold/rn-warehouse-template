@@ -3,6 +3,7 @@
  */
 import React from 'react';
 import { act, render, screen, userEvent, within } from '@testing-library/react-native';
+import { setLanguage } from '@/i18n';
 import { GRNAutocompleteBottomSheet } from '../GRNAutocompleteBottomSheet';
 import { searchGRNNumbers, getCustomerGRNsWithStock, getGRNPrefixesWithStock } from '../../services/grnDetailService';
 
@@ -70,6 +71,7 @@ describe('GRN picker search', () => {
     jest.useRealTimers();
     errorSpy?.mockRestore();
     errorSpy = undefined;
+    setLanguage('en');
   });
 
   it("passes the dispatch customer to the search", async () => {
@@ -109,9 +111,26 @@ describe('GRN picker search', () => {
       slowPrefixes.resolve([{ prefix: 'A', grnCount: 9, stockQuantity: 0 }]);
       slowGrns.resolve([]);
     });
-    expect(screen.getByRole('button', { name: 'Use GRN prefix B, 1 GRNs' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Use GRN prefix B, 1 GRN' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: /^Use GRN prefix A/ })).not.toBeOnTheScreen();
     expect(screen.getByText('GRN B-1')).toBeOnTheScreen();
+  });
+
+  it('a prefix button says "1 GRN" for a series with one GRN and "2 GRNs" for one with two (WH-580)', async () => {
+    jest.mocked(getGRNPrefixesWithStock).mockResolvedValueOnce([{ prefix: 'X', grnCount: 1, stockQuantity: 20 }, { prefix: 'Y', grnCount: 2, stockQuantity: 17 }]);
+    await open(CUSTOMER_A);
+
+    const names = screen.getAllByRole('button', { name: /^Use GRN prefix / }).map((one) => String(one.props.accessibilityLabel));
+    expect(names).toEqual(['Use GRN prefix X, 1 GRN', 'Use GRN prefix Y, 2 GRNs']);
+  });
+
+  it('in Gujarati a prefix button keeps the same words for one GRN and for many, with Gujarati digits (WH-580)', async () => {
+    setLanguage('gu');
+    jest.mocked(getGRNPrefixesWithStock).mockResolvedValueOnce([{ prefix: 'X', grnCount: 1, stockQuantity: 20 }, { prefix: 'Y', grnCount: 12, stockQuantity: 17 }]);
+    await open(CUSTOMER_A);
+
+    const names = screen.getAllByRole('button', { name: /^શરૂઆતનો અક્ષર / }).map((one) => String(one.props.accessibilityLabel));
+    expect(names).toEqual(['શરૂઆતનો અક્ષર X વાપરો, ૧ આવક પાવતી', 'શરૂઆતનો અક્ષર Y વાપરો, ૧૨ આવક પાવતી']);
   });
 
   it('a prefix button with several letters ("DV") searches that prefix, and digits go after it', async () => {

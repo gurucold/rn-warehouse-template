@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import { render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
-import { setLanguage } from '@/i18n';
+import { setLanguage, t } from '@/i18n';
 import { ChooseGoodsSheet, padLetters } from '@/features/dispatch/components/ChooseGoodsSheet';
 import { getGRNPrefixesWithStock } from '@/features/dispatch/services/grnDetailService';
 
@@ -117,7 +117,10 @@ beforeEach(() => {
   mockServer.grns = [];
   mockServer.asked = [];
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  setLanguage('en');
+});
 
 describe('padLetters: the three picks', () => {
   it("shows Z, B, A for the card's example: most stock, then most GRNs, then the next by stock; no C", () => {
@@ -371,8 +374,27 @@ describe('the pad on "Choose goods"', () => {
     mockServer.prefixes = [{ prefix: 'A', grn_count: 5, stock_quantity: 100 }, { prefix: 'Z', grn_count: 1, stock_quantity: 900 }];
     await sheet();
 
-    await screen.findByRole('button', { name: 'Use GRN prefix Z, 1 GRNs' }, LATER);
-    expect(thirdRow(4)).toEqual(['Use GRN prefix Z, 1 GRNs', 'Use GRN prefix A, 5 GRNs', 'Type an item or a mark', 'Delete last character']);
+    await screen.findByRole('button', { name: 'Use GRN prefix Z, 1 GRN' }, LATER);
+    expect(thirdRow(4)).toEqual(['Use GRN prefix Z, 1 GRN', 'Use GRN prefix A, 5 GRNs', 'Type an item or a mark', 'Delete last character']);
+  });
+
+  it('says "1 GRN" on the key of a series with one GRN and "2 GRNs" on one with two (WH-580)', async () => {
+    mockServer.prefixes = [{ prefix: 'Y', grn_count: 2, stock_quantity: 17 }, { prefix: 'X', grn_count: 1, stock_quantity: 20 }];
+    await sheet();
+
+    await screen.findByRole('button', { name: 'Use GRN prefix X, 1 GRN' }, LATER);
+    expect(thirdRow(4)).toEqual(['Use GRN prefix X, 1 GRN', 'Use GRN prefix Y, 2 GRNs', 'Type an item or a mark', 'Delete last character']);
+    expect(screen.queryByRole('button', { name: /1 GRNs/ })).not.toBeOnTheScreen();
+  });
+
+  it('in Gujarati keeps the same words for one GRN and for many, with Gujarati digits (WH-580)', async () => {
+    setLanguage('gu');
+    mockServer.prefixes = [{ prefix: 'Y', grn_count: 12, stock_quantity: 17 }, { prefix: 'X', grn_count: 1, stock_quantity: 20 }];
+    await render(<ChooseGoodsSheet isVisible onClose={jest.fn()} onSelect={jest.fn()} customerId={CUSTOMER} addedLotIds={[]} keepLotIds={[]} />);
+
+    await screen.findByRole('button', { name: 'શરૂઆતનો અક્ષર X વાપરો, ૧ આવક પાવતી' }, LATER);
+    const names = screen.getAllByRole('button').map((one) => String(one.props.accessibilityLabel));
+    expect(names.filter((name) => name.startsWith('શરૂઆતનો અક્ષર '))).toEqual(['શરૂઆતનો અક્ષર X વાપરો, ૧ આવક પાવતી', 'શરૂઆતનો અક્ષર Y વાપરો, ૧૨ આવક પાવતી']);
   });
 
   it("shows an older server's series by GRN count: three keys, the most GRNs first", async () => {
@@ -387,5 +409,24 @@ describe('the pad on "Choose goods"', () => {
       'Type an item or a mark',
       'Delete last character',
     ]);
+  });
+});
+
+describe('the spoken text of a letter key (dispatch.grnSheet.usePrefix, WH-580)', () => {
+  const spoken = (count: number, language: 'en' | 'gu') => t('dispatch.grnSheet.usePrefix', { prefix: 'X', count }, language);
+
+  it('in English says "GRN" for exactly one and "GRNs" for every other count, 0 included', () => {
+    expect(spoken(1, 'en')).toBe('Use GRN prefix X, 1 GRN');
+    expect(spoken(0, 'en')).toBe('Use GRN prefix X, 0 GRNs');
+    expect(spoken(2, 'en')).toBe('Use GRN prefix X, 2 GRNs');
+    expect(spoken(11, 'en')).toBe('Use GRN prefix X, 11 GRNs');
+    expect(spoken(21, 'en')).toBe('Use GRN prefix X, 21 GRNs');
+  });
+
+  it('in Gujarati says the same words for every count, with Gujarati digits', () => {
+    expect(spoken(0, 'gu')).toBe('શરૂઆતનો અક્ષર X વાપરો, ૦ આવક પાવતી');
+    expect(spoken(1, 'gu')).toBe('શરૂઆતનો અક્ષર X વાપરો, ૧ આવક પાવતી');
+    expect(spoken(2, 'gu')).toBe('શરૂઆતનો અક્ષર X વાપરો, ૨ આવક પાવતી');
+    expect(spoken(36, 'gu')).toBe('શરૂઆતનો અક્ષર X વાપરો, ૩૬ આવક પાવતી');
   });
 });
