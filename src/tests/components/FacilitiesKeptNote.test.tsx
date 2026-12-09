@@ -1,0 +1,207 @@
+/**
+ * WH-543, slice 9 (Design product/design/switch-facility-keeps-records.md sections 2, 4, 5; contract section 10 "Test IDs"): "My facilities"
+ * shows one footnote line "Records on this phone" under the town of a facility whose records are kept (test ID `facility-kept-<origin>`),
+ * the screen-reader label adds it after the town and before the status, nothing else on the row changes, and the footnote goes with the
+ * records. "My facilities" asks for the 30-day sweep and the revocation check each time it is focused.
+ *
+ * Real: `FacilitiesScreen` (app/facilities.tsx), the kept index (`loadKept`, `isKept`), the list rules. Faked: the list the phone holds, the
+ * router, the safe area, `openFacility`, and `sweepKept` / `checkKeptFacilities` (they have their own tests; here only that the focus asks).
+ */
+import React from 'react';
+import { act, render, screen } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import FacilitiesScreen from '../../../app/facilities';
+import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
+import { loadMyFacilities, type MyFacility } from '@/config/centralFacilities';
+import { loadKept } from '@/features/kept-facilities/keptIndex';
+import { checkKeptFacilities } from '@/features/kept-facilities/keptCheck';
+import { sweepKept } from '@/features/kept-facilities/keptFacilities';
+import { setLanguage } from '@/i18n';
+
+jest.mock('@/store/hooks', () => ({
+  useAppDispatch: () => jest.fn(),
+  useAppSelector: (selector: (state: unknown) => unknown) => selector({ theme: { preference: 'light', brand: 'orange' }, auth: {} }),
+}));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('expo-router', () => {
+  const navigation = { addListener: jest.fn(() => () => undefined) };
+  return {
+    router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canDismiss: jest.fn(() => false), dismissAll: jest.fn() },
+    useNavigation: () => navigation,
+    useIsFocused: () => true,
+    useFocusEffect: require('./focusHarness').useFocusEffect,
+  };
+});
+jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
+jest.mock('@/utils/toast', () => ({ showToast: jest.fn() }));
+jest.mock('@/hooks/useLeaveGuard', () => ({ useLeaveGuard: () => ({ leaveWithoutAsking: (go: () => void) => go() }) }));
+jest.mock('@/config/envConfig', () => ({
+  getCentralLoginConfig: () => ({ origin: 'https://identity.example.test', issuer: 'https://identity.example.test' }),
+  isCentralLoginConfigured: () => true,
+  TERMS_VERSION: '2025-12',
+}));
+jest.mock('@/config/centralSession', () => ({
+  requestCentralCode: jest.fn(), verifyCentralCode: jest.fn(), fetchFacilityCatalogue: jest.fn(),
+  fetchCentralProfile: jest.fn(async () => ({ ok: true })), updateCentralName: jest.fn(),
+}));
+jest.mock('@/config/centralFacilities', () => ({
+  ...jest.requireActual('@/config/centralFacilities'),
+  loadMyFacilities: jest.fn(),
+  addMyFacility: jest.fn(async () => {}),
+  onMyFacilitiesChange: jest.fn(() => () => undefined),
+}));
+jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => null }));
+jest.mock('@/config/openFacility', () => ({
+  openFacility: jest.fn(async () => ({ kind: 'login' })),
+  beginFacilitySmsSignIn: jest.fn(async () => ({ kind: 'sms_offer' })),
+  consumeOpenOutcome: jest.fn(() => true),
+  completeFacilityLink: jest.fn(), resendFacilityLinkCode: jest.fn(), cancelFacilityLink: jest.fn(),
+}));
+jest.mock('@/store/centralSignOut', () => ({
+  signOutEverywhere: jest.fn(async () => ({ ok: true })),
+  signOutAllDevices: jest.fn(async () => ({ ok: true })),
+  deleteAccountEverywhere: jest.fn(async () => ({ ok: true })),
+}));
+jest.mock('@/features/kept-facilities/keptCheck', () => ({ checkKeptFacilities: jest.fn(async () => {}), KEPT_CHECK_MIN_GAP_MS: 600_000 }));
+jest.mock('@/features/kept-facilities/keptFacilities', () => ({ sweepKept: jest.fn(async () => {}) }));
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => {
+  const R = require('react');
+  const { View } = require('react-native');
+  return { __esModule: true, default: ({ name }: { name: string }) => R.createElement(View, { testID: `icon-${name}` }) };
+});
+jest.mock('@/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
+
+const USER = { id: 'asha', phoneNumber: '919000000001', name: 'Asha Fictional', createdAt: '2026-10-12T06:00:12.000Z' };
+const facility = (name: string, city = 'Rajkot'): MyFacility => ({
+  origin: `https://${name.toLowerCase().replace(/[^a-z]+/g, '-')}.example.test`,
+  instanceId: null, name, city, status: 'approved', lastOpenedAt: null, addedAt: '', source: 'catalogue', gone: false,
+});
+const NORTH = facility('North Cold Store');
+const SOUTH = facility('South Cold Store');
+const NO_CITY = facility('East Cold Store', '');
+
+const seedKept = async (...kept: MyFacility[]) => {
+  await AsyncStorage.setItem('kept_facilities_v1', JSON.stringify({
+    owner: USER.id,
+    entries: kept.map((item, index) => ({
+      fid: `${index}`.repeat(16),
+      server: { origin: item.origin, instanceId: `instance-${index}`, displayName: item.name, companyName: item.name },
+      state: 'parked', lastOpenedAt: Date.now(), checkedAt: null,
+    })),
+  }));
+  await loadKept();
+};
+const keptNote = (item: MyFacility) => screen.queryByTestId(`facility-kept-${item.origin}`);
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await AsyncStorage.clear();
+  await loadKept();
+  resetCentralStateForTests();
+  setCentralState({ status: 'signedIn', user: USER, autoOpenSpent: true });
+  jest.mocked(loadMyFacilities).mockResolvedValue([NORTH, SOUTH, NO_CITY]);
+});
+afterEach(() => setLanguage('en'));
+
+describe('§2 the footnote', () => {
+  it('§2 a kept facility shows "Records on this phone"; a facility that is not kept shows none', async () => {
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    expect(keptNote(NORTH)).toHaveTextContent('Records on this phone');
+    expect(keptNote(SOUTH)).not.toBeOnTheScreen();
+    expect(keptNote(NO_CITY)).not.toBeOnTheScreen();
+  });
+
+  it('§2 two kept facilities each show it', async () => {
+    await seedKept(NORTH, SOUTH);
+    await render(<FacilitiesScreen />);
+    expect(keptNote(NORTH)).toBeOnTheScreen();
+    expect(keptNote(SOUTH)).toBeOnTheScreen();
+  });
+
+  it('§2 nothing else on the row changes: name, town and status tag are as before', async () => {
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    expect(screen.getByText('North Cold Store')).toBeOnTheScreen();
+    expect(screen.getAllByText('Rajkot').length).toBeGreaterThan(0);
+    expect(screen.getByTestId(`facility-status-${NORTH.origin}`)).toHaveTextContent('Approved');
+  });
+
+  it('§2 the page footnote stays', async () => {
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    expect(screen.getByText('A status is checked again when you open the facility.')).toBeOnTheScreen();
+  });
+
+  it('§2 in Gujarati the line is "માહિતી આ ફોનમાં છે"', async () => {
+    setLanguage('gu');
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    expect(keptNote(NORTH)).toHaveTextContent('માહિતી આ ફોનમાં છે');
+  });
+
+  it('§5 the footnote is gone the next time the list shows, once the records are gone (30 days, a refused check)', async () => {
+    await seedKept(NORTH);
+    const { unmount } = await render(<FacilitiesScreen />);
+    expect(keptNote(NORTH)).toBeOnTheScreen();
+    await unmount();
+    await AsyncStorage.setItem('kept_facilities_v1', JSON.stringify({ owner: USER.id, entries: [] }));
+    await loadKept();
+    await render(<FacilitiesScreen />);
+    expect(keptNote(NORTH)).not.toBeOnTheScreen();
+    // The tag is not changed by the removal (Product Q1): the row still says what it said.
+    expect(screen.getByTestId(`facility-status-${NORTH.origin}`)).toHaveTextContent('Approved');
+  });
+
+  it('§5 the footnote goes while the screen is open when the index says the records are gone', async () => {
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    expect(keptNote(NORTH)).toBeOnTheScreen();
+    await act(async () => {
+      await AsyncStorage.setItem('kept_facilities_v1', JSON.stringify({ owner: USER.id, entries: [] }));
+      await loadKept();
+    });
+    expect(keptNote(NORTH)).not.toBeOnTheScreen();
+  });
+});
+
+describe('§4 the screen-reader label', () => {
+  it('§4 "{{name}}, {{city}}, records on this phone, {{status}}" for a kept facility, hint unchanged', async () => {
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    const row = screen.getByTestId(`facility-${NORTH.origin}`);
+    expect(row).toHaveAccessibleName('North Cold Store, Rajkot, records on this phone, Approved');
+    expect(row.props.accessibilityHint).toBe('Opens this facility');
+  });
+
+  it('§4 without a city: "{{name}}, records on this phone, {{status}}"', async () => {
+    await seedKept(NO_CITY);
+    await render(<FacilitiesScreen />);
+    expect(screen.getByTestId(`facility-${NO_CITY.origin}`)).toHaveAccessibleName('East Cold Store, records on this phone, Approved');
+  });
+
+  it('§4 a facility that is not kept keeps the label it has today', async () => {
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    expect(screen.getByTestId(`facility-${SOUTH.origin}`)).toHaveAccessibleName('South Cold Store, Rajkot, Approved');
+  });
+
+  it('§4 in Gujarati the phrase is "માહિતી આ ફોનમાં છે", after the town and before the status', async () => {
+    setLanguage('gu');
+    await seedKept(NORTH);
+    await render(<FacilitiesScreen />);
+    const label = screen.getByTestId(`facility-${NORTH.origin}`).props.accessibilityLabel as string;
+    expect(label.startsWith('North Cold Store, Rajkot, માહિતી આ ફોનમાં છે, ')).toBe(true);
+  });
+});
+
+describe('§6, §7 focus asks for the sweep and the check', () => {
+  it('§6 §7 focusing My facilities runs the 30-day sweep and the revocation check', async () => {
+    await render(<FacilitiesScreen />);
+    expect(sweepKept).toHaveBeenCalled();
+    expect(checkKeptFacilities).toHaveBeenCalled();
+  });
+
+  it.todo('QUESTION for Development (§6, §7): which hook or effect in app/facilities.tsx calls sweepKept and checkKeptFacilities, and in which order (sweep first is assumed in the contract text)? The test above only requires that both are asked on focus; a test of the order waits for the answer.');
+  it.todo('QUESTION for Development (§7): a tap on a kept facility\'s row calls openFacility(origin, name) as today (the kept open is inside openFacility, section 3): confirm the row\'s onPress needs no change.');
+});
