@@ -9,7 +9,8 @@
  *
  * ===== AGREE WITH DEVELOPMENT =====
  *  - `runSessionScopedClears(context)` gives the whole context (`dispatch`, `keepFacility`) to every clear (section 10).
- *  - How `clearSessionScopedState(dispatch)` receives the flag is not in section 10; these tests call the registry directly.
+ *  - `clearSessionScopedState(dispatch, options?: { keepFacility?: boolean })` passes the flag on to the registry (section 15
+ *    answer 16); only the `phone-copy` and `offline-start` registrations read it.
  * ==================================
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -104,6 +105,35 @@ describe('§1, §2 step 4 a teardown that keeps the facility', () => {
     const { phone, registry } = await phoneAtNorth();
     await registry.runSessionScopedClears({ dispatch: jest.fn(), keepFacility: true } as never);
     expect(phone.syncStore.getSyncSnapshot().phase).toBe('empty');
+  });
+});
+
+describe('§15.16 clearSessionScopedState(dispatch, { keepFacility }) passes the flag on', () => {
+  const sessionScopedState = () => require('@/store/sessionScopedState') as typeof import('@/store/sessionScopedState');
+
+  it('§15.16 with keepFacility: true the copy is closed and kept, the settings record stays, and the caches are cleared', async () => {
+    const { phone, offlineStart } = await phoneAtNorth();
+    await sessionScopedState().clearSessionScopedState(jest.fn(), { keepFacility: true });
+    expect(phone.copyDb.currentCopy()).toBeNull();
+    expect(fakeDatabaseNames()).toEqual([`phone-copy-${FID_N}.db`]);
+    expect(env.secure.has(`secure_phone_copy_key.${FID_N}`)).toBe(true);
+    expect(await offlineStart.readOfflineStart(NORTH)).not.toBeNull();
+    expect(mockQueryClear).toHaveBeenCalled();
+  });
+
+  it('§15.16 with no options (every caller but logout) the copy and the settings record are erased, as today', async () => {
+    const { offlineStart } = await phoneAtNorth();
+    await sessionScopedState().clearSessionScopedState(jest.fn());
+    expect(fakeDatabaseNames()).toEqual([]);
+    expect(env.secure.has(`secure_phone_copy_key.${FID_N}`)).toBe(false);
+    expect(await offlineStart.readOfflineStart(NORTH)).toBeNull();
+  });
+
+  it('§15.16 keepFacility: false is the same as no flag: erased', async () => {
+    const { offlineStart } = await phoneAtNorth();
+    await sessionScopedState().clearSessionScopedState(jest.fn(), { keepFacility: false });
+    expect(fakeDatabaseNames()).toEqual([]);
+    expect(await offlineStart.readOfflineStart(NORTH)).toBeNull();
   });
 });
 

@@ -98,7 +98,8 @@ export const mockFactories = {
       }),
     },
   }),
-  lan: () => ({ getLanStatus: () => ({ path: 'public', failure: null, lan: null }) }),
+  // setLanContext / getLanContext: a test that selects a server (saveOperatorServer) tells the transport; this phone has no LAN address.
+  lan: () => ({ getLanStatus: () => ({ path: 'public', failure: null, lan: null }), setLanContext: () => {}, getLanContext: () => null }),
 };
 
 /** Puts AppState under the test's control (the foreground or background of the app). */
