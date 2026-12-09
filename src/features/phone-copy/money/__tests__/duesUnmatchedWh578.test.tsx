@@ -256,6 +256,19 @@ describe('"Customer dues" rows from a new server', () => {
     expect(screen.queryByTestId(`dues-row-advance-${K}`)).not.toBeOnTheScreen();
     expect(screen.queryByTestId(`dues-row-unmatched-${K}`)).not.toBeOnTheScreen();
   });
+
+  it('T8b the new keys present and null are a new answer, not an old one: no fourth figure even beside an unmatched amount', async () => {
+    liveOnly();
+    // Never a real answer (with Record payments off the server sends unlinked_paid_amount null too): an app that took
+    // null keys for an old answer would draw today's fourth figure with this 1000.00.
+    serverAnswers.get_customer_dues = unmatchedDues([unmatchedRow(K, { ...B9, unmatched: 1000 })], 5000, { basis: 'invoiced' });
+    await render(<DuesScreen />);
+    await screen.findByText('Bhavin Foods');
+    expect(rowAmounts(K)).toEqual(['₹5,000.00', '₹0.00', '₹0.00']);
+    expect(screen.queryByTestId(`dues-row-advance-${K}`)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId(`dues-row-unmatched-${K}`)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Paid in advance|Paid, not matched/)).not.toBeOnTheScreen();
+  });
 });
 
 describe('T6: the total card, the order and the sort', () => {

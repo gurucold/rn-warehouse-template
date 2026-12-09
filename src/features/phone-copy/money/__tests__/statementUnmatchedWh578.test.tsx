@@ -255,6 +255,18 @@ describe('Statement from a new server (live read)', () => {
     for (const id of [TAKEN_OFF, ADVANCE, UNMATCHED]) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
     expect(screen.queryByText(/Already taken off|Paid in advance|Paid, not matched/)).not.toBeOnTheScreen();
   });
+
+  it('T8b the new keys present and null are a new answer, not an old one: no line even beside an unmatched amount', async () => {
+    liveOnly();
+    // Never a real answer (with Record payments off the server sends unlinked_paid_amount null too): an app that took
+    // null keys for an old answer would draw today's sentence with this 1000.00.
+    serverAnswers.get_customer_statement = unmatchedStatement(K, { ...B9, unmatched: 1000 });
+    await render(statementFor(K));
+    await screen.findByText('Invoiced');
+    expect(screen.getByLabelText('Invoiced: ₹5,000.00')).toBeOnTheScreen();
+    for (const id of [TAKEN_OFF, ADVANCE, UNMATCHED]) expect(screen.queryByTestId(id)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Already taken off|Paid in advance|Paid, not matched/)).not.toBeOnTheScreen();
+  });
 });
 
 describe('Statement from an old answer', () => {
