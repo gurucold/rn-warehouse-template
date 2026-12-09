@@ -12,7 +12,7 @@ import { failStatement } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { seedWarehouse } from '@/tests/phoneCopy/grnDataset';
 import { clearPlannedFailures, server } from '@/tests/unsent/unsentPhone';
-import { BOOT_AT, bootLimitPhone, HOUR, MIN, parseTick, reopen, syncedAtTen, tickInCopy, TWO_HOURS } from '@/tests/unsent/recordLimitPhone';
+import { BOOT_AT, bootLimitPhone, HOUR, MIN, reopen, syncedAtTen, tickInCopy, TWO_HOURS } from '@/tests/unsent/recordLimitPhone';
 
 const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 const moveWall = (ms: number) => jest.setSystemTime(Date.now() + ms);
@@ -41,7 +41,9 @@ describe('the constants of the work clock (section 3)', () => {
 });
 
 describe('the tick as the copy keeps it (`parseTick`, section 3)', () => {
-  it('0 is a tick; missing, empty, not a number, negative and not finite are none', () => {
+  it('0 is a tick; missing, empty, not a number, negative and not finite are none', async () => {
+    // The build's own function: a named export of `@/features/phone-copy/syncEngine`, the module the harness loads.
+    const { parseTick } = (await bootLimitPhone({ start: false })).phone.engine;
     expect(parseTick('0')).toBe(0);
     expect(parseTick('2400000')).toBe(2_400_000);
     for (const raw of [null, '', ' ', 'soon', '-1', 'Infinity', 'NaN']) expect(parseTick(raw)).toBeNull();

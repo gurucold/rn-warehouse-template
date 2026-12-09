@@ -43,8 +43,11 @@ export const TEN = new Date('2026-12-09T10:00:00+05:30').getTime();
  */
 export const BOOT_AT = TEN;
 
-/** `parseTick` as contract section 3 gives it: null for null, '' and anything that is not a finite number >= 0; 0 is a tick. */
-export function parseTick(raw: string | null): number | null {
+/**
+ * The helper's own reader of the fixture's `synced_tick`, by the rule of contract section 3 (null for null, '' and anything
+ * that is not a finite number >= 0; 0 is a tick). The build's `parseTick` is tested in syncedTick.test.ts, not through this.
+ */
+function parseTick(raw: string | null): number | null {
   if (raw === null || raw.trim() === '') return null;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : null;
