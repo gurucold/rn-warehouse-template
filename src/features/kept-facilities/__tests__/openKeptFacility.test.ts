@@ -26,17 +26,19 @@ jest.mock('expo-file-system', () => require('@/tests/phoneCopy/fakeFiles').fileS
 jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule(), { virtual: true });
 
 import * as SecureStore from 'expo-secure-store';
-import { openKeptFacility } from '@/features/kept-facilities/keptFacilities';
+import {
+  isKeptOwnerSettled, isKeptPurging, openKeptFacility, resetKeptOwnerForTests, settleKeptOwner,
+} from '@/features/kept-facilities/keptFacilities';
 import { store } from '@/store';
 import { verifySelectedOperator } from '@/config/operatorBootstrap';
-import { beginOperatorSwitch, endOperatorSwitch } from '@/config/supabaseConfig';
-import { getActiveOperatorServer } from '@/config/operatorServer';
+import { beginOperatorSwitch, endOperatorSwitch, isOperatorSwitchFree } from '@/config/supabaseConfig';
+import { getActiveOperatorServer, onOperatorServerChange } from '@/config/operatorServer';
 import { initializeAuth } from '@/store/slices/authSlice';
 import { isPastOfflineLimit } from '@/config/offlineStart';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
-import { ASHA, leavePhone, secure, signedInPhone } from '@/tests/helpers/offlineRoleServer';
+import { ASHA, leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
   CENTRAL_USER, DAY, EAST, FID_EAST, FID_SOUTH, LIVE_KEYS, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, copyKeyName, entryOf, facilityLeft,
   parkedKeysOf, parkedName, readIndex, refresh, routeSouth, scopeOf, seedParked, seedParkedSouth, southCalls, southLeft,
@@ -103,7 +105,7 @@ describe('§3 step 1: when the open does not use the kept records', () => {
     expect((await southLeft()).database).toBe(true);
   });
 
-  it('§5 busy while the owner check has not finished (a different person may be signing in)', async () => {
+  it('§3 busy while the switch gate is held: nothing is restored', async () => {
     await seedParkedSouth();
     expect(beginOperatorSwitch()).toBe(true);
     try {
@@ -113,6 +115,52 @@ describe('§3 step 1: when the open does not use the kept records', () => {
     }
     expect(getActiveOperatorServer()).toBeNull();
     expect(parkedKeysOf(FID_SOUTH)).toHaveLength(7);
+  });
+
+  it('§5, §15.8 busy while the owner check is running (isKeptPurging): nothing is restored, and the open works once it is done', async () => {
+    await seedParkedSouth();
+    // A settle for the same person erases nothing, and purging is true from its call until it is done (answer 10).
+    const settling = settleKeptOwner(CENTRAL_USER);
+    expect(isKeptPurging()).toBe(true);
+    expect(await openKeptFacility(SOUTH.origin)).toBe('busy');
+    expect(getActiveOperatorServer()).toBeNull();
+    await settling;
+    expect(parkedKeysOf(FID_SOUTH)).toHaveLength(7);
+    expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+  });
+
+  it('§15.8 it does not look at isKeptOwnerSettled: with the owner check not yet run it compares the owner itself and opens', async () => {
+    // The hold for "not yet run" is openFacility's (openFacilityKept.test.ts) and the route guard's.
+    await seedParkedSouth();
+    resetKeptOwnerForTests();
+    expect(isKeptOwnerSettled()).toBe(false);
+    expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+  });
+});
+
+describe('§15.8 steps 1 and 2 only', () => {
+  it('§15.8 openKeptFacility makes no network call: the start that follows is the root\'s', async () => {
+    await seedParkedSouth();
+    const sentBefore = server.sent.length;
+    southCalls.length = 0;
+    expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+    expect(southCalls).toEqual([]);
+    expect(server.sent).toHaveLength(sentBefore);
+  });
+
+  it('§15.8 the selected server is saved inside the gate, and its listeners are told only after the gate is released', async () => {
+    await seedParkedSouth();
+    const gateFreeWhenTold: boolean[] = [];
+    const remove = onOperatorServerChange(() => { gateFreeWhenTold.push(isOperatorSwitchFree()); });
+    try {
+      expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+    } finally {
+      remove();
+    }
+    expect(gateFreeWhenTold.length).toBeGreaterThan(0);
+    expect(gateFreeWhenTold.every(Boolean)).toBe(true);
+    expect(getActiveOperatorServer()).toMatchObject({ origin: SOUTH.origin, instanceId: SOUTH.instanceId });
+    expect(isOperatorSwitchFree()).toBe(true);
   });
 });
 
@@ -255,8 +303,6 @@ describe('§3 the facility refuses the kept sign-in', () => {
   });
 });
 
-describe('§3 open questions', () => {
-  // QUESTION for Development (§3): the "Back" on the existing "can't open" screens (app/_layout.tsx leaveForFacilities) must call switchKeepingFacility when the reason is no answer or the offline limit. It is a closure inside the root component: expose it as a named function (for example `leaveForFacilitiesKeeping(dispatch, reason)`) so it can be tested; the test then asserts the records and parked sign-in stay and the person is on My facilities.
-  // QUESTION for Development (§3): the wiring "openFacility first asks openKeptFacility(origin); null goes on as today; opened/busy are answered" needs the OpenOutcome you return for 'opened' and 'busy' (openFacility.test.ts mocks everything around it). Which OpenOutcome kinds?
-  // QUESTION for Development (§3): "the server orders a full reload: replaceWithEmptyCopy into the same fid, needs a connection" is covered by copyPerFacility.test.ts for the file and key; the offline refusal text on a reload with no connection is the existing first-load line: confirm no new text.
-});
+// Section 15 answer 9 ("Back" on the "can't open" screens): leaveForFacilities.test.ts. Answer 8 (what openFacility answers for
+// 'opened' and 'busy'): src/config/__tests__/openFacilityKept.test.ts. A reload the server orders with no connection shows the
+// existing first-load line: section 15 confirms no new text and no new case.

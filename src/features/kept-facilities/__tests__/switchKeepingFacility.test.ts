@@ -163,12 +163,19 @@ describe('§14 the parking is attacked: a failure injected at every write', () =
   });
 
   it('§2 step 3: the index write that would say parked fails: nothing is parked and the facility stays open', async () => {
-    const realSet = AsyncStorage.setItem.bind(AsyncStorage);
-    jest.spyOn(AsyncStorage, 'setItem').mockImplementation(async (name, value) => {
+    // AsyncStorage's mock is a jest.fn: its own implementation is taken, replaced, and put back (a bound copy would call itself).
+    const realSet = jest.mocked(AsyncStorage.setItem).getMockImplementation()!;
+    jest.mocked(AsyncStorage.setItem).mockImplementation(async (name, value, ...rest) => {
       if (name === 'kept_facilities_v1' && JSON.parse(value).entries.some((entry: { state: string }) => entry.state === 'parked')) throw new Error('storage full');
-      return realSet(name, value);
+      return realSet(name, value, ...rest);
     });
-    expect(await switchKeepingFacility(store.dispatch)).toBe('failed');
+    let outcome: string;
+    try {
+      outcome = await switchKeepingFacility(store.dispatch);
+    } finally {
+      jest.mocked(AsyncStorage.setItem).mockImplementation(realSet);
+    }
+    expect(outcome).toBe('failed');
     expect(parkedKeysOf(FID_NORTH)).toEqual([]);
     for (const live of LIVE_KEYS) expect(secure.get(live)).toBe(liveBefore[live]);
     expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
@@ -264,8 +271,205 @@ describe('§3 switch and reopen', () => {
   });
 });
 
-describe('§2 open questions', () => {
-  // QUESTION for Development (§2 step 2): the two live values an ordinary sign-in lacks (secure_session_ends_at, secure_lan_key): when absent, are they skipped or parked as empty, and does the restore remove a live value the parked set lacks? The tests above seed all seven.
-  // QUESTION for Development (§2 step 2): what is the exact outcome and cleanup when the REMOVAL of already-written parked keys also fails during the rollback (answer failed, and does the entry stay "open")?
-  // QUESTION for Development (§2): "Dispatch and invoice forms are discarded and an unfinished GRN is kept, as today": which existing test proves it for the switch, and is the keep-flag teardown expected to leave those reducers' behaviour unchanged (decision 2)? A case in this file waits for the answer.
+describe('§15.4 a live value that is absent (an ordinary sign-in has no session end and no warehouse network key)', () => {
+  const OPTIONAL = ['secure_session_ends_at', 'secure_lan_key'] as const;
+  const REQUIRED_SET = LIVE_KEYS.filter(key => !OPTIONAL.includes(key as (typeof OPTIONAL)[number]));
+
+  it('§15.4 parking skips it: the five that exist are parked unchanged and nothing is written for the two', async () => {
+    for (const key of OPTIONAL) secure.delete(key);
+    expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+    for (const key of REQUIRED_SET) expect(secure.get(parkedName(key, FID_NORTH))).toBe(liveBefore[key]);
+    for (const key of OPTIONAL) expect(secure.has(parkedName(key, FID_NORTH))).toBe(false);
+    expect(parkedKeysOf(FID_NORTH)).toHaveLength(5);
+    expect((await entryOf(FID_NORTH))?.state).toBe('parked');
+  });
+
+  it('§15.4 parking deletes the `.<fid>` key of an absent value: nothing stale from an earlier park stays', async () => {
+    for (const key of OPTIONAL) {
+      secure.delete(key);
+      secure.set(parkedName(key, FID_NORTH), 'stale-from-an-earlier-park');
+    }
+    expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+    for (const key of OPTIONAL) expect(secure.has(parkedName(key, FID_NORTH))).toBe(false);
+    expect(parkedKeysOf(FID_NORTH)).toHaveLength(5);
+  });
+
+  it('§15.4 restoring mirrors it: a parked value that is absent deletes the live key', async () => {
+    for (const key of OPTIONAL) secure.delete(key);
+    await switchKeepingFacility(store.dispatch);
+    // Whatever a later sign-in left in the live keys is not this facility's.
+    for (const key of OPTIONAL) secure.set(key, 'left-by-another-sign-in');
+    expect(await openKeptFacility(NORTH.origin)).toBe('opened');
+    for (const key of OPTIONAL) expect(secure.has(key)).toBe(false);
+    for (const key of REQUIRED_SET) expect(secure.get(key)).toBe(liveBefore[key]);
+    expect(parkedKeysOf(FID_NORTH)).toEqual([]);
+  });
+
+  it.each(['secure_refresh_token', 'secure_operator_identity'] as const)(
+    '§15.4 without %s there is no session to keep: the switch runs today\'s leaveFacility and keeps nothing',
+    async key => {
+      secure.delete(key);
+      expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+      expect(parkedKeysOf(FID_NORTH)).toEqual([]);
+      expect(await entryOf(FID_NORTH)).toBeUndefined();
+      expect(fakeDatabaseNames()).toEqual([]);
+      expect(secure.has(copyKeyName(FID_NORTH))).toBe(false);
+      expect(getActiveOperatorServer()).toBeNull();
+    }
+  );
+
+  it.each([...LIVE_KEYS])('§15.4 a live %s that cannot be read answers failed before anything is written', async key => {
+    const written: string[] = [];
+    const realSet = jest.mocked(SecureStore.setItemAsync).getMockImplementation()!;
+    jest.mocked(SecureStore.setItemAsync).mockImplementation(async (name, value, options) => {
+      written.push(name);
+      return realSet(name, value, options);
+    });
+    const realGet = jest.mocked(SecureStore.getItemAsync).getMockImplementation()!;
+    let refusing = true;
+    jest.mocked(SecureStore.getItemAsync).mockImplementation(async name => {
+      if (refusing && name === key) throw new Error('keystore locked');
+      return realGet(name);
+    });
+    const outcome = await switchKeepingFacility(store.dispatch);
+    refusing = false;
+    expect(outcome).toBe('failed');
+    expect(written.filter(name => name.endsWith(`.${FID_NORTH}`))).toEqual([]);
+    expect(parkedKeysOf(FID_NORTH)).toEqual([]);
+    for (const live of LIVE_KEYS) expect(secure.get(live)).toBe(liveBefore[live]);
+    expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
+    expect(copyDb.currentCopy()).not.toBeNull();
+    expect((await entryOf(FID_NORTH))?.state).not.toBe('parked');
+  });
+});
+
+describe('§15.5 a rollback that itself fails (a parked key that can be neither written on nor deleted)', () => {
+  const STUCK = parkedName('secure_auth_token', FID_NORTH);
+  /** The last write (the refresh token) is refused, and the rollback cannot delete one key already written. */
+  function refuseWriteAndRollback() {
+    const realSet = jest.mocked(SecureStore.setItemAsync).getMockImplementation()!;
+    const realDelete = jest.mocked(SecureStore.deleteItemAsync).getMockImplementation()!;
+    jest.mocked(SecureStore.setItemAsync).mockImplementation(async (name, value, options) => {
+      if (name === parkedName('secure_refresh_token', FID_NORTH)) throw new Error('keystore refused');
+      return realSet(name, value, options);
+    });
+    jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async name => {
+      if (name === STUCK) throw new Error('keystore locked');
+      return realDelete(name);
+    });
+    return () => {
+      jest.mocked(SecureStore.setItemAsync).mockImplementation(realSet);
+      jest.mocked(SecureStore.deleteItemAsync).mockImplementation(realDelete);
+    };
+  }
+
+  it('§15.5 answers failed; the live values, the selected server, the open copy and the session are untouched', async () => {
+    const heal = refuseWriteAndRollback();
+    const outcome = await switchKeepingFacility(store.dispatch);
+    heal();
+    expect(outcome).toBe('failed');
+    for (const live of LIVE_KEYS) expect(secure.get(live)).toBe(liveBefore[live]);
+    expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
+    expect(copyDb.currentCopy()).not.toBeNull();
+    expect(store.getState().auth.userProfile).not.toBeNull();
+    expect(server.sent.map(sent => sent.path)).not.toContain('/rest/v1/rpc/logout_session');
+  });
+
+  it('§15.5 the entry stays open, never parked; the key that could not be deleted stays for now, and the parked refresh token is not there', async () => {
+    const heal = refuseWriteAndRollback();
+    await switchKeepingFacility(store.dispatch);
+    heal();
+    expect((await entryOf(FID_NORTH))?.state).toBe('open');
+    expect(parkedKeysOf(FID_NORTH)).toEqual([STUCK]);
+    expect(secure.has(parkedName('secure_refresh_token', FID_NORTH))).toBe(false);
+  });
+
+  it('§15.5 a kept facility is opened only from a parked entry: the left-over key is never used for an open', async () => {
+    const heal = refuseWriteAndRollback();
+    await switchKeepingFacility(store.dispatch);
+    heal();
+    secure.set(STUCK, 'stale-access-token');
+    const liveToken = secure.get('secure_auth_token');
+    expect(await openKeptFacility(NORTH.origin)).toBeNull();
+    expect(secure.get('secure_auth_token')).toBe(liveToken);
+  });
+
+  it('§15.5 the next switch rewrites all seven: it succeeds and nothing stale is parked', async () => {
+    const heal = refuseWriteAndRollback();
+    await switchKeepingFacility(store.dispatch);
+    heal();
+    secure.set(STUCK, 'stale-access-token');
+    expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+    for (const key of LIVE_KEYS) expect(secure.get(parkedName(key, FID_NORTH))).toBe(liveBefore[key]);
+    expect(parkedKeysOf(FID_NORTH)).toHaveLength(7);
+  });
+});
+
+describe('§15.7 cleanupFailed: the facility was left, but the phone could not remove everything', () => {
+  /** Forgetting the selected server's stored record (the last step of a leave and of a switch) is refused while `run` runs. */
+  async function whileServerRecordStays<T>(run: () => Promise<T>): Promise<{ result: T; refused: number }> {
+    const realRemove = jest.mocked(AsyncStorage.multiRemove).getMockImplementation()!;
+    let refused = 0;
+    jest.mocked(AsyncStorage.multiRemove).mockImplementation(async (keys, ...rest) => {
+      if (keys.includes('operator_server_v1')) { refused += 1; throw new Error('storage failed'); }
+      return realRemove(keys, ...rest);
+    });
+    try {
+      return { result: await run(), refused };
+    } finally {
+      jest.mocked(AsyncStorage.multiRemove).mockImplementation(realRemove);
+    }
+  }
+
+  it('§15.7 a facility with no copy whose leave fails part-way answers cleanupFailed, not failed: it is left', async () => {
+    server.sync = false;
+    await checkFacilityAgain();
+    const { result, refused } = await whileServerRecordStays(() => switchKeepingFacility(store.dispatch));
+    expect(result).toBe('cleanupFailed');
+    expect(refused).toBeGreaterThan(0);
+    expect(parkedKeysOf(FID_NORTH)).toEqual([]);
+    expect(secure.has('secure_refresh_token')).toBe(false);
+    expect(store.getState().auth.userProfile).toBeNull();
+  });
+
+  it('§15.7 a failure after the commit point answers left: the records are parked and reconcileKept settles the rest', async () => {
+    const { result, refused } = await whileServerRecordStays(() => switchKeepingFacility(store.dispatch));
+    expect(result).toBe('left');
+    expect(refused).toBeGreaterThan(0);
+    expect((await entryOf(FID_NORTH))?.state).toBe('parked');
+    expect(parkedKeysOf(FID_NORTH)).toHaveLength(7);
+    expect(fakeDatabaseNames()).toEqual([dbName(FID_NORTH)]);
+  });
+});
+
+describe('§15.16 the teardown of the switch', () => {
+  it('§15.16 the session-scoped clears run once, with the keep flag: a second run without it would erase the copy', async () => {
+    const registry = require('@/config/sessionScopedRegistry') as typeof import('@/config/sessionScopedRegistry');
+    const runs = jest.spyOn(registry, 'runSessionScopedClears');
+    await switchKeepingFacility(store.dispatch);
+    expect(runs.mock.calls.map(call => (call[0] as { keepFacility?: boolean }).keepFacility)).toEqual([true]);
+    expect(fakeDatabaseNames()).toEqual([dbName(FID_NORTH)]);
+  });
+});
+
+describe('§2 forms, as on every switch today', () => {
+  it('§2 unsaved dispatch and invoice forms are discarded by the switch that keeps the records', async () => {
+    const { updateHeader } = require('@/store/slices/dispatchFormSlice') as typeof import('@/store/slices/dispatchFormSlice');
+    const { setInvoiceId } = require('@/store/slices/invoiceFormSlice') as typeof import('@/store/slices/invoiceFormSlice');
+    store.dispatch(updateHeader({ registration: 'GJ00ZZ0000' }));
+    store.dispatch(setInvoiceId('invoice-fictional-1'));
+    expect(store.getState().dispatchForm.header.registration).toBe('GJ00ZZ0000');
+    expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+    expect(store.getState().dispatchForm.header.registration).not.toBe('GJ00ZZ0000');
+    expect(store.getState().invoiceForm.invoice_id).toBeNull();
+  });
+
+  it('§2 the file that holds an unfinished GRN (unsent-work.db) is not touched by the switch', async () => {
+    const { getUnsentDb } = require('@/features/unsent/unsentDb') as typeof import('@/features/unsent/unsentDb');
+    await getUnsentDb();
+    const unsentFiles = fakeDatabaseNames().filter(name => name !== dbName(FID_NORTH));
+    expect(unsentFiles).toHaveLength(1);
+    expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+    expect(fakeDatabaseNames()).toEqual(expect.arrayContaining(unsentFiles));
+  });
 });
