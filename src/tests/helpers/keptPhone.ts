@@ -69,49 +69,58 @@ export const publicConfigOf = (facility: Facility, anonKey = `anon-${facility.in
  * Parks South as the product does after a switch: the seven values under `.<fid>`, the settings record, the index entry and
  * a copy file with its own key and some photos. Needs the build's copyDb (slice 2) to make the file with its key.
  */
-export async function seedParkedSouth(over: {
+export async function seedParked(facility: Facility, over: {
   lastOpenedAt?: number; checkedAt?: number | null; owner?: string | null; confirmedAt?: number; refresh?: string; expiresAt?: number;
 } = {}): Promise<void> {
+  const fid = fidOf(facility);
   const now = over.lastOpenedAt ?? Date.now();
   const confirmedAt = over.confirmedAt ?? now;
-  const session = 'session-south';
-  secure.set(parkedName('secure_auth_token', FID_SOUTH), jwt('user-asha', session));
-  secure.set(parkedName('secure_refresh_token', FID_SOUTH), over.refresh ?? SOUTH_REFRESH);
-  secure.set(parkedName('secure_token_expires', FID_SOUTH), String(over.expiresAt ?? Date.now() + 3600_000));
-  secure.set(parkedName('secure_operator_identity', FID_SOUTH), `${SOUTH.origin}|${SOUTH.instanceId}`);
-  secure.set(parkedName('cached_user_profile', FID_SOUTH), JSON.stringify({
-    profile: { ...ASHA }, cachedAt: confirmedAt, confirmedAt, seenAt: confirmedAt, scope: JSON.stringify([SOUTH.origin, 'user-asha', session]),
+  const session = `session-${facility.instanceId}`;
+  secure.set(parkedName('secure_auth_token', fid), jwt('user-asha', session));
+  secure.set(parkedName('secure_refresh_token', fid), over.refresh ?? SOUTH_REFRESH);
+  secure.set(parkedName('secure_token_expires', fid), String(over.expiresAt ?? Date.now() + 3600_000));
+  secure.set(parkedName('secure_operator_identity', fid), `${facility.origin}|${facility.instanceId}`);
+  secure.set(parkedName('cached_user_profile', fid), JSON.stringify({
+    profile: { ...ASHA }, cachedAt: confirmedAt, confirmedAt, seenAt: confirmedAt, scope: JSON.stringify([facility.origin, 'user-asha', session]),
   }));
-  secure.set(parkedName('secure_session_ends_at', FID_SOUTH), String(Date.now() + DAY));
-  secure.set(parkedName('secure_lan_key', FID_SOUTH), JSON.stringify({ id: session, key: 'c'.repeat(64), facility: `${SOUTH.origin}|${SOUTH.instanceId}` }));
+  secure.set(parkedName('secure_session_ends_at', fid), String(Date.now() + DAY));
+  secure.set(parkedName('secure_lan_key', fid), JSON.stringify({ id: session, key: 'c'.repeat(64), facility: `${facility.origin}|${facility.instanceId}` }));
   await AsyncStorage.setItem('offline_start_v2', JSON.stringify({
     ...(await readSettingsMap()),
-    [FID_SOUTH]: { origin: SOUTH.origin, instanceId: SOUTH.instanceId, config: publicConfigOf(SOUTH), savedAt: now },
+    [fid]: { origin: facility.origin, instanceId: facility.instanceId, config: publicConfigOf(facility), savedAt: now },
   }));
   const copyDb = require('@/features/phone-copy/copyDb') as typeof import('@/features/phone-copy/copyDb');
-  const db = await copyDb.openCopy(scopeOf(SOUTH));
+  const db = await copyDb.openCopy(scopeOf(facility));
   await db.run("INSERT OR REPLACE INTO meta(k, v) VALUES ('marker', 'south-record')");
   await copyDb.closeCopy();
-  files.held.set(`${DOCUMENT_DIRECTORY}phone-copy-photos/${FID_SOUTH}/photo-1`, 1200);
-  const previous = (await readIndex())?.entries.filter(entry => entry.fid !== FID_SOUTH) ?? [];
+  files.held.set(`${DOCUMENT_DIRECTORY}phone-copy-photos/${fid}/photo-1`, 1200);
+  const previous = (await readIndex())?.entries.filter(entry => entry.fid !== fid) ?? [];
   await writeIndex(
-    [...previous, { fid: FID_SOUTH, server: SOUTH, state: 'parked', lastOpenedAt: now, checkedAt: over.checkedAt ?? null }],
+    [...previous, { fid, server: facility, state: 'parked', lastOpenedAt: now, checkedAt: over.checkedAt ?? null }],
     over.owner === undefined ? CENTRAL_USER : over.owner
   );
 }
+export const seedParkedSouth = (over: Parameters<typeof seedParked>[1] = {}) => seedParked(SOUTH, over);
 
-/** What is left of South on the phone, in one object, so a test can say "nothing is left". */
-export async function southLeft() {
+/** What is left of one kept facility on the phone, in one object, so a test can say "nothing is left". */
+export async function facilityLeft(facility: Facility) {
+  const fid = fidOf(facility);
   const { fakeDatabaseNames } = require('@/tests/phoneCopy/fakeExpoSqlite') as typeof import('@/tests/phoneCopy/fakeExpoSqlite');
   return {
-    parkedKeys: parkedKeysOf(FID_SOUTH),
-    copyKey: secure.has(copyKeyName(FID_SOUTH)),
-    database: fakeDatabaseNames().includes(dbName(FID_SOUTH)),
-    photos: files.photos().filter(path => path.includes(FID_SOUTH)),
-    settings: Boolean((await readSettingsMap())[FID_SOUTH]),
-    indexEntry: Boolean(await entryOf(FID_SOUTH)),
+    parkedKeys: parkedKeysOf(fid),
+    copyKey: secure.has(copyKeyName(fid)),
+    database: fakeDatabaseNames().includes(dbName(fid)),
+    photos: files.photos().filter(path => path.includes(fid)),
+    settings: Boolean((await readSettingsMap())[fid]),
+    indexEntry: Boolean(await entryOf(fid)),
   };
 }
+export const southLeft = () => facilityLeft(SOUTH);
+/** A third facility, for tests that keep two. */
+export const EAST: Facility = {
+  origin: 'https://east-cold.example.test', instanceId: 'instance-east', displayName: 'East', companyName: 'East Cold Store',
+};
+export const FID_EAST = fidOf(EAST);
 export const NOTHING_LEFT = { parkedKeys: [], copyKey: false, database: false, photos: [], settings: false, indexEntry: false };
 
 /**
