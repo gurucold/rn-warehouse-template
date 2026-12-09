@@ -8,12 +8,14 @@
  * ===== AGREE WITH DEVELOPMENT =====
  *  - `forgetOfflineStart(server)` takes `{origin, instanceId}` (section 1: "removes one"); it was `forgetOfflineStart()`.
  *  - Record shape unchanged: `{origin, instanceId, config, savedAt}` per entry.
+ *  - `moveOfflineStartV1()` (section 15 answer 2) is the one trigger of the v1 -> v2 move, called by `adoptSingleSlot` at every
+ *    start (`@/features/kept-facilities/adoptSingleSlot`), never lazily by `readOfflineStart`.
  * ==================================
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { PublicConfig } from '@/services/configService';
 import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
-import { forgetOfflineStart, keepOfflineStart, readOfflineStart, rememberOfflineStart } from '../offlineStart';
+import { forgetOfflineStart, keepOfflineStart, moveOfflineStartV1, readOfflineStart, rememberOfflineStart } from '../offlineStart';
 
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
 
@@ -137,6 +139,106 @@ describe('§1 keepOfflineStart (where the app adopts a facility\'s config)', () 
   });
 });
 
-describe('§9 migration of the single record', () => {
-  // QUESTION for Development (§9): what triggers "offline_start_v1 is read once into offline_start_v2 and removed": the first readOfflineStart, reconcileKept at start, or another call? Tests wait for the name (seed v1 with the old record shape, trigger, expect the entry in v2 under the right fid, v1 removed, a second trigger changes nothing).
+describe('§9, §15.2 moveOfflineStartV1: the single record moves into the map once', () => {
+  const v1 = (facility: typeof NORTH, over: Record<string, unknown> = {}) =>
+    JSON.stringify({ origin: facility.origin, instanceId: facility.instanceId, config: configOf(facility, over), savedAt: 1_700_000_000_000 });
+
+  it('§15.2 a v1 record goes into offline_start_v2 under its facility\'s slot id, unchanged, and v1 is removed', async () => {
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH));
+    await moveOfflineStartV1();
+    expect(await stored()).toEqual({ [facilitySlotId(NORTH)]: JSON.parse(v1(NORTH)) });
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBeNull();
+    expect(await readOfflineStart(NORTH)).toMatchObject({ anonKey: 'anon-key-instance-north' });
+  });
+
+  it('§15.2 the other facilities\' records in the map stay', async () => {
+    await rememberOfflineStart(SOUTH, configOf(SOUTH));
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH));
+    await moveOfflineStartV1();
+    expect(Object.keys((await stored()) ?? {}).sort()).toEqual([facilitySlotId(NORTH), facilitySlotId(SOUTH)].sort());
+    expect(await readOfflineStart(SOUTH)).toMatchObject({ anonKey: 'anon-key-instance-south' });
+  });
+
+  it('§15.2 v2 wins: a facility that already has an entry keeps it, and v1 is removed', async () => {
+    await rememberOfflineStart(NORTH, configOf(NORTH, { displayName: 'North newer' }));
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH, { displayName: 'North older' }));
+    await moveOfflineStartV1();
+    expect((await readOfflineStart(NORTH))?.displayName).toBe('North newer');
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBeNull();
+  });
+
+  it('§15.2 a v1 that does not parse is removed and nothing is written', async () => {
+    await AsyncStorage.setItem('offline_start_v1', '{ not json');
+    await moveOfflineStartV1();
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBeNull();
+    expect(await stored()).toBeNull();
+  });
+
+  it('§15.2 a failed v2 write leaves v1 for the next start, which then moves it', async () => {
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH));
+    // AsyncStorage's mock is a jest.fn: its own implementation is taken, replaced, and put back.
+    const realSet = jest.mocked(AsyncStorage.setItem).getMockImplementation()!;
+    jest.mocked(AsyncStorage.setItem).mockImplementation(async (key, value, ...rest) => {
+      if (key === 'offline_start_v2') throw new Error('storage full');
+      return realSet(key, value, ...rest);
+    });
+    try {
+      await expect(moveOfflineStartV1()).resolves.toBeUndefined();
+    } finally {
+      jest.mocked(AsyncStorage.setItem).mockImplementation(realSet);
+    }
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBe(v1(NORTH));
+    await moveOfflineStartV1();
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBeNull();
+    expect(await readOfflineStart(NORTH)).not.toBeNull();
+  });
+
+  it('§15.2 a second run changes nothing', async () => {
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH));
+    await moveOfflineStartV1();
+    const first = await AsyncStorage.getItem('offline_start_v2');
+    await moveOfflineStartV1();
+    expect(await AsyncStorage.getItem('offline_start_v2')).toBe(first);
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBeNull();
+  });
+
+  it('§15.2 with no v1 nothing is written', async () => {
+    await moveOfflineStartV1();
+    expect(await stored()).toBeNull();
+  });
+
+  it('§15.2 never throws, with a storage that cannot be read', async () => {
+    const realGet = jest.mocked(AsyncStorage.getItem).getMockImplementation()!;
+    jest.mocked(AsyncStorage.getItem).mockRejectedValue(new Error('storage failed'));
+    try {
+      await expect(moveOfflineStartV1()).resolves.toBeUndefined();
+    } finally {
+      jest.mocked(AsyncStorage.getItem).mockImplementation(realGet);
+    }
+  });
+
+  it('§15.2 the move is its own step: readOfflineStart does not read v1 and does not move it', async () => {
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH));
+    expect(await readOfflineStart(NORTH)).toBeNull();
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBe(v1(NORTH));
+    expect(await stored()).toBeNull();
+  });
+
+  it('§15.2 (a) adoptSingleSlot runs the move first, at every start, whatever is selected', async () => {
+    const { adoptSingleSlot } = require('@/features/kept-facilities/adoptSingleSlot') as typeof import('@/features/kept-facilities/adoptSingleSlot');
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH));
+    await adoptSingleSlot(null);
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBeNull();
+    expect(await readOfflineStart(NORTH)).toMatchObject({ anonKey: 'anon-key-instance-north' });
+  });
+
+  it('§15.2 (a) the move runs even when the kept index is unreadable (the rest of the adoption waits)', async () => {
+    const { adoptSingleSlot } = require('@/features/kept-facilities/adoptSingleSlot') as typeof import('@/features/kept-facilities/adoptSingleSlot');
+    await AsyncStorage.setItem('offline_start_v1', v1(NORTH));
+    await AsyncStorage.setItem('kept_facilities_v1', '{ not json');
+    await adoptSingleSlot(null);
+    expect(await AsyncStorage.getItem('offline_start_v1')).toBeNull();
+    expect(await readOfflineStart(NORTH)).not.toBeNull();
+    expect(await AsyncStorage.getItem('kept_facilities_v1')).toBe('{ not json');
+  });
 });
