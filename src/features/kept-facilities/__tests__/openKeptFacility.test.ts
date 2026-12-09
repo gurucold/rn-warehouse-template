@@ -35,12 +35,13 @@ import { beginOperatorSwitch, endOperatorSwitch, isOperatorSwitchFree } from '@/
 import { getActiveOperatorServer, onOperatorServerChange } from '@/config/operatorServer';
 import { initializeAuth } from '@/store/slices/authSlice';
 import { isPastOfflineLimit } from '@/config/offlineStart';
+import { localOnlyOrigin } from '@/config/localFacility';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { ASHA, leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
-  CENTRAL_USER, DAY, EAST, FID_EAST, FID_SOUTH, LIVE_KEYS, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, copyKeyName, entryOf, facilityLeft,
+  CENTRAL_USER, DAY, EAST, FID_EAST, FID_SOUTH, LIVE_KEYS, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, copyKeyName, entryOf, facilityLeft, fidOf,
   parkedKeysOf, parkedName, readIndex, refresh, routeSouth, scopeOf, seedParked, seedParkedSouth, southCalls, southLeft,
 } from '@/tests/helpers/keptPhone';
 
@@ -300,6 +301,82 @@ describe('§3 the facility refuses the kept sign-in', () => {
     expect(store.getState().auth.userProfile).toBeNull();
     expect(secure.has('secure_refresh_token')).toBe(false);
     expect((await southLeft()).database).toBe(false);
+  });
+});
+
+describe('§15.12 a kept facility on its local network only (Product, 2026-12-09, option A)', () => {
+  // The check on "My facilities" skips it (keptCheck.test.ts); it is checked at its open when its network answers, by the root's
+  // normal start over that network, and opens from the kept copy when it does not. openKeptFacility itself is the same for both:
+  // steps 1 and 2, no call. The start over the signed warehouse-network path is not faked here (it needs a device or WH-146's
+  // own harness); a refused renewal at a start is '§3 the facility refuses the kept sign-in' above.
+  const INSTANCE = '0f0e0d0c-0b0a-4a09-8807-060504030201';
+  const LOCAL = {
+    origin: localOnlyOrigin(INSTANCE), instanceId: INSTANCE, displayName: 'Yard', companyName: 'Yard Cold Store',
+    lan: 'http://192.168.1.50:18200', kind: 'local' as const,
+  };
+  const FID_LOCAL = fidOf(LOCAL);
+  let asked: string[];
+  /** The facility's network from here on: it answers every request, or none; every request the phone makes is recorded. */
+  function itsNetwork(answers: boolean) {
+    asked = [];
+    const base = global.fetch;
+    global.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(typeof input === 'object' && 'url' in input ? input.url : input);
+      asked.push(url);
+      if (!url.startsWith(LOCAL.origin) && !url.startsWith(LOCAL.lan)) return base(input, init);
+      return answers
+        ? Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : Promise.reject(new Error('fetch failed: connect ETIMEDOUT 192.168.1.50:18200'));
+    }) as typeof fetch;
+  }
+
+  it.each([
+    ['its network does not answer', false],
+    ['its network answers', true],
+  ])('§15.12 %s: it answers opened and makes no call of its own', async (_name, answers) => {
+    await seedParked(LOCAL);
+    itsNetwork(answers);
+    expect(await openKeptFacility(LOCAL.origin)).toBe('opened');
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    ['its network does not answer', false],
+    ['its network answers', true],
+  ])('§15.12 %s: the sign-in is live again from the parked values, and the entry is open', async (_name, answers) => {
+    await seedParked(LOCAL);
+    const parked = Object.fromEntries(LIVE_KEYS.map(key => [key, secure.get(parkedName(key, FID_LOCAL))]));
+    itsNetwork(answers);
+    await openKeptFacility(LOCAL.origin);
+    for (const key of LIVE_KEYS) expect(secure.get(key)).toBe(parked[key]);
+    expect(parkedKeysOf(FID_LOCAL)).toEqual([]);
+    expect(await entryOf(FID_LOCAL)).toMatchObject({ state: 'open' });
+  });
+
+  it('§15.12 the selected server is the entry\'s, still a local-only facility with its address on the warehouse network', async () => {
+    await seedParked(LOCAL);
+    itsNetwork(false);
+    await openKeptFacility(LOCAL.origin);
+    expect(getActiveOperatorServer()).toMatchObject({ origin: LOCAL.origin, instanceId: LOCAL.instanceId, kind: 'local', lan: LOCAL.lan });
+  });
+
+  it('§15.12 its network does not answer: the kept copy is there to open, with its own key and its records', async () => {
+    await seedParked(LOCAL);
+    itsNetwork(false);
+    await openKeptFacility(LOCAL.origin);
+    const copyDb = require('@/features/phone-copy/copyDb') as typeof import('@/features/phone-copy/copyDb');
+    const db = await copyDb.openCopy(scopeOf(LOCAL));
+    expect(await db.all('SELECT v FROM meta WHERE k = ?', ['marker'])).toEqual([{ v: 'south-record' }]);
+    expect(await facilityLeft(LOCAL)).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
+    expect(asked).toEqual([]);
+  });
+
+  it('§15.12 the 30 days still apply: one not opened for more than 30 days is erased and answers null', async () => {
+    await seedParked(LOCAL, { lastOpenedAt: Date.now() - 31 * DAY });
+    itsNetwork(true);
+    expect(await openKeptFacility(LOCAL.origin)).toBeNull();
+    expect(await facilityLeft(LOCAL)).toEqual(NOTHING_LEFT);
+    expect(asked).toEqual([]);
   });
 });
 

@@ -9,8 +9,8 @@
  * the i18n strings. Faked at the edge: the network, secure storage, SQLite, files, and the alert (what the person is told).
  * Imports (answer 9): `leaveForFacilities` from `@/features/kept-facilities/leaveForFacilities`.
  *
- * WAITS ON Product/Design (section 15 answer 7): the title and message of the alert for a switch that answers `failed`. The case
- * below asserts that one alert is shown and the person stays; it asserts no words.
+ * The alert for a switch that answers `failed` (Design, 2026-12-09, on the card): the built title `central.switch.failedTitle`, the
+ * message `central.leave.switchFailedMessage` with the facility's name, one button. Its words are asserted in English and Gujarati.
  */
 jest.mock('react-redux', () => ({ useDispatch: jest.fn(), useSelector: jest.fn(), useStore: jest.fn() }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
@@ -39,7 +39,7 @@ import { getActiveOperatorServer } from '@/config/operatorServer';
 import { AppTooOldError, getAppTooOld, reportAppTooOld } from '@/config/appTooOld';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { showAlert } from '@/utils/alert';
-import { t } from '@/i18n';
+import { setLanguage, t } from '@/i18n';
 import { fakeDatabaseNames, resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
@@ -104,20 +104,57 @@ describe('§3 keep: true ("Back" on the load-error screen: no answer, being upgr
     expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
   });
 
-  it('§15.9 failed (the phone refuses to save the sign-in): one alert, the person stays on the screen, nothing removed', async () => {
+  /** A switch that keeps the records, on a phone that refuses to save the sign-in (the refresh token cannot be parked). */
+  async function switchThatCannotPark() {
     const real = jest.mocked(SecureStore.setItemAsync).getMockImplementation()!;
     jest.mocked(SecureStore.setItemAsync).mockImplementation(async (name, value, options) => {
       if (name === parkedName('secure_refresh_token', FID_NORTH)) throw new Error('keystore refused');
       return real(name, value, options);
     });
-    const outcome = await leaveForFacilities(store.dispatch, { keep: true });
-    jest.mocked(SecureStore.setItemAsync).mockImplementation(real);
-    expect(outcome).toBe('failed');
-    // The words of this alert wait on Product/Design (section 15 answer 7): only that the person is told, once.
+    try {
+      return await leaveForFacilities(store.dispatch, { keep: true });
+    } finally {
+      jest.mocked(SecureStore.setItemAsync).mockImplementation(real);
+    }
+  }
+  /** A notice with one button: no buttons given (the alert's own single button), or exactly one. */
+  const buttonCounts = () => jest.mocked(showAlert).mock.calls.map(call => (call[2] === undefined ? 1 : call[2].length));
+
+  it('§15.7, §15.9 failed (the phone refuses to save the sign-in): the person stays on the screen, nothing removed', async () => {
+    expect(await switchThatCannotPark()).toBe('failed');
     expect(showAlert).toHaveBeenCalledTimes(1);
     expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
     for (const key of LIVE_KEYS) expect(secure.get(key)).toBe(liveBefore[key]);
     expect(fakeDatabaseNames()).toEqual([dbName(FID_NORTH)]);
+  });
+
+  it('§15.7 failed: one notice, "Couldn\'t switch facility", with the facility\'s name and the row to use instead, and one button', async () => {
+    await switchThatCannotPark();
+    expect(alerts()).toEqual([[
+      "Couldn't switch facility",
+      `${FACILITY_LABEL} is still open and nothing was removed. Try again, or use "Remove from this phone".`,
+    ]]);
+    expect(buttonCounts()).toEqual([1]);
+  });
+
+  it('§15.7 failed: the notice in Gujarati, word for word', async () => {
+    setLanguage('gu');
+    try {
+      await switchThatCannotPark();
+      expect(alerts()).toEqual([[
+        'કોલ્ડ સ્ટોરેજ બદલી શકાયું નથી',
+        `${FACILITY_LABEL} હજુ ખુલ્લું છે અને કશું કાઢવામાં આવ્યું નથી. ફરી પ્રયાસ કરો, અથવા "આ ફોનમાંથી કાઢી નાખો" વાપરો.`,
+      ]]);
+      expect(buttonCounts()).toEqual([1]);
+    } finally {
+      setLanguage('en');
+    }
+  });
+
+  it('§15.7 failed: the keys are central.switch.failedTitle and central.leave.switchFailedMessage, and no "Closed ..." notice is shown', async () => {
+    await switchThatCannotPark();
+    expect(alerts()).toEqual([[t('central.switch.failedTitle'), t('central.leave.switchFailedMessage', { facility: FACILITY_LABEL })]]);
+    expect(alerts().flat()).not.toContain(t('central.leave.leftTitle', { facility: FACILITY_LABEL }));
   });
 });
 
