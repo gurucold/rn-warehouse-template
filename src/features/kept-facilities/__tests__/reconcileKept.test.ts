@@ -177,7 +177,62 @@ describe('§1, §13 safety', () => {
   });
 });
 
-describe('§9 open questions', () => {
-  // QUESTION for Development (§2 step 2): when one of the seven live values is absent (an ordinary sign-in has no session end and no warehouse network key), is it skipped when parking and when restoring, or parked as empty? The tests seed all seven.
-  // QUESTION for Development (§9): which function adopts the single slot at the first start (see copyPerFacility.test.ts)? Test of reconcileKept for the "missing index with files present is repaired by section 9" case waits for it.
+// Section 15 answer 4 (a live value that is absent is skipped, and its `.<fid>` key deleted) is tested where the parking is:
+// switchKeepingFacility.test.ts.
+describe('§15.5 an entry that says open, its facility selected with a live token, and `.<fid>` keys a failed rollback left', () => {
+  beforeEach(async () => {
+    parkNorthStale();
+    await writeIndex([{ fid: FID_NORTH, server: NORTH, state: 'open', lastOpenedAt: Date.now(), checkedAt: null }]);
+  });
+
+  it('§15.5 the left-over `.<fid>` keys are deleted', async () => {
+    expect(parkedKeysOf(FID_NORTH).length).toBeGreaterThan(0);
+    await reconcileKept();
+    expect(parkedKeysOf(FID_NORTH)).toEqual([]);
+  });
+
+  it('§15.5 live wins: every live value, the selection and the entry are as they were', async () => {
+    const live = Object.fromEntries(LIVE_KEYS.map(key => [key, secure.get(key)]));
+    const entryBefore = await entryOf(FID_NORTH);
+    await reconcileKept();
+    for (const key of LIVE_KEYS) expect(secure.get(key)).toBe(live[key]);
+    expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
+    expect(await entryOf(FID_NORTH)).toEqual(entryBefore);
+  });
+
+  it('§15.5 the copy key of that facility is not one of them: it stays', async () => {
+    secure.set(`secure_phone_copy_key.${FID_NORTH}`, JSON.stringify({ scope: 'scope', keyHex: 'ab'.repeat(32) }));
+    await reconcileKept();
+    expect(secure.has(`secure_phone_copy_key.${FID_NORTH}`)).toBe(true);
+  });
+});
+
+describe('§9, §15.2 a missing index with the old build\'s copy present: adoptSingleSlot, then reconcileKept (the order of the start)', () => {
+  const adoptSingleSlot = (selected: ReturnType<typeof getActiveOperatorServer>) =>
+    (require('@/features/kept-facilities/adoptSingleSlot') as typeof import('@/features/kept-facilities/adoptSingleSlot')).adoptSingleSlot(selected);
+  const legacyKey = JSON.stringify({ scope: JSON.stringify([NORTH.origin, NORTH.instanceId, 'user-asha']), keyHex: 'ab'.repeat(32) });
+
+  it('§15.2 the adoption writes the entry and reconcileKept leaves it: open, legacyFiles, the single key and the sign-in untouched', async () => {
+    secure.set('secure_phone_copy_key', legacyKey);
+    expect(await readIndex()).toBeNull();
+    await adoptSingleSlot(getActiveOperatorServer());
+    const adopted = await entryOf(FID_NORTH);
+    expect(adopted).toMatchObject({ state: 'open', legacyFiles: true, server: { origin: NORTH.origin, instanceId: NORTH.instanceId } });
+    const before = [...secure.entries()].sort();
+    await reconcileKept();
+    expect(await entryOf(FID_NORTH)).toEqual(adopted);
+    expect([...secure.entries()].sort()).toEqual(before);
+    expect(secure.get('secure_phone_copy_key')).toBe(legacyKey);
+    expect(getActiveOperatorServer()?.origin).toBe(NORTH.origin);
+  });
+
+  it('§15.2 both can run again at the next start and change nothing', async () => {
+    secure.set('secure_phone_copy_key', legacyKey);
+    await adoptSingleSlot(getActiveOperatorServer());
+    await reconcileKept();
+    const first = { secure: [...secure.entries()].sort(), index: JSON.stringify(await readIndex()) };
+    await adoptSingleSlot(getActiveOperatorServer());
+    await reconcileKept();
+    expect({ secure: [...secure.entries()].sort(), index: JSON.stringify(await readIndex()) }).toEqual(first);
+  });
 });
