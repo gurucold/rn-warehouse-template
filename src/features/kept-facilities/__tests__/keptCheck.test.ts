@@ -32,6 +32,7 @@ jest.mock('expo-file-system', () => require('@/tests/phoneCopy/fakeFiles').fileS
 jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule(), { virtual: true });
 
 import * as SecureStore from 'expo-secure-store';
+import NetInfo from '@react-native-community/netinfo';
 import { KEPT_CHECK_MIN_GAP_MS, checkKeptFacilities } from '@/features/kept-facilities/keptCheck';
 import { openKeptFacility } from '@/features/kept-facilities/keptFacilities';
 import { addMyFacility, loadMyFacilities, updateMyFacility } from '@/config/centralFacilities';
@@ -300,10 +301,83 @@ describe('§7 which entries and in what order', () => {
   });
 });
 
-describe('§7 open questions', () => {
-  // QUESTION for Development (§7): how does checkKeptFacilities know the phone is online (NetInfo state, or each call failing as no answer)? "No call at all when the phone is offline" is only a test once this is known; today each facility costs 2 no-answer calls offline.
-  // QUESTION for Development (§7, Q4): how does the check recognise a facility on its local network only (entry.server.kind === 'local') and "answers" for it (lanTransport reachability)? The test waits for the call it uses.
-  // QUESTION for Development (§7): a check exactly KEPT_CHECK_MIN_GAP_MS after the last one: allowed or skipped? The tests pin only 1 ms below and 1 ms above.
-  // QUESTION for Development (§7): where is checkKeptFacilities called when "My facilities" is focused (a hook in app/facilities.tsx)? The screen wiring test (slice 9) needs the name.
-  // QUESTION for Development (§7): the facility's own answer for a refused kept session when the check was never run (open): "the open continues as a first open (exchange, full download, or the existing Revoked message)". Existing openFacility tests cover Revoked; confirm no new case.
+describe('§15.13 the 10-minute boundary', () => {
+  it('§15.13 a check exactly KEPT_CHECK_MIN_GAP_MS after the last one is allowed (>=)', async () => {
+    await checkKeptFacilities(T0);
+    southCalls.length = 0;
+    await checkKeptFacilities(T0 + KEPT_CHECK_MIN_GAP_MS);
+    expect(refreshCalls()).toHaveLength(1);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBe(T0 + KEPT_CHECK_MIN_GAP_MS);
+  });
+
+  it('§15.13 a check at the very moment of the last one (a gap of 0) is skipped', async () => {
+    await checkKeptFacilities(T0);
+    southCalls.length = 0;
+    await checkKeptFacilities(T0);
+    expect(southCalls).toEqual([]);
+  });
+
+  it('§15.13 a checkedAt later than now (the clock was set back) is checked, by 1 ms or by a day', async () => {
+    await checkKeptFacilities(T0);
+    southCalls.length = 0;
+    await checkKeptFacilities(T0 - 1);
+    expect(refreshCalls()).toHaveLength(1);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBe(T0 - 1);
+    southCalls.length = 0;
+    await checkKeptFacilities(T0 - 1 - 86_400_000);
+    expect(refreshCalls()).toHaveLength(1);
+  });
 });
+
+describe('§15.12 the phone is offline: one NetInfo.fetch() at the start', () => {
+  const state = (over: Record<string, unknown>) => ({ type: 'wifi', isConnected: true, isInternetReachable: true, details: null, ...over }) as never;
+  const snapshot = async () => JSON.stringify({ secure: [...secure.entries()].sort(), entry: await entryOf(FID_SOUTH) });
+
+  it('§15.12 isConnected false: no call at all, for any facility, and nothing changes', async () => {
+    await seedParked(EAST, { lastOpenedAt: T0 - 86_400_000 });
+    const before = await snapshot();
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce(state({ type: 'none', isConnected: false, isInternetReachable: false }));
+    await checkKeptFacilities(T0);
+    expect(southCalls).toEqual([]);
+    expect(await snapshot()).toBe(before);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBeNull();
+    expect((await entryOf(FID_EAST))?.checkedAt).toBeNull();
+  });
+
+  it('§15.12 unknown is not offline: with isConnected null the check runs', async () => {
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce(state({ type: 'unknown', isConnected: null, isInternetReachable: null }));
+    await checkKeptFacilities(T0);
+    expect(refreshCalls()).toHaveLength(1);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBe(T0);
+  });
+
+  it('§15.12 isInternetReachable is not used: connected with it false, the check runs', async () => {
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce(state({ isConnected: true, isInternetReachable: false }));
+    await checkKeptFacilities(T0);
+    expect(refreshCalls()).toHaveLength(1);
+  });
+
+  it('§15.12 the network state is asked once per check, however many facilities are kept', async () => {
+    await seedParked(EAST, { lastOpenedAt: T0 - 86_400_000 });
+    jest.mocked(NetInfo.fetch).mockClear();
+    await checkKeptFacilities(T0);
+    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('§15.12 connected but no answer is the "no answer" case: the one repeat, nothing changes', async () => {
+    refresh.answer = 'down';
+    await checkKeptFacilities(T0);
+    expect(refreshCalls()).toHaveLength(2);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBeNull();
+  });
+});
+
+describe('§7 still open', () => {
+  // WAITS ON Product (section 14 Q4, section 15 answer 12): a facility on its local network only (entry.server.kind === 'local').
+  // Product's Q4 says it "is checked when that network answers"; Development recommends that in this card the check skips such
+  // an entry (no call) and the facility is checked when it is next opened, and asks Product to choose. No test is written until
+  // Product has answered: either outcome would be a guess.
+});
+// Section 15 answer 14: the check is called from `useKeptFacilitiesOnFocus` on "My facilities", after the sweep; its test is in
+// src/tests/components/FacilitiesKeptNote.test.tsx. A refused kept session met at an open, with no check before it, is the
+// existing first open (openFacility's Revoked tests): section 15 confirms no new case.
