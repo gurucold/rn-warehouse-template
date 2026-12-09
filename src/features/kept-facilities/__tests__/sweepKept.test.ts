@@ -4,7 +4,7 @@
  * `now < lastOpenedAt - CLOCK_SET_BACK_TOLERANCE_MS` (a clock set back counts as expired).
  *
  * Real: sweepKept, eraseKeptFacility, the copy. Faked at the edge: the network, secure storage, SQLite, files. The clock is a fake
- * clock: `now` is passed, and one case uses the fake system time for the default.
+ * clock: `now` is passed, and one case sets Date.now for the default.
  * Imports (section 10): `sweepKept` from `@/features/kept-facilities/keptFacilities`.
  */
 jest.mock('react-redux', () => ({ useDispatch: jest.fn(), useSelector: jest.fn(), useStore: jest.fn() }));
@@ -35,15 +35,12 @@ import {
 } from '@/tests/helpers/keptPhone';
 
 beforeEach(async () => {
-  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
-  jest.setSystemTime(T0);
   resetFakePhone();
   files.reset();
   await signedInPhone();
   routeSouth();
 });
 afterEach(() => {
-  jest.useRealTimers();
   jest.restoreAllMocks();
   leavePhone();
 });
@@ -96,6 +93,7 @@ describe('§6 the 30-day rule, both sides of the boundary', () => {
 
   it('§6 with no argument the phone\'s clock is used', async () => {
     await seedParkedSouth({ lastOpenedAt: T0 - 31 * 86_400_000 });
+    jest.spyOn(Date, 'now').mockReturnValue(T0);
     await sweepKept();
     expect(await southLeft()).toEqual(NOTHING_LEFT);
   });

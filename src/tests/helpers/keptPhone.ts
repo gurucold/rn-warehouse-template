@@ -130,9 +130,9 @@ export const NOTHING_LEFT = { parkedKeys: [], copyKey: false, database: false, p
 export const southCalls: { url: string; body: unknown; apikey: string | null; bearer: string | null }[] = [];
 export const refresh = {
   /** 'ok' renews; 'rejected' is { success: false }; 'down' has no answer; 5xx is a server error; 'limit' is 429. */
-  answer: 'ok' as 'ok' | 'rejected' | 'down' | '500' | 'upgrading' | 'limit',
+  answer: 'ok' as 'ok' | 'rejected' | 'down' | '500' | 'upgrading' | 'limit' | 'keyRejected',
   /** The answers used one after the other before `answer` (for the repeat on no answer). */
-  queue: [] as Array<'ok' | 'rejected' | 'down' | '500' | 'upgrading' | 'limit'>,
+  queue: [] as Array<'ok' | 'rejected' | 'down' | '500' | 'upgrading' | 'limit' | 'keyRejected'>,
   newRefresh: 'f'.repeat(64),
 };
 export function routeSouth(): void {
@@ -154,6 +154,7 @@ export function routeSouth(): void {
       if (mode === '500') return json({ message: 'database unavailable' }, 500);
       if (mode === 'upgrading') return json({ message: 'being upgraded', code: 'UPGRADING' }, 503);
       if (mode === 'limit') return json({ message: 'rate limited' }, 429);
+      if (mode === 'keyRejected') return json({ message: 'Invalid authentication credentials' }, 401);
       if (mode === 'rejected') return json({ success: false, message: 'Invalid refresh token' });
       return json({ success: true, access_token: jwt('user-asha', 'session-south'), refresh_token: refresh.newRefresh, expires_in: 3600 });
     }
