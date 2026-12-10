@@ -24,7 +24,16 @@ jest.mock('@react-native-community/netinfo', () => ({
   },
 }));
 
+// The unsent file of case A5b's "items unchanged": the real unsent store over the fake database and files.
+jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
+jest.mock('expo-file-system', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule());
+
 import '@/tests/helpers/fakeTimersFirst';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { initUnsent } from '@/features/unsent/unsentStore';
+import { enqueue } from '@/features/unsent/unsentQueue';
+import { registerSendKind } from '@/features/unsent/sendKinds';
+import { rawRows, rawRun, unsentFileNames } from '@/tests/unsent/unsentPhone';
 import { clearOfflineStarted, isPastOfflineLimit } from '@/config/offlineStart';
 import { operatorResumeGate } from '@/config/operatorResume';
 import { getSessionGeneration } from '@/config/sessionLifecycle';
@@ -148,6 +157,34 @@ describe.each<TokenState>(['live', 'expired'])('a launch with no connection, wit
     expect(secure.has(PROFILE_KEY)).toBe(true);
     // Only the time this read saw is written; nothing is removed.
     expect([...secure.keys()].sort()).toEqual([...keptBefore.keys()].sort());
+  });
+
+  it('A5b: past 7 days an item recorded on the phone and not sent is still in the unsent file, unchanged (`rawRows(\'items\')`)', async () => {
+    // Asha records one change on the phone the day she was confirmed; it is not sent (the send answers "try later").
+    registerSendKind('wh576Record', { lane: 'record', send: async () => ({ kind: 'transient' }) });
+    // The phone's files outlive a case here: the item of the other token's case is taken out first.
+    if (unsentFileNames().length > 0) await rawRun('DELETE FROM items');
+    await initUnsent();
+    const saved = await enqueue({ kind: 'wh576Record', body: { rack: 'A-2' }, what: 'GRN 12: Rack changed' });
+    await flush();
+    const before = await rawRows('items', 'ORDER BY seq');
+    expect(before).toEqual([expect.objectContaining({ id: saved.id, state: 'saved', what: 'GRN 12: Rack changed', body: JSON.stringify({ rack: 'A-2' }) })]);
+    const stored = async () => AsyncStorage.multiGet([...(await AsyncStorage.getAllKeys())].sort());
+    const storedBefore = await stored();
+    const generation = getSessionGeneration();
+
+    clockAt(CONFIRMED + 8 * DAY);
+    await tokenIs(token);
+    await expect(launchOffline()).resolves.toEqual({ opened: false, pastLimit: true });
+    await flush();
+
+    // The contract's check: the rows of the unsent file are the same rows, column for column.
+    expect(await rawRows('items', 'ORDER BY seq')).toEqual(before);
+    expect(unsentFileNames()).toHaveLength(1);
+    // And what would have erased them did not run: no teardown, the same session, the same stored entries.
+    expect(teardowns).toBe(0);
+    expect(getSessionGeneration()).toBe(generation);
+    await expect(stored()).resolves.toEqual(storedBefore);
   });
 });
 
