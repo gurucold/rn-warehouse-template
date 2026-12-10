@@ -2,7 +2,8 @@
  * WH-576 slice 4 (contract section 2 "Entry points" 5; section 5 cases A1c, E13 and E6; risk R5): Save of New GRN and of
  * Edit GRN at the record limit. The form is saved as unfinished, the limit dialog says so ("Your form is kept. Finish it
  * after connecting."), no save question follows and nothing is sent or queued, with NOTHING unsent, which today never
- * refuses. With no copy on the phone there is no limit, and a New GRN goes straight to the facility.
+ * refuses. With no copy on the phone (contract "No copy (R5)", answered 2026-12-10): connected, both go straight to the
+ * facility as today; with the connection gone, both meet the same dialog and no unsent edit is kept.
  *
  * Real: `GrnReviewStep` (harness of src/features/grn/screens/__tests__/GrnReviewStepOrderEffects.test.tsx), the queued-save
  * decision (`runQueuedGrnSave`, `offlineNewOn`), `refuseAtLimit`, the gate, the unsent store and its file, the sync
@@ -17,7 +18,7 @@ import { saveGrnEditAndWait, saveGrnEditOffline } from '@/features/grn/offline-e
 import { flushFormDraft } from '@/features/unsent/useFormDraft';
 import { setLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
-import { dialogs, items, justSynced, limitReached, noCopy, resetPhone, seedUnsent, settle, startPhone, stopPhone, WORDS } from '@/tests/unsent/entryPointScreen';
+import { dialogs, items, justSynced, limitReached, noCopy, noCopyOffline, resetPhone, seedUnsent, settle, startPhone, stopPhone, WORDS } from '@/tests/unsent/entryPointScreen';
 
 const GRN_ID = '11111111-2222-4333-8444-555555555555';
 let mockGrnFormState: Record<string, unknown> = {};
@@ -143,6 +144,11 @@ const pressSave = async () => {
   await user().press(screen.getByRole('button', { name: 'Wizard next' }));
   await settle();
 };
+/** The connection goes: for the step's own reading of it (`isCopyOffline`, stood in above), the engine and NetInfo. */
+const goOffline = async () => {
+  mockCopyOffline = true;
+  await noCopyOffline();
+};
 const limitDialogs = () => dialogs().filter(shown => shown.title === WORDS.en.title || shown.title === WORDS.gu.title);
 /** Nothing went to the facility, to the queue or to the save question. */
 const nothingSaved = async () => {
@@ -218,9 +224,18 @@ describe('A1c, E13: Save of New GRN (entry point 5)', () => {
     expect(screen.getByRole('alert')).toBeOnTheScreen();
   });
 
-  it('R5: with no copy on the phone there is no limit, and the New GRN goes straight to the facility: nothing is kept on the phone', async () => {
+  it('R5: no copy on the phone and the connection gone: Save shows the limit dialog with the "kept" sentence, and nothing is saved or kept', async () => {
     noCopy();
-    mockCopyOffline = true;
+    await show('create');
+    await goOffline();
+    await pressSave();
+    expect(dialogs()).toEqual([{ title: WORDS.en.title, message: `${WORDS.en.messageUpdated} ${WORDS.en.formKept}`, buttons: [WORDS.en.close] }]);
+    expect(flushFormDraft).toHaveBeenCalledTimes(1);
+    await nothingSaved();
+  });
+
+  it('R5 control: no copy on a connected phone: the New GRN goes straight to the facility, no dialog, nothing kept on the phone', async () => {
+    noCopy();
     jest.mocked(createGRN).mockResolvedValue({ success: true, data: { id: GRN_ID, gr_no: 'A0010', photos: { uploadedCount: 0, failed: [], removalFailures: 0 } } } as never);
     await show('create');
     await pressSave();
@@ -233,6 +248,15 @@ describe('A1c, E13: Save of New GRN (entry point 5)', () => {
 });
 
 describe('A1c: Save of Edit GRN (entry point 5)', () => {
+  /** An Edit GRN form read from the facility (not from a copy), with the rack of its first line changed. */
+  const showEditFromFacility = async () => {
+    mockRouteParams = { id: GRN_ID };
+    mockGrnFormState = { loadedFrom: 'server', loadedBaseline: { header: mockHeader, items: LINES }, loadedUpdatedAt: '2026-11-25T10:00:00+00:00' };
+    await show('edit');
+    mockForm = { ...mockForm, items: LINES.map((item, n) => (n === 0 ? { ...item, rack: 'R9' } : item)) };
+    await screen.rerender(<GrnReviewStep mode="edit" />);
+  };
+
   it('A1c: at the limit with nothing unsent: the form is kept as unfinished, the dialog says so, and nothing is saved', async () => {
     limitReached();
     await show('edit');
@@ -251,33 +275,46 @@ describe('A1c: Save of Edit GRN (entry point 5)', () => {
     expect(screen.getByRole('alert')).toBeOnTheScreen();
   });
 
-  it('R5: with no copy on the phone there is no limit: Save asks the save question', async () => {
+  // Contract "No copy (R5)", answered 2026-12-10 (Product's ruling, fall-back P4): the form was read from the facility while
+  // the first load was still running, then the connection went. Save meets the limit dialog; it is not kept as an unsent
+  // edit (`saveGrnEditOffline`, GrnReviewStep.tsx:259). The form is one that can be kept (`grnEdit`), so the "kept" sentence shows.
+  it('R5: no copy and the connection gone: Save of an Edit GRN read from the facility shows the limit dialog and keeps no unsent edit', async () => {
     noCopy();
-    await show('edit');
+    await showEditFromFacility();
+    await goOffline();
     await pressSave();
-    expect(limitDialogs()).toEqual([]);
-    expect(screen.getByRole('alert')).toBeOnTheScreen();
+    expect(dialogs()).toEqual([{ title: WORDS.en.title, message: `${WORDS.en.messageUpdated} ${WORDS.en.formKept}`, buttons: [WORDS.en.close] }]);
+    expect(flushFormDraft).toHaveBeenCalledTimes(1);
+    await nothingSaved();
   });
 
-  // QUESTION for Development: contract section 1 says of a phone with no copy "nothing can be recorded on it", and gives
-  // it no limit (risk R5, "not traced for every path"). This path records on it: an Edit GRN form read from the facility
-  // while the first load is still running, then the connection goes. `queueEdit` (GrnReviewStep.tsx:259) is true with
-  // `isCopyOffline()` alone, so Save calls `saveGrnEditOffline` and the edit is kept on the phone, on a phone the new rule
-  // never stops (no tick, copy not ready -> none). Under today's rule the oldest unsent item stops it after 2 hours. Which
-  // is meant: no edit kept on the phone without a copy (what this case asserts), or a limit for this state?
-  it('R5: with no copy and the connection gone, Save of an Edit GRN read from the facility keeps nothing on the phone', async () => {
+  it('R5: no copy and the connection gone, with 1 item already kept: the dialog names it, and that item is unchanged', async () => {
     noCopy();
-    mockCopyOffline = true;
-    mockRouteParams = { id: GRN_ID };
-    mockGrnFormState = { loadedFrom: 'server', loadedBaseline: { header: mockHeader, items: LINES }, loadedUpdatedAt: '2026-11-25T10:00:00+00:00' };
-    await show('edit');
-    mockForm = { ...mockForm, items: LINES.map((item, n) => (n === 0 ? { ...item, rack: 'R9' } : item)) };
-    await screen.rerender(<GrnReviewStep mode="edit" />);
+    await seedUnsent(1);
+    const before = await items();
+    expect(before).toHaveLength(1);
+    await showEditFromFacility();
+    await goOffline();
+    await pressSave();
+    expect(dialogs()).toEqual([{ title: WORDS.en.title, message: `${WORDS.en.messageOne} ${WORDS.en.formKept}`, buttons: [WORDS.en.unsentItems, WORDS.en.close] }]);
+    expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+    expect(saveGrnEditOffline).not.toHaveBeenCalled();
+    expect(saveGrnEditAndWait).not.toHaveBeenCalled();
+    expect(updateGRN).not.toHaveBeenCalled();
+    expect(await items()).toEqual(before);
+  });
+
+  it('R5 control: no copy on a connected phone: Save of that Edit GRN asks the save question and goes to the facility, no dialog', async () => {
+    noCopy();
+    jest.mocked(updateGRN).mockResolvedValue({ success: true, data: { id: GRN_ID, message: 'ok', stats: {}, photos: { uploadedCount: 0, failed: [], removalFailures: 0 }, orderEffects: [] } } as never);
+    await showEditFromFacility();
     await pressSave();
     expect(limitDialogs()).toEqual([]);
     await user().press(screen.getByRole('button', { name: 'Confirm' }));
     await settle();
+    expect(updateGRN).toHaveBeenCalledTimes(1);
     expect(saveGrnEditOffline).not.toHaveBeenCalled();
     expect(saveGrnEditAndWait).not.toHaveBeenCalled();
+    expect(await items()).toEqual([]);
   });
 });

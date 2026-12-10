@@ -1,7 +1,9 @@
 /**
  * WH-576 slice 4 (contract section 2 "Entry points" 3 and 6; section 5 cases A1c, E12c and E6; risk R5): GRN details at
  * the record limit. "Edit" and "Create dispatch" show the limit dialog and open nothing, with NOTHING unsent, which today
- * never refuses (Product P2: a dispatch is stopped like a GRN). With no copy on the phone there is no limit: both open.
+ * never refuses (Product P2: a dispatch is stopped like a GRN). With no copy on the phone (contract
+ * "No copy (R5)"): connected, both open as today; with the connection gone, Edit shows the same dialog and "Create
+ * dispatch" is not offered.
  *
  * Real: the GRN details page and its Overview tab (harness of src/tests/components/GrnDetailsStartDispatchOrder.test.tsx),
  * `refuseAtLimit`, the gate, the unsent store and its file, the sync snapshot, the dispatch form slice, i18n. Faked at the
@@ -16,7 +18,7 @@ import dispatchFormReducer from '@/store/slices/dispatchFormSlice';
 import { getGRNServerSummaries } from '@/services/grn-server-summaries';
 import { setLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
-import { dialogs, justSynced, limitReached, noCopy, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
+import { dialogs, justSynced, limitReached, noCopy, noCopyOffline, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
 
 jest.mock('react-redux', () => ({ useSelector: () => undefined, useDispatch: () => () => undefined }));
 jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
@@ -69,11 +71,7 @@ jest.mock('@/hooks/useRoleBasedAccess', () => ({
   useRoleBasedAccess: () => ({ role: 'staff', canManageOrders: true, isCustomerAccount: false, assignedCustomerIds: [] }),
 }));
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: jest.fn() }));
-jest.mock('@/features/phone-copy/useNeedsConnection', () => ({
-  ...jest.requireActual('@/features/phone-copy/useNeedsConnection'),
-  useNeedsConnection: () => false,
-  useNeedsConnectionV3: () => false,
-}));
+// `useNeedsConnection` is the real hook here (the page's harness stubs it): it reads the phone's own connection flag.
 jest.mock('@/components/skeletons', () => ({ DetailSkeleton: () => null }));
 jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
@@ -208,7 +206,16 @@ describe('A1c: Edit on GRN details (entry point 3)', () => {
     expect(formOpened()).toEqual(['/grn-edit/grn-1/step1']);
   });
 
-  it('R5: with no copy on the phone there is no limit: Edit opens the edit form', async () => {
+  it('R5: no copy on the phone and the connection gone: the limit dialog shows and the edit form does not open', async () => {
+    noCopy();
+    await openDetails();
+    await noCopyOffline();
+    await pressEdit();
+    expect(dialogs()).toEqual([updatedDialog()]);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('R5 control: no copy on a connected phone: Edit opens the edit form', async () => {
     noCopy();
     await openDetails();
     await pressEdit();
@@ -246,7 +253,18 @@ describe('E12c: "Create dispatch" on GRN details (entry point 6)', () => {
     expect(JSON.stringify(mockStore.getState().dispatchForm)).toContain(CUSTOMER);
   });
 
-  it('R5: with no copy on the phone there is no limit: the dispatch form opens', async () => {
+  // With no connection "Create dispatch" is not offered at all (WH-481 criterion 3), so no dialog can show here; what the
+  // contract's "No copy (R5)" needs of this entry point is that no dispatch can be started.
+  it('R5: no copy on the phone and the connection gone: "Create dispatch" is not offered', async () => {
+    noCopy();
+    await openDetails();
+    expect(await screen.findByRole('button', { name: 'Create dispatch for Asha Fictional Traders' })).toBeOnTheScreen();
+    await noCopyOffline();
+    expect(screen.queryByRole('button', { name: /^Create dispatch/ })).not.toBeOnTheScreen();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('R5 control: no copy on a connected phone: the dispatch form opens', async () => {
     noCopy();
     await openDetails();
     await pressCreateDispatch();

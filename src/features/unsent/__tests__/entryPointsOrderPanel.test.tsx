@@ -1,7 +1,8 @@
 /**
  * WH-576 slice 4 (contract section 2 "Entry points" 8; section 5 cases E12c and E6; risk R5): an order's open card in
  * the Orders list at the record limit. "Create dispatch" shows the limit dialog, does not fill the dispatch form and
- * opens nothing, with NOTHING unsent, which today never refuses (Product P2). With no copy there is no limit.
+ * opens nothing, with NOTHING unsent, which today never refuses (Product P2). With no copy (contract "No copy
+ * (R5)"): connected, it opens as today; with the connection gone, the same dialog.
  *
  * Real: `OrderItemsPanel` (harness of src/components/list-items/__tests__/OrderItemsPanel.test.tsx), the order's
  * conversion to a dispatch, `refuseAtLimit`, the gate, the unsent store and its file, the sync snapshot, i18n. Faked at
@@ -16,7 +17,7 @@ import { loadFromOrder } from '@/store/slices/dispatchFormSlice';
 import { setLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
 import type { Order } from '@/types/order.types';
-import { dialogs, justSynced, limitReached, noCopy, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
+import { dialogs, justSynced, limitReached, noCopy, noCopyOffline, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
 
 const mockPush = jest.fn();
 const mockDispatch = jest.fn();
@@ -127,7 +128,22 @@ describe('E12c: the dispatch form from an order (entry point 8)', () => {
     expect(mockPush).toHaveBeenCalledWith('/dispatch-form/step1');
   });
 
-  it('R5: with no copy on the phone there is no limit: the form is filled and opens', async () => {
+  it('R5: no copy on the phone and the connection gone: the limit dialog shows, the form is not filled and does not open', async () => {
+    noCopy();
+    jest.mocked(OrderService.getOrderWithItems).mockResolvedValue({ success: true, data: { ...order, items: lines } } as never);
+    await render(<OrderItemsPanel order={order} />);
+    await screen.findByText('Fictional Peas');
+    await noCopyOffline();
+    // With no copy the card does not read "needs a connection" (that is for a copy of format 3), so the button is live.
+    const button = screen.getByRole('button', { name: 'Create dispatch' });
+    expect(button).toBeEnabled();
+    await userEvent.setup({ delay: 0 }).press(button);
+    expect(dialogs()).toEqual([updatedDialog()]);
+    expect(formFilled()).toEqual([]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('R5 control: no copy on a connected phone: the form is filled and opens', async () => {
     noCopy();
     await openAndCreate();
     expect(showAlert).not.toHaveBeenCalled();

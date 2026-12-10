@@ -1,7 +1,8 @@
 /**
  * WH-576 slice 4 (contract section 2 "Entry points" 1 and 2; section 5 cases A1c and E6; risk R5): the GRN list at the
  * record limit. "+" ("Create GRN") and Edit on a GRN row show the limit dialog and open nothing, with NOTHING unsent, which
- * today never refuses. With no copy on the phone there is no limit, so both open.
+ * today never refuses. With no copy on the phone (contract "No copy (R5)"): connected, both open as today; with the connection
+ * gone, both show the same dialog.
  *
  * Real: the list screen (`GRNListFiori`, harness of src/components/__tests__/GrnListNewGrnTitle.test.tsx), `refuseAtLimit`,
  * the gate, the unsent store and its file, the sync snapshot, i18n. Faked at the edge: the list's answer from the facility
@@ -14,7 +15,7 @@ import GRNListFiori from '@/components/GRNListFiori';
 import { getGRNListPage } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
-import { dialogs, justSynced, limitReached, noCopy, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
+import { dialogs, justSynced, limitReached, noCopy, noCopyOffline, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
 
 jest.mock('react-redux', () => ({ useSelector: () => undefined, useDispatch: () => () => undefined }));
 jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
@@ -84,9 +85,9 @@ const pressCreate = async (label = 'Create GRN') => userEvent.press(screen.getBy
  * Edit on the row: the row's own "Edit GRN A0299" action, as a screen reader runs it (style guide 13.6: the same action as
  * the swipe button, which the list's harness does not draw).
  */
-const pressEdit = async () => {
+const pressEdit = async (label = 'Edit GRN A0299') => {
   const card = screen.getByTestId('grn-card-grn-0001');
-  expect(card.props.accessibilityActions).toEqual(expect.arrayContaining([{ name: 'edit', label: expect.stringContaining('Edit GRN A0299') }]));
+  expect(card.props.accessibilityActions).toEqual(expect.arrayContaining([{ name: 'edit', label }]));
   await fireEvent(card, 'accessibilityAction', { nativeEvent: { actionName: 'edit' } });
 };
 
@@ -143,7 +144,16 @@ describe('A1c: "+" on GRN (entry point 1)', () => {
     expect(router.push).toHaveBeenCalledWith('/grn-form/step1');
   });
 
-  it('R5: with no copy on the phone there is no limit: the New GRN form opens', async () => {
+  it('R5: no copy on the phone and the connection gone: the limit dialog shows and no form opens', async () => {
+    noCopy();
+    await openList();
+    await noCopyOffline();
+    await pressCreate();
+    expect(dialogs()).toEqual([updatedDialog()]);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('R5 control: no copy on a connected phone: the New GRN form opens and no dialog shows', async () => {
     noCopy();
     await openList();
     await pressCreate();
@@ -178,7 +188,17 @@ describe('A1c: Edit on a GRN row (entry point 2)', () => {
     expect(router.push).toHaveBeenCalledWith('/grn-edit/grn-0001/step1');
   });
 
-  it('R5: with no copy on the phone there is no limit: Edit opens the edit form', async () => {
+  // With no connection the row's Edit is disabled before the gate is asked (WH-299, Design 2.5: "needs a connection"), so
+  // no dialog can show here; what the contract's "No copy (R5)" needs of this entry point is that nothing opens.
+  it('R5: no copy on the phone and the connection gone: Edit on the row is disabled and opens nothing', async () => {
+    noCopy();
+    await openList();
+    await noCopyOffline();
+    await pressEdit('Edit GRN A0299, needs a connection');
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('R5 control: no copy on a connected phone: Edit opens the edit form', async () => {
     noCopy();
     await openList();
     await pressEdit();

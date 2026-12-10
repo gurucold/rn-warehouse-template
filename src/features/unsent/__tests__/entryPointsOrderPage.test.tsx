@@ -1,7 +1,8 @@
 /**
  * WH-576 slice 4 (contract section 2 "Entry points" 7; section 5 cases E12c and E6; risk R5): the order page of one
  * business at the record limit. "Create dispatch" shows the limit dialog and opens nothing, with NOTHING unsent, which
- * today never refuses (Product P2: a dispatch is stopped like a GRN). With no copy on the phone there is no limit.
+ * today never refuses (Product P2: a dispatch is stopped like a GRN). With no copy on the phone (contract "No copy
+ * (R5)"): connected, it opens as today; with the connection gone it is not offered.
  *
  * Real: the page (app/orders/[customerId].tsx), OrderManagement, OrderService, the dispatch form slice (harness of
  * src/tests/components/OrderPageActions.test.tsx), `refuseAtLimit`, the gate, the unsent store and its file, the sync
@@ -16,7 +17,7 @@ import authReducer, { setUserProfile } from '@/store/slices/authSlice';
 import dispatchFormReducer from '@/store/slices/dispatchFormSlice';
 import { setLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
-import { dialogs, justSynced, limitReached, noCopy, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
+import { dialogs, justSynced, limitReached, noCopy, noCopyOffline, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
 
 const CUSTOMER = 'cust-0001';
 const ORDER_NO = 'ORD-20261129-c217ee12';
@@ -185,7 +186,19 @@ describe('E12c: "Create dispatch" on an order (entry point 7)', () => {
     expect(mockStore.getState().dispatchForm.header.customer_id).toBe(CUSTOMER);
   });
 
-  it('R5: with no copy on the phone there is no limit: the dispatch form opens', async () => {
+  // With no connection "Create dispatch" is not drawn at all (WH-498, Design order-page-actions 3), so no dialog can show
+  // here; what the contract's "No copy (R5)" needs of this entry point is that no dispatch can be started.
+  it('R5: no copy on the phone and the connection gone: "Create dispatch" is not offered', async () => {
+    noCopy();
+    mockStore.dispatch(setUserProfile({ id: 'profile-1', role: 'staff', name: 'Asha Fictional', assignedCustomerIds: [], assignedCustomers: [], assignedCustomersStatus: 'loaded' } as never));
+    await render(<CustomerOrderScreen />);
+    expect(await screen.findByRole('button', { name: CREATE.en })).toBeOnTheScreen();
+    await noCopyOffline();
+    expect(screen.queryByRole('button', { name: /^Create dispatch/ })).not.toBeOnTheScreen();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('R5 control: no copy on a connected phone: the dispatch form opens', async () => {
     noCopy();
     await openAndCreate();
     expect(showAlert).not.toHaveBeenCalled();

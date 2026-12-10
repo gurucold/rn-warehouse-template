@@ -5,7 +5,8 @@
  *  - 9: "Create dispatch" on the Dispatch tab (E12c, Product P2);
  *  - 10: Save of a dispatch form, which no longer says "Your form is kept." (E12d, Design N1).
  * Entry points 1, 2, 3, 5 (A1c) and 6, 7, 8 (E12c) each have their own screen's harness: entryPointsGrnList, -GrnDetails,
- * -GrnReview, -OrderPage and -OrderPanel beside this file. The R5 cases here are the same three with no copy on the phone.
+ * -GrnReview, -OrderPage and -OrderPanel beside this file. The R5 cases here are the same three with no copy on the phone
+ * (contract "No copy (R5)", answered 2026-12-10): connected, as today; with the connection gone, the limit dialog.
  *
  * Real: `useQuickChange` with its sheet, `useOpenNewDispatchForm`, `useDispatchSave`, `refuseAtLimit`, the gate, the unsent
  * store and file, the sync snapshot, the auth slice, i18n. Faked at the edge: expo-sqlite, files, NetInfo, the facility's
@@ -19,7 +20,7 @@ import { Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, render, renderHook, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { env } from '@/tests/phoneCopy/phoneEnv';
+import { env, setReachable } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { rawRows, rawRun, server, unsentFileNames } from '@/tests/unsent/unsentPhone';
 import { initUnsent } from '@/features/unsent/unsentStore';
@@ -98,8 +99,26 @@ type Tick = Partial<SyncSnapshot> & { syncedTick?: number | null };
 const limitReached = () => updateSyncSnapshot({ phase: 'ready', feature: 'on', pending: false, syncedTick: null } as Tick);
 /** A sync ended this moment: the whole 2 hours are ahead. */
 const justSynced = () => updateSyncSnapshot({ phase: 'ready', feature: 'on', pending: false, syncedTick: workNow() } as Tick);
-/** No copy on the phone (nothing loaded yet) and so no tick: the limit is "none" (E6, R5). */
+/** No copy on the phone (nothing loaded yet) and so no tick, on a connected phone: recording goes to the facility as today. */
 const noCopy = () => updateSyncSnapshot({ phase: 'empty', feature: 'on', pending: false, asOf: null, syncedTick: null } as Tick);
+/**
+ * No copy, no tick, and the connection goes (the engine's flag and NetInfo): the limit reads "reached" and every entry
+ * point shows the limit dialog (contract "No copy (R5)", answered 2026-12-10: Product's ruling with the fall-back P4).
+ */
+const noCopyOffline = () =>
+  act(async () => {
+    noCopy();
+    await setReachable(false);
+    setCopyOffline(true);
+  });
+/** One item of this person already waits on the phone. */
+const keepOneItem = async () => {
+  await rawRun(
+    `INSERT INTO items (id, seq, scope, recorder_name, kind, request_key, body, state, attempts, what, recorded_at, recorded_tick) VALUES ('waiting-1', 1, '${JSON.stringify([SERVER.origin, SERVER.instanceId, 'user-1'])}', '', 'seeded', 'k-1', '{}', 'saved', 0, 'GRN 5: Rack changed', ${Date.now()}, ${Math.floor(workNow())})`
+  );
+  await initUnsent();
+};
+const MESSAGE_ONE = 'This phone has not been updated for over 2 hours, and 1 item is not sent. Connect and send it, then you can record more.';
 const dialogs = () =>
   jest.mocked(showAlert).mock.calls.map(([title, message, buttons]) => ({ title, message, buttons: (buttons ?? []).map(button => button.text) }));
 const items = () => rawRows<{ what: string }>('items', 'ORDER BY seq');
@@ -171,7 +190,7 @@ describe('A1c: the quick rack or marking change (entry point 4)', () => {
     expect(showAlert).not.toHaveBeenCalled();
   });
 
-  it('R5: with no copy on the phone there is no limit: the sheet opens', async () => {
+  it('R5 control: no copy on a connected phone: the sheet opens and no dialog shows', async () => {
     noCopy();
     await render(<QuickChangeProbe />, { wrapper: Safe });
     await userEvent.press(screen.getByTestId('open'));
@@ -179,22 +198,45 @@ describe('A1c: the quick rack or marking change (entry point 4)', () => {
     expect(showAlert).not.toHaveBeenCalled();
   });
 
-  // QUESTION for Development: contract section 1 says of a phone with no copy "nothing can be recorded on it", and gives
-  // it no limit (risk R5, "not traced for every path"). This path records on it: the sheet was opened on a lot read from
-  // the facility while the first load is still running, then the connection goes. Save calls `saveLotChange`, which always
-  // enqueues (lotChangeService.ts:174), and the toast says "saved on this phone"; the new rule never stops that phone (no
-  // tick, copy not ready -> none), where today's rule stops it 2 hours after the oldest unsent item. Which is meant: no
-  // quick change kept on the phone without a copy (what this case asserts), or a limit for this state?
-  it('R5: with no copy and the connection gone, Save of the quick change keeps nothing on the phone', async () => {
+  it('R5: no copy on the phone and the connection gone: the limit dialog shows instead of the sheet', async () => {
+    await render(<QuickChangeProbe />, { wrapper: Safe });
+    await noCopyOffline();
+    await userEvent.press(screen.getByTestId('open'));
+    expect(dialogs()).toEqual([{ title: TITLE, message: MESSAGE_UPDATED, buttons: ['Close'] }]);
+    expect(screen.queryByTestId('quick-change-sheet')).not.toBeOnTheScreen();
+  });
+
+  // Contract "No copy (R5)": the sheet was opened on a lot read from the facility while the first load was still running,
+  // then the connection went. Save meets the limit dialog; no `lotChange` item is kept (lotChangeService.ts:174). The quick
+  // change has no form record, so the message alone.
+  it('R5: no copy, the connection gone while the sheet is open: Save shows the limit dialog and keeps nothing on the phone', async () => {
     noCopy();
     await render(<QuickChangeProbe />, { wrapper: Safe });
     await userEvent.press(screen.getByTestId('open'));
     await userEvent.clear(screen.getByTestId('quick-change-mark'));
     await userEvent.type(screen.getByTestId('quick-change-mark'), 'M9');
-    setCopyOffline(true);
+    await noCopyOffline();
     await userEvent.press(screen.getByTestId('quick-change-save'));
     await settle();
+    expect(dialogs()).toEqual([{ title: TITLE, message: MESSAGE_UPDATED, buttons: ['Close'] }]);
     expect(await items()).toEqual([]);
+    expect(server.calls).toEqual([]);
+  });
+
+  it('R5: the same Save with 1 item already kept: the dialog names it, no new item, and that item is unchanged', async () => {
+    noCopy();
+    await keepOneItem();
+    const before = await items();
+    expect(before).toHaveLength(1);
+    await render(<QuickChangeProbe />, { wrapper: Safe });
+    await userEvent.press(screen.getByTestId('open'));
+    await userEvent.clear(screen.getByTestId('quick-change-mark'));
+    await userEvent.type(screen.getByTestId('quick-change-mark'), 'M9');
+    await noCopyOffline();
+    await userEvent.press(screen.getByTestId('quick-change-save'));
+    await settle();
+    expect(dialogs()).toEqual([{ title: TITLE, message: MESSAGE_ONE, buttons: ['Unsent items', 'Close'] }]);
+    expect(await items()).toEqual(before);
   });
 });
 
@@ -215,7 +257,15 @@ describe('E12c: "Create dispatch" on the Dispatch tab (entry point 9)', () => {
     expect(router.push).toHaveBeenCalledWith('/dispatch-form/step1');
   });
 
-  it('R5: with no copy on the phone there is no limit: the dispatch form opens', async () => {
+  it('R5: no copy on the phone and the connection gone: the limit dialog, and no form opens', async () => {
+    await noCopyOffline();
+    const { result } = await renderHook(() => useOpenNewDispatchForm());
+    await act(async () => { result.current(); });
+    expect(dialogs()).toEqual([{ title: TITLE, message: MESSAGE_UPDATED, buttons: ['Close'] }]);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('R5 control: no copy on a connected phone: the dispatch form opens', async () => {
     noCopy();
     const { result } = await renderHook(() => useOpenNewDispatchForm());
     await act(async () => { result.current(); });
@@ -280,7 +330,16 @@ describe('E12d: Save of a dispatch form (entry point 10)', () => {
     expect(flushFormDraft).not.toHaveBeenCalled();
   });
 
-  it('R5: with no copy on the phone there is no limit: the Save is not refused, and nothing is kept on the phone', async () => {
+  it('R5: no copy on the phone and the connection gone: the limit dialog with no "kept" sentence, and nothing is sent or kept', async () => {
+    await noCopyOffline();
+    await save();
+    expect(dialogs()).toEqual([{ title: TITLE, message: MESSAGE_UPDATED, buttons: ['Close'] }]);
+    expect(flushFormDraft).not.toHaveBeenCalled();
+    expect(submitForm).not.toHaveBeenCalled();
+    expect(await items()).toEqual([]);
+  });
+
+  it('R5 control: no copy on a connected phone: the Save is not refused, and nothing is kept on the phone', async () => {
     noCopy();
     await save();
     expect(jest.mocked(showAlert).mock.calls.map(([title]) => title)).not.toContain(TITLE);

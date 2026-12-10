@@ -11,10 +11,12 @@
  * The limit's states are set with `updateSyncSnapshot`, as contract section 5 allows:
  *  - reached: a ready copy with no synced tick (case E7: the phone cannot tell);
  *  - open: a ready copy with a tick of this moment;
- *  - no copy: nothing loaded yet (`phase: 'empty'`), no tick (case E6, risk R5).
+ *  - no copy: nothing loaded yet (`phase: 'empty'`), no tick. Connected, recording goes to the facility as today; with
+ *    no connection it is refused like the limit (contract section "No copy (R5)", answered 2026-12-10).
  */
 import { act } from '@testing-library/react-native';
-import { env } from '@/tests/phoneCopy/phoneEnv';
+import { env, setReachable } from '@/tests/phoneCopy/phoneEnv';
+import { setCopyOffline } from '@/features/phone-copy/syncEngine';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { rawRows, rawRun, server, unsentFileNames } from '@/tests/unsent/unsentPhone';
 import { initUnsent } from '@/features/unsent/unsentStore';
@@ -55,8 +57,23 @@ type Tick = Partial<SyncSnapshot> & { syncedTick?: number | null };
 export const limitReached = () => updateSyncSnapshot({ phase: 'ready', feature: 'on', pending: false, syncedTick: null } as Tick);
 /** A sync ended this moment: the whole 2 hours are ahead. */
 export const justSynced = () => updateSyncSnapshot({ phase: 'ready', feature: 'on', pending: false, syncedTick: workNow() } as Tick);
-/** No copy on the phone (nothing loaded yet) and so no tick: the limit is "none" (E6, R5). */
+/**
+ * No copy on the phone (nothing loaded yet) and so no tick, on a CONNECTED phone: recording goes to the facility as today
+ * (contract "No copy (R5)": "Connected with no copy the saves go to the server as today").
+ */
 export const noCopy = () => updateSyncSnapshot({ phase: 'empty', feature: 'on', pending: false, asOf: null, syncedTick: null } as Tick);
+/**
+ * No copy, no tick and no connection: the limit reads "reached" and every entry point shows the limit dialog (contract
+ * "No copy (R5)", Product's ruling of 2026-12-10 with the fall-back P4). The connection is gone for the engine
+ * (`isCopyOffline()`) and for NetInfo.
+ */
+export const noCopyOffline = () =>
+  // A screen that is drawn hears of the lost connection: its redraw ends inside this.
+  act(async () => {
+    noCopy();
+    await setReachable(false);
+    setCopyOffline(true);
+  });
 
 export interface Shown { title: string; message: string; buttons: string[] }
 /** The dialogs `showAlert` was asked to show, in order: title, message, button texts. */
@@ -99,6 +116,7 @@ export async function resetPhone(role: 'admin' | 'supervisor' | 'staff' = 'staff
   server.reset();
   env.subject = 'user-1';
   env.reachable = true;
+  setCopyOffline(false);
   setFacilityCapabilities(SERVER, { sync: true });
   store.dispatch(setUserProfile({ id: 'profile-1', role, name: 'Asha Fictional' } as never));
   if (unsentFileNames().length > 0) {
