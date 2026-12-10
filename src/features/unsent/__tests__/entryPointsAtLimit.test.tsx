@@ -4,7 +4,8 @@
  *  - 4: the quick rack or marking change, opening the sheet and its Save (A1c);
  *  - 9: "Create dispatch" on the Dispatch tab (E12c, Product P2);
  *  - 10: Save of a dispatch form, which no longer says "Your form is kept." (E12d, Design N1).
- * Entry points 1, 2, 3, 5 (A1c) and 6, 7, 8 (E12c) are not here: each needs its own screen's harness (see the hand-back).
+ * Entry points 1, 2, 3, 5 (A1c) and 6, 7, 8 (E12c) each have their own screen's harness: entryPointsGrnList, -GrnDetails,
+ * -GrnReview, -OrderPage and -OrderPanel beside this file. The R5 cases here are the same three with no copy on the phone.
  *
  * Real: `useQuickChange` with its sheet, `useOpenNewDispatchForm`, `useDispatchSave`, `refuseAtLimit`, the gate, the unsent
  * store and file, the sync snapshot, the auth slice, i18n. Faked at the edge: expo-sqlite, files, NetInfo, the facility's
@@ -25,6 +26,7 @@ import { initUnsent } from '@/features/unsent/unsentStore';
 import { flushFormDraft } from '@/features/unsent/useFormDraft';
 import { workNow } from '@/features/unsent/workClock';
 import { updateSyncSnapshot, type SyncSnapshot } from '@/features/phone-copy/syncStore';
+import { setCopyOffline } from '@/features/phone-copy/syncEngine';
 import { useQuickChange, type QuickChangeTarget } from '@/features/quick-change/useQuickChange';
 import { useOpenNewDispatchForm } from '@/features/dispatch/hooks/useOpenNewDispatchForm';
 import { useDispatchSave, type DispatchSaveForm } from '@/features/dispatch/hooks/useDispatchSave';
@@ -96,6 +98,8 @@ type Tick = Partial<SyncSnapshot> & { syncedTick?: number | null };
 const limitReached = () => updateSyncSnapshot({ phase: 'ready', feature: 'on', pending: false, syncedTick: null } as Tick);
 /** A sync ended this moment: the whole 2 hours are ahead. */
 const justSynced = () => updateSyncSnapshot({ phase: 'ready', feature: 'on', pending: false, syncedTick: workNow() } as Tick);
+/** No copy on the phone (nothing loaded yet) and so no tick: the limit is "none" (E6, R5). */
+const noCopy = () => updateSyncSnapshot({ phase: 'empty', feature: 'on', pending: false, asOf: null, syncedTick: null } as Tick);
 const dialogs = () =>
   jest.mocked(showAlert).mock.calls.map(([title, message, buttons]) => ({ title, message, buttons: (buttons ?? []).map(button => button.text) }));
 const items = () => rawRows<{ what: string }>('items', 'ORDER BY seq');
@@ -120,6 +124,7 @@ beforeEach(async () => {
   server.reset();
   env.subject = 'user-1';
   env.reachable = true;
+  setCopyOffline(false);
   setFacilityCapabilities(SERVER, { sync: true });
   store.dispatch(setUserProfile({ id: 'profile-1', role: 'staff', name: 'Asha Fictional' } as never));
   if (unsentFileNames().length > 0) { await rawRun('DELETE FROM forms'); await rawRun('DELETE FROM items'); }
@@ -165,6 +170,32 @@ describe('A1c: the quick rack or marking change (entry point 4)', () => {
     expect(screen.getByTestId('quick-change-sheet')).toBeOnTheScreen();
     expect(showAlert).not.toHaveBeenCalled();
   });
+
+  it('R5: with no copy on the phone there is no limit: the sheet opens', async () => {
+    noCopy();
+    await render(<QuickChangeProbe />, { wrapper: Safe });
+    await userEvent.press(screen.getByTestId('open'));
+    expect(screen.getByTestId('quick-change-sheet')).toBeOnTheScreen();
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  // QUESTION for Development: contract section 1 says of a phone with no copy "nothing can be recorded on it", and gives
+  // it no limit (risk R5, "not traced for every path"). This path records on it: the sheet was opened on a lot read from
+  // the facility while the first load is still running, then the connection goes. Save calls `saveLotChange`, which always
+  // enqueues (lotChangeService.ts:174), and the toast says "saved on this phone"; the new rule never stops that phone (no
+  // tick, copy not ready -> none), where today's rule stops it 2 hours after the oldest unsent item. Which is meant: no
+  // quick change kept on the phone without a copy (what this case asserts), or a limit for this state?
+  it('R5: with no copy and the connection gone, Save of the quick change keeps nothing on the phone', async () => {
+    noCopy();
+    await render(<QuickChangeProbe />, { wrapper: Safe });
+    await userEvent.press(screen.getByTestId('open'));
+    await userEvent.clear(screen.getByTestId('quick-change-mark'));
+    await userEvent.type(screen.getByTestId('quick-change-mark'), 'M9');
+    setCopyOffline(true);
+    await userEvent.press(screen.getByTestId('quick-change-save'));
+    await settle();
+    expect(await items()).toEqual([]);
+  });
 });
 
 describe('E12c: "Create dispatch" on the Dispatch tab (entry point 9)', () => {
@@ -178,6 +209,14 @@ describe('E12c: "Create dispatch" on the Dispatch tab (entry point 9)', () => {
 
   it('E12c control: just synced, the dispatch form opens', async () => {
     justSynced();
+    const { result } = await renderHook(() => useOpenNewDispatchForm());
+    await act(async () => { result.current(); });
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith('/dispatch-form/step1');
+  });
+
+  it('R5: with no copy on the phone there is no limit: the dispatch form opens', async () => {
+    noCopy();
     const { result } = await renderHook(() => useOpenNewDispatchForm());
     await act(async () => { result.current(); });
     expect(showAlert).not.toHaveBeenCalled();
@@ -239,6 +278,14 @@ describe('E12d: Save of a dispatch form (entry point 10)', () => {
     await save();
     expect(jest.mocked(showAlert).mock.calls.map(([title]) => title)).not.toContain(TITLE);
     expect(flushFormDraft).not.toHaveBeenCalled();
+  });
+
+  it('R5: with no copy on the phone there is no limit: the Save is not refused, and nothing is kept on the phone', async () => {
+    noCopy();
+    await save();
+    expect(jest.mocked(showAlert).mock.calls.map(([title]) => title)).not.toContain(TITLE);
+    expect(flushFormDraft).not.toHaveBeenCalled();
+    expect(await items()).toEqual([]);
   });
 
   // Product P8 is closed (2026-12-09): P2 holds, a dispatch meets the 2-hour limit, so E12c and E12d stand as written.
