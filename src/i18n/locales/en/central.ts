@@ -140,6 +140,7 @@ export const central = {
     signedOutTitle: 'Signed out',
     accountDeletedTitle: 'Your account was deleted',
     cleanupFailed: "Some of {{facility}}'s data couldn't be removed from this phone. Restart the app before someone else uses it.",
+    switchFailedMessage: '{{facility}} is still open and nothing was removed. Try again, or use "Remove from this phone".',
   },
   // Inside a facility: end the association sign-in and the facility on this phone.
   // The dialog's message is signOut.confirmMessage.

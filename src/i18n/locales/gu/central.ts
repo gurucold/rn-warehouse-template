@@ -123,6 +123,7 @@ export const central: Translation<typeof source> = {
     signedOutTitle: 'લૉગઆઉટ થયું',
     accountDeletedTitle: 'તમારું ખાતું કાઢી નાખ્યું', // Draft for the owner's wording review
     cleanupFailed: '{{facility}}નો કેટલોક ડેટા આ ફોનમાંથી કાઢી શકાયો નથી. બીજું કોઈ વાપરે તે પહેલાં ઍપ ફરી શરૂ કરો.',
+    switchFailedMessage: '{{facility}} હજુ ખુલ્લું છે અને કશું કાઢવામાં આવ્યું નથી. ફરી પ્રયાસ કરો, અથવા "આ ફોનમાંથી કાઢી નાખો" વાપરો.',
   },
   phoneSignOut: {
     action: 'આ ફોનમાંથી લૉગઆઉટ કરો',

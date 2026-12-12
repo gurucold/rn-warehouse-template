@@ -96,9 +96,14 @@ export async function clearLanKey(): Promise<void> {
   await SecureStore.deleteItemAsync(LAN_KEY_STORE_KEY).catch(() => {});
 }
 
-/** For tests: back to "not read yet". */
-export function resetLanKeyForTests(): void {
+/** Invalidates the in-memory LAN key cache so the next `loadLanKey()` reads secure storage again. */
+export function invalidateLanKeyCache(): void {
   epoch += 1;
   held = undefined;
   loading = null;
+}
+
+/** For tests: back to "not read yet". */
+export function resetLanKeyForTests(): void {
+  invalidateLanKeyCache();
 }

@@ -113,15 +113,15 @@ import { isCentralLoginConfigured } from '@/config/envConfig';
 import { getFacilityRelease } from '@/config/backendFeatures';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { restoreCentralSession, retryCentralRestoreIfNeeded } from '@/config/centralSession';
-import { leaveFacility, retryStaleFacilityCleanup } from '@/store/operatorSwitch';
+import { retryStaleFacilityCleanup } from '@/store/operatorSwitch';
 import { endSessionKeepingFacility } from '@/store/signInAgain';
 import { recordStoreUnreadableTry, resetStoreUnreadableTries } from '@/config/storeUnreadableTries';
-import { currentFacilityLabel, showFacilityCleanupFailed } from '@/features/account/useAccountActions';
 import { dropAllAlerts, showAlert } from '@/utils/alert';
 import { isNetworkError, isUpgradingAnswer } from '@/utils/serverText';
 import { loadOperatorServer, onOperatorServerChange } from '@/config/operatorServer';
 import { adoptSingleSlot } from '@/features/kept-facilities/adoptSingleSlot';
 import { reconcileKept, sweepKept } from '@/features/kept-facilities/keptFacilities';
+import { leaveForFacilities } from '@/features/kept-facilities/leaveForFacilities';
 import { applyNetReachability, installNetReachability } from '@/config/netReachability';
 import { installConnectionHistory, readConnectionSession } from '@/config/connectionHistory';
 import { startDailyLanCheck } from '@/config/lanCheck';
@@ -962,18 +962,8 @@ function BootstrapApp() {
   if (needsSelection && !centralLogin) return <OperatorServerSelection initial />;
 
   // Central login: leave the facility that cannot be used for My facilities. Nothing is revoked through a server that does not answer.
-  const leaveForFacilities = () => {
-    // Named before the call: the facility is no longer open when it ends.
-    const facility = currentFacilityLabel();
-    void leaveFacility(store.dispatch, { localOnly: true }).then(outcome => {
-      // The facility is left (or its cleanup is reported): the "Update the app" screen has done its part.
-      if (outcome !== 'busy') {
-        clearAppTooOld();
-        clearBackendTooOld();
-      }
-      if (outcome === 'busy') showAlert(translate('auth.server.busyTitle'), translate('central.leave.saveInFlight'));
-      else if (outcome === 'failed') showFacilityCleanupFailed(translate('central.leave.leftTitle', { facility }), facility);
-    });
+  const leaveBack = (keep: boolean) => {
+    void leaveForFacilities(store.dispatch, { keep });
   };
 
   if (appTooOld) {
@@ -985,7 +975,7 @@ function BootstrapApp() {
         {...appTooOld}
         onClose={
           centralLogin
-            ? leaveForFacilities
+            ? () => leaveBack(false)
             : () => setChangingServer(true)
         }
       />
@@ -997,7 +987,7 @@ function BootstrapApp() {
     return changingServer ? (
       <OperatorServerSelection initial onCancel={() => setChangingServer(false)} />
     ) : (
-      <BackendTooOldScreen onClose={centralLogin ? leaveForFacilities : () => setChangingServer(true)} />
+      <BackendTooOldScreen onClose={centralLogin ? () => leaveBack(false) : () => setChangingServer(true)} />
     );
   }
 
@@ -1032,7 +1022,7 @@ function BootstrapApp() {
           centralLogin
             ? // Central login: leave the facility that cannot be reached for My facilities.
               // Nothing is revoked through a server that does not answer.
-            leaveForFacilities
+              () => leaveBack(!storeUnreadable)
             : () => setChangingServer(true)
         }
       />

@@ -87,11 +87,8 @@ export async function eraseKeptFacility(fid: string, options: { revoke: boolean 
     return false;
   }
 
-  if (options.revoke && parkedRefresh) {
-    const baseUrl = entry.server.kind === 'local' ? entry.server.lan : entry.server.origin;
-    if (baseUrl) {
-      void revokeParkedSession(baseUrl, keptConfig?.anonKey, parkedRefresh);
-    }
+  if (options.revoke && parkedRefresh && entry.server.kind !== 'local') {
+    void revokeParkedSession(entry.server.origin, keptConfig?.anonKey, parkedRefresh);
   }
   return true;
 }
