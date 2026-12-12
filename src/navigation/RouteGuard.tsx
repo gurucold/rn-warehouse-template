@@ -23,7 +23,7 @@ import { t as translate } from '@/i18n';
 import { isCentralLoginConfigured } from '@/config/envConfig';
 import { useCentralState } from '@/hooks/useCentralState';
 import { useFacilityCapabilities } from '@/hooks/useCapability';
-import { isKeptOwnerSettled, isKeptPurging, subscribeKeptHold } from '@/features/kept-facilities/keptOwnerHold';
+import { isKeptOwnerSettled, isKeptPurging, subscribeKeptHold } from '@/features/kept-facilities/keptFacilities';
 import {
   CENTRAL_ROUTES,
   CENTRAL_SIGN_IN_ROUTES,

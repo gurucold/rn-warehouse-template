@@ -321,7 +321,7 @@ export function openKeptFacility(origin: string): Promise<'opened' | 'busy' | nu
         if (entry?.state === 'parked') {
           const centralUserId = getCentralState().user?.id ?? null;
           const now = Date.now();
-          if (centralUserId === null || index.owner !== centralUserId || isExpiredEntry(entry.lastOpenedAt, now)) {
+          if (centralUserId === null || index.owner !== centralUserId || now - entry.lastOpenedAt > KEPT_RECORDS_LIMIT_MS) {
             await eraseKeptFacility(entry.fid, { revoke: true });
           } else if (await restoreSignInValues(entry.fid)) {
             invalidateStoredTokenCache();
