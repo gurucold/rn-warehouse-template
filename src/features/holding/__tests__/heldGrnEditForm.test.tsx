@@ -143,7 +143,6 @@ jest.mock('@/config/supabaseConfig', () => {
 jest.mock('expo-image-manipulator', () => ({ SaveFormat: { WEBP: 'webp', JPEG: 'jpeg' }, manipulateAsync: jest.fn() }));
 jest.mock('expo-file-system', () => ({ File: jest.fn() }));
 jest.mock('expo-image-picker', () => ({}));
-jest.mock('@react-native-async-storage/async-storage', () => ({}));
 jest.mock('expo-crypto', () => {
   const { createHash, randomUUID } = jest.requireActual('node:crypto');
   return {

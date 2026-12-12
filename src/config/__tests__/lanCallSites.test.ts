@@ -143,6 +143,9 @@ describe('the places the host is rewritten', () => {
         // `fetch(uri)` of a photo file on the phone
         'src/features/dispatch/services/dispatchImageService.ts: const response = await fetch(uri);',
         'src/features/grn/services/imageUploadService.ts: const response = await fetch(uri);',
+        // WH-543 Q12 / erase: cross-facility kept-session checks and parked-token revocation target each kept facility's own URL, not the active transport
+        'src/features/kept-facilities/keptCheck.ts: const response = await fetch(url, { ...init, signal: controller.signal });',
+        "src/features/kept-facilities/keptErase.ts: await fetch(`${baseUrl.replace(/\\/$/, '')}/rest/v1/rpc/logout_session`, {",
         // a callback named fetch, not the network
         'src/features/reports/useReportQuery.ts: const result = await fetch();',
       ].sort()

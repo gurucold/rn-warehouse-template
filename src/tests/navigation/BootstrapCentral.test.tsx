@@ -16,6 +16,7 @@ import { applyNetReachability, installNetReachability } from '@/config/netReacha
 import { startDailyLanCheck } from '@/config/lanCheck';
 import { installConnectionHistory, readConnectionSession } from '@/config/connectionHistory';
 import { leaveFacility, retryStaleFacilityCleanup } from '@/store/operatorSwitch';
+import { switchKeepingFacility } from '@/features/kept-facilities/keptFacilities';
 import { useRootRouteGuard } from '@/navigation/RouteGuard';
 import { store } from '@/store';
 import { initializeAuth } from '@/store/slices/authSlice';
@@ -30,6 +31,9 @@ jest.mock('@/config/centralSession', () => ({
 jest.mock('@/store/operatorSwitch', () => ({
   leaveFacility: jest.fn(async () => 'left'),
   retryStaleFacilityCleanup: jest.fn(async () => true),
+}));
+jest.mock('@/features/kept-facilities/keptFacilities', () => ({
+  switchKeepingFacility: jest.fn(async () => 'left'),
 }));
 
 const mockDispatch = jest.fn(() => ({ unwrap: async () => ({}) }));
@@ -73,7 +77,7 @@ jest.mock('expo-router', () => {
     ThemeProvider: ({ children }: { children: React.ReactNode }) => children,
   };
 });
-jest.mock('@/lib/queryClient', () => ({ queryClient: {} }));
+jest.mock('@/lib/queryClient', () => ({ queryClient: { isMutating: () => 0 } }));
 jest.mock('@/config/sentryConfig', () => ({
   initializeSentry: jest.fn(), captureException: jest.fn(), captureMessage: jest.fn(), Sentry: { wrap: (c: unknown) => c },
 }));
@@ -257,8 +261,8 @@ describe('the chosen facility cannot be reached', () => {
     await start();
     on('ConfigError');
     await changeServer();
-    expect(leaveFacility).toHaveBeenCalledTimes(1);
-    expect(leaveFacility).toHaveBeenCalledWith(store.dispatch, { localOnly: true });
+    expect(switchKeepingFacility).toHaveBeenCalledTimes(1);
+    expect(switchKeepingFacility).toHaveBeenCalledWith(store.dispatch);
     off('ServerSelection');
   });
 });

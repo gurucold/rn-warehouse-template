@@ -47,6 +47,8 @@ export function resetEnv() {
   env.appState = 'active';
   env.reachable = true;
   (AppState as unknown as { currentState: string }).currentState = 'active';
+  // Screen suites that call resetEnv() without bootPhone()/initUnsent() never start the work clock; unblock syncEngine immediately (initUnsent/startWorkClock clears this if called).
+  (require('@/features/unsent/workClock') as typeof import('@/features/unsent/workClock')).noteWorkClockFailed();
 }
 
 /** The phone loses or regains its connection; the app's listeners are told, as NetInfo does. */

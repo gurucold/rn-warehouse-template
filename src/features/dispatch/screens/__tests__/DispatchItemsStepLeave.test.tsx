@@ -14,7 +14,7 @@ import { router } from 'expo-router';
 import { getTokens, space } from '@/theme/tokens';
 import { showAlert } from '@/utils/alert';
 import { installHardwareBack } from '@/tests/helpers/hardwareBack';
-import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
+import { getGRNDetailById, getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
 import type { DispatchItemData, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
 import { DispatchItemsStep } from '../DispatchItemsStep';
 import DispatchFormStep2 from '../../../../../app/dispatch-form/step2';
@@ -171,7 +171,7 @@ jest.mock('@/features/dispatch/components/ChooseGoodsSheet', () => ({
     return null;
   },
 }));
-jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
+jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailById: jest.fn(), getGRNDetailByNumber: jest.fn() }));
 jest.mock('@/services/orderEffects', () => ({
   previewCreateDispatch: jest.fn(async () => null),
   previewUpdateDispatch: jest.fn(async () => null),
@@ -246,7 +246,7 @@ beforeEach(() => {
     if (name === 'keyboardDidHide') hideHandlers.push(handler);
     return { remove: jest.fn() };
   }) as never);
-  jest.mocked(getGRNDetailByNumber).mockImplementation(async () => {
+  const detailAnswer = async () => {
     const line = mockForm.items[0] ?? saved();
     return {
       success: true,
@@ -258,7 +258,9 @@ beforeEach(() => {
         ],
       },
     } as unknown as Awaited<ReturnType<typeof getGRNDetailByNumber>>;
-  });
+  };
+  jest.mocked(getGRNDetailById).mockImplementation(detailAnswer);
+  jest.mocked(getGRNDetailByNumber).mockImplementation(detailAnswer);
 });
 afterEach(() => {
   back.restore();

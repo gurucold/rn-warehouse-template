@@ -171,6 +171,12 @@ const ALLOWED: Record<string, { why: string; clearedBy?: readonly string[] }> = 
   'src/features/invoice/utils/invoiceFormOrigin.ts': {
     why: "origin, pending: the GRN a new invoice form was opened from (WH-162), an id and a number; cleared by clearInvoiceFormOrigin when the form's layout closes, which a sign-out or a server switch does by unmounting it",
   },
+  'src/features/kept-facilities/keptIndex.ts': {
+    why: "legacy, parked, listeners, writeQueue: phone-level index cache of kept facilities across facility sessions (WH-543); must outlive a single facility session and is updated/erased by keptFacilities/keptErase",
+  },
+  'src/features/kept-facilities/keptOwnerHold.ts': {
+    why: "listeners: central-login owner settle/purge hold flags across facility sessions (WH-543); cleared when owner settle finishes or central sign-out ends",
+  },
 };
 
 function sourceFiles(dir: string): string[] {

@@ -25,6 +25,11 @@ jest.mock('@/hooks/useTheme', () => ({
   useTokens: () => ({ background: { base: 'bg' }, brand: { tint: 'tint' } }),
 }));
 jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => mockCentralOn }));
+jest.mock('@/features/kept-facilities/keptFacilities', () => ({
+  isKeptPurging: () => false,
+  isKeptOwnerSettled: () => true,
+  subscribeKeptHold: () => () => undefined,
+}));
 
 const USER = { id: 'asha', phoneNumber: '919000000001', name: null, createdAt: '' };
 
