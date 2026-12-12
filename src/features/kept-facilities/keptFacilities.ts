@@ -122,24 +122,26 @@ export async function reconcileKept(): Promise<void> {
  * Removes parked entries that have not been opened for more than 30 days (or whose clock was set back past tolerance),
  * and retries any entry left in state `erasing`. Open entries are never swept (contract §6, §15.11). Never throws.
  */
-export async function sweepKept(now: number = Date.now()): Promise<void> {
-  try {
-    const index = await loadKept();
-    if (index === 'unreadable') return;
+export function sweepKept(now: number = Date.now()): Promise<void> {
+  return runInKeptQueue(async () => {
+    try {
+      const index = await loadKept();
+      if (index === 'unreadable') return;
 
-    for (const entry of index.entries) {
-      if (entry.state === 'erasing') {
-        await eraseKeptFacility(entry.fid, { revoke: false });
-        continue;
+      for (const entry of index.entries) {
+        if (entry.state === 'erasing') {
+          await eraseKeptFacility(entry.fid, { revoke: false });
+          continue;
+        }
+        if (entry.state !== 'parked') continue;
+        if (isExpiredEntry(entry.lastOpenedAt, now)) {
+          await eraseKeptFacility(entry.fid, { revoke: true });
+        }
       }
-      if (entry.state !== 'parked') continue;
-      if (isExpiredEntry(entry.lastOpenedAt, now)) {
-        await eraseKeptFacility(entry.fid, { revoke: true });
-      }
+    } catch {
+      // Sweep runs at start and focus; a storage hiccup leaves entries untouched for the next run.
     }
-  } catch {
-    // Sweep runs at start and focus; a storage hiccup leaves entries untouched for the next run.
-  }
+  });
 }
 
 let settleQueue: Promise<void> = Promise.resolve();
@@ -315,7 +317,13 @@ export async function switchKeepingFacility(
 export function openKeptFacility(origin: string): Promise<'opened' | 'busy' | null> {
   return runInKeptQueue(async () => {
     /* eslint-disable @typescript-eslint/no-require-imports -- lazy require keeps keptFacilities lightweight for centralSession tests */
-    const { beginOperatorSwitch, endOperatorSwitch, invalidateStoredTokenCache, resetSupabaseClient } = require('@/config/supabaseConfig') as typeof supabaseConfigModule;
+    const {
+      beginOperatorSwitch,
+      clearPendingEnrollment,
+      endOperatorSwitch,
+      invalidateStoredTokenCache,
+      resetSupabaseClient,
+    } = require('@/config/supabaseConfig') as typeof supabaseConfigModule;
     const { invalidateLanKeyCache } = require('@/config/lanKey') as typeof lanKeyModule;
     /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -330,9 +338,11 @@ export function openKeptFacility(origin: string): Promise<'opened' | 'busy' | nu
         if (entry?.state === 'parked') {
           const centralUserId = getCentralState().user?.id ?? null;
           const now = Date.now();
-          if (centralUserId === null || index.owner !== centralUserId || now - entry.lastOpenedAt > KEPT_RECORDS_LIMIT_MS) {
+          if (centralUserId === null || index.owner !== centralUserId || isExpiredEntry(entry.lastOpenedAt, now)) {
             await eraseKeptFacility(entry.fid, { revoke: true });
           } else {
+            setCentralState({ facilitySmsOrigin: null, pendingLink: null });
+            await clearPendingEnrollment?.().catch(() => undefined);
             resetSupabaseClient?.();
             if (await restoreSignInValues(entry.fid)) {
               invalidateStoredTokenCache();

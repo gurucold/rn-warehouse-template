@@ -13,6 +13,7 @@ const REFRESH_TOKEN_KEY = 'secure_refresh_token';
 const TOKEN_EXPIRES_KEY = 'secure_token_expires';
 const OPERATOR_IDENTITY_KEY = 'secure_operator_identity';
 const CACHED_PROFILE_KEY = 'cached_user_profile';
+const SIGNED_OUT_KEY = 'secure_signed_out';
 
 export const LIVE_SIGNIN_KEYS = [
   AUTH_TOKEN_KEY,
@@ -107,6 +108,14 @@ export async function restoreSignInValues(fid: string): Promise<boolean> {
 
   try {
     for (const key of RESTORE_ORDER) {
+      if (key === OPERATOR_IDENTITY_KEY) {
+        // Clear any leftover sign-out marker before committing OPERATOR_IDENTITY so readStoredToken does not wipe the restored session.
+        try {
+          await SecureStore.deleteItemAsync(SIGNED_OUT_KEY);
+        } catch {
+          await SecureStore.setItemAsync(SIGNED_OUT_KEY, '');
+        }
+      }
       const value = snapshot.get(key) ?? null;
       if (value !== null) {
         await SecureStore.setItemAsync(key, value);

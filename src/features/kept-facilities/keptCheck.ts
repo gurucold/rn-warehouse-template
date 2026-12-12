@@ -5,8 +5,10 @@
  */
 import NetInfo from '@react-native-community/netinfo';
 import * as SecureStore from 'expo-secure-store';
+import { httpOrigin, validatePublicConfig } from '@/config/bootstrapValidation';
 import { isGatewayKeyRejection } from '@/config/gatewayRejection';
 import { readOfflineStart, rememberOfflineStart } from '@/config/offlineStart';
+import type { OperatorServer } from '@/config/operatorServer';
 import { isDefinitiveRefreshException, isDefinitiveRefreshRejection } from '@/config/supabaseConfig';
 import type { PublicConfig } from '@/services/configService';
 import { eraseKeptFacility, runInKeptQueue } from './keptFacilities';
@@ -29,7 +31,7 @@ type RefreshAttempt =
   | { kind: 'no_answer' }
   | { kind: 'transient' };
 
-async function fetchJsonWithTimeout(url: string, init: RequestInit): Promise<{ status: number; ok: boolean; body: unknown } | 'no_answer'> {
+async function fetchJsonWithTimeout(url: string, init: RequestInit): Promise<{ status: number; ok: boolean; url: string; body: unknown } | 'no_answer'> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
   if (typeof (timer as { unref?: () => void }).unref === 'function') {
@@ -43,7 +45,7 @@ async function fetchJsonWithTimeout(url: string, init: RequestInit): Promise<{ s
     } catch {
       body = null;
     }
-    return { status: response.status, ok: response.ok, body };
+    return { status: response.status, ok: response.ok, url: response.url ?? '', body };
   } catch {
     return 'no_answer';
   } finally {
@@ -87,24 +89,30 @@ async function sendRefresh(supabaseUrl: string, anonKey: string, refreshToken: s
   return { kind: 'transient' };
 }
 
-async function fetchPublicConfigForRotation(origin: string): Promise<PublicConfig | null> {
-  const url = `${origin.replace(/\/$/, '')}/functions/v1/get-public-config`;
-  const result = await fetchJsonWithTimeout(url, { method: 'GET' });
-  if (result === 'no_answer' || !result.ok) return null;
-  if (typeof result.body !== 'object' || result.body === null) return null;
-  const envelope = result.body as { success?: unknown; data?: unknown };
-  const data = envelope.success === true ? envelope.data : result.body;
-  if (typeof data !== 'object' || data === null) return null;
-  const candidate = data as Partial<PublicConfig>;
-  if (
-    typeof candidate.supabaseUrl !== 'string' ||
-    typeof candidate.anonKey !== 'string' ||
-    typeof candidate.capabilities !== 'object' ||
-    candidate.capabilities === null
-  ) {
+async function fetchPublicConfigForRotation(
+  server: Pick<OperatorServer, 'origin' | 'instanceId'>
+): Promise<PublicConfig | null> {
+  let origin: string;
+  try {
+    origin = httpOrigin(server.origin);
+  } catch {
     return null;
   }
-  return candidate as PublicConfig;
+  const url = `${origin}/functions/v1/get-public-config`;
+  const result = await fetchJsonWithTimeout(url, { method: 'GET', redirect: 'error' });
+  if (result === 'no_answer' || !result.ok) return null;
+  if (result.url && !result.url.startsWith(`${origin}/`)) return null;
+  try {
+    const validated = validatePublicConfig(result.body, origin);
+    if (validated.instanceId !== server.instanceId) return null;
+    if (validated.canonicalOrigin !== origin) return null;
+    if (!validated.capabilities || typeof validated.capabilities !== 'object' || Array.isArray(validated.capabilities)) {
+      return null;
+    }
+    return validated;
+  } catch {
+    return null;
+  }
 }
 
 async function saveAcceptedCheck(fid: string, outcome: Extract<RefreshAttempt, { kind: 'ok' }>, now: number): Promise<boolean> {
@@ -144,7 +152,7 @@ async function checkOneEntry(entry: KeptEntry, now: number): Promise<void> {
   if (attempt.kind === 'no_answer') {
     attempt = await sendRefresh(keptConfig.supabaseUrl, keptConfig.anonKey, parkedRefresh);
   } else if (attempt.kind === 'key_rejected') {
-    const rotated = await fetchPublicConfigForRotation(entry.server.origin);
+    const rotated = await fetchPublicConfigForRotation(entry.server);
     if (rotated) {
       await rememberOfflineStart(entry.server, rotated);
       attempt = await sendRefresh(rotated.supabaseUrl, rotated.anonKey, parkedRefresh);

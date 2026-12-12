@@ -403,8 +403,10 @@ the phone for up to 30 days before returning to My facilities (or falling back t
 facility when it cannot be kept; if parking fails, the facility stays open and shows
 `central.leave.switchFailedMessage`). "Remove from this phone" runs `leaveFacility`, revoking the
 facility's refresh token when possible, erasing its kept records (`eraseKeptFacility`), and
-ending with no selected server. "Sign out of this phone" signs out of that facility only and returns
-to My facilities. "Delete account" in Settings deletes the profile at that facility (as
+ending with no selected server. "Sign out of this phone" runs `signOutEverywhere`, ending both
+the association sign-in and the open and every kept facility's session on this phone (revoking them,
+removing every facility's kept records with `eraseAllKept`, and clearing the kept owner) before
+returning to central sign-in. "Delete account" in Settings deletes the profile at that facility (as
 before), takes the facility off the person's list and leaves through the same cleanup, so My
 facilities cannot open it again and file a new access request: before the deletion is
 dispatched (the facility session empties the store the moment it starts) the start-up skip is
