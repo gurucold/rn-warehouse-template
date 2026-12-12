@@ -290,17 +290,18 @@ export async function getCustomerActivityDetail(
     // Map recent dispatches
     const recentDispatches: RecentDispatchPreview[] = (
       responseData?.recent_dispatches ?? []
-    ).map((dispatch: any) => {
-      const canOpen = typeof dispatch === 'object' && dispatch !== null
-        ? (dispatch as Record<string, unknown>).can_open
-        : undefined;
+    ).map((dispatch: unknown) => {
+      const row = typeof dispatch === 'object' && dispatch !== null
+        ? (dispatch as Record<string, unknown>)
+        : {};
+      const canOpen = row.can_open;
       return {
-        dispatch_id: dispatch.dispatch_id,
-        dispatch_no: dispatch.dispatch_no,
-        dispatch_date: dispatch.dispatch_date,
-        total_qty: dispatch.total_qty ?? 0,
-        supervisor_name: dispatch.supervisor_name ?? '',
-        packaging: dispatch.packaging, // as sent: null means the lots differ, absent means an older server
+        dispatch_id: typeof row.dispatch_id === 'string' ? row.dispatch_id : '',
+        dispatch_no: typeof row.dispatch_no === 'string' ? row.dispatch_no : '',
+        dispatch_date: typeof row.dispatch_date === 'string' ? row.dispatch_date : '',
+        total_qty: typeof row.total_qty === 'number' ? row.total_qty : 0,
+        supervisor_name: typeof row.supervisor_name === 'string' ? row.supervisor_name : '',
+        packaging: typeof row.packaging === 'string' || row.packaging === null ? row.packaging : undefined, // as sent: null means the lots differ, absent means an older server
         ...(typeof canOpen === 'boolean' ? { can_open: canOpen } : {}),
       };
     });
