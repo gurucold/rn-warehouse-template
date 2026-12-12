@@ -1,7 +1,8 @@
 /**
- * The index of kept facilities (WH-543), AsyncStorage `kept_facilities_v1`; no secret in it. Slice 1 only reads it:
- * `loadKept` fills a cache that `isKept` answers from, and `subscribeKept` listeners run when that cache changes.
- * An index that cannot be read is "unreadable": nothing is opened or erased for it, and loading never rewrites it.
+ * The index of kept facilities (WH-543), AsyncStorage `kept_facilities_v1`; no secret in it.
+ * `loadKept` and writer updates fill a cache that `isKept` and `legacyFid` answer from, and `subscribeKept` listeners
+ * run when the parked set changes. An index that cannot be read is "unreadable": nothing is opened or erased for it,
+ * and loading or updating never rewrites it.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { OperatorServer } from '@/config/operatorServer';
@@ -58,32 +59,91 @@ function parse(text: string): KeptIndex | null {
   return { owner: value.owner, entries };
 }
 
+let legacy: string | null = null;
 let parked = new Set<string>();
 const listeners = new Set<() => void>();
 
-function setParked(next: Set<string>): void {
+function applyCache(index: KeptIndex | null): void {
+  legacy = index?.entries.find((entry) => entry.legacyFiles === true)?.fid ?? null;
+  const next = index
+    ? new Set(index.entries.filter((entry) => entry.state === 'parked').map((entry) => entry.server.origin))
+    : new Set<string>();
   const same = next.size === parked.size && [...next].every((origin) => parked.has(origin));
   parked = next;
   if (same) return;
   for (const listener of [...listeners]) listener();
 }
 
-/** The index as stored; `{ owner: null, entries: [] }` when none was ever written; 'unreadable' when it cannot be read. */
-export async function loadKept(): Promise<KeptIndex | 'unreadable'> {
+async function readRaw(): Promise<KeptIndex | 'unreadable'> {
   let text: string | null;
   try {
     text = await AsyncStorage.getItem(KEPT_INDEX_KEY);
   } catch {
-    setParked(new Set());
+    applyCache(null);
     return 'unreadable';
   }
   const index = text === null ? { owner: null, entries: [] } : parse(text);
   if (!index) {
-    setParked(new Set());
+    applyCache(null);
     return 'unreadable';
   }
-  setParked(new Set(index.entries.filter((entry) => entry.state === 'parked').map((entry) => entry.server.origin)));
+  applyCache(index);
   return index;
+}
+
+// One change at a time: a read-modify-write of the index must not interleave with another.
+let writeQueue: Promise<unknown> = Promise.resolve();
+function serializeWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writeQueue.then(operation, operation);
+  writeQueue = result.catch(() => undefined);
+  return result;
+}
+
+/** The index as stored; `{ owner: null, entries: [] }` when none was ever written; 'unreadable' when it cannot be read. */
+export function loadKept(): Promise<KeptIndex | 'unreadable'> {
+  return readRaw();
+}
+
+/**
+ * Runs `transform` on the latest index through the single writer queue. Does nothing when the index is unreadable or
+ * `transform` returns `null`. Propagates storage write errors so callers (such as parking) can treat a failed write
+ * as a failed switch.
+ */
+export function updateKept(transform: (current: KeptIndex) => KeptIndex | null): Promise<KeptIndex | 'unreadable'> {
+  return serializeWrite(async () => {
+    const current = await readRaw();
+    if (current === 'unreadable') return 'unreadable';
+    const next = transform(current);
+    if (!next) return current;
+    await AsyncStorage.setItem(KEPT_INDEX_KEY, JSON.stringify(next));
+    applyCache(next);
+    return next;
+  });
+}
+
+/** Removes the `legacyFiles` flag from `fid`'s entry without removing the entry. Never throws. */
+export async function clearLegacyFiles(fid: string): Promise<void> {
+  try {
+    await updateKept((current) => {
+      if (!current.entries.some((entry) => entry.fid === fid && entry.legacyFiles === true)) return null;
+      return {
+        ...current,
+        entries: current.entries.map((entry) => {
+          if (entry.fid !== fid || entry.legacyFiles !== true) return entry;
+          const nextEntry: KeptEntry = { ...entry };
+          delete nextEntry.legacyFiles;
+          return nextEntry;
+        }),
+      };
+    });
+  } catch {
+    // Clearing the legacy marker must not break copy cleanup; the next load or reload ignores the absent files.
+  }
+}
+
+/** The fid of the entry using the single-slot layout, as of the last load or write; null before the first load or when unreadable. */
+export function legacyFid(): string | null {
+  return legacy;
 }
 
 /** True only for a parked facility, as of the last `loadKept`; false before the first one. */
@@ -91,7 +151,7 @@ export function isKept(origin: string): boolean {
   return parked.has(origin);
 }
 
-/** Runs the listener when the set of parked facilities changes after a load. Returns the unsubscribe. */
+/** Runs the listener when the set of parked facilities changes after a load or write. Returns the unsubscribe. */
 export function subscribeKept(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

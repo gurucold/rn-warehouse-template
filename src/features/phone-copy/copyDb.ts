@@ -1,14 +1,25 @@
 /**
- * The one open handle of the phone copy (WH-298, contract 4.2 and 4.3): opens the copy of the current session, erases
- * a copy that belongs to another session, another schema or can never be read, and erases it with the session. A read or
- * open that merely failed erases nothing (WH-355): it throws, and the engine tries again.
+ * The one open handle of the phone copy (WH-298, WH-543): opens the copy of the current session using its facility's
+ * own file, key and photo folder (or the adopted single-slot files when marked `legacyFiles`), erases a copy that belongs
+ * to another session, another schema or can never be read, and erases or closes it with the session. A read or open
+ * that merely failed erases nothing (WH-355): it throws, and the engine tries again.
  *
  * A copy belongs to one server and one person (the scope, getSessionCacheScope). It is never read for another scope.
  */
+import { getActiveOperatorServer, loadOperatorServer } from '@/config/operatorServer';
+import { facilitySlotId, fidOfScope } from '@/features/kept-facilities/facilitySlot';
+import { clearLegacyFiles, legacyFid, loadKept } from '@/features/kept-facilities/keptIndex';
 import { createLogger } from '@/utils/logger';
-import { COPY_FILE, deleteCopyFile, openExpoDriver, type CopyDriver } from './copyDriver';
-import { forgetCopyKey, loadCopyKey, makeCopyKey, type CopyKey } from './copyKey';
-import { erasePhotoFolder } from './photoFolder';
+import { LEGACY_COPY_FILE, copyFileOf, deleteCopyFile, openExpoDriver, type CopyDriver } from './copyDriver';
+import {
+  forgetCopyKey,
+  forgetLegacyCopyKey,
+  loadCopyKey,
+  loadLegacyCopyKey,
+  makeCopyKey,
+  type CopyKey,
+} from './copyKey';
+import { eraseLegacyPhotoFiles, erasePhotoFolder } from './photoFolder';
 import { SCHEMA_VERSION, createSchema } from './copySchema';
 import { resetCopyKeyReadTries } from './copyKeyReadTries';
 import { resetSyncSnapshot } from './syncStore';
@@ -19,7 +30,7 @@ const holder = {
   handle: null as CopyDriver | null,
   scope: null as string | null,
   line: Promise.resolve() as Promise<unknown>,
-  /** Stops the sync engine and waits for its local transaction before an erase (set by syncEngine.ts). */
+  /** Stops the sync engine and waits for its local transaction before an erase or close (set by syncEngine.ts). */
   beforeErase: null as null | (() => Promise<void>),
 };
 
@@ -31,7 +42,7 @@ export class CopyKeyUnreadableError extends Error {
   }
 }
 
-/** Runs one open or erase at a time. */
+/** Runs one open, close or erase at a time. */
 function inTurn<T>(task: () => Promise<T>): Promise<T> {
   const next = holder.line.then(task, task);
   holder.line = next.catch(() => undefined);
@@ -45,13 +56,40 @@ async function closeHandle(): Promise<void> {
   if (handle) await handle.close().catch(() => undefined);
 }
 
-/** File and key gone; nothing open. Never throws. */
-async function removeFiles(): Promise<void> {
+/** Legacy key, file and photos gone; clears legacyFiles marker. Key goes before file. Never throws. */
+async function cleanupLegacy(fid: string): Promise<void> {
+  await forgetLegacyCopyKey();
+  await deleteCopyFile(LEGACY_COPY_FILE);
+  await eraseLegacyPhotoFiles();
+  await clearLegacyFiles(fid);
+}
+
+/** Key, file and photos of `fid` gone. Key goes before file. Never throws. */
+async function removeFacilityFiles(fid: string, isLegacy: boolean): Promise<void> {
+  if (isLegacy) {
+    await cleanupLegacy(fid);
+    return;
+  }
+  await forgetCopyKey(fid);
+  await deleteCopyFile(copyFileOf(fid));
+  await erasePhotoFolder(fid);
+}
+
+/** Resolves the open facility's fid and erases its file, key and photos. Never throws. */
+async function removeOpenFiles(): Promise<void> {
+  const scope = holder.scope;
   await closeHandle();
-  await deleteCopyFile(COPY_FILE);
-  await forgetCopyKey();
-  // The photos kept for this copy go with it.
-  await erasePhotoFolder();
+  const index = await loadKept();
+  let fid = scope ? fidOfScope(scope) : null;
+  if (!fid) {
+    const active = getActiveOperatorServer() ?? (await loadOperatorServer());
+    if (active) fid = facilitySlotId(active);
+  }
+  if (!fid && index !== 'unreadable') {
+    fid = index.entries.find((entry) => entry.state === 'open')?.fid ?? null;
+  }
+  if (!fid) return;
+  await removeFacilityFiles(fid, fid === legacyFid());
 }
 
 async function metaValue(db: CopyDriver, key: string): Promise<string | null> {
@@ -75,12 +113,13 @@ function isUnreadableFile(error: unknown): boolean {
   return /is not a database|disk image is malformed|SQLITE_NOTADB|SQLITE_CORRUPT/i.test(text);
 }
 
-/** A new, empty copy for `scope` with a new key. */
-async function createCopy(scope: string): Promise<CopyDriver> {
+/** A new, empty copy for facility `fid` and `scope` with a new key. */
+async function createCopy(fid: string, scope: string): Promise<CopyDriver> {
   // The new key is written first: when secure storage refuses it, this throws and the old file and key are untouched.
-  const key = await makeCopyKey(scope);
-  await deleteCopyFile(COPY_FILE);
-  const db = await openExpoDriver(COPY_FILE, key.keyHex);
+  const key = await makeCopyKey(fid, scope);
+  const fileName = copyFileOf(fid);
+  await deleteCopyFile(fileName);
+  const db = await openExpoDriver(fileName, key.keyHex);
   try {
     await writeEmptyCopy(db, scope);
   } catch (error) {
@@ -94,10 +133,10 @@ async function createCopy(scope: string): Promise<CopyDriver> {
  * The existing copy when its key opens it and it is this scope's and this schema's. Null (closed) when it is another's,
  * of another schema, or can never be read. Throws (closed) when it could not be opened or read this time.
  */
-async function openExisting(key: CopyKey, scope: string): Promise<CopyDriver | null> {
+async function openExisting(fileName: string, key: CopyKey, scope: string): Promise<CopyDriver | null> {
   let db: CopyDriver | null = null;
   try {
-    db = await openExpoDriver(COPY_FILE, key.keyHex);
+    db = await openExpoDriver(fileName, key.keyHex);
     const hasMeta = await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'");
     if (hasMeta.length === 0) {
       // A file the key opens but that has no copy in it (made and left before its schema was written).
@@ -131,16 +170,24 @@ export function openCopy(scope: string): Promise<CopyDriver> {
   return inTurn(async () => {
     if (holder.handle && holder.scope === scope) return holder.handle;
     await closeHandle();
+    const fid = fidOfScope(scope);
+    if (!fid) throw new Error('Invalid phone copy scope');
+    await loadKept();
+    const isLegacy = fid === legacyFid();
     let key: CopyKey | null;
     try {
-      key = await loadCopyKey();
+      key = isLegacy ? await loadLegacyCopyKey() : await loadCopyKey(fid);
     } catch {
       throw new CopyKeyUnreadableError();
     }
     // Secure storage answered: the count of failed key reads (WH-365) goes.
     void resetCopyKeyReadTries();
-    let db = key?.scope === scope ? await openExisting(key, scope) : null;
-    db ??= await createCopy(scope);
+    const fileName = isLegacy ? LEGACY_COPY_FILE : copyFileOf(fid);
+    let db = key?.scope === scope ? await openExisting(fileName, key, scope) : null;
+    if (!db) {
+      db = await createCopy(fid, scope);
+      if (isLegacy) await cleanupLegacy(fid);
+    }
     holder.handle = db;
     holder.scope = scope;
     return db;
@@ -152,15 +199,25 @@ export function currentCopy(): CopyDriver | null {
   return holder.handle;
 }
 
+/** The scope of the open copy, if any. */
+export function currentCopyScope(): string | null {
+  return holder.scope;
+}
+
 /**
  * Erases the copy while the engine goes on with a new one (a server-ordered full reload): file and key gone, a new
  * empty copy for the same scope with a new key. The engine calls it between its own transactions.
  */
 export function replaceWithEmptyCopy(scope: string): Promise<CopyDriver> {
   return inTurn(async () => {
+    const fid = fidOfScope(scope);
+    if (!fid) throw new Error('Invalid phone copy scope');
+    await loadKept();
+    const isLegacy = fid === legacyFid();
     // The old copy goes only once a new key is stored (createCopy), so a failed key write leaves it as it was.
     await closeHandle();
-    const db = await createCopy(scope);
+    const db = await createCopy(fid, scope);
+    if (isLegacy) await cleanupLegacy(fid);
     holder.handle = db;
     holder.scope = scope;
     return db;
@@ -169,7 +226,7 @@ export function replaceWithEmptyCopy(scope: string): Promise<CopyDriver> {
 
 /** Erase without stopping the engine (it has stopped itself, or never ran). Never throws. */
 export function eraseCopyFiles(): Promise<void> {
-  return inTurn(removeFiles).catch(() => undefined);
+  return inTurn(removeOpenFiles).catch(() => undefined);
 }
 
 /** Set by the engine: what has to stop before the file goes. */
@@ -189,5 +246,37 @@ export async function eraseCopy(): Promise<void> {
     // The erase goes on: the engine checks the file it writes to before every transaction.
   }
   await eraseCopyFiles();
+  resetSyncSnapshot();
+}
+
+/** Erases a kept facility's copy file, key and photo folder (key before file). Never throws. */
+export function eraseCopyOf(fid: string): Promise<void> {
+  return inTurn(async () => {
+    if (holder.scope && fidOfScope(holder.scope) === fid) await closeHandle();
+    await loadKept();
+    await removeFacilityFiles(fid, fid === legacyFid());
+  }).catch(() => undefined);
+}
+
+/** Erases any un-adopted single-slot copy (key, then `phone-copy.db`, then direct files in `phone-copy-photos/`). Never throws. */
+export function eraseLegacyCopy(): Promise<void> {
+  return inTurn(async () => {
+    await forgetLegacyCopyKey();
+    await deleteCopyFile(LEGACY_COPY_FILE);
+    await eraseLegacyPhotoFiles();
+  }).catch(() => undefined);
+}
+
+/**
+ * Closes the open copy handle without erasing its file, key or photos (for switching facility while keeping records).
+ * Stops the engine and resets the published copy snapshot. Never throws.
+ */
+export async function closeCopy(): Promise<void> {
+  try {
+    await holder.beforeErase?.();
+  } catch {
+    // The close goes on.
+  }
+  await inTurn(closeHandle).catch(() => undefined);
   resetSyncSnapshot();
 }

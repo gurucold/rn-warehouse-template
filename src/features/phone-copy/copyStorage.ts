@@ -4,7 +4,7 @@
  */
 import { File, Paths } from 'expo-file-system';
 import { localizeDigits } from '@/i18n/language';
-import { COPY_FILE, fileUri } from './copyDriver';
+import { LEGACY_COPY_FILE, fileUri } from './copyDriver';
 
 export const LOW_STORAGE_BYTES = 500_000_000;
 
@@ -19,7 +19,7 @@ function fileSize(path: string): number {
 
 /** The copy's size (the file and its -wal) and the free space on the phone; null for what cannot be read. */
 export function readCopyStorage(databasePath: string | null): { copyBytes: number | null; freeBytes: number | null } {
-  const base = databasePath ?? COPY_FILE;
+  const base = databasePath ?? LEGACY_COPY_FILE;
   let freeBytes: number | null;
   try {
     const free = Paths.availableDiskSpace;

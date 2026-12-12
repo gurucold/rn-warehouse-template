@@ -13,16 +13,15 @@ export interface CopyKey {
   keyHex: string;
 }
 
-const KEY_NAME = 'secure_phone_copy_key';
+const LEGACY_KEY_NAME = 'secure_phone_copy_key';
+const KEY_PREFIX = 'secure_phone_copy_key.';
+
+const keyNameFor = (fid: string): string => `${KEY_PREFIX}${fid}`;
 
 const toHex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 
-/**
- * The kept key; null when secure storage answered and holds none that can be used. Throws when secure storage could not
- * be read: that says nothing about the key, and the copy must not be replaced for it (WH-355).
- */
-export async function loadCopyKey(): Promise<CopyKey | null> {
-  const raw = await SecureStore.getItemAsync(KEY_NAME);
+async function loadKeyByName(keyName: string): Promise<CopyKey | null> {
+  const raw = await SecureStore.getItemAsync(keyName);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<CopyKey> | null;
@@ -34,20 +33,42 @@ export async function loadCopyKey(): Promise<CopyKey | null> {
   }
 }
 
-/** Makes a new key for `scope`, replacing any earlier one. */
-export async function makeCopyKey(scope: string): Promise<CopyKey> {
+async function forgetKeyByName(keyName: string): Promise<void> {
+  try {
+    await SecureStore.deleteItemAsync(keyName);
+  } catch {
+    // A key that cannot be removed opens nothing: the file it belonged to is deleted first.
+  }
+}
+
+/**
+ * The kept key of facility `fid`; null when secure storage answered and holds none that can be used. Throws when secure
+ * storage could not be read: that says nothing about the key, and the copy must not be replaced for it (WH-355).
+ */
+export function loadCopyKey(fid: string): Promise<CopyKey | null> {
+  return loadKeyByName(keyNameFor(fid));
+}
+
+/** Reads the single-slot key used by an install from before per-facility copies. */
+export function loadLegacyCopyKey(): Promise<CopyKey | null> {
+  return loadKeyByName(LEGACY_KEY_NAME);
+}
+
+/** Makes a new key for facility `fid` and `scope`, replacing any earlier one for `fid`. */
+export async function makeCopyKey(fid: string, scope: string): Promise<CopyKey> {
   const key: CopyKey = { scope, keyHex: toHex(await getRandomBytesAsync(32)) };
-  await SecureStore.setItemAsync(KEY_NAME, JSON.stringify(key), {
+  await SecureStore.setItemAsync(keyNameFor(fid), JSON.stringify(key), {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
   return key;
 }
 
-/** Never throws. */
-export async function forgetCopyKey(): Promise<void> {
-  try {
-    await SecureStore.deleteItemAsync(KEY_NAME);
-  } catch {
-    // A key that cannot be removed opens nothing: the file it belonged to is deleted first.
-  }
+/** Removes facility `fid`'s copy key. Never throws. */
+export function forgetCopyKey(fid: string): Promise<void> {
+  return forgetKeyByName(keyNameFor(fid));
+}
+
+/** Removes the single-slot copy key. Never throws. */
+export function forgetLegacyCopyKey(): Promise<void> {
+  return forgetKeyByName(LEGACY_KEY_NAME);
 }
