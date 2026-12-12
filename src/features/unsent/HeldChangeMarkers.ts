@@ -6,8 +6,6 @@
 import { t as tr } from '@/i18n';
 import { heldValueText, type HeldGrn } from './heldChanges';
 
-export { useHeldLotNote } from './useHeldLotNote';
-
 /**
  * The strip's sentence (7.11h): lines added or removed give `heldChangeGeneral`; otherwise each field with its own value, pair by
  * pair joined by ", ", the GRN's fields first, then the lots' in the order of the rows. `heldChangeStrip`'s "{{field}} to {{value}}"
