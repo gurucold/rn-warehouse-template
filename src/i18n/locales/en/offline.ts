@@ -56,6 +56,8 @@ export const offline = {
   },
   limit: {
     title: 'Send your unsent items first',
+    unreadableTitle: "Can't record right now",
+    messageUpdated: 'This phone has not been updated for over 2 hours. Connect to the internet, then you can record more.',
     message: {
       one: '1 item on this phone is not sent, for {{age}}. Connect and send it, then you can record more.',
       other: '{{count}} items on this phone are not sent, the oldest for {{age}}. Connect and send them, then you can record more.',
