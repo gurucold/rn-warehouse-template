@@ -263,6 +263,28 @@ describe('where the toast sits', () => {
   });
 });
 
+const MARGIN_KEYS = [
+  'margin',
+  'marginTop',
+  'marginBottom',
+  'marginLeft',
+  'marginRight',
+  'marginStart',
+  'marginEnd',
+  'marginVertical',
+  'marginHorizontal',
+] as const;
+
+function expectNoNegativeMargins(style: unknown) {
+  const flat = StyleSheet.flatten(style as never) as Record<string, unknown>;
+  for (const key of MARGIN_KEYS) {
+    const value = flat[key];
+    if (value !== undefined) {
+      expect(value).toBeGreaterThanOrEqual(0);
+    }
+  }
+}
+
 describe('the action button', () => {
   it('is at least touchTarget high, and its label is not underlined', async () => {
     await mount();
@@ -271,5 +293,29 @@ describe('the action button', () => {
     expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(touchTarget);
     const label = screen.getByText('Retry');
     expect(StyleSheet.flatten(label.props.style).textDecorationLine).not.toBe('underline');
+  });
+
+  it('action and close buttons meet touch-target size and have no negative margins (WH-530)', async () => {
+    setReader(true);
+    const user = userEvent.setup({ delay: 0, advanceTimers: jest.advanceTimersByTime });
+    const onPress = jest.fn();
+    await mount();
+    await act(() => showToast('Could not load.', { action: { label: 'Retry', onPress } }));
+
+    const actionBtn = screen.getByRole('button', { name: 'Retry' });
+    const actionStyle = StyleSheet.flatten(actionBtn.props.style);
+    expect(actionStyle.minHeight).toBeGreaterThanOrEqual(touchTarget);
+    expect(actionStyle.minWidth).toBeGreaterThanOrEqual(touchTarget);
+    expectNoNegativeMargins(actionBtn.props.style);
+
+    const closeBtn = screen.getByRole('button', { name: 'Close' });
+    const closeStyle = StyleSheet.flatten(closeBtn.props.style);
+    expect(closeStyle.width).toBeGreaterThanOrEqual(touchTarget);
+    expect(closeStyle.height).toBeGreaterThanOrEqual(touchTarget);
+    expectNoNegativeMargins(closeBtn.props.style);
+
+    await user.press(closeBtn);
+    expect(screen.queryByText('Could not load.')).not.toBeOnTheScreen();
+    expect(onPress).not.toHaveBeenCalled();
   });
 });

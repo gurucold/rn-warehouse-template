@@ -239,3 +239,32 @@ describe.each(BRANDS.flatMap(brand => MODES.map(mode => [brand, mode] as const))
     expect(onCard(cell)).toBe(true);
   });
 });
+
+it('logs debug and error paths through createLogger rather than direct console calls (WH-526)', async () => {
+  const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    jest.mocked(OrderService.getAvailableItems).mockRejectedValueOnce(new Error('network down'));
+    jest.mocked(OrderService.searchCustomerItemsForOrder).mockRejectedValueOnce(new Error('search down'));
+
+    await renderBrowser();
+    expect(listedItemIds()).toEqual([]);
+
+    await user.type(searchBox(), 'onion');
+    await advance(250);
+    await waitFor(() => expect(errorSpy.mock.calls.length).toBeGreaterThanOrEqual(2));
+
+    expect(logSpy.mock.calls.length).toBeGreaterThan(0);
+    for (const [msg] of logSpy.mock.calls) {
+      expect(typeof msg).toBe('string');
+      expect(msg).toMatch(/^\[\d{4}-\d{2}-\d{2}T.*\] DEBUG \[ItemCatalogBrowser\] /);
+    }
+    for (const [msg] of errorSpy.mock.calls) {
+      expect(typeof msg).toBe('string');
+      expect(msg).toMatch(/^\[\d{4}-\d{2}-\d{2}T.*\] ERROR \[ItemCatalogBrowser\] /);
+    }
+  } finally {
+    logSpy.mockRestore();
+    errorSpy.mockRestore();
+  }
+});

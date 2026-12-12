@@ -281,6 +281,40 @@ describe('Recent holds still while the hub is open', () => {
     await rerender();
     expect(sections()[0]).toEqual(['Recent', ['Invoice history']]);
   });
+
+  it('freezes Recent outside render without setState-during-render warnings and clears held on tab leave across visits (WH-528)', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const nowSpy = jest.spyOn(Date, 'now');
+    try {
+      const user = userEvent.setup({ delay: 0 });
+      signIn('staff', { recent: ['stock-aging'] });
+      await render(<ReportsScreen />);
+      expect(sections()[0]).toEqual(['Recent', ['Stock aging']]);
+
+      // Opening a report freezes the Recent list at that moment.
+      nowSpy.mockReturnValue(1_000_000);
+      await user.press(target(section('movement'), OPEN_GRN));
+      await rerender();
+      expect(sections()[0]).toEqual(['Recent', ['Stock aging']]);
+
+      // Leaving to another tab clears `held` so returning shows fresh Recent items.
+      await leaveAndReturn();
+      expect(sections()[0]).toEqual(['Recent', ['GRN activity', 'Stock aging']]);
+
+      // Opening a second report freezes the fresh list (not the stale list from the first visit).
+      nowSpy.mockReturnValue(1_001_000);
+      await user.press(target(section('financial'), /^Invoice history\. /));
+      await rerender();
+      expect(sections()[0]).toEqual(['Recent', ['GRN activity', 'Stock aging']]);
+
+      await leaveAndReturn();
+      expect(sections()[0]).toEqual(['Recent', ['Invoice history', 'GRN activity', 'Stock aging']]);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
 });
 
 describe('the Settings cog', () => {

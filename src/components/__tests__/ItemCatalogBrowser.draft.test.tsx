@@ -516,6 +516,7 @@ describe('Add waits for the server', () => {
     onAddItems.mockRejectedValueOnce(new Error('fictional failure'));
     await pressAdd();
     expect(logged).toHaveBeenCalled();
+    expect(logged.mock.calls.every(([msg]) => typeof msg === 'string' && /^\[\d{4}-\d{2}-\d{2}T.*\] ERROR \[ItemCatalogBrowser\] /.test(msg))).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     expect(addButton()).toHaveTextContent('Add (1)', { exact: true });
     expect(reasonOf('lot-b')).toHaveTextContent('Not saved. Check your connection and try again.', { exact: true });
