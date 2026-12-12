@@ -17,7 +17,7 @@ import { startSendEngine } from './sendEngine';
 import { getUnsentDb, unsentFileExists } from './unsentDb';
 import { allItems, onUnsentChange, sweepOrphanFormFiles, UNSENT_STATES, type ItemRow } from './unsentRows';
 import { cannotSendUnsent } from './unsentRole';
-import { startWorkClock, UNSENT_LIMIT_MS, workNow } from './workClock';
+import { noteWorkClockFailed, RECORD_LIMIT_MS, startWorkClock, workNow } from './workClock';
 
 const logger = createLogger('[unsent]');
 const KNOWN_WAITING_KEY = 'unsent_known_waiting_v1';
@@ -185,8 +185,8 @@ function build(): UnsentSummary {
   let limitReached = false;
   if (starting.length > 0) {
     const age = workNow() - Math.min(...starting.map(row => row.recorded_tick));
-    limitReached = age >= UNSENT_LIMIT_MS;
-    sendBy = Date.now() + (UNSENT_LIMIT_MS - age);
+    limitReached = age >= RECORD_LIMIT_MS;
+    sendBy = Date.now() + (RECORD_LIMIT_MS - age);
   }
   return {
     count: countEntries(counted),
@@ -306,6 +306,7 @@ export async function initUnsent(): Promise<void> {
     const [newest] = await db.all<{ top: number | null; n: number }>('SELECT max(recorded_tick) AS top, count(*) AS n FROM items');
     await startWorkClock(db, newest && newest.n > 0 ? newest.top : null);
   } catch (error) {
+    noteWorkClockFailed();
     logger.warn('The unsent-work file could not be opened at start', loggableError(error));
   }
   if (!state.swept) {

@@ -19,6 +19,8 @@ export interface SyncSnapshot {
   current: boolean;
   /** The server's time of what the copy holds (ISO), shown as "Last updated". */
   asOf: string | null;
+  /** The work clock's reading when the last finished sync wrote `asOf`; null or absent when none is known. */
+  syncedTick?: number | null;
   /** The last finished run failed and no run has succeeded since. */
   lastRunFailed: boolean;
   storageLow: boolean;
