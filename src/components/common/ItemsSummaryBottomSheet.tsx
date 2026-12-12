@@ -11,7 +11,8 @@
  * Used by GRN and Dispatch item summary sheets.
  */
 
-import React, { useCallback, ReactNode } from 'react';
+import React, { useCallback } from 'react';
+import type { ReactNode } from 'react';
 import {
   View,
   Text,
@@ -30,6 +31,7 @@ import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/
 import type { ThemeTokens } from '@/theme/tokens';
 
 import { showAlert } from '@/utils/alert';
+import { uiLogger } from '@/utils/logger';
 import { t as tr } from '@/i18n';
 /** Total badge configuration */
 export interface TotalBadge {
@@ -171,7 +173,7 @@ function ItemsSummaryBottomSheetInner<T>(
             text: deleteLabel,
             style: 'destructive',
             onPress: () => {
-              if (__DEV__) console.log('[ItemsSummaryBottomSheet] Deleting:', itemKey);
+              uiLogger.debug('[ItemsSummaryBottomSheet] Deleting:', itemKey);
               onDeleteItem(itemKey);
             },
           },
@@ -300,13 +302,17 @@ function ItemsSummaryBottomSheetInner<T>(
             <View style={dynamicStyles.hintContainer}>
               {onEditItem && (
                 <>
-                  <Icon name="gesture-tap" size={iconSize.sm} color={t.status.informative.text} />
-                  <Text style={dynamicStyles.hintText}>{tr('items.summary.tapToEdit')}</Text>
+                  <View style={dynamicStyles.hintItem}>
+                    <Icon name="gesture-tap" size={iconSize.sm} color={t.status.informative.text} />
+                    <Text style={dynamicStyles.hintText}>{tr('items.summary.tapToEdit')}</Text>
+                  </View>
                   <Text style={dynamicStyles.hintSeparator}>•</Text>
                 </>
               )}
-              <Icon name="gesture-swipe-left" size={iconSize.sm} color={t.status.informative.text} />
-              <Text style={dynamicStyles.hintText}>{tr('items.summary.swipeToDelete')}</Text>
+              <View style={dynamicStyles.hintItem}>
+                <Icon name="gesture-swipe-left" size={iconSize.sm} color={t.status.informative.text} />
+                <Text style={dynamicStyles.hintText}>{tr('items.summary.swipeToDelete')}</Text>
+              </View>
             </View>
           )}
 
@@ -333,6 +339,7 @@ function ItemsSummaryBottomSheetInner<T>(
                     rightThreshold={40}
                   >
                     <Pressable
+                      testID={`summary-item-${itemKey}`}
                       onPress={() => handleItemTap(item)}
                       disabled={!onEditItem}
                       style={({ pressed }) => [dynamicStyles.itemRow, pressed && dynamicStyles.itemRowPressed]}
@@ -424,15 +431,24 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   hintContainer: {
     flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
     alignItems: 'center' as const,
     gap: space.s6,
+    rowGap: space.xs,
     paddingHorizontal: space.xl,
     paddingVertical: space.sm,
     backgroundColor: t.status.informative.background,
   },
+  hintItem: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.s6,
+    flexShrink: 1,
+  },
   hintText: {
     ...typography.caption1,
     color: t.status.informative.text,
+    flexShrink: 1,
   },
   hintSeparator: {
     ...typography.caption1,
