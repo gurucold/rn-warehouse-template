@@ -5,7 +5,7 @@ facilities, the catalogue, the exchange with a facility and the switcher (phase 
 on only in a build that names the central origin (see [Build settings](#build-settings));
 without it the app behaves exactly as before: one facility, that facility's own SMS login.
 It needs a facility backend with migration 81 (`central-exchange`: the association sign-in opens existing profiles; the facility's own code is optional) and a running central
-identity service ([central-identity-template](https://github.com/abhiguru/central-identity-template),
+identity service ([central-identity-template](https://github.com/gurucold/central-identity-template),
 contract in its `docs/API.md`). On a phone against the development central service
 (2026-10-12): with central login on, the walkthrough of plan D17 by hand (44 of 45 steps, on an
 earlier commit) and the same walkthrough as 18 Maestro flows on the code of 21:24, all passed

@@ -2,6 +2,8 @@
 
 ## Unreleased — each item's own packaging word, as entered (needs backend migration 144)
 
+- **Project organisation `gurucold`, DCO sign-off and project mailbox (WH-135).** Moved repository links to `github.com/gurucold/...`, updated security/conduct/support contacts to `project@gurucold.in`, documented Developer Certificate of Origin (DCO 1.1) sign-off in `CONTRIBUTING.md`, and added the pull-request `dco` CI check.
+
 - **Dispatch "Choose goods" pad shows up to three GRN letters (WH-580, needs backend migration 272 `grn_prefixes_stock_quantity`).** The letters are picked by the stock quantity of each GRN series and by its number of GRNs. An older server sends no stock quantity, so the pad ranks by number of GRNs only.
 - **Statement and Customer dues take unmatched payments off the due (WH-578, needs backend migration 273 `dues_subtract_unmatched_payments`).** "Due on invoices" is the server's lowered figure. The Statement says "Already taken off: {amount} paid, not matched to an invoice." and, when money is left over, "Paid in advance: {amount}"; a "Customer dues" row shows "Paid in advance" as its fourth figure. An older server or a kept answer stored before the upgrade keeps today's "Paid, not matched to an invoice" words, and the app subtracts nothing. Gujarati is a draft.
 - **Connection history (WH-177, needs backend migration 188).** While the app is open and signed in, it notes each time it could reach the server neither over the internet nor over the warehouse network (length by the phone's monotonic clock, saves tried and answers lost during it) and hands the notes to the server on the next contact: a gap ending, the app coming to the foreground, or a sign-in. No new timer or polling. Settings, Warehouse tools, "Connection history" (administrators): the last 30 days, one row per day, newest first, "No gaps" for a clean day. Gujarati is a draft. An older server hides the row and keeps the notes for 30 days.
@@ -1968,7 +1970,7 @@ activity.
 **Off unless the build sets the central origin** (`EXPO_PUBLIC_CENTRAL_ORIGIN`). Without it
 nothing changes: one facility at a time, that facility's own SMS sign-in, the same screens
 and route decisions. With it the app needs a **central identity service**
-([central-identity-template](https://github.com/abhiguru/central-identity-template)) and, at
+([central-identity-template](https://github.com/gurucold/central-identity-template)) and, at
 every facility that takes part, **facility backend migration 49** (`central-exchange`, with
 the operator's `CENTRAL_ISSUER` set to the same issuer). The design, the flow as built and
 what is still open are in [docs/CENTRAL_LOGIN.md](docs/CENTRAL_LOGIN.md). Run on an Android

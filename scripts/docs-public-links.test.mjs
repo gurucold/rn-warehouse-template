@@ -31,13 +31,13 @@ test('every link to the identity repository is the public repository link, with 
     }
   }
   assert.ok(links >= 2, 'the README and the central sign-in document link it');
-  // abhiguru until the move to the gurucold account (WH-135); then gurucold. Never a mix.
+  // Every link uses the gurucold organisation (WH-135). Never a mix.
   assert.equal(owners.size, 1, `one owner in all links: ${[...owners]}`);
-  assert.match([...owners][0], /^(abhiguru|gurucold)$/);
+  assert.equal([...owners][0], 'gurucold');
 });
 
 test('the README links the identity repository as optional and open', () => {
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
-  assert.match(readme, /\[central-identity-template\]\(https:\/\/github\.com\/(?:abhiguru|gurucold)\/central-identity-template\)/);
+  assert.match(readme, /\[central-identity-template\]\(https:\/\/github\.com\/gurucold\/central-identity-template\)/);
   assert.match(readme, /a single facility does not need it/);
 });

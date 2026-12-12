@@ -2,7 +2,7 @@
 
 How to build, install and exercise the Android app on a real phone against an
 installed backend, as done for the v0.3.0 from-scratch acceptance. The backend's
-[operator guide](https://github.com/abhiguru/supabase-warehouse-template/blob/main/docs/OPERATOR_INSTALL.md)
+[operator guide](https://github.com/gurucold/supabase-warehouse-template/blob/main/docs/OPERATOR_INSTALL.md)
 lists the functional checks (its "First-use checks"); this page covers the app
 side: which APK to build, the build pitfalls, and phone and `adb` practicalities.
 

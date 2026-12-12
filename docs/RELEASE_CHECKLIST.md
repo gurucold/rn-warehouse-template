@@ -131,7 +131,7 @@ renderer 13100). No pooler was started for the review. These test services do
 not establish production readiness.
 
 The ordered checklist for both repositories is maintained in the backend:
-[Shared release checklist](https://github.com/abhiguru/supabase-warehouse-template/blob/main/docs/RELEASE_CHECKLIST.md).
+[Shared release checklist](https://github.com/gurucold/supabase-warehouse-template/blob/main/docs/RELEASE_CHECKLIST.md).
 
 Work is confined to the new open-source repositories. Original repositories,
 deployments and credentials must remain unchanged; no credential revocation or
