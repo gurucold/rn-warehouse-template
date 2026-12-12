@@ -700,7 +700,14 @@ function GRNDetailScreen() {
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
       log.error('Refresh exception', loggableError(err));
-      setStaleSince(loadedAtRef.current ?? Date.now());
+      if (loadedGrnIdRef.current === id) {
+        setStaleSince(loadedAtRef.current ?? Date.now());
+      } else {
+        loadedGrnIdRef.current = null;
+        setData(null);
+        setError(tr('grn.details.loadFailedConnection'));
+        setStaleSince(null);
+      }
       return;
     }
     if (controller.signal.aborted) return;
@@ -711,8 +718,13 @@ function GRNDetailScreen() {
         setData(null);
         setError(null);
         setStaleSince(null);
-      } else {
+      } else if (loadedGrnIdRef.current === id) {
         setStaleSince(loadedAtRef.current ?? Date.now());
+      } else {
+        loadedGrnIdRef.current = null;
+        setData(null);
+        setError(loadFailureText(result.error, tr('common.checkConnection')));
+        setStaleSince(null);
       }
       return;
     }
