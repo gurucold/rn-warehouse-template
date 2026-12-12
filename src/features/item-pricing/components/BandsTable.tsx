@@ -25,6 +25,7 @@ import {
   setBandField,
   setBandFrom,
   setFirstFrom,
+  setSharedField,
   setUpTo,
   wholeKg,
   type Draft,
@@ -213,7 +214,7 @@ export function BandsTable({ draft, ctx, errors, onChange, fields, tags, readOnl
                 numeric
                 selectTextOnFocus
                 value={draft.labour}
-                onChangeText={text => onChange({ ...draft, labour: text })}
+                onChangeText={text => onChange(setSharedField(draft, 'labour', text))}
                 keyboardType="decimal-pad"
                 returnKeyType="next"
                 error={errors.labour}
@@ -228,7 +229,7 @@ export function BandsTable({ draft, ctx, errors, onChange, fields, tags, readOnl
               numeric
               selectTextOnFocus
               value={draft.tax}
-              onChangeText={text => onChange({ ...draft, tax: text })}
+              onChangeText={text => onChange(setSharedField(draft, 'tax', text))}
               keyboardType="decimal-pad"
               returnKeyType="done"
               error={errors.tax}
@@ -412,7 +413,7 @@ export function BandsTable({ draft, ctx, errors, onChange, fields, tags, readOnl
                 <Cell
                   fieldKey="labour"
                   value={draft.labour}
-                  onChangeText={text => onChange({ ...draft, labour: text })}
+                  onChangeText={text => onChange(setSharedField(draft, 'labour', text))}
                   label={a11y(name.labour, allBands, unit.labour)}
                   error={errors.labour}
                   keyboardType="decimal-pad"
@@ -433,7 +434,7 @@ export function BandsTable({ draft, ctx, errors, onChange, fields, tags, readOnl
               <Cell
                 fieldKey="tax"
                 value={draft.tax}
-                onChangeText={text => onChange({ ...draft, tax: text })}
+                onChangeText={text => onChange(setSharedField(draft, 'tax', text))}
                 label={a11y(name.tax, allBands, unit.percent)}
                 error={errors.tax}
                 keyboardType="decimal-pad"

@@ -23,7 +23,18 @@ import { wholeKg } from '@/features/item-pricing/editModel';
 import { figuresStack } from '@/features/item-pricing/figureRow';
 import { addDays, bandText, dateText, money } from '@/features/item-pricing/rateText';
 import { RateChangeDialog, rateChangeSummary } from './RateChangeDialog';
-import { acceptRentText, labourNumber, priceNumber, rentNumber, RENT_MAX } from '@/utils/priceNumbers';
+import {
+  acceptLabourText,
+  acceptRentText,
+  acceptTaxText,
+  LABOUR_MAX,
+  labourNumber,
+  priceNumber,
+  rentNumber,
+  RENT_MAX,
+  TAX_MAX,
+  taxNumber,
+} from '@/utils/priceNumbers';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formatIdentifier, localizeDigits, t } from '@/i18n';
@@ -69,7 +80,12 @@ const text = (n: number | null): string => (n === null ? '' : String(Math.round(
 const rupees = (n: number | null): string => (n === null ? '' : n.toFixed(2));
 /** What a − or + press adds, and the most a figure may be (owner, 2026-10-17). */
 const STEP = { rent: 0.25, labour: 0.25, tax: 1, from: 1, upTo: 1 } as const;
-const MAX = { rent: RENT_MAX, labour: 999999, tax: 100, from: 100000, upTo: 100000 } as const;
+const MAX = { rent: RENT_MAX, labour: LABOUR_MAX, tax: TAX_MAX, from: 100000, upTo: 100000 } as const;
+const FIGURE_LIMITS = {
+  rent: { accept: acceptRentText, max: RENT_MAX, errKey: 'pricing.edit.err.rent' },
+  labour: { accept: acceptLabourText, max: LABOUR_MAX, errKey: 'pricing.edit.err.labour' },
+  tax: { accept: acceptTaxText, max: TAX_MAX, errKey: 'pricing.edit.err.tax' },
+} as const;
 type StepKey = keyof typeof STEP;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -244,6 +260,7 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
   const [tax, setTax] = useState('');
   const [to, setTo] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [taxRefused, setTaxRefused] = useState(false);
   const [facts, setFacts] = useState<{ facts: ChangeFacts; entry: SheetEntry } | null>(null);
   const [explainOpen, setExplainOpen] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
@@ -266,8 +283,13 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
     setLabour(rupees(preload.figures.labour_rate));
     setTax(text(preload.figures.tax_percent));
     setTo(preload.to);
-    // A loaded rent above the limit says so at once.
-    setErrors(preload.figures.unit_price !== null && preload.figures.unit_price > RENT_MAX ? { rent: t('pricing.edit.err.rent') } : {});
+    // A loaded figure above the limit says so at once.
+    const initialErrors: Record<string, string> = {};
+    if (preload.figures.unit_price !== null && preload.figures.unit_price > RENT_MAX) initialErrors.rent = t('pricing.edit.err.rent');
+    if (preload.figures.labour_rate !== null && preload.figures.labour_rate > LABOUR_MAX) initialErrors.labour = t('pricing.edit.err.labour');
+    if (preload.figures.tax_percent !== null && preload.figures.tax_percent > TAX_MAX) initialErrors.tax = t('pricing.edit.err.tax');
+    setErrors(initialErrors);
+    setTaxRefused(false);
     setFacts(null);
     setExplainOpen(false);
     setReferenceOpen(false);
@@ -279,6 +301,7 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
   const pickScope = (next: RateScope) => {
     setScope(next);
     setErrors({});
+    setTaxRefused(false);
     // The first two scopes end where a planned rate of the band begins; Only this GRN has no end.
     const nextTo = next === 'grn' ? null : defaultTo(next, row.item_id, { weight_min: wholeKg(from) ?? preload.band.weight_min, weight_max: wholeKg(upTo) ?? preload.band.weight_max }, input);
     setTo(nextTo);
@@ -292,9 +315,9 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
     if (unit === null) next.rent = t('pricing.edit.err.rent');
     const labourRate = oneTime ? 0 : labourNumber(labour);
     if (labourRate === null) next.labour = t('pricing.edit.err.labour');
-    const taxPercent = priceNumber(tax, 2);
-    if (taxPercent === null || taxPercent > 100) next.tax = tax.trim() === '' ? t('pricing.edit.err.taxRequired') : t('pricing.edit.err.tax');
-    if (min !== null && max !== null && unit !== null && labourRate !== null && taxPercent !== null && taxPercent <= 100) {
+    const taxPercent = taxNumber(tax);
+    if (taxPercent === null) next.tax = tax.trim() === '' && !taxRefused ? t('pricing.edit.err.taxRequired') : t('pricing.edit.err.tax');
+    if (min !== null && max !== null && unit !== null && labourRate !== null && taxPercent !== null) {
       const entry: SheetEntry = {
         scope,
         weight_min: min,
@@ -408,7 +431,11 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
     // A weight stepped is checked at once, as when its field is left.
     const press = kg
       ? () => { set(String(next)); checkBand(key === 'from' ? String(next) : from, key === 'upTo' ? String(next) : upTo); }
-      : () => { set(key === 'tax' ? text(next) : rupees(next)); setErrors(e => { const { [key]: _gone, ...rest } = e; return rest; }); };
+      : () => {
+          set(key === 'tax' ? text(next) : rupees(next));
+          if (key === 'tax') setTaxRefused(false);
+          setErrors(e => { const { [key]: _gone, ...rest } = e; return rest; });
+        };
     return (
       <Pressable
         style={({ pressed }) => [styles.step, pressed && styles.stepPressed, disabled && styles.stepDisabled]}
@@ -453,21 +480,19 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
       numeric
       selectTextOnFocus
       value={value}
-      onChangeText={
-        key === 'rent'
-          ? (typed: string) => {
-              const kept = acceptRentText(value, typed);
-              set(kept);
-              // A refused key says why at once; an accepted one takes the message away.
-              setErrors(e => {
-                // The message stays while a stored rent that is too high is still in the box.
-                if (kept !== typed || (priceNumber(kept, 2) ?? 0) > RENT_MAX) return { ...e, rent: t('pricing.edit.err.rent') };
-                const { rent: _gone, ...rest } = e;
-                return rest;
-              });
-            }
-          : set
-      }
+      onChangeText={(typed: string) => {
+        const { accept, max, errKey } = FIGURE_LIMITS[key];
+        const kept = accept(value, typed);
+        set(kept);
+        if (key === 'tax') setTaxRefused(kept !== typed);
+        // A refused key says why at once; an accepted one takes the message away.
+        setErrors(e => {
+          // The message stays while a stored figure that is too high is still in the box.
+          if (kept !== typed || (priceNumber(kept, 2) ?? 0) > max) return { ...e, [key]: t(errKey) };
+          const { [key]: _gone, ...rest } = e;
+          return rest;
+        });
+      }}
       keyboardType="decimal-pad"
       {...keypadProps(key)}
       error={errors[key]}
