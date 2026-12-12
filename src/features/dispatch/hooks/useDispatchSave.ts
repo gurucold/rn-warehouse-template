@@ -25,6 +25,7 @@ import { downloadAndSharePDF } from '@/utils/shareDocument';
 import type { UseDispatchFormReturn, DispatchSubmitResult } from '@/hooks/useDispatchForm';
 import { askPossibleDuplicate } from '@/utils/possibleDuplicate';
 import type { DispatchImageData } from '@/types/dispatch.types';
+import { countUniqueDispatchGrns } from '@/features/dispatch/utils/grnIdentity';
 import { DISPATCH_STEP_NUMBERS } from '@/constants/dispatchSteps';
 import { invoiceFileName } from '@/utils/invoiceLabel';
 import { refuseAtLimit } from '@/features/unsent/limitDialog';
@@ -142,7 +143,7 @@ export function useDispatchSave(form: DispatchSaveForm, id: string | undefined) 
     items.forEach((item) => {
       totalQuantity += item.disp_quantity;
     });
-    return { totalQuantity, uniqueGRNs: new Set(items.map((item) => item.grns_gr_no)).size };
+    return { totalQuantity, uniqueGRNs: countUniqueDispatchGrns(items) };
   }, [items]);
 
   // Format date (guide 12.3: "09/10/26")

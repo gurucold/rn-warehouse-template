@@ -2,13 +2,14 @@
  * useDispatchLotStock - the stock of each lot of a dispatch being edited, read again from its GRN.
  *
  * The lines of an edited dispatch hold the stock as it was when they were added; the Review step shows what the
- * GRNs hold now. One read per distinct GRN number, all in parallel (not one per line, not one after another). A
- * newer read, a change of the GRNs or leaving the screen makes an older answer stale and it is dropped. A GRN
- * that cannot be read makes the whole answer an error: a stock that is only partly checked is not shown as checked.
+ * GRNs hold now. One read per distinct GRN id (falling back to GRN number when id is absent), all in parallel
+ * (not one per line, not one after another). A newer read, a change of the GRNs or leaving the screen makes an
+ * older answer stale and it is dropped. A GRN that cannot be read makes the whole answer an error: a stock that
+ * is only partly checked is not shown as checked.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
-import type { DispatchItemData } from '@/types/dispatch.types';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getGRNDetailById, getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
+import { dispatchGrnKey, type DispatchGrnRef } from '@/features/dispatch/utils/grnIdentity';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('dispatch');
@@ -26,51 +27,70 @@ export interface DispatchLotStock {
 const SEPARATOR = '\n';
 
 /** `enabled` is false in a new dispatch, where the lines already hold the stock just read. */
-export function useDispatchLotStock(items: readonly Pick<DispatchItemData, 'grns_gr_no'>[], enabled: boolean): DispatchLotStock {
-    // The distinct GRN numbers as one string, so a new array of the same GRNs does not read again.
-    const grnKey = useMemo(() => [...new Set(items.map((item) => item.grns_gr_no))].sort().join(SEPARATOR), [items]);
+export function useDispatchLotStock(items: readonly DispatchGrnRef[], enabled: boolean): DispatchLotStock {
+    // The distinct GRN keys as one string, so a new array of the same GRNs does not read again.
+    const grnKey = useMemo(() => {
+        const keys = new Set<string>();
+        for (const item of items) {
+            const key = dispatchGrnKey(item);
+            if (key !== '') keys.add(key);
+        }
+        return [...keys].sort().join(SEPARATOR);
+    }, [items]);
     const [attempt, setAttempt] = useState(0);
-    const [state, setState] = useState<{ status: DispatchLotStockStatus; stock: Record<string, number> }>({ status: 'loading', stock: {} });
-    const latest = useRef(0);
+    const requestKey = enabled && grnKey !== '' ? `${grnKey}#${attempt}` : '';
+    const [state, setState] = useState<{ requestKey: string; status: 'ready' | 'error'; stock: Record<string, number> }>({
+        requestKey: '',
+        status: 'ready',
+        stock: {},
+    });
 
     useEffect(() => {
-        const requestId = ++latest.current;
         if (!enabled || grnKey === '') {
-            setState({ status: 'ready', stock: {} });
-            return () => {
-                latest.current++;
-            };
+            return undefined;
         }
-        setState((current) => (current.status === 'loading' ? current : { status: 'loading', stock: {} }));
-        const numbers = grnKey.split(SEPARATOR);
+        let cancelled = false;
+        const activeKey = `${grnKey}#${attempt}`;
+        const targets = grnKey.split(SEPARATOR).map((key) => ({
+            kind: key.startsWith('id:') ? ('id' as const) : ('no' as const),
+            value: decodeURIComponent(key.slice(3)),
+        }));
         // The zero-stock lots too: a line that took the last bags of its lot shows 0, not the old figure.
-        Promise.all(
-            numbers.map(async (number) => {
+        void Promise.all(
+            targets.map(async (target) => {
                 try {
-                    const result = await getGRNDetailByNumber(number, true);
+                    const result =
+                        target.kind === 'id'
+                            ? await getGRNDetailById(target.value, true)
+                            : await getGRNDetailByNumber(target.value, true);
                     return result.success && result.data?.items ? result.data.items : null;
                 } catch {
                     return null;
                 }
             })
         ).then((lists) => {
-            if (requestId !== latest.current) return;
-            
+            if (cancelled) return;
+
             if (lists.some((list) => list === null)) {
-                log.warn('Stock of a dispatch lot could not be read', { grns: numbers.length, failed: lists.filter((list) => list === null).length });
-                setState({ status: 'error', stock: {} });
+                log.warn('Stock of a dispatch lot could not be read', { grns: targets.length, failed: lists.filter((list) => list === null).length });
+                setState({ requestKey: activeKey, status: 'error', stock: {} });
                 return;
             }
             const stock: Record<string, number> = {};
             lists.forEach((list) => list?.forEach((lot: { id: string; stock: number }) => { stock[lot.id] = lot.stock; }));
-            setState({ status: 'ready', stock });
+            setState({ requestKey: activeKey, status: 'ready', stock });
         });
         return () => {
-            latest.current++;
+            cancelled = true;
         };
     }, [enabled, grnKey, attempt]);
 
-    const stockOf = useCallback((lotId: string) => (state.status === 'ready' ? state.stock[lotId] : undefined), [state]);
+    const status: DispatchLotStockStatus =
+        requestKey === '' ? 'ready' : state.requestKey === requestKey ? state.status : 'loading';
+    const stockOf = useCallback(
+        (lotId: string) => (requestKey !== '' && state.requestKey === requestKey && state.status === 'ready' ? state.stock[lotId] : undefined),
+        [requestKey, state]
+    );
     const retry = useCallback(() => setAttempt((count) => count + 1), []);
-    return useMemo(() => ({ status: state.status, stockOf, retry }), [state.status, stockOf, retry]);
+    return useMemo(() => ({ status, stockOf, retry }), [status, stockOf, retry]);
 }
