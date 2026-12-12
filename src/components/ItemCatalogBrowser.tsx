@@ -40,6 +40,7 @@ import { GRNItem, Catalog, EnhancedSearchFilters, SearchMetadata } from '@/types
 import RecentItemsQuickAdd, { QuickAddItem } from './RecentItemsQuickAdd';
 
 import { askAlert, showAlert, type AlertChoice } from '@/utils/alert';
+import { createLogger, loggableError } from '@/utils/logger';
 import { localizeDigits, normalizeDigits, t as tr, formatIdentifier } from '@/i18n';
 import { useModalSheet } from '@/hooks/useModalSheet';
 import { needsConnectionLabel, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
@@ -58,6 +59,8 @@ import {
   type PickerResult,
 } from '@/features/orders/pickerDraft';
 type StockStatus = 'positive' | 'critical' | 'negative';
+
+const log = createLogger('ItemCatalogBrowser');
 
 // Status words and icons per guide §3.5 (stock level: low stock is critical).
 const stockLabel = (status: StockStatus): string =>
@@ -281,14 +284,14 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
   useEffect(() => {
     const loadPersistedRecentItems = async () => {
       if (isVisible && customerId) {
-        if (__DEV__) console.log('[ItemCatalogBrowser] Loading persisted recent items for customer:', customerId);
+        log.debug('Loading persisted recent items for customer:', customerId);
         const persistedItems = await SessionRecentItemsService.loadRecentlyAddedItems(customerId);
 
         // Guard against setState on unmounted component
         if (!isMountedRef.current) return;
 
         if (persistedItems.length > 0) {
-          if (__DEV__) console.log('[ItemCatalogBrowser] Loaded', persistedItems.length, 'persisted recent items');
+          log.debug('Loaded persisted recent items:', persistedItems.length);
           setRecentlyAddedItems(persistedItems);
         }
 
@@ -297,10 +300,10 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
         // Note: cleanup doesn't update component state, so no need to check isMounted
         SessionRecentItemsService.cleanupExpiredItems()
           .then(() => {
-            if (__DEV__) console.log('[ItemCatalogBrowser] Completed cleanup of expired items');
+            log.debug('Completed cleanup of expired items');
           })
           .catch(error => {
-            console.error('[ItemCatalogBrowser] Error during cleanup:', error);
+            log.error('Error during cleanup:', loggableError(error));
           });
       }
     };
@@ -337,7 +340,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
     const isCurrent = () => isMountedRef.current && requestId === browseRequestRef.current;
     try {
       setLoading(true);
-      if (__DEV__) console.log('[ItemCatalogBrowser] Fetching items for customer:', customerId);
+      log.debug('Fetching items for customer:', customerId);
 
       let loadedItems: GRNItem[];
       let hasMore = false;
@@ -375,11 +378,10 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
         });
         if (!isCurrent()) return;
 
-        if (__DEV__) console.log('[ItemCatalogBrowser] Items fetch result:', {
+        log.debug('Items fetch result:', {
           success: result.success,
           dataLength: result.data?.length,
-          message: result.message,
-          error: result.error
+          error: result.error ? loggableError(result.error) : undefined,
         });
 
         if (!result.success || !result.data) {
@@ -392,7 +394,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
       }
 
       if (failedMessage !== null) {
-        console.error('[ItemCatalogBrowser] Failed to load items:', failedMessage);
+        log.error('Failed to load items');
         showAlert(tr('orders.catalog.couldNotLoadTitle'), tr('common.checkConnection'));
         return;
       }
@@ -409,7 +411,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
       });
       setCatalogs(Array.from(uniqueCatalogs.values()));
 
-      if (__DEV__) console.log('[ItemCatalogBrowser] Items loaded successfully:', {
+      log.debug('Items loaded successfully:', {
         itemCount: loadedItems.length,
         catalogCount: uniqueCatalogs.size,
         firstItem: loadedItems[0] ? {
@@ -420,7 +422,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
       });
     } catch (error) {
       if (!isCurrent()) return;
-      console.error('[ItemCatalogBrowser] Error fetching items:', error);
+      log.error('Error fetching items:', loggableError(error));
       showAlert(tr('orders.catalog.couldNotLoadTitle'), tr('common.checkConnection'));
     } finally {
       if (isCurrent()) setLoading(false);
@@ -452,7 +454,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
   // Fetch all customer-specific GRN items (for pills)
   const loadCustomerAllItems = useCallback(async () => {
     try {
-      if (__DEV__) console.log('[ItemCatalogBrowser] Fetching all customer GRN items for pills:', customerId);
+      log.debug('Fetching all customer GRN items for pills:', customerId);
 
       const result = await StockService.getCustomerGRNItems(
         customerId,
@@ -492,15 +494,15 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
         const uniqueItems = Array.from(uniqueItemsMap.values());
         setCustomerAllItems(uniqueItems);
 
-        if (__DEV__) console.log('[ItemCatalogBrowser] Customer GRN items loaded for pills:', {
+        log.debug('Customer GRN items loaded for pills:', {
           totalItems: result.data.items.length,
           uniqueItems: uniqueItems.length,
         });
       } else {
-        console.error('[ItemCatalogBrowser] Failed to load customer GRN items:', result.message);
+        log.error('Failed to load customer GRN items', loggableError(result.error));
       }
     } catch (error) {
-      console.error('[ItemCatalogBrowser] Error fetching customer GRN items:', error);
+      log.error('Error fetching customer GRN items:', loggableError(error));
     }
   }, [customerId]);
 
@@ -527,7 +529,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
         try {
           const searchFilters = buildSearchFilters(searchQuery, 0);
 
-          if (__DEV__) console.log('[ItemCatalogBrowser] 🔎 SEARCH REQUEST:', {
+          log.debug('Search request:', {
             searchType: searchFilters.search_type,
             stockFilter: searchFilters.stock_filter_min,
           });
@@ -537,7 +539,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
           // A newer edit, selection or unmount superseded this request.
           if (!isCurrent()) return;
 
-          if (__DEV__) console.log('[ItemCatalogBrowser] 📦 SEARCH RESULT:', {
+          log.debug('Search result:', {
             success: result.success,
             dataLength: result.data?.length,
           });
@@ -545,7 +547,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
           if (result.success && result.data) {
             const mappedItems = result.data.map(toGRNItem);
 
-            if (__DEV__) console.log('[ItemCatalogBrowser] 🎯 MAPPED ITEMS TO DISPLAY:', {
+            log.debug('Mapped items to display:', {
               count: mappedItems.length,
             });
 
@@ -557,7 +559,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
           }
         } catch (error) {
           if (!isCurrent()) return;
-          console.error('[ItemCatalogBrowser] Enhanced search error:', error);
+          log.error('Enhanced search error:', loggableError(error));
           setFilteredItems([]);
           setSearchMetadata(null);
         } finally {
@@ -623,7 +625,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
           setSearchMetadata(prev => (prev ? { ...prev, has_more: false } : prev));
         }
       } catch (error) {
-        console.error('[ItemCatalogBrowser] Load more search error:', error);
+        log.error('Load more search error:', loggableError(error));
       } finally {
         if (isMountedRef.current) setIsLoadingMore(false);
       }
@@ -647,7 +649,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
           setBrowseHasMore(false);
         }
       } catch (error) {
-        console.error('[ItemCatalogBrowser] Load more items error:', error);
+        log.error('Load more items error:', loggableError(error));
       } finally {
         if (isMountedRef.current) setIsLoadingMore(false);
       }
@@ -684,10 +686,10 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
           // Item was in the list, persist the removal
           SessionRecentItemsService.saveRecentlyAddedItems(customerId, filtered)
             .then(() => {
-              if (__DEV__) console.log('[ItemCatalogBrowser] ✅ Removed item from persisted recent items');
+              log.debug('Removed item from persisted recent items');
             })
             .catch(error => {
-              console.error('[ItemCatalogBrowser] ❌ Failed to update persisted recent items:', error);
+              log.error('Failed to update persisted recent items:', loggableError(error));
             });
         }
         return filtered;
@@ -711,22 +713,22 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
       setDraft(prev => withQuantity(prev, item, quantity));
 
       if (isNewInSession) {
-        if (__DEV__) console.log('[ItemCatalogBrowser] 🆕 NEW ITEM ADDED IN SESSION:', item.name, 'ID:', item.id);
+        log.debug('New item added in session:', item.name, 'ID:', item.id);
 
         // Update local state
         setRecentlyAddedItems(prevRecent => {
           // Remove if the same item is already there. Lots of one item have different ids, so the catalog item decides (two items can share a name).
           const filtered = prevRecent.filter(i => !sameItem(i, item));
           const updated = [item, ...filtered];
-          if (__DEV__) console.log('[ItemCatalogBrowser] 📋 Updated recentlyAddedItems:', updated.map(i => i.name));
+          log.debug('Updated recentlyAddedItems:', updated.map(i => i.name));
 
           // Persist to AsyncStorage
           SessionRecentItemsService.saveRecentlyAddedItems(customerId, updated)
             .then(() => {
-              if (__DEV__) console.log('[ItemCatalogBrowser] ✅ Persisted recently added items');
+              log.debug('Persisted recently added items');
             })
             .catch(error => {
-              console.error('[ItemCatalogBrowser] ❌ Failed to persist recently added items:', error);
+              log.error('Failed to persist recently added items:', loggableError(error));
             });
 
           return updated;
@@ -740,7 +742,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
   // Handle recent item selection - just search for the item
   const handleRecentItemSelected = useCallback((item: QuickAddItem) => {
     // Set search query to filter items, showing the recent item
-    if (__DEV__) console.log('[ItemCatalogBrowser] 🔍 Quick search for recent item:', {
+    log.debug('Quick search for recent item:', {
       itemName: item.name,
       itemId: item.id,
     });
@@ -801,7 +803,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
       });
     } catch (error) {
       // The owner answers for every lot and does not reject; this is the guard for one that does.
-      console.error('[ItemCatalogBrowser] Add items error:', error);
+      log.error('Add items error:', loggableError(error));
     }
     savingRef.current = false;
     checkingRef.current = null;
@@ -1016,7 +1018,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
 
     // If actively searching (searchQuery exists), show ONLY search results
     if (searchQuery.trim()) {
-      if (__DEV__) console.log('[ItemCatalogBrowser] 🔍 Active search, showing only filtered results:', {
+      log.debug('Active search, showing only filtered results:', {
         searchQuery,
         filteredCount: filteredItems.length
       });
