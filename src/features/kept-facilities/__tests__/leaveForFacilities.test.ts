@@ -33,6 +33,7 @@ jest.mock('@/utils/alert', () => ({ ...jest.requireActual('@/utils/alert'), show
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { leaveForFacilities } from '@/features/kept-facilities/leaveForFacilities';
+import * as keptFacilities from '@/features/kept-facilities/keptFacilities';
 import { store } from '@/store';
 import { queryClient } from '@/lib/queryClient';
 import { getActiveOperatorServer } from '@/config/operatorServer';
@@ -42,7 +43,7 @@ import { showAlert } from '@/utils/alert';
 import { setLanguage, t } from '@/i18n';
 import { fakeDatabaseNames, resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
-import { leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
+import { checkFacilityAgain, leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
   CENTRAL_USER, FID_NORTH, LIVE_KEYS, NORTH, copyKeyName, dbName, entryOf, parkedKeysOf, parkedName, scopeOf,
 } from '@/tests/helpers/keptPhone';
@@ -87,6 +88,16 @@ describe('§3 keep: true ("Back" on the load-error screen: no answer, being upgr
 
   it('§3 nothing is revoked through a server that does not answer', async () => {
     await leaveForFacilities(store.dispatch, { keep: true });
+    expect(server.sent.map(sent => sent.path)).not.toContain('/rest/v1/rpc/logout_session');
+  });
+
+  it('§3 passes { localOnly: true } to switchKeepingFacility so a fallback without a kept copy does not revoke', async () => {
+    const switchSpy = jest.spyOn(keptFacilities, 'switchKeepingFacility');
+    server.sync = false;
+    await checkFacilityAgain();
+    server.sent = [];
+    expect(await leaveForFacilities(store.dispatch, { keep: true })).toBe('left');
+    expect(switchSpy).toHaveBeenCalledWith(store.dispatch, { localOnly: true });
     expect(server.sent.map(sent => sent.path)).not.toContain('/rest/v1/rpc/logout_session');
   });
 

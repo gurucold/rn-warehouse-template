@@ -352,6 +352,13 @@ describe('§15.12 the phone is offline: one NetInfo.fetch() at the start', () =>
     expect((await entryOf(FID_SOUTH))?.checkedAt).toBe(T0);
   });
 
+  it('§15.12 NetInfo.fetch() resolving to undefined does not throw and still runs the check', async () => {
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce(undefined as never);
+    await expect(checkKeptFacilities(T0)).resolves.toBeUndefined();
+    expect(refreshCalls()).toHaveLength(1);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBe(T0);
+  });
+
   it('§15.12 isInternetReachable is not used: connected with it false, the check runs', async () => {
     jest.mocked(NetInfo.fetch).mockResolvedValueOnce(state({ isConnected: true, isInternetReachable: false }));
     await checkKeptFacilities(T0);

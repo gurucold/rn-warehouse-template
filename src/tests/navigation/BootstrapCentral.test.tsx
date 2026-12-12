@@ -262,7 +262,7 @@ describe('the chosen facility cannot be reached', () => {
     on('ConfigError');
     await changeServer();
     expect(switchKeepingFacility).toHaveBeenCalledTimes(1);
-    expect(switchKeepingFacility).toHaveBeenCalledWith(store.dispatch);
+    expect(switchKeepingFacility).toHaveBeenCalledWith(store.dispatch, { localOnly: true });
     off('ServerSelection');
   });
 });

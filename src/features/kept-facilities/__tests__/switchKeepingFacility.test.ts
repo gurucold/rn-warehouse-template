@@ -27,6 +27,7 @@ jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles'
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { openKeptFacility, switchKeepingFacility } from '@/features/kept-facilities/keptFacilities';
+import * as operatorSwitch from '@/store/operatorSwitch';
 import { store } from '@/store';
 import { initializeAuth } from '@/store/slices/authSlice';
 import { queryClient } from '@/lib/queryClient';
@@ -240,6 +241,29 @@ describe('§2 a facility that has no copy is not kept: today\'s leave', () => {
     expect(parkedKeysOf(FID_NORTH)).toEqual([]);
     expect(await entryOf(FID_NORTH)).toBeUndefined();
     expect(fakeDatabaseNames()).toEqual([]);
+  });
+
+  it('§2 on fallback (no kept copy), localOnly: true is forwarded to leaveFacility; without options, leaveFacility receives 1 arg', async () => {
+    const leaveSpy = jest.spyOn(operatorSwitch, 'leaveFacility');
+    server.sync = false;
+    await checkFacilityAgain();
+    server.sent = [];
+
+    expect(await switchKeepingFacility(store.dispatch, { localOnly: true })).toBe('left');
+    expect(leaveSpy).toHaveBeenCalledWith(store.dispatch, { localOnly: true });
+    expect(server.sent.map(sent => sent.path)).not.toContain('/rest/v1/rpc/logout_session');
+
+    await signedInPhone();
+    await store.dispatch(initializeAuth());
+    server.sync = false;
+    await checkFacilityAgain();
+    server.sent = [];
+    leaveSpy.mockClear();
+
+    expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+    expect(leaveSpy).toHaveBeenCalledWith(store.dispatch);
+    expect(leaveSpy.mock.calls[0]).toHaveLength(1);
+    expect(server.sent.map(sent => sent.path)).toContain('/rest/v1/rpc/logout_session');
   });
 });
 
