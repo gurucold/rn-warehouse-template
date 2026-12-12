@@ -175,7 +175,7 @@ export function checkKeptFacilities(now: number = Date.now()): Promise<void> {
   return runInKeptQueue(async () => {
     try {
       const net = await NetInfo.fetch();
-      if (net.isConnected === false) return;
+      if (net?.isConnected === false) return;
 
       const index = await loadKept();
       if (index === 'unreadable') return;

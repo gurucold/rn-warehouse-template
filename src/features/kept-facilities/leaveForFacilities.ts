@@ -25,7 +25,7 @@ export async function leaveForFacilities(
   const facility = facilityLabel();
   let outcome: 'left' | 'busy' | 'failed' | 'cleanupFailed';
   if (options.keep) {
-    outcome = await switchKeepingFacility(dispatch);
+    outcome = await switchKeepingFacility(dispatch, { localOnly: true });
   } else {
     const left = await leaveFacility(dispatch, { localOnly: true });
     outcome = left === 'failed' ? 'cleanupFailed' : left;
