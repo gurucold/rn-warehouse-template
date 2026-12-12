@@ -41,29 +41,35 @@ const makeStyles = (t: ThemeTokens) => ({
     maxWidth: layout.maxFormWidth,
     backgroundColor: t.surface.inverse,
     borderRadius: radius.button,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
     ...t.shadow[3],
   },
   text: {
     ...typography.subhead,
     color: t.text.inverse,
   },
+  plainMessage: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+  },
   row: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.md,
+    paddingStart: space.lg,
+    paddingEnd: space.lg,
+  },
+  rowWithClose: {
+    paddingEnd: space.xs,
   },
   message: {
     flex: 1,
+    paddingVertical: space.md,
   },
   action: {
     minHeight: touchTarget,
     minWidth: touchTarget,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
-    // Pulls the touch target's height back into the bar's padding
-    marginVertical: -space.md,
   },
   actionText: {
     ...typography.subhead,
@@ -75,8 +81,6 @@ const makeStyles = (t: ThemeTokens) => ({
     height: touchTarget,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
-    marginVertical: -space.md,
-    marginEnd: -space.md,
   },
 });
 
@@ -149,7 +153,7 @@ function Toast({ toast, held, pathname, onGone }: ToastProps) {
     // Read once, by announceForAccessibility above; a live region as well would read it twice.
     <Animated.View style={[styles.toast, { opacity }]}>
       {toast.action ? (
-        <View style={styles.row}>
+        <View style={[styles.row, held && styles.rowWithClose]}>
           <Text style={[styles.text, styles.message]}>{toast.message}</Text>
           <Pressable
             style={styles.action}
@@ -173,7 +177,7 @@ function Toast({ toast, held, pathname, onGone }: ToastProps) {
           ) : null}
         </View>
       ) : (
-        <Text style={styles.text}>{toast.message}</Text>
+        <Text style={[styles.text, styles.plainMessage]}>{toast.message}</Text>
       )}
     </Animated.View>
   );
