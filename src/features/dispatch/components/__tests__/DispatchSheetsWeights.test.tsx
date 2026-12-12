@@ -189,6 +189,34 @@ describe('the saved-items sheet', () => {
     expect(badges()[0]).toHaveTextContent(/^Units 10$/);
   });
 
+  it('counts distinct grns_id values sharing a GRN number as separate GRNs, and same grns_id as 1 GRN (WH-542)', async () => {
+    await render(
+      <ItemsSummaryBottomSheet
+        isVisible
+        onClose={jest.fn()}
+        items={[
+          { ...line(50), unique_id: 'line-1', grns_id: 'grn-1', grns_gr_no: 'G0311' },
+          { ...line(50), unique_id: 'line-2', grns_id: 'grn-2', grns_gr_no: 'G0311' },
+        ]}
+        onDeleteItem={jest.fn()}
+      />
+    );
+    expectBadges(['Bags 10', 'GRNs 2']);
+
+    await screen.rerender(
+      <ItemsSummaryBottomSheet
+        isVisible
+        onClose={jest.fn()}
+        items={[
+          { ...line(50), unique_id: 'line-1', grns_id: 'grn-1', grns_gr_no: 'G0311' },
+          { ...line(50), unique_id: 'line-2', grns_id: 'grn-1', grns_gr_no: 'G0311' },
+        ]}
+        onDeleteItem={jest.fn()}
+      />
+    );
+    expectBadges(['Bags 10', 'GRNs 1']);
+  });
+
   it('gives the weight of one bag on the item, as "50 kg each"', async () => {
     await render(sheet(50));
 

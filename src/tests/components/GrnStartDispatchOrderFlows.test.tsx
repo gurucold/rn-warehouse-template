@@ -409,6 +409,42 @@ describe('criterion 4: dispatch slice, DispatchItemsStep auto-open, and ChooseGo
     expect(screen.queryByRole('button', { name: MANGO_ROW })).not.toBeOnTheScreen();
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it('DispatchItemsStep initializes ChooseGoodsSheet open on initial render in create mode without setState-during-render warnings and stays closed after closing (WH-529)', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    mockStore.dispatch(sliceContract.prepareCreateForCustomer!({ customerId: CUSTOMER, customerName: 'Fictional Traders', initialGrnId: 'g1' }));
+    await render(<DispatchItemsStep mode="create" />);
+
+    expect(chooseGoodsPropsCalls[0]).toMatchObject({ isVisible: true, initialOpenGrnId: 'g1' });
+    await waitFor(() => expect(dispatchState().initialChooseGoodsGrnId).toBeNull());
+
+    const renderWarnings = [...errorSpy.mock.calls, ...warnSpy.mock.calls]
+      .flat()
+      .map(String)
+      .filter((msg) => /setState|during an existing state transition|Cannot update a component/i.test(msg));
+    expect(renderWarnings).toEqual([]);
+
+    const onClose = chooseGoodsPropsCalls[chooseGoodsPropsCalls.length - 1].onClose as () => void;
+    await act(async () => {
+      onClose();
+    });
+    expect(chooseGoodsPropsCalls[chooseGoodsPropsCalls.length - 1].isVisible).toBe(false);
+
+    await screen.rerender(<DispatchItemsStep mode="create" />);
+    expect(chooseGoodsPropsCalls[chooseGoodsPropsCalls.length - 1].isVisible).toBe(false);
+  });
+
+  it('DispatchItemsStep in edit mode does not auto-open ChooseGoodsSheet or clear initialChooseGoodsGrnId (WH-529)', async () => {
+    mockStore.dispatch(sliceContract.prepareCreateForCustomer!({ customerId: CUSTOMER, customerName: 'Fictional Traders', initialGrnId: 'g1' }));
+    await render(<DispatchItemsStep mode="edit" />);
+
+    expect(chooseGoodsPropsCalls.length).toBeGreaterThan(0);
+    expect(chooseGoodsPropsCalls.some((p) => p.isVisible === true)).toBe(false);
+    expect(chooseGoodsPropsCalls.every((p) => p.initialOpenGrnId === null)).toBe(true);
+    expect(dispatchState().initialChooseGoodsGrnId).toBe('g1');
+  });
 });
 
 describe('criterion 5: customer change on step 1 or resetForm clears initialChooseGoodsGrnId', () => {

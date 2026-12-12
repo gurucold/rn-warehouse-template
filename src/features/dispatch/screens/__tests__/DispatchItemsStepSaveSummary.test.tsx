@@ -8,7 +8,7 @@ import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { DispatchItemsStep } from '@/features/dispatch/screens/DispatchItemsStep';
 import { showToast } from '@/utils/toast';
-import { getGRNDetailByNumber } from '@/features/dispatch/services/grnDetailService';
+import { getGRNDetailById } from '@/features/dispatch/services/grnDetailService';
 import { setLanguage } from '@/i18n';
 import { reviewHeader, reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
 
@@ -86,7 +86,7 @@ jest.mock('@/features/dispatch/services/dispatchImageService', () => ({
   prepareDispatchImageForDeferredUpload: jest.fn(),
   uploadDispatchImage: jest.fn(),
 }));
-jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
+jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailById: jest.fn(), getGRNDetailByNumber: jest.fn() }));
 jest.mock('@/services/print-service', () => ({ printDispatchRange: jest.fn() }));
 jest.mock('@/services/pdf-service', () => ({ generateDispatchPDF: jest.fn() }));
 jest.mock('@/utils/shareDocument', () => ({ downloadAndSharePDF: jest.fn() }));
@@ -100,7 +100,7 @@ beforeEach(() => {
   mockForm.items = [reviewLine(1), reviewLine(2)];
   mockForm.images = [];
   mockDialogs = {};
-  jest.mocked(getGRNDetailByNumber).mockResolvedValue({ success: true, data: { grn: {}, items: [{ id: 'l1', stock: 40 }, { id: 'l2', stock: 40 }] } } as unknown as Awaited<ReturnType<typeof getGRNDetailByNumber>>);
+  jest.mocked(getGRNDetailById).mockResolvedValue({ success: true, data: { grn: {}, items: [{ id: 'l1', stock: 40 }, { id: 'l2', stock: 40 }] } } as unknown as Awaited<ReturnType<typeof getGRNDetailById>>);
 });
 afterEach(() => {
   setLanguage('en');
@@ -171,5 +171,14 @@ describe('the lots\' packaging (D18)', () => {
     await screen.unmount();
     await show('create');
     expect(screen.getByLabelText('Total: 2 item lines from 2 GRNs, 10 units dispatched')).toBeOnTheScreen();
+  });
+
+  it('counts distinct grns_id values with the same GRN number as separate GRNs on the step summary (WH-542)', async () => {
+    mockForm.items = [
+      { ...reviewLine(1, { grn: 'A101' }), grns_id: 'g1' },
+      { ...reviewLine(2, { grn: 'A101' }), grns_id: 'g2' },
+    ];
+    await show('create');
+    expect(screen.getByLabelText('Total: 2 item lines from 2 GRNs, 10 bags dispatched')).toBeOnTheScreen();
   });
 });

@@ -1,9 +1,11 @@
 /**
- * WH-537: a saved dispatch line knows whose goods it is. `get_dispatch_details` sends the GRN's customer id in
+ * WH-537 & WH-553: a saved dispatch line knows whose goods it is. `get_dispatch_details` sends the GRN's customer id in
  * `grn_details.customer_id`; the loaded line keeps it as `grns_customer_id` (so "Goods of ..." can be shown), and an older
- * server that sends none leaves the line with the dispatch's own customer, as before. Only the facility's `rpc` is a stand-in.
+ * server that sends none leaves `grns_customer_id` undefined (never defaulting to `header.customer_id`), so switching the
+ * dispatch customer keeps the unmarked line unmarked. Only the facility's `rpc` is a stand-in.
  */
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
+import { isOtherCustomersStock } from '@/features/dispatch/utils/lotOwnership';
 import { loadDispatchData } from '../dispatchFormService';
 
 jest.mock('@/config/supabaseConfig', () => ({
@@ -51,8 +53,20 @@ it("takes a line's customer from the GRN's customer_id, so a line of another cus
   ]);
 });
 
-it("an older server that sends no customer_id leaves the line with the dispatch's customer", async () => {
-  const items = await load([line('a', {})]);
+it("an older server that sends no customer_id leaves grns_customer_id undefined and unmarked even if dispatch customer changes (WH-553)", async () => {
+  const items = await load([line('a', {}), line('b', { customer_id: '' }), line('c', { customer_id: OWNER })]);
 
-  expect(items[0].grns_customer_id).toBe(DISPATCH_CUSTOMER);
+  expect(items[0].grns_customer_id).toBeUndefined();
+  expect(items[1].grns_customer_id).toBeUndefined();
+  expect(items[2].grns_customer_id).toBe(OWNER);
+
+  // Unmarked against initial dispatch customer AND after switching dispatch customer to OWNER:
+  expect(isOtherCustomersStock(DISPATCH_CUSTOMER, items[0].grns_customer_id)).toBe(false);
+  expect(isOtherCustomersStock(OWNER, items[0].grns_customer_id)).toBe(false);
+  expect(isOtherCustomersStock(DISPATCH_CUSTOMER, items[1].grns_customer_id)).toBe(false);
+  expect(isOtherCustomersStock(OWNER, items[1].grns_customer_id)).toBe(false);
+
+  // Marked line with present grn_details.customer_id stays marked against DISPATCH_CUSTOMER and clears only when switched to OWNER:
+  expect(isOtherCustomersStock(DISPATCH_CUSTOMER, items[2].grns_customer_id)).toBe(true);
+  expect(isOtherCustomersStock(OWNER, items[2].grns_customer_id)).toBe(false);
 });

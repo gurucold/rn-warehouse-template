@@ -253,6 +253,39 @@ describe("the notice when the goods are another customer's", () => {
     expect(screen.getByTestId('dispatch-items-panel')).toBeOnTheScreen();
     expect(notice()).not.toBeOnTheScreen();
   });
+
+  it.each([
+    ['empty strings', '', ''],
+    ['whitespace-only strings', '   ', '\t  '],
+  ])('falls back to Unknown in the notice when owner and dispatch customer names are %s (WH-552)', async (_kind, blankOwner, blankCustomer) => {
+    mockForm.header = { ...mockForm.header, customer_id: DISPATCH_CUSTOMER, customer_name: blankCustomer };
+    await openNewItem({ ...otherGrn, customer_name: blankOwner });
+
+    expect(notice()).toBeOnTheScreen();
+    expect(screen.getByText("You are dispatching Unknown's goods (GRN A0244) in the name of Unknown.")).toBeOnTheScreen();
+    expect(notice()?.props.accessibilityLabel).toBe(
+      "You are dispatching Unknown's goods (GRN A0244) in the name of Unknown."
+    );
+  });
+
+  it('falls back to Unknown in Gujarati on blank names and trims real names when non-blank (WH-552)', async () => {
+    setLanguage('gu');
+    jest.mocked(getGRNDetailById).mockResolvedValueOnce({ success: true, data: { grn: { ...otherGrn, customer_name: '' }, items: [lot] } } as never);
+    mockForm.header = { ...mockForm.header, customer_id: DISPATCH_CUSTOMER, customer_name: '   ' };
+    mockForm.items = [saved({ grns_customer_name: '' })];
+    await render(<DispatchItemsStep mode="edit" />);
+    await openSavedLine();
+
+    expect(screen.getByTestId(NOTICE).props.accessibilityLabel).toBe(
+      'તમે અજ્ઞાતનો માલ (આવક પાવતી A0244) અજ્ઞાતના નામે જાવક કરો છો.'
+    );
+
+    await screen.unmount();
+    setLanguage('en');
+    mockForm.header = { ...mockForm.header, customer_id: DISPATCH_CUSTOMER, customer_name: '  Example Traders  ' };
+    await openNewItem({ ...otherGrn, customer_name: '  Fictional Stores  ' });
+    expect(screen.getByText(SENTENCE)).toBeOnTheScreen();
+  });
 });
 
 describe('"Goods of ..." in the lines table', () => {

@@ -396,7 +396,7 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
     });
 
     // 1. Live stock higher than stale (10 stale + 5 held = 15 old max; 40 live + 5 held = 45 new max)
-    jest.mocked(getGRNDetailByNumber).mockResolvedValue({
+    jest.mocked(getGRNDetailById).mockResolvedValue({
       success: true,
       data: { grn: sampleGrn, items: [{ ...sampleLot, stock: 40 }] },
     } as never);
@@ -409,7 +409,8 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
 
     const user = userEvent.setup({ delay: 0 });
     await render(<DispatchItemsStep mode="edit" />);
-    await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
+    await waitFor(() => expect(getGRNDetailById).toHaveBeenCalledWith(GRN_UUID, true));
+    expect(getGRNDetailByNumber).not.toHaveBeenCalled();
 
     // Simulate initial focus so a subsequent focus callback acts as returning from View GRN
     const focusStockCb = () =>
@@ -425,7 +426,7 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
 
     // Post-open focus retry (e.g. returning from View GRN): live stock drops to 12 -> max updates to 17
     let resolveRetry!: (value: unknown) => void;
-    jest.mocked(getGRNDetailByNumber).mockImplementationOnce(
+    jest.mocked(getGRNDetailById).mockImplementationOnce(
       () => new Promise((resolve) => { resolveRetry = resolve; }) as never
     );
     await act(async () => { focusStockCb()?.(); });
@@ -437,7 +438,7 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
 
     // Validating/saving against higher live stock (back to 40 -> 45) accepts 30 (above stale 15)
     let resolveRefresh!: (value: unknown) => void;
-    jest.mocked(getGRNDetailByNumber).mockImplementationOnce(
+    jest.mocked(getGRNDetailById).mockImplementationOnce(
       () => new Promise((resolve) => { resolveRefresh = resolve; }) as never
     );
     await act(async () => { focusStockCb()?.(); });
@@ -454,7 +455,7 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
     // 2. Live stock lower than stale (10 stale + 5 held = 15 old max; 2 live + 5 held = 7 new max)
     await screen.unmount();
     jest.clearAllMocks();
-    jest.mocked(getGRNDetailByNumber).mockResolvedValue({
+    jest.mocked(getGRNDetailById).mockResolvedValue({
       success: true,
       data: { grn: sampleGrn, items: [{ ...sampleLot, stock: 2 }] },
     } as never);
@@ -466,7 +467,8 @@ describe('Step 2 (DispatchItemsStep) WH-444 flows', () => {
     });
 
     await render(<DispatchItemsStep mode="edit" />);
-    await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
+    await waitFor(() => expect(getGRNDetailById).toHaveBeenCalledWith(GRN_UUID, true));
+    expect(getGRNDetailByNumber).not.toHaveBeenCalled();
     await user.press(screen.getByRole('button', { name: /^GRN A0298, Received 50 boxes/ }));
     await user.press(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByText('7 in stock')).toBeOnTheScreen();
@@ -509,7 +511,7 @@ describe('Dispatch Edit: a slow line read against a live stock read (WH-452)', (
 
   /** Opens the saved line for Edit while its own detail read is held back; the screen's first read says 40. */
   const openEditWithSlowRead = async () => {
-    jest.mocked(getGRNDetailByNumber).mockResolvedValue(answer(40) as never);
+    jest.mocked(getGRNDetailById).mockResolvedValue(answer(40) as never);
     resetForm({
       isCreateMode: false,
       header: { ...(mockForm.header as object), customer_id: CUST_UUID, customer_name: 'Fictional Traders' },
@@ -518,13 +520,14 @@ describe('Dispatch Edit: a slow line read against a live stock read (WH-452)', (
     });
     const user = userEvent.setup({ delay: 0 });
     await render(<DispatchItemsStep mode="edit" />);
-    await waitFor(() => expect(getGRNDetailByNumber).toHaveBeenCalledWith('A0298', true));
+    await waitFor(() => expect(getGRNDetailById).toHaveBeenCalledWith(GRN_UUID, true));
+    expect(getGRNDetailByNumber).not.toHaveBeenCalled();
     const focusStock = () =>
       jest.mocked(useFocusEffect).mock.calls.map(([cb]) => cb).find((cb) => String(cb).includes('retryStockRef')) as () => void;
     await act(async () => { focusStock()(); }); // first focus only marks the screen as focused once
 
     let resolveSlow!: (value: unknown) => void;
-    // The line's own read goes by the GRN's id; the live stock reads (the hook) still go by number.
+    // Both the line's own read and the live stock reads go by the GRN's id (WH-542).
     jest.mocked(getGRNDetailById).mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }) as never);
     await user.press(screen.getByTestId('dispatch-items-line-u1'));
     await user.press(screen.getByTestId('dispatch-items-edit-u1'));
@@ -534,7 +537,7 @@ describe('Dispatch Edit: a slow line read against a live stock read (WH-452)', (
 
   it('a live read that started and finished before the slow answer keeps its figure', async () => {
     const { focusStock, resolveSlow } = await openEditWithSlowRead();
-    jest.mocked(getGRNDetailByNumber).mockResolvedValueOnce(answer(12) as never);
+    jest.mocked(getGRNDetailById).mockResolvedValueOnce(answer(12) as never);
     await act(async () => { focusStock()(); });
     expect(await screen.findByText('17 in stock')).toBeOnTheScreen();
 

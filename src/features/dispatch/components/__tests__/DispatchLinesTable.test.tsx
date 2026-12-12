@@ -20,7 +20,7 @@ jest.mock('@/store/hooks', () => ({
 }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
-jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailByNumber: jest.fn() }));
+jest.mock('@/features/dispatch/services/grnDetailService', () => ({ getGRNDetailById: jest.fn(), getGRNDetailByNumber: jest.fn() }));
 
 let lastOnEdit = jest.fn();
 let lastOnRemove = jest.fn();
@@ -116,9 +116,27 @@ describe('two-column layout and total footer', () => {
   it('sums every line and counts lines and GRNs in the table footer row', async () => {
     await show([...ordinary(), reviewLine(3, { grn: 'A101', received: 100, quantity: 9999 }) as DispatchItemData]);
 
-    const total = screen.getByLabelText('Total: 3 item lines from 2 GRNs, 10,011 bags dispatched', hidden);
+    const total = screen.getByLabelText('Total: 3 item lines from 3 GRNs, 10,011 bags dispatched', hidden);
     expect(total).toBe(byId('dispatch-items-total'));
-    expect(textsIn(total)).toEqual(['Total', '3 item lines · 2 GRNs', '10,011']);
+    expect(textsIn(total)).toEqual(['Total', '3 item lines · 3 GRNs', '10,011']);
+  });
+
+  it('counts lines with the same grns_id as 1 GRN, and distinct grns_id values sharing a GRN number as 2 GRNs (WH-542)', async () => {
+    const sameGrnLines = [
+      reviewLine(1, { grn: 'A101', quantity: 3 }) as DispatchItemData,
+      { ...reviewLine(2, { grn: 'A101', quantity: 4 }), grns_id: 'g1' } as DispatchItemData,
+    ];
+    await show(sameGrnLines);
+    expect(screen.getByLabelText('Total: 2 item lines from 1 GRN, 7 bags dispatched', hidden)).toBeOnTheScreen();
+    expect(textsIn(byId('dispatch-items-total'))).toEqual(['Total', '2 item lines · 1 GRN', '7']);
+
+    const distinctGrnSameNo = [
+      reviewLine(1, { grn: 'A101', quantity: 3 }) as DispatchItemData,
+      reviewLine(2, { grn: 'A101', quantity: 4 }) as DispatchItemData,
+    ];
+    await screen.rerender(<Harness items={distinctGrnSameNo} />);
+    expect(screen.getByLabelText('Total: 2 item lines from 2 GRNs, 7 bags dispatched', hidden)).toBeOnTheScreen();
+    expect(textsIn(byId('dispatch-items-total'))).toEqual(['Total', '2 item lines · 2 GRNs', '7']);
   });
 });
 
