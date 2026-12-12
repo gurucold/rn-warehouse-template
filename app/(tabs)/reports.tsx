@@ -100,19 +100,18 @@ export default function ReportsScreen() {
   // Recent holds still while the hub is open, so no row moves between a look and a tap. A report (or Settings) over
   // the hub leaves it open; another tab, or another facility or account, does not.
   const onAnotherTab = segments[0] === '(tabs)' && segments[1] !== 'reports';
-  const [held, setHeld] = useState<{ scope: string; recent: readonly string[] } | null>(null);
-  const leftHubRef = useRef(false);
+  const [held, setHeld] = useState<{ scope: string | null; recent: readonly string[] } | null>(null);
+  const onReportsTabRef = useRef(true);
   useEffect(() => {
     if (onAnotherTab) {
-      leftHubRef.current = true;
-      return;
-    }
-    if (leftHubRef.current) {
-      leftHubRef.current = false;
+      if (!onReportsTabRef.current) return;
+      onReportsTabRef.current = false;
       setHeld(null);
+    } else {
+      onReportsTabRef.current = true;
     }
   }, [onAnotherTab]);
-  const heldRecent = held?.scope === scope && !onAnotherTab ? held.recent : prefs.recent;
+  const heldRecent = held?.scope === scope ? held.recent : prefs.recent;
 
   const role = userProfile?.role;
   // Staff see every customer's reports, like the managers.
