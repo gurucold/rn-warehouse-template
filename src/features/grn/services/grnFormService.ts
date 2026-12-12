@@ -1337,13 +1337,25 @@ const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
       throw detailsError;
     }
     // A failed read ({success:false, data:null}) is not "no rates": Save would delete the GRN's own rates.
-    const grn = details?.success === true ? details?.data?.grn : null;
-    if (!grn) {
+    const rawGrn: unknown = details?.success === true ? details?.data?.grn : null;
+    if (!rawGrn || typeof rawGrn !== 'object') {
       log.error('The rates of the GRN were not returned', { message: details?.message });
       throw new Error(serverText(details?.message, t('grn.form.loadFailed')));
     }
+    const grn = rawGrn as {
+      rates?: unknown;
+      invoiced?: unknown;
+      imported?: unknown;
+      customer_locked?: unknown;
+      invoices_summary?: { cancelled_count?: unknown } | null;
+    };
     const grnRates = grnRatesFromDetails(grn.rates);
     const grnInvoiced = grn.invoiced === true || (Array.isArray(grn.rates) && grn.rates.some((r: { archived?: unknown }) => r?.archived === true));
+    const cancelledCount = Number(grn.invoices_summary?.cancelled_count);
+    const customerLocked =
+      typeof grn.customer_locked === 'boolean'
+        ? grn.customer_locked
+        : Number.isFinite(cancelledCount) && cancelledCount > 0;
 
     // The form now shows what the server holds: saves from here on are new saves.
     if (beginSession) beginGrnEditSession(grnId);
@@ -1356,6 +1368,8 @@ const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
         grnRates,
         grnInvoiced,
         grnImported: grn.imported === true,
+        customerLocked,
+        ...(Number.isFinite(cancelledCount) ? { cancelledInvoiceCount: cancelledCount } : {}),
         // From get_grn_edit_state; absent on an older server.
         ...(editState
           ? { updatedAt: editState.updatedAt, invoice: editState.invoice, firstDispatchDate: editState.firstDispatchDate }
