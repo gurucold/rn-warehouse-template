@@ -8,12 +8,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/abhiguru/rn-warehouse-template.git"
+    "url": "https://github.com/gurucold/rn-warehouse-template.git"
   },
   "bugs": {
-    "url": "https://github.com/abhiguru/rn-warehouse-template/issues"
+    "url": "https://github.com/gurucold/rn-warehouse-template/issues"
   },
-  "homepage": "https://github.com/abhiguru/rn-warehouse-template#readme",
+  "homepage": "https://github.com/gurucold/rn-warehouse-template#readme",
   "main": "expo-router/entry",
   "scripts": {
     "prestart": "node scripts/check-install.mjs",
