@@ -33,11 +33,13 @@ async function loadKeyByName(keyName: string): Promise<CopyKey | null> {
   }
 }
 
-async function forgetKeyByName(keyName: string): Promise<void> {
+async function forgetKeyByName(keyName: string): Promise<boolean> {
   try {
     await SecureStore.deleteItemAsync(keyName);
+    return true;
   } catch {
     // A key that cannot be removed opens nothing: the file it belonged to is deleted first.
+    return false;
   }
 }
 
@@ -63,12 +65,22 @@ export async function makeCopyKey(fid: string, scope: string): Promise<CopyKey> 
   return key;
 }
 
-/** Removes facility `fid`'s copy key. Never throws. */
-export function forgetCopyKey(fid: string): Promise<void> {
+/** Removes facility `fid`'s copy key and reports whether secure storage succeeded. Never throws. */
+export function tryForgetCopyKey(fid: string): Promise<boolean> {
   return forgetKeyByName(keyNameFor(fid));
 }
 
-/** Removes the single-slot copy key. Never throws. */
-export function forgetLegacyCopyKey(): Promise<void> {
+/** Removes the single-slot copy key and reports whether secure storage succeeded. Never throws. */
+export function tryForgetLegacyCopyKey(): Promise<boolean> {
   return forgetKeyByName(LEGACY_KEY_NAME);
+}
+
+/** Removes facility `fid`'s copy key. Never throws. */
+export async function forgetCopyKey(fid: string): Promise<void> {
+  await forgetKeyByName(keyNameFor(fid));
+}
+
+/** Removes the single-slot copy key. Never throws. */
+export async function forgetLegacyCopyKey(): Promise<void> {
+  await forgetKeyByName(LEGACY_KEY_NAME);
 }
