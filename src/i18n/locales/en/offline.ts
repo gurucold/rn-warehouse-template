@@ -55,14 +55,14 @@ export const offline = {
     photoMissing: 'A photo file is missing on this phone; the GRN was sent without it.',
   },
   limit: {
-    title: 'Send your unsent items first',
+    title: 'Connect to record more',
     unreadableTitle: "Can't record right now",
     messageUpdated: 'This phone has not been updated for over 2 hours. Connect to the internet, then you can record more.',
     message: {
-      one: '1 item on this phone is not sent, for {{age}}. Connect and send it, then you can record more.',
-      other: '{{count}} items on this phone are not sent, the oldest for {{age}}. Connect and send them, then you can record more.',
+      one: 'This phone has not been updated for over 2 hours, and 1 item is not sent. Connect and send it, then you can record more.',
+      other: 'This phone has not been updated for over 2 hours, and {{count}} items are not sent. Connect and send them, then you can record more.',
     },
-    formKept: 'Your form is kept. Finish it after sending.',
+    formKept: 'Your form is kept. Finish it after connecting.',
   },
   resume: {
     grnTitle: 'Continue your unfinished GRN?',
@@ -234,11 +234,6 @@ export const offline = {
       NUMBER_NOT_EXPECTED: "This store's {{document}} numbers are given automatically, and this one came with {{number}}.",
       REQUEST_KEY_REUSED: 'The server could not tell this entry apart from an earlier one.',
     },
-  },
-  duration: {
-    hoursMinutes: '{{hours}} h {{minutes}} min',
-    hours: '{{hours}} h',
-    minutes: '{{minutes}} min',
   },
   barHint: 'Opens Unsent items',
   unfinishedWillGo: {

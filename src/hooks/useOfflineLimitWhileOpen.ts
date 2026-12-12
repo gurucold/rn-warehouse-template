@@ -1,5 +1,5 @@
 /**
- * The 30-day offline limit while the app stays in front (WH-354, src/config/offlineLimit.ts). The foreground check
+ * The 7-day offline limit while the app stays in front (WH-354, updated WH-576, src/config/offlineLimit.ts). The foreground check
  * (WH-350) runs only after a real stay in the background; an app kept in front, or away only inside the grace window,
  * would keep showing the phone copy past the limit. While the phone has no connection to the facility, the kept
  * profile is read again now, on a timer, and on every return to the front. It reads the phone only: no request is
@@ -14,7 +14,7 @@ import { t } from '@/i18n';
 import { useFacilityCapabilities } from '@/hooks/useCapability';
 import { useIsOffline } from './useNetworkStatus';
 
-/** How often an app kept in front reads the kept profile again while offline; the limit is thirty days long. */
+/** How often an app kept in front reads the kept profile again while offline; the limit is 7 days long. */
 export const OFFLINE_LIMIT_CHECK_MS = 15 * 60 * 1000;
 
 export function useOfflineLimitWhileOpen(close: (failure: unknown) => void): void {

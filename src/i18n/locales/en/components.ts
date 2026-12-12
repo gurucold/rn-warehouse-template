@@ -37,7 +37,7 @@ export const components = {
     backToFacilitiesLabel: 'Back to My facilities',
     footer: 'If this keeps happening, contact your facility.',
     offlineTooLongTitle: 'Connect to continue',
-    offlineTooLongMessage: "This phone hasn't connected to your cold storage for over 30 days. Connect to the internet to sign in again.",
+    offlineTooLongMessage: "This phone hasn't connected to your cold storage for over 7 days. Connect to the internet to sign in again.",
     offlineTooLongKept: 'Entries not sent yet are kept on this phone.',
     offlineTooLongRetryLabel: 'Try connecting again',
     storeUnreadableTitle: "Couldn't start the app",
@@ -490,8 +490,8 @@ export const components = {
     },
     updateLimit: 'Not updated for over 2 hours. Connect to record more.',
     unsentLimit: {
-      one: '1 item not sent for over 2 hours. Connect and send it to record more.',
-      other: '{{count}} items not sent for over 2 hours. Connect and send them to record more.',
+      one: 'Not updated for over 2 hours. Connect and send 1 item to record more.',
+      other: 'Not updated for over 2 hours. Connect and send {{count}} items to record more.',
     },
     unsentUnreadable: "Couldn't read this phone's unsent entries. Close the app and open it again.",
     heldLine: {

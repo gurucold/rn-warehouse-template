@@ -315,8 +315,8 @@ export function useDispatchSave(form: DispatchSaveForm, id: string | undefined) 
   /** The one deliberate tap: "Create dispatch" / "Save changes". */
   const handleSubmit = async () => {
     if (orderEmpty) return;
-    // The 2-hour rule: old unsent work stops a new save; the form stays as it is (WH-301, Design 4.3).
-    if (refuseAtLimit({ formOpen: true })) return;
+    // The 2-hour record limit stops a new save (WH-576, Design N1); dispatch forms are not kept as unfinished.
+    if (refuseAtLimit()) return;
     // Only the prepared copy of a photo is uploaded, never the camera or gallery file. A
     // photo still being prepared holds the save; one that could not be prepared has to go.
     if (isCreateMode) {

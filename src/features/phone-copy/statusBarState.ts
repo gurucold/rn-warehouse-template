@@ -7,7 +7,7 @@ import type { CopyPhase } from './syncStore';
 /** Unsent work (WH-301; `null` while the offline feature is off). */
 export interface UnsentSummary {
   count: number;
-  /** When the oldest unsent item turns 2 hours old (ms). */
+  /** When recording stops on the phone's clock (last finished sync + 2 h, ms); 0 when none. */
   sendBy: number;
   limitReached: boolean;
   /** The unsent file could not be read (Design 4.6): no count, critical. */

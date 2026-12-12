@@ -5,19 +5,22 @@
  */
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isWarehouseCopyRole } from '@/config/copyRoles';
 import { hasCapability, subscribeFacilityCapabilities } from '@/config/facilityCapabilities';
 import { getActiveOperatorServer } from '@/config/operatorServer';
 import { onSessionChange } from '@/config/sessionLifecycle';
+import { getSyncSnapshot, subscribeSync } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import './lotChangeKind';
 import './photosKind';
 import { ownHeldCopyRows, subscribeHeldRows } from '@/features/holding/heldRows';
+import { recordLimit, type RecordLimit } from './recordLimit';
 import { startSendEngine } from './sendEngine';
 import { getUnsentDb, unsentFileExists } from './unsentDb';
 import { allItems, onUnsentChange, sweepOrphanFormFiles, UNSENT_STATES, type ItemRow } from './unsentRows';
-import { cannotSendUnsent } from './unsentRole';
-import { noteWorkClockFailed, RECORD_LIMIT_MS, startWorkClock, workNow } from './workClock';
+import { cannotSendUnsent, currentPersonRole } from './unsentRole';
+import { noteWorkClockFailed, startWorkClock, workNow } from './workClock';
 
 const logger = createLogger('[unsent]');
 const KNOWN_WAITING_KEY = 'unsent_known_waiting_v1';
@@ -25,7 +28,7 @@ const KNOWN_WAITING_KEY = 'unsent_known_waiting_v1';
 export interface UnsentSummary {
   /** Own items not sent yet (a photo group is one); 0 while the file cannot be read or the items wait for an administrator. */
   count: number;
-  /** The clock time to send by (ms since the epoch); 0 when no unsent record is counted. */
+  /** The clock time to record by (last finished sync + 2 h, ms since the epoch); 0 when the limit is none or reached. */
   sendBy: number;
   limitReached: boolean;
   /** The file could not be read: nothing is known, the limit counts as passed (Design 4.6, DQ2). */
@@ -52,6 +55,7 @@ const state = {
   rows: [] as ItemRow[],
   version: 0,
   loading: Promise.resolve(),
+  deadlineTimer: null as ReturnType<typeof setTimeout> | null,
   summary: {
     count: 0,
     sendBy: 0,
@@ -152,6 +156,45 @@ async function syncKnownWaitingForScope(scope: string, waiting: boolean): Promis
   }
 }
 
+function currentRecordLimit(): RecordLimit {
+  if (!hasCapability('sync') || !isWarehouseCopyRole(currentPersonRole())) {
+    return { state: 'none' };
+  }
+  const sync = getSyncSnapshot();
+  return recordLimit({
+    syncedTick: sync.syncedTick ?? null,
+    copyReady: sync.phase === 'ready' && sync.feature !== 'off',
+    workNow: workNow(),
+    wallNow: Date.now(),
+  });
+}
+
+function clearDeadlineTimer(): void {
+  if (state.deadlineTimer !== null) {
+    clearTimeout(state.deadlineTimer);
+    state.deadlineTimer = null;
+  }
+}
+
+function armDeadlineTimer(): void {
+  clearDeadlineTimer();
+  if (state.unreadable) return;
+  const limit = currentRecordLimit();
+  if (limit.state !== 'open') return;
+  const delay = Math.max(1, Math.ceil(limit.recordBy - Date.now()));
+  const timer = setTimeout(() => {
+    state.deadlineTimer = null;
+    notify();
+  }, delay);
+  (timer as { unref?: () => void }).unref?.();
+  state.deadlineTimer = timer;
+}
+
+function notify(): void {
+  armDeadlineTimer();
+  listeners.fire();
+}
+
 function build(): UnsentSummary {
   const knownWaiting = state.scope !== null && state.knownWaitingScopes.has(state.scope);
   if (state.unreadable) {
@@ -166,27 +209,21 @@ function build(): UnsentSummary {
       held: 0,
     };
   }
+  const limit = currentRecordLimit();
+  const limitReached = limit.state === 'reached';
+  const sendBy = limit.state === 'open' ? limit.recordBy : 0;
   const counted = ownUnsentRows();
   if (counted.length > 0 && cannotSendUnsent()) {
     return {
       count: 0,
-      sendBy: 0,
-      limitReached: false,
+      sendBy,
+      limitReached,
       unreadable: false,
       knownWaiting,
       fileExists: state.fileExists,
       waitingForAdmin: counted.length,
       held: 0,
     };
-  }
-  // Waiting photos are the only copy of a photo but never start the clock (Product PQ2).
-  const starting = counted.filter(row => row.kind !== 'photos');
-  let sendBy = 0;
-  let limitReached = false;
-  if (starting.length > 0) {
-    const age = workNow() - Math.min(...starting.map(row => row.recorded_tick));
-    limitReached = age >= RECORD_LIMIT_MS;
-    sendBy = Date.now() + (RECORD_LIMIT_MS - age);
   }
   return {
     count: countEntries(counted),
@@ -217,12 +254,6 @@ export function getUnsentSummary(): UnsentSummary {
   return state.summary;
 }
 
-/** The oldest own unsent record's age on the work clock, or null when none starts the clock. */
-export function oldestUnsentAgeMs(): number | null {
-  const starting = ownUnsentRows().filter(row => row.kind !== 'photos');
-  return starting.length === 0 ? null : workNow() - Math.min(...starting.map(row => row.recorded_tick));
-}
-
 export const isUnsentReadable = (): boolean => !state.unreadable;
 export const currentUnsentScope = (): string | null => state.scope;
 /** All rows loaded, every person's (the strip of other people's items and the sweep read them). */
@@ -242,6 +273,7 @@ async function reload(): Promise<void> {
       state.unreadable = false;
       state.fileExists = false;
       listeners.fire();
+      clearDeadlineTimer();
       return;
     }
     const rows = await allItems();
@@ -264,7 +296,7 @@ async function reload(): Promise<void> {
     state.fileExists = unsentFileExists() !== false;
     state.rows = [];
   }
-  listeners.fire();
+  notify();
 }
 
 /** Loads the snapshot again from the file. */
@@ -285,14 +317,17 @@ export async function initUnsent(): Promise<void> {
     startSendEngine();
     onUnsentChange(refreshUnsent);
     subscribeHeldRows(() => listeners.fire());
+    subscribeSync(() => notify());
     onSessionChange(() => {
       state.scope = null;
-      listeners.fire();
+      notify();
       void refreshUnsent();
     });
     subscribeFacilityCapabilities(() => {
       if (hasCapability('sync') && !state.dbInitialized) {
         void initUnsent().catch(error => logger.warn('The unsent-work file could not be started', loggableError(error)));
+      } else {
+        notify();
       }
     });
   }

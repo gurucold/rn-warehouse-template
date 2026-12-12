@@ -708,7 +708,7 @@ function BootstrapApp() {
       isReady && !(needsSelection && !isCentralLoginConfigured()) && !appTooOld && !backendTooOld && configError === null;
   });
 
-  // The app came back with no answer from the server and the kept profile may no longer open it (WH-350, the 30-day
+  // The app came back with no answer from the server and the kept profile may no longer open it (WH-350, the 7-day
   // rule of src/config/offlineLimit.ts): the open screens, with their dialogs and sheets, give way to the screen a
   // start shows then. Nothing is signed out or erased; "Try again" runs the start again. Only for the roles that have
   // the phone copy: a customer account never opens offline and keeps today's behaviour.

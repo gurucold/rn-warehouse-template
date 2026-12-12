@@ -35,7 +35,7 @@ export function useOpenNewDispatchForm(): () => void {
 
   return useCallback(() => {
     if (isOpening.current) return;
-    // The 2-hour rule: no new record while old work is unsent (WH-301).
+    // The 2-hour record limit (WH-576).
     if (refuseAtLimit()) return;
     const blocker = openDispatchFormBlocking();
     if (blocker) {

@@ -847,7 +847,7 @@ function GRNDetailScreen() {
   // Handle edit action
   const handleEditGRN = () => {
     if (deleteRunningRef.current) return;
-    // The 2-hour rule: no new change while old work is unsent (WH-301).
+    // The 2-hour record limit (WH-576).
     if (refuseAtLimit()) return;
     router.push(`/grn-edit/${id}/step1`);
   };
