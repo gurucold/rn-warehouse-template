@@ -1,6 +1,6 @@
 import { setLanguage } from '@/i18n';
 import type { ItemStoragePrice, StandardTier } from '@/types/item-pricing.types';
-import { appendEmptyBand, fromOf, setBandField, setUpTo, type Draft } from '../editModel';
+import { appendEmptyBand, fromOf, rentErrors, setBandField, setUpTo, type Draft } from '../editModel';
 import {
   fieldForRefusal,
   standardContext,
@@ -77,16 +77,37 @@ describe('the checks', () => {
     expect(validateStandard(d, ctx).errors['band.1.upTo']).toBeDefined();
     d = setUpTo(filled(), 0, '10.5');
     expect(validateStandard(d, ctx).errors['band.0.upTo']).toBe('Enter whole kilograms, for example 40.');
-    // A third decimal is not taken as it is typed; a stored one still fails the check.
+    // A third decimal or over-limit figure is not taken as it is typed (keeping the prior valid value); a stored invalid one still fails the check.
     d = setBandField(filled(), 0, 'rent', '3.005');
     expect(d.bands[0].rent).toBe(filled().bands[0].rent);
     expect(d.bands[0].rentRefused).toBe(true);
     d = { ...filled(), bands: filled().bands.map((b, i) => (i === 0 ? { ...b, rent: '3.005' } : b)) };
     expect(validateStandard(d, ctx).errors['band.0.rent']).toBeDefined();
-    d = setBandField(filled(), 2, 'tax', '100.5');
+
+    // Labour: out-of-range and >2 decimals are refused as typed, keep the prior valid value, show the inline message, and validate() still passes.
+    for (const badLabour of ['1000000', '1.255']) {
+      d = setBandField(filled(), 1, 'labour', badLabour);
+      expect(d.bands[1].labour).toBe(filled().bands[1].labour);
+      expect(d.bands[1].labourRefused).toBe(true);
+      expect(rentErrors(d)['band.1.labour']).toBe('Enter a labour rate from 0 to 999999.');
+      expect(validateStandard(d, ctx)).toEqual({ ok: true, errors: {} });
+    }
+    d = { ...filled(), bands: filled().bands.map((b, i) => (i === 1 ? { ...b, labour: '1000000' } : b)) };
+    expect(validateStandard(d, ctx).errors['band.1.labour']).toBe('Enter a labour rate from 0 to 999999.');
+
+    // Tax: out-of-range and >2 decimals are refused as typed, keep the prior valid value, show the inline message, and validate() still passes.
+    for (const badTax of ['100.5', '5.125']) {
+      d = setBandField(filled(), 2, 'tax', badTax);
+      expect(d.bands[2].tax).toBe(filled().bands[2].tax);
+      expect(d.bands[2].taxRefused).toBe(true);
+      expect(rentErrors(d)['band.2.tax']).toBe('Enter a tax rate from 0 to 100.');
+      expect(validateStandard(d, ctx)).toEqual({ ok: true, errors: {} });
+    }
+    d = { ...filled(), bands: filled().bands.map((b, i) => (i === 2 ? { ...b, tax: '100.5' } : b)) };
     expect(validateStandard(d, ctx).errors['band.2.tax']).toBe('Enter a tax rate from 0 to 100.');
     d = setBandField(filled(), 2, 'tax', '100');
     expect(validateStandard(d, ctx).errors['band.2.tax']).toBeUndefined();
+    expect(rentErrors(d)['band.2.tax']).toBeUndefined();
   });
 });
 

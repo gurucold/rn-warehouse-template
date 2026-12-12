@@ -1,4 +1,15 @@
-import { acceptRentText, priceNumber, RENT_MAX, rentNumber } from '../priceNumbers';
+import {
+  acceptLabourText,
+  acceptRentText,
+  acceptTaxText,
+  LABOUR_MAX,
+  labourNumber,
+  priceNumber,
+  RENT_MAX,
+  rentNumber,
+  TAX_MAX,
+  taxNumber,
+} from '../priceNumbers';
 
 describe('a number typed into the price form', () => {
   it('is read when it is a plain number', () => {
@@ -96,5 +107,29 @@ describe('what a rent field holds after a key press', () => {
     expect(acceptRentText('12345.67', '12345.7')).toBe('12345.67');
     expect(acceptRentText('12345.67', '123456.67')).toBe('12345.67');
     expect(acceptRentText('12345.67', '99999')).toBe('12345.67');
+  });
+});
+
+describe('WH-69: labour and tax numbers and clamping as typed', () => {
+  it('enforces LABOUR_MAX (999999) and TAX_MAX (100) with at most 2 decimals, allowing 0', () => {
+    expect(LABOUR_MAX).toBe(999999);
+    expect(TAX_MAX).toBe(100);
+    expect(labourNumber('0')).toBe(0);
+    expect(labourNumber('999999')).toBe(999999);
+    expect(labourNumber('1000000')).toBeNull();
+    expect(labourNumber('1.255')).toBeNull();
+    expect(taxNumber('0')).toBe(0);
+    expect(taxNumber('100')).toBe(100);
+    expect(taxNumber('100.01')).toBeNull();
+    expect(taxNumber('5.125')).toBeNull();
+  });
+
+  it('keeps the previous valid text when labour or tax would pass its limit or 2 decimals', () => {
+    expect(acceptLabourText('2.50', '2.505')).toBe('2.50');
+    expect(acceptLabourText('999999', '9999999')).toBe('999999');
+    expect(acceptLabourText('1', '0')).toBe('0');
+    expect(acceptTaxText('5', '101')).toBe('5');
+    expect(acceptTaxText('18.50', '18.505')).toBe('18.50');
+    expect(acceptTaxText('18', '0')).toBe('0');
   });
 });

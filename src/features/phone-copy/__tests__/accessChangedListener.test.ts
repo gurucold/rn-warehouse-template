@@ -100,31 +100,58 @@ describe('WH-562: the access listener', () => {
 
   describe('a listener that could not read, while its session ended during the wait, is owed nothing (WH-562)', () => {
     // bootPhone loads the modules afresh, so the end of the session is made on the booted copies of them.
-    const ends = {
-      'the session generation changed': (_phone: Phone) => {
-        (require('@/config/sessionLifecycle') as typeof import('@/config/sessionLifecycle')).advanceSessionGeneration();
-      },
-      'the copy was stopped (engine epoch changed)': (phone: Phone) => { void phone.engine.stopPhoneCopy(); },
+    const endSession = () => {
+      (require('@/config/sessionLifecycle') as typeof import('@/config/sessionLifecycle')).advanceSessionGeneration();
     };
     const outcomes = {
       'answers false': async () => false,
       'throws': async () => { throw new Error('offline'); },
     };
-    for (const [endName, end] of Object.entries(ends)) {
-      for (const [outcomeName, outcome] of Object.entries(outcomes)) {
-        it(`${outcomeName} after ${endName}: the next good run does not tell it again`, async () => {
-          const phone = await loaded();
-          const told = jest.fn(async () => { end(phone); return outcome(); });
-          phone.engine.subscribeAccessChanged(told);
-          env.feed.changeAnswers.push(reloadAll('ACCESS_CHANGED'));
-          expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
-          expect(told).toHaveBeenCalledTimes(1);
-          await phone.engine.startPhoneCopy();
-          env.feed.changeAnswers.push(emptyPage());
-          expect(await phone.engine.syncNow('interval')).toBe('done');
-          expect(told).toHaveBeenCalledTimes(1);
+    for (const [outcomeName, outcome] of Object.entries(outcomes)) {
+      it(`${outcomeName} after the session generation changed: the next good run does not tell it again`, async () => {
+        const phone = await loaded();
+        const told = jest.fn(async () => { endSession(); return outcome(); });
+        phone.engine.subscribeAccessChanged(told);
+        env.feed.changeAnswers.push(reloadAll('ACCESS_CHANGED'));
+        expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
+        expect(told).toHaveBeenCalledTimes(1);
+        await phone.engine.startPhoneCopy();
+        env.feed.changeAnswers.push(emptyPage());
+        expect(await phone.engine.syncNow('interval')).toBe('done');
+        expect(told).toHaveBeenCalledTimes(1);
+      });
+    }
+  });
+
+  describe('WH-565: a listener that could not read while the copy was stopped (backgrounded) keeps its retry in the same session', () => {
+    const outcomes = {
+      'answers false': async () => false,
+      'throws': async () => { throw new Error('offline'); },
+    };
+    for (const [outcomeName, outcome] of Object.entries(outcomes)) {
+      it(`${outcomeName} after the copy was stopped (engine epoch changed): keeps accessChangeOwed and retries cleanly on restart`, async () => {
+        const phone = await loaded();
+        let failedOnce = false;
+        const told = jest.fn(async () => {
+          if (!failedOnce) {
+            failedOnce = true;
+            void phone.engine.stopPhoneCopy();
+            return outcome();
+          }
+          return true;
         });
-      }
+        phone.engine.subscribeAccessChanged(told);
+        env.feed.changeAnswers.push(reloadAll('ACCESS_CHANGED'));
+        expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
+        expect(told).toHaveBeenCalledTimes(1);
+        await phone.engine.startPhoneCopy();
+        env.feed.changeAnswers.push(emptyPage());
+        expect(await phone.engine.syncNow('interval')).toBe('done');
+        expect(told).toHaveBeenCalledTimes(2);
+        env.feed.changeAnswers.push(emptyPage());
+        expect(await phone.engine.syncNow('interval')).toBe('done');
+        expect(told).toHaveBeenCalledTimes(2);
+      });
     }
   });
 
