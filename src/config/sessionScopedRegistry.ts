@@ -15,6 +15,8 @@ import { onSessionChange } from './sessionLifecycle';
 
 export interface SessionScopedContext {
   dispatch: (action: UnknownAction) => unknown;
+  /** True when switching facility while keeping the current facility's copy and offline-start record. */
+  keepFacility?: boolean;
 }
 
 export type SessionScopedClear = (context: SessionScopedContext) => void | Promise<void>;
@@ -56,7 +58,7 @@ export function registerSessionScoped(
     entry.stopGenerationWatch = onSessionChange(() => {
       try {
         const pending = clear({ dispatch: () => undefined });
-        if (pending) pending.catch(() => {});
+        if (pending) pending.catch(() => undefined);
       } catch {
         /* the next teardown clears it again */
       }

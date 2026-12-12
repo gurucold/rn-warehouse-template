@@ -379,9 +379,9 @@ export const fetchUserProfile = createAsyncThunk(
 
 export const logout = createAsyncThunk(
   'auth/logout',
-  async (options: { localOnly?: boolean } | undefined, { dispatch }) => {
+  async (options: { localOnly?: boolean; keepFacility?: boolean } | undefined, { dispatch }) => {
     // Invalidate old asynchronous work before the first await.
-    const signingOut = signOut(options);
+    const signingOut = signOut({ localOnly: options?.localOnly });
     signingOut.catch(() => {}); // awaited below; mark handled during local teardown
     const generation = getSessionGeneration();
     dispatch(clearFullConfig());
@@ -389,7 +389,7 @@ export const logout = createAsyncThunk(
     // Session-scoped caches, queries and drafts belong to the session that just
     // ended. Clear them before waiting for the server revocation (up to 15 s),
     // so a user who signs in meanwhile never has their fresh state wiped.
-    await clearSessionScopedState(dispatch);
+    await clearSessionScopedState(dispatch, options?.keepFacility ? { keepFacility: true } : undefined);
     const { success: localCleared } = await signingOut;
     // `localCleared` is false when this phone could not remove the session from its secure
     // storage; the sign-out still finishes (reducers listen for fulfilled) and the screen says so.

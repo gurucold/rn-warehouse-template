@@ -219,7 +219,8 @@ export function forgetOfflineStart(server: Pick<OperatorServer, 'origin' | 'inst
 }
 
 // Erased with the phone copy when a session ends without keeping the facility (sign-out, forced sign-out, remove).
-registerSessionScoped('offline-start', async () => {
+registerSessionScoped('offline-start', async ({ keepFacility }) => {
+  if (keepFacility) return;
   const active = getActiveOperatorServer() ?? (await loadOperatorServer()) ?? adopted?.server;
   if (active) await forgetOfflineStart(active);
 });

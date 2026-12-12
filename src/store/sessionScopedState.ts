@@ -22,7 +22,7 @@ import { clearItemRatesCache } from '@/features/item-pricing/useItemRates';
 import { dropAlertsWithHandlers } from '@/utils/alert';
 import { clearStandardRateCache } from '@/features/item-pricing/useStandardRate';
 import { registerSessionScoped, runSessionScopedClears } from '@/config/sessionScopedRegistry';
-import { eraseCopy } from '@/features/phone-copy/copyDb';
+import { closeCopy, eraseCopy } from '@/features/phone-copy/copyDb';
 import { whileSessionEnds } from '@/features/unsent/formDrafts';
 
 // The teardown's order is the registration order below. Modules that keep a cache of their own and
@@ -80,12 +80,13 @@ registerSessionScoped('lan-photos', async () => {
   await sweepLanPhotos();
 });
 
-// The copy of the facility on this phone (WH-298, spec step 26, decision 7): the file, its -wal and -shm, and its key.
+// The copy of the facility on this phone (WH-298, WH-543): closed when keeping the facility, otherwise erased.
 // Not on a session generation change: a token refresh is the same person and keeps it. Never throws.
-registerSessionScoped('phone-copy', () => eraseCopy());
+registerSessionScoped('phone-copy', ({ keepFacility }) => (keepFacility ? closeCopy() : eraseCopy()));
 
 export async function clearSessionScopedState(
-  dispatch: (action: UnknownAction) => unknown
+  dispatch: (action: UnknownAction) => unknown,
+  options?: { keepFacility?: boolean }
 ): Promise<void> {
-  await runSessionScopedClears({ dispatch });
+  await runSessionScopedClears({ dispatch, ...(options?.keepFacility ? { keepFacility: true } : {}) });
 }
