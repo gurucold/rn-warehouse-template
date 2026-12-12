@@ -11,14 +11,16 @@
  * not renewed yet. The session restore (src/store/slices/authSlice.ts) relies on that, and on nothing else.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import type { PublicConfig } from '@/services/configService';
 import { getCurrentConfig, getStoredToken, RequestTimeoutError } from './supabaseConfig';
-import { getActiveOperatorServer, type OperatorServer } from './operatorServer';
+import { getActiveOperatorServer, loadOperatorServer, type OperatorServer } from './operatorServer';
 import { INTRODUCED_BY_MIGRATION, migrationNumber } from './backendFeatures';
 import { getSessionGeneration, onCredentialsSettled } from './sessionLifecycle';
 import { registerSessionScoped } from './sessionScopedRegistry';
 
-const STORAGE_KEY = 'offline_start_v1';
+const LEGACY_STORAGE_KEY = 'offline_start_v1';
+const STORAGE_KEY = 'offline_start_v2';
 
 // The role lists live in copyRoles (no import-time work); re-exported so existing imports keep working.
 import { isWarehouseCopyRole } from './copyRoles';
@@ -48,11 +50,60 @@ export function hasSyncCapability(config: Pick<PublicConfig, 'capabilities'>): b
   return config.capabilities.sync === true;
 }
 
-/** Keeps the selected facility's last public config (one record; another facility replaces it). Never throws. */
+type OfflineStartMap = Record<string, OfflineStartRecord>;
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function isValidConfig(config: unknown): config is PublicConfig {
+  if (!isPlainObject(config)) return false;
+  return (
+    typeof config.supabaseUrl === 'string' &&
+    typeof config.anonKey === 'string' &&
+    isPlainObject(config.capabilities)
+  );
+}
+
+function isValidRecord(value: unknown): value is OfflineStartRecord {
+  if (!isPlainObject(value)) return false;
+  return (
+    typeof value.origin === 'string' &&
+    value.origin.length > 0 &&
+    typeof value.instanceId === 'string' &&
+    value.instanceId.length > 0 &&
+    typeof value.savedAt === 'number' &&
+    isValidConfig(value.config)
+  );
+}
+
+// One change at a time: concurrent writes for different facilities must not overwrite each other.
+let mapQueue: Promise<unknown> = Promise.resolve();
+function serializeMap<T>(operation: () => Promise<T>): Promise<T> {
+  const result = mapQueue.then(operation, operation);
+  mapQueue = result.catch(() => undefined);
+  return result;
+}
+
+async function readMap(): Promise<OfflineStartMap | null> {
+  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isPlainObject(parsed) ? (parsed as OfflineStartMap) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the facility's last public config in the per-facility map. Never throws. */
 export async function rememberOfflineStart(server: Pick<OperatorServer, 'origin' | 'instanceId'>, config: PublicConfig): Promise<void> {
   const record: OfflineStartRecord = { origin: server.origin, instanceId: server.instanceId, config, savedAt: Date.now() };
+  const fid = facilitySlotId(server);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(record));
+    await serializeMap(async () => {
+      const current = (await readMap()) ?? {};
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...current, [fid]: record }));
+    });
   } catch {
     // Not kept: this facility then needs the server at the next start, as before WH-298.
   }
@@ -67,16 +118,45 @@ export const SESSION_STORE_UNREADABLE = 'auth/session-store-unreadable';
 /** The kept config for this facility, or null unless origin AND instance id match. */
 export async function readOfflineStart(server: Pick<OperatorServer, 'origin' | 'instanceId'>): Promise<PublicConfig | null> {
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const record = JSON.parse(raw) as Partial<OfflineStartRecord> | null;
+    const map = await readMap();
+    if (!map) return null;
+    const record = map[facilitySlotId(server)] as Partial<OfflineStartRecord> | undefined;
     if (record?.origin !== server.origin || record.instanceId !== server.instanceId) return null;
-    const config = record.config;
-    if (typeof config?.supabaseUrl !== 'string' || typeof config.anonKey !== 'string') return null;
-    if (!config.capabilities || typeof config.capabilities !== 'object') return null;
-    return config;
+    return isValidConfig(record.config) ? record.config : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Moves any single-slot `offline_start_v1` record into `offline_start_v2` under its facility's slot id (when v2 does
+ * not already hold an entry for that facility), then removes `offline_start_v1`. Called once per start by
+ * `adoptSingleSlot`. Never throws.
+ */
+export async function moveOfflineStartV1(): Promise<void> {
+  try {
+    await serializeMap(async () => {
+      const rawV1 = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+      if (rawV1 === null) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawV1);
+      } catch {
+        parsed = null;
+      }
+      if (!isValidRecord(parsed)) {
+        await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
+        return;
+      }
+      const fid = facilitySlotId(parsed);
+      const current = (await readMap()) ?? {};
+      if (!(fid in current)) {
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...current, [fid]: parsed }));
+      }
+      await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
+    });
+  } catch {
+    // A failed v2 write leaves v1 in place so the next start tries again.
   }
 }
 
@@ -115,20 +195,34 @@ export async function keepOfflineStart(server: Pick<OperatorServer, 'origin' | '
   const offered = capabilities?.sync === true;
   adopted = offered ? { server, config } : null;
   if (offered) await rememberOfflineStart(server, config);
-  else await forgetOfflineStart();
+  else await forgetOfflineStart(server);
 }
 
-/** Erases the kept record: with the phone copy at the end of a session, and when the feature is off. Never throws. */
-export async function forgetOfflineStart(): Promise<void> {
+/** Erases one facility's kept settings record by slot id. Never throws. */
+export async function forgetOfflineStartByFid(fid: string): Promise<void> {
   try {
-    await AsyncStorage.removeItem(STORAGE_KEY);
+    await serializeMap(async () => {
+      const current = await readMap();
+      if (!current || !(fid in current)) return;
+      const next = { ...current };
+      delete next[fid];
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    });
   } catch {
     // Nothing kept is harmless: the next verified start writes it again.
   }
 }
 
-// Erased with the phone copy when a session ends: sign-out, forced sign-out, leaving the facility (WH-346).
-registerSessionScoped('offline-start', () => forgetOfflineStart());
+/** Erases one facility's kept settings record. Never throws. */
+export function forgetOfflineStart(server: Pick<OperatorServer, 'origin' | 'instanceId'>): Promise<void> {
+  return forgetOfflineStartByFid(facilitySlotId(server));
+}
+
+// Erased with the phone copy when a session ends without keeping the facility (sign-out, forced sign-out, remove).
+registerSessionScoped('offline-start', async () => {
+  const active = getActiveOperatorServer() ?? (await loadOperatorServer()) ?? adopted?.server;
+  if (active) await forgetOfflineStart(active);
+});
 
 /**
  * Expo's fetch (installed as the global fetch since SDK 57) rejects only when no answer came, with its FetchError,

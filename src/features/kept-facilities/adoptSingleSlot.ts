@@ -3,6 +3,7 @@
  * `phone-copy-photos/` directly) from before WH-543. Called at every start before session restore (contract §9, §15.2).
  * Never throws; safe to repeat.
  */
+import { moveOfflineStartV1 } from '@/config/offlineStart';
 import type { OperatorServer } from '@/config/operatorServer';
 import { loadLegacyCopyKey, type CopyKey } from '@/features/phone-copy/copyKey';
 import { eraseLegacyCopy } from '@/features/phone-copy/copyDb';
@@ -10,6 +11,7 @@ import { facilitySlotId, fidOfScope } from './facilitySlot';
 import { loadKept, updateKept } from './keptIndex';
 
 export async function adoptSingleSlot(selected: OperatorServer | null): Promise<void> {
+  await moveOfflineStartV1();
   try {
     const index = await loadKept();
     if (index === 'unreadable') return;
