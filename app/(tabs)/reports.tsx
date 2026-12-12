@@ -100,10 +100,19 @@ export default function ReportsScreen() {
   // Recent holds still while the hub is open, so no row moves between a look and a tap. A report (or Settings) over
   // the hub leaves it open; another tab, or another facility or account, does not.
   const onAnotherTab = segments[0] === '(tabs)' && segments[1] !== 'reports';
-  const [held, setHeld] = useState({ scope, recent: prefs.recent });
-  if (held.scope !== scope || (onAnotherTab && held.recent !== prefs.recent)) {
-    setHeld({ scope, recent: prefs.recent });
-  }
+  const [held, setHeld] = useState<{ scope: string; recent: readonly string[] } | null>(null);
+  const leftHubRef = useRef(false);
+  useEffect(() => {
+    if (onAnotherTab) {
+      leftHubRef.current = true;
+      return;
+    }
+    if (leftHubRef.current) {
+      leftHubRef.current = false;
+      setHeld(null);
+    }
+  }, [onAnotherTab]);
+  const heldRecent = held?.scope === scope && !onAnotherTab ? held.recent : prefs.recent;
 
   const role = userProfile?.role;
   // Staff see every customer's reports, like the managers.
@@ -112,7 +121,7 @@ export default function ReportsScreen() {
   // Every id, from the registry and from what was stored, passes the role's gate here.
   const sections = search
     ? reportHubSearchSections(role, search, capabilities)
-    : reportHubSections(role, prefs.pinned, held.recent, capabilities);
+    : reportHubSections(role, prefs.pinned, heldRecent, capabilities);
 
   // A section that appears or changes at the top (Recent when the hub is opened again, Pinned
   // after the first pin) would be out of sight on a tab scrolled down: go back to the top. Only a
@@ -133,10 +142,11 @@ export default function ReportsScreen() {
       const now = Date.now();
       if (now - lastPushAt.current < REPORT_PUSH_GUARD_MS) return;
       lastPushAt.current = now;
+      setHeld((prev) => (prev?.scope === scope ? prev : { scope, recent: prefs.recent }));
       noteOpened(report.id);
       void router.push(report.route);
     },
-    [noteOpened, router]
+    [noteOpened, prefs.recent, router, scope]
   );
   const toggleReportPin = (report: ReportDefinition) => {
     void triggerLightTap();
