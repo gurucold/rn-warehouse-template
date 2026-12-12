@@ -13,7 +13,7 @@ import { getUnsentSummary, ownUnsentCount } from './unsentStore';
 
 export type WorkGate = { ok: true } | { ok: false; count: number; unreadable: boolean };
 export type AccountGate = { ok: true } | { ok: false; count: number | null };
-export type RefusedAction = 'signOut' | 'leaveFacility' | 'switchFacility' | 'deleteAccount';
+export type RefusedAction = 'signOut' | 'leaveFacility' | 'removeFromPhone' | 'switchFacility' | 'deleteAccount';
 
 /** May a new record, change or edit be started (or saved)? */
 export function canStartWork(): WorkGate {

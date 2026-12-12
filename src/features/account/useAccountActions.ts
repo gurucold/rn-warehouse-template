@@ -24,6 +24,7 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import type { IconName } from '@/types/icon.types';
 import { deleteAccount as deleteAccountThunk, isDeleteAccountRejection, logout } from '@/store/slices/authSlice';
 import { leaveFacility } from '@/store/operatorSwitch';
+import { switchKeepingFacility } from '@/features/kept-facilities/keptFacilities';
 import { deleteFacilityAccount, signOutEverywhere, whileLeaving, type CentralEndOutcome } from '@/store/centralSignOut';
 import { isCentralLoginConfigured } from '@/config/envConfig';
 import { getActiveOperatorServer } from '@/config/operatorServer';
@@ -43,7 +44,7 @@ import type { ConfirmInputDialogProps } from '@/components/ConfirmInputDialog';
 type Dispatch = Parameters<typeof signOutEverywhere>[0];
 
 export type AccountMode = 'legacy' | 'central' | 'centralSignedOut';
-export type AccountActionId = 'signOut' | 'leaveFacility' | 'signOutPhone';
+export type AccountActionId = 'signOut' | 'leaveFacility' | 'removeFromPhone' | 'signOutPhone';
 
 export interface AccountAction {
   id: AccountActionId;
@@ -143,7 +144,7 @@ export function useCurrentDeviceSignOut(): {
   const centralLogin = isCentralLoginConfigured();
   const mode: AccountMode = !centralLogin ? 'legacy' : central.status === 'signedIn' ? 'central' : 'centralSignedOut';
   const server = centralLogin ? getActiveOperatorServer() : null;
-  const facilityName = server ? server.companyName || server.displayName || server.origin : '';
+  const facilityName = server ? server.companyName || server.displayName : '';
   // Set at once, before the next draw: a second tap on the confirm button can arrive before `busy` is drawn.
   const running = useRef(false);
 
@@ -161,14 +162,21 @@ export function useCurrentDeviceSignOut(): {
         if (action === 'signOutPhone' || (action === undefined && mode === 'central')) {
           await signOutPhoneWithMessages(dispatch);
           options?.beforeFinish?.();
-        } else if (action === 'leaveFacility' || mode !== 'legacy') {
+        } else if (action === 'leaveFacility') {
+          const facility = facilityName || currentFacilityLabel();
+          const outcome = await whileLeaving(() => switchKeepingFacility(dispatch));
+          options?.beforeFinish?.();
+          if (outcome === 'busy') showAlert(t('auth.server.busyTitle'), t('central.leave.saveInFlight'));
+          else if (outcome === 'cleanupFailed') showFacilityCleanupFailed(t('central.leave.leftTitle', { facility }), facility);
+          else if (outcome === 'failed') showAlert(t('central.switch.failedTitle'), t('central.leave.switchFailedMessage', { facility }));
+        } else if (action === 'removeFromPhone' || mode !== 'legacy') {
           // Leaving the facility: the route guard shows My facilities, or the
           // association's sign-in when that has ended. No screen is pushed here.
           const facility = facilityName || currentFacilityLabel();
           const outcome = await whileLeaving(() => leaveFacility(dispatch));
           options?.beforeFinish?.();
-          // Sign out (no central sign-in) says "Signed out"; switching facility says "Closed <facility>".
-          reportLeave(outcome, facility, action === 'leaveFacility' ? undefined : t('central.leave.signedOutTitle'));
+          // Sign out (no central sign-in) says "Signed out"; removing from phone says "Closed <facility>".
+          reportLeave(outcome, facility, action === 'removeFromPhone' ? undefined : t('central.leave.signedOutTitle'));
         } else {
           try {
             const outcome = (await dispatch(logout()).unwrap()) as { localCleared?: boolean } | undefined;
@@ -249,6 +257,19 @@ export function useAccountActions(): {
             ...(refusal === null ? {} : { subtitleTestID: 'account-leave-facility-refused' }),
           },
           {
+            id: 'removeFromPhone',
+            icon: 'cellphone-remove',
+            label: t('central.removeFromPhone.action'),
+            subtitle:
+              refusal ??
+              (facilityName
+                ? t('central.removeFromPhone.subtitle', { facility: facilityName })
+                : t('central.removeFromPhone.subtitleNoName')),
+            destructive: false,
+            testID: 'account-remove-from-phone',
+            ...(refusal === null ? {} : { subtitleTestID: 'account-remove-from-phone-refused' }),
+          },
+          {
             id: 'signOutPhone',
             icon: 'logout',
             label: t('central.phoneSignOut.action'),
@@ -264,7 +285,7 @@ export function useAccountActions(): {
     // The only-administrator check is running on the Delete row: the other rows wait for it too.
     if (checkingAdmins.current) return;
     // Unsent work: the reason in a dialog, and today's confirmation is not shown (Design 4.3).
-    if (refuseIfUnsent(id === 'leaveFacility' ? 'leaveFacility' : 'signOut')) return;
+    if (refuseIfUnsent(id === 'leaveFacility' ? 'leaveFacility' : id === 'removeFromPhone' ? 'removeFromPhone' : 'signOut')) return;
     if (actions.some(action => action.id === id)) setPending(id);
   };
   const close = () => setPending(null);
@@ -284,6 +305,18 @@ export function useAccountActions(): {
         confirmText: t('central.leave.confirmAction'),
         variant: 'default',
         icon: 'exit-to-app',
+      };
+    if (id === 'removeFromPhone')
+      return {
+        title: facilityName
+          ? t('central.removeFromPhone.confirmTitle', { facility: facilityName })
+          : t('central.removeFromPhone.confirmTitleNoName'),
+        message: facilityName
+          ? t('central.removeFromPhone.confirmMessage', { facility: facilityName })
+          : t('central.removeFromPhone.confirmMessageNoName'),
+        confirmText: t('central.removeFromPhone.confirmAction'),
+        variant: 'default',
+        icon: 'cellphone-remove',
       };
     if (id === 'signOutPhone')
       return {
@@ -331,7 +364,7 @@ export function useAccountActions(): {
   // Without a number the final step could never match, so deletion is not offered.
   const deletionAvailable = accountPhone !== '';
   // With central login only the account at the open facility is deleted.
-  const atFacility = centralLogin && facilityName !== '';
+  const atFacility = centralLogin && getActiveOperatorServer() !== null;
 
   // A second tap on Delete account while the administrator count is being read does nothing.
   const checkingAdmins = useRef(false);

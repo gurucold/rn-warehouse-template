@@ -80,6 +80,7 @@ export const offline: Translation<typeof source> = {
     subtitle: { one: '૧ એન્ટ્રી હજુ મોકલવાની બાકી છે. પહેલાં મોકલો.', other: '{{count}} એન્ટ્રી મોકલવાની બાકી છે. પહેલાં મોકલો.' },
     signOutTitle: 'હજુ લૉગઆઉટ થઈ શકે નહીં',
     switchTitle: 'હજુ કોલ્ડ સ્ટોરેજ બદલી શકાય નહીં',
+    removeFromPhoneTitle: 'હજુ આ ફોનમાંથી કાઢી શકાય નહીં',
     deleteAccountTitle: 'હજુ તમારું એકાઉન્ટ ડિલીટ થઈ શકે નહીં',
     message: {
       one: 'આ ફોનમાં નોંધેલી ૧ એન્ટ્રી હજુ મોકલવાની બાકી છે. પહેલાં મોકલો, પછી ફરી પ્રયાસ કરો.',

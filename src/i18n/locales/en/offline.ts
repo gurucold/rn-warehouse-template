@@ -77,6 +77,7 @@ export const offline = {
     subtitle: { one: '1 item not sent yet. Send it first.', other: '{{count}} items not sent yet. Send them first.' },
     signOutTitle: "Can't sign out yet",
     switchTitle: "Can't switch facility yet",
+    removeFromPhoneTitle: "Can't remove from this phone yet",
     deleteAccountTitle: "Can't delete your account yet",
     message: {
       one: '1 item recorded on this phone is not sent yet. Send it first, then try again.',
