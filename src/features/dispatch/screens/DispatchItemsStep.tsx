@@ -156,21 +156,16 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // Editing state - tracks which item is being edited (null = adding new item)
     const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
-    const [showGoodsSheet, setShowGoodsSheet] = useState(false);
-    const [initialOpenGrnId, setInitialOpenGrnId] = useState<string | null>(null);
-    const [consumedChooseGrnId, setConsumedChooseGrnId] = useState<string | null>(null);
     const reduxDispatch = useAppDispatch();
     const initialChooseGoodsGrnId = useAppSelector(selectInitialChooseGoodsGrnId);
 
     // WH-481: auto-open Choose goods with the source GRN expanded once on step 2 (cleared from Redux right after mount).
-    if (mode === 'create' && initialChooseGoodsGrnId && consumedChooseGrnId !== initialChooseGoodsGrnId) {
-        setConsumedChooseGrnId(initialChooseGoodsGrnId);
-        setInitialOpenGrnId(initialChooseGoodsGrnId);
-        setShowGoodsSheet(true);
-    }
-    if (!initialChooseGoodsGrnId && consumedChooseGrnId !== null) {
-        setConsumedChooseGrnId(null);
-    }
+    const [showGoodsSheet, setShowGoodsSheet] = useState(
+        () => mode === 'create' && Boolean(initialChooseGoodsGrnId)
+    );
+    const [initialOpenGrnId, setInitialOpenGrnId] = useState<string | null>(
+        () => (mode === 'create' ? initialChooseGoodsGrnId : null)
+    );
     useEffect(() => {
         if (mode === 'create' && initialChooseGoodsGrnId) {
             reduxDispatch(clearInitialChooseGoodsGrn());
