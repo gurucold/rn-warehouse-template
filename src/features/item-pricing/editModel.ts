@@ -809,20 +809,20 @@ export function validate(draft: Draft, ctx: EditorContext): Validation {
       }
     }
     if (rentNumber(band.rent) === null) errors[`band.${i}.rent`] = t('pricing.edit.err.rent');
-    if (band.labour !== undefined && !oneTime && (band.labourRefused || labourNumber(band.labour) === null)) {
+    if (band.labour !== undefined && !oneTime && labourNumber(band.labour) === null) {
       errors[`band.${i}.labour`] = t('pricing.edit.err.labour');
     }
-    if (band.tax !== undefined && (band.taxRefused || taxNumber(band.tax) === null)) {
+    if (band.tax !== undefined && taxNumber(band.tax) === null) {
       errors[`band.${i}.tax`] = t('pricing.edit.err.tax');
     }
   });
 
   const shared = !draft.bands.some(b => b.labour !== undefined);
-  if (shared && !oneTime && (draft.labourRefused || labourNumber(draft.labour) === null)) errors.labour = t('pricing.edit.err.labour');
+  if (shared && !oneTime && labourNumber(draft.labour) === null) errors.labour = t('pricing.edit.err.labour');
   if (!draft.bands.some(b => b.tax !== undefined)) {
-    if (draft.taxRefused) errors.tax = t('pricing.edit.err.tax');
-    else if (draft.tax.trim() === '') errors.tax = t('pricing.edit.err.taxRequired');
-    else if (taxNumber(draft.tax) === null) errors.tax = t('pricing.edit.err.tax');
+    if (taxNumber(draft.tax) === null) {
+      errors.tax = draft.tax.trim() === '' && !draft.taxRefused ? t('pricing.edit.err.taxRequired') : t('pricing.edit.err.tax');
+    }
   }
   return { ok: Object.keys(errors).length === 0, errors };
 }
