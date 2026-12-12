@@ -94,7 +94,7 @@ export async function switchOperatorServer(
     }
     await clearSessionScopedState(dispatch as (action: UnknownAction) => unknown);
     if (previous && !(await eraseKeptFacility(facilitySlotId(previous), { revoke: false }))) {
-      onStorageKept();
+      throw new Error('kept facility not erased');
     }
     await ConfigService.clearCache();
     await commitStagedOperatorServer(selected);
