@@ -78,6 +78,10 @@ const withoutQuantityError = (errors: Record<string, string>): Record<string, st
 
 const newItemId = () => `item_${Date.now()}_${Math.random()}`;
 const emptyItem = (): ItemFormData => ({ ...EMPTY_DISPATCH_ITEM, unique_id: newItemId() });
+const nonBlankName = (name?: string | null): string => {
+    const trimmed = (name ?? '').trim();
+    return trimmed.length > 0 ? trimmed : tr('common.unknown');
+};
 
 export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchItemsStepProps) {
     const styles = useThemedStyles(makeStyles);
@@ -650,9 +654,9 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                         announce
                         testID="dispatch-items-other-customer-notice"
                         message={tr('dispatch.items.otherCustomerNotice', {
-                            owner: currentItem.grns_customer_name ?? tr('common.unknown'),
+                            owner: nonBlankName(currentItem.grns_customer_name),
                             grn: formatIdentifier(currentItem.grns_gr_no),
-                            customer: header.customer_name ?? tr('common.unknown'),
+                            customer: nonBlankName(header.customer_name),
                         })}
                     />
                 </View>
