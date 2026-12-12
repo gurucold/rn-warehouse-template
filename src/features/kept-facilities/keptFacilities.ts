@@ -199,7 +199,7 @@ async function leaveWithoutKeeping(dispatch: Dispatch): Promise<'left' | 'busy' 
 export async function switchKeepingFacility(dispatch: Dispatch): Promise<'left' | 'busy' | 'failed' | 'cleanupFailed'> {
   /* eslint-disable @typescript-eslint/no-require-imports -- lazy require keeps keptFacilities lightweight for centralSession tests */
   const { queryClient } = require('@/lib/queryClient') as typeof queryClientModule;
-  const { beginOperatorSwitch, endOperatorSwitch, getPendingEnrollmentToken } = require('@/config/supabaseConfig') as typeof supabaseConfigModule;
+  const { beginOperatorSwitch, endOperatorSwitch, getPendingEnrollmentToken, resetSupabaseClient } = require('@/config/supabaseConfig') as typeof supabaseConfigModule;
   const { opensOffline, readOfflineStart } = require('@/config/offlineStart') as typeof offlineStartModule;
   const { store } = require('@/store') as typeof storeModule;
   const { logout } = require('@/store/slices/authSlice') as typeof authSliceModule;
@@ -281,6 +281,7 @@ export async function switchKeepingFacility(dispatch: Dispatch): Promise<'left' 
                 const ending = dispatch(logout({ localOnly: true, keepFacility: true })) as { unwrap: () => Promise<unknown> };
                 await ending.unwrap().catch(() => undefined);
                 await ConfigService.clearCache();
+                resetSupabaseClient?.();
                 await clearOperatorServer();
               } catch {
                 // Committed as parked; `reconcileKept` settles any incomplete teardown on next start.
@@ -306,7 +307,7 @@ export async function switchKeepingFacility(dispatch: Dispatch): Promise<'left' 
 export function openKeptFacility(origin: string): Promise<'opened' | 'busy' | null> {
   return runInKeptQueue(async () => {
     /* eslint-disable @typescript-eslint/no-require-imports -- lazy require keeps keptFacilities lightweight for centralSession tests */
-    const { beginOperatorSwitch, endOperatorSwitch, invalidateStoredTokenCache } = require('@/config/supabaseConfig') as typeof supabaseConfigModule;
+    const { beginOperatorSwitch, endOperatorSwitch, invalidateStoredTokenCache, resetSupabaseClient } = require('@/config/supabaseConfig') as typeof supabaseConfigModule;
     const { invalidateLanKeyCache } = require('@/config/lanKey') as typeof lanKeyModule;
     /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -323,18 +324,21 @@ export function openKeptFacility(origin: string): Promise<'opened' | 'busy' | nu
           const now = Date.now();
           if (centralUserId === null || index.owner !== centralUserId || now - entry.lastOpenedAt > KEPT_RECORDS_LIMIT_MS) {
             await eraseKeptFacility(entry.fid, { revoke: true });
-          } else if (await restoreSignInValues(entry.fid)) {
-            invalidateStoredTokenCache();
-            invalidateLanKeyCache();
-            await saveOperatorServer(entry.server, false);
-            await updateKept((current) => ({
-              ...current,
-              entries: current.entries.map((item) =>
-                item.fid === entry.fid ? { ...item, state: 'open', lastOpenedAt: now } : item
-              ),
-            }));
-            await deleteParkedValues(entry.fid);
-            notifyServer = entry.server;
+          } else {
+            resetSupabaseClient?.();
+            if (await restoreSignInValues(entry.fid)) {
+              invalidateStoredTokenCache();
+              invalidateLanKeyCache();
+              await saveOperatorServer(entry.server, false);
+              await updateKept((current) => ({
+                ...current,
+                entries: current.entries.map((item) =>
+                  item.fid === entry.fid ? { ...item, state: 'open', lastOpenedAt: now } : item
+                ),
+              }));
+              await deleteParkedValues(entry.fid);
+              notifyServer = entry.server;
+            }
           }
         }
       }

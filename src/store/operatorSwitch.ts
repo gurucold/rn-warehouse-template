@@ -19,6 +19,7 @@ import {
   endOperatorSwitch,
   getPendingEnrollmentToken,
   isOperatorSwitchFree,
+  resetSupabaseClient,
   signOutPendingEnrollment,
 } from '@/config/supabaseConfig';
 import { setCentralState } from '@/config/centralState';
@@ -97,6 +98,7 @@ export async function switchOperatorServer(
       throw new Error('kept facility not erased');
     }
     await ConfigService.clearCache();
+    resetSupabaseClient?.();
     await commitStagedOperatorServer(selected);
     hooks.onCommitted?.();
     return { kind: 'switched' };
@@ -201,6 +203,7 @@ async function leaveFacilityGated(dispatch: Dispatch, options: LeaveFacilityOpti
       onStorageKept();
     }
     await ConfigService.clearCache();
+    resetSupabaseClient?.();
     await clearOperatorServer();
     return 'left';
   } finally {
@@ -293,6 +296,7 @@ export async function forceLeaveFacility(
   });
   if (nothingNewSince()) await step(() => clearSessionScopedState(dispatch as (action: UnknownAction) => unknown));
   if (nothingNewSince()) await step(() => ConfigService.clearCache());
+  if (nothingNewSince()) resetSupabaseClient?.();
   if (nothingNewSince()) await step(() => clearOperatorServer());
   return complete && (!stillSelected() || getSessionGeneration() !== ended);
 }
