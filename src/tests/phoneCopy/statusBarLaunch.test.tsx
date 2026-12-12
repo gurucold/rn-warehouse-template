@@ -36,7 +36,17 @@ jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactori
 jest.mock('expo-secure-store', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.secureStore());
 jest.mock('expo-file-system', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.fileSystem());
 // The bar's tests are about the copy: the unsent work is not opened (its file is kept open for a run, and this file wipes the fake phone before each test). Nothing is unsent here.
-jest.mock('@/features/unsent/unsentStore', () => ({ ...jest.requireActual('@/features/unsent/unsentStore'), initUnsent: jest.fn(async () => undefined) }));
+jest.mock('@/features/unsent/unsentStore', () => {
+  const zeroSummary = { count: 0, sendBy: 0, limitReached: false, unreadable: false, waitingForAdmin: 0, held: 0 };
+  return {
+    ...jest.requireActual('@/features/unsent/unsentStore'),
+    initUnsent: jest.fn(async () => {
+      (require('@/features/unsent/workClock') as typeof import('@/features/unsent/workClock')).noteWorkClockFailed();
+    }),
+    getUnsentSummary: () => zeroSummary,
+    useUnsentSummary: () => zeroSummary,
+  };
+});
 jest.mock('@/config/supabaseConfig', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.supabase());
 jest.mock('@react-native-community/netinfo', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.netinfo());
 // The signed-in role (a copy load with no known role is refused, 67f79a73): a staff person, as bootPhone() gives.
@@ -140,6 +150,7 @@ function expectNoBar() {
 async function earlierRun(use: (earlier: typeof engine) => Promise<void>) {
   let earlier!: { engine: typeof engine; env: typeof env };
   jest.isolateModules(() => {
+    (require('@/features/unsent/workClock') as typeof import('@/features/unsent/workClock')).noteWorkClockFailed();
     earlier = { env: require('@/tests/phoneCopy/phoneEnv').env, engine: require('@/features/phone-copy/syncEngine') };
   });
   earlier.env.feed = env.feed;

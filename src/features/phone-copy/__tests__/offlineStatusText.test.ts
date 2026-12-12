@@ -27,8 +27,8 @@ describe('English (Design 1.4)', () => {
     ['unsent', { count: 3, time: '12:40 pm' }, '3 items not sent yet. Connect and send them by 12:40 pm.'],
     ['sending', { count: 1 }, 'Sending 1 item…'],
     ['sending', { count: 2 }, 'Sending 2 items…'],
-    ['unsentLimit', { count: 1 }, '1 item not sent for over 2 hours. Connect and send it to record more.'],
-    ['unsentLimit', { count: 4 }, '4 items not sent for over 2 hours. Connect and send them to record more.'],
+    ['unsentLimit', { count: 1 }, 'Not updated for over 2 hours. Connect and send 1 item to record more.'],
+    ['unsentLimit', { count: 4 }, 'Not updated for over 2 hours. Connect and send 4 items to record more.'],
   ])('%s %j', (key, params, expected) => {
     expect(t(K(key) as never, params)).toBe(expected);
   });

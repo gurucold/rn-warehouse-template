@@ -167,17 +167,17 @@ const SCREENS: {
   words: Record<Language, { title: string; texts: string[]; buttons: string[] }>;
 }[] = [
   {
-    name: 'past the 30-day offline limit',
-    phone: { server: true, signedInDaysAgo: 31, network: 'unreachable' },
+    name: 'past the 7-day offline limit',
+    phone: { server: true, signedInDaysAgo: 8, network: 'unreachable' },
     words: {
       en: {
         title: 'Connect to continue',
-        texts: ["This phone hasn't connected to your cold storage for over 30 days. Connect to the internet to sign in again."],
+        texts: ["This phone hasn't connected to your cold storage for over 7 days. Connect to the internet to sign in again."],
         buttons: ['Try connecting again', 'Change warehouse server'],
       },
       gu: {
         title: 'આગળ વધવા ઇન્ટરનેટ જોડો',
-        texts: ['આ ફોન ૩૦ દિવસથી વધુ સમયથી તમારા કોલ્ડ સ્ટોરેજ સાથે જોડાયો નથી. ફરી લૉગિન કરવા ઇન્ટરનેટ જોડો.'],
+        texts: ['આ ફોન ૭ દિવસથી વધુ સમયથી તમારા કોલ્ડ સ્ટોરેજ સાથે જોડાયો નથી. ફરી લૉગિન કરવા ઇન્ટરનેટ જોડો.'],
         buttons: ['ફરી જોડાવાનો પ્રયાસ કરો', 'કોલ્ડ સ્ટોરેજનું સર્વર બદલો'],
       },
     },

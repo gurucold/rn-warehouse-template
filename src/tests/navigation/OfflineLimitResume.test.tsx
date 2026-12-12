@@ -125,7 +125,7 @@ jest.mock('@/utils/localPhotoFiles', () => ({
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const LIMIT = 30 * DAY;
+const LIMIT = 7 * DAY;
 const SKEW = 5 * 60_000;
 const CONFIRMED = new Date('2026-03-01T06:00:00.000Z').getTime();
 const PROFILE_KEY = 'cached_user_profile';
@@ -191,7 +191,7 @@ const resumeOffline = async () => {
 // The words past the offline limit (WH-351, design/offline-capture.md Part 11). Today's title stays for other causes.
 const AWAY_TITLE = 'Connect to continue';
 const AWAY_MESSAGE =
-  'This phone hasn\'t connected to your cold storage for over 30 days. Connect to the internet to sign in again.';
+  'This phone hasn\'t connected to your cold storage for over 7 days. Connect to the internet to sign in again.';
 const shownOnScreen = () => {
   expect(screen.getByText('New goods receipt')).toBeOnTheScreen();
   expect(screen.queryByText(AWAY_TITLE, everything)).not.toBeOnTheScreen();
@@ -270,7 +270,7 @@ describe('back at the front past the limit, with no connection', () => {
     expect(screen.getByText('Item sheet')).toBeOnTheScreen();
     expect(screen.getByText('For Fictional Traders')).toBeOnTheScreen();
 
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     await resumeOffline();
 
     shownClosed();
@@ -284,7 +284,7 @@ describe('back at the front past the limit, with no connection', () => {
 
   it('nothing is signed out or erased, and nothing but the facility check is sent', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     const secureBefore = new Map(secure);
     const generation = getSessionGeneration();
 
@@ -302,7 +302,7 @@ describe('back at the front past the limit, with no connection', () => {
   });
 
   it.each([
-    ['exactly 30 days after the confirmation', CONFIRMED + LIMIT],
+    ['exactly 7 days after the confirmation', CONFIRMED + LIMIT],
     ['with the date 5 minutes and a millisecond behind the confirmation', CONFIRMED - SKEW - 1],
     ['with the date set back a day', CONFIRMED - DAY],
   ])('it closes %s', async (_label, date) => {
@@ -326,7 +326,7 @@ describe('back at the front past the limit, with no connection', () => {
 
   it('it closes when the date was set back behind a time an earlier return saw', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 10 * DAY);
+    await phoneDate(CONFIRMED + 5 * DAY);
     await resumeOffline();
     shownOnScreen();
 
@@ -338,7 +338,7 @@ describe('back at the front past the limit, with no connection', () => {
 
   it('screens stay while the check waits, and close when it has had no answer for 15 seconds', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     server.discovery = () => new Promise<Response>(() => {});
     await resume();
 
@@ -350,10 +350,10 @@ describe('back at the front past the limit, with no connection', () => {
 
   it('a request that runs the owed facility check closes it too, with no second return to the front', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 29 * DAY);
+    await phoneDate(CONFIRMED + 6 * DAY);
     await resumeOffline();
     shownOnScreen();
-    jest.setSystemTime(CONFIRMED + 31 * DAY);
+    jest.setSystemTime(CONFIRMED + 8 * DAY);
     server.sent = [];
 
     let outcome: unknown;
@@ -369,7 +369,7 @@ describe('back at the front past the limit, with no connection', () => {
 
   it('going to the back and front again leaves the one closed screen', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     await resumeOffline();
 
     await resume();
@@ -395,8 +395,8 @@ describe('back at the front where nothing is to change', () => {
   };
 
   it.each([
-    ['10 days', CONFIRMED + 10 * DAY],
-    ['one millisecond short of 30 days', CONFIRMED + LIMIT - 1],
+    ['5 days', CONFIRMED + 5 * DAY],
+    ['one millisecond short of 7 days', CONFIRMED + LIMIT - 1],
     ['the date exactly 5 minutes behind', CONFIRMED - SKEW],
   ])('with no connection, within the limit (%s): the form, sheet and dialog stay', async (_label, date) => {
     await openApp();
@@ -408,10 +408,10 @@ describe('back at the front where nothing is to change', () => {
     stillThere();
   });
 
-  it('with a connection, 31 days on: the screens stay, as today', async () => {
+  it('with a connection, 8 days on: the screens stay, as today', async () => {
     await openApp();
     await halfDone();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
 
     await resume();
     await wait(5_000);
@@ -426,7 +426,7 @@ describe('back at the front where nothing is to change', () => {
   ])('the server answering %s is a connection: past the limit the screens stay', async (_label, status) => {
     await openApp();
     await halfDone();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     server.discovery = async () => json({ success: false }, status);
 
     await resume();
@@ -448,7 +448,7 @@ describe('back at the front where nothing is to change', () => {
     await openApp('customer');
     releaseOf('current');
     await halfDone();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
 
     await resumeOffline();
 
@@ -459,7 +459,7 @@ describe('back at the front where nothing is to change', () => {
     await openApp('customer');
     releaseOf(which);
     await halfDone();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
 
     await resumeOffline();
 
@@ -470,7 +470,7 @@ describe('back at the front where nothing is to change', () => {
     server.sync = false;
     await openApp();
     await halfDone();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
 
     await resumeOffline();
 
@@ -481,7 +481,7 @@ describe('back at the front where nothing is to change', () => {
 describe('a late or superseded check does nothing', () => {
   it('a lost answer that arrives after a newer return was verified closes nothing', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     const late = deferred();
     server.discovery = async () => {
       await late.promise;
@@ -500,7 +500,7 @@ describe('a late or superseded check does nothing', () => {
 
   it('a check overtaken by going to the back again closes nothing; the next one does', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     const late = deferred();
     server.discovery = async () => {
       await late.promise;
@@ -535,7 +535,7 @@ describe('a late or superseded check does nothing', () => {
 
   it('going to the back again while the kept profile is read closes nothing', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     const slow = slowProfileRead();
     await resumeOffline();
     expect(slow.reading).toBe(true);
@@ -549,7 +549,7 @@ describe('a late or superseded check does nothing', () => {
 
   it('a sign-in that replaces the session while the kept profile is read closes nothing', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     const slow = slowProfileRead();
     await resumeOffline();
     expect(slow.reading).toBe(true);
@@ -565,7 +565,7 @@ describe('a late or superseded check does nothing', () => {
 });
 
 describe('"Try again" on the closed screen', () => {
-  const closed = async (date = CONFIRMED + 31 * DAY) => {
+  const closed = async (date = CONFIRMED + 8 * DAY) => {
     await openApp();
     await user.type(screen.getByLabelText('Remarks'), '40 bags');
     await phoneDate(date);
@@ -592,7 +592,7 @@ describe('"Try again" on the closed screen', () => {
     expect(store.getState().auth.userProfile).toMatchObject({ id: ASHA.id });
   });
 
-  it('with no connection, a date once set 31 days ahead and then put right stays closed', async () => {
+  it('with no connection, a date once set 8 days ahead and then put right stays closed', async () => {
     await closed();
     await phoneDate(CONFIRMED + HOUR);
 
@@ -601,7 +601,7 @@ describe('"Try again" on the closed screen', () => {
     shownClosed();
   });
 
-  it('with a connection, 31 days on: the session is renewed, the app opens and the 30 days start again', async () => {
+  it('with a connection, 8 days on: the session is renewed, the app opens and the 7 days start again', async () => {
     await closed();
     server.up = true;
 
@@ -609,7 +609,7 @@ describe('"Try again" on the closed screen', () => {
 
     shownOnScreen();
     expect(count(REFRESH_PATH)).toBeGreaterThan(0);
-    expect(entry().confirmedAt).toBeGreaterThanOrEqual(CONFIRMED + 31 * DAY);
+    expect(entry().confirmedAt).toBeGreaterThanOrEqual(CONFIRMED + 8 * DAY);
     expect(teardowns).toBe(0);
   });
 
@@ -669,7 +669,7 @@ describe('with no connection while the app stays in front', () => {
 
   it('going offline past the limit closes to the start screen with no return to the front, and reads the phone only', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     shownOnScreen();
     server.sent = [];
 
@@ -682,7 +682,7 @@ describe('with no connection while the app stays in front', () => {
 
   it('going offline within the limit changes nothing, now or at the next check', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 10 * DAY);
+    await phoneDate(CONFIRMED + 5 * DAY);
 
     await netChange(false);
     await wait(16 * MINUTE);
@@ -692,11 +692,11 @@ describe('with no connection while the app stays in front', () => {
 
   it('crossing the limit while offline closes at the next 15-minute check, not before', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 10 * DAY);
+    await phoneDate(CONFIRMED + 5 * DAY);
     await netChange(false);
     shownOnScreen();
 
-    jest.setSystemTime(CONFIRMED + 31 * DAY);
+    jest.setSystemTime(CONFIRMED + 8 * DAY);
     await wait(14 * MINUTE);
     shownOnScreen();
     await wait(MINUTE);
@@ -706,13 +706,13 @@ describe('with no connection while the app stays in front', () => {
 
   it('a brief stay (a camera or picker round trip), offline, past the limit: closes on return', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 10 * DAY);
+    await phoneDate(CONFIRMED + 5 * DAY);
     await netChange(false);
     shownOnScreen();
 
     expect(operatorResumeGate.isVerified()).toBe(true);
     const endHandoff = beginNativeHandoff();
-    jest.setSystemTime(CONFIRMED + 31 * DAY); // while in front: the date moves, no check is due yet
+    jest.setSystemTime(CONFIRMED + 8 * DAY); // while in front: the date moves, no check is due yet
     await goBack();
     await wait(MINUTE);
     await goFront();
@@ -724,7 +724,7 @@ describe('with no connection while the app stays in front', () => {
   it('a brief stay (a camera or picker round trip), offline, within the limit: the screens stay', async () => {
     await openApp();
     await user.type(screen.getByLabelText('Remarks'), '40 bags');
-    await phoneDate(CONFIRMED + 10 * DAY);
+    await phoneDate(CONFIRMED + 5 * DAY);
     await netChange(false);
 
     const endHandoff = beginNativeHandoff();
@@ -739,7 +739,7 @@ describe('with no connection while the app stays in front', () => {
 
   it('online, past the limit: the screens stay and nothing is closed by the check', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
 
     await wait(16 * MINUTE);
     await goBack();
@@ -751,11 +751,11 @@ describe('with no connection while the app stays in front', () => {
 
   it('coming back online stops the check: the screens stay as the date passes the limit', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 10 * DAY);
+    await phoneDate(CONFIRMED + 5 * DAY);
     await netChange(false);
     await netChange(true);
 
-    jest.setSystemTime(CONFIRMED + 31 * DAY);
+    jest.setSystemTime(CONFIRMED + 8 * DAY);
     await wait(16 * MINUTE);
 
     shownOnScreen();
@@ -781,7 +781,7 @@ describe('a facility without the offline feature (WH-389)', () => {
   afterEach(() => { stop(); });
 
   it.each([
-    ['31 days on', CONFIRMED + 31 * DAY],
+    ['8 days on', CONFIRMED + 8 * DAY],
     ['with the date set back a day', CONFIRMED - DAY],
   ])('in front and offline, %s: the screens stay through the 15-minute check and a brief stay away, and writes are not held', async (_label, date) => {
     await openApp();
@@ -801,7 +801,7 @@ describe('a facility without the offline feature (WH-389)', () => {
 
   it('back at the front past the limit: the screens stay and writes are not held', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
 
     await resumeOffline();
 
@@ -811,7 +811,7 @@ describe('a facility without the offline feature (WH-389)', () => {
 
   it('the feature turned on while offline past the limit starts the check, which closes', async () => {
     await openApp();
-    await phoneDate(CONFIRMED + 31 * DAY);
+    await phoneDate(CONFIRMED + 8 * DAY);
     await netGone();
     shownOnScreen();
 

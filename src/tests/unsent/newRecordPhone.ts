@@ -65,13 +65,13 @@ export async function bootNewRecords({ scheme = 'letters', withCopy = true }: { 
   (require('@/config/backendFeatures') as typeof import('@/config/backendFeatures')).setFacilityRelease(SERVER_IDENTITY as never, {
     schemaHead: '00000000009999_wh161_topics',
   });
+  require('@/features/unsent/photosKind');
+  require('@/features/unsent/newGrnKind');
+  await phone.store.initUnsent();
   if (withCopy) {
     await phone.phone.engine.startPhoneCopy();
     expect(await phone.phone.engine.syncNow('open')).toBe('done');
   }
-  require('@/features/unsent/photosKind');
-  require('@/features/unsent/newGrnKind');
-  await phone.store.initUnsent();
   const result: NewRecordPhone = {
     ...phone,
     offline: async () => {

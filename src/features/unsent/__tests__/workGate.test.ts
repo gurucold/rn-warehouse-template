@@ -19,6 +19,7 @@
  * ==========================================================================
  */
 import { env, eraseEverything, resetEnv } from '@/tests/phoneCopy/phoneEnv';
+import { seedWarehouse } from '@/tests/phoneCopy/grnDataset';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { addPhoto, bootUnsent, rawRows, rawRun, restart, rpcKind, server } from '@/tests/unsent/unsentPhone';
 
@@ -32,10 +33,32 @@ const register = (phone: Phone, outcome: 'transient' | 'refused' = 'transient') 
     lane: 'record',
     send: async () => (outcome === 'refused' ? { kind: 'refused', reason: 'Not enough stock' } : { kind: 'transient' }),
   });
-async function start(outcome: 'transient' | 'refused' = 'transient'): Promise<Phone> {
+const routeFeed = () => {
+  const supabase = require('@/config/supabaseConfig') as Record<string, unknown>;
+  const routed = async () => ({
+    rpc: async (name: string, args: Record<string, unknown> = {}) => {
+      if (name.startsWith('get_sync_')) return env.feed.rpc(name, args);
+      server.calls.push({ name, args });
+      return server.answers[name]?.(args) ?? { data: null, error: { message: 'No internet connection', code: 'NETWORK' } };
+    },
+  });
+  supabase.getAuthenticatedClient = routed;
+  supabase.getSupabaseClient = routed;
+  jest.doMock('react-redux', () => ({ useSelector: () => undefined, useDispatch: () => () => undefined }));
+  const { store } = require('@/store') as typeof import('@/store');
+  const auth = require('@/store/slices/authSlice') as typeof import('@/store/slices/authSlice');
+  store.dispatch(auth.setUserProfile({ id: 'profile-1', role: 'staff', name: 'Asha Fictional' } as never));
+};
+async function start(outcome: 'transient' | 'refused' = 'transient', withCopy = false): Promise<Phone> {
+  if (withCopy) seedWarehouse();
   const phone = await bootUnsent();
+  if (withCopy) routeFeed();
   register(phone, outcome);
   await phone.store.initUnsent();
+  if (withCopy) {
+    await phone.phone.engine.startPhoneCopy();
+    expect(await phone.phone.engine.syncNow('open')).toBe('done');
+  }
   return phone;
 }
 async function kill(outcome: 'transient' | 'refused' = 'transient'): Promise<Phone> {
@@ -58,18 +81,20 @@ afterEach(async () => {
 });
 
 describe('G1, G3: the 2-hour limit stops new work', () => {
-  it('canStartWork is refused at the limit, with the count and the age, and allowed again once the items are gone', async () => {
-    const phone = await start();
+  it('canStartWork is refused at the limit, with the count, and allowed again once a sync finishes', async () => {
+    const phone = await start('transient', true);
     await phone.queue.enqueue(waits);
     await phone.queue.enqueue(waits);
     await advance(2 * HOUR);
-    expect(phone.gate.canStartWork()).toEqual({ ok: false, count: 2, oldestAgeMs: 2 * HOUR });
+    expect(phone.gate.canStartWork()).toEqual({ ok: false, count: 2, unreadable: false });
     for (const item of await phone.queue.listItems()) await phone.queue.deleteItem(item.id);
+    expect(phone.gate.canStartWork()).toEqual({ ok: false, count: 0, unreadable: false });
+    expect(await phone.phone.engine.syncNow('reconnect')).toBe('done');
     expect(phone.gate.canStartWork()).toEqual({ ok: true });
   });
 
   it('with the offline feature off it never refuses, whatever is waiting (criterion 14)', async () => {
-    const phone = await start();
+    const phone = await start('transient', true);
     await phone.queue.enqueue(waits);
     await advance(3 * HOUR);
     expect(phone.gate.canStartWork().ok).toBe(false);
@@ -77,8 +102,8 @@ describe('G1, G3: the 2-hour limit stops new work', () => {
     expect(phone.gate.canStartWork()).toEqual({ ok: true });
   });
 
-  it('is not a reason to refuse while the oldest item is under 2 hours, however many there are', async () => {
-    const phone = await start();
+  it('is not a reason to refuse while the last sync is under 2 hours, however many items there are', async () => {
+    const phone = await start('transient', true);
     for (let i = 0; i < 5; i += 1) await phone.queue.enqueue(waits);
     await advance(HOUR);
     expect(phone.gate.canStartWork()).toEqual({ ok: true });
@@ -125,7 +150,7 @@ describe('G4: what refuses an account action', () => {
   });
 
   it('with the offline feature off the 2-hour rule stops no work, however long the items wait', async () => {
-    const phone = await start();
+    const phone = await start('transient', true);
     await phone.queue.enqueue(waits);
     phone.setSyncCapability(false);
     await advance(3 * HOUR);
@@ -149,12 +174,14 @@ describe('DQ4: a refused item before WH-304', () => {
     expect((await again.queue.listItems()).map(i => i.state)).toEqual(['refused']);
   });
 
-  it('still starts the 2-hour clock', async () => {
-    const phone = await start('refused');
+  it('stops 2 hours after the last sync, and a finished sync opens recording even with the refused item still kept', async () => {
+    const phone = await start('refused', true);
     await phone.queue.enqueue(waits);
     await phone.engine.sendNow('send-now');
     await advance(2 * HOUR);
     expect(phone.gate.canStartWork().ok).toBe(false);
+    expect(await phone.phone.engine.syncNow('reconnect')).toBe('done');
+    expect(phone.gate.canStartWork()).toEqual({ ok: true });
   });
 });
 
@@ -204,12 +231,16 @@ describe('PQ2: waiting photos', () => {
     expect(phone.store.getUnsentSummary().limitReached).toBe(false);
   });
 
-  it('a record saved after them is the one that starts the clock', async () => {
-    const phone = await start();
+  it('do not affect the 2-hour clock: only a finished sync starts or resets it', async () => {
+    const phone = await start('transient', true);
     phone.kinds.registerSendKind('photos', { lane: 'photo', send: async () => ({ kind: 'transient' }) });
     phone.phone.engine.setCopyOffline(true); // nothing is sent while these wait (a photo answering transient is its own case in sendEngine.test.ts)
     await phone.queue.enqueue(photos(addPhoto('a.jpg')));
-    await advance(5 * HOUR);
+    await advance(2 * HOUR);
+    expect(phone.gate.canStartWork().ok).toBe(false);
+    phone.phone.engine.setCopyOffline(false);
+    expect(await phone.phone.engine.syncNow('reconnect')).toBe('done');
+    expect(phone.gate.canStartWork()).toEqual({ ok: true });
     await phone.queue.enqueue(waits);
     await advance(HOUR);
     expect(phone.gate.canStartWork()).toEqual({ ok: true });

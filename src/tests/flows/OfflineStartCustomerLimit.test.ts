@@ -1,7 +1,7 @@
 /**
  * WH-306 (written before the build), contract product/tech/app-offline-customer-accounts.md section 8 and PQ5, Product's
  * 2026-11-26 note: the 30-day offline limit (WH-349, WH-351) covers customer accounts, and a customer account at a server too
- * old for the customer copy gets no offline start at all.
+ * old for the customer copy gets no offline start at all. (Updated WH-576: 30 days -> 7 days.)
  *
  * Real: the same pieces as OfflineStartProfileLimit.test.ts (launch, session restore, token store, cached profile).
  * Faked: the network (`fetch`, src/tests/helpers/offlineRoleServer.ts), the phone's clock and secure store.
@@ -44,7 +44,7 @@ import { ASHA, checkFacilityAgain, jwt, leavePhone, secure, server, signedInPhon
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const LIMIT = 30 * DAY;
+const LIMIT = 7 * DAY;
 const CONFIRMED = new Date('2026-03-01T06:00:00.000Z').getTime();
 const START_KEY = 'offline_start_v1';
 
@@ -121,8 +121,8 @@ afterEach(async () => {
 describe('a customer account, launched with no connection (the staff limit of WH-349)', () => {
   it.each([
     ['25 hours', 25 * HOUR],
-    ['29 days', 29 * DAY],
-    ['one millisecond short of 30 days', LIMIT - 1],
+    ['6 days', 6 * DAY],
+    ['one millisecond short of 7 days', LIMIT - 1],
   ])('%s later it opens from the kept profile, as the customer', async (_label, away) => {
     clockAt(CONFIRMED + away);
     await expect(launchOffline()).resolves.toBe('opened as the customer');
@@ -130,8 +130,8 @@ describe('a customer account, launched with no connection (the staff limit of WH
   });
 
   it.each([
-    ['exactly 30 days', LIMIT],
-    ['31 days', 31 * DAY],
+    ['exactly 7 days', LIMIT],
+    ['8 days', 8 * DAY],
   ])('%s later it does not open, and the kept profile is not erased', async (_label, away) => {
     clockAt(CONFIRMED + away);
     await expect(launchOffline()).resolves.toBe('not opened');
@@ -139,10 +139,10 @@ describe('a customer account, launched with no connection (the staff limit of WH
     expect(secure.has('cached_user_profile')).toBe(true);
   });
 
-  it('past 30 days it is the 30-day screen that is raised (the limit is marked), not a plain refusal', async () => {
+  it('past 7 days it is the 7-day screen that is raised (the limit is marked), not a plain refusal', async () => {
     const offlineStart = require('@/config/offlineStart') as { markPastOfflineLimit: (e: unknown) => void };
     const marked = jest.spyOn(offlineStart, 'markPastOfflineLimit');
-    clockAt(CONFIRMED + 31 * DAY);
+    clockAt(CONFIRMED + 8 * DAY);
     await expect(launchOffline()).resolves.toBe('not opened');
     expect(marked).toHaveBeenCalledTimes(1);
   });
@@ -152,8 +152,8 @@ describe('a customer account, launched with no connection (the staff limit of WH
     await expect(launchOffline()).resolves.toBe('not opened');
   });
 
-  it('past 30 days the session restore gives no profile either', async () => {
-    clockAt(CONFIRMED + 31 * DAY);
+  it('past 7 days the session restore gives no profile either', async () => {
+    clockAt(CONFIRMED + 8 * DAY);
     await expect(launchOffline()).resolves.toBe('not opened');
     markOfflineStarted();
     await store.dispatch(initializeAuth());
@@ -163,13 +163,13 @@ describe('a customer account, launched with no connection (the staff limit of WH
 });
 
 describe('PQ5: a server too old for the customer copy', () => {
-  it('within 30 days: no offline start for a customer account', async () => {
+  it('within 7 days: no offline start for a customer account', async () => {
     await serverRelease('older');
     clockAt(CONFIRMED + DAY);
     await expect(launchOffline()).resolves.toBe('not opened');
   });
 
-  it('past 30 days: still no offline start, and no 30-day screen (nothing is marked past the limit)', async () => {
+  it('past 7 days: still no offline start, and no 7-day screen (nothing is marked past the limit)', async () => {
     await serverRelease('older');
     clockAt(CONFIRMED + 40 * DAY);
     const limit = require('@/config/offlineStart') as { markPastOfflineLimit: (e: unknown) => void };

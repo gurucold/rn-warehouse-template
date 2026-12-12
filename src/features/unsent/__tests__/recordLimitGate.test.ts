@@ -311,17 +311,18 @@ describe('E1 to E5: a kill, and the phone clock', () => {
 });
 
 describe('E6, E7: no tick', () => {
-  it('E6: a phone with no copy (empty, cut off): no limit however long, no time to record by, no `recordBy` line', async () => {
+  it('E6: a phone with no copy (empty, cut off): gate refuses while offline (R5), no time to record by, no `recordBy` line', async () => {
     seedWarehouse();
     await bootLimitPhone({ firstSync: false }).then(async phone => {
       await phone.offline();
       await advance(5 * HOUR);
       expect(phone.snapshot().phase).toBe('empty');
-      expect(phone.gate.canStartWork()).toEqual(OPEN);
+      expect(phone.gate.canStartWork()).toEqual(STOPPED);
       expect(summary(phone)).toMatchObject({ limitReached: false, sendBy: 0 });
       expect(barOf(phone, { offline: true }).line2).toBeNull();
-      // Control: once its first sync ends, the 2 hours run from that moment.
+      // Control: online before a sync is open; once its first sync ends, the 2 hours run from that moment.
       await phone.online();
+      expect(phone.gate.canStartWork()).toEqual(OPEN);
       expect(await phone.sync('open')).toBe('done');
       expectRecordBy(phone, Date.now() + TWO_HOURS);
     });
