@@ -5,12 +5,12 @@
  */
 import type { DispatchItemData } from '@/types/dispatch.types';
 
-export type DispatchGrnRef = Pick<DispatchItemData, 'grns_gr_no'> & Partial<Pick<DispatchItemData, 'grns_id'>>;
+export type DispatchGrnRef = Partial<Pick<DispatchItemData, 'grns_gr_no' | 'grns_id'>>;
 
 export function dispatchGrnKey(item: DispatchGrnRef): string {
   const id = item.grns_id?.trim();
   if (id) return `id:${encodeURIComponent(id)}`;
-  const number = item.grns_gr_no.trim();
+  const number = item.grns_gr_no?.trim();
   if (number) return `no:${encodeURIComponent(number)}`;
   return '';
 }
