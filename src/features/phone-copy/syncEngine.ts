@@ -920,10 +920,10 @@ export async function syncNow(trigger: SyncTrigger): Promise<SyncOutcome> {
 /** The access change is told once every listener has read what it needed; a failed read is tried after the next run. */
 async function tellAccessChanged(): Promise<void> {
   engine.accessChangeOwed = false;
-  const epoch = engine.epoch;
   const generation = getSessionGeneration();
   // A session that ended while a listener ran owes nothing: the next one reads its own profile at sign-in.
-  const sameSession = () => epoch === engine.epoch && generation === getSessionGeneration();
+  // Backgrounding only stops the copy (advancing engine.epoch) within the same session, so keep the retry (WH-565).
+  const sameSession = () => generation === getSessionGeneration();
   for (const listener of [...engine.accessListeners]) {
     try {
       if (!(await listener()) && sameSession()) engine.accessChangeOwed = true;
