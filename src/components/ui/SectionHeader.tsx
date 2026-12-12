@@ -88,13 +88,15 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
 }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
-  const hasButton = action && (action.label || action.icon);
+  const hasIconButton = Boolean(action?.icon);
+  const hasTextButton = Boolean(action && !action.icon && action.label);
 
   return (
     <View
       style={[
         styles.container,
-        hasButton && styles.containerWithButton,
+        hasIconButton && styles.containerWithButton,
+        hasTextButton && styles.containerWithTextButton,
         grouped && styles.containerGrouped,
         !inset && styles.containerFlush,
         style,
@@ -103,7 +105,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
     >
       {/* Title and Count */}
       <View
-        style={styles.titleContainer}
+        style={[styles.titleContainer, hasTextButton && styles.titleContainerWithTextButton]}
         accessible
         accessibilityRole="header"
         accessibilityLabel={count !== undefined ? `${title}, ${countLabel ?? count}` : title}
@@ -247,6 +249,11 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingBottom: space.xs,
     minHeight: touchTarget,
   },
+  containerWithTextButton: {
+    paddingTop: 0,
+    paddingBottom: 0,
+    minHeight: touchTarget,
+  },
   containerFlush: {
     paddingHorizontal: 0,
   },
@@ -259,6 +266,10 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     flex: 1,
+  },
+  titleContainerWithTextButton: {
+    paddingTop: space.lg,
+    paddingBottom: space.xs,
   },
   title: {
     flexShrink: 1,
@@ -304,11 +315,8 @@ const makeStyles = (t: ThemeTokens) => ({
   textButton: {
     flexShrink: 0,
     marginLeft: space.sm,
-    // A real touchTarget box (hitSlop does not grow the Android node, WH-495). The margins take back the
-    // header's own top and bottom padding, so the header is no taller for it.
+    // A real touchTarget box (hitSlop does not grow the Android node, WH-495); titleContainer carries the vertical padding.
     minHeight: touchTarget,
-    marginTop: -space.lg,
-    marginBottom: -space.xs,
     paddingHorizontal: space.md,
     borderRadius: radius.button,
     alignItems: 'center' as const,
