@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { env, eraseEverything, mockFactories, resetEnv, setReachable } from '@/tests/phoneCopy/phoneEnv';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { DOCUMENT_DIRECTORY, fileSystemModule, files } from '@/tests/phoneCopy/fakeFiles';
 import { seedWarehouse } from '@/tests/phoneCopy/grnDataset';
 import { bootWarehouse, loadCopy } from '@/tests/phoneCopy/wh299Phone';
@@ -46,6 +47,7 @@ async function ready() {
   };
   return { w, store };
 }
+const FID = facilitySlotId({ origin: 'https://warehouse.example.test', instanceId: 'instance-a' });
 const PATH = 'fictional/ph-first.jpg';
 const URL = 'https://warehouse.example.test/signed/ph-first.jpg?token=fictional';
 const keptName = (storagePath: string) => createHash('sha256').update(storagePath).digest('hex');
@@ -57,7 +59,7 @@ it('keeps a viewed photo as a file named by its path\'s hash, and gives it back 
   expect(files.downloads.map(d => d.url)).toEqual([URL]);
   await setReachable(false);
   const file = await store.photoFile(PATH);
-  expect(file).toBe(`${DOCUMENT_DIRECTORY}phone-copy-photos/${keptName(PATH)}`);
+  expect(file).toBe(`${DOCUMENT_DIRECTORY}phone-copy-photos/${FID}/${keptName(PATH)}`);
   expect(files.photos()).toEqual([file]);
 });
 

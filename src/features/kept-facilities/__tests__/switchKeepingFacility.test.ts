@@ -28,6 +28,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { openKeptFacility, switchKeepingFacility } from '@/features/kept-facilities/keptFacilities';
 import { store } from '@/store';
+import { initializeAuth } from '@/store/slices/authSlice';
 import { queryClient } from '@/lib/queryClient';
 import { beginOperatorSwitch, endOperatorSwitch } from '@/config/supabaseConfig';
 import { getActiveOperatorServer } from '@/config/operatorServer';
@@ -47,6 +48,7 @@ beforeEach(async () => {
   resetFakePhone();
   files.reset();
   await signedInPhone();
+  await store.dispatch(initializeAuth());
   routeSouth();
   resetCentralStateForTests();
   setCentralState({ status: 'signedIn', user: { id: CENTRAL_USER, phoneNumber: '919000000001', name: null, createdAt: '' } });

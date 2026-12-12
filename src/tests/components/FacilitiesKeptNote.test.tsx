@@ -128,7 +128,7 @@ describe('§2 the footnote', () => {
     await render(<FacilitiesScreen />);
     expect(screen.getByText('North Cold Store')).toBeOnTheScreen();
     expect(screen.getAllByText('Rajkot').length).toBeGreaterThan(0);
-    expect(screen.getByTestId(`facility-status-${NORTH.origin}`)).toHaveTextContent('Approved');
+    expect(screen.getByTestId(`facility-status-${NORTH.origin}`, { includeHiddenElements: true })).toHaveTextContent('Approved');
   });
 
   it('§2 the page footnote stays', async () => {
@@ -154,7 +154,7 @@ describe('§2 the footnote', () => {
     await render(<FacilitiesScreen />);
     expect(keptNote(NORTH)).not.toBeOnTheScreen();
     // The tag is not changed by the removal (Product Q1): the row still says what it said.
-    expect(screen.getByTestId(`facility-status-${NORTH.origin}`)).toHaveTextContent('Approved');
+    expect(screen.getByTestId(`facility-status-${NORTH.origin}`, { includeHiddenElements: true })).toHaveTextContent('Approved');
   });
 
   it('§5 the footnote goes while the screen is open when the index says the records are gone', async () => {

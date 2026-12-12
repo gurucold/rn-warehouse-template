@@ -53,12 +53,22 @@ export const writeIndex = (entries: IndexEntry[], owner: string | null = CENTRAL
   AsyncStorage.setItem('kept_facilities_v1', JSON.stringify({ owner, entries }));
 export async function readIndex(): Promise<{ owner: string | null; entries: IndexEntry[] } | null> {
   const raw = await AsyncStorage.getItem('kept_facilities_v1');
-  return raw ? (JSON.parse(raw) as { owner: string | null; entries: IndexEntry[] }) : null;
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as { owner: string | null; entries: IndexEntry[] };
+  } catch {
+    return null;
+  }
 }
 export const entryOf = async (fid: string) => (await readIndex())?.entries.find(entry => entry.fid === fid);
 export const readSettingsMap = async () => JSON.parse((await AsyncStorage.getItem('offline_start_v2')) ?? '{}') as Record<string, { origin: string; instanceId: string; config: { anonKey: string; supabaseUrl: string } }>;
 
-export const publicConfigOf = (facility: Facility, anonKey = `anon-${facility.instanceId}`) => ({
+const base64Url = (value: unknown) => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+/** Structurally valid non-expired test anon JWT (passes classifyAnonKey without embedding a real secret). */
+export const testAnonKey = (tag: string) =>
+  `${base64Url({ alg: 'HS256', typ: 'JWT' })}.${base64Url({ role: 'anon', iss: tag, exp: 9999999999 })}.test-anon-signature`;
+
+export const publicConfigOf = (facility: Facility, anonKey = testAnonKey(facility.instanceId)) => ({
   supabaseUrl: facility.origin, anonKey, environment: 'production', version: '0.1.0', maintenanceMode: false,
   instanceId: facility.instanceId, displayName: facility.displayName, companyName: facility.companyName,
   canonicalOrigin: facility.origin, supportedApiVersions: ['1'], minimumClientVersion: '0.1.0', capabilities: { sync: true },
@@ -147,7 +157,7 @@ export function routeSouth(): void {
     southCalls.push({
       url, body: init?.body ? JSON.parse(String(init.body)) : null, apikey: headers.get('apikey'), bearer: headers.get('Authorization'),
     });
-    if (url.endsWith('/functions/v1/get-public-config')) return json({ success: true, data: publicConfigOf(SOUTH, 'anon-south-rotated') });
+    if (url.endsWith('/functions/v1/get-public-config')) return json({ success: true, data: publicConfigOf(SOUTH, testAnonKey('south-rotated')) });
     if (url.endsWith('/rest/v1/rpc/refresh_jwt_token')) {
       const mode = refresh.queue.shift() ?? refresh.answer;
       if (mode === 'down') throw new Error('fetch failed: java.net.UnknownHostException: Unable to resolve host "south-cold.example.test"');

@@ -19,6 +19,7 @@
  * ===========================================================================================
  */
 import { bootPhone, env, eraseEverything, idsOf, metaOf, resetEnv, rowsOf, type Phone } from '@/tests/phoneCopy/phoneEnv';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { SYNC_FORMATS } from '@/features/phone-copy/copySchema';
 import { failStatement } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { ENTITIES, grnRow, hex, lotRow, type Change } from '@/tests/phoneCopy/fakeFeed';
@@ -311,11 +312,12 @@ describe('T29: "reload_all" (Product\'s answer to P1)', () => {
   });
 
   it('erasing for a reload makes a new key (the old key never opens the new file)', async () => {
+    const fid = facilitySlotId({ origin: 'https://warehouse.example.test', instanceId: 'instance-a' });
     const phone = await loaded();
-    const oldKey = (await phone.copyKey.loadCopyKey())!.keyHex;
+    const oldKey = (await phone.copyKey.loadCopyKey(fid))!.keyHex;
     env.feed.changeAnswers.push(reloadAll('ACCESS_CHANGED'));
     await phone.engine.syncNow('pull-to-refresh');
-    expect((await phone.copyKey.loadCopyKey())!.keyHex).not.toBe(oldKey);
+    expect((await phone.copyKey.loadCopyKey(fid))!.keyHex).not.toBe(oldKey);
   });
 
   it('FORMAT_CHANGED to a format the app knows: erase and reload', async () => {

@@ -43,7 +43,7 @@ import { files } from '@/tests/phoneCopy/fakeFiles';
 import { leavePhone, secure, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
   CENTRAL_USER, EAST, FID_EAST, FID_SOUTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, T0, entryOf, facilityLeft, fidOf, parkedName, readSettingsMap,
-  readIndex, refresh, routeSouth, seedParked, seedParkedSouth, southCalls, southLeft, writeIndex,
+  readIndex, refresh, routeSouth, seedParked, seedParkedSouth, southCalls, southLeft, testAnonKey, writeIndex,
 } from '@/tests/helpers/keptPhone';
 
 const refreshCalls = () => southCalls.filter(call => call.url === `${SOUTH.origin}/rest/v1/rpc/refresh_jwt_token`);
@@ -78,7 +78,7 @@ describe('§7 the light call', () => {
     const calls = refreshCalls();
     expect(calls).toHaveLength(1);
     expect(calls[0]!.body).toEqual({ p_refresh_token: SOUTH_REFRESH });
-    expect(calls[0]!.apikey).toBe('anon-instance-south');
+    expect(calls[0]!.apikey).toBe(testAnonKey(SOUTH.instanceId));
     expect(southCalls).toHaveLength(1);
   });
 
@@ -196,8 +196,8 @@ describe('§7 (b) the facility replaced its public keys', () => {
     await checkKeptFacilities(T0);
     const urls = southCalls.map(call => call.url.replace(SOUTH.origin, ''));
     expect(urls).toEqual(['/rest/v1/rpc/refresh_jwt_token', '/functions/v1/get-public-config', '/rest/v1/rpc/refresh_jwt_token']);
-    expect((await readSettingsMap())[FID_SOUTH]!.config.anonKey).toBe('anon-south-rotated');
-    expect(southCalls[2]!.apikey).toBe('anon-south-rotated');
+    expect((await readSettingsMap())[FID_SOUTH]!.config.anonKey).toBe(testAnonKey('south-rotated'));
+    expect(southCalls[2]!.apikey).toBe(testAnonKey('south-rotated'));
     expect(secure.get(parkedName('secure_refresh_token', FID_SOUTH))).toBe(refresh.newRefresh);
   });
 

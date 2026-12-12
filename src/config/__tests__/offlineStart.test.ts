@@ -24,6 +24,7 @@ import { resetUpgradeNotice } from '../upgradeNotice';
 import { resetFacilityCapabilities, getFacilityCapabilities } from '../facilityCapabilities';
 import { RequestTimeoutError } from '@/config/supabaseConfig';
 import { forgetOfflineStart, isNoAnswer, readOfflineStart, rememberOfflineStart } from '../offlineStart';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
 let mockToken: { authToken?: string; isValid: boolean } = { isValid: false };
@@ -132,7 +133,9 @@ describe('T2: when the server is still needed (the error is thrown as today)', (
   it('no record for this instance (the record is another facility\'s)', async () => {
     await openedOnline();
     signedIn();
-    await rememberOfflineStart({ ...selected, origin: 'https://other.example.test', instanceId: 'instance-b' }, (await readOfflineStart(selected))!);
+    const kept = (await readOfflineStart(selected))!;
+    await forgetOfflineStart(selected);
+    await rememberOfflineStart({ ...selected, origin: 'https://other.example.test', instanceId: 'instance-b' }, kept);
     noConnection();
     await expect(verifySelectedOperator(() => true, never)).rejects.toThrow();
   });
@@ -227,7 +230,8 @@ describe('T4: what is kept', () => {
     await openedOnline({ displayName: 'Name One' });
     const kept = await readOfflineStart(selected);
     expect(kept).toMatchObject({ displayName: 'Name One', capabilities: { sync: true } });
-    expect(JSON.parse((await AsyncStorage.getItem('offline_start_v1'))!)).toMatchObject({ origin: selected.origin, instanceId: selected.instanceId });
+    const map = JSON.parse((await AsyncStorage.getItem('offline_start_v2'))!) as Record<string, unknown>;
+    expect(map[facilitySlotId(selected)]).toMatchObject({ origin: selected.origin, instanceId: selected.instanceId });
   });
 
   it('the newest answer replaces the record', async () => {
@@ -251,14 +255,14 @@ describe('T4: what is kept', () => {
 
   it('forgetOfflineStart removes it', async () => {
     await openedOnline();
-    await forgetOfflineStart();
+    await forgetOfflineStart(selected);
     expect(await readOfflineStart(selected)).toBeNull();
   });
 
   it('keeps no token, key or credential in the record (only what any caller can fetch without signing in)', async () => {
     signedIn();
     await openedOnline();
-    const raw = (await AsyncStorage.getItem('offline_start_v1'))!;
+    const raw = (await AsyncStorage.getItem('offline_start_v2'))!;
     expect(raw).not.toContain('header.payload.sig');
     expect(raw).not.toMatch(/refresh|secret|password/i);
   });

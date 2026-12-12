@@ -25,13 +25,14 @@ jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/fakeExpoSqlite').expoS
 jest.mock('expo-file-system', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule());
 jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule(), { virtual: true });
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import {
   isKeptOwnerSettled, isKeptPurging, openKeptFacility, resetKeptOwnerForTests, settleKeptOwner,
 } from '@/features/kept-facilities/keptFacilities';
 import { store } from '@/store';
 import { verifySelectedOperator } from '@/config/operatorBootstrap';
-import { beginOperatorSwitch, endOperatorSwitch, isOperatorSwitchFree } from '@/config/supabaseConfig';
+import { beginOperatorSwitch, endOperatorSwitch, initializeSupabase, isOperatorSwitchFree } from '@/config/supabaseConfig';
 import { getActiveOperatorServer, onOperatorServerChange } from '@/config/operatorServer';
 import { initializeAuth } from '@/store/slices/authSlice';
 import { isPastOfflineLimit } from '@/config/offlineStart';
@@ -100,7 +101,6 @@ describe('§3 step 1: when the open does not use the kept records', () => {
 
   it('§3 with the index unreadable nothing is opened and nothing is erased', async () => {
     await seedParkedSouth();
-    const AsyncStorage = require('@react-native-async-storage/async-storage').default as typeof import('@react-native-async-storage/async-storage').default;
     await AsyncStorage.setItem('kept_facilities_v1', '{ not json');
     expect(await openKeptFacility(SOUTH.origin)).toBeNull();
     expect((await southLeft()).database).toBe(true);
@@ -215,6 +215,9 @@ describe('§3 step 2: the parked sign-in becomes the live one', () => {
 describe('§3 step 3 online: the root\'s normal start', () => {
   async function startOnline() {
     const result = await verifySelectedOperator(() => true, noCleanup);
+    if (result.kind === 'verified') {
+      initializeSupabase(result.discovery.config.supabaseUrl, result.discovery.config.anonKey);
+    }
     await store.dispatch(initializeAuth());
     return result;
   }
@@ -295,7 +298,10 @@ describe('§3 the facility refuses the kept sign-in', () => {
     await seedParkedSouth({ expiresAt: Date.now() - 60_000 });
     await openKeptFacility(SOUTH.origin);
     refresh.answer = 'rejected';
-    await verifySelectedOperator(() => true, noCleanup).catch(() => undefined);
+    const result = await verifySelectedOperator(() => true, noCleanup).catch(() => undefined);
+    if (result?.kind === 'verified') {
+      initializeSupabase(result.discovery.config.supabaseUrl, result.discovery.config.anonKey);
+    }
     await store.dispatch(initializeAuth());
     await new Promise(resolve => setImmediate(resolve));
     expect(store.getState().auth.userProfile).toBeNull();

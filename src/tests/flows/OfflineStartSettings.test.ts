@@ -25,19 +25,25 @@ jest.mock('@react-native-community/netinfo', () => ({
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import '@/tests/helpers/fakeTimersFirst';
-import { isOfflineStarted } from '@/config/offlineStart';
+import { clearOfflineStarted, isOfflineStarted, markOfflineStarted } from '@/config/offlineStart';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { storeTokens, verifyOTP } from '@/config/supabaseConfig';
 import { store } from '@/store';
 import { leaveFacility } from '@/store/operatorSwitch';
 import { forceLogoutOnInvalidToken, initializeAuth, logout } from '@/store/slices/authSlice';
 import {
-  ASHA, checkFacilityAgain, discoveryBody, json, jwt, leavePhone, server, signedInPhone, startWithNoConnection,
+  ASHA, FACILITY, checkFacilityAgain, discoveryBody, json, jwt, leavePhone, server, signedInPhone, startWithNoConnection,
 } from '@/tests/helpers/offlineRoleServer';
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await jest.advanceTimersByTimeAsync(0);
 };
-const kept = () => AsyncStorage.getItem('offline_start_v1');
+const kept = async () => {
+  const raw = await AsyncStorage.getItem('offline_start_v2');
+  if (!raw) return null;
+  const record = (JSON.parse(raw) as Record<string, unknown>)[facilitySlotId(FACILITY)];
+  return record ? JSON.stringify(record) : null;
+};
 
 beforeEach(async () => {
   jest.useFakeTimers();

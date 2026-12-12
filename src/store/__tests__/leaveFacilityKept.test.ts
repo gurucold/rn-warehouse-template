@@ -23,6 +23,7 @@ jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/fakeExpoSqlite').expoS
 jest.mock('expo-file-system', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule());
 jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule(), { virtual: true });
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { leaveFacility } from '../operatorSwitch';
 import { store } from '@/store';
 import { getActiveOperatorServer } from '@/config/operatorServer';
@@ -140,7 +141,6 @@ describe('§4, §15.6 leaveFacility itself removes the open facility\'s index en
   });
 
   it('§15.6 a facility with no entry (never kept, index missing) is left as today: left', async () => {
-    const AsyncStorage = require('@react-native-async-storage/async-storage').default as typeof import('@react-native-async-storage/async-storage').default;
     await AsyncStorage.removeItem('kept_facilities_v1');
     expect(await leaveFacility(store.dispatch)).toBe('left');
     expect(getActiveOperatorServer()).toBeNull();

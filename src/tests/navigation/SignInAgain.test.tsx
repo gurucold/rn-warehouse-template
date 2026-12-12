@@ -32,6 +32,7 @@ import {
   ASHA, PROFILE_PATH, REFRESH_PATH, count, deferred, json, jwt, leavePhone, noAnswer, paths, secure, server,
   signedInPhone,
 } from '@/tests/helpers/offlineRoleServer';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import * as SecureStore from 'expo-secure-store';
 
 // The real React bindings: the package's React Native entry is ESM, which Jest cannot load, so its CommonJS build.
@@ -169,7 +170,7 @@ jest.mock('@/features/phone-copy/copyDriver', () => ({
 
 const CONFIRMED = new Date('2026-03-01T06:00:00.000Z').getTime();
 const TRIES_KEY = 'store_unreadable_tries_v1';
-const COPY_KEY = 'secure_phone_copy_key';
+const COPY_KEY = `secure_phone_copy_key.${facilitySlotId(FACILITY)}`;
 const TOKEN_KEY = 'secure_auth_token';
 const FACILITY_SESSION_KEYS = ['secure_auth_token', 'secure_refresh_token', 'secure_token_expires', 'cached_user_profile'];
 const everything = { includeHiddenElements: true } as const;
@@ -364,6 +365,7 @@ describe('"Sign in again" (WH-363)', () => {
 
   it('asks first; Cancel changes nothing', async () => {
     await offeredScreen();
+    jest.mocked(deleteCopyFile).mockClear();
 
     await user.press(screen.getByRole('button', { name: 'Sign in again' }));
     await wait(1_000); // the dialog takes presses a moment after it appears
@@ -393,7 +395,7 @@ describe('"Sign in again" (WH-363)', () => {
     for (const key of Object.values(CENTRAL_SECURE_KEYS)) expect(secure.has(key)).toBe(false);
     expect(secure.has('secure_central_signed_out')).toBe(false);
     expect(secure.has(COPY_KEY)).toBe(false);
-    expect(deleteCopyFile).toHaveBeenCalled();
+    expect(deleteCopyFile).toHaveBeenCalledWith(`phone-copy-${facilitySlotId(FACILITY)}.db`);
     expect(secureReads).not.toContain(COPY_KEY);
     expect(getActiveOperatorServer()?.origin).toBe(FACILITY.origin);
     // The start goes on to the sign-in screens, with no load error and no way back to the old sign-in.

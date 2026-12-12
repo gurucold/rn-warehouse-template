@@ -34,19 +34,20 @@ jest.mock('@react-native-community/netinfo', () => ({
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import '@/tests/helpers/fakeTimersFirst';
 import { clearOfflineStarted, markOfflineStarted } from '@/config/offlineStart';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { operatorResumeGate } from '@/config/operatorResume';
 import { getSessionGeneration } from '@/config/sessionLifecycle';
 import { invalidateStoredTokenCache, storeTokens } from '@/config/supabaseConfig';
 import { store } from '@/store';
 import { initializeAuth, logout, setUserProfile } from '@/store/slices/authSlice';
-import { ASHA, checkFacilityAgain, jwt, leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
+import { ASHA, FACILITY, checkFacilityAgain, jwt, leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const LIMIT = 7 * DAY;
 const CONFIRMED = new Date('2026-03-01T06:00:00.000Z').getTime();
-const START_KEY = 'offline_start_v1';
+const START_KEY = 'offline_start_v2';
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await jest.advanceTimersByTimeAsync(0);
@@ -61,9 +62,10 @@ async function serverRelease(which: 'current' | 'older') {
   const number = INTRODUCED_BY_MIGRATION?.customerCopy;
   expect(number).toEqual(expect.any(Number));
   const head = `${String((which === 'current' ? number : (number as number) - 1)).padStart(14, '0')}_customer_account_copy`;
-  const kept = JSON.parse((await AsyncStorage.getItem(START_KEY)) as string);
-  kept.config.schemaHead = head;
-  await AsyncStorage.setItem(START_KEY, JSON.stringify(kept));
+  const fid = facilitySlotId(FACILITY);
+  const map = JSON.parse((await AsyncStorage.getItem(START_KEY)) as string) as Record<string, { config: { schemaHead?: string } }>;
+  map[fid]!.config.schemaHead = head;
+  await AsyncStorage.setItem(START_KEY, JSON.stringify(map));
 }
 
 const killApp = () => {
