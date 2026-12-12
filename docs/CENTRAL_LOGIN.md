@@ -205,7 +205,7 @@ Whose session is stored is checked, not assumed (external review of 2026-10-12, 
   start finds the marker next to that session, removes it again and stays signed out. A new
   sign-in removes an old marker.
 
-**My facilities** (`app/facilities.tsx`, `src/config/centralFacilities.ts`). The person's own
+**My facilities** (`app/facilities.tsx`, `src/config/centralFacilities.ts`, `src/features/kept-facilities/`). The person's own
 list, stored on the phone under `central_facilities_v1:<central user id>`: address, instance
 id, name, city, a status and when it was last opened. No token. It is kept on central
 sign-out and removed by "Delete my account".
@@ -218,8 +218,17 @@ sign-out and removed by "Delete my account".
 | `link_needed` | Code needed (neutral) | The facility answered `link_required` (it asks for its own code), or a wrong code was entered |
 | `unavailable` | Unavailable (neutral) | Just added and never opened; the facility refused the identity, a conflict, or it does not take association sign-in right now. A facility whose database did not answer keeps its status |
 
-A status is checked only when its facility is opened; no facility is contacted in the
-background, and pull to refresh reads the list and asks the central service who is signed in.
+A kept facility (one whose copy, photos, `offline_start_v2` entry, and session were left on the
+phone by "Switch facility") shows `"Records on this phone"` under its town and keeps those
+records for 30 days (`KEPT_RECORDS_LIMIT_MS`), after which `sweepKept` erases them. Focusing My
+facilities runs `sweepKept()` and then `checkKeptFacilities()`, which checks each remote kept
+facility at most once every 10 minutes (`KEPT_CHECK_MIN_GAP_MS`, skipping `local` facilities and
+offline phones) via `refresh_jwt_token` + `get-public-config`, updating parked tokens or erasing
+a facility that refuses the refresh token; opening a kept facility restores it directly from the
+phone via `openKeptFacility` (for a `local` kept facility, checking the local network first and
+erasing only on definitive refusal). Aside from that kept-facility check, statuses are checked
+only when a facility is opened, and pull to refresh reads the list and asks the central service
+who is signed in.
 A facility that cannot be reached, a lost connection, a rate limit, a failure of the central
 service, and `central_keys_unavailable` leave the status as it was: they say nothing about the
 person's access, and a single network blip must not stop the start-up skip. With exactly one facility that can be opened (approved, or
@@ -387,8 +396,14 @@ screen with anything under it that sends the person to central sign-in or to the
 own sign-in takes the stack down first, so neither is left over a facility's hidden home.
 
 **Inside a facility.** Settings shows "Switch facility" with the facility's name in place of
-"Change warehouse server"; it asks first and then leaves through the same cleanup, ending
-with no selected server. "Sign out" in Settings signs out of that facility only and returns
+"Change warehouse server" and "Remove from this phone" directly beneath it (before "Sign out of
+this phone"). "Switch facility" runs `switchKeepingFacility`, closing the encrypted copy and
+parking that facility's copy, photos, `offline_start_v2` settings, and secure sign-in values on
+the phone for up to 30 days before returning to My facilities (or falling back to removing the
+facility when it cannot be kept; if parking fails, the facility stays open and shows
+`central.leave.switchFailedMessage`). "Remove from this phone" runs `leaveFacility`, revoking the
+facility's refresh token when possible, erasing its kept records (`eraseKeptFacility`), and
+ending with no selected server. "Sign out of this phone" signs out of that facility only and returns
 to My facilities. "Delete account" in Settings deletes the profile at that facility (as
 before), takes the facility off the person's list and leaves through the same cleanup, so My
 facilities cannot open it again and file a new access request: before the deletion is
@@ -405,10 +420,12 @@ removes the entry and leaves; kept restores the entry's status and shows the mes
 facilities when Settings is already gone; not known leaves the entry Unavailable, leaves the
 facility and shows the message, or the cleanup's own message when that cleanup did not
 finish. On My facilities, "Sign out" revokes the central session, forgets it on the
-phone and also leaves the current facility (if the phone could not remove the session from its
+phone, leaves the current facility, and erases every kept facility's records from the phone
+(`eraseAllKept`, clearing the kept owner; if the phone could not remove the session from its
 secure storage it says so, see the central session above); the account entry holds the name,
-"Sign out on all phones" and "Delete my account" (`DELETE /v1/me`), whose confirmation says that
-each facility keeps its own records.
+"Sign out on all phones" and "Delete my account" (`DELETE /v1/me`), both of which also erase all
+kept facilities from the phone (with the account-deletion confirmation saying that each
+facility's server records stay at that facility while this phone's kept copies are erased).
 
 **Sign out on all phones** (My facilities, the account row at the top, then Account; a secondary
 button above "Delete my account"; `signOutAllDevices` in `src/store/centralSignOut.ts`,
