@@ -17,6 +17,7 @@ import { digestOf } from '@/utils/tokenDigest';
 import * as SecureStore from 'expo-secure-store';
 import { getCentralLoginConfig, type CentralLoginConfig } from './envConfig';
 import { getCentralState, setCentralState, type CentralUser } from './centralState';
+import { settleKeptOwner } from '@/features/kept-facilities/keptFacilities';
 import { localizeDigits, t } from '@/i18n';
 
 export const CENTRAL_SECURE_KEYS = {
@@ -597,8 +598,10 @@ async function readStoredCentralSession(): Promise<boolean> {
   restorePending = false;
   restoreRetried = false;
   const user = readStoredUser(userText);
-  if (session && user) setCentralState({ status: 'signedIn', user });
-  else setCentralState({ status: 'signedOut', user: null });
+  if (session && user) {
+    setCentralState({ status: 'signedIn', user });
+    await settleKeptOwner(user.id);
+  } else setCentralState({ status: 'signedOut', user: null });
   return true;
 }
 
@@ -671,6 +674,7 @@ export async function verifyCentralCode(
     if (getCentralState().status === 'signedIn') setCentralState({ status: 'signedOut', user: null });
     return false;
   });
+  if (stored) await settleKeptOwner(user.id);
   return stored ? { ok: true, user } : failure('failed');
 }
 

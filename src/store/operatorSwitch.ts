@@ -39,6 +39,8 @@ import {
   type StaleFacility,
 } from '@/config/staleFacilitySession';
 import { getSessionGeneration } from '@/config/sessionLifecycle';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
+import { eraseKeptFacility } from '@/features/kept-facilities/keptErase';
 
 /** The store's dispatch; `logout` is a thunk, so its result is unwrapped. */
 type Dispatch = (action: any) => any;
@@ -91,6 +93,9 @@ export async function switchOperatorServer(
       else await clearPendingEnrollment();
     }
     await clearSessionScopedState(dispatch as (action: UnknownAction) => unknown);
+    if (previous && !(await eraseKeptFacility(facilitySlotId(previous), { revoke: false }))) {
+      onStorageKept();
+    }
     await ConfigService.clearCache();
     await commitStagedOperatorServer(selected);
     hooks.onCommitted?.();
@@ -192,6 +197,9 @@ async function leaveFacilityGated(dispatch: Dispatch, options: LeaveFacilityOpti
       if (await getPendingEnrollmentToken()) throw new Error('pending enrollment not cleared');
     }
     await clearSessionScopedState(dispatch as (action: UnknownAction) => unknown);
+    if (previous && !(await eraseKeptFacility(facilitySlotId(previous), { revoke: false }))) {
+      onStorageKept();
+    }
     await ConfigService.clearCache();
     await clearOperatorServer();
     return 'left';

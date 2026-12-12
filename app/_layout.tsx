@@ -119,7 +119,9 @@ import { recordStoreUnreadableTry, resetStoreUnreadableTries } from '@/config/st
 import { currentFacilityLabel, showFacilityCleanupFailed } from '@/features/account/useAccountActions';
 import { dropAllAlerts, showAlert } from '@/utils/alert';
 import { isNetworkError, isUpgradingAnswer } from '@/utils/serverText';
-import { onOperatorServerChange } from '@/config/operatorServer';
+import { loadOperatorServer, onOperatorServerChange } from '@/config/operatorServer';
+import { adoptSingleSlot } from '@/features/kept-facilities/adoptSingleSlot';
+import { reconcileKept, sweepKept } from '@/features/kept-facilities/keptFacilities';
 import { applyNetReachability, installNetReachability } from '@/config/netReachability';
 import { installConnectionHistory, readConnectionSession } from '@/config/connectionHistory';
 import { startDailyLanCheck } from '@/config/lanCheck';
@@ -700,6 +702,7 @@ function BootstrapApp() {
   // change re-runs the bootstrap, which clears this flag.
   const [changingServer, setChangingServer] = useState(false);
   const bootstrapRun = useRef(0);
+  const keptStartupRef = useRef<Promise<void> | null>(null);
   const centralUnreadableRef = useRef(false);
   // True while the app's own screens are mounted: no splash and no full-screen state in their place.
   const appOpen = useRef(false);
@@ -770,6 +773,13 @@ function BootstrapApp() {
     installConnectionHistory();
 
     try {
+      keptStartupRef.current ??= (async () => {
+        await adoptSingleSlot(await loadOperatorServer());
+        await reconcileKept();
+        await sweepKept();
+      })().catch(() => undefined);
+      await keptStartupRef.current;
+
       let result;
       try {
         result = await verifySelectedOperator(() => run === bootstrapRun.current, async () => {

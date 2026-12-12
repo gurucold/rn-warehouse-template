@@ -141,6 +141,18 @@ export async function clearLegacyFiles(fid: string): Promise<void> {
   }
 }
 
+/** Sets `owner` to `null` when no kept facilities remain (used after association sign-out / account deletion). */
+export async function clearKeptOwner(): Promise<void> {
+  try {
+    await updateKept((current) => {
+      if (current.owner === null) return null;
+      return { ...current, owner: null };
+    });
+  } catch {
+    // Clearing owner on sign-out is best-effort; if entries were already removed, next sign-in sees none.
+  }
+}
+
 /** The fid of the entry using the single-slot layout, as of the last load or write; null before the first load or when unreadable. */
 export function legacyFid(): string | null {
   return legacy;
