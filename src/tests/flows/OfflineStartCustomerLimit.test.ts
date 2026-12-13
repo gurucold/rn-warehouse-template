@@ -64,7 +64,10 @@ async function serverRelease(which: 'current' | 'older') {
   const head = `${String((which === 'current' ? number : (number as number) - 1)).padStart(14, '0')}_customer_account_copy`;
   const fid = facilitySlotId(FACILITY);
   const map = JSON.parse((await AsyncStorage.getItem(START_KEY)) as string) as Record<string, { config: { schemaHead?: string } }>;
-  map[fid]!.config.schemaHead = head;
+  const entry = map[fid];
+  expect(entry).toBeDefined();
+  if (!entry) throw new Error('Expected facility offline start entry');
+  entry.config.schemaHead = head;
   await AsyncStorage.setItem(START_KEY, JSON.stringify(map));
 }
 

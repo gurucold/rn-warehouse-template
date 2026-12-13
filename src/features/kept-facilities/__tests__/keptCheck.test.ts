@@ -77,8 +77,11 @@ describe('§7 the light call', () => {
     await checkKeptFacilities(T0);
     const calls = refreshCalls();
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.body).toEqual({ p_refresh_token: SOUTH_REFRESH });
-    expect(calls[0]!.apikey).toBe(testAnonKey(SOUTH.instanceId));
+    const [firstCall] = calls;
+    expect(firstCall).toBeDefined();
+    if (!firstCall) throw new Error('Expected refresh_jwt_token call');
+    expect(firstCall.body).toEqual({ p_refresh_token: SOUTH_REFRESH });
+    expect(firstCall.apikey).toBe(testAnonKey(SOUTH.instanceId));
     expect(southCalls).toHaveLength(1);
   });
 
@@ -171,7 +174,11 @@ describe('§7 no answer, 5xx, upgrading, rate limit: nothing changes', () => {
     await checkKeptFacilities(T0);
     const calls = refreshCalls();
     expect(calls).toHaveLength(2);
-    expect(calls[1]!.body).toEqual(calls[0]!.body);
+    const [firstCall, secondCall] = calls;
+    expect(firstCall).toBeDefined();
+    expect(secondCall).toBeDefined();
+    if (!firstCall || !secondCall) throw new Error('Expected two refresh_jwt_token calls');
+    expect(secondCall.body).toEqual(firstCall.body);
     expect(await snapshot()).toBe(before);
   });
 
@@ -191,13 +198,31 @@ describe('§7 no answer, 5xx, upgrading, rate limit: nothing changes', () => {
 });
 
 describe('§7 (b) the facility replaced its public keys', () => {
-  it('§7 a gateway key rejection: one get-public-config, the kept settings replaced, the renewal once more: 3 calls at most', async () => {
+  it('§7 a gateway key rejection: one get-public-config (redirect: error), the kept settings replaced, the renewal once more: 3 calls at most', async () => {
     refresh.queue = ['keyRejected'];
+    const base = global.fetch;
+    const configRedirects: Array<RequestRedirect | undefined> = [];
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(typeof input === 'object' && 'url' in input ? input.url : input);
+      if (url === `${SOUTH.origin}/functions/v1/get-public-config`) {
+        configRedirects.push(init?.redirect);
+      }
+      return base(input, init);
+    }) as typeof fetch;
+
     await checkKeptFacilities(T0);
     const urls = southCalls.map(call => call.url.replace(SOUTH.origin, ''));
     expect(urls).toEqual(['/rest/v1/rpc/refresh_jwt_token', '/functions/v1/get-public-config', '/rest/v1/rpc/refresh_jwt_token']);
-    expect((await readSettingsMap())[FID_SOUTH]!.config.anonKey).toBe(testAnonKey('south-rotated'));
-    expect(southCalls[2]!.apikey).toBe(testAnonKey('south-rotated'));
+    expect(configRedirects).toEqual(['error']);
+    const southSettings = (await readSettingsMap())[FID_SOUTH];
+    expect(southSettings).toBeDefined();
+    if (!southSettings) throw new Error('Expected south settings');
+    expect(southSettings.config.anonKey).toBe(testAnonKey('south-rotated'));
+    expect(southSettings.instanceId).toBe(SOUTH.instanceId);
+    const retriedCall = southCalls[2];
+    expect(retriedCall).toBeDefined();
+    if (!retriedCall) throw new Error('Expected retried refresh_jwt_token call');
+    expect(retriedCall.apikey).toBe(testAnonKey('south-rotated'));
     expect(secure.get(parkedName('secure_refresh_token', FID_SOUTH))).toBe(refresh.newRefresh);
   });
 
@@ -207,6 +232,87 @@ describe('§7 (b) the facility replaced its public keys', () => {
     expect(southCalls.length).toBeLessThanOrEqual(3);
     expect(secure.get(parkedName('secure_refresh_token', FID_SOUTH))).toBe(SOUTH_REFRESH);
     expect((await southLeft()).database).toBe(true);
+  });
+
+  it('§7 M1: rejects rotated get-public-config with mismatched instanceId without overwriting settings or retrying refresh', async () => {
+    const { json } = require('@/tests/helpers/offlineRoleServer') as typeof import('@/tests/helpers/offlineRoleServer');
+    const { publicConfigOf } = require('@/tests/helpers/keptPhone') as typeof import('@/tests/helpers/keptPhone');
+    refresh.answer = 'keyRejected';
+    const base = global.fetch;
+    const configRedirects: Array<RequestRedirect | undefined> = [];
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(typeof input === 'object' && 'url' in input ? input.url : input);
+      if (url === `${SOUTH.origin}/functions/v1/get-public-config`) {
+        configRedirects.push(init?.redirect);
+        return json({
+          success: true,
+          data: { ...publicConfigOf(SOUTH, testAnonKey('evil-rotated')), instanceId: 'instance-other' },
+        });
+      }
+      return base(input, init);
+    }) as typeof fetch;
+
+    await checkKeptFacilities(T0);
+
+    expect(configRedirects).toEqual(['error']);
+    expect(refreshCalls()).toHaveLength(1);
+    const southSettings = (await readSettingsMap())[FID_SOUTH];
+    expect(southSettings?.config.anonKey).toBe(testAnonKey(SOUTH.instanceId));
+    expect(secure.get(parkedName('secure_refresh_token', FID_SOUTH))).toBe(SOUTH_REFRESH);
+    expect((await entryOf(FID_SOUTH))?.checkedAt).toBeNull();
+  });
+
+  it('§7 M1: rejects rotated get-public-config with foreign supabaseUrl without posting parked refresh token there', async () => {
+    const { json } = require('@/tests/helpers/offlineRoleServer') as typeof import('@/tests/helpers/offlineRoleServer');
+    const { publicConfigOf } = require('@/tests/helpers/keptPhone') as typeof import('@/tests/helpers/keptPhone');
+    refresh.answer = 'keyRejected';
+    const evilHost = 'https://evil-cold.example.test';
+    const evilCalls: string[] = [];
+    const base = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(typeof input === 'object' && 'url' in input ? input.url : input);
+      if (url.startsWith(evilHost)) {
+        evilCalls.push(url);
+        return json({ success: false });
+      }
+      if (url === `${SOUTH.origin}/functions/v1/get-public-config`) {
+        return json({
+          success: true,
+          data: { ...publicConfigOf(SOUTH, testAnonKey('evil-rotated')), supabaseUrl: evilHost },
+        });
+      }
+      return base(input, init);
+    }) as typeof fetch;
+
+    await checkKeptFacilities(T0);
+
+    expect(evilCalls).toEqual([]);
+    expect(refreshCalls()).toHaveLength(1);
+    expect((await readSettingsMap())[FID_SOUTH]?.config.anonKey).toBe(testAnonKey(SOUTH.instanceId));
+    expect((await readSettingsMap())[FID_SOUTH]?.config.supabaseUrl).toBe(SOUTH.origin);
+    expect(secure.get(parkedName('secure_refresh_token', FID_SOUTH))).toBe(SOUTH_REFRESH);
+  });
+
+  it('§7 M1: rejects rotated get-public-config when response.url redirected off-origin', async () => {
+    const { json } = require('@/tests/helpers/offlineRoleServer') as typeof import('@/tests/helpers/offlineRoleServer');
+    const { publicConfigOf } = require('@/tests/helpers/keptPhone') as typeof import('@/tests/helpers/keptPhone');
+    refresh.answer = 'keyRejected';
+    const base = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(typeof input === 'object' && 'url' in input ? input.url : input);
+      if (url === `${SOUTH.origin}/functions/v1/get-public-config`) {
+        const res = json({ success: true, data: publicConfigOf(SOUTH, testAnonKey('redirected-rotated')) });
+        Object.defineProperty(res, 'url', { value: 'https://evil-cold.example.test/functions/v1/get-public-config' });
+        return res;
+      }
+      return base(input, init);
+    }) as typeof fetch;
+
+    await checkKeptFacilities(T0);
+
+    expect(refreshCalls()).toHaveLength(1);
+    expect((await readSettingsMap())[FID_SOUTH]?.config.anonKey).toBe(testAnonKey(SOUTH.instanceId));
+    expect(secure.get(parkedName('secure_refresh_token', FID_SOUTH))).toBe(SOUTH_REFRESH);
   });
 });
 
@@ -272,33 +378,43 @@ describe('§7 which entries and in what order', () => {
   });
 
   it('§7 an open of a facility waits for a check of its own facility, and uses what the check stored', async () => {
-    const base = global.fetch;
-    let release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
-    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === `${SOUTH.origin}/rest/v1/rpc/refresh_jwt_token`) await held;
-      return base(input, init);
-    }) as typeof fetch;
-    const checking = checkKeptFacilities(T0);
-    await new Promise(resolve => setTimeout(resolve, 20));
-    let opened: string | null | undefined;
-    const opening = openKeptFacility(SOUTH.origin).then(result => { opened = result; });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(opened).toBeUndefined();
-    release();
-    await checking;
-    await opening;
-    expect(opened).toBe('opened');
-    expect(secure.get('secure_refresh_token')).toBe(refresh.newRefresh);
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(T0);
+    try {
+      const base = global.fetch;
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === `${SOUTH.origin}/rest/v1/rpc/refresh_jwt_token`) await held;
+        return base(input, init);
+      }) as typeof fetch;
+      const checking = checkKeptFacilities(T0);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      let opened: string | null | undefined;
+      const opening = openKeptFacility(SOUTH.origin).then(result => { opened = result; });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(opened).toBeUndefined();
+      release();
+      await checking;
+      await opening;
+      expect(opened).toBe('opened');
+      expect(secure.get('secure_refresh_token')).toBe(refresh.newRefresh);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('§7 a facility the check erased answers null to the open that waited for it', async () => {
-    refresh.answer = 'rejected';
-    const checking = checkKeptFacilities(T0);
-    const opening = openKeptFacility(SOUTH.origin);
-    await checking;
-    expect(await opening).toBeNull();
-    expect(await facilityLeft(SOUTH)).toEqual(NOTHING_LEFT);
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(T0);
+    try {
+      refresh.answer = 'rejected';
+      const checking = checkKeptFacilities(T0);
+      const opening = openKeptFacility(SOUTH.origin);
+      await checking;
+      expect(await opening).toBeNull();
+      expect(await facilityLeft(SOUTH)).toEqual(NOTHING_LEFT);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 

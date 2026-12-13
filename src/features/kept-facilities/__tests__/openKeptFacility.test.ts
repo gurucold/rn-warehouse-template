@@ -28,7 +28,7 @@ jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles'
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import {
-  isKeptOwnerSettled, isKeptPurging, openKeptFacility, resetKeptOwnerForTests, settleKeptOwner,
+  isKeptOwnerSettled, isKeptPurging, openKeptFacility, resetKeptOwnerForTests, settleKeptOwner, switchKeepingFacility,
 } from '@/features/kept-facilities/keptFacilities';
 import { store } from '@/store';
 import { verifySelectedOperator } from '@/config/operatorBootstrap';
@@ -36,14 +36,17 @@ import { beginOperatorSwitch, endOperatorSwitch, initializeSupabase, isOperatorS
 import { getActiveOperatorServer, onOperatorServerChange } from '@/config/operatorServer';
 import { initializeAuth } from '@/store/slices/authSlice';
 import { isPastOfflineLimit } from '@/config/offlineStart';
+import { CLOCK_SET_BACK_TOLERANCE_MS } from '@/config/offlineLimit';
 import { localOnlyOrigin } from '@/config/localFacility';
-import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
+import { getCentralState, resetCentralStateForTests, setCentralState } from '@/config/centralState';
+import { digestOf } from '@/utils/tokenDigest';
 import { resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { ASHA, leavePhone, secure, server, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
-  CENTRAL_USER, DAY, EAST, FID_EAST, FID_SOUTH, LIVE_KEYS, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, copyKeyName, entryOf, facilityLeft, fidOf,
-  parkedKeysOf, parkedName, readIndex, refresh, routeSouth, scopeOf, seedParked, seedParkedSouth, southCalls, southLeft,
+  CENTRAL_USER, DAY, EAST, FID_EAST, FID_NORTH, FID_SOUTH, LIVE_KEYS, NORTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, T0, copyKeyName,
+  entryOf, facilityLeft, fidOf, parkedKeysOf, parkedName, readIndex, refresh, routeSouth, scopeOf, seedParked, seedParkedSouth,
+  southCalls, southLeft,
 } from '@/tests/helpers/keptPhone';
 
 const noCleanup = async () => { throw new Error('no cleanup expected here'); };
@@ -89,6 +92,27 @@ describe('§3 step 1: when the open does not use the kept records', () => {
   it('§6 one opened 29 days ago is used', async () => {
     await seedParkedSouth({ lastOpenedAt: Date.now() - 29 * DAY, confirmedAt: Date.now() - 29 * DAY });
     expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+  });
+
+  it('§6 L4: a kept facility whose lastOpenedAt is in the future beyond CLOCK_SET_BACK_TOLERANCE_MS is erased and answers null', async () => {
+    await seedParkedSouth({ lastOpenedAt: T0 + CLOCK_SET_BACK_TOLERANCE_MS + 1 });
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(T0);
+    try {
+      expect(await openKeptFacility(SOUTH.origin)).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(await southLeft()).toEqual(NOTHING_LEFT);
+  });
+
+  it('§6 L4: a kept facility whose lastOpenedAt is within CLOCK_SET_BACK_TOLERANCE_MS is still opened', async () => {
+    await seedParkedSouth({ lastOpenedAt: T0 + CLOCK_SET_BACK_TOLERANCE_MS, confirmedAt: T0 });
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(T0);
+    try {
+      expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('§3 an entry that is being erased is not used: answers null', async () => {
@@ -210,6 +234,24 @@ describe('§3 step 2: the parked sign-in becomes the live one', () => {
     expect(await facilityLeft(EAST)).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
     expect(parkedKeysOf(FID_EAST)).toHaveLength(7);
   });
+
+  it('§3 M2: clears stale enrollment token, pendingLink, and facilitySmsOrigin so a subsequent switchKeepingFacility keeps North', async () => {
+    await seedParked(NORTH);
+    secure.set('secure_enrollment_token', 'stale-enrollment-token');
+    setCentralState({
+      facilitySmsOrigin: SOUTH.origin,
+      pendingLink: { origin: SOUTH.origin, name: SOUTH.companyName, phoneNumber: '919000000001' },
+    });
+
+    expect(await openKeptFacility(NORTH.origin)).toBe('opened');
+    expect(secure.has('secure_enrollment_token')).toBe(false);
+    expect(getCentralState().facilitySmsOrigin).toBeNull();
+    expect(getCentralState().pendingLink).toBeNull();
+
+    expect(await switchKeepingFacility(store.dispatch)).toBe('left');
+    expect(await facilityLeft(NORTH)).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
+    expect((await entryOf(FID_NORTH))?.state).toBe('parked');
+  });
 });
 
 describe('§3 step 3 online: the root\'s normal start', () => {
@@ -258,7 +300,43 @@ describe('§3 step 3 online: the root\'s normal start', () => {
     await startOnline();
     const renewals = southCalls.filter(call => call.url.endsWith('/rest/v1/rpc/refresh_jwt_token'));
     expect(renewals.length).toBeGreaterThanOrEqual(1);
-    expect(renewals[0]!.body).toEqual({ p_refresh_token: SOUTH_REFRESH });
+    const [firstRenewal] = renewals;
+    expect(firstRenewal).toBeDefined();
+    if (!firstRenewal) throw new Error('Expected refresh_jwt_token renewal call');
+    expect(firstRenewal.body).toEqual({ p_refresh_token: SOUTH_REFRESH });
+  });
+
+  it('§3 M3: clears a leftover secure_signed_out tombstone for the parked token before committing live keys so initializeAuth succeeds', async () => {
+    await seedParkedSouth({ refresh: SOUTH_REFRESH });
+    secure.set('secure_signed_out', digestOf(SOUTH_REFRESH));
+
+    expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+    expect(secure.has('secure_signed_out')).toBe(false);
+
+    await startOnline();
+    expect(store.getState().auth.userProfile?.id).toBe(ASHA.id);
+    expect(secure.get('secure_refresh_token')).toBe(SOUTH_REFRESH);
+  });
+
+  it('§3 M3: when deleting secure_signed_out fails during restore, overwrites it empty so initializeAuth still succeeds', async () => {
+    await seedParkedSouth({ refresh: SOUTH_REFRESH });
+    secure.set('secure_signed_out', digestOf(SOUTH_REFRESH));
+    const realDelete = jest.mocked(SecureStore.deleteItemAsync).getMockImplementation();
+    jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key, options) => {
+      if (key === 'secure_signed_out') throw new Error('keystore delete locked');
+      if (realDelete) return realDelete(key, options);
+    });
+
+    try {
+      expect(await openKeptFacility(SOUTH.origin)).toBe('opened');
+    } finally {
+      if (realDelete) jest.mocked(SecureStore.deleteItemAsync).mockImplementation(realDelete);
+    }
+    expect(secure.get('secure_signed_out')).toBe('');
+
+    await startOnline();
+    expect(store.getState().auth.userProfile?.id).toBe(ASHA.id);
+    expect(secure.get('secure_refresh_token')).toBe(SOUTH_REFRESH);
   });
 });
 

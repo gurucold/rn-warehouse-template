@@ -163,7 +163,10 @@ describe('§4 revoke: true', () => {
     await new Promise(resolve => setImmediate(resolve));
     const sent = southCalls.filter(call => call.url === `${SOUTH.origin}/rest/v1/rpc/logout_session`);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.body).toEqual({ p_refresh_token: SOUTH_REFRESH });
+    const [firstSent] = sent;
+    expect(firstSent).toBeDefined();
+    if (!firstSent) throw new Error('Expected logout_session call');
+    expect(firstSent.body).toEqual({ p_refresh_token: SOUTH_REFRESH });
   });
 
   it('§4 the erase does not wait for the revocation: it answers while the facility has not answered', async () => {

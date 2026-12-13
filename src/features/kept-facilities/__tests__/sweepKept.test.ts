@@ -26,15 +26,17 @@ jest.mock('expo-file-system', () => require('@/tests/phoneCopy/fakeFiles').fileS
 jest.mock('expo-file-system/legacy', () => require('@/tests/phoneCopy/fakeFiles').fileSystemModule(), { virtual: true });
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { KEPT_RECORDS_LIMIT_MS, sweepKept } from '@/features/kept-facilities/keptFacilities';
+import * as SecureStore from 'expo-secure-store';
+import { KEPT_RECORDS_LIMIT_MS, openKeptFacility, sweepKept } from '@/features/kept-facilities/keptFacilities';
 import { isKept, loadKept } from '@/features/kept-facilities/keptIndex';
 import { CLOCK_SET_BACK_TOLERANCE_MS } from '@/config/offlineLimit';
+import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { resetFakePhone } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { files } from '@/tests/phoneCopy/fakeFiles';
-import { leavePhone, signedInPhone } from '@/tests/helpers/offlineRoleServer';
+import { leavePhone, secure, signedInPhone } from '@/tests/helpers/offlineRoleServer';
 import {
-  EAST, FID_SOUTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, T0, entryOf, facilityLeft, parkedKeysOf, readIndex, routeSouth, seedParked,
-  seedParkedSouth, southCalls, southLeft, writeIndex,
+  CENTRAL_USER, EAST, FID_EAST, FID_SOUTH, NOTHING_LEFT, SOUTH, SOUTH_REFRESH, T0, entryOf, facilityLeft, parkedKeysOf, readIndex,
+  routeSouth, seedParked, seedParkedSouth, southCalls, southLeft, writeIndex,
 } from '@/tests/helpers/keptPhone';
 
 beforeEach(async () => {
@@ -195,6 +197,88 @@ describe('§15.11 which entries the sweep takes', () => {
     await sweepKept(T0);
     expect(await facilityLeft(SOUTH)).toEqual(NOTHING_LEFT);
     expect(await facilityLeft(EAST)).toMatchObject({ copyKey: true, database: true, settings: true, indexEntry: true });
+  });
+});
+
+describe('§6, §7 L4: sweepKept serializes with openKeptFacility through runInKeptQueue', () => {
+  beforeEach(() => {
+    resetCentralStateForTests();
+    setCentralState({ status: 'signedIn', user: { id: CENTRAL_USER, phoneNumber: '919000000001', name: null, createdAt: '' } });
+  });
+
+  it('§6 L4: openKeptFacility waits for an in-flight sweepKept before opening', async () => {
+    await seedParked(EAST, { lastOpenedAt: T0 - 31 * 86_400_000 });
+    await seedParkedSouth({ lastOpenedAt: T0 - 2 * 86_400_000, confirmedAt: T0 - 2 * 86_400_000 });
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(T0);
+    const realDelete = jest.mocked(SecureStore.deleteItemAsync).getMockImplementation();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let markPaused!: () => void;
+    const paused = new Promise<void>(resolve => { markPaused = resolve; });
+
+    jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key, options) => {
+      if (key === `secure_refresh_token.${FID_EAST}`) {
+        markPaused();
+        await held;
+      }
+      if (realDelete) return realDelete(key, options);
+    });
+
+    try {
+      const sweeping = sweepKept(T0);
+      await paused;
+      let opened: string | null | undefined;
+      const opening = openKeptFacility(SOUTH.origin).then(result => { opened = result; });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(opened).toBeUndefined();
+      release();
+      await sweeping;
+      await opening;
+      expect(opened).toBe('opened');
+      expect(await facilityLeft(EAST)).toEqual(NOTHING_LEFT);
+      expect(secure.get('secure_refresh_token')).toBe(SOUTH_REFRESH);
+    } finally {
+      if (realDelete) jest.mocked(SecureStore.deleteItemAsync).mockImplementation(realDelete);
+      clock.mockRestore();
+    }
+  });
+
+  it('§6 L4: sweepKept waits for an in-flight openKeptFacility before sweeping', async () => {
+    await seedParkedSouth({ lastOpenedAt: T0 - 2 * 86_400_000, confirmedAt: T0 - 2 * 86_400_000 });
+    await seedParked(EAST, { lastOpenedAt: T0 - 31 * 86_400_000 });
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(T0);
+    const realSet = jest.mocked(SecureStore.setItemAsync).getMockImplementation();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let markPaused!: () => void;
+    const paused = new Promise<void>(resolve => { markPaused = resolve; });
+
+    jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value, options) => {
+      if (key === 'secure_auth_token') {
+        markPaused();
+        await held;
+      }
+      if (realSet) return realSet(key, value, options);
+    });
+
+    try {
+      const opening = openKeptFacility(SOUTH.origin);
+      await paused;
+      let swept = false;
+      const sweeping = sweepKept(T0).then(() => { swept = true; });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(swept).toBe(false);
+      expect((await entryOf(FID_EAST))?.state).toBe('parked');
+      release();
+      expect(await opening).toBe('opened');
+      await sweeping;
+      expect(swept).toBe(true);
+      expect(await facilityLeft(EAST)).toEqual(NOTHING_LEFT);
+      expect((await entryOf(FID_SOUTH))?.state).toBe('open');
+    } finally {
+      if (realSet) jest.mocked(SecureStore.setItemAsync).mockImplementation(realSet);
+      clock.mockRestore();
+    }
   });
 });
 // Section 15 answer 14: sweepKept is called in two places only, the root at start and `useKeptFacilitiesOnFocus` on "My facilities";

@@ -82,7 +82,10 @@ describe.each(ACTIONS)('§4 %s', (_name, run) => {
   it('§4 the kept records are gone before the association sign-out runs', async () => {
     await run();
     expect(mockCentralEvents).toHaveLength(1);
-    expect(mockCentralEvents[0]!.southLeft).toBe(true);
+    const [firstEvent] = mockCentralEvents;
+    expect(firstEvent).toBeDefined();
+    if (!firstEvent) throw new Error('Expected central sign-out event');
+    expect(firstEvent.southLeft).toBe(true);
   });
 
   it('§4 each kept facility\'s session is revoked at its facility', async () => {

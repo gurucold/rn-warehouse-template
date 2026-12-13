@@ -61,7 +61,10 @@ describe('§1 loadKept', () => {
     await seed({ owner: 'central-user-1', entries: [{ ...entry('aaaaaaaaaaaaaaaa', NORTH, 'parked'), server }] });
     const kept = await loadKept();
     if (kept === 'unreadable') throw new Error('the index should be readable');
-    expect(kept.entries[0]!.server).toEqual(server);
+    const [firstEntry] = kept.entries;
+    expect(firstEntry).toBeDefined();
+    if (!firstEntry) throw new Error('Expected kept entry');
+    expect(firstEntry.server).toEqual(server);
   });
 
   it('§1 keeps legacyFiles, lastOpenedAt and checkedAt of an entry', async () => {

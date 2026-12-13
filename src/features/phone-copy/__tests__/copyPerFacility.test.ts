@@ -372,8 +372,14 @@ describe('§9 an install that already has a copy (the single slot)', () => {
     expect(fakeDatabaseNames()).toEqual([dbName(FID_N)]);
     expect(env.secure.has(keyName(FID_N))).toBe(true);
     expect(env.secure.has(LEGACY_KEY)).toBe(false);
-    const stored = JSON.parse((await phoneStorage().getItem('kept_facilities_v1'))!) as { entries: Array<{ legacyFiles?: true }> };
-    expect(stored.entries[0]!.legacyFiles).toBeUndefined();
+    const rawIndex = await phoneStorage().getItem('kept_facilities_v1');
+    expect(rawIndex).not.toBeNull();
+    if (!rawIndex) throw new Error('Expected kept_facilities_v1');
+    const stored = JSON.parse(rawIndex) as { entries: Array<{ legacyFiles?: true }> };
+    const [firstEntry] = stored.entries;
+    expect(firstEntry).toBeDefined();
+    if (!firstEntry) throw new Error('Expected index entry');
+    expect(firstEntry.legacyFiles).toBeUndefined();
   });
 
   it('§9 erasing the legacy facility\'s copy removes the single file and key', async () => {
@@ -493,12 +499,17 @@ describe('§9 an install that already has a copy (the single slot)', () => {
       await upgraded();
       const before = Date.now();
       await adopt(server);
-      const stored = (await index())!;
+      const stored = await index();
+      expect(stored).not.toBeNull();
+      if (!stored) throw new Error('Expected index');
       expect(stored.owner).toBeNull();
       expect(stored.entries).toHaveLength(1);
-      expect(stored.entries[0]).toMatchObject({ fid: FID_N, server, state: 'open', legacyFiles: true, checkedAt: null });
-      expect(stored.entries[0]!.lastOpenedAt as number).toBeGreaterThanOrEqual(before);
-      expect(stored.entries[0]!.lastOpenedAt as number).toBeLessThanOrEqual(Date.now());
+      const [firstEntry] = stored.entries;
+      expect(firstEntry).toBeDefined();
+      if (!firstEntry) throw new Error('Expected adopted entry');
+      expect(firstEntry).toMatchObject({ fid: FID_N, server, state: 'open', legacyFiles: true, checkedAt: null });
+      expect(firstEntry.lastOpenedAt as number).toBeGreaterThanOrEqual(before);
+      expect(firstEntry.lastOpenedAt as number).toBeLessThanOrEqual(Date.now());
     });
 
     it('§15.2 (d) nothing of the old copy is touched, and it opens with its records: nobody downloads again', async () => {
