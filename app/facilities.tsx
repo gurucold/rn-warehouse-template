@@ -6,7 +6,7 @@
  */
 import AppTooOldScreen from '@/components/AppTooOldScreen';
 import type { AppTooOldInfo } from '@/config/appTooOld';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ListSkeleton } from '@/components/skeletons';
 import { ActivityIndicator, BackHandler, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
@@ -34,7 +34,7 @@ import {
   type MyFacility,
 } from '@/config/centralFacilities';
 import { beginFacilitySmsSignIn, consumeOpenOutcome, EARLIER_SESSION_TITLES, openFacility } from '@/config/openFacility';
-import { isKept, loadKept, subscribeKept } from '@/features/kept-facilities/keptIndex';
+import { getKeptOrigins, loadKept, subscribeKept } from '@/features/kept-facilities/keptIndex';
 import { useKeptFacilitiesOnFocus } from '@/features/kept-facilities/useKeptFacilitiesOnFocus';
 import { showAlert } from '@/utils/alert';
 import { formatMobile } from '@/utils/formatters';
@@ -69,11 +69,10 @@ export default function FacilitiesScreen() {
   const userId = central.user?.id ?? '';
   const [list, setList] = useState<MyFacility[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [, setKeptTick] = useState(0);
+  const keptOrigins = useSyncExternalStore(subscribeKept, getKeptOrigins, getKeptOrigins);
   useKeptFacilitiesOnFocus();
   useEffect(() => {
     void loadKept();
-    return subscribeKept(() => setKeptTick(tick => tick + 1));
   }, []);
   const opening = central.opening;
   // A facility that needs a newer app: its own screen over the list, until the person goes back.
@@ -225,7 +224,7 @@ export default function FacilitiesScreen() {
   const renderFacility = ({ item }: { item: MyFacility }) => {
     const view = FACILITY_STATUS_VIEW[item.gone ? 'unavailable' : item.status];
     const status = tr(view.label);
-    const kept = isKept(item.origin);
+    const kept = keptOrigins.has(item.origin);
     const isOpening = opening === item.origin;
     // The other rows wait while one opens: dimmed and busy like the whole screen while signing out.
     const waitingRow = leaving || (opening !== null && !isOpening);
