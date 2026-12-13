@@ -6,6 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
 
 // Reviewed @expo/cli releases and the SHA-256 of their unpatched runServer-fork.js.
+// 58.1.25 (with expo 58.1.3): runServer-fork.js changed (new SHA-256). Adds isLoopbackHost and
+// requireLoopbackHost (rejects non-loopback Host headers on HTTP and upgrade requests with 403 when
+// bound to 127.0.0.1 without proxy/hostname overrides) and logs rejected hmrServer.onClientMessage
+// promises. The `httpServer.listen(config.server.port, host, ()=>{` line the adapter rewrites is
+// unchanged and occurs once, and no other listen call in @expo/cli changed, so the USB loopback
+// adapter applies as before.
 // 58.1.22 (with expo 58.1.0): runServer-fork.js byte-identical to 58.1.21's (same SHA-256). The other
 // changes (export/serve adapter, serverArtifacts, metroOptions, telemetry, env) leave the server `host`
 // and every listen call unchanged.
@@ -18,8 +24,8 @@ import { isMain } from './is-main.mjs';
 // (optional chaining `a?.b` / `cb?.(err)` instead of the down-levelled `a == null ? void 0 : a.b`
 // form, and a trailing newline). The `httpServer.listen(config.server.port, host, ()=>{` line the
 // adapter rewrites is unchanged and occurs once, so the USB loopback adapter applies as before.
-const reviewedVersions = new Set(['58.1.20', '58.1.21', '58.1.22']);
-const reviewedHash = '97c33e706e8faf610c36be206c54d443db24dd44b20bdcbd93c458b9da3f3c5e';
+const reviewedVersions = new Set(['58.1.20', '58.1.21', '58.1.22', '58.1.25']);
+const reviewedHash = 'bdeb0fb9df42809e6d7c24fdbe4bcfee249448569f85c673704d2f4a8fc0eb67';
 const oldBinding = 'httpServer.listen(config.server.port, host, ()=>{';
 const usbBinding = "httpServer.listen(config.server.port, process.env.WAREHOUSE_USB_METRO === '1' ? '127.0.0.1' : host, ()=>{";
 export function adaptBinding(source, version) {
