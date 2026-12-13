@@ -181,14 +181,19 @@ interface DuesRowProps {
 const DuesRow = memo(function DuesRow({ row, basis, words, onOpen }: DuesRowProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
-  const figures: [string, number][] = [
-    [invoicesLabel(basis), row.invoices_amount],
-    [tr('reports.statement.notInvoicedLeft'), row.not_invoiced_left],
-    [tr('reports.statement.notInvoicedInStore'), row.not_invoiced_in_store],
-    // A fourth figure when above 0: payments that name no invoice, added to nothing and no part of the order.
-    ...(row.unlinked_paid_amount !== null && row.unlinked_paid_amount > 0
-      ? [[tr('reports.statement.unlinkedPaidLabel'), row.unlinked_paid_amount] as [string, number]]
-      : []),
+  const figures: { label: string; amount: number; testID?: string }[] = [
+    { label: invoicesLabel(basis), amount: row.invoices_amount },
+    { label: tr('reports.statement.notInvoicedLeft'), amount: row.not_invoiced_left },
+    { label: tr('reports.statement.notInvoicedInStore'), amount: row.not_invoiced_in_store },
+    // A fourth figure when above 0 (WH-578): a new answer shows the advance the server sent; an old answer keeps today's
+    // unmatched-money figure. Added to nothing; the phone subtracts nothing.
+    ...(row.subtracted
+      ? row.advance_paid_amount !== null && row.advance_paid_amount > 0
+        ? [{ label: tr('reports.statement.advancePaidLabel'), amount: row.advance_paid_amount, testID: `dues-row-advance-${row.customer_id}` }]
+        : []
+      : row.unlinked_paid_amount !== null && row.unlinked_paid_amount > 0
+        ? [{ label: tr('reports.statement.unlinkedPaidLabel'), amount: row.unlinked_paid_amount, testID: `dues-row-unmatched-${row.customer_id}` }]
+        : []),
   ];
   const deactivated = row.active ? null : tr('customers.list.statusDeactivated');
   const noRateText =
@@ -202,7 +207,7 @@ const DuesRow = memo(function DuesRow({ row, basis, words, onOpen }: DuesRowProp
         accessibilityLabel={[
           row.name,
           deactivated,
-          ...figures.map(([label, amount]) => tr('reports.shared.labelValue', { label, value: rupees(amount) })),
+          ...figures.map(({ label, amount }) => tr('reports.shared.labelValue', { label, value: rupees(amount) })),
           noRateText,
         ]
           .filter(Boolean)
@@ -216,8 +221,8 @@ const DuesRow = memo(function DuesRow({ row, basis, words, onOpen }: DuesRowProp
               <StatusTag status="neutral" label={deactivated} />
             </View>
           ) : null}
-          {figures.map(([label, amount]) => (
-            <View key={label} style={styles.figure}>
+          {figures.map(({ label, amount, testID }) => (
+            <View key={label} style={styles.figure} testID={testID}>
               <Text style={styles.figureLabel}>{label}</Text>
               <Text style={styles.figureValue}>{rupees(amount)}</Text>
             </View>

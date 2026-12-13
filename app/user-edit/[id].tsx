@@ -33,7 +33,7 @@ import { RolePickerBottomSheet } from '@/components/RolePickerBottomSheet';
 import { SearchableBottomSheet } from '@/components/common/SearchableBottomSheet';
 import { SheetScreen } from '@/components/common/sheetBehind';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { Button } from '@/components/ui/Button';
 import { DetailSkeleton } from '@/components/skeletons/DetailSkeleton';
 import { ErrorStateView } from '@/components/ErrorBoundary';
@@ -620,7 +620,7 @@ export default function UserEditScreen() {
             {tr('users.edit.title')}
           </Text>
         ),
-        headerLeft: () => <HeaderBackButton />,
+        ...headerBackOptions,
       }}
     />
   );

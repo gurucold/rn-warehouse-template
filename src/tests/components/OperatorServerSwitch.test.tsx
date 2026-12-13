@@ -27,6 +27,21 @@ jest.mock('@react-native-community/netinfo', () => ({
 }));
 jest.mock('@/config/sentryConfig', () => ({ setSentryUser: jest.fn(), clearSentryUser: jest.fn(), captureException: jest.fn(), captureMessage: jest.fn() }));
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn(), deleteDatabaseAsync: jest.fn() }));
+jest.mock('expo-file-system', () => ({
+  Paths: {
+    cache: { uri: 'file:///phone/cache/' },
+    document: { uri: 'file:///phone/documents/' },
+  },
+  File: class {
+    exists = false;
+    delete() {}
+  },
+  Directory: class {
+    exists = false;
+    list() { return []; }
+    delete() {}
+  },
+}));
 jest.mock('react-native', () => {
   const React = require('react');
   function flatten(style: unknown): unknown {
@@ -87,7 +102,7 @@ jest.mock('@/config/supabaseConfig', () => ({
 }));
 jest.mock('@/config/operatorServer', () => ({
   discoverOperator: jest.fn(), commitStagedOperatorServer: jest.fn(),
-  getActiveOperatorServer: jest.fn(), parseOperatorOrigin: jest.fn(), stageOperatorServer: jest.fn(),
+  getActiveOperatorServer: jest.fn(), loadOperatorServer: jest.fn(async () => null), parseOperatorOrigin: jest.fn(), stageOperatorServer: jest.fn(),
 }));
 
 const previous = { origin: 'https://first.example.test', instanceId: 'instance-first', displayName: 'Fictional First', companyName: 'Fictional Company' };
@@ -115,7 +130,14 @@ beforeAll(() => {
 afterAll(() => jest.useRealTimers());
 
 beforeEach(() => {
-  jest.resetAllMocks();
+  jest.clearAllMocks();
+  jest.mocked(Alert.alert).mockReset();
+  jest.mocked(getPendingEnrollmentToken).mockReset();
+  jest.mocked(signOutPendingEnrollment).mockReset();
+  jest.mocked(clearPendingEnrollment).mockReset();
+  jest.mocked(endOperatorSwitch).mockReset();
+  jest.mocked(stageOperatorServer).mockReset();
+  jest.mocked(commitStagedOperatorServer).mockReset();
   store = makeStore();
   emptyState = store.getState();
   store.dispatch(updateGrn({ customer_name: 'Unsaved fictional GRN' }));

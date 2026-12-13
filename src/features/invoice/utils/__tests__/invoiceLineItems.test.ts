@@ -105,6 +105,44 @@ describe('the dispatches listed with an invoice', () => {
 
     expect(relatedDispatchDocuments(lines)).toEqual([]);
   });
+
+  it('uses dispatch.can_open when present and falls back to serverLine.dispatchCanOpen when omitted (WH-554)', () => {
+    const withCanOpen = (id: string, dispatchId: string, dispatchNo: string, canOpen?: boolean | null) => {
+      const base = dataLine(id, 20, dispatchId, dispatchNo);
+      return {
+        ...base,
+        dispatch: canOpen === undefined ? base.dispatch : { ...base.dispatch, can_open: canOpen },
+      };
+    };
+
+    const lines = buildInvoiceLineItems(
+      invoice,
+      [
+        // dispatch.can_open takes precedence over serverLine.dispatchCanOpen
+        withCanOpen('l1', DISPATCH_1, 'I2660', false),
+        // dispatch.can_open true overrides serverLine.dispatchCanOpen false
+        withCanOpen('l2', DISPATCH_2, 'I2661', true),
+        // omitted dispatch.can_open falls back to serverLine.dispatchCanOpen
+        withCanOpen('l3', DISPATCH_1, 'I2660'),
+        // null dispatch.can_open falls back to serverLine.dispatchCanOpen
+        withCanOpen('l4', DISPATCH_2, 'I2661', null),
+        // both omitted stays undefined
+        withCanOpen('l5', DISPATCH_1, 'I2660'),
+      ] as Details['items'],
+      [
+        { ...detailedLine('l1', 20, DISPATCH_1, 'I2660', 5, 105), dispatchCanOpen: true },
+        { ...detailedLine('l2', 20, DISPATCH_2, 'I2661', 5, 105), dispatchCanOpen: false },
+        { ...detailedLine('l3', 20, DISPATCH_1, 'I2660', 5, 105), dispatchCanOpen: false },
+        { ...detailedLine('l4', 20, DISPATCH_2, 'I2661', 5, 105), dispatchCanOpen: true },
+        detailedLine('l5', 20, DISPATCH_1, 'I2660', 5, 105),
+      ]
+    );
+
+    expect(lines.map((line) => line.dispatch_can_open)).toEqual([false, true, false, true, undefined]);
+    expect(relatedDispatchDocuments([lines[2]])).toEqual([
+      { id: DISPATCH_1, number: 'I2660', date: '2026-10-01', closed: true, type: 'dispatch' },
+    ]);
+  });
 });
 
 describe('what an invoice line is counted in (D18)', () => {

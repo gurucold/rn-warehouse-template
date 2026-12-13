@@ -219,7 +219,7 @@ describe('K1: refused item and followers handed over together in one hold_items 
 
 describe('K2, K3 (PQ1): refused + dependants stay counted/clocked/blocking until held, then free the phone', () => {
   it('transient hand-over failure keeps both refused and counted, blocks sign-out and 2-hour clock, and retries the identical hold_items call', async () => {
-    const phone = await startStaff();
+    const phone = await startStaff({ withCopy: true });
     await phone.offline();
     const root = await phone.queue.enqueue({ kind: 'newGrn', body: sampleGrnBody('5f304000-0000-4000-8000-000000000002', 25), what: 'New GRN', customer: 'asha Traders' });
     const follower = await phone.queue.enqueue({ kind: 'testFollow', body: { step: 2 }, dependsOn: root.id, what: 'Follow-up', customer: 'asha Traders' });
@@ -230,7 +230,7 @@ describe('K2, K3 (PQ1): refused + dependants stay counted/clocked/blocking until
     await phone.online();
     await phone.pass();
 
-    // Still refused, not held yet: PQ1 says both count, start the clock, and refuse account actions.
+    // Still refused, not held yet: PQ1 says both count and refuse account actions.
     const rowsBefore = await allItemRows();
     expect(rowsBefore.map(r => [r.state, r.held_id])).toEqual([
       ['refused', null],
@@ -243,7 +243,7 @@ describe('K2, K3 (PQ1): refused + dependants stay counted/clocked/blocking until
     expect(phone.store.getUnsentSummary().limitReached).toBe(true);
     expect(phone.gate.canStartWork().ok).toBe(false);
 
-    // Server recovers: next pass sends the identical hold_items payload and frees the phone.
+    // Server recovers: next pass sends the identical hold_items payload and frees sign-out; a finished sync frees the 2-hour limit.
     const firstPayload = rpcCalls('hold_items')[0].args.p_items;
     server.answers.hold_items = holdOk('srv-held');
     await phone.pass();

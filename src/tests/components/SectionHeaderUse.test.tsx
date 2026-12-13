@@ -3,13 +3,15 @@
  * shared SectionHeader, not with a local copy of its style.
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { render, screen, userEvent } from '@testing-library/react-native';
 import SettingsScreen from '../../../app/settings';
 import SettingsGroupScreen from '../../../app/settings-group/[group]';
 import ProfileScreen from '../../../app/profile';
 import HelpScreen from '../../../app/help';
 import { setLanguage } from '@/i18n';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { touchTarget } from '@/theme/tokens';
 
 let mockState: Record<string, unknown>;
 let mockGroup = 'setup';
@@ -95,4 +97,63 @@ it('Help, with the support block', async () => {
     'When something changes',
     'Details for support',
   ]);
+});
+
+describe('SectionHeader text action button (WH-531)', () => {
+  const MARGIN_KEYS = [
+    'margin',
+    'marginTop',
+    'marginBottom',
+    'marginLeft',
+    'marginRight',
+    'marginStart',
+    'marginEnd',
+    'marginVertical',
+    'marginHorizontal',
+  ] as const;
+
+  it('meets touch-target size, triggers onPress, and uses no negative margins', async () => {
+    const onPress = jest.fn();
+    const user = userEvent.setup({ delay: 0 });
+    await render(
+      <SectionHeader
+        title="Assigned customers"
+        action={{ label: 'Edit', onPress }}
+        testID="section-with-text-action"
+      />
+    );
+
+    const button = screen.getByRole('button', { name: 'Edit' });
+    const flatStyle = StyleSheet.flatten(button.props.style) as Record<string, unknown>;
+    expect(flatStyle.minHeight).toBeGreaterThanOrEqual(touchTarget);
+    for (const key of MARGIN_KEYS) {
+      const value = flatStyle[key];
+      if (value !== undefined) {
+        expect(value).toBeGreaterThanOrEqual(0);
+      }
+    }
+
+    const headerStyle = StyleSheet.flatten(screen.getByRole('header').props.style) as Record<string, unknown>;
+    expect(headerStyle.paddingTop).toBeGreaterThan(0);
+    expect(headerStyle.paddingBottom).toBeGreaterThan(0);
+
+    await user.press(button);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('respects disabled state on text action button', async () => {
+    const onPress = jest.fn();
+    const user = userEvent.setup({ delay: 0 });
+    await render(
+      <SectionHeader
+        title="Assigned customers"
+        action={{ label: 'Edit', onPress, disabled: true }}
+      />
+    );
+
+    const button = screen.getByRole('button', { name: 'Edit' });
+    expect(button).toBeDisabled();
+    await user.press(button);
+    expect(onPress).not.toHaveBeenCalled();
+  });
 });

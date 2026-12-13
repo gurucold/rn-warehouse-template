@@ -49,7 +49,7 @@ import {
   type InvoiceLineItem,
 } from '@/components/invoice-details';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
 import { PullableState, usePageRefresh } from '@/components/common/documentRefresh';
@@ -534,7 +534,7 @@ function InvoiceDetailScreenOnline() {
         <Stack.Screen
           options={{
             title: loading ? tr('common.invoice') : loadFailed ? tr('common.invoice') : gone ? tr('invoice.details.deletedGoneTitle') : tr('invoice.details.notFoundTitle'),
-            headerLeft: () => <HeaderBackButton />,
+            ...headerBackOptions,
             headerShown: true,
             headerStyle: styles.navBar,
             headerTintColor: t.brand.tint,

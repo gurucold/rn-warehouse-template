@@ -60,13 +60,19 @@ interface DuesFiguresProps {
   lotsWithoutRate: number;
   /** Payments that name no invoice: one line under the figures when above 0, added to nothing. */
   unlinkedPaid?: number | null;
+  /** WH-578: true when the answer's due is already lowered by the server: draws the two new lines, never today's one. */
+  subtracted?: boolean;
+  /** The part of the unmatched money the server took off the due. */
+  takenOff?: number | null;
+  /** The unmatched money left over once the due is 0. */
+  advancePaid?: number | null;
   /** False when the age line above says when the figures were worked out (WH-305, Design 8.6 DQ2): one time on the screen. */
   showAsOf?: boolean;
   /** Customer dues: tapping the no-rate line filters to customers with lots without a rate (WH-502). */
   onLotsWithoutRatePress?: () => void;
 }
 
-export function DuesFigures({ figures, basis, asOf, lotsWithoutRate, unlinkedPaid, showAsOf = true, onLotsWithoutRatePress }: DuesFiguresProps) {
+export function DuesFigures({ figures, basis, asOf, lotsWithoutRate, unlinkedPaid, subtracted = false, takenOff, advancePaid, showAsOf = true, onLotsWithoutRatePress }: DuesFiguresProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const noRateText =
@@ -92,8 +98,23 @@ export function DuesFigures({ figures, basis, asOf, lotsWithoutRate, unlinkedPai
           <Text style={styles.amount}>{rupees(amount)}</Text>
         </View>
       ))}
-      {unlinkedPaid !== null && unlinkedPaid !== undefined && unlinkedPaid > 0 ? (
-        <Text style={styles.label}>{tr('reports.statement.unlinkedPaid', { amount: rupees(unlinkedPaid) })}</Text>
+      {subtracted ? (
+        <>
+          {takenOff !== null && takenOff !== undefined && takenOff > 0 ? (
+            <Text style={styles.label} testID="dues-figures-taken-off">
+              {tr('reports.statement.unlinkedTakenOff', { amount: rupees(takenOff) })}
+            </Text>
+          ) : null}
+          {advancePaid !== null && advancePaid !== undefined && advancePaid > 0 ? (
+            <Text style={styles.label} testID="dues-figures-advance">
+              {tr('reports.statement.advancePaid', { amount: rupees(advancePaid) })}
+            </Text>
+          ) : null}
+        </>
+      ) : unlinkedPaid !== null && unlinkedPaid !== undefined && unlinkedPaid > 0 ? (
+        <Text style={styles.label} testID="dues-figures-unmatched">
+          {tr('reports.statement.unlinkedPaid', { amount: rupees(unlinkedPaid) })}
+        </Text>
       ) : null}
       <Text style={styles.note}>{tr('reports.statement.estimateNote')}</Text>
       {noRateText ? (

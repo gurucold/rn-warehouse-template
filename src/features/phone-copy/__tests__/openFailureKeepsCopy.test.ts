@@ -12,6 +12,7 @@
  * routing (WH-299's `copyRoute`) is not on this branch.
  */
 import { bootPhone, env, eraseEverything, resetEnv, setReachable, type Phone } from '@/tests/phoneCopy/phoneEnv';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { failStatement, fakeDatabaseNames, statementLog } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { grnRow } from '@/tests/phoneCopy/fakeFeed';
 
@@ -23,7 +24,8 @@ jest.mock('@/utils/shareDocument', () => ({ sweepSharedDocuments: jest.fn(async 
 jest.mock('@/config/lanPhotos', () => ({ sweepLanPhotos: jest.fn(async () => {}) }));
 jest.mock('expo-image', () => ({ Image: { clearDiskCache: jest.fn(async () => true), clearMemoryCache: jest.fn(async () => true) } }));
 
-const KEY_NAME = 'secure_phone_copy_key';
+const FID = facilitySlotId({ origin: 'https://warehouse.example.test', instanceId: 'instance-a' });
+const KEY_NAME = `secure_phone_copy_key.${FID}`;
 const SCOPE_A = JSON.stringify(['https://warehouse.example.test', 'instance-a', 'user-1']);
 const SCOPE_B = JSON.stringify(['https://warehouse.example.test', 'instance-a', 'user-2']);
 

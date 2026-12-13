@@ -23,6 +23,7 @@ const LOT2 = 'l07';
 
 const heldChanges = () => require('@/features/unsent/heldChanges') as typeof import('@/features/unsent/heldChanges');
 const markers = () => require('@/features/unsent/HeldChangeMarkers') as typeof import('@/features/unsent/HeldChangeMarkers');
+const heldLotNote = () => require('@/features/unsent/useHeldLotNote') as typeof import('@/features/unsent/useHeldLotNote');
 
 /** The strip's sentence for the GRN, or null when none is shown. */
 const strip = (lotIds: string[] = [LOT, LOT2]): string | null => {
@@ -32,7 +33,7 @@ const strip = (lotIds: string[] = [LOT, LOT2]): string | null => {
 /** The footnote words of a lot, read through the hook the Items tab uses. */
 const note = async (lotId: string): Promise<string | null> => {
   const { renderHook } = require('@testing-library/react-native/pure') as typeof import('@testing-library/react-native/pure');
-  const { result } = await renderHook(() => markers().useHeldLotNote());
+  const { result } = await renderHook(() => heldLotNote().useHeldLotNote());
   return result.current(lotId);
 };
 

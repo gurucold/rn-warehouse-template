@@ -22,6 +22,7 @@ import {
   setBandField,
   setBandFrom,
   setFirstFrom,
+  setSharedField,
   setUpTo,
   wholeKg,
   type Draft,
@@ -128,7 +129,7 @@ export function RateBandFields({ draft, ctx, errors, onChange, order, fields, ta
           fieldKey="labour"
           label={labourLabel}
           value={draft.labour}
-          onChangeText={text => onChange({ ...draft, labour: text })}
+          onChangeText={text => onChange(setSharedField(draft, 'labour', text))}
           kind="rupee"
           fieldName={stepName(t('pricing.addForm.fieldLabour'), band)}
           a11yLabel={spoken(name.labour, band, unit.labour)}
@@ -144,7 +145,7 @@ export function RateBandFields({ draft, ctx, errors, onChange, order, fields, ta
         fieldKey="tax"
         label={taxLabel}
         value={draft.tax}
-        onChangeText={text => onChange({ ...draft, tax: text })}
+        onChangeText={text => onChange(setSharedField(draft, 'tax', text))}
         kind="percent"
         fieldName={stepName(t('pricing.addForm.fieldTax'), band)}
         a11yLabel={spoken(name.tax, band, unit.percent)}

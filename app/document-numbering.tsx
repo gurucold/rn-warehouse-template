@@ -11,7 +11,7 @@ import { goBackOrSettings } from '@/navigation/goBackOrSettings';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { RefreshableText } from '@/components/lists/RefreshableText';
 import { SettingsRow, SettingsSection } from '@/features/settings/components/SettingsList';
@@ -122,7 +122,7 @@ export default function DocumentNumberingScreen() {
         title: tr('numbering.screen.title'),
         headerShown: true,
         headerTitleAlign: 'center',
-        headerLeft: () => <HeaderBackButton />,
+        ...headerBackOptions,
       }}
     />
   );

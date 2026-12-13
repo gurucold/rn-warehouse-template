@@ -19,6 +19,7 @@ import authReducer from '@/store/slices/authSlice';
 import { verifySelectedOperator } from '@/config/operatorBootstrap';
 import { resetFacilityCapabilities, setFacilityCapabilities } from '@/config/facilityCapabilities';
 import { resetSyncSnapshot, updateSyncSnapshot } from '@/features/phone-copy/syncStore';
+import { workNow } from '@/features/unsent/workClock';
 import { resetBarGate } from '@/features/phone-copy/copyBarGate';
 import { noteUpgradeAnswer, resetUpgradeNotice } from '@/config/upgradeNotice';
 import { AppTooOldError, clearAppTooOld } from '@/config/appTooOld';
@@ -392,7 +393,7 @@ describe('the tabs: no second top inset under the bar', () => {
   });
 
   it('when current with nothing unsent, no bar is drawn and the tabs pad the top edge', async () => {
-    updateSyncSnapshot({ pending: false, phase: 'ready', current: true });
+    updateSyncSnapshot({ pending: false, phase: 'ready', current: true, syncedTick: workNow() });
     await start();
     expect(screen.queryByText('phone copy bar')).not.toBeOnTheScreen();
     expect(safeAreaEdges()).toEqual([TABS_TOP]);
@@ -515,7 +516,7 @@ describe('the upgrading banner', () => {
   });
 
   it('when the bar is quiet (current), pads for the status bar once and screens below add none', async () => {
-    updateSyncSnapshot({ pending: false, phase: 'ready', current: true });
+    updateSyncSnapshot({ pending: false, phase: 'ready', current: true, syncedTick: workNow() });
     await showOnStack(null);
     await upgrading();
     expect(screen.queryByText('phone copy bar')).not.toBeOnTheScreen();

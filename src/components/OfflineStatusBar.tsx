@@ -17,7 +17,8 @@
  * stopped there, with its text cut or hidden (WH-483, seen on iPhone).
  */
 import React from 'react';
-import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import Animated, { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -144,19 +145,36 @@ export function OfflineStatusBar({
   const sending = useSendingUnsent();
   const model = useCopyBarView();
   const reduceMotion = useReduceMotion();
-  const [progress] = React.useState(() => new Animated.Value(0));
-  const [contentHeight, setContentHeight] = React.useState<number | null>(null);
+  const progress = useSharedValue(0);
+  const contentHeight = useSharedValue(-1);
+  const closingRef = React.useRef(closing);
 
-  // Opens when first measured, closes when the gate says the bar is going. A later change of the content's height
-  // (new text, a wrap) does not restart the movement: the height follows it through the interpolation below.
-  const target = closing ? 0 : 1;
-  const measured = contentHeight !== null;
+  React.useLayoutEffect(() => {
+    closingRef.current = closing;
+  }, [closing]);
+
+  // Opens on first layout measurement when `!closing`, and animates closed or re-opened when `closing` changes.
+  // A later change of the content's height (new text, a wrap) updates `contentHeight` without restarting the timing animation.
   React.useEffect(() => {
-    if (!measured) return undefined;
-    const animation = Animated.timing(progress, { toValue: target, duration: motion.standard, useNativeDriver: false });
-    animation.start();
-    return () => animation.stop();
-  }, [progress, target, measured]);
+    if (contentHeight.get() < 0) return;
+    progress.set(withTiming(closing ? 0 : 1, { duration: motion.standard, reduceMotion: ReduceMotion.Never }));
+  }, [closing, contentHeight, progress]);
+
+  React.useEffect(() => () => cancelAnimation(progress), [progress]);
+
+  const handleFrameLayout = React.useCallback(
+    (event: LayoutChangeEvent) => {
+      const height = event.nativeEvent.layout.height;
+      const firstMeasure = contentHeight.get() < 0;
+      if (firstMeasure || contentHeight.get() !== height) {
+        contentHeight.set(height);
+      }
+      if (firstMeasure && !closingRef.current) {
+        progress.set(withTiming(1, { duration: motion.standard, reduceMotion: ReduceMotion.Never }));
+      }
+    },
+    [contentHeight, progress]
+  );
 
   const opening =
     !unsentOnly && (model.openFailed || (model.awaitingOpen && model.gate.openSlow))
@@ -185,21 +203,33 @@ export function OfflineStatusBar({
   const line2 = lineTwoText(view);
   const label = line2 && line1 ? joinSentences(line1, line2) : (line2 ?? line1);
 
+  const topInset = insets.top;
+
   // Until measured the bar is invisible and holds the status area's height, where its opening starts; then its height
   // runs from the status area (what the screens below pad for when the bar is away) to its own.
-  const outerStyle =
-    contentHeight === null
-      ? { height: insets.top, opacity: 0 }
-      : reduceMotion
-        ? { height: contentHeight, opacity: progress }
-        : { height: progress.interpolate({ inputRange: [0, 1], outputRange: [insets.top, contentHeight] }) };
+  // CG-44 exception: the outer clip `height` (not transform) must animate so `NavigationStack` below it in
+  // `app/_layout.tsx` slides smoothly without overlapping screen headers; Reanimated drives it on the UI thread.
+  const outerStyle = useAnimatedStyle(() => {
+    const h = contentHeight.get();
+    if (h < 0) {
+      return { height: topInset, opacity: 0 };
+    }
+    const p = progress.get();
+    if (reduceMotion) {
+      return { height: h, opacity: p };
+    }
+    return {
+      height: topInset + p * (h - topInset),
+      opacity: 1,
+    };
+  }, [topInset, reduceMotion]);
 
   // The bar is two parts side by side on one background: the status (one screen-reader stop with the words) and,
   // when there is one, "Try again" (its own stop, so a screen reader reaches it on both platforms).
   return (
     <Animated.View style={[styles.outer, { backgroundColor: colors.background }, outerStyle]}>
       <View
-        onLayout={event => setContentHeight(event.nativeEvent.layout.height)}
+        onLayout={handleFrameLayout}
         style={[
           styles.frame,
           { backgroundColor: colors.background, borderBottomColor: critical ? colors.border : tokens.border.divider },

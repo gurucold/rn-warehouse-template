@@ -35,7 +35,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { localizeDigits, t } from '@/i18n';
 import { useAppSelector } from '@/store/hooks';
 import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
-import { appendBandBlock, appendEmptyBand, bandPlannedNote, fromOf, lotsRule, ownStartDay, removeBand, summaryLines, wholeKg, setBandField, setBandFrom, setFirstFrom, setUpTo, type Draft } from '../editModel';
+import { appendBandBlock, appendEmptyBand, bandPlannedNote, fromOf, lotsRule, ownStartDay, removeBand, summaryLines, wholeKg, setBandField, setBandFrom, setFirstFrom, setSharedField, setUpTo, type Draft } from '../editModel';
 import { priceNumber } from '@/utils/priceNumbers';
 import { laterDialogText } from '../laterRates';
 import { bandText, dateText, money, todayDay, unitText } from '../rateText';
@@ -555,8 +555,8 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
             <View style={styles.section} testID="add-rate-shared">
               <Text style={styles.note}>{t('pricing.addForm.sharedCaption')}</Text>
               <View style={sharedStacked ? styles.stack : styles.pair}>
-                {oneTime ? null : field(sharedStacked, 'labour', t('pricing.addForm.labour'), draft.labour, text => set({ ...draft, labour: text }), 'rupee', t('pricing.addForm.fieldLabour'))}
-                {field(sharedStacked, 'tax', t('pricing.addForm.tax'), draft.tax, text => set({ ...draft, tax: text }), 'percent', t('pricing.addForm.fieldTax'), '%')}
+                {oneTime ? null : field(sharedStacked, 'labour', t('pricing.addForm.labour'), draft.labour, text => set(setSharedField(draft, 'labour', text)), 'rupee', t('pricing.addForm.fieldLabour'))}
+                {field(sharedStacked, 'tax', t('pricing.addForm.tax'), draft.tax, text => set(setSharedField(draft, 'tax', text)), 'percent', t('pricing.addForm.fieldTax'), '%')}
               </View>
               {oneTime ? <Text style={styles.note}>{t('pricing.edit.oneTimeLabour')}</Text> : null}
             </View>

@@ -69,7 +69,7 @@ import {
   type GRNImageData,
 } from '@/components/grn-details';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
 import { parseOrderEffects, previewDeleteGrn, withOrderEffects } from '@/services/orderEffects';
@@ -700,7 +700,14 @@ function GRNDetailScreen() {
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
       log.error('Refresh exception', loggableError(err));
-      setStaleSince(loadedAtRef.current ?? Date.now());
+      if (loadedGrnIdRef.current === id) {
+        setStaleSince(loadedAtRef.current ?? Date.now());
+      } else {
+        loadedGrnIdRef.current = null;
+        setData(null);
+        setError(tr('grn.details.loadFailedConnection'));
+        setStaleSince(null);
+      }
       return;
     }
     if (controller.signal.aborted) return;
@@ -711,8 +718,13 @@ function GRNDetailScreen() {
         setData(null);
         setError(null);
         setStaleSince(null);
-      } else {
+      } else if (loadedGrnIdRef.current === id) {
         setStaleSince(loadedAtRef.current ?? Date.now());
+      } else {
+        loadedGrnIdRef.current = null;
+        setData(null);
+        setError(loadFailureText(result.error, tr('common.checkConnection')));
+        setStaleSince(null);
       }
       return;
     }
@@ -847,7 +859,7 @@ function GRNDetailScreen() {
   // Handle edit action
   const handleEditGRN = () => {
     if (deleteRunningRef.current) return;
-    // The 2-hour rule: no new change while old work is unsent (WH-301).
+    // The 2-hour record limit (WH-576).
     if (refuseAtLimit()) return;
     router.push(`/grn-edit/${id}/step1`);
   };
@@ -1066,7 +1078,7 @@ function GRNDetailScreen() {
             title: !loading && !displayError ? tr('grn.details.notFoundTitle') : tr('common.grn'),
             // Options merge: the loaded page's two-line title must not stay when a later read ends here.
             headerTitle: undefined,
-            headerLeft: () => <HeaderBackButton />,
+            ...headerBackOptions,
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
             headerTintColor: t.brand.tint,

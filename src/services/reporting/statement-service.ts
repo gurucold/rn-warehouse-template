@@ -71,6 +71,12 @@ export interface CustomerStatement {
   lots_without_rate: number;
   /** Payments that name no invoice (Record payments on), null otherwise: shown, added to nothing. */
   unlinked_paid_amount: number | null;
+  /** WH-578: the part of the unmatched money the server took off the due; null when Record payments is off or on an old answer. */
+  taken_off_amount: number | null;
+  /** WH-578: the unmatched money left over once the due is 0, as the server worked it out. */
+  advance_paid_amount: number | null;
+  /** WH-578: true when the answer carries `unlinked_taken_off_amount` (its due is already lowered); false for an old answer. The app never subtracts. */
+  subtracted: boolean;
   left: StatementLeftRow[];
   in_store: StatementStoreRow[];
   invoices: StatementInvoice[];
@@ -83,6 +89,10 @@ export interface CustomerDuesRow extends DuesFigures {
   lots_without_rate: number;
   /** As on the statement: shown as a fourth figure, added to nothing and no part of the order. */
   unlinked_paid_amount: number | null;
+  /** As on the statement (WH-578). */
+  taken_off_amount: number | null;
+  advance_paid_amount: number | null;
+  subtracted: boolean;
 }
 
 export interface CustomerDues {
@@ -118,6 +128,8 @@ const figures = (value: unknown): DuesFigures => {
   const f = (value ?? {}) as Record<string, unknown>;
   return { invoices_amount: num(f.invoices_amount), not_invoiced_left: num(f.not_invoiced_left), not_invoiced_in_store: num(f.not_invoiced_in_store) };
 };
+/** WH-578: the key's presence, whatever its value, tells a new answer (due already lowered) from an old one. */
+const subtractedBy = (body: Record<string, unknown>): boolean => 'unlinked_taken_off_amount' in body;
 const paymentStatus = (value: unknown): StatementInvoice['payment_status'] =>
   value === 'due' || value === 'part_paid' || value === 'paid' ? value : null;
 
@@ -132,6 +144,9 @@ function mapStatement(body: Record<string, unknown>): CustomerStatement {
     figures: figures(body.figures),
     lots_without_rate: num(body.lots_without_rate),
     unlinked_paid_amount: numOrNull(body.unlinked_paid_amount),
+    taken_off_amount: numOrNull(body.unlinked_taken_off_amount),
+    advance_paid_amount: numOrNull(body.advance_paid_amount),
+    subtracted: subtractedBy(body),
     left: list(body.left).map(row => ({ gr_id: text(row.gr_id), gr_no: text(row.gr_no), bags: num(row.bags), amount: num(row.amount) })),
     in_store: list(body.in_store).map(row => ({
       gr_id: text(row.gr_id),
@@ -176,6 +191,9 @@ function mapDues(body: Record<string, unknown>): CustomerDues {
       active: row.active !== false,
       lots_without_rate: num(row.lots_without_rate),
       unlinked_paid_amount: numOrNull(row.unlinked_paid_amount),
+      taken_off_amount: numOrNull(row.unlinked_taken_off_amount),
+      advance_paid_amount: numOrNull(row.advance_paid_amount),
+      subtracted: subtractedBy(row),
       ...figures(row),
     })),
   };

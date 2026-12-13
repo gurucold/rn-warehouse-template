@@ -1,5 +1,5 @@
 /**
- * WH-349: a phone that was signed in opens with no connection for up to 30 days since the server last confirmed that
+ * WH-349 (updated WH-576): a phone that was signed in opens with no connection for up to 7 days since the server last confirmed that
  * person. Past that, or when the time away cannot be told, it does not open, and nothing kept on the phone is erased.
  *
  * Real: `verifySelectedOperator` (the launch), `initializeAuth` / `logout` with the app's store and session teardown, the
@@ -45,7 +45,7 @@ import {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const LIMIT = 30 * DAY;
+const LIMIT = 7 * DAY;
 const SKEW = 5 * MINUTE;
 /** When the server confirmed Asha: the moment of every `beforeEach`. */
 const CONFIRMED = new Date('2026-03-01T06:00:00.000Z').getTime();
@@ -147,8 +147,8 @@ describe('a launch with no connection, by the time since the server confirmed th
   describe.each<TokenState>(['live', 'expired'])('with a %s access token', token => {
     it.each([
       ['25 hours', 25 * HOUR],
-      ['29 days', 29 * DAY],
-      ['one millisecond short of 30 days', LIMIT - 1],
+      ['6 days', 6 * DAY],
+      ['one millisecond short of 7 days', LIMIT - 1],
     ])('%s later it opens signed in, from the kept profile', async (_label, away) => {
       clockAt(CONFIRMED + away);
       await tokenIs(token);
@@ -158,8 +158,8 @@ describe('a launch with no connection, by the time since the server confirmed th
     });
 
     it.each([
-      ['exactly 30 days', LIMIT],
-      ['31 days', 31 * DAY],
+      ['exactly 7 days', LIMIT],
+      ['8 days', 8 * DAY],
       ['89 days', 89 * DAY],
     ])('%s later it does not open', async (_label, away) => {
       clockAt(CONFIRMED + away);
@@ -169,8 +169,8 @@ describe('a launch with no connection, by the time since the server confirmed th
       expect(shownProfile()).toBeNull();
     });
 
-    it('past 30 days the session restore itself gives no profile', async () => {
-      clockAt(CONFIRMED + 31 * DAY);
+    it('past 7 days the session restore itself gives no profile', async () => {
+      clockAt(CONFIRMED + 8 * DAY);
       await tokenIs(token);
       // The launch had no answer; the restore is asked directly, as a screen that restores again would.
       await expect(launchOffline()).resolves.toBe('not opened');
@@ -184,7 +184,7 @@ describe('a launch with no connection, by the time since the server confirmed th
   });
 
   it('opening offline day after day does not move the limit: only the server confirms', async () => {
-    for (const day of [10, 20, 29]) {
+    for (const day of [2, 4, 6]) {
       clockAt(CONFIRMED + day * DAY);
       await tokenIs('expired');
       await expect(launchOffline()).resolves.toBe('opened as Asha');
@@ -218,13 +218,13 @@ describe('the phone clock set back', () => {
   it.each([
     ['exactly 5 minutes behind the last time the app saw', -SKEW, 'opened as Asha'],
     ['5 minutes and one millisecond behind it', -SKEW - 1, 'not opened'],
-    ['back to the second day', -8 * DAY, 'not opened'],
-  ] as const)('after an offline start on day 10, %s: %s', async (_label, offset, expected) => {
-    clockAt(CONFIRMED + 10 * DAY);
+    ['back to the second day', -3 * DAY, 'not opened'],
+  ] as const)('after an offline start on day 5, %s: %s', async (_label, offset, expected) => {
+    clockAt(CONFIRMED + 5 * DAY);
     await tokenIs('expired');
     await expect(launchOffline()).resolves.toBe('opened as Asha');
 
-    clockAt(CONFIRMED + 10 * DAY + offset);
+    clockAt(CONFIRMED + 5 * DAY + offset);
     await expect(launchOffline()).resolves.toBe(expected);
   });
 
@@ -239,13 +239,13 @@ describe('the phone clock set back', () => {
     await expect(launchOffline()).resolves.toBe('not opened');
   });
 
-  it('after a start refused at 31 days, setting the clock back to day 10 does not open the app', async () => {
-    clockAt(CONFIRMED + 31 * DAY);
+  it('after a start refused at 8 days, setting the clock back to day 5 does not open the app', async () => {
+    clockAt(CONFIRMED + 8 * DAY);
     await tokenIs('expired');
     await expect(launchOffline()).resolves.toBe('not opened');
-    expect(entry()).toMatchObject({ confirmedAt: CONFIRMED, seenAt: CONFIRMED + 31 * DAY });
+    expect(entry()).toMatchObject({ confirmedAt: CONFIRMED, seenAt: CONFIRMED + 8 * DAY });
 
-    clockAt(CONFIRMED + 10 * DAY);
+    clockAt(CONFIRMED + 5 * DAY);
     await expect(launchOffline()).resolves.toBe('not opened');
   });
 
@@ -263,8 +263,8 @@ describe('a copy kept before the confirmation time was', () => {
   const oldEntry = () => changeEntry(({ profile, cachedAt, scope }) => ({ profile, cachedAt, scope }));
 
   it.each([
-    [29 * DAY, 'opened as Asha'],
-    [31 * DAY, 'not opened'],
+    [6 * DAY, 'opened as Asha'],
+    [8 * DAY, 'not opened'],
   ] as const)('is aged from when it was written (%d ms later: %s)', async (away, expected) => {
     oldEntry();
     clockAt(CONFIRMED + away);
@@ -305,7 +305,7 @@ describe('when the time away cannot be told, the limit counts as passed', () => 
 describe('what a refused start leaves on the phone', () => {
   it('signs nothing out and erases nothing, and sends nothing but the facility check', async () => {
     await AsyncStorage.setItem('unsent_entry_probe', 'a saved entry not sent yet');
-    clockAt(CONFIRMED + 31 * DAY);
+    clockAt(CONFIRMED + 8 * DAY);
     await tokenIs('expired');
     await flush();
     const secureBefore = new Map(secure);
@@ -320,26 +320,26 @@ describe('what a refused start leaves on the phone', () => {
     expect(teardowns).toBe(0);
     expect(paths()).toEqual(['GET /functions/v1/get-public-config']);
     // Only the time seen moved.
-    expect(entry()).toEqual({ ...JSON.parse(secureBefore.get(PROFILE_KEY)!), seenAt: CONFIRMED + 31 * DAY });
+    expect(entry()).toEqual({ ...JSON.parse(secureBefore.get(PROFILE_KEY)!), seenAt: CONFIRMED + 8 * DAY });
     expect(new Map(secure).set(PROFILE_KEY, secureBefore.get(PROFILE_KEY)!)).toEqual(secureBefore);
     await expect(AsyncStorage.multiGet([...(await AsyncStorage.getAllKeys())].sort())).resolves.toEqual(storedBefore);
   });
 
-  it('with the connection back and the session accepted, it opens and the 30 days start again', async () => {
-    clockAt(CONFIRMED + 31 * DAY);
+  it('with the connection back and the session accepted, it opens and the 7 days start again', async () => {
+    clockAt(CONFIRMED + 8 * DAY);
     await tokenIs('expired');
     await expect(launchOffline()).resolves.toBe('not opened');
 
     await launchOnline();
 
     expect(shownProfile()).toMatchObject({ id: ASHA.id });
-    expect(entry().confirmedAt).toBe(CONFIRMED + 31 * DAY);
-    clockAt(CONFIRMED + 31 * DAY + LIMIT - 1);
+    expect(entry().confirmedAt).toBe(CONFIRMED + 8 * DAY);
+    clockAt(CONFIRMED + 8 * DAY + LIMIT - 1);
     await expect(launchOffline()).resolves.toBe('opened as Asha');
   });
 
   it('with the connection back and the session refused, the person is signed out and the copy erased', async () => {
-    clockAt(CONFIRMED + 31 * DAY);
+    clockAt(CONFIRMED + 8 * DAY);
     await tokenIs('expired');
     await expect(launchOffline()).resolves.toBe('not opened');
 
@@ -354,27 +354,27 @@ describe('what a refused start leaves on the phone', () => {
 
 describe('what confirms the person', () => {
   it('a renewed session moves the confirmation and the time seen, not the age of the profile', async () => {
-    clockAt(CONFIRMED + 20 * DAY);
+    clockAt(CONFIRMED + 5 * DAY);
     await tokenIs('expired');
     const profileBefore = entry().profile;
 
     await expect(refreshCustomJWT()).resolves.not.toBeNull();
     await flush();
 
-    expect(entry()).toMatchObject({ cachedAt: CONFIRMED, confirmedAt: CONFIRMED + 20 * DAY, seenAt: CONFIRMED + 20 * DAY });
+    expect(entry()).toMatchObject({ cachedAt: CONFIRMED, confirmedAt: CONFIRMED + 5 * DAY, seenAt: CONFIRMED + 5 * DAY });
     expect(entry().profile).toEqual(profileBefore);
     expect(count(PROFILE_PATH)).toBe(0);
 
-    // 49 days after the profile was read, 29 after the renewal.
-    clockAt(CONFIRMED + 49 * DAY);
+    // 11 days after the profile was read, 6 after the renewal.
+    clockAt(CONFIRMED + 11 * DAY);
     await tokenIs('expired');
     await expect(launchOffline()).resolves.toBe('opened as Asha');
-    clockAt(CONFIRMED + 50 * DAY);
+    clockAt(CONFIRMED + 12 * DAY);
     await expect(launchOffline()).resolves.toBe('not opened');
   });
 
   it('a renewal with no answer confirms nothing', async () => {
-    clockAt(CONFIRMED + 20 * DAY);
+    clockAt(CONFIRMED + 5 * DAY);
     await tokenIs('expired');
     server.up = false;
 
@@ -387,7 +387,7 @@ describe('what confirms the person', () => {
 
   it('a renewal does not confirm a copy that belongs to another session', async () => {
     changeEntry(kept => ({ ...kept, scope: kept.scope.replace('session-user-asha', 'session-earlier') }));
-    clockAt(CONFIRMED + 20 * DAY);
+    clockAt(CONFIRMED + 5 * DAY);
     await tokenIs('expired');
 
     await expect(refreshCustomJWT()).resolves.not.toBeNull();
@@ -468,8 +468,8 @@ describe('an offline start from an older copy holds writes until the role is rea
   it.each<[TokenState, string, number]>([
     ['live', '25 hours', 25 * HOUR],
     ['expired', '25 hours', 25 * HOUR],
-    ['live', '29 days', 29 * DAY],
-    ['expired', '29 days', 29 * DAY],
+    ['live', '6 days', 6 * DAY],
+    ['expired', '6 days', 6 * DAY],
   ])('with a %s token %s later', async (token, _label, away) => {
     clockAt(CONFIRMED + away);
     await tokenIs(token);

@@ -37,6 +37,9 @@ export const central = {
     // {{status}} is one of the status words below, or of auth.enrollment.status.
     cellLabel: '{{name}}, {{status}}',
     cellLabelCity: '{{name}}, {{city}}, {{status}}',
+    keptNote: 'Records on this phone',
+    keptA11y: '{{name}}, records on this phone, {{status}}',
+    keptA11yCity: '{{name}}, {{city}}, records on this phone, {{status}}',
     cellHint: 'Opens this facility',
     goneMessage: '{{facility}} is no longer listed by the association.',
     goneRemove: 'Remove from my list',
@@ -124,15 +127,13 @@ export const central = {
   // "Switch facility": closes this facility on the phone only; {{facility}} is its name.
   leave: {
     action: 'Switch facility',
-    subtitle:
-      'Go back to My facilities to open another one. {{facility}} stays in your list; its records are removed from this phone until you open it again.',
-    subtitleNoName:
-      "Go back to My facilities to open another one. This facility's records are removed from this phone until you open it again.",
+    subtitle: 'Go back to My facilities to open another one. {{facility}}\'s records stay on this phone.',
+    subtitleNoName: "Go back to My facilities to open another one. This facility's records stay on this phone.",
     confirmTitle: 'Switch facility?',
     confirmMessage:
-      "{{facility}}'s records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
+      "{{facility}}'s records stay on this phone, and are removed if you don't open it for 30 days. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
     confirmMessageNoName:
-      "This facility's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
+      "This facility's records stay on this phone, and are removed if you don't open it for 30 days. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
     confirmAction: 'Switch',
     saveInFlight: 'A save is still being sent. Wait a few seconds, then try again.',
     thisFacility: 'this facility',
@@ -140,12 +141,25 @@ export const central = {
     signedOutTitle: 'Signed out',
     accountDeletedTitle: 'Your account was deleted',
     cleanupFailed: "Some of {{facility}}'s data couldn't be removed from this phone. Restart the app before someone else uses it.",
+    switchFailedMessage: '{{facility}} is still open and nothing was removed. Try again, or use "Remove from this phone".',
+  },
+  removeFromPhone: {
+    action: 'Remove from this phone',
+    subtitle: "Removes {{facility}}'s records from this phone and goes back to My facilities. It stays in your list.",
+    subtitleNoName: "Removes this facility's records from this phone and goes back to My facilities. It stays in your list.",
+    confirmTitle: 'Remove {{facility}} from this phone?',
+    confirmTitleNoName: 'Remove this facility from this phone?',
+    confirmMessage:
+      'Its records are removed from this phone only; nothing changes at {{facility}}. Opening it again needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.',
+    confirmMessageNoName:
+      'Its records are removed from this phone only; nothing changes at this facility. Opening it again needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.',
+    confirmAction: 'Remove',
   },
   // Inside a facility: end the association sign-in and the facility on this phone.
   // The dialog's message is signOut.confirmMessage.
   phoneSignOut: {
     action: 'Sign out of this phone',
-    subtitle: 'Ends your association sign-in and this facility on this phone.',
+    subtitle: "Ends your association sign-in and removes every facility's records from this phone.",
     confirmTitle: 'Sign out of this phone?',
   },
   switch: {

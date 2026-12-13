@@ -29,7 +29,7 @@ import { subscribeUserListChanges } from '@/utils/userListSync';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
 import { useAppSelector } from '@/store/hooks';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { MasterListHeader } from '@/components/common/MasterListHeader';
 import { ListSkeleton } from '@/components/skeletons';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
@@ -437,9 +437,7 @@ export default function UsersScreen() {
     headerShadowVisible: false,
     headerTintColor: t.brand.tint,
     headerTitleAlign: 'center' as const,
-    headerLeft: () => (
-      <HeaderBackButton />
-    ),
+    ...headerBackOptions,
   };
 
   // Access denied view

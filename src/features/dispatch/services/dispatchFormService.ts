@@ -819,8 +819,8 @@ export const loadDispatchData = async (
         return {
           unique_id: item.id,
           // The GRN's customer: the line is marked "Goods of ..." when it is not the dispatch's (WH-537). An older server sends
-          // none; the line then counts as the dispatch customer's, and the panel learns the owner from its own GRN read.
-          grns_customer_id: item.grn_details?.customer_id || header.customer_id || undefined,
+          // none; leave it undefined so the line stays unmarked until the panel learns the owner from its own GRN read (WH-553).
+          grns_customer_id: item.grn_details?.customer_id || undefined,
           grns_id: item.grn_details?.id || '',
           grns_gr_no: item.grn_details?.gr_no || '',
           grns_date: item.grn_details?.date || '',

@@ -1,13 +1,12 @@
 /**
- * How long the profile kept on the phone may open a session with no answer from the server (WH-349): 30 days since
- * the server last confirmed that person, which is the session's idle limit applied with no connection. The 90-day
- * absolute limit of a session stays the server's to apply.
+ * How long the profile kept on the phone may open a session with no answer from the server (WH-349, updated WH-576):
+ * 7 days since the server last confirmed that person. The 90-day absolute limit of a session stays the server's to apply.
  *
  * All times are the device clock's. A server answer for the person writes `confirmedAt` and restarts `seenAt`; an
  * offline read only moves `seenAt` forward, so a clock set back behind a time the phone has already shown is noticed.
  * When the elapsed time cannot be told, the limit counts as passed.
  */
-export const OFFLINE_IDLE_LIMIT_MS = 30 * 24 * 60 * 60 * 1000;
+export const OFFLINE_SIGNED_IN_LIMIT_MS = 7 * 24 * 60 * 60 * 1000;
 /** A smaller step back is a clock correction, not a clock set back (the same margin as src/config/sessionEnd.ts). */
 export const CLOCK_SET_BACK_TOLERANCE_MS = 5 * 60 * 1000;
 
@@ -29,5 +28,5 @@ export function isOfflineLimitPassed(times: ConfirmationTimes, now: number): boo
   const seen: unknown = times.seenAt ?? confirmed;
   if (!isStoredTime(seen)) return true;
   if (now < Math.max(confirmed, seen) - CLOCK_SET_BACK_TOLERANCE_MS) return true;
-  return now - confirmed >= OFFLINE_IDLE_LIMIT_MS;
+  return now - confirmed >= OFFLINE_SIGNED_IN_LIMIT_MS;
 }

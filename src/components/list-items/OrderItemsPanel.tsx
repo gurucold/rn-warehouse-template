@@ -273,7 +273,7 @@ const OrderItemsPanelContent: React.FC<OrderItemsPanelProps> = ({ order, onShort
     (header: ConvertedDispatchData['header'], items: ConvertedDispatchData['items'], orderLots: ConvertedDispatchData['orderLots']) => {
       if (isOpening.current) return;
       if (refusedByOpenForm()) return;
-      // The 2-hour rule: no new record while old work is unsent (WH-301).
+      // The 2-hour record limit (WH-576).
       if (refuseAtLimit()) return;
       isOpening.current = true;
       dispatch(loadFromOrder({

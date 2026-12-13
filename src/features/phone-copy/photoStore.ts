@@ -5,17 +5,22 @@
  */
 import { File } from 'expo-file-system';
 import { sha256Hex } from '@/config/lanSigner';
+import { fidOfScope } from '@/features/kept-facilities/facilitySlot';
 import { fromStored, toStored } from '@/features/unsent/storedPath';
 import { createLogger } from '@/utils/logger';
-import { currentCopy } from './copyDb';
+import { currentCopy, currentCopyScope } from './copyDb';
 import type { CopyDriver } from './copyDriver';
-import { photoDirectory } from './photoFolder';
+import { erasePhotoFolder, photoDirectory } from './photoFolder';
 import { getSyncSnapshot } from './syncStore';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
 const logger = createLogger('[phone-copy]');
 
-export { erasePhotoFolder as erasePhotos } from './photoFolder';
+export async function erasePhotos(): Promise<void> {
+  const scope = currentCopyScope();
+  const fid = scope ? fidOfScope(scope) : null;
+  if (fid) await erasePhotoFolder(fid);
+}
 
 /** Several asks for one photo share one download. */
 const running = new Map<string, Promise<boolean>>();
@@ -25,9 +30,11 @@ const fileName = (storagePath: string): Promise<string> => sha256Hex(new TextEnc
 
 async function download(storagePath: string, signedUrl: string): Promise<boolean> {
   const db = currentCopy();
-  if (!db || getSyncSnapshot().storageLow) return false;
+  const scope = currentCopyScope();
+  const fid = scope ? fidOfScope(scope) : null;
+  if (!db || !fid || getSyncSnapshot().storageLow) return false;
   try {
-    const directory = photoDirectory();
+    const directory = photoDirectory(fid);
     if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
     const target = new File(directory, await fileName(storagePath));
     if (target.exists) return true;

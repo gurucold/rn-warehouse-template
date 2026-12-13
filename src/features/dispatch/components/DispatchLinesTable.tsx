@@ -20,6 +20,7 @@ import { DataTable } from '@/components/table/DataTable';
 import { RowChevron, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { LotFacts } from '@/features/dispatch/components/LotFacts';
 import { useDispatchLotStock } from '@/features/dispatch/hooks/useDispatchLotStock';
+import { countUniqueDispatchGrns } from '@/features/dispatch/utils/grnIdentity';
 import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t as tr } from '@/i18n';
@@ -210,7 +211,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
 
   const totals = useMemo(() => {
     const totalQuantity = items.reduce((sum, item) => sum + item.disp_quantity, 0);
-    return { totalQuantity, uniqueGRNs: new Set(items.map((item) => item.grns_gr_no)).size };
+    return { totalQuantity, uniqueGRNs: countUniqueDispatchGrns(items) };
   }, [items]);
 
   const grnCount = tr('dispatch.details.table.grnCount', { count: totals.uniqueGRNs });

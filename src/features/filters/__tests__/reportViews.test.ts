@@ -580,10 +580,12 @@ describe('the days a daily average is divided by', () => {
 });
 
 describe('customer dues config and view (WH-502)', () => {
+  // As the mapper gives a row with no unmatched-payment keys (WH-578): the two amounts null, not subtracted.
+  const none = { unlinked_paid_amount: null, taken_off_amount: null, advance_paid_amount: null, subtracted: false };
   const rows = [
-    { customer_id: 'c2', name: 'Zed Farms', active: true, invoices_amount: 400, not_invoiced_left: 900, not_invoiced_in_store: 100, lots_without_rate: 2, unlinked_paid_amount: null },
-    { customer_id: 'c1', name: 'Alpha Cold', active: true, invoices_amount: 1200, not_invoiced_left: 200, not_invoiced_in_store: 800, lots_without_rate: 0, unlinked_paid_amount: null },
-    { customer_id: 'c3', name: 'Beta Growers', active: false, invoices_amount: 700, not_invoiced_left: 500, not_invoiced_in_store: 300, lots_without_rate: 1, unlinked_paid_amount: null },
+    { customer_id: 'c2', name: 'Zed Farms', active: true, invoices_amount: 400, not_invoiced_left: 900, not_invoiced_in_store: 100, lots_without_rate: 2, ...none },
+    { customer_id: 'c1', name: 'Alpha Cold', active: true, invoices_amount: 1200, not_invoiced_left: 200, not_invoiced_in_store: 800, lots_without_rate: 0, ...none },
+    { customer_id: 'c3', name: 'Beta Growers', active: false, invoices_amount: 700, not_invoiced_left: 500, not_invoiced_in_store: 300, lots_without_rate: 1, ...none },
   ];
 
   it('defaults to Most due keeping server order, reverses on asc, and sorts all 4 other columns', () => {

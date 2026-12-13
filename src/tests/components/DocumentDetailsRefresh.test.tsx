@@ -517,4 +517,62 @@ describe('grn details: reload failures keep loaded GRN and show stale strip (WH-
     expect(screen.queryByTestId('grn-details-stale-strip')).not.toBeOnTheScreen();
     expect(screen.queryByText(GRN_LOAD_FAILED)).not.toBeOnTheScreen();
   });
+
+  it('refreshPage failure ({success: false}) after route id changed mid-load clears previous GRN, hides stale strip, and shows load error (WH-533)', async () => {
+    await mount('grn');
+    expect(screen.getByRole('header', { name: /A0301/ })).toBeOnTheScreen();
+
+    let resolvePendingInitial!: (value: grnDetailService.GRNDetailsResponse) => void;
+    const getDetailsSpy = jest.spyOn(grnDetailService, 'getGRNDetails');
+    getDetailsSpy.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePendingInitial = resolve; })
+    );
+
+    mockDocId = 'doc-2';
+    await screen.rerender(<GRNDetailScreen />);
+    expect(screen.getByRole('header', { name: /A0301/ })).toBeOnTheScreen();
+
+    replies.get_grn_details = LOST;
+    await act(async () => { control().onRefresh(); });
+
+    expect(await screen.findByText(GRN_LOAD_FAILED)).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: /A0301/ })).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-details-stale-strip')).not.toBeOnTheScreen();
+    expect(screen.queryByText(STRIP.grn)).not.toBeOnTheScreen();
+
+    resolvePendingInitial({ success: false, message: 'cancelled' });
+
+    // Recovering doc-2 and then hitting a same-id refresh failure still keeps doc-2 with the stale strip.
+    replies.get_grn_details = ok({ success: true, data: { grn: grnWithNumber('doc-2', 'A0302') } });
+    await user().press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('header', { name: /A0302/ })).toBeOnTheScreen();
+
+    replies.get_grn_details = LOST;
+    await pull();
+    await expectGrnStaysWithStaleStrip(/A0302/);
+  });
+
+  it('refreshPage thrown exception after route id changed mid-load clears previous GRN, hides stale strip, and shows connection error (WH-533)', async () => {
+    await mount('grn');
+    expect(screen.getByRole('header', { name: /A0301/ })).toBeOnTheScreen();
+
+    let resolvePendingInitial!: (value: grnDetailService.GRNDetailsResponse) => void;
+    const getDetailsSpy = jest.spyOn(grnDetailService, 'getGRNDetails');
+    getDetailsSpy.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePendingInitial = resolve; })
+    );
+
+    mockDocId = 'doc-2';
+    await screen.rerender(<GRNDetailScreen />);
+
+    getDetailsSpy.mockRejectedValueOnce(new Error('network boom during refresh'));
+    await act(async () => { control().onRefresh(); });
+
+    expect(await screen.findByText("Couldn't load the GRN. Check your connection and try again.")).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: /A0301/ })).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-details-stale-strip')).not.toBeOnTheScreen();
+    expect(screen.queryByText(STRIP.grn)).not.toBeOnTheScreen();
+
+    resolvePendingInitial({ success: false, message: 'cancelled' });
+  });
 });

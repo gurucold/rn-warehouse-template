@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { generateKeyPairSync, sign, constants } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, cpSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, cpSync, realpathSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { backportSource, securityBackports } from './patch-security-backports.mjs';
@@ -369,6 +370,177 @@ test('the same proof cases on the unpatched deepmerge 4.3.1 poison the returned 
       assert.equal(results.ownProtoOnTarget.isAdmin, true, file);
       assert.equal(results.nullPlaceholder.session.isAdmin, true, file);
       assert.equal(throughMergeFunction(merge).isAdmin, true, `${file} (merge function call site)`);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---- css-what 6.2.2 (react-native-svg -> css-select), GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff ----
+const cssWhatFiles = manifest.files.filter(file => file.package === 'css-what');
+const topCssWhat = realpathSync(installedDirectory(cssWhatFiles[0]));
+
+function buildDeepSelectorAst(depth) {
+  let current = [[{ type: 'tag', name: 'a', namespace: null }]];
+  for (let i = 0; i < depth; i++) {
+    current = [[{ type: 'pseudo', name: 'is', data: current }]];
+  }
+  return current;
+}
+
+async function loadCssWhatEsm(cssWhatDir, scratchDir) {
+  mkdirSync(scratchDir, { recursive: true });
+  for (const file of ['types.js', 'parse.js', 'stringify.js', 'index.js']) {
+    const text = readFileSync(join(cssWhatDir, 'lib/es', file), 'utf8')
+      .replaceAll('from "./types"', 'from "./types.mjs"')
+      .replaceAll('from "./parse"', 'from "./parse.mjs"')
+      .replaceAll('from "./stringify"', 'from "./stringify.mjs"');
+    writeFileSync(join(scratchDir, file.replace(/\.js$/, '.mjs')), text);
+  }
+  return import(pathToFileURL(join(scratchDir, 'index.mjs')).href);
+}
+
+function setupCssWhatRoot(root, version = '6.2.2') {
+  const packages = {};
+  for (const spec of manifest.files) {
+    if (spec.package === 'css-what') continue;
+    const path = `node_modules/${spec.package}`;
+    packages[path] = { version: spec.version };
+    mkdirSync(dirname(join(root, path, spec.file)), { recursive: true });
+    writeFileSync(join(root, path, 'package.json'), JSON.stringify({ name: spec.package, version: spec.version }));
+    writeFileSync(join(root, path, spec.file), originalSource(spec));
+  }
+  const cssWhatPath = 'node_modules/css-what';
+  const cssWhatDir = join(root, cssWhatPath);
+  cpSync(topCssWhat, cssWhatDir, { recursive: true });
+  const pkg = JSON.parse(readFileSync(join(cssWhatDir, 'package.json'), 'utf8'));
+  pkg.version = version;
+  writeFileSync(join(cssWhatDir, 'package.json'), JSON.stringify(pkg, null, 2));
+  for (const spec of cssWhatFiles) writeFileSync(join(cssWhatDir, spec.file), originalSource(spec));
+  packages[cssWhatPath] = { version };
+  writeFileSync(join(root, 'package-lock.json'), JSON.stringify({ packages }));
+  return cssWhatDir;
+}
+
+test('css-what entries cover all 4 loadable CJS and ESM files, cite the 3 advisories and exempt >=8.1.0', () => {
+  assert.deepEqual(cssWhatFiles.map(file => file.file).sort(), [
+    'lib/commonjs/parse.js',
+    'lib/commonjs/stringify.js',
+    'lib/es/parse.js',
+    'lib/es/stringify.js',
+  ]);
+  assert.ok(cssWhatFiles.every(file => file.version === '6.2.2'));
+  const pkg = JSON.parse(readFileSync(join(topCssWhat, 'package.json'), 'utf8'));
+  assert.equal(pkg.main, 'lib/commonjs/index.js');
+  assert.equal(pkg.module, 'lib/es/index.js');
+  assert.deepEqual(manifest.references['css-what'].advisories, [
+    'GHSA-4x64-245j-54h4',
+    'GHSA-2xp8-p559-r942',
+    'GHSA-9j36-46c5-8qff',
+  ]);
+  const unaffected = manifest.unaffected.find(entry => entry.package === 'css-what');
+  assert.equal(unaffected.fromVersion, '8.1.0');
+});
+
+test('installer patches css-what 6.2.2 idempotently, verifies all 4 files, accepts >=8.1.0 and refuses other versions', () => {
+  const root = mkdtempSync(join(tmpdir(), 'warehouse-css-what-install-'));
+  try {
+    setupCssWhatRoot(root, '6.2.2');
+    const patched = securityBackports(root).filter(change => change.package === 'css-what');
+    assert.deepEqual(patched.map(change => change.file).sort(), [
+      'lib/commonjs/parse.js',
+      'lib/commonjs/stringify.js',
+      'lib/es/parse.js',
+      'lib/es/stringify.js',
+    ]);
+    assert.ok(patched.every(change => change.installedPath === 'node_modules/css-what'));
+    const verified = securityBackports(root, { verifyOnly: true }).filter(change => change.package === 'css-what');
+    assert.deepEqual(verified, patched);
+    // Idempotent second pass produces identical hashes.
+    assert.deepEqual(securityBackports(root).filter(change => change.package === 'css-what'), patched);
+
+    for (const badVersion of ['6.2.1', '6.2.3', '7.0.0', '8.0.0']) {
+      setupCssWhatRoot(root, badVersion);
+      assert.throws(() => securityBackports(root), /Unreviewed css-what version/);
+    }
+    for (const fixedVersion of ['8.1.0', '8.1.1', '9.0.0']) {
+      setupCssWhatRoot(root, fixedVersion);
+      assert.equal(securityBackports(root).filter(change => change.package === 'css-what').length, 0);
+      assert.equal(securityBackports(root, { verifyOnly: true }).filter(change => change.package === 'css-what').length, 0);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('unpatched css-what 6.2.2 reproduces all 3 flaws in both CJS and ESM', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'warehouse-css-what-unpatched-'));
+  try {
+    const cssWhatDir = setupCssWhatRoot(root, '6.2.2');
+    const cjs = createRequire(join(root, 'cjs.cjs'))(join(cssWhatDir, 'lib/commonjs/index.js'));
+    const esm = await loadCssWhatEsm(cssWhatDir, join(root, 'es-unpatched'));
+    const deepInput = ':is('.repeat(50000) + 'a' + ')'.repeat(50000);
+    const deepAst = buildDeepSelectorAst(50000);
+
+    for (const [variant, mod] of [['lib/commonjs', cjs], ['lib/es', esm]]) {
+      // GHSA-4x64-245j-54h4: accepts raw delimiters in parse and leaves delimiters/leading digits/NUL unescaped in stringify
+      for (const dangerous of ['{x', '.sandbox }body{background:red}x', '@media', 'div(x', 'ns|(x']) {
+        assert.ok(Array.isArray(mod.parse(dangerous)), `${variant} unpatched accepts ${dangerous}`);
+      }
+      assert.equal(mod.stringify([[{ type: 'tag', name: 'a{color:red}', namespace: null }]]), 'a{color\\:red}', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: '-1foo', namespace: null }]]), '-1foo', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: '1foo', namespace: null }]]), '1foo', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: 'a\0b', namespace: null }]]), 'a\0b', variant);
+
+      // GHSA-2xp8-p559-r942: stack overflow parsing 50,000-deep :is(
+      assert.throws(() => mod.parse(deepInput), RangeError, variant);
+
+      // GHSA-9j36-46c5-8qff: stack overflow stringifying 50,000-deep AST
+      assert.throws(() => mod.stringify(deepAst), RangeError, variant);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('patched css-what 6.2.2 blocks all 3 flaws in both CJS and ESM while preserving valid selectors', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'warehouse-css-what-patched-'));
+  try {
+    const cssWhatDir = setupCssWhatRoot(root, '6.2.2');
+    assert.equal(securityBackports(root).filter(change => change.package === 'css-what').length, 4);
+    assert.equal(securityBackports(root, { verifyOnly: true }).filter(change => change.package === 'css-what').length, 4);
+
+    const cjs = createRequire(join(root, 'cjs.cjs'))(join(cssWhatDir, 'lib/commonjs/index.js'));
+    const esm = await loadCssWhatEsm(cssWhatDir, join(root, 'es-patched'));
+
+    for (const [variant, mod] of [['lib/commonjs', cjs], ['lib/es', esm]]) {
+      // GHSA-4x64-245j-54h4: parse rejects raw {, }, @, ( and accepts escaped equivalents
+      for (const bad of ['{x', '}x', '.sandbox }body{background:red}x', '@media', 'div(x', 'ns|(x', 'a{b', 'a}b', 'a@b', 'a(b']) {
+        assert.throws(() => mod.parse(bad), Error, `${variant} rejects ${bad}`);
+      }
+      assert.deepEqual(mod.parse('\\@media'), [[{ type: 'tag', name: '@media', namespace: null }]], variant);
+      assert.deepEqual(mod.parse('div\\(x'), [[{ type: 'tag', name: 'div(x', namespace: null }]], variant);
+      assert.deepEqual(mod.parse('ns|\\(x'), [[{ type: 'tag', name: '(x', namespace: 'ns' }]], variant);
+
+      // GHSA-4x64-245j-54h4: stringify escapes delimiters, leading digits, lone hyphen, NUL and control/DEL chars
+      assert.equal(mod.stringify([[{ type: 'tag', name: 'a{color:red}', namespace: null }]]), 'a\\{color\\:red\\}', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: '1foo', namespace: null }]]), '\\31 foo', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: '-1foo', namespace: null }]]), '-\\31 foo', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: '-', namespace: null }]]), '\\2d ', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: 'a\0b', namespace: null }]]), 'a\\fffd b', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: 'a\x01b', namespace: null }]]), 'a\\1 b', variant);
+      assert.equal(mod.stringify([[{ type: 'tag', name: 'a\x7fb', namespace: null }]]), 'a\\7f b', variant);
+
+      // Numeric nth-* arguments and normal CSS selectors are preserved
+      assert.equal(mod.stringify(mod.parse(':nth-child(-1)')), ':nth-child(-1)', variant);
+      assert.equal(mod.stringify(mod.parse(':nth-last-of-type(2n+1)')), ':nth-last-of-type(2n+1)', variant);
+      const normal = 'div.card#main > ul li[data-kind="cold"] + li:not(.muted, :is(span, a))';
+      assert.equal(mod.stringify(mod.parse(normal)), normal, variant);
+
+      // GHSA-2xp8-p559-r942 & GHSA-9j36-46c5-8qff: 50,000-deep :is(, :not(, and 50,000x :has( parse & stringify without RangeError
+      for (const pseudo of [':is(', ':not(']) {
+        const deep = pseudo.repeat(50000) + 'a' + ')'.repeat(50000);
+        const parsed = mod.parse(deep);
+        assert.equal(mod.stringify(parsed), deep, `${variant} ${pseudo} round-trip`);
+      }
+      const deepHas = ':has('.repeat(50000) + 'a' + ')'.repeat(50000);
+      assert.equal(mod.stringify(mod.parse(deepHas)), deepHas, `${variant} deep :has(`);
+      const wideHas = `div${':has(a)'.repeat(50000)}`;
+      assert.equal(mod.stringify(mod.parse(wideHas)), wideHas, `${variant} 50,000x :has(`);
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

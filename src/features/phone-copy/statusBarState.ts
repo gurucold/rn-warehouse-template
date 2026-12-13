@@ -7,7 +7,7 @@ import type { CopyPhase } from './syncStore';
 /** Unsent work (WH-301; `null` while the offline feature is off). */
 export interface UnsentSummary {
   count: number;
-  /** When the oldest unsent item turns 2 hours old (ms). */
+  /** When recording stops on the phone's clock (last finished sync + 2 h, ms); 0 when none. */
   sendBy: number;
   limitReached: boolean;
   /** The unsent file could not be read (Design 4.6): no count, critical. */
@@ -45,14 +45,27 @@ export type StatusBarIcon =
 export interface StatusBarView {
   /** The line-1 row of Design 1.5. */
   row: StatusBarRow;
-  /** Row 8: unsent work past 2 hours. */
+  /** Row 8: 2 hours since the last finished sync, or the unsent file cannot be read. */
   limit: boolean;
   /** Row 9: storage running short. */
   storage: boolean;
   tone: 'neutral' | 'critical';
   icon: StatusBarIcon;
   line1: { key: OfflineStatusKey; time?: number }[];
-  line2: { key: 'unsent' | 'sending' | 'unsentFeatureOff' | 'unsentLimit' | 'unsentUnreadable' | 'waitingForAdmin' | 'heldLine'; count: number; time?: number } | null;
+  line2: {
+    key:
+      | 'unsent'
+      | 'sending'
+      | 'unsentFeatureOff'
+      | 'unsentLimit'
+      | 'unsentUnreadable'
+      | 'waitingForAdmin'
+      | 'heldLine'
+      | 'recordBy'
+      | 'updateLimit';
+    count: number;
+    time?: number;
+  } | null;
   action: 'retry' | null;
   actionDisabled: boolean;
 }
@@ -82,30 +95,37 @@ const timed = (key: OfflineStatusKey, asOf: number | null): { key: OfflineStatus
   asOf === null ? { key } : { key, time: asOf };
 
 /**
- * Line 2 of the bar: what is unsent, held, waiting for an administrator or unreadable. `featureOff` is given with the
- * feature off (WH-301, Product and Design 2026-11-28): the 2-hour limit stops nothing, so there is no limit line, and
- * while nothing is being sent the count is told with `unsentFeatureOff`, connected or not.
+ * Line 2 of the bar: what is unsent, held, waiting for an administrator, unreadable, or the record-limit state. `featureOff`
+ * is given with the feature off (WH-301, Product and Design 2026-11-28): the 2-hour limit stops nothing, so there is no
+ * limit line, and while nothing is being sent the count is told with `unsentFeatureOff`, connected or not.
  */
 export function deriveUnsentLine(
   unsent: UnsentSummary | null,
   offline: boolean,
-  featureOff: { sending: boolean } | null
+  featureOff: { sending: boolean } | null,
+  row?: StatusBarRow
 ): StatusBarView['line2'] {
   if (unsent === null) return null;
   if (unsent.unreadable === true) {
     if (featureOff && unsent.knownWaiting !== true) return null;
     return { key: 'unsentUnreadable', count: 0 };
   }
-  if ((unsent.waitingForAdmin ?? 0) > 0) return { key: 'waitingForAdmin', count: unsent.waitingForAdmin ?? 0 };
-  if (unsent.count > 0) {
-    if (featureOff) {
+  if (featureOff) {
+    if ((unsent.waitingForAdmin ?? 0) > 0) return { key: 'waitingForAdmin', count: unsent.waitingForAdmin ?? 0 };
+    if (unsent.count > 0) {
       return featureOff.sending && !offline ? { key: 'sending', count: unsent.count } : { key: 'unsentFeatureOff', count: unsent.count };
     }
-    if (unsent.limitReached) return { key: 'unsentLimit', count: unsent.count };
-    if (offline) return { key: 'unsent', count: unsent.count, time: unsent.sendBy };
-    return { key: 'sending', count: unsent.count };
+    if ((unsent.held ?? 0) > 0) return { key: 'heldLine', count: unsent.held ?? 0 };
+    return null;
   }
-  // Nothing unsent: the person's held items are told (the unsent text wins when there is one).
+  if (unsent.limitReached) {
+    return unsent.count > 0 ? { key: 'unsentLimit', count: unsent.count } : { key: 'updateLimit', count: 0 };
+  }
+  if ((unsent.waitingForAdmin ?? 0) > 0) return { key: 'waitingForAdmin', count: unsent.waitingForAdmin ?? 0 };
+  if (unsent.count > 0) {
+    return offline ? { key: 'unsent', count: unsent.count, time: unsent.sendBy } : { key: 'sending', count: unsent.count };
+  }
+  if ((row === 3 || row === 4) && unsent.sendBy > 0) return { key: 'recordBy', count: 0, time: unsent.sendBy };
   if ((unsent.held ?? 0) > 0) return { key: 'heldLine', count: unsent.held ?? 0 };
   return null;
 }
@@ -151,11 +171,11 @@ export function deriveStatusBar(input: StatusBarInput): StatusBarView {
 
   const unsent = input.unsent;
   const unreadable = unsent?.unreadable === true;
-  const limit = unsent !== null && (unreadable || (unsent.count > 0 && unsent.limitReached));
-  const line2 = deriveUnsentLine(unsent, input.offline, null);
+  const limit = unsent !== null && (unreadable || unsent.limitReached);
+  const line2 = deriveUnsentLine(unsent, input.offline, null, row);
   if (limit) {
     icon = 'clock-alert-outline';
-    action = null;
+    if (row !== 4) action = null;
   }
 
   return {
@@ -179,9 +199,13 @@ export function joinSentences(first: string, second: string): string {
   return `${first}${/[.…]$/.test(first) ? ' ' : '. '}${second}`;
 }
 
-/** Line 2 of these kinds opens "Unsent items"; the unreadable and waiting-for-administrator lines are information only. */
+/** Line 2 of these kinds opens "Unsent items"; informational lines do not. */
 export const line2OpensUnsent = (line2: StatusBarView['line2']): boolean =>
-  line2 !== null && line2.key !== 'unsentUnreadable' && line2.key !== 'waitingForAdmin';
+  line2 !== null &&
+  line2.key !== 'unsentUnreadable' &&
+  line2.key !== 'waitingForAdmin' &&
+  line2.key !== 'recordBy' &&
+  line2.key !== 'updateLimit';
 
 /**
  * What the bar has to say right now (WH-438, Design offline-capture.md 1.9):

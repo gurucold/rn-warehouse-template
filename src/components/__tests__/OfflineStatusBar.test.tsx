@@ -12,15 +12,29 @@
  *  - The bar's accessibilityLabel is line 1, then ". " and line 2 when there is a line 2.
  * =============================================================
  */
-import React from 'react';
+import React, { Profiler } from 'react';
 import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
+import { ReduceMotion } from 'react-native-reanimated';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { OfflineStatusBar } from '@/components/OfflineStatusBar';
 import { syncNow } from '@/features/phone-copy/syncEngine';
 import type { SyncSnapshot } from '@/features/phone-copy/syncStore';
-import { getTokens, space } from '@/theme/tokens';
+import { getTokens, motion, space } from '@/theme/tokens';
 import { setLanguage } from '@/i18n';
-import { formatLoadedAt } from '@/utils/formatters';
+
+type TimingArgs = Parameters<typeof import('react-native-reanimated').withTiming>;
+const mockWithTiming = jest.fn<ReturnType<typeof import('react-native-reanimated').withTiming>, TimingArgs>();
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual<typeof import('react-native-reanimated')>('react-native-reanimated');
+  return {
+    ...actual,
+    __esModule: true,
+    withTiming: (...args: TimingArgs) => {
+      mockWithTiming(...args);
+      return actual.withTiming(...args);
+    },
+  };
+});
 
 let mockSnapshot: SyncSnapshot;
 let mockOffline = false;
@@ -256,11 +270,26 @@ describe('OfflineStatusBar: closing (WH-449)', () => {
     await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(bar());
     expect(mockPush).not.toHaveBeenCalled();
   });
+
+  it('while closing (copy bar) it freezes the last active content instead of flashing live fallback text', async () => {
+    mockUnsent = undefined;
+    mockSnapshot = snapshot({ current: false });
+    mockOffline = true;
+    await render(<OfflineStatusBar />);
+    expect(bar()).toHaveTextContent('Offline. Last updated 10:42 am');
+
+    mockSnapshot = snapshot({ current: true });
+    mockOffline = false;
+    await screen.rerender(<OfflineStatusBar closing />);
+    expect(bar()).toHaveTextContent('Offline. Last updated 10:42 am');
+    expect(bar()).not.toHaveTextContent('Up to date');
+  });
 });
 
 // WH-483: the content is measured out of flow, so the opening starts once, when first measured.
 describe('OfflineStatusBar: opening movement (WH-483)', () => {
   const bar = () => screen.getByTestId('offline-status-bar');
+  const frame = () => bar().parent!;
   // The clipping container is the nearest ancestor of the bar that clips.
   const outer = () => {
     let node = bar().parent;
@@ -268,37 +297,47 @@ describe('OfflineStatusBar: opening movement (WH-483)', () => {
     if (!node) throw new Error('clipping container not found');
     return node;
   };
-  const outerStyle = () => StyleSheet.flatten(outer().props.style);
+  const outerStyle = () => ({
+    ...(StyleSheet.flatten(outer().props.style) as Record<string, unknown>),
+    ...((outer().props.jestAnimatedStyle as { value?: Record<string, unknown> } | undefined)?.value ?? {}),
+  }) as { height?: number; opacity?: number } & Record<string, unknown>;
   // onLayout is on the bar's content frame, the bar's parent; layout events do not bubble.
-  const layout = (height: number) => fireEvent(bar().parent!, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
+  const layout = (height: number) => fireEvent(frame(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
   const settle = () => act(async () => { jest.advanceTimersByTime(1000); });
-  let timing: jest.SpiedFunction<typeof Animated.timing>;
 
-  beforeEach(() => { timing = jest.spyOn(Animated, 'timing'); });
+  beforeEach(() => { mockWithTiming.mockClear(); });
   afterEach(() => { jest.restoreAllMocks(); });
 
   it('before the first measurement it holds the status-area height, is invisible and has not started moving', async () => {
     await show();
+    expect(StyleSheet.flatten(frame().props.style)).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0 });
     expect(outerStyle()).toMatchObject({ height: 24, opacity: 0 });
-    expect(timing).not.toHaveBeenCalled();
+    expect(mockWithTiming).not.toHaveBeenCalled();
   });
 
   it('opens once when first measured, ending at the measured height', async () => {
     await show();
     await layout(60);
-    expect(timing).toHaveBeenCalledTimes(1);
-    expect(timing.mock.calls[0][1]).toMatchObject({ toValue: 1 });
+    expect(mockWithTiming).toHaveBeenCalledTimes(1);
+    expect(mockWithTiming).toHaveBeenCalledWith(1, { duration: motion.standard, reduceMotion: ReduceMotion.Never });
+    await act(async () => { jest.advanceTimersByTime(motion.standard / 2); });
+    const mid = outerStyle();
+    expect(mid.opacity).toBe(1);
+    expect(mid.height).toBeGreaterThan(24);
+    expect(mid.height).toBeLessThan(60);
     await settle();
-    expect(outerStyle().height).toBe(60);
+    expect(outerStyle()).toMatchObject({ height: 60, opacity: 1 });
   });
 
   it('a second, smaller measurement does not restart the opening and the bar ends at the new height', async () => {
     await show();
     await layout(60);
     await act(async () => { jest.advanceTimersByTime(100); });
+    const midBefore = outerStyle().height as number;
     await layout(40);
+    expect(mockWithTiming).toHaveBeenCalledTimes(1);
+    expect(outerStyle().height).toBeLessThan(midBefore);
     await settle();
-    expect(timing).toHaveBeenCalledTimes(1);
     expect(outerStyle().height).toBe(40);
   });
 
@@ -309,7 +348,9 @@ describe('OfflineStatusBar: opening movement (WH-483)', () => {
       await layout(60);
       await settle();
       await screen.rerender(<OfflineStatusBar unsentOnly closing />);
-      expect(timing.mock.calls.filter(([, config]) => config.toValue === 0)).toHaveLength(1);
+      const closeCalls = mockWithTiming.mock.calls.filter(([toValue]) => toValue === 0);
+      expect(closeCalls).toHaveLength(1);
+      expect(closeCalls[0][1]).toEqual({ duration: motion.standard, reduceMotion: ReduceMotion.Never });
       await settle();
       expect(outerStyle().height).toBe(24);
     } finally {
@@ -320,8 +361,43 @@ describe('OfflineStatusBar: opening movement (WH-483)', () => {
   it('with Reduce Motion on it holds the measured height and fades in', async () => {
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
     await show();
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { jest.advanceTimersByTime(20); });
     await layout(60);
+    expect(mockWithTiming).toHaveBeenCalledWith(1, { duration: motion.standard, reduceMotion: ReduceMotion.Never });
+    expect(outerStyle()).toMatchObject({ height: 60, opacity: 0 });
+    await act(async () => { jest.advanceTimersByTime(motion.standard / 2); });
+    const mid = outerStyle();
+    expect(mid.height).toBe(60);
+    expect(mid.opacity).toBeGreaterThan(0);
+    expect(mid.opacity).toBeLessThan(1);
     await settle();
     expect(outerStyle()).toMatchObject({ height: 60, opacity: 1 });
+  });
+
+  it('does not use react-native Animated and triggers zero React re-renders on layout (WH-453, CG-44, CG-50)', async () => {
+    const rnTiming = jest.spyOn(Animated, 'timing');
+    const onRender = jest.fn();
+    mockSnapshot = snapshot();
+    await render(<Profiler id="status-bar" onRender={onRender}><OfflineStatusBar /></Profiler>);
+    onRender.mockClear();
+
+    await layout(60);
+    expect(onRender).not.toHaveBeenCalled();
+
+    await act(async () => { jest.advanceTimersByTime(100); });
+    await layout(48);
+    expect(onRender).not.toHaveBeenCalled();
+
+    await settle();
+    expect(onRender).not.toHaveBeenCalled();
+    expect(outerStyle().height).toBe(48);
+
+    await screen.rerender(<Profiler id="status-bar" onRender={onRender}><OfflineStatusBar closing /></Profiler>);
+    await settle();
+
+    expect(rnTiming).not.toHaveBeenCalled();
+    expect(outer().props.jestAnimatedStyle).toBeDefined();
+    expect(mockWithTiming).toHaveBeenCalledTimes(2);
   });
 });

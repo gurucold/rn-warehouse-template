@@ -85,6 +85,11 @@ jest.mock('@/services/configService', () => ({
   default: { clearCache: jest.fn(async () => { mockEvents.push('clear config'); }) },
 }));
 jest.mock('@/lib/queryClient', () => ({ queryClient: { isMutating: jest.fn(() => 0) } }));
+jest.mock('@/features/kept-facilities/keptFacilities', () => ({
+  isKeptPurging: jest.fn(() => false),
+  isKeptOwnerSettled: jest.fn(() => true),
+  openKeptFacility: jest.fn(async () => null),
+}));
 
 const USER = { id: 'asha', phoneNumber: '919000000001', name: 'Asha Fictional', createdAt: '' };
 const ORIGIN = 'https://north-cold.example.test';

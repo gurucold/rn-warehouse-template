@@ -11,8 +11,11 @@ import {
   nowText,
   rateAfterCustomerStop,
   removeBand,
+  rentErrors,
   rowsInForce,
+  setBandField,
   setPriceType,
+  setSharedField,
   setStartsOn,
   setUpTo,
   appendEmptyBand,
@@ -272,6 +275,38 @@ describe('validate', () => {
     expect(errors.labour).toBe('Enter a labour rate from 0 to 999999.');
     const oneTime = validate({ ...bad, priceType: 'one_time', tax: '5' }, context);
     expect(oneTime.errors.labour).toBeUndefined();
+  });
+
+  it('WH-69: refuses out-of-range or >2-decimal labour and tax as typed while keeping the prior valid value, and validate() passes when valid', () => {
+    const { draft, context } = open('add', { item_id: 'item-new', price_type: 'monthly' }, []);
+    const valid = { ...draft, bands: [{ upTo: '100', rent: '4' }], labour: '2.50', tax: '5' };
+
+    for (const badLabour of ['1000000', '2.505']) {
+      const next = setSharedField(valid, 'labour', badLabour);
+      expect(next.labour).toBe('2.50');
+      expect(next.labourRefused).toBe(true);
+      expect(rentErrors(next).labour).toBe('Enter a labour rate from 0 to 999999.');
+      expect(validate(next, context)).toEqual({ ok: true, errors: {} });
+    }
+
+    for (const badTax of ['101', '5.125']) {
+      const next = setSharedField(valid, 'tax', badTax);
+      expect(next.tax).toBe('5');
+      expect(next.taxRefused).toBe(true);
+      expect(rentErrors(next).tax).toBe('Enter a tax rate from 0 to 100.');
+      expect(validate(next, context)).toEqual({ ok: true, errors: {} });
+    }
+
+    // Empty tax refused on first key shows the range error on Save rather than "required", while 0 remains allowed.
+    const emptyRefused = setSharedField({ ...valid, tax: '' }, 'tax', '101');
+    expect(emptyRefused.tax).toBe('');
+    expect(emptyRefused.taxRefused).toBe(true);
+    expect(validate(emptyRefused, context).errors.tax).toBe('Enter a tax rate from 0 to 100.');
+
+    const zero = setSharedField(setSharedField(valid, 'labour', '0'), 'tax', '0');
+    expect(rentErrors(zero)).toEqual({});
+    expect(validate(zero, context)).toEqual({ ok: true, errors: {} });
+    expect(toReplaceInput(zero, context).bands[0]).toMatchObject({ labour_rate: 0, tax_percent: 0 });
   });
 
   it('accepts a past day for a manager (item pricing is for managers)', () => {

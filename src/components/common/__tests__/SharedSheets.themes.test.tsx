@@ -238,3 +238,77 @@ describe('items summary sheet wording', () => {
     expect(screen.getAllByHintText('Opens this lot for editing').length).toBeGreaterThan(0);
   });
 });
+
+describe('items summary sheet hint bar wrapping (WH-582)', () => {
+  const { setLanguage } = jest.requireActual('@/i18n') as typeof import('@/i18n');
+  afterEach(() => setLanguage('en'));
+
+  const renderSheet = (withEdit: boolean) =>
+    renderIn(
+      'orange',
+      'light',
+      <ItemsSummaryBottomSheet<{ id: string }>
+        isVisible
+        onClose={jest.fn()}
+        items={[{ id: 'Garlic' }]}
+        getItemKey={i => i.id}
+        getItemName={i => i.id}
+        renderItem={i => <Text>{i.id}</Text>}
+        getTotals={() => []}
+        onDeleteItem={jest.fn()}
+        {...(withEdit ? { onEditItem: jest.fn() } : {})}
+      />
+    );
+
+  const flatStyle = (node: { props: { style?: unknown } } | null | undefined) =>
+    (StyleSheet.flatten(node?.props.style as never) ?? {}) as Record<string, unknown>;
+
+  it('wraps the hint container, keeps each icon+label pair in a shrinkable row, and avoids truncation/font-scale caps when onEditItem is provided', async () => {
+    await renderSheet(true);
+
+    const tapText = screen.getByText('Tap to edit');
+    const swipeText = screen.getByText('Swipe left to delete');
+    expect(screen.getByText('•')).toBeOnTheScreen();
+
+    for (const label of [tapText, swipeText]) {
+      expect(flatStyle(label).flexShrink).toBe(1);
+      expect(label.props.allowFontScaling).not.toBe(false);
+      expect(label.props.numberOfLines).not.toBe(1);
+
+      const hintItem = label.parent;
+      expect(flatStyle(hintItem).flexDirection).toBe('row');
+      expect(flatStyle(hintItem).alignItems).toBe('center');
+      expect(flatStyle(hintItem).flexShrink).toBe(1);
+      expect(hintItem?.children.some(child => typeof child !== 'string' && child.type === 'Icon')).toBe(true);
+    }
+
+    const hintContainer = tapText.parent?.parent;
+    expect(hintContainer).toBe(swipeText.parent?.parent);
+    expect(flatStyle(hintContainer).flexDirection).toBe('row');
+    expect(flatStyle(hintContainer).flexWrap).toBe('wrap');
+  });
+
+  it('shows only the swipe-to-delete hint inside the wrapping hint container when onEditItem is omitted', async () => {
+    await renderSheet(false);
+
+    expect(screen.queryByText('Tap to edit')).not.toBeOnTheScreen();
+    expect(screen.queryByText('•')).not.toBeOnTheScreen();
+
+    const swipeText = screen.getByText('Swipe left to delete');
+    expect(swipeText).toBeOnTheScreen();
+    expect(flatStyle(swipeText).flexShrink).toBe(1);
+    expect(flatStyle(swipeText.parent).flexShrink).toBe(1);
+    expect(flatStyle(swipeText.parent?.parent).flexWrap).toBe('wrap');
+  });
+
+  it('keeps both Gujarati hints inside wrapping shrinkable rows', async () => {
+    setLanguage('gu');
+    await renderSheet(true);
+
+    const tapText = screen.getByText('ફેરફાર કરવા ટૅપ કરો');
+    const swipeText = screen.getByText('ડિલીટ કરવા ડાબી બાજુ સ્વાઇપ કરો');
+    expect(flatStyle(tapText).flexShrink).toBe(1);
+    expect(flatStyle(swipeText).flexShrink).toBe(1);
+    expect(flatStyle(tapText.parent?.parent).flexWrap).toBe('wrap');
+  });
+});

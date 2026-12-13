@@ -849,6 +849,12 @@ Animate with Reanimated worklets (or `useNativeDriver: true`), and animate `tran
 
 **Why.** JS-driven layout animation drops frames whenever the JS thread is busy.
 
+**Narrow exception (WH-525, WH-453).** A Reanimated UI-thread `useAnimatedStyle` `height`
+clip is permitted when sibling surfaces (`between` strips in `ScrollAwayHeader.tsx` or the
+`NavigationStack` below `OfflineStatusBar.tsx`) must remain at exact native layout and
+hit-target coordinates without `transform` touch-area drift. Keep the clip strictly on the
+Reanimated UI thread (zero JS-thread frames, no React state writes per frame).
+
 ```ts
 // Do
 const style = useAnimatedStyle(() => ({ transform: [{ translateY: offset.value }] }));

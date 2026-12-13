@@ -17,7 +17,8 @@ import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { ListSkeletonCard } from '@/components/list/ListSkeletonCard';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
+import { headerRightOptions } from '@/components/ui/headerRightOptions';
 import { historyPath, knownDeactivated } from '@/features/item-pricing/contract';
 import { rateRights } from '@/features/item-pricing/rateRights';
 import { dateText, todayDay } from '@/features/item-pricing/rateText';
@@ -136,8 +137,8 @@ export default function CustomerRatePage() {
               <Text style={styles.subtitle} numberOfLines={2} maxFontSizeMultiplier={1.5}>{itemTitle}</Text>
             </View>
           ),
-          headerLeft: () => <HeaderBackButton />,
-          headerRight: () =>
+          ...headerBackOptions,
+          ...headerRightOptions(() =>
             rights.canSeeChanges && itemRates ? (
               <Button
                 type="tertiary"
@@ -147,7 +148,7 @@ export default function CustomerRatePage() {
               >
                 {t('pricing.action.changes')}
               </Button>
-            ) : null,
+            ) : null),
         }}
       />
 

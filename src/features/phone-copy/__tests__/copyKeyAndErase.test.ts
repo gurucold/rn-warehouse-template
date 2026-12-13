@@ -18,6 +18,7 @@
  * ===========================================================================================
  */
 import { bootPhone, env, eraseEverything, resetEnv, type Phone } from '@/tests/phoneCopy/phoneEnv';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { failStatement, fakeDatabaseNames, statementLog } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { grnRow } from '@/tests/phoneCopy/fakeFeed';
 
@@ -29,7 +30,8 @@ jest.mock('@/utils/shareDocument', () => ({ sweepSharedDocuments: jest.fn(async 
 jest.mock('@/config/lanPhotos', () => ({ sweepLanPhotos: jest.fn(async () => {}) }));
 jest.mock('expo-image', () => ({ Image: { clearDiskCache: jest.fn(async () => true), clearMemoryCache: jest.fn(async () => true) } }));
 
-const KEY_NAME = 'secure_phone_copy_key';
+const FID = facilitySlotId({ origin: 'https://warehouse.example.test', instanceId: 'instance-a' });
+const KEY_NAME = `secure_phone_copy_key.${FID}`;
 const SCOPE_A = JSON.stringify(['https://warehouse.example.test', 'instance-a', 'user-1']);
 const SCOPE_B = JSON.stringify(['https://warehouse.example.test', 'instance-a', 'user-2']);
 
@@ -48,31 +50,31 @@ const hasMarker = async (phone: Phone, scope: string) => {
 describe('T7: the key', () => {
   it('is 32 random bytes as 64 lower-case hex, kept in secure storage readable only while unlocked and never moved to another device', async () => {
     const phone = bootPhone();
-    const made = await phone.copyKey.makeCopyKey(SCOPE_A);
+    const made = await phone.copyKey.makeCopyKey(FID, SCOPE_A);
     expect(made.keyHex).toMatch(/^[0-9a-f]{64}$/);
     expect(made.scope).toBe(SCOPE_A);
     const write = env.secureWrites.find(w => w.key === KEY_NAME)!;
     expect(JSON.parse(write.value)).toEqual({ scope: SCOPE_A, keyHex: made.keyHex });
     expect(write.options).toMatchObject({ keychainAccessible: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY' });
-    expect(await phone.copyKey.loadCopyKey()).toEqual(made);
+    expect(await phone.copyKey.loadCopyKey(FID)).toEqual(made);
   });
 
   it('a second copy gets a different key, and replaces the first', async () => {
     const phone = bootPhone();
-    const first = await phone.copyKey.makeCopyKey(SCOPE_A);
-    const second = await phone.copyKey.makeCopyKey(SCOPE_A);
+    const first = await phone.copyKey.makeCopyKey(FID, SCOPE_A);
+    const second = await phone.copyKey.makeCopyKey(FID, SCOPE_A);
     expect(second.keyHex).not.toBe(first.keyHex);
-    expect((await phone.copyKey.loadCopyKey())?.keyHex).toBe(second.keyHex);
+    expect((await phone.copyKey.loadCopyKey(FID))?.keyHex).toBe(second.keyHex);
   });
 
   it('forgetCopyKey removes it and never throws, even when secure storage fails', async () => {
     const phone = bootPhone();
-    await phone.copyKey.makeCopyKey(SCOPE_A);
-    await phone.copyKey.forgetCopyKey();
-    expect(await phone.copyKey.loadCopyKey()).toBeNull();
+    await phone.copyKey.makeCopyKey(FID, SCOPE_A);
+    await phone.copyKey.forgetCopyKey(FID);
+    expect(await phone.copyKey.loadCopyKey(FID)).toBeNull();
     const SecureStore = require('expo-secure-store') as { deleteItemAsync: jest.Mock };
     SecureStore.deleteItemAsync.mockRejectedValueOnce(new Error('keystore locked'));
-    await expect(phone.copyKey.forgetCopyKey()).resolves.toBeUndefined();
+    await expect(phone.copyKey.forgetCopyKey(FID)).resolves.toBeUndefined();
   });
 });
 
@@ -83,14 +85,14 @@ describe('T8, T9: opening the copy', () => {
     const meta = Object.fromEntries((await db.all<{ k: string; v: string }>('SELECT k, v FROM meta')).map(r => [r.k, r.v]));
     expect(meta).toMatchObject({ scope: SCOPE_A, phase: 'empty' });
     expect(Number(meta.schema_version)).toBeGreaterThanOrEqual(1);
-    expect(await phone.copyKey.loadCopyKey()).toMatchObject({ scope: SCOPE_A });
+    expect(await phone.copyKey.loadCopyKey(FID)).toMatchObject({ scope: SCOPE_A });
     expect(fakeDatabaseNames()).toHaveLength(1);
   });
 
   it('the first statement on a new connection is PRAGMA key with the stored key', async () => {
     const phone = bootPhone();
     await phone.copyDb.openCopy(SCOPE_A);
-    const key = await phone.copyKey.loadCopyKey();
+    const key = await phone.copyKey.loadCopyKey(FID);
     expect(statementLog()[0]).toBe(`PRAGMA key = "x'${key!.keyHex}'"`);
   });
 
@@ -98,21 +100,21 @@ describe('T8, T9: opening the copy', () => {
     const first = bootPhone();
     await first.copyDb.openCopy(SCOPE_A);
     await marker(first, SCOPE_A);
-    const key = await first.copyKey.loadCopyKey();
+    const key = await first.copyKey.loadCopyKey(FID);
     const second = bootPhone();
     expect(await hasMarker(second, SCOPE_A)).toBe(true);
-    expect((await second.copyKey.loadCopyKey())?.keyHex).toBe(key!.keyHex);
+    expect((await second.copyKey.loadCopyKey(FID))?.keyHex).toBe(key!.keyHex);
   });
 
   it('another person (another scope) never reads the copy: it is erased and a new empty one made with a new key', async () => {
     const first = bootPhone();
     await first.copyDb.openCopy(SCOPE_A);
     await marker(first, SCOPE_A);
-    const oldKey = (await first.copyKey.loadCopyKey())!.keyHex;
+    const oldKey = (await first.copyKey.loadCopyKey(FID))!.keyHex;
     const second = bootPhone();
     expect(await hasMarker(second, SCOPE_B)).toBe(false);
-    expect((await second.copyKey.loadCopyKey())).toMatchObject({ scope: SCOPE_B });
-    expect((await second.copyKey.loadCopyKey())!.keyHex).not.toBe(oldKey);
+    expect((await second.copyKey.loadCopyKey(FID))).toMatchObject({ scope: SCOPE_B });
+    expect((await second.copyKey.loadCopyKey(FID))!.keyHex).not.toBe(oldKey);
   });
 
   it('a file with no key (the key was lost) is erased and a new empty copy made', async () => {
@@ -122,19 +124,19 @@ describe('T8, T9: opening the copy', () => {
     env.secure.delete(KEY_NAME);
     const second = bootPhone();
     expect(await hasMarker(second, SCOPE_A)).toBe(false);
-    expect(await second.copyKey.loadCopyKey()).toMatchObject({ scope: SCOPE_A });
+    expect(await second.copyKey.loadCopyKey(FID)).toMatchObject({ scope: SCOPE_A });
   });
 
   it('a file that does not open (wrong key, corrupt, or restored from a backup) is erased and replaced by an empty copy with a new key', async () => {
     const first = bootPhone();
     await first.copyDb.openCopy(SCOPE_A);
     await marker(first, SCOPE_A);
-    const oldKey = (await first.copyKey.loadCopyKey())!.keyHex;
+    const oldKey = (await first.copyKey.loadCopyKey(FID))!.keyHex;
     failStatement(/sqlite_master/, Object.assign(new Error('file is not a database'), { code: 'ERR_SQLITE_NOTADB' }));
     const second = bootPhone();
     await second.copyDb.openCopy(SCOPE_A);
     expect(await hasMarker(second, SCOPE_A)).toBe(false);
-    expect((await second.copyKey.loadCopyKey())!.keyHex).not.toBe(oldKey);
+    expect((await second.copyKey.loadCopyKey(FID))!.keyHex).not.toBe(oldKey);
   });
 
   it('a copy made by another schema version (an app update changed the phone\'s schema) is erased, not read', async () => {

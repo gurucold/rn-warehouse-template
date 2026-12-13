@@ -17,6 +17,7 @@ import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import { env, resetEnv, controlAppState } from '@/tests/phoneCopy/phoneEnv';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { fakeDatabaseNames } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { grnRow } from '@/tests/phoneCopy/fakeFeed';
 import { setFacilityCapabilities, resetFacilityCapabilities } from '@/config/facilityCapabilities';
@@ -46,8 +47,8 @@ jest.mock('@/store/hooks', () => {
 });
 jest.mock('@/config/sentryConfig', () => ({ setSentryUser: jest.fn(), clearSentryUser: jest.fn() }));
 
-const KEY_NAME = 'secure_phone_copy_key';
 const server = { origin: 'https://warehouse.example.test', instanceId: 'instance-a' };
+const KEY_NAME = `secure_phone_copy_key.${facilitySlotId(server)}`;
 const settle = (ms = 0) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 const profile = (role: 'staff' | 'customer') => ({ id: 'profile-1', role, name: 'Asha Fictional' }) as never;
 

@@ -13,6 +13,8 @@ import { deleteAccount, isDeleteAccountRejection } from '@/store/slices/authSlic
 import { store } from '@/store';
 import { t } from '@/i18n';
 import { showAlert } from '@/utils/alert';
+import { eraseAllKept } from '@/features/kept-facilities/keptErase';
+import { clearKeptOwner } from '@/features/kept-facilities/keptIndex';
 import { leaveFacility, leaveWithRetry, type LeaveFacilityOutcome } from './operatorSwitch';
 
 // The retry moved to operatorSwitch.ts (openFacility.ts uses it too); its wait is still read from here.
@@ -75,6 +77,13 @@ async function leaveSelectedFacility(dispatch: Dispatch): Promise<'left' | 'busy
   return leaveFacility(dispatch);
 }
 
+/** Erases every kept facility on the phone and clears `owner` when all entries are gone. */
+async function clearAllKeptFacilities(): Promise<boolean> {
+  const cleared = await eraseAllKept({ revoke: true });
+  if (cleared) await clearKeptOwner();
+  return cleared;
+}
+
 /**
  * "Sign out" on My facilities: the central session is revoked and forgotten,
  * and the current facility is signed out too. The list of facilities stays on
@@ -86,9 +95,10 @@ export function signOutEverywhere(dispatch: Dispatch): Promise<CentralEndOutcome
   return whileLeaving(async () => {
     const left = await leaveSelectedFacility(dispatch);
     if (left === 'busy') return { ok: false, reason: 'busy' };
+    const keptCleared = await clearAllKeptFacilities();
     if (!(await signOutCentral())) return { ok: false, reason: 'local_clear_failed' };
     // Signed out, but the facility's cleanup did not all run: said, not hidden.
-    return left === 'failed' ? { ok: true, facilityCleanup: 'failed' } : { ok: true };
+    return left === 'failed' || !keptCleared ? { ok: true, facilityCleanup: 'failed' } : { ok: true };
   });
 }
 
@@ -107,10 +117,11 @@ export function signOutAllDevices(dispatch: Dispatch): Promise<CentralEndOutcome
   return whileLeaving(async () => {
     const left = await leaveSelectedFacility(dispatch);
     if (left === 'busy') return { ok: false, reason: 'busy' };
+    const keptCleared = await clearAllKeptFacilities();
     const ended = await signOutAllCentralSessions();
     if (!ended.ok) return { ok: false, reason: 'central', failure: ended };
     if (!ended.cleared) return { ok: false, reason: 'local_clear_failed' };
-    return left === 'failed' ? { ok: true, facilityCleanup: 'failed' } : { ok: true };
+    return left === 'failed' || !keptCleared ? { ok: true, facilityCleanup: 'failed' } : { ok: true };
   });
 }
 
@@ -124,11 +135,12 @@ export function deleteAccountEverywhere(dispatch: Dispatch): Promise<CentralEndO
   return whileLeaving(async () => {
     const left = await leaveSelectedFacility(dispatch);
     if (left === 'busy') return { ok: false, reason: 'busy' };
+    const keptCleared = await clearAllKeptFacilities();
     const deleted = await deleteCentralAccount();
     if (!deleted.ok) return { ok: false, reason: 'central', failure: deleted };
     if (deleted.userId) await deleteMyFacilities(deleted.userId).catch(() => {});
     // Deleted, but the facility's cleanup did not all run: said, not hidden.
-    return left === 'failed' ? { ok: true, facilityCleanup: 'failed' } : { ok: true };
+    return left === 'failed' || !keptCleared ? { ok: true, facilityCleanup: 'failed' } : { ok: true };
   });
 }
 

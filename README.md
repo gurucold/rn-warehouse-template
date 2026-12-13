@@ -2,7 +2,7 @@
 
 Open-source React Native warehouse client built with Expo SDK 58 / React Native
 0.88, Expo Router and Redux Toolkit. It connects to one installation of the
-companion backend, [supabase-warehouse-template](https://github.com/abhiguru/supabase-warehouse-template),
+companion backend, [supabase-warehouse-template](https://github.com/gurucold/supabase-warehouse-template),
 through that installation's canonical HTTPS origin. MIT licensed.
 
 Built for cold storages in India: people sign in with +91 phone numbers and MSG91 SMS codes, amounts are in rupees with GST, and dates and times are India time. Use in another country is not supported yet.
@@ -29,15 +29,15 @@ Prerequisites:
   `node scripts/check-android-sdk.mjs` verifies the set.
 - iOS builds need macOS and Xcode 16.1+; see [IOS_USB_DEVELOPMENT.md](docs/IOS_USB_DEVELOPMENT.md).
 - An installed backend. First read the backend's
-  [Before you start](https://github.com/abhiguru/supabase-warehouse-template#before-you-start) list (what to arrange, and the lead
+  [Before you start](https://github.com/gurucold/supabase-warehouse-template#before-you-start) list (what to arrange, and the lead
   times), then follow its
-  [standard install guide](https://github.com/abhiguru/supabase-warehouse-template/blob/main/docs/STANDARD_INSTALL.md)
+  [standard install guide](https://github.com/gurucold/supabase-warehouse-template/blob/main/docs/STANDARD_INSTALL.md)
   (the
-  [operator install guide](https://github.com/abhiguru/supabase-warehouse-template/blob/main/docs/OPERATOR_INSTALL.md) is the reference)
+  [operator install guide](https://github.com/gurucold/supabase-warehouse-template/blob/main/docs/OPERATOR_INSTALL.md) is the reference)
   and note its HTTPS origin; the app needs it at first launch. Phones then [install the app](#install-the-app).
 
 ```bash
-git clone https://github.com/abhiguru/rn-warehouse-template.git
+git clone https://github.com/gurucold/rn-warehouse-template.git
 cd rn-warehouse-template
 npm ci                       # runs the three postinstall patches
 node scripts/create-env.mjs  # creates .env only if it is absent
@@ -69,7 +69,7 @@ copied into the app: it fetches its public anon key dynamically.
 The quickest look needs only Node.js (22.18+, 24.3+ or 26+) and npm: no JDK and no Android SDK. It also needs an installed backend and its HTTPS origin.
 
 ```bash
-git clone https://github.com/abhiguru/rn-warehouse-template.git
+git clone https://github.com/gurucold/rn-warehouse-template.git
 cd rn-warehouse-template
 npm ci                       # keep npm scripts on: the three postinstall patches are needed
 node scripts/create-env.mjs  # creates .env only if it is absent
@@ -94,7 +94,7 @@ Point an AI coding agent at this repository and tell it to set the app up. These
 
 1. A quick look in Expo Go, or a native build on a device (`npm run android`, which needs the JDK and Android SDK from the Quickstart)?
 2. Is a backend installed already? If so, its HTTPS origin. If not, install it first on the facility host with the backend's
-   [Install with an AI agent](https://github.com/abhiguru/supabase-warehouse-template#install-with-an-ai-agent) section.
+   [Install with an AI agent](https://github.com/gurucold/supabase-warehouse-template#install-with-an-ai-agent) section.
 3. Was the facility set up with central sign-in? If so, the association's issuer (the same https origin the backend has as `--central-issuer`) for `EXPO_PUBLIC_CENTRAL_ORIGIN`. `EXPO_PUBLIC_CENTRAL_ISSUER` defaults to that origin; set it only if the operator says the issuer name differs.
 
 Then follow the matching section: [Try the app on a phone with Expo Go](#try-the-app-on-a-phone-with-expo-go), or the [Quickstart](#quickstart)
@@ -192,7 +192,7 @@ before distributing a branded build. Never put private server keys in
 Central login (one sign-in at the association, then a list of facilities) is off
 unless the build sets `EXPO_PUBLIC_CENTRAL_ORIGIN`; see
 [docs/CENTRAL_LOGIN.md](docs/CENTRAL_LOGIN.md). The central sign-in service is optional and open source
-([central-identity-template](https://github.com/abhiguru/central-identity-template)); an association or group of facilities runs one, and a single facility does not need it.
+([central-identity-template](https://github.com/gurucold/central-identity-template)); an association or group of facilities runs one, and a single facility does not need it.
 
 ## Checks and releases
 

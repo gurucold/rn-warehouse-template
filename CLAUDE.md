@@ -11,7 +11,7 @@ for orders, tracking, goods receipts (GRN), dispatch, invoices and stock.
 
 - It is meant to be launched by a **cold-storage association** for its members.
 - Every member **self-hosts the backend on premise**
-  ([supabase-warehouse-template](https://github.com/abhiguru/supabase-warehouse-template));
+  ([supabase-warehouse-template](https://github.com/gurucold/supabase-warehouse-template));
   some owners run **several facilities**, each with its own backend.
 - **Login is central; data is not.** A central service only proves who the user is. There is
   **no central data store**: business data stays in each facility's backend.

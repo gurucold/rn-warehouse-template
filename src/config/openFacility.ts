@@ -57,6 +57,7 @@ import {
 import { forceLeaveFacility, leaveWithRetryDetailed, retryStaleFacilityCleanup, switchOperatorServer } from '@/store/operatorSwitch';
 import { store } from '@/store';
 import { setUserProfile } from '@/store/slices/authSlice';
+import { isKeptOwnerSettled, isKeptPurging, openKeptFacility } from '@/features/kept-facilities/keptFacilities';
 import { localizeDigits, t, type TranslationKey } from '@/i18n';
 import { showAlert } from '@/utils/alert';
 
@@ -341,6 +342,13 @@ async function open(ticket: Ticket | null, origin: string, fallbackName: string)
   const central = getCentralLoginConfig();
   if (!central || !ticket || !isCurrent(ticket)) return ended();
   if (await blockedByEarlierSession(origin)) return earlierSessionBusy();
+  if (isKeptPurging() || !isKeptOwnerSettled()) return failed('busy', t('central.switch.busyMessage'));
+  const kept = await openKeptFacility(origin);
+  if (kept === 'busy') return failed('busy', t('central.switch.busyMessage'));
+  if (kept === 'opened') {
+    await recordBestEffort(ticket, origin, { status: 'approved', opened: true });
+    return { kind: 'login' };
+  }
   const discovery = await discover(ticket, origin, fallbackName);
   if ('kind' in discovery) return discovery;
   // A facility that does not name this build's issuer does not accept

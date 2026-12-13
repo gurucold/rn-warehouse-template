@@ -25,8 +25,11 @@ export interface CopyDriver {
   readonly path: string | null;
 }
 
-/** The phone copy's one file. */
-export const COPY_FILE = 'phone-copy.db';
+/** The single-slot phone copy file, used only for an adopted pre-WH-543 install until erased or reloaded. */
+export const LEGACY_COPY_FILE = 'phone-copy.db';
+
+/** The phone copy file for facility slot `fid`. */
+export const copyFileOf = (fid: string): string => `phone-copy-${fid}.db`;
 
 interface SqliteDatabase {
   databasePath?: string;

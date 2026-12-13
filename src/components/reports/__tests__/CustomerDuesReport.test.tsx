@@ -90,6 +90,9 @@ const DATA: CustomerDues = {
       not_invoiced_in_store: 100,
       lots_without_rate: 0,
       unlinked_paid_amount: null,
+      taken_off_amount: null,
+      advance_paid_amount: null,
+      subtracted: false,
     },
     {
       customer_id: 'c2',
@@ -100,6 +103,9 @@ const DATA: CustomerDues = {
       not_invoiced_in_store: 700,
       lots_without_rate: 2,
       unlinked_paid_amount: null,
+      taken_off_amount: null,
+      advance_paid_amount: null,
+      subtracted: false,
     },
   ],
 };

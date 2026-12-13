@@ -180,7 +180,10 @@ export const dispatch: Translation<typeof source> = {
     searchLabel: 'આવક પાવતી નંબર શોધો, {{query}}',
     searchEmptyLabel: 'આવક પાવતી નંબર શોધો, ખાલી',
     loadingPrefixes: 'આવક પાવતીના શરૂઆતના અક્ષરો લોડ થઈ રહ્યા છે…',
-    usePrefix: 'શરૂઆતનો અક્ષર {{prefix}} વાપરો, {{count}} આવક પાવતી',
+    usePrefix: {
+      one: 'શરૂઆતનો અક્ષર {{prefix}} વાપરો, {{count}} આવક પાવતી',
+      other: 'શરૂઆતનો અક્ષર {{prefix}} વાપરો, {{count}} આવક પાવતી',
+    },
     enterDigit: 'આવક પાવતીનો આંકડો {{digit}} લખો',
     noStockLeft: 'કોઈ આવક પાવતીમાં સ્ટોક બાકી નથી.',
     deleteLast: 'છેલ્લો અક્ષર ભૂંસો',

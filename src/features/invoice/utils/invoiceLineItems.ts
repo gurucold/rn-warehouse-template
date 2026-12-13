@@ -31,8 +31,6 @@ export function buildInvoiceLineItems(
       const catalog = item.catalog || {};
       const grnItem = item.grn_item || {};
       const dispatch = item.dispatch || {};
-      // `can_open`: whether this account may open the dispatch (WH-545). Absent on an older server.
-      const access: { disp_id?: string; can_open?: boolean | null } | undefined = item.dispatch;
       const serverLine = serverLines.get(item.item_id);
       // A cancelled invoice's line emptied before the copy was kept has no figures to show (WH-77).
       const unrecorded = item.details_available === false;
@@ -62,7 +60,8 @@ export function buildInvoiceLineItems(
         grn_item_id: grnItem.id || '',
         // Dispatch details - now directly on dispatch object from updated RPC
         dispatch_id: dispatch.disp_id || '',
-        dispatch_can_open: access?.can_open ?? undefined,
+        // `can_open`: whether this account may open the dispatch (WH-545). Fall back to `get_invoice_items_detailed` if absent.
+        dispatch_can_open: item.dispatch?.can_open ?? serverLine?.dispatchCanOpen,
         dispatch_no: filled(dispatch.disp_no), // e.g., "I2660"
         dispatch_date: dispatch.disp_date,
         dispatch_qty: dispatch.quantity || 0,

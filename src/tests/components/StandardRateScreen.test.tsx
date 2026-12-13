@@ -245,12 +245,24 @@ describe('Standard rate', () => {
   it('Save with an error in a closed band opens that band', async () => {
     await open(FOUR);
     await fillAll();
-    await type('Tax', 2, '101');
+    await type('Tax', 2, '');
     expect(opened()).toEqual([true, false, false, false]);
     await pressSave();
     expect(setStandardRate).not.toHaveBeenCalled();
     expect(opened()).toEqual([false, false, true, false]);
     expect(messageOf('Tax', 2)).toBe('Enter a tax rate from 0 to 100.');
+  });
+
+  it('refuses a tax above 100 as typed, keeps the prior valid value and hint, and Save still succeeds with that valid value', async () => {
+    await open(FOUR);
+    await fillAll();
+    await type('Tax', 2, '101');
+    expect(value('Tax')[2]).toBe('5');
+    expect(messageOf('Tax', 2)).toBe('Enter a tax rate from 0 to 100.');
+    jest.mocked(setStandardRate).mockResolvedValue({ success: true, tiers: FOUR, itemsPriced: 0 });
+    await pressSave();
+    expect(setStandardRate).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(setStandardRate).mock.calls[0][0][2].tax_percent).toBe(5);
   });
 
   it('adds a tier after the last and sends five', async () => {

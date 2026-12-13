@@ -6,7 +6,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { Stack } from 'expo-router';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useNeedsConnection } from '../useNeedsConnection';
@@ -37,7 +37,7 @@ export function ServerOnlyScreen({ title, testID, children }: ServerOnlyScreenPr
           headerTintColor: t.brand.tint,
           headerShadowVisible: false,
           headerTitleAlign: 'center',
-          headerLeft: () => <HeaderBackButton />,
+          ...headerBackOptions,
         }}
       />
       <ScreenNeedsConnection testID={testID} />

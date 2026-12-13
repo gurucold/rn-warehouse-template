@@ -98,7 +98,7 @@ describe('load-dispatch console privacy', () => {
   });
   const completeItem = {
     id: 'fictional-line', grn_item_id: 'fictional-lot', disp_qty: 2,
-    grn_details: { id: 'fictional-grn', gr_no: 'FXG001', date: '2026-09-30', customer_name: marker },
+    grn_details: { id: 'fictional-grn', gr_no: 'FXG001', date: '2026-09-30', customer_id: 'fictional-customer', customer_name: marker },
     grn_item_details: { item_name: marker, qty: 5, stock: 3, package_mark: marker, rack: marker, weight: 10 },
     item_details: { id: 'fictional-item' },
   };

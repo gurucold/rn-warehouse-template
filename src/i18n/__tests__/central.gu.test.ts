@@ -76,16 +76,16 @@ describe('central login in Gujarati', () => {
 
     it('says in Gujarati what the switch costs, with the facility name and without it', () => {
       expect(gu('central.leave.subtitle', facility)).toBe(
-        'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. North Cold Store તમારી યાદીમાં રહેશે; ફરી ખોલો ત્યાં સુધી તેની માહિતી આ ફોનમાંથી નીકળી જશે.'
+        'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. North Cold Storeની માહિતી આ ફોનમાં રહેશે.'
       );
       expect(gu('central.leave.subtitleNoName')).toBe(
-        'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. ફરી ખોલો ત્યાં સુધી આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાંથી નીકળી જશે.'
+        'બીજું ખોલવા મારાં કોલ્ડ સ્ટોરેજ પર પાછા જાઓ. આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાં રહેશે.'
       );
       expect(gu('central.leave.confirmMessage', facility)).toBe(
-        'North Cold Storeની માહિતી આ ફોનમાંથી નીકળી જશે. મારાં કોલ્ડ સ્ટોરેજમાંથી ફરી ખોલવા કનેક્શન જોઈએ, અને માહિતી ફરી લોડ થશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.'
+        'North Cold Storeની માહિતી આ ફોનમાં રહેશે, અને ૩૦ દિવસ સુધી ન ખોલો તો નીકળી જશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.'
       );
       expect(gu('central.leave.confirmMessageNoName')).toBe(
-        'આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાંથી નીકળી જશે. મારાં કોલ્ડ સ્ટોરેજમાંથી ફરી ખોલવા કનેક્શન જોઈએ, અને માહિતી ફરી લોડ થશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.'
+        'આ કોલ્ડ સ્ટોરેજની માહિતી આ ફોનમાં રહેશે, અને ૩૦ દિવસ સુધી ન ખોલો તો નીકળી જશે. સાચવ્યા વગરના જાવક અને ઇન્વૉઇસના ફૉર્મ જતા રહેશે; અધૂરી આવક પાવતી સચવાઈ રહેશે.'
       );
     });
 
@@ -96,16 +96,16 @@ describe('central login in Gujarati', () => {
       expect(t('central.leave.leftTitle', facility)).toBe('Closed North Cold Store');
       expect(t('offline.refuse.switchTitle')).toBe("Can't switch facility yet");
       expect(t('central.leave.subtitle', facility)).toBe(
-        'Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.'
+        "Go back to My facilities to open another one. North Cold Store's records stay on this phone."
       );
       expect(t('central.leave.subtitleNoName')).toBe(
-        'Go back to My facilities to open another one. This facility\'s records are removed from this phone until you open it again.'
+        "Go back to My facilities to open another one. This facility's records stay on this phone."
       );
       expect(t('central.leave.confirmMessage', facility)).toBe(
-        "North Cold Store's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
+        "North Cold Store's records stay on this phone, and are removed if you don't open it for 30 days. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
       );
       expect(t('central.leave.confirmMessageNoName')).toBe(
-        "This facility's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
+        "This facility's records stay on this phone, and are removed if you don't open it for 30 days. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
       );
     });
 

@@ -110,11 +110,11 @@ export async function bootHolding({
   };
   setHoldingFeature(holdingFeature);
 
+  await phone.store.initUnsent();
   if (withCopy) {
     await phone.phone.engine.startPhoneCopy();
     await phone.phone.engine.syncNow('open');
   }
-  await phone.store.initUnsent();
 
   return {
     ...phone,

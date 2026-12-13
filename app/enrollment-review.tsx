@@ -14,7 +14,7 @@ import { goBackOrSettings } from '@/navigation/goBackOrSettings';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { RadioGroup } from '@/components/ui/RadioButton';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { SearchableBottomSheet } from '@/components/common/SearchableBottomSheet';
@@ -313,7 +313,7 @@ export default function EnrollmentReviewScreen() {
     return (
       <View style={styles.screen}>
         <Stack.Screen
-          options={{ title: tr('auth.review.screenTitle'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }}
+          options={{ title: tr('auth.review.screenTitle'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }}
         />
         <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
         <ScreenNeedsConnection testID="enrollment-review-needs-connection" />
@@ -330,7 +330,7 @@ export default function EnrollmentReviewScreen() {
           title: tr('auth.review.screenTitle'),
           headerShown: true,
           headerTitleAlign: 'center',
-          headerLeft: () => <HeaderBackButton />,
+          ...headerBackOptions,
         }}
       />
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />

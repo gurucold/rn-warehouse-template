@@ -185,7 +185,7 @@ export const dispatch = {
     searchLabel: 'Search GRN number, {{query}}',
     searchEmptyLabel: 'Search GRN number, empty',
     loadingPrefixes: 'Loading GRN prefixes…',
-    usePrefix: 'Use GRN prefix {{prefix}}, {{count}} GRNs',
+    usePrefix: { one: 'Use GRN prefix {{prefix}}, {{count}} GRN', other: 'Use GRN prefix {{prefix}}, {{count}} GRNs' },
     enterDigit: 'Enter GRN digit {{digit}}',
     noStockLeft: 'No GRNs have stock left.',
     deleteLast: 'Delete last character',

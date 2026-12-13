@@ -241,7 +241,7 @@ describe('session teardown thunks', () => {
   it('logout clears the session-scoped state through the shared teardown', async () => {
     const store = makeStore();
     await store.dispatch(logout()).unwrap();
-    expect(signOut).toHaveBeenCalledWith(undefined);
+    expect(signOut).toHaveBeenCalledWith({ localOnly: undefined });
     expect(clearSessionScopedState).toHaveBeenCalledTimes(1);
     expect(store.getState().auth).toMatchObject({ userProfile: null, logoutRequest: undefined, isLoading: false });
   });

@@ -78,6 +78,10 @@ const withoutQuantityError = (errors: Record<string, string>): Record<string, st
 
 const newItemId = () => `item_${Date.now()}_${Math.random()}`;
 const emptyItem = (): ItemFormData => ({ ...EMPTY_DISPATCH_ITEM, unique_id: newItemId() });
+const nonBlankName = (name?: string | null): string => {
+    const trimmed = (name ?? '').trim();
+    return trimmed.length > 0 ? trimmed : tr('common.unknown');
+};
 
 export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchItemsStepProps) {
     const styles = useThemedStyles(makeStyles);
@@ -152,21 +156,16 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     // Editing state - tracks which item is being edited (null = adding new item)
     const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
-    const [showGoodsSheet, setShowGoodsSheet] = useState(false);
-    const [initialOpenGrnId, setInitialOpenGrnId] = useState<string | null>(null);
-    const [consumedChooseGrnId, setConsumedChooseGrnId] = useState<string | null>(null);
     const reduxDispatch = useAppDispatch();
     const initialChooseGoodsGrnId = useAppSelector(selectInitialChooseGoodsGrnId);
 
     // WH-481: auto-open Choose goods with the source GRN expanded once on step 2 (cleared from Redux right after mount).
-    if (mode === 'create' && initialChooseGoodsGrnId && consumedChooseGrnId !== initialChooseGoodsGrnId) {
-        setConsumedChooseGrnId(initialChooseGoodsGrnId);
-        setInitialOpenGrnId(initialChooseGoodsGrnId);
-        setShowGoodsSheet(true);
-    }
-    if (!initialChooseGoodsGrnId && consumedChooseGrnId !== null) {
-        setConsumedChooseGrnId(null);
-    }
+    const [showGoodsSheet, setShowGoodsSheet] = useState(
+        () => mode === 'create' && Boolean(initialChooseGoodsGrnId)
+    );
+    const [initialOpenGrnId, setInitialOpenGrnId] = useState<string | null>(
+        () => (mode === 'create' ? initialChooseGoodsGrnId : null)
+    );
     useEffect(() => {
         if (mode === 'create' && initialChooseGoodsGrnId) {
             reduxDispatch(clearInitialChooseGoodsGrn());
@@ -650,9 +649,9 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
                         announce
                         testID="dispatch-items-other-customer-notice"
                         message={tr('dispatch.items.otherCustomerNotice', {
-                            owner: currentItem.grns_customer_name ?? tr('common.unknown'),
+                            owner: nonBlankName(currentItem.grns_customer_name),
                             grn: formatIdentifier(currentItem.grns_gr_no),
-                            customer: header.customer_name ?? tr('common.unknown'),
+                            customer: nonBlankName(header.customer_name),
                         })}
                     />
                 </View>

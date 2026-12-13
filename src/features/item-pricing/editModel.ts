@@ -10,7 +10,18 @@ import type { ItemStoragePrice, PriceType, RateErrorCode, ReplaceRatesInput, Rep
 import type { EditorMode, EditorParams } from './contract';
 import { rateRights } from './rateRights';
 import { addDays, bandText, dateText, money, unitText } from './rateText';
-import { acceptRentText, labourNumber, priceNumber, rentNumber, RENT_MAX } from '@/utils/priceNumbers';
+import {
+  acceptLabourText,
+  acceptRentText,
+  acceptTaxText,
+  LABOUR_MAX,
+  labourNumber,
+  priceNumber,
+  rentNumber,
+  RENT_MAX,
+  TAX_MAX,
+  taxNumber,
+} from '@/utils/priceNumbers';
 
 /** The server allows ten bands in one scope (INVALID_BANDS). */
 export const MAX_BANDS = 10;
@@ -32,6 +43,10 @@ export interface BandDraft {
   gapFrom?: number;
   /** The last rent key was refused (it would pass 9999.99 or 2 decimals): the field says why until a key is accepted. Not a change. */
   rentRefused?: true;
+  /** The last labour key was refused (it would pass 999999 or 2 decimals): the field says why until a key is accepted. Not a change. */
+  labourRefused?: true;
+  /** The last tax key was refused (it would pass 100 or 2 decimals): the field says why until a key is accepted. Not a change. */
+  taxRefused?: true;
   /** A customer band's "From" as typed (not the first band, which has firstFromText). Set only when the person typed a start other than the end of the band before plus one. */
   fromText?: string;
 }
@@ -47,6 +62,10 @@ export interface Draft {
   bands: BandDraft[];
   labour: string;
   tax: string;
+  /** The last shared labour key was refused: the field says why until a key is accepted. Not a change. */
+  labourRefused?: true;
+  /** The last shared tax key was refused: the field says why until a key is accepted. Not a change. */
+  taxRefused?: true;
   /** A default rate's stored first band started above 0 kg: it now starts at 0 (the editor says so). */
   firstBandZeroed?: true;
   /** Mode addBand: the first `locked` bands are the rate's own, shown closed and sent as loaded (ctx.lockedRows). */
@@ -352,29 +371,66 @@ export function setUpTo(draft: Draft, index: number, text: string): Draft {
   return { ...draft, bands: draft.bands.map((b, i) => (i === index ? { ...b, upTo: text } : b)) };
 }
 
+const acceptField = (field: 'rent' | 'labour' | 'tax', previous: string, typed: string): string => {
+  if (field === 'rent') return acceptRentText(previous, typed);
+  if (field === 'labour') return acceptLabourText(previous, typed);
+  return acceptTaxText(previous, typed);
+};
+
 export function setBandField(draft: Draft, index: number, field: 'rent' | 'labour' | 'tax', text: string): Draft {
-  // A rent that would pass 9999.99 or 2 decimals is not taken: the field keeps what it held.
-  const old = draft.bands[index]?.rent ?? '';
-  const value = field === 'rent' ? acceptRentText(old, text) : text;
-  const refused = field === 'rent' && value === old && text !== old;
+  // Figures that would pass their limit or 2 decimals are not taken: the field keeps what it held.
+  const old = draft.bands[index]?.[field] ?? '';
+  const value = acceptField(field, old, text);
+  const refused = value === old && text !== old;
+  const refusedKey = field === 'rent' ? 'rentRefused' : field === 'labour' ? 'labourRefused' : 'taxRefused';
   return {
     ...draft,
     bands: draft.bands.map((b, i) => {
       if (i !== index) return b;
-      if (field !== 'rent') return { ...b, [field]: value };
-      const { rentRefused: _was, ...rest } = b;
-      return { ...rest, rent: value, ...(refused ? { rentRefused: true as const } : {}) };
+      const next: BandDraft = { ...b, [field]: value };
+      if (refused) next[refusedKey] = true;
+      else delete next[refusedKey];
+      return next;
     }),
   };
 }
 
-/** The rent message of each band whose last key was refused, or whose rent (stored or copied) is above the limit. Shown before Save. */
+export function setSharedField(draft: Draft, field: 'labour' | 'tax', text: string): Draft {
+  const old = draft[field];
+  const value = acceptField(field, old, text);
+  const refused = value === old && text !== old;
+  const refusedKey = field === 'labour' ? 'labourRefused' : 'taxRefused';
+  const next: Draft = { ...draft, [field]: value };
+  if (refused) next[refusedKey] = true;
+  else delete next[refusedKey];
+  return next;
+}
+
+/** The immediate message of each figure whose last key was refused, or whose stored/copied value is above its limit. Shown before Save. */
 export function rentErrors(draft: Draft): Record<string, string> {
   const errors: Record<string, string> = {};
+  const oneTime = draft.priceType === 'one_time';
   draft.bands.forEach((band, i) => {
-    const n = priceNumber(band.rent, 2);
-    if (band.rentRefused || (n !== null && n > RENT_MAX)) errors[`band.${i}.rent`] = t('pricing.edit.err.rent');
+    const rentN = priceNumber(band.rent, 2);
+    if (band.rentRefused || (rentN !== null && rentN > RENT_MAX)) errors[`band.${i}.rent`] = t('pricing.edit.err.rent');
+    if (band.labour !== undefined && !oneTime) {
+      const labourN = priceNumber(band.labour, 2);
+      if (band.labourRefused || (labourN !== null && labourN > LABOUR_MAX)) errors[`band.${i}.labour`] = t('pricing.edit.err.labour');
+    }
+    if (band.tax !== undefined) {
+      const taxN = priceNumber(band.tax, 2);
+      if (band.taxRefused || (taxN !== null && taxN > TAX_MAX)) errors[`band.${i}.tax`] = t('pricing.edit.err.tax');
+    }
   });
+  const shared = !draft.bands.some(b => b.labour !== undefined);
+  if (shared && !oneTime) {
+    const labourN = priceNumber(draft.labour, 2);
+    if (draft.labourRefused || (labourN !== null && labourN > LABOUR_MAX)) errors.labour = t('pricing.edit.err.labour');
+  }
+  if (!draft.bands.some(b => b.tax !== undefined)) {
+    const taxN = priceNumber(draft.tax, 2);
+    if (draft.taxRefused || (taxN !== null && taxN > TAX_MAX)) errors.tax = t('pricing.edit.err.tax');
+  }
   return errors;
 }
 
@@ -429,7 +485,10 @@ export function insertBandAt(draft: Draft, startText: string): InsertBandResult 
     const from = fromOf(draft, i);
     const end = ends[i] as number;
     if (from === null || !(from < start && start <= end)) continue;
-    const { rentRefused: _refused, ...band } = draft.bands[i];
+    const band: BandDraft = { ...draft.bands[i] };
+    delete band.rentRefused;
+    delete band.labourRefused;
+    delete band.taxRefused;
     const added: BandDraft = {
       upTo: String(end),
       rent: band.rent,
@@ -753,19 +812,16 @@ export function validate(draft: Draft, ctx: EditorContext): Validation {
     if (band.labour !== undefined && !oneTime && labourNumber(band.labour) === null) {
       errors[`band.${i}.labour`] = t('pricing.edit.err.labour');
     }
-    if (band.tax !== undefined) {
-      const tax = priceNumber(band.tax, 2);
-      if (tax === null || tax > 100) errors[`band.${i}.tax`] = t('pricing.edit.err.tax');
+    if (band.tax !== undefined && taxNumber(band.tax) === null) {
+      errors[`band.${i}.tax`] = t('pricing.edit.err.tax');
     }
   });
 
   const shared = !draft.bands.some(b => b.labour !== undefined);
   if (shared && !oneTime && labourNumber(draft.labour) === null) errors.labour = t('pricing.edit.err.labour');
   if (!draft.bands.some(b => b.tax !== undefined)) {
-    if (draft.tax.trim() === '') errors.tax = t('pricing.edit.err.taxRequired');
-    else {
-      const tax = priceNumber(draft.tax, 2);
-      if (tax === null || tax > 100) errors.tax = t('pricing.edit.err.tax');
+    if (taxNumber(draft.tax) === null) {
+      errors.tax = draft.tax.trim() === '' && !draft.taxRefused ? t('pricing.edit.err.taxRequired') : t('pricing.edit.err.tax');
     }
   }
   return { ok: Object.keys(errors).length === 0, errors };

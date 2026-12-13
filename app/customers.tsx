@@ -32,7 +32,8 @@ import {
   DEFAULT_CUSTOMER_FILTERS,
 } from '@/types/customer.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
+import { headerRightOptions } from '@/components/ui/headerRightOptions';
 import { ListSkeleton } from '@/components/skeletons';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ErrorStateView } from '@/components/ErrorBoundary';
@@ -560,15 +561,13 @@ export default function CustomersScreen() {
           headerShadowVisible: false,
           headerTintColor: t.brand.tint,
           headerTitleAlign: 'center',
-          headerLeft: () => (
-            <HeaderBackButton />
-          ),
+          ...headerBackOptions,
           headerTitle: () => (
             <Text style={styles.headerTitle} accessibilityRole="header">
               {tr('common.customers')}
             </Text>
           ),
-          headerRight: () => needsConnection ? null : (
+          ...headerRightOptions(() => needsConnection ? null : (
             <Pressable
               onPress={handleAddCustomer}
               style={styles.addButton}
@@ -578,7 +577,7 @@ export default function CustomersScreen() {
             >
               <Icon name="plus" size={iconSize.lg} color={t.brand.tint} />
             </Pressable>
-          ),
+          )),
         }}
       />
 

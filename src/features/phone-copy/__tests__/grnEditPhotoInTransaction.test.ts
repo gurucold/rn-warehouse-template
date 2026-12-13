@@ -61,8 +61,9 @@ it('opens the edit form of a GRN with a kept header photo, offline, and shows th
   expect(out.data.source).toBe('copy');
   expect(out.data.header).toMatchObject({ gr_no: 'B1', customer_name: 'asha Traders' });
   expect(out.data.items).toEqual([expect.objectContaining({ grn_trl_id: 'l06', item_name: 'Peas', qty: 50 })]);
+  expect(files.photos()[0]).toMatch(new RegExp(`^${DOCUMENT_DIRECTORY}phone-copy-photos/[^/]+/[0-9a-f]+$`));
   expect(out.data.header.gr_images).toEqual([
-    expect.objectContaining({ id: 'ph-edit', storagePath: PATH, imageUrl: `${DOCUMENT_DIRECTORY}phone-copy-photos/${files.photos()[0].split('/').pop()}` }),
+    expect.objectContaining({ id: 'ph-edit', storagePath: PATH, imageUrl: files.photos()[0] }),
   ]);
 });
 

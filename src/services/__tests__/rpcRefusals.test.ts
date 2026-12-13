@@ -98,8 +98,9 @@ describe('list callers', () => {
   });
 
   it('GRN pickers still read a list', async () => {
+    // An older server's row (no stock_quantity): the stock quantity maps to 0 (WH-580).
     rpc.mockResolvedValue({ data: { success: true, data: [{ prefix: 'A', grn_count: 3 }] }, error: null });
-    await expect(getGRNPrefixesWithStock()).resolves.toEqual([{ prefix: 'A', grnCount: 3 }]);
+    await expect(getGRNPrefixesWithStock()).resolves.toEqual([{ prefix: 'A', grnCount: 3, stockQuantity: 0 }]);
   });
 });
 

@@ -44,7 +44,7 @@ test('every checkout drops its credentials, and the token is read-only', () => {
       count += 1;
     });
   }
-  assert.equal(count, 5, 'every checkout was read');
+  assert.equal(count, 6, 'every checkout was read');
 });
 
 // Review 2026-10-10, X5-15: an ignore entry with a name alone can also stop
@@ -80,11 +80,23 @@ test('no workflow names a self-hosted runner; CI jobs take their runner from a r
   const ci = workflows.find(([file]) => file === 'ci.yml')[1].join('\n');
   const job = ci.slice(ci.indexOf('\n  android-artifact:\n') + 1).split(/\n {2}[a-z-]+:\n/)[0];
   assert.match(job, /\n {4}runs-on: \$\{\{ github\.event\.pull_request\.head\.repo\.fork && 'ubuntu-latest' \|\| fromJSON\(vars\.ANDROID_ARTIFACT_RUNNER \|\| '"ubuntu-latest"'\) \}\}\n/);
-  const ciRunsOn = ci.split('\n').filter(line => /^ {4}runs-on:/.test(line));
-  assert.ok(ciRunsOn.length >= 4, 'the CI jobs were read');
-  for (const line of ciRunsOn) {
-    assert.match(line, /^ {4}runs-on: \$\{\{ github\.event\.pull_request\.head\.repo\.fork && 'ubuntu-latest' \|\| fromJSON\(vars\.(?:CI_RUNNER|ANDROID_ARTIFACT_RUNNER) \|\| '"ubuntu-latest"'\) \}\}$/, line.trim());
+  const ciJobs = new Map();
+  let ciJobName = null;
+  for (const line of ci.slice(ci.indexOf('\njobs:\n') + '\njobs:\n'.length).split('\n')) {
+    const header = /^ {2}([a-z][a-z0-9-]*):\s*$/.exec(line);
+    if (header) {
+      ciJobName = header[1];
+      ciJobs.set(ciJobName, []);
+    } else if (ciJobName) ciJobs.get(ciJobName).push(line);
   }
+  const runnerChecked = [...ciJobs.entries()].filter(([name]) => name !== 'dco');
+  assert.ok(runnerChecked.length >= 4, 'the CI jobs were read');
+  for (const [name, lines] of runnerChecked) {
+    const runsOn = lines.filter(line => /^ {4}runs-on:/.test(line));
+    assert.equal(runsOn.length, 1, `${name}: one runs-on`);
+    assert.match(runsOn[0], /^ {4}runs-on: \$\{\{ github\.event\.pull_request\.head\.repo\.fork && 'ubuntu-latest' \|\| fromJSON\(vars\.(?:CI_RUNNER|ANDROID_ARTIFACT_RUNNER) \|\| '"ubuntu-latest"'\) \}\}$/, `${name}: ${runsOn[0].trim()}`);
+  }
+  assert.equal(ciJobs.get('dco').find(line => /^ {4}runs-on:/.test(line)), '    runs-on: ubuntu-latest');
 });
 
 // The monthly SDK watch runs on the same runner variable as the CI jobs, and never names a self-hosted label.

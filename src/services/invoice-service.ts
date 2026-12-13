@@ -622,6 +622,7 @@ export interface InvoiceItem {
     // Dispatch header details (from get_invoice_data RPC)
     disp_no?: string;
     disp_date?: string;
+    can_open?: boolean | null;
   };
 }
 

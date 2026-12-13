@@ -12,6 +12,7 @@ import ProfileScreen from '../../../app/profile';
 import LoginScreen from '../../../app/login';
 import PendingEnrollmentScreen from '../../../app/pending-enrollment';
 import { leaveFacility } from '@/store/operatorSwitch';
+import { switchKeepingFacility } from '@/features/kept-facilities/keptFacilities';
 import { deleteFacilityAccount, signOutEverywhere } from '@/store/centralSignOut';
 import { deleteAccount, logout } from '@/store/slices/authSlice';
 import { getCentralState, resetCentralStateForTests, setCentralState } from '@/config/centralState';
@@ -55,6 +56,7 @@ jest.mock('@/config/supabaseConfig', () => ({
   signInWithPhone: jest.fn(),
 }));
 jest.mock('@/store/operatorSwitch', () => ({ leaveFacility: jest.fn(async () => 'left') }));
+jest.mock('@/features/kept-facilities/keptFacilities', () => ({ switchKeepingFacility: jest.fn(async () => 'left') }));
 jest.mock('@/store/centralSignOut', () => ({
   deleteFacilityAccount: jest.fn(async () => 'left'),
   signOutEverywhere: jest.fn(async () => ({ ok: true })),
@@ -86,13 +88,14 @@ beforeEach(() => {
   resetCentralStateForTests();
   setCentralState({ status: 'signedIn', user: { id: 'asha', phoneNumber: '919000000001', name: null, createdAt: '' } });
   jest.mocked(leaveFacility).mockResolvedValue('left');
+  jest.mocked(switchKeepingFacility).mockResolvedValue('left');
 });
 
 /** The confirming button of the open dialog: the last one with that name. */
 const confirmButton = (label: string) => screen.getAllByRole('button', { name: label }).pop()!;
 const LEAVE_ROW =
-  'Switch facility, Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.';
-const PHONE_ROW = 'Sign out of this phone, Ends your association sign-in and this facility on this phone.';
+  "Switch facility, Go back to My facilities to open another one. North Cold Store's records stay on this phone.";
+const PHONE_ROW = "Sign out of this phone, Ends your association sign-in and removes every facility's records from this phone.";
 const SIGN_OUT_ROW = 'Sign out, Sign out of this facility on this phone.';
 const DELETE_BUTTON = 'Delete my account at North Cold Store';
 const DELETE_NOTE = 'Removes your profile and sign-in here. Records, your association sign-in and other facilities stay.';
@@ -118,12 +121,13 @@ describe('Settings leaves account actions to Profile and account (WH-431)', () =
 describe('Profile with central login on', () => {
   const element = () => <ProfileScreen />;
 
-  it('offers "Switch facility" with the facility and "Sign out of this phone", not a plain "Sign out"', async () => {
+  it('offers "Switch facility" with the facility, "Remove from this phone" and "Sign out of this phone", not a plain "Sign out"', async () => {
     await render(element());
     expect(screen.getByText('Switch facility')).toBeOnTheScreen();
     expect(screen.getByText(
-      'Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.'
+      "Go back to My facilities to open another one. North Cold Store's records stay on this phone."
     )).toBeOnTheScreen();
+    expect(screen.getByText('Remove from this phone')).toBeOnTheScreen();
     expect(screen.getByText('Sign out of this phone')).toBeOnTheScreen();
     expect(screen.queryByText('Change warehouse server', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(screen.queryByText('Sign out of this facility on this phone.', { includeHiddenElements: true })).not.toBeOnTheScreen();
@@ -134,12 +138,13 @@ describe('Profile with central login on', () => {
     await press(LEAVE_ROW);
     expect(screen.getByText('Switch facility?')).toBeOnTheScreen();
     expect(screen.getByText(
-      "North Cold Store's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
+      "North Cold Store's records stay on this phone, and are removed if you don't open it for 30 days. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept."
     )).toBeOnTheScreen();
-    expect(leaveFacility).not.toHaveBeenCalled();
+    expect(switchKeepingFacility).not.toHaveBeenCalled();
     await userEvent.press(confirmButton('Switch'));
-    expect(leaveFacility).toHaveBeenCalledTimes(1);
-    expect(leaveFacility).toHaveBeenCalledWith(mockDispatch);
+    expect(switchKeepingFacility).toHaveBeenCalledTimes(1);
+    expect(switchKeepingFacility).toHaveBeenCalledWith(mockDispatch);
+    expect(leaveFacility).not.toHaveBeenCalled();
     expect(signOutEverywhere).not.toHaveBeenCalled();
     expect(logout).not.toHaveBeenCalled();
     // The route guard leads to My facilities; nothing sends the person to a sign-in screen.
@@ -149,7 +154,7 @@ describe('Profile with central login on', () => {
   });
 
   it('says when a write in flight holds the leaving back', async () => {
-    jest.mocked(leaveFacility).mockResolvedValue('busy');
+    jest.mocked(switchKeepingFacility).mockResolvedValue('busy');
     await render(element());
     await press(LEAVE_ROW);
     await userEvent.press(confirmButton('Switch'));

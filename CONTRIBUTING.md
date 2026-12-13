@@ -9,7 +9,7 @@
    selection model, where credentials live, the session-scoped state, the
    postinstall patches and the CI jobs.
 4. Install the companion backend with its
-   [operator install guide](https://github.com/abhiguru/supabase-warehouse-template/blob/main/docs/OPERATOR_INSTALL.md),
+   [operator install guide](https://github.com/gurucold/supabase-warehouse-template/blob/main/docs/OPERATOR_INSTALL.md),
    then select its canonical HTTPS origin in the app. `npm run doctor` checks
    the backend read-only.
 5. Run `npm run typecheck && npm run typecheck:tests && npm run lint && npm test && npm run test:setup`
@@ -33,9 +33,23 @@
   `type(scope): description` with types `feat`, `fix`, `docs`, `style`,
   `refactor`, `test`, `chore`.
 
+## Sign-off (Developer Certificate of Origin)
+
+Every commit in a pull request must include a `Signed-off-by` line certifying
+that you have the right to submit the work under the project's licence, as
+defined by the [Developer Certificate of Origin (DCO) 1.1](https://developercertificate.org/).
+
+- Add the sign-off automatically when committing with `git commit -s` (the
+  `Signed-off-by: Name <email>` line must match the commit's author name and
+  email).
+- If you forgot to sign off existing commits on your branch, add the
+  `Signed-off-by` line to all of them with `git rebase --signoff` (for
+  example, `git rebase --signoff origin/main`), then force-push your branch.
+
 ## Pull request process
 
 1. `npm run typecheck`, `npm run typecheck:tests` and `npm run lint` pass locally; CI runs them
    again, and fails if the lint warning count goes above the limit in `ci.yml`.
 2. Update the README or docs if you change configuration or add features.
-3. Request review from a maintainer. Commits are squashed on merge.
+3. Every commit is signed off (DCO 1.1); CI's `dco` check fails on unsigned commits.
+4. Request review from a maintainer. Commits are squashed on merge.

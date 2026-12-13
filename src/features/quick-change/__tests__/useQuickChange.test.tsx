@@ -17,6 +17,10 @@ import { env } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { rawRows, rawRun, server, unsentFileNames } from '@/tests/unsent/unsentPhone';
 import { initUnsent, getUnsentSummary } from '@/features/unsent/unsentStore';
+import { resetSyncSnapshot, updateSyncSnapshot } from '@/features/phone-copy/syncStore';
+import { workNow } from '@/features/unsent/workClock';
+import { store } from '@/store';
+import { setUserProfile } from '@/store/slices/authSlice';
 import { useQuickChange, type QuickChangeTarget } from '@/features/quick-change/useQuickChange';
 import { QuickChangeButton } from '@/features/quick-change/QuickChangeButton';
 import '@/features/unsent/lotChangeKind';
@@ -99,6 +103,9 @@ beforeEach(async () => {
   mockRole = 'staff';
   mockFeature = true;
   env.reachable = true;
+  resetSyncSnapshot();
+  updateSyncSnapshot({ phase: 'ready', feature: 'on', syncedTick: Math.round(workNow()) });
+  store.dispatch(setUserProfile({ id: 'profile-1', role: 'staff', name: 'Asha Fictional' } as never));
   setFacilityCapabilities(SERVER, { sync: true });
   if (unsentFileNames().length > 0) { await rawRun('DELETE FROM forms'); await rawRun('DELETE FROM items'); }
   await initUnsent();
@@ -338,6 +345,7 @@ describe('S8: the 2-hour limit', () => {
   it('reached before opening: the limit dialog instead of the sheet', async () => {
     await overdue();
     await initUnsent();
+    updateSyncSnapshot({ phase: 'ready', feature: 'on', syncedTick: Math.round(workNow()) - 2 * 3_600_000 });
     await openSheet();
     expect(showAlert).toHaveBeenCalledTimes(1);
     expect(jest.mocked(showAlert).mock.calls[0][0]).toBe(t('offline.limit.title'));
@@ -346,11 +354,13 @@ describe('S8: the 2-hour limit', () => {
 
   it('reached while the sheet is open: the dialog at Save and nothing is queued', async () => {
     mockOfflineCopy = true;
+    updateSyncSnapshot({ phase: 'ready', feature: 'on', syncedTick: Math.round(workNow()) });
     await openSheet();
     await userEvent.clear(screen.getByTestId('quick-change-mark'));
     await userEvent.type(screen.getByTestId('quick-change-mark'), 'M9');
     await overdue();
     await initUnsent();
+    updateSyncSnapshot({ phase: 'ready', feature: 'on', syncedTick: Math.round(workNow()) - 2 * 3_600_000 });
     await userEvent.press(screen.getByTestId('quick-change-save'));
     await settle();
     expect(jest.mocked(showAlert).mock.calls[0][0]).toBe(t('offline.limit.title'));

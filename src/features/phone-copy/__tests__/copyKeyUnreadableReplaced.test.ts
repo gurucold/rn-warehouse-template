@@ -13,6 +13,7 @@
  * so "unsent work is never touched" is not asserted; only the sign-in's keys are.
  */
 import { bootPhone, env, eraseEverything, resetEnv, setReachable, type Phone } from '@/tests/phoneCopy/phoneEnv';
+import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { fakeDatabaseNames } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { grnRow } from '@/tests/phoneCopy/fakeFeed';
 
@@ -34,13 +35,18 @@ jest.mock('@/utils/shareDocument', () => ({ sweepSharedDocuments: jest.fn(async 
 jest.mock('@/config/lanPhotos', () => ({ sweepLanPhotos: jest.fn(async () => {}) }));
 jest.mock('expo-image', () => ({ Image: { clearDiskCache: jest.fn(async () => true), clearMemoryCache: jest.fn(async () => true) } }));
 
-const KEY_NAME = 'secure_phone_copy_key';
+const FID = facilitySlotId({ origin: 'https://warehouse.example.test', instanceId: 'instance-a' });
+const KEY_NAME = `secure_phone_copy_key.${FID}`;
 const SIGN_IN_KEYS = ['secure_auth_token', 'secure_refresh_token', 'cached_user_profile'];
 
 beforeEach(() => {
   jest.useFakeTimers({ now: Date.parse('2026-11-26T07:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
   resetEnv();
   mockPersisted.clear();
+  mockPersisted.set(
+    'operator_server_v1',
+    JSON.stringify({ origin: 'https://warehouse.example.test', instanceId: 'instance-a', displayName: 'Fictional Cold Store', companyName: 'Fictional Company' })
+  );
 });
 afterEach(async () => {
   jest.useRealTimers();

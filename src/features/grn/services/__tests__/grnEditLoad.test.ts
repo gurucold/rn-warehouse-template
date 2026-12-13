@@ -170,6 +170,26 @@ describe('opening a GRN for editing', () => {
     expect((await loadGRNData(GRN_ID)).data?.grnInvoiced).toBe(false);
   });
 
+  // WH-572: customer_locked from get_grn_details, with fallback to invoices_summary.cancelled_count on an older server.
+  it('reads customer_locked from get_grn_details and falls back to cancelled_count when absent', async () => {
+    mockAnswer = server();
+    mockDetails = { data: { success: true, data: { grn: { customer_locked: true, rates: [] } } }, error: null };
+    expect((await loadGRNData(GRN_ID)).data?.customerLocked).toBe(true);
+
+    mockDetails = { data: { success: true, data: { grn: { customer_locked: false, invoices_summary: { cancelled_count: 1 }, rates: [] } } }, error: null };
+    expect((await loadGRNData(GRN_ID)).data?.customerLocked).toBe(false);
+
+    mockDetails = { data: { success: true, data: { grn: { invoices_summary: { cancelled_count: 2 }, rates: [] } } }, error: null };
+    const fallbackLocked = await loadGRNData(GRN_ID);
+    expect(fallbackLocked.data?.customerLocked).toBe(true);
+    expect(fallbackLocked.data?.cancelledInvoiceCount).toBe(2);
+
+    mockDetails = { data: { success: true, data: { grn: { invoices_summary: { cancelled_count: 0 }, rates: [] } } }, error: null };
+    const fallbackOpen = await loadGRNData(GRN_ID);
+    expect(fallbackOpen.data?.customerLocked).toBe(false);
+    expect(fallbackOpen.data?.cancelledInvoiceCount).toBe(0);
+  });
+
   it('asks for confirmed photos only', async () => {
     mockAnswer = server();
     await loadGRNData(GRN_ID);

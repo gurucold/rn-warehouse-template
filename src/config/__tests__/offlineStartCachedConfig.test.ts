@@ -28,6 +28,7 @@ import { clearAppTooOld } from '../appTooOld';
 import { resetUpgradeNotice } from '../upgradeNotice';
 import { resetFacilityCapabilities } from '../facilityCapabilities';
 import { clearOfflineStarted, rememberOfflineStart } from '../offlineStart';
+import { resetKeptOwnerForTests, settleKeptOwner } from '@/features/kept-facilities/keptFacilities';
 
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
 const ISSUER = 'https://identity.example.test';
@@ -110,6 +111,8 @@ beforeEach(async () => {
   clearAppTooOld(); resetUpgradeNotice(); resetFacilityCapabilities(); clearOfflineStarted();
   resetCentralStateForTests();
   setCentralState({ status: 'signedIn', user: USER });
+  resetKeptOwnerForTests();
+  await settleKeptOwner(USER.id);
   await loadOperatorServer();
   await saveOperatorServer(previous, false);
   global.fetch = jest.fn();

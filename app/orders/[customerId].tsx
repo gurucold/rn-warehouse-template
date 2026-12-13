@@ -12,7 +12,8 @@ import ChangeLogBottomSheet from '@/components/ChangeLogBottomSheet';
 import { ChangeLogService } from '@/services/change-log-service';
 import type { ChangeLogEntry, ChangeLogAnalytics, CustomerSummary } from '@/types/order.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
+import { headerRightOptions } from '@/components/ui/headerRightOptions';
 import { iconSize, radius, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { getOrderScreenCustomer } from '@/services/order-service';
 import { needsConnectionLabel, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
@@ -68,8 +69,8 @@ function CustomerOrderScreenOnline() {
   const [deactivatedFor, setDeactivatedFor] = useState<string | undefined>(undefined);
   const businessDeactivated = deactivatedFor !== undefined && deactivatedFor === customerId;
   const [showItemCatalog, setShowItemCatalog] = useState(false);
-  const [catalogGrnFilter, setCatalogGrnFilter] = useState<{ id: string; number: string } | null>(null);
-  const [consumedAutoAddKey, setConsumedAutoAddKey] = useState<string | null>(null);
+  const [dismissedAutoAddKey, setDismissedAutoAddKey] = useState<string | null>(null);
+  const autoAddKey = customerId && addGrnId && addGrnNo ? `${customerId}:${addGrnId}:${addGrnNo}` : null;
   // The number of the open order, once it is read (an order that does not exist yet has none).
   const [orderNo, setOrderNo] = useState<string | undefined>(undefined);
   // The editor's pull to refresh, while it can be pulled.
@@ -85,14 +86,14 @@ function CustomerOrderScreenOnline() {
   const [changelogError, setChangelogError] = useState<string | undefined>(undefined);
 
   const handleOpenItemCatalog = useCallback(() => {
-    setCatalogGrnFilter(null);
+    if (autoAddKey) setDismissedAutoAddKey(autoAddKey);
     setShowItemCatalog(true);
-  }, []);
+  }, [autoAddKey]);
 
   const handleCloseItemCatalog = useCallback(() => {
+    if (autoAddKey) setDismissedAutoAddKey(autoAddKey);
     setShowItemCatalog(false);
-    setCatalogGrnFilter(null);
-  }, []);
+  }, [autoAddKey]);
 
   // Fetch changelog entries
   const fetchChangelog = useCallback(async (offset = 0) => {
@@ -196,20 +197,18 @@ function CustomerOrderScreenOnline() {
     fetchCustomerName();
   }, [signedIn, customerId, fetchCustomerName]);
 
-  const autoAddKey = customerId && addGrnId && addGrnNo ? `${customerId}:${addGrnId}:${addGrnNo}` : null;
-  if (
+  const autoOpenCatalog = Boolean(
     autoAddKey &&
-    consumedAutoAddKey !== autoAddKey &&
+    dismissedAutoAddKey !== autoAddKey &&
     !loading &&
     !businessDeleted &&
     !needsConnection &&
     addGrnId &&
     addGrnNo
-  ) {
-    setConsumedAutoAddKey(autoAddKey);
-    setCatalogGrnFilter({ id: addGrnId, number: addGrnNo });
-    setShowItemCatalog(true);
-  }
+  );
+  const effectiveShowItemCatalog = showItemCatalog || autoOpenCatalog;
+  const effectiveCatalogGrnFilter =
+    autoOpenCatalog && addGrnId && addGrnNo ? { id: addGrnId, number: addGrnNo } : null;
 
   if (!signedIn) {
     return null; // Will redirect in useEffect
@@ -249,8 +248,8 @@ function CustomerOrderScreenOnline() {
               ) : null}
             </View>
           ),
-        headerLeft: () => <HeaderBackButton />,
-        headerRight: () =>
+        ...headerBackOptions,
+        ...headerRightOptions(() =>
           loading ? null : (
             <View style={styles.headerActions}>
               <Pressable
@@ -276,7 +275,7 @@ function CustomerOrderScreenOnline() {
                 <Icon name="plus" size={iconSize.lg} color={businessDeleted || needsConnection ? t.text.disabled : t.brand.tint} />
               </Pressable>
             </View>
-          ),
+          )),
       }}
     />
   );
@@ -300,8 +299,8 @@ function CustomerOrderScreenOnline() {
           <OrderManagement
             customerId={customerId}
             customerName={customerName}
-            itemCatalogOpen={showItemCatalog}
-            catalogGrnFilter={catalogGrnFilter}
+            itemCatalogOpen={effectiveShowItemCatalog}
+            catalogGrnFilter={effectiveCatalogGrnFilter}
             onOpenItemCatalog={handleOpenItemCatalog}
             onCloseItemCatalog={handleCloseItemCatalog}
             staffView={staffView}

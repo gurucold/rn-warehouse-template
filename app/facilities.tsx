@@ -34,6 +34,8 @@ import {
   type MyFacility,
 } from '@/config/centralFacilities';
 import { beginFacilitySmsSignIn, consumeOpenOutcome, EARLIER_SESSION_TITLES, openFacility } from '@/config/openFacility';
+import { isKept, loadKept, subscribeKept } from '@/features/kept-facilities/keptIndex';
+import { useKeptFacilitiesOnFocus } from '@/features/kept-facilities/useKeptFacilitiesOnFocus';
 import { showAlert } from '@/utils/alert';
 import { formatMobile } from '@/utils/formatters';
 import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
@@ -67,6 +69,12 @@ export default function FacilitiesScreen() {
   const userId = central.user?.id ?? '';
   const [list, setList] = useState<MyFacility[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [, setKeptTick] = useState(0);
+  useKeptFacilitiesOnFocus();
+  useEffect(() => {
+    void loadKept();
+    return subscribeKept(() => setKeptTick(tick => tick + 1));
+  }, []);
   const opening = central.opening;
   // A facility that needs a newer app: its own screen over the list, until the person goes back.
   const [tooOld, setTooOld] = useState<AppTooOldInfo | null>(null);
@@ -217,6 +225,7 @@ export default function FacilitiesScreen() {
   const renderFacility = ({ item }: { item: MyFacility }) => {
     const view = FACILITY_STATUS_VIEW[item.gone ? 'unavailable' : item.status];
     const status = tr(view.label);
+    const kept = isKept(item.origin);
     const isOpening = opening === item.origin;
     // The other rows wait while one opens: dimmed and busy like the whole screen while signing out.
     const waitingRow = leaving || (opening !== null && !isOpening);
@@ -240,9 +249,13 @@ export default function FacilitiesScreen() {
         }}
         accessibilityRole="button"
         accessibilityLabel={
-          item.city
-            ? tr('central.facilities.cellLabelCity', { name: item.name, city: item.city, status })
-            : tr('central.facilities.cellLabel', { name: item.name, status })
+          kept
+            ? item.city
+              ? tr('central.facilities.keptA11yCity', { name: item.name, city: item.city, status })
+              : tr('central.facilities.keptA11y', { name: item.name, status })
+            : item.city
+              ? tr('central.facilities.cellLabelCity', { name: item.name, city: item.city, status })
+              : tr('central.facilities.cellLabel', { name: item.name, status })
         }
         accessibilityHint={tr('central.facilities.cellHint')}
         accessibilityState={{ busy: isOpening || waitingRow }}
@@ -254,6 +267,7 @@ export default function FacilitiesScreen() {
         <View style={styles.cellText}>
           <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
           {item.city ? <Text style={styles.city} numberOfLines={1}>{item.city}</Text> : null}
+          {kept ? <Text style={styles.keptNote} testID={`facility-kept-${item.origin}`}>{tr('central.facilities.keptNote')}</Text> : null}
           {isOpening ? <Text style={styles.city}>{tr('central.facilities.opening', { facility: item.name })}</Text> : null}
         </View>
         <View style={styles.cellEnd} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
@@ -411,6 +425,7 @@ const makeStyles = (t: ThemeTokens) => ({
   cellEnd: { flexShrink: 0 },
   name: { ...typography.headline, color: t.text.primary },
   city: { ...typography.subhead, color: t.text.secondary },
+  keptNote: { ...typography.footnote, color: t.text.secondary },
   separator: { height: 1, backgroundColor: t.border.divider, marginLeft: layout.marginCompact + layout.avatar.md + space.md },
   empty: { flex: 1, alignItems: 'center' as const, justifyContent: 'center' as const, padding: space.xxl, gap: space.sm },
   emptyTitle: { ...typography.title3, color: t.text.primary, textAlign: 'center' as const },

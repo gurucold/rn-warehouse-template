@@ -47,6 +47,8 @@ export function resetEnv() {
   env.appState = 'active';
   env.reachable = true;
   (AppState as unknown as { currentState: string }).currentState = 'active';
+  // Screen suites that call resetEnv() without bootPhone()/initUnsent() never start the work clock; unblock syncEngine immediately (initUnsent/startWorkClock clears this if called).
+  (require('@/features/unsent/workClock') as typeof import('@/features/unsent/workClock')).noteWorkClockFailed();
 }
 
 /** The phone loses or regains its connection; the app's listeners are told, as NetInfo does. */
@@ -98,7 +100,8 @@ export const mockFactories = {
       }),
     },
   }),
-  lan: () => ({ getLanStatus: () => ({ path: 'public', failure: null, lan: null }) }),
+  // setLanContext / getLanContext: a test that selects a server (saveOperatorServer) tells the transport; this phone has no LAN address.
+  lan: () => ({ getLanStatus: () => ({ path: 'public', failure: null, lan: null }), setLanContext: () => {}, getLanContext: () => null }),
 };
 
 /** Puts AppState under the test's control (the foreground or background of the app). */
@@ -115,7 +118,7 @@ export function controlAppState() {
  * The signed-in role is `role` ('staff' unless said: a copy load refuses an unknown role, 67f79a73), read by `signedInRole()`
  * from a minimal stand-in for `@/store`. Pass `null` to leave `@/store` real (the caller signs in through the real store).
  */
-export function bootPhone(role: string | null = 'staff') {
+export function bootPhone(role: string | null = 'staff', options?: { waitForWorkClock?: boolean }) {
   jest.resetModules();
   jest.doMock('expo-sqlite', mockFactories.sqlite, { virtual: true }); // main has no expo-sqlite until 4ab537c2
   jest.doMock('expo-secure-store', mockFactories.secureStore);
@@ -127,6 +130,9 @@ export function bootPhone(role: string | null = 'staff') {
   if (role !== null) jest.doMock('@/store', () => ({ store: { getState: () => ({ auth: { userProfile: { id: 'profile-1', role } } }) } }));
   else jest.dontMock('@/store');
   controlAppState();
+  if (!options?.waitForWorkClock) {
+    (require('@/features/unsent/workClock') as typeof import('@/features/unsent/workClock')).noteWorkClockFailed();
+  }
   return {
     engine: require('@/features/phone-copy/syncEngine') as typeof import('@/features/phone-copy/syncEngine'),
     syncStore: require('@/features/phone-copy/syncStore') as typeof import('@/features/phone-copy/syncStore'),

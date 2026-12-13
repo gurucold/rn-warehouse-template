@@ -21,6 +21,8 @@ interface ServerGrn {
   updatedAt?: string | null;
   invoice?: GRNInvoiceRef | null;
   firstDispatchDate?: string | null;
+  customerLocked?: boolean;
+  cancelledInvoiceCount?: number;
 }
 
 export type LoadedHeldGrnEdit =
@@ -48,7 +50,7 @@ const namedOf = (value: unknown): Named | null =>
     : null;
 
 /** What the server's read says locks the header of the GRN. */
-type HeaderLocks = Pick<ServerGrn, 'invoice' | 'grnInvoiced' | 'firstDispatchDate'>;
+type HeaderLocks = Pick<ServerGrn, 'invoice' | 'grnInvoiced' | 'firstDispatchDate' | 'customerLocked' | 'cancelledInvoiceCount'>;
 
 /**
  * The server's header with the held header changes written into it. A held change the server's lock now refuses is left out, where the
@@ -57,11 +59,15 @@ type HeaderLocks = Pick<ServerGrn, 'invoice' | 'grnInvoiced' | 'firstDispatchDat
 function applyHeader(body: GrnEditBody, header: GRNHeaderData, items: GRNItemData[], locks: Partial<HeaderLocks>): GRNHeaderData {
   const next: GRNHeaderData = { ...header };
   const changes = body.header ?? {};
-  // WH-571: an invoiced GRN keeps its date (GRN_DATE_LOCKED), and the form locks the date then: the server's date shows and is not sent.
-  if (changes.date && !locks.invoice) next.date = textOf(changes.date.to) || next.date;
-  // WH-571: a GRN with dispatches, invoices or order lines keeps its customer (GRN_CUSTOMER_LOCKED). The form's customer picker also sets
-  // the sender and lists no deactivated customer, so the server's customer could not always be put back: it shows and is not sent.
+  // WH-571 / WH-572: an invoiced GRN (live invoice or gr.invoiced) keeps its date (GRN_DATE_LOCKED), and the form locks the date then: the server's date shows and is not sent.
+  const dateLocked = !!locks.invoice || locks.grnInvoiced === true;
+  if (changes.date && !dateLocked) next.date = textOf(changes.date.to) || next.date;
+  // WH-571 / WH-572: a GRN with dispatches (even deleted), invoices (even cancelled or deleted) or non-deleted order lines keeps its
+  // customer (GRN_CUSTOMER_LOCKED). The form's customer picker also sets the sender and lists no deactivated customer, so the server's
+  // customer could not always be put back: it shows and is not sent.
   const customerLocked =
+    locks.customerLocked === true ||
+    (locks.cancelledInvoiceCount ?? 0) > 0 ||
     !!locks.invoice ||
     locks.grnInvoiced === true ||
     !!locks.firstDispatchDate ||
@@ -71,8 +77,11 @@ function applyHeader(body: GrnEditBody, header: GRNHeaderData, items: GRNItemDat
     next.customer_id = named?.id ?? '';
     next.customer_name = named?.name ?? '';
   }
-  // WH-571: choosing the customer also sets the sender, so a sender held with a customer change left out goes with it (the server's shows).
-  const senderDropped = !!changes.customer_id && customerLocked;
+  // WH-571 / WH-572: choosing the customer also sets the sender, so a sender held with a customer change that is actually dropped
+  // (because it differs from the server's customer on a locked GRN) goes with it (the server's shows). When the held customer already
+  // equals the server's, the server accepts the sender.
+  const senderDropped =
+    !!changes.customer_id && customerLocked && namedOf(changes.customer_id.to)?.id !== header.customer_id;
   if (changes.sender && !senderDropped) {
     const named = namedOf(changes.sender.to);
     next.sender_id = named?.id ?? '';

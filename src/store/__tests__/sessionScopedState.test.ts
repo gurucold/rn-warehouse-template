@@ -103,7 +103,7 @@ it('clears queries, autocomplete, every form draft, every list cache and shared 
     await AsyncStorage.setItem(`${prefix}_${scope}_all_20_0`, '{"data":[]}');
     await AsyncStorage.setItem(`${prefix}_legacy`, '{"data":[]}');
   }
-  await AsyncStorage.setItem('operator_server_v1', '{"origin":"https://warehouse.example.test"}');
+  await AsyncStorage.setItem('operator_server_v1', '{"origin":"https://warehouse.example.test","instanceId":"instance-a","displayName":"Example Cold Store","companyName":"Example Cold Store"}');
   await AsyncStorage.setItem('persist:root', '{}');
 
   await clearSessionScopedState(store.dispatch);
@@ -140,7 +140,7 @@ it('removes the recent-customer, recent-sender and recent-item lists of the ende
     ['recent_customers', '[]'],
     ['recent_senders_user-a', '[{"name":"Fictional Sender"}]'],
     ['session_recent_items_customer-1', '{"items":[{"gr_no":"A0010"}]}'],
-    ['operator_server_v1', '{"origin":"https://warehouse.example.test"}'],
+    ['operator_server_v1', '{"origin":"https://warehouse.example.test","instanceId":"instance-a","displayName":"Example Cold Store","companyName":"Example Cold Store"}'],
     ['app_language', 'gu'],
   ]);
   await clearSessionScopedState(store.dispatch);
@@ -164,7 +164,7 @@ it('removes the reports kept on the phone, with their index', async () => {
   jest.mocked(getSessionIdentity).mockResolvedValue({ origin: 'https://warehouse.example.test', instanceId: 'instance-a', subject: 'user-a' });
   const key = ['dispatch-activity', 'customer', 'customer-1', '2026-01-01', '2026-10-10'];
   await writeReportCache(key, { data: { dispatches: [{ disp_no: 'DD0003', customer_name: 'Fictional Traders' }] }, updatedAt: Date.now() });
-  await AsyncStorage.setItem('operator_server_v1', '{"origin":"https://warehouse.example.test"}');
+  await AsyncStorage.setItem('operator_server_v1', '{"origin":"https://warehouse.example.test","instanceId":"instance-a","displayName":"Example Cold Store","companyName":"Example Cold Store"}');
   expect(await readReportCache(key)).not.toBeNull();
   expect((await AsyncStorage.getAllKeys()).filter(stored => stored.startsWith(CACHE_PREFIXES.REPORT))).toHaveLength(2);
 

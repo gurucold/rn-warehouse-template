@@ -113,13 +113,15 @@ import { isCentralLoginConfigured } from '@/config/envConfig';
 import { getFacilityRelease } from '@/config/backendFeatures';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { restoreCentralSession, retryCentralRestoreIfNeeded } from '@/config/centralSession';
-import { leaveFacility, retryStaleFacilityCleanup } from '@/store/operatorSwitch';
+import { retryStaleFacilityCleanup } from '@/store/operatorSwitch';
 import { endSessionKeepingFacility } from '@/store/signInAgain';
 import { recordStoreUnreadableTry, resetStoreUnreadableTries } from '@/config/storeUnreadableTries';
-import { currentFacilityLabel, showFacilityCleanupFailed } from '@/features/account/useAccountActions';
 import { dropAllAlerts, showAlert } from '@/utils/alert';
 import { isNetworkError, isUpgradingAnswer } from '@/utils/serverText';
-import { onOperatorServerChange } from '@/config/operatorServer';
+import { loadOperatorServer, onOperatorServerChange } from '@/config/operatorServer';
+import { adoptSingleSlot } from '@/features/kept-facilities/adoptSingleSlot';
+import { reconcileKept, sweepKept } from '@/features/kept-facilities/keptFacilities';
+import { leaveForFacilities } from '@/features/kept-facilities/leaveForFacilities';
 import { applyNetReachability, installNetReachability } from '@/config/netReachability';
 import { installConnectionHistory, readConnectionSession } from '@/config/connectionHistory';
 import { startDailyLanCheck } from '@/config/lanCheck';
@@ -700,6 +702,7 @@ function BootstrapApp() {
   // change re-runs the bootstrap, which clears this flag.
   const [changingServer, setChangingServer] = useState(false);
   const bootstrapRun = useRef(0);
+  const keptStartupRef = useRef<Promise<void> | null>(null);
   const centralUnreadableRef = useRef(false);
   // True while the app's own screens are mounted: no splash and no full-screen state in their place.
   const appOpen = useRef(false);
@@ -708,7 +711,7 @@ function BootstrapApp() {
       isReady && !(needsSelection && !isCentralLoginConfigured()) && !appTooOld && !backendTooOld && configError === null;
   });
 
-  // The app came back with no answer from the server and the kept profile may no longer open it (WH-350, the 30-day
+  // The app came back with no answer from the server and the kept profile may no longer open it (WH-350, the 7-day
   // rule of src/config/offlineLimit.ts): the open screens, with their dialogs and sheets, give way to the screen a
   // start shows then. Nothing is signed out or erased; "Try again" runs the start again. Only for the roles that have
   // the phone copy: a customer account never opens offline and keeps today's behaviour.
@@ -770,6 +773,13 @@ function BootstrapApp() {
     installConnectionHistory();
 
     try {
+      keptStartupRef.current ??= (async () => {
+        await adoptSingleSlot(await loadOperatorServer());
+        await reconcileKept();
+        await sweepKept();
+      })().catch(() => undefined);
+      await keptStartupRef.current;
+
       let result;
       try {
         result = await verifySelectedOperator(() => run === bootstrapRun.current, async () => {
@@ -952,18 +962,8 @@ function BootstrapApp() {
   if (needsSelection && !centralLogin) return <OperatorServerSelection initial />;
 
   // Central login: leave the facility that cannot be used for My facilities. Nothing is revoked through a server that does not answer.
-  const leaveForFacilities = () => {
-    // Named before the call: the facility is no longer open when it ends.
-    const facility = currentFacilityLabel();
-    void leaveFacility(store.dispatch, { localOnly: true }).then(outcome => {
-      // The facility is left (or its cleanup is reported): the "Update the app" screen has done its part.
-      if (outcome !== 'busy') {
-        clearAppTooOld();
-        clearBackendTooOld();
-      }
-      if (outcome === 'busy') showAlert(translate('auth.server.busyTitle'), translate('central.leave.saveInFlight'));
-      else if (outcome === 'failed') showFacilityCleanupFailed(translate('central.leave.leftTitle', { facility }), facility);
-    });
+  const leaveBack = (keep: boolean) => {
+    void leaveForFacilities(store.dispatch, { keep });
   };
 
   if (appTooOld) {
@@ -975,7 +975,7 @@ function BootstrapApp() {
         {...appTooOld}
         onClose={
           centralLogin
-            ? leaveForFacilities
+            ? () => leaveBack(false)
             : () => setChangingServer(true)
         }
       />
@@ -987,7 +987,7 @@ function BootstrapApp() {
     return changingServer ? (
       <OperatorServerSelection initial onCancel={() => setChangingServer(false)} />
     ) : (
-      <BackendTooOldScreen onClose={centralLogin ? leaveForFacilities : () => setChangingServer(true)} />
+      <BackendTooOldScreen onClose={centralLogin ? () => leaveBack(false) : () => setChangingServer(true)} />
     );
   }
 
@@ -1022,7 +1022,7 @@ function BootstrapApp() {
           centralLogin
             ? // Central login: leave the facility that cannot be reached for My facilities.
               // Nothing is revoked through a server that does not answer.
-            leaveForFacilities
+              () => leaveBack(!storeUnreadable)
             : () => setChangingServer(true)
         }
       />

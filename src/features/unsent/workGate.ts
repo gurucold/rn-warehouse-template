@@ -1,24 +1,37 @@
 /**
- * What the unsent work stops (WH-301, product/tech/app-offline-unsent-work.md sections 5 and 6): new work at the 2-hour
- * limit, and sign-out, leaving or switching the facility and removing the account while anything is unsent. Reading and
- * search are never asked. With the offline feature off the 2-hour limit stops no work (nothing new can pile up), but
- * the account actions are still refused while anything is unsent.
+ * What the 2-hour record limit and unsent work stop (WH-301, updated WH-576): new recording at the 2-hour limit from
+ * the last finished sync (or with no copy and no connection), and sign-out, leaving or switching the facility and removing
+ * the account while anything is unsent. Reading and search are never asked. With the offline feature off the 2-hour limit
+ * stops no work, but the account actions are still refused while anything is unsent.
  */
+import { isWarehouseCopyRole } from '@/config/copyRoles';
 import { hasCapability } from '@/config/facilityCapabilities';
-import { getUnsentSummary, oldestUnsentAgeMs, ownUnsentCount } from './unsentStore';
+import { isCopyOffline } from '@/features/phone-copy/syncEngine';
+import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
+import { currentPersonRole } from './unsentRole';
+import { getUnsentSummary, ownUnsentCount } from './unsentStore';
 
-export type WorkGate = { ok: true } | { ok: false; count: number; oldestAgeMs: number | null };
+export type WorkGate = { ok: true } | { ok: false; count: number; unreadable: boolean };
 export type AccountGate = { ok: true } | { ok: false; count: number | null };
-export type RefusedAction = 'signOut' | 'leaveFacility' | 'switchFacility' | 'deleteAccount';
+export type RefusedAction = 'signOut' | 'leaveFacility' | 'removeFromPhone' | 'switchFacility' | 'deleteAccount';
 
 /** May a new record, change or edit be started (or saved)? */
 export function canStartWork(): WorkGate {
   if (!hasCapability('sync')) return { ok: true };
   const summary = getUnsentSummary();
-  if (!summary.limitReached) return { ok: true };
-  // Unreadable: the count is unknown, and the age cannot be told.
-  if (summary.unreadable) return { ok: false, count: 0, oldestAgeMs: null };
-  return { ok: false, count: summary.count, oldestAgeMs: oldestUnsentAgeMs() };
+  if (summary.unreadable) return { ok: false, count: 0, unreadable: true };
+  if (summary.limitReached) return { ok: false, count: summary.count, unreadable: false };
+  const sync = getSyncSnapshot();
+  const copyReady = sync.phase === 'ready' && sync.feature !== 'off';
+  if (
+    isWarehouseCopyRole(currentPersonRole()) &&
+    (sync.syncedTick ?? null) === null &&
+    !copyReady &&
+    isCopyOffline()
+  ) {
+    return { ok: false, count: summary.count, unreadable: false };
+  }
+  return { ok: true };
 }
 
 /** May the person sign out, leave or switch the facility, or remove the account? Unfinished forms never refuse (Product PQ1). */

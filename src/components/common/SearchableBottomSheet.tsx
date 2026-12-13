@@ -32,7 +32,7 @@ import React, {
   useMemo,
   useRef,
   useEffect,
-  ReactElement,
+  type ReactElement,
 } from 'react';
 import {
   View,
@@ -41,15 +41,14 @@ import {
   StyleSheet,
   ActivityIndicator,
   BackHandler,
-  ListRenderItem,
 } from 'react-native';
-import type { TextInputProps } from 'react-native';
+import type { ListRenderItem, TextInputProps } from 'react-native';
 import {
   BottomSheetModal,
   BottomSheetFlatList,
   BottomSheetTextInput,
   BottomSheetBackdrop,
-  BottomSheetBackdropProps,
+  type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { SHEET_A11Y, SHEET_BACKDROP_A11Y } from './sheetA11y';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -64,6 +63,7 @@ import { useAppSelector } from '@/store/hooks';
 import { normalizeDigits, t as tr } from '@/i18n';
 import { SheetSearchField } from './SheetSearchField';
 import { useModalSheet } from '@/hooks/useModalSheet';
+import { logger, loggableError } from '@/utils/logger';
 import type { TextInputRef } from '@/types/nativeRefs';
 
 // ============================================================================
@@ -149,7 +149,7 @@ export interface SearchableBottomSheetProps<T> {
 
 function useRecentItems<T extends { id: string }>(
   storageKey: string | undefined,
-  maxItems: number = 5,
+  maxItems = 5,
   userId: string | undefined
 ) {
   const [recentItems, setRecentItems] = React.useState<T[]>([]);
@@ -165,12 +165,12 @@ function useRecentItems<T extends { id: string }>(
     try {
       const stored = await AsyncStorage.getItem(scopedKey);
       if (stored) {
-        setRecentItems(JSON.parse(stored));
+        setRecentItems(JSON.parse(stored) as T[]);
       } else {
         setRecentItems([]);
       }
     } catch (error) {
-      console.error(`[SearchableBottomSheet] Failed to load recent items:`, error);
+      logger.error('[SearchableBottomSheet] Failed to load recent items:', loggableError(error));
     }
   }, [scopedKey]);
 
@@ -178,7 +178,7 @@ function useRecentItems<T extends { id: string }>(
     if (!scopedKey) return;
     try {
       const stored = await AsyncStorage.getItem(scopedKey);
-      let recent: T[] = stored ? JSON.parse(stored) : [];
+      let recent: T[] = stored ? (JSON.parse(stored) as T[]) : [];
 
       // Remove if already exists
       recent = recent.filter((r) => r.id !== item.id);
@@ -190,7 +190,7 @@ function useRecentItems<T extends { id: string }>(
       await AsyncStorage.setItem(scopedKey, JSON.stringify(recent));
       setRecentItems(recent);
     } catch (error) {
-      console.error(`[SearchableBottomSheet] Failed to save recent item:`, error);
+      logger.error('[SearchableBottomSheet] Failed to save recent item:', loggableError(error));
     }
   }, [scopedKey, maxItems]);
 
@@ -279,7 +279,7 @@ export function SearchableBottomSheet<T extends { id: string }>({
 
   // Snap points
   const snapPoints = useMemo(
-    () => customSnapPoints || ['60%', '95%'],
+    () => customSnapPoints ?? ['60%', '95%'],
     [customSnapPoints]
   );
 
@@ -328,12 +328,12 @@ export function SearchableBottomSheet<T extends { id: string }>({
   const handleItemSelect = useCallback(
     (item: T) => {
       if (recentItemsKey) {
-        saveToRecent(item);
+        void saveToRecent(item);
       }
       onSelect(item);
       if (!keepOpenOnSelect) sheet.dismiss();
     },
-    [onSelect, recentItemsKey, saveToRecent, keepOpenOnSelect]
+    [onSelect, recentItemsKey, saveToRecent, keepOpenOnSelect, sheet]
   );
 
   // Render recent items section
@@ -345,27 +345,31 @@ export function SearchableBottomSheet<T extends { id: string }>({
     return (
       <View style={dynamicStyles.recentSection}>
         <Text style={dynamicStyles.recentTitle} accessibilityRole="header">{tr('components.searchSheet.recent')}</Text>
-        {recentItems.map((item) => (
-          <React.Fragment key={keyExtractor(item)}>
-            {renderRecentItem ? (
-              renderRecentItem(item, handleItemSelect)
-            ) : (
-              <Pressable
-                style={({ pressed }) => [dynamicStyles.recentItem, pressed && dynamicStyles.recentItemPressed]}
-                onPress={() => handleItemSelect(item)}
-                accessibilityRole="button"
-                accessibilityLabel={tr('components.searchSheet.selectItem', { name: (item as T & { name?: string }).name || keyExtractor(item) })}
-              >
-                <View style={dynamicStyles.recentIcon}>
-                  <Icon name="clock-outline" size={iconSize.sm} color={t.icon.secondary} />
-                </View>
-                <Text style={dynamicStyles.recentName} numberOfLines={1}>
-                  {(item as T & { name?: string }).name || keyExtractor(item)}
-                </Text>
-              </Pressable>
-            )}
-          </React.Fragment>
-        ))}
+        {recentItems.map((item) => {
+          const itemName = (item as T & { name?: string }).name;
+          const itemLabel = itemName && itemName.length > 0 ? itemName : keyExtractor(item);
+          return (
+            <React.Fragment key={keyExtractor(item)}>
+              {renderRecentItem ? (
+                renderRecentItem(item, handleItemSelect)
+              ) : (
+                <Pressable
+                  style={({ pressed }) => [dynamicStyles.recentItem, pressed && dynamicStyles.recentItemPressed]}
+                  onPress={() => handleItemSelect(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('components.searchSheet.selectItem', { name: itemLabel })}
+                >
+                  <View style={dynamicStyles.recentIcon}>
+                    <Icon name="clock-outline" size={iconSize.sm} color={t.icon.secondary} />
+                  </View>
+                  <Text style={dynamicStyles.recentName} numberOfLines={1}>
+                    {itemLabel}
+                  </Text>
+                </Pressable>
+              )}
+            </React.Fragment>
+          );
+        })}
       </View>
     );
   }, [
@@ -417,7 +421,7 @@ export function SearchableBottomSheet<T extends { id: string }>({
             style={styles.emptyIcon}
           />
           <Text style={dynamicStyles.emptyText}>
-            {emptySearchText || tr('components.searchSheet.noMatch', { search: searchQuery })}
+            {emptySearchText && emptySearchText.length > 0 ? emptySearchText : tr('components.searchSheet.noMatch', { search: searchQuery })}
           </Text>
           {emptyAction ? null : <Text style={dynamicStyles.emptySubText}>{tr('components.searchSheet.noMatchHint')}</Text>}
           {emptyAction ? <Button type="secondary" onPress={emptyAction.onPress} testID="sheet-empty-action">{emptyAction.label}</Button> : null}
@@ -453,7 +457,7 @@ export function SearchableBottomSheet<T extends { id: string }>({
     emptyAction,
     emptyActionAfterSearchOnly,
     searchFailed,
-    searchErrorText,
+    failedText,
     performSearchNow,
     recentItems,
     renderRecentSection,
@@ -467,18 +471,22 @@ export function SearchableBottomSheet<T extends { id: string }>({
   useEffect(() => {
     if (!isVisible) scrolledRef.current = false;
   }, [isVisible]);
-  const shownResults = resultLimit ? results.slice(0, resultLimit) : results;
+  const shownResults = useMemo(
+    () => (resultLimit ? results.slice(0, resultLimit) : results),
+    [results, resultLimit]
+  );
   useEffect(() => {
-    if (!isVisible || scrollToKey === undefined || scrolledRef.current || searchQuery.length > 0 || shownResults.length === 0) return;
-    scrolledRef.current = true;
+    if (!isVisible || scrollToKey === undefined || scrolledRef.current || searchQuery.length > 0 || isLoading || shownResults.length === 0) return;
     const index = shownResults.findIndex((item) => keyExtractor(item) === scrollToKey);
     if (index <= 0) return;
     const handle = setTimeout(() => {
-      (listRef.current as unknown as { scrollToIndex: (p: { index: number; animated: boolean; viewPosition: number }) => void } | null)
-        ?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+      const list = listRef.current as unknown as { scrollToIndex: (p: { index: number; animated: boolean; viewPosition: number }) => void } | null;
+      if (!list) return;
+      scrolledRef.current = true;
+      list.scrollToIndex({ index, animated: false, viewPosition: 0 });
     }, 0);
     return () => clearTimeout(handle);
-  }, [isVisible, scrollToKey, searchQuery, shownResults, keyExtractor]);
+  }, [isVisible, scrollToKey, searchQuery, isLoading, shownResults, keyExtractor]);
   // Rows differ in height with the font scale: when the row is not measured yet, jump near it and try again.
   const handleScrollToIndexFailed = useCallback((info: { index: number; averageItemLength: number }) => {
     const list = listRef.current as unknown as {
@@ -499,7 +507,7 @@ export function SearchableBottomSheet<T extends { id: string }>({
   useEffect(() => {
     if (isVisible) {
       if (recentItemsKey) {
-        loadRecentItems();
+        void loadRecentItems();
       }
       sheet.present();
       setTimeout(() => {
@@ -508,7 +516,7 @@ export function SearchableBottomSheet<T extends { id: string }>({
     } else {
       sheet.dismiss();
     }
-  }, [isVisible, recentItemsKey, loadRecentItems]);
+  }, [isVisible, recentItemsKey, loadRecentItems, sheet]);
 
   // Android back closes the sheet before leaving the screen (style guide 15)
   useEffect(() => {
@@ -518,12 +526,12 @@ export function SearchableBottomSheet<T extends { id: string }>({
       return true;
     });
     return () => sub.remove();
-  }, [isVisible]);
+  }, [isVisible, sheet]);
 
   // Set initial search query if currentValue exists
   useEffect(() => {
     if (currentValue?.name && isVisible) {
-      performSearchNow(currentValue.name);
+      void performSearchNow(currentValue.name);
     }
   }, [currentValue, isVisible, performSearchNow]);
 
@@ -532,7 +540,9 @@ export function SearchableBottomSheet<T extends { id: string }>({
   // lands while the person types), the typed query is searched again instead of being wiped.
   const wasOpen = useRef(false);
   const typedQuery = useRef(searchQuery);
-  typedQuery.current = searchQuery;
+  useEffect(() => {
+    typedQuery.current = searchQuery;
+  }, [searchQuery]);
   useEffect(() => {
     const opening = isVisible && !wasOpen.current;
     wasOpen.current = isVisible;

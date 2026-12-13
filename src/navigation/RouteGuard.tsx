@@ -14,7 +14,7 @@
  * `GuardedScreen` keeps its spinner in place of the refused screen.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useNavigationContainerRef, useRouter, useSegments } from 'expo-router';
 import { useAppSelector } from '@/store/hooks';
@@ -23,6 +23,7 @@ import { t as translate } from '@/i18n';
 import { isCentralLoginConfigured } from '@/config/envConfig';
 import { useCentralState } from '@/hooks/useCentralState';
 import { useFacilityCapabilities } from '@/hooks/useCapability';
+import { isKeptOwnerSettled, isKeptPurging, subscribeKeptHold } from '@/features/kept-facilities/keptFacilities';
 import {
   CENTRAL_ROUTES,
   CENTRAL_SIGN_IN_ROUTES,
@@ -142,6 +143,19 @@ function useNavigationReady(): boolean {
 }
 
 /**
+ * True while a person is signed in to the association and the kept-facility owner check is running or has not yet
+ * settled in this run of the app (contract §5, §15.10).
+ */
+function useKeptHold(centralSignedIn: boolean | undefined): boolean {
+  const holding = useSyncExternalStore(
+    subscribeKeptHold,
+    () => isKeptPurging() || !isKeptOwnerSettled(),
+    () => true
+  );
+  return Boolean(centralSignedIn && holding);
+}
+
+/**
  * Sends the focused route to sign-in or home when it is not for this person. With central
  * login configured it also sends a person who is signed in nowhere to central sign-in, and
  * one who is signed in centrally but in no facility to My facilities.
@@ -155,9 +169,10 @@ export function useRootRouteGuard(authRestored: boolean): RouteDecision {
   const { isSignedIn, role, central, capabilities } = useRouteAuthState();
   const centralSignedIn = central?.signedIn;
   const facilitySms = central?.facilitySms;
+  const keptHold = useKeptHold(centralSignedIn);
   const navigationReady = useNavigationReady();
   const path = segments.join('/');
-  const decision: RouteDecision = authRestored
+  const decision: RouteDecision = authRestored && !keptHold
     ? decideRoute(segments, {
         isSignedIn,
         role,
@@ -336,6 +351,14 @@ const styles = StyleSheet.create({
 export function GuardedScreen({ routeName, children }: { routeName: string; children: React.ReactElement }) {
   const auth = useRouteAuthState();
   const t = useTokens();
+  const keptHold = useKeptHold(auth.central?.signedIn);
+  if (keptHold) {
+    return (
+      <View style={[styles.pending, { backgroundColor: t.background.base }]} testID="route-guard-pending">
+        <ActivityIndicator size="large" color={t.brand.tint} accessibilityLabel={translate('nav.loading')} />
+      </View>
+    );
+  }
   // A public screen is never hidden: the sign-in screen stays mounted under the code step
   // while the profile arrives, and only the focused route is ever navigated away from.
   const decision = decideRoute(routeName, auth);

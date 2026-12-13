@@ -289,6 +289,9 @@ function StatementBody({ customerId, customerName, canOpenLeft, onChangeCustomer
           asOf={data.as_of}
           lotsWithoutRate={data.lots_without_rate}
           unlinkedPaid={data.unlinked_paid_amount}
+          subtracted={data.subtracted}
+          takenOff={data.taken_off_amount}
+          advancePaid={data.advance_paid_amount}
           showAsOf={!kept}
         />
       ) : null}

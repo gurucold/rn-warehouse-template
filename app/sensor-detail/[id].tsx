@@ -31,7 +31,8 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { KeyValueCell } from '@/components/fiori/KeyValueCell';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
+import { headerRightOptions } from '@/components/ui/headerRightOptions';
 import { DetailSkeleton } from '@/components/skeletons/DetailSkeleton';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
@@ -571,8 +572,8 @@ const SensorDetailScreen: React.FC = () => {
             ) : null}
           </View>
         ),
-        headerLeft: () => <HeaderBackButton />,
-        headerRight: () =>
+        ...headerBackOptions,
+        ...headerRightOptions(() =>
           device ? (
             <View style={styles.headerActions}>
               <Pressable
@@ -589,7 +590,7 @@ const SensorDetailScreen: React.FC = () => {
                 </Button>
               ) : null}
             </View>
-          ) : null,
+          ) : null),
       }}
     />
   );

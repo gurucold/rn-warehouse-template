@@ -56,6 +56,23 @@ const items = () => rawRows<{ id: string; kind: string; state: string; body: str
 const bodyOf = (row: { body: string }) => JSON.parse(row.body);
 const listed = (phone: Phone) => phone.queue.listItems() as unknown as Promise<{ id: string; what: string; result: unknown }[]>;
 
+// WH-378: start() and the first save/send load bootUnsent() (which resets Jest's module registry and pulls in
+// phone-copy and unsent), lotChangeKind, lotChangeService and lazily @/store (via unsentRole) inside the first case's
+// 5 s timeout; a cold Babel transform cache pushed that past 5 s under load. Warm those transforms once here under
+// beforeAll's own timeout, then wipe the state so every case starts clean.
+beforeAll(async () => {
+  const phone = await bootUnsent();
+  require('@/features/unsent/lotChangeKind');
+  require('@/features/quick-change/lotChangeService');
+  // unsentRole loads @/store lazily inside a try/catch (it throws on react-redux ESM in Jest); trigger its transform once here.
+  try { require('@/store'); } catch { /* expected in Jest without a store mock */ }
+  await phone.store.initUnsent();
+  await eraseEverything();
+  resetEnv();
+  files.reset();
+  server.reset();
+}, 120_000);
+
 beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-11-26T09:00:00+05:30') }); resetEnv(); files.reset(); server.reset(); });
 afterEach(async () => { jest.useRealTimers(); await eraseEverything(); });
 

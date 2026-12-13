@@ -10,7 +10,7 @@ import { act, render, screen, userEvent } from '@testing-library/react-native';
 import CustomerOrderScreen from '../../../app/orders/[customerId]';
 import { router } from 'expo-router';
 
-const mockParams: { customerId?: string } = { customerId: 'customer-fictional-1' };
+const mockParams: { customerId?: string; openAddGrnId?: string; openAddGrnNo?: string } = { customerId: 'customer-fictional-1' };
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
   Stack: { Screen: (props: object) => { const { StackScreenMock } = require('@/tests/helpers/stackScreenMock'); return <StackScreenMock {...props} />; } },
@@ -31,7 +31,7 @@ jest.mock('@/components/ChangeLogBottomSheet', () => ({ __esModule: true, defaul
 jest.mock('@/services/change-log-service', () => ({ ChangeLogService: { getCustomerChangeLog: jest.fn() } }));
 
 // The editor is a stand-in that counts how often it is mounted and unmounted.
-const mockEditor = { mounts: 0, unmounts: 0, props: undefined as undefined | { customerId?: string; itemCatalogOpen?: boolean; staffView?: boolean; businessDeactivated?: boolean; businessRecordUnread?: boolean; onBusinessDeleted?: () => void; onOrderNumber?: (orderNo: string | undefined) => void } };
+const mockEditor = { mounts: 0, unmounts: 0, props: undefined as undefined | { customerId?: string; itemCatalogOpen?: boolean; catalogGrnFilter?: { id: string; number: string } | null; onOpenItemCatalog?: () => void; onCloseItemCatalog?: () => void; staffView?: boolean; businessDeactivated?: boolean; businessRecordUnread?: boolean; onBusinessDeleted?: () => void; onOrderNumber?: (orderNo: string | undefined) => void } };
 jest.mock('@/components/OrderManagement', () => {
   const ReactActual = jest.requireActual('react');
   return {
@@ -78,6 +78,8 @@ const plus = () => screen.getByRole('button', { name: 'Add items to order' });
 beforeEach(() => {
   mockState = signedInState();
   mockParams.customerId = 'customer-fictional-1';
+  delete mockParams.openAddGrnId;
+  delete mockParams.openAddGrnNo;
   mockEditor.mounts = 0;
   mockEditor.unmounts = 0;
   mockEditor.props = undefined;
@@ -267,4 +269,45 @@ it('shows the order number under "Order for …" once the editor has read the or
   mockParams.customerId = 'customer-fictional-2';
   await screen.rerender(<CustomerOrderScreen />);
   expect(numbers()).toHaveLength(0);
+});
+
+describe('auto-open catalog via autoAddKey (WH-527)', () => {
+  it('auto-opens with grnFilter without setState-during-render warning, stays closed after dismiss, and re-opens only when autoAddKey changes', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockParams.openAddGrnId = 'grn-1';
+      mockParams.openAddGrnNo = 'A001';
+      await render(<CustomerOrderScreen />);
+
+      expect(mockEditor.props?.itemCatalogOpen).toBe(true);
+      expect(mockEditor.props?.catalogGrnFilter).toEqual({ id: 'grn-1', number: 'A001' });
+
+      // Dismissing closes the catalog and does not re-open on subsequent renders with the same autoAddKey.
+      await act(async () => { mockEditor.props?.onCloseItemCatalog?.(); });
+      expect(mockEditor.props?.itemCatalogOpen).toBe(false);
+      expect(mockEditor.props?.catalogGrnFilter).toBeNull();
+
+      mockState = { ...mockState, auth: { ...mockState.auth, userProfile: { ...mockState.auth.userProfile } } };
+      await screen.rerender(<CustomerOrderScreen />);
+      expect(mockEditor.props?.itemCatalogOpen).toBe(false);
+      expect(mockEditor.props?.catalogGrnFilter).toBeNull();
+
+      // Opening via "+" opens the full catalog (no grnFilter) and closing stays closed.
+      await userEvent.setup({ delay: 0 }).press(plus());
+      expect(mockEditor.props?.itemCatalogOpen).toBe(true);
+      expect(mockEditor.props?.catalogGrnFilter).toBeNull();
+      await act(async () => { mockEditor.props?.onCloseItemCatalog?.(); });
+      expect(mockEditor.props?.itemCatalogOpen).toBe(false);
+
+      // Changing autoAddKey auto-opens the catalog again for the new GRN.
+      mockParams.openAddGrnId = 'grn-2';
+      mockParams.openAddGrnNo = 'A002';
+      await screen.rerender(<CustomerOrderScreen />);
+      expect(mockEditor.props?.itemCatalogOpen).toBe(true);
+      expect(mockEditor.props?.catalogGrnFilter).toEqual({ id: 'grn-2', number: 'A002' });
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });

@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/Button';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { iconSize, layout, space, typography, type ThemeTokens } from '@/theme/tokens';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { getItemPriceHistory, PRICE_HISTORY_PAGE_SIZE } from '@/services/item-pricing-service';
@@ -247,7 +247,7 @@ const ItemPriceHistoryScreen: React.FC = () => {
             {title}
           </Text>
         ),
-        headerLeft: () => <HeaderBackButton />,
+        ...headerBackOptions,
       }}
     />
   );

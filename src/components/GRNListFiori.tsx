@@ -938,7 +938,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
   const handleEdit = useCallback((group: GRNGroupData) => {
     if (!group?.grnId) return;
-    // The 2-hour rule: no new change while old work is unsent (WH-301).
+    // The 2-hour record limit (WH-576).
     if (refuseAtLimit()) return;
     router.push(`/grn-edit/${group.grnId}/step1`);
   }, []);

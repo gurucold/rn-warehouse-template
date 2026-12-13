@@ -74,6 +74,38 @@ describe('getCustomerActivityDetail (customer-activity-service.ts)', () => {
     expect(data.recent_dispatches[2].can_open).toBeUndefined();
     expect('can_open' in data.recent_dispatches[2]).toBe(false);
   });
+
+  it('safely normalizes malformed and partial recent_dispatches entries (WH-559)', async () => {
+    rpc.mockResolvedValue({
+      error: null,
+      data: {
+        success: true,
+        recent_dispatches: [
+          null,
+          'bad',
+          {
+            dispatch_id: 123,
+            dispatch_no: null,
+            dispatch_date: 42,
+            total_qty: '5',
+            supervisor_name: 99,
+            packaging: 7,
+            can_open: 'yes',
+          },
+        ],
+      },
+    });
+
+    const result = await getCustomerActivityDetail({ customerId: CUSTOMER, ...RANGE });
+    expect(result.success).toBe(true);
+    const rows = dataOf(result).recent_dispatches;
+    expect(rows).toEqual([
+      { dispatch_id: '', dispatch_no: '', dispatch_date: '', total_qty: 0, supervisor_name: '', packaging: undefined },
+      { dispatch_id: '', dispatch_no: '', dispatch_date: '', total_qty: 0, supervisor_name: '', packaging: undefined },
+      { dispatch_id: '', dispatch_no: '', dispatch_date: '', total_qty: 0, supervisor_name: '', packaging: undefined },
+    ]);
+    rows.forEach((row) => expect('can_open' in row).toBe(false));
+  });
 });
 
 describe('getCustomerDispatchActivity (dispatch-activity-service.ts)', () => {
@@ -105,5 +137,56 @@ describe('getCustomerDispatchActivity (dispatch-activity-service.ts)', () => {
     expect(items[1].can_open_grn).toBe(true);
     expect(items[2].can_open_grn).toBeUndefined();
     expect('can_open_grn' in items[2]).toBe(false);
+  });
+
+  it('safely normalizes malformed and partial dispatch items entries (WH-560)', async () => {
+    rpc.mockResolvedValue({
+      error: null,
+      data: {
+        success: true,
+        summary: { total_dispatches: 1, total_quantity: 0 },
+        dispatches: [
+          {
+            disp_id: 'd1',
+            disp_no: 'D1',
+            disp_date: '2026-10-05',
+            total_qty: 0,
+            items: [
+              null,
+              42,
+              {
+                item_name: 123,
+                qty: '4',
+                source_grn: null,
+                source_grn_id: 99,
+                weight: '10',
+                orig_qty: '20',
+                package_mark: 5,
+                rack: false,
+                packaging: 8,
+                can_open_grn: 'no',
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const result = await getCustomerDispatchActivity({ customerId: CUSTOMER, ...RANGE });
+    expect(result.success).toBe(true);
+    const items = dataOf(result).dispatches[0].items;
+    const emptyNormalized = {
+      item_name: '',
+      qty: 0,
+      source_grn: '',
+      source_grn_id: undefined,
+      weight: undefined,
+      orig_qty: undefined,
+      package_mark: undefined,
+      rack: undefined,
+      packaging: undefined,
+    };
+    expect(items).toEqual([emptyNormalized, emptyNormalized, emptyNormalized]);
+    items.forEach((item) => expect('can_open_grn' in item).toBe(false));
   });
 });

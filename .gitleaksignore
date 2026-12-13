@@ -1,1 +1,5 @@
 # No history-keyed exemptions; the tree starts fresh at v0.3.0.
+# Non-secret AsyncStorage key name 'kept_facilities_v1' in pre-squash WH-543 commits (HEAD lines carry gitleaks:allow).
+3fcf01c42cf34fbf1e5e3d9a25c87a6a386a22ce:src/features/kept-facilities/keptIndex.ts:generic-api-key:9
+293b717bef619226b5308840c9eb381396c582a8:src/features/kept-facilities/__tests__/keptIndex.test.ts:generic-api-key:9
+4cfd1fb296a4f7878fc2fb23f3ed9a2936a27310:src/navigation/__tests__/RouteGuardKeptHold.test.tsx:generic-api-key:114

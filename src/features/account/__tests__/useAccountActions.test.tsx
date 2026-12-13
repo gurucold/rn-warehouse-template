@@ -13,6 +13,7 @@ import { act, render as renderScreen, screen } from '@testing-library/react-nati
 import { router } from 'expo-router';
 import { signOutPhoneWithMessages, useAccountActions } from '../useAccountActions';
 import { leaveFacility } from '@/store/operatorSwitch';
+import { switchKeepingFacility } from '@/features/kept-facilities/keptFacilities';
 import { deleteFacilityAccount, signOutEverywhere } from '@/store/centralSignOut';
 import { deleteAccount, logout } from '@/store/slices/authSlice';
 import { getCentralState, resetCentralStateForTests, setCentralState } from '@/config/centralState';
@@ -44,6 +45,7 @@ jest.mock('@/config/operatorServer', () => ({
   }),
 }));
 jest.mock('@/store/operatorSwitch', () => ({ leaveFacility: jest.fn(async () => 'left') }));
+jest.mock('@/features/kept-facilities/keptFacilities', () => ({ switchKeepingFacility: jest.fn(async () => 'left') }));
 jest.mock('@/store/centralSignOut', () => ({
   deleteFacilityAccount: jest.fn(async () => 'left'),
   signOutEverywhere: jest.fn(async () => ({ ok: true })),
@@ -94,6 +96,7 @@ beforeEach(() => {
   resetCentralStateForTests();
   setCentralState({ status: 'signedIn', user: { id: 'asha', phoneNumber: '919000000001', name: null, createdAt: '' } });
   jest.mocked(leaveFacility).mockResolvedValue('left');
+  jest.mocked(switchKeepingFacility).mockResolvedValue('left');
   jest.mocked(signOutEverywhere).mockResolvedValue({ ok: true });
   jest.mocked(deleteFacilityAccount).mockResolvedValue('left');
 });
@@ -143,20 +146,26 @@ describe('without central login', () => {
 });
 
 describe('central login, signed in to the association', () => {
-  it('offers "Switch facility" with the name and "Sign out of this phone"', async () => {
+  it('offers "Switch facility" with the name, "Remove from this phone" and "Sign out of this phone"', async () => {
     await render();
     expect(hook.mode).toBe('central');
     expect(hook.facilityName).toBe('North Cold Store');
-    expect(ids()).toEqual(['leaveFacility', 'signOutPhone']);
+    expect(ids()).toEqual(['leaveFacility', 'removeFromPhone', 'signOutPhone']);
     expect(hook.actions[0]).toMatchObject({
       label: 'Switch facility',
       subtitle:
-        'Go back to My facilities to open another one. North Cold Store stays in your list; its records are removed from this phone until you open it again.',
+        "Go back to My facilities to open another one. North Cold Store's records stay on this phone.",
       destructive: false,
     });
     expect(hook.actions[1]).toMatchObject({
+      label: 'Remove from this phone',
+      subtitle:
+        "Removes North Cold Store's records from this phone and goes back to My facilities. It stays in your list.",
+      destructive: false,
+    });
+    expect(hook.actions[2]).toMatchObject({
       label: 'Sign out of this phone',
-      subtitle: 'Ends your association sign-in and this facility on this phone.',
+      subtitle: "Ends your association sign-in and removes every facility's records from this phone.",
       destructive: false,
     });
   });
@@ -168,13 +177,13 @@ describe('central login, signed in to the association', () => {
       visible: true,
       title: 'Switch facility?',
       message:
-        "North Cold Store's records are removed from this phone. Opening it again from My facilities needs a connection and loads them again. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
+        "North Cold Store's records stay on this phone, and are removed if you don't open it for 30 days. Unsaved dispatch and invoice forms are discarded; an unfinished GRN is kept.",
       confirmText: 'Switch',
     });
-    expect(leaveFacility).not.toHaveBeenCalled();
+    expect(switchKeepingFacility).not.toHaveBeenCalled();
     // The leaving count is held while the leave runs (the strip and the refusals read it), and released after.
     let leavingDuring = -1;
-    jest.mocked(leaveFacility).mockImplementationOnce(async () => {
+    jest.mocked(switchKeepingFacility).mockImplementationOnce(async () => {
       leavingDuring = getCentralState().leaving;
       return 'left';
     });
@@ -182,7 +191,8 @@ describe('central login, signed in to the association', () => {
     await act(async () => hook.dialog.onConfirm());
     expect(leavingDuring).toBe(1);
     expect(getCentralState().leaving).toBe(0);
-    expect(leaveFacility).toHaveBeenCalledWith(mockDispatch);
+    expect(switchKeepingFacility).toHaveBeenCalledWith(mockDispatch);
+    expect(leaveFacility).not.toHaveBeenCalled();
     expect(signOutEverywhere).not.toHaveBeenCalled();
     expect(logout).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
@@ -193,9 +203,9 @@ describe('central login, signed in to the association', () => {
 
   it.each([
     ['busy', ['Operation in progress', 'A save is still being sent. Wait a few seconds, then try again.']],
-    ['failed', ['Closed North Cold Store', "Some of North Cold Store's data couldn't be removed from this phone. Restart the app before someone else uses it."]],
+    ['cleanupFailed', ['Closed North Cold Store', "Some of North Cold Store's data couldn't be removed from this phone. Restart the app before someone else uses it."]],
   ] as const)('says why leaving did not happen (%s)', async (outcome, alert) => {
-    jest.mocked(leaveFacility).mockResolvedValue(outcome);
+    jest.mocked(switchKeepingFacility).mockResolvedValue(outcome);
     await render();
     await confirmAction('leaveFacility');
     expect(alerts()).toEqual([alert]);
@@ -204,7 +214,7 @@ describe('central login, signed in to the association', () => {
 
   it('is busy while the action runs: the dialog cannot be closed, then closes', async () => {
     let finish!: (value: 'left') => void;
-    jest.mocked(leaveFacility).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    jest.mocked(switchKeepingFacility).mockReturnValue(new Promise(resolve => { finish = resolve; }));
     await render();
     await act(() => hook.request('leaveFacility'));
     expect(hook.dialog.busy).toBe(false);
@@ -214,17 +224,17 @@ describe('central login, signed in to the association', () => {
     expect(hook.dialog.visible).toBe(true);
     // A second tap while it runs does not start a second leave.
     await act(() => { hook.dialog.onConfirm(); });
-    expect(leaveFacility).toHaveBeenCalledTimes(1);
+    expect(switchKeepingFacility).toHaveBeenCalledTimes(1);
     await act(async () => finish('left'));
     expect(hook.dialog.busy).toBe(false);
     expect(hook.dialog.visible).toBe(false);
   });
 
   it.each([
-    ['leaveFacility', () => leaveFacility],
+    ['leaveFacility', () => switchKeepingFacility],
     ['signOutPhone', () => signOutEverywhere],
   ] as const)('two taps on %s before the next draw run it once', async (id, called) => {
-    jest.mocked(leaveFacility).mockReturnValue(new Promise(() => {}));
+    jest.mocked(switchKeepingFacility).mockReturnValue(new Promise(() => {}));
     jest.mocked(signOutEverywhere).mockReturnValue(new Promise(() => {}));
     await render();
     await act(() => hook.request(id));
@@ -270,12 +280,12 @@ describe('central login, signed in to the association', () => {
     expect(alerts()).toEqual([['Signed out', "Some of North Cold Store's data couldn't be removed from this phone. Restart the app before someone else uses it."]]);
   });
 
-  it('keeps the same two actions for a facility opened with its own SMS sign-in', async () => {
+  it('keeps the same three actions for a facility opened with its own SMS sign-in', async () => {
     setCentralState({ facilitySmsOrigin: 'https://north-cold.example.test' });
     await render();
-    expect(ids()).toEqual(['leaveFacility', 'signOutPhone']);
+    expect(ids()).toEqual(['leaveFacility', 'removeFromPhone', 'signOutPhone']);
     await confirmAction('leaveFacility');
-    expect(leaveFacility).toHaveBeenCalledWith(mockDispatch);
+    expect(switchKeepingFacility).toHaveBeenCalledWith(mockDispatch);
     expect(signOutEverywhere).not.toHaveBeenCalled();
   });
 });

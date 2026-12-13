@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { FormSaveBar } from '@/components/ui/FormSaveBar';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useAppSelector } from '@/store/hooks';
 import { useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
@@ -80,7 +80,7 @@ export default function RackPresetsScreen() {
 
   const header = (
     <Stack.Screen
-      options={{ title: tr('settings.rackPresets.title'), headerShown: true, headerTitleAlign: 'center', headerLeft: () => <HeaderBackButton /> }}
+      options={{ title: tr('settings.rackPresets.title'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }}
     />
   );
 

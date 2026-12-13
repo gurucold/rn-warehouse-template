@@ -19,6 +19,7 @@ import { noteRpcSupport } from '@/config/facilityRpcSupport';
 import { captureMessage } from '@/config/sentryConfig';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
+import { workTickWhenStarted } from '@/features/unsent/workClock';
 import { applyChanges, finishReload, stageRows, writeRows } from './applyBatch';
 import { compareChecksums } from './checksums';
 import { forgetCopyChanges, noteCopyChange, publishCopyChanges } from './copyChanges';
@@ -248,6 +249,13 @@ function noteStorage(db: CopyDriver, writeWorked: boolean): void {
 /** Enough of the copy is on the phone to be read: all of it (the first load is one pass, WH-381). */
 const isReadablePhase = (phase: CopyPhase): boolean => phase === 'ready';
 
+/** Reads a stored work-clock tick from the copy's meta; 0 is a valid tick, null for missing or invalid values. */
+export function parseTick(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
 /**
  * What the open copy holds. A readable copy, or any copy without a connection, is the bar's state at once; otherwise
  * a load is about to run, and the bar waits for it (never "not ready" for the moment before it begins).
@@ -256,7 +264,8 @@ async function publishFromMeta(db: CopyDriver, offline: boolean): Promise<void> 
   const phase = await phaseOf(db);
   const format = Number(await meta(db, 'format'));
   const kind = storedCopyKind(await meta(db, 'kind'), format > 0);
-  const patch: Partial<SyncSnapshot> = { phase, asOf: await meta(db, 'as_of'), format: format || undefined, kind, copyOpen: true };
+  const syncedTick = parseTick(await meta(db, 'synced_tick'));
+  const patch: Partial<SyncSnapshot> = { phase, asOf: await meta(db, 'as_of'), syncedTick, format: format || undefined, kind, copyOpen: true };
   if (phase !== 'empty' && SYNC_FORMATS.includes(format) && getSyncSnapshot().feature !== 'off') patch.feature = 'on';
   if (isReadablePhase(phase) || offline) patch.pending = false;
   publish(patch);
@@ -305,7 +314,7 @@ async function startLoad(run: Run): Promise<void> {
     await setMeta(tx, 'phase', 'stage1');
     if (entities.length) await setMeta(tx, 'load_cursor', JSON.stringify({ entity: entities[0], after: null }));
   });
-  publish({ feature: 'on', phase: 'stage1', asOf: start.asOf, format: start.format, kind });
+  publish({ feature: 'on', phase: 'stage1', asOf: start.asOf, syncedTick: null, format: start.format, kind });
 }
 
 async function fetchPage(run: Run, cursor: Cursor): Promise<SyncPage> {
@@ -456,7 +465,7 @@ async function reloadAll(run: Run, reason: string): Promise<void> {
   }
   await guard(run);
   run.db = await replaceWithEmptyCopy(run.scope);
-  publish({ phase: 'empty', asOf: null, current: false });
+  publish({ phase: 'empty', asOf: null, syncedTick: null, current: false });
 }
 
 // ---------- changes (contract 6.3) ----------
@@ -469,6 +478,7 @@ async function reloadAll(run: Run, reason: string): Promise<void> {
 async function finishCatchUp(run: Run, page: SyncChanges, staged: boolean, loadDone: boolean): Promise<void> {
   const touched = new Set<EntityName>();
   const whole: { format?: number } = {};
+  const tick = await workTickWhenStarted();
   await write(run, async tx => {
     for (let after = 0; staged; ) {
       // One step at a time: memory holds one page.
@@ -498,6 +508,7 @@ async function finishCatchUp(run: Run, page: SyncChanges, staged: boolean, loadD
     for (const entity of await applyChanges(tx, page.changes, true)) touched.add(entity);
     await setMeta(tx, 'position', page.position);
     await setMeta(tx, 'as_of', page.asOf);
+    if (tick !== null) await setMeta(tx, 'synced_tick', String(tick));
     if (staged) {
       await tx.run('DELETE FROM stage_changes');
       await deleteMeta(tx, 'catchup');
@@ -507,12 +518,13 @@ async function finishCatchUp(run: Run, page: SyncChanges, staged: boolean, loadD
       await deleteMeta(tx, 'load_done');
     }
   });
+  const syncedTick = tick ?? parseTick(await meta(run.db, 'synced_tick'));
   if (loadDone) {
-    publish({ phase: 'ready' });
+    publish({ phase: 'ready', syncedTick });
     for (const entity of entityList(await meta(run.db, 'entities'))) touched.add(entity);
   }
   noteCopyChange(touched);
-  publish({ asOf: page.asOf, ...(whole.format !== undefined ? { format: whole.format } : {}) });
+  publish({ asOf: page.asOf, syncedTick, ...(whole.format !== undefined ? { format: whole.format } : {}) });
 }
 
 async function hasStagedReload(db: CopyDriver): Promise<boolean> {
@@ -616,7 +628,7 @@ async function work(run: Run): Promise<void> {
     await guard(run);
     run.db = await replaceWithEmptyCopy(run.scope);
     // Said together with the load that follows, so the bar never reads "not ready" in between.
-    publish({ phase: 'empty', asOf: null, current: false, running: 'first-load', pending: false });
+    publish({ phase: 'empty', asOf: null, syncedTick: null, current: false, running: 'first-load', pending: false });
   }
   for (let round = 0; ; round += 1) {
     if (round >= 4) throw new SyncFailedError('too many restarts');
@@ -630,7 +642,7 @@ async function work(run: Run): Promise<void> {
     } catch (error) {
       if (error instanceof RestartLoadError) {
         await write(run, clearData);
-        publish({ phase: 'empty', asOf: null });
+        publish({ phase: 'empty', asOf: null, syncedTick: null });
         continue;
       }
       if (error instanceof ReloadAllError) {
@@ -908,10 +920,10 @@ export async function syncNow(trigger: SyncTrigger): Promise<SyncOutcome> {
 /** The access change is told once every listener has read what it needed; a failed read is tried after the next run. */
 async function tellAccessChanged(): Promise<void> {
   engine.accessChangeOwed = false;
-  const epoch = engine.epoch;
   const generation = getSessionGeneration();
   // A session that ended while a listener ran owes nothing: the next one reads its own profile at sign-in.
-  const sameSession = () => epoch === engine.epoch && generation === getSessionGeneration();
+  // Backgrounding only stops the copy (advancing engine.epoch) within the same session, so keep the retry (WH-565).
+  const sameSession = () => generation === getSessionGeneration();
   for (const listener of [...engine.accessListeners]) {
     try {
       if (!(await listener()) && sameSession()) engine.accessChangeOwed = true;

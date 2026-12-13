@@ -16,8 +16,9 @@ import type { ThemeTokens } from '@/theme/tokens';
 import type { DispatchItemData, OrderLotAsk } from '@/types/dispatch.types';
 import {
   ItemsSummaryBottomSheet as GenericItemsSummaryBottomSheet,
-  TotalBadge,
+  type TotalBadge,
 } from '@/components/common/ItemsSummaryBottomSheet';
+import { countUniqueDispatchGrns } from '@/features/dispatch/utils/grnIdentity';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatNumber, formatWeightEach } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
@@ -264,7 +265,7 @@ export const ItemsSummaryBottomSheet: React.FC<DispatchItemsSummaryBottomSheetPr
   // of one bag, and total weights are not shown (style guide 12.3).
   const getTotals = useCallback((itemsList: DispatchItemData[]): TotalBadge[] => {
     const totalQuantity = itemsList.reduce((sum, item) => sum + item.disp_quantity, 0);
-    const uniqueGRNs = new Set(itemsList.map((item) => item.grns_gr_no)).size;
+    const uniqueGRNs = countUniqueDispatchGrns(itemsList);
 
     return [
       {

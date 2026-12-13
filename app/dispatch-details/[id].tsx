@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router, Stack } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
+import { headerBackOptions } from '@/components/ui/headerBackOptions';
 import { DocumentCardTop } from '@/components/common/DocumentCardTop';
 import { DocumentContent } from '@/components/common/DocumentContent';
 import { usePageRefresh } from '@/components/common/documentRefresh';
@@ -465,7 +465,7 @@ function DispatchDetailScreenOnline() {
             title: !loading && !error ? tr('dispatch.details.notFoundTitle') : tr('common.dispatch'),
             // Options merge: the loaded page's two-line title must not stay when a later read ends here.
             headerTitle: undefined,
-            headerLeft: () => <HeaderBackButton />,
+            ...headerBackOptions,
             headerShown: true,
             headerStyle: { backgroundColor: t.surface.header },
             headerShadowVisible: false,

@@ -44,7 +44,7 @@ jest.mock('@/features/grn/services/grnFormService', () => ({ createGRN: () => ne
 let mockNumbering: unknown = null;
 jest.mock('@/features/phone-copy/copyQueries', () => ({ readSetting: async () => mockNumbering }));
 jest.mock('@/config/lanSigner', () => ({ sha256Hex: () => new Promise(() => undefined) }));
-jest.mock('@/features/phone-copy/copyDb', () => ({ currentCopy: () => ({}), setBeforeErase: () => undefined }));
+jest.mock('@/features/phone-copy/copyDb', () => ({ currentCopy: () => ({}), currentCopyScope: () => mockScope, setBeforeErase: () => undefined }));
 jest.mock('@/features/phone-copy/photoFolder', () => ({ photoDirectory: () => ({ exists: true }), erasePhotoFolder: async () => undefined }));
 jest.mock('@/config/facilityCapabilities', () => ({ hasCapability: () => true }));
 jest.mock('@/utils/alert', () => ({ askAlert: jest.fn(async () => 'continue'), showAlert: jest.fn() }));

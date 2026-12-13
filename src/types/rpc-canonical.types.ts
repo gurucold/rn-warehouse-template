@@ -300,6 +300,8 @@ export interface RpcGrnInvoicesSummary {
   can_create_invoice?: boolean;
   /** Migration 175 (WH-139): one full number per invoice, in the order of `invoice_numbers`; absent on an older server. */
   invoice_labels?: string[];
+  /** Number of cancelled invoices on this GRN; absent on an older server. */
+  cancelled_count?: number;
 }
 
 /**
@@ -381,6 +383,8 @@ export interface RpcGrnDetails {
   note: string | null;
   gr_image_url: string | null;
   invoiced: boolean;
+  /** WH-572: server-side customer lock matching update_grn (any dispatch_trl, any invoice incl. cancelled/deleted, or non-deleted orders). Absent on an older server. */
+  customer_locked?: boolean;
   /** Migration 191 (WH-180): imported from the previous system, so read-only. Absent on an older server. */
   imported?: boolean;
   /** Migration 245 (WH-385): photos taken with this GRN that could not be sent. Absent on an older server. */
@@ -602,6 +606,8 @@ export interface RpcDispatchInvoicesSummary {
   invoice_numbers?: number[];
   /** Migration 175 (WH-139): one full number per invoice, in the order of `invoice_numbers`; absent on an older server. */
   invoice_labels?: string[];
+  /** Number of cancelled invoices on this GRN; absent on an older server. */
+  cancelled_count?: number;
 }
 
 /**

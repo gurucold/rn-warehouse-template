@@ -143,7 +143,6 @@ jest.mock('@/config/supabaseConfig', () => {
 jest.mock('expo-image-manipulator', () => ({ SaveFormat: { WEBP: 'webp', JPEG: 'jpeg' }, manipulateAsync: jest.fn() }));
 jest.mock('expo-file-system', () => ({ File: jest.fn() }));
 jest.mock('expo-image-picker', () => ({}));
-jest.mock('@react-native-async-storage/async-storage', () => ({}));
 jest.mock('expo-crypto', () => {
   const { createHash, randomUUID } = jest.requireActual('node:crypto');
   return {
@@ -642,11 +641,25 @@ describe('WH-570: a held change the server\'s lock now refuses is left out of th
 describe('WH-571: a held header change the server\'s lock now refuses is left out of the Correct form and of the accept', () => {
   const SENDER = { id: '88888888-2222-4333-8444-000000000001', name: 'Sender Two' };
   const RACK = { [LOT1]: { rack: { from: 'D-4', to: 'C-2' } } };
-  type Lock = { invoice?: { id: string; invNo: string } | null; grnInvoiced?: boolean; firstDispatchDate?: string | null; lotLocks?: Record<string, unknown> };
+  type Lock = {
+    invoice?: { id: string; invNo: string } | null;
+    grnInvoiced?: boolean;
+    firstDispatchDate?: string | null;
+    customerLocked?: boolean;
+    cancelledInvoiceCount?: number;
+    lotLocks?: Record<string, unknown>;
+  };
   const dispatchedLot = { dispatched: true, dispatchedQty: 3, hasHistory: true, invoiced: false, onOrder: false };
   /** The server's GRN with the given locks, and a held body of the given header changes plus a rack change on the first lot. */
   const hold = (header: Record<string, unknown>, lock: Lock = {}, lots: Record<string, unknown> = RACK) => {
-    const server = { ...serverGrn(), invoice: lock.invoice ?? null, grnInvoiced: lock.grnInvoiced ?? false, firstDispatchDate: lock.firstDispatchDate ?? null };
+    const server = {
+      ...serverGrn(),
+      invoice: lock.invoice ?? null,
+      grnInvoiced: lock.grnInvoiced ?? false,
+      firstDispatchDate: lock.firstDispatchDate ?? null,
+      ...(lock.customerLocked !== undefined ? { customerLocked: lock.customerLocked } : {}),
+      ...(lock.cancelledInvoiceCount !== undefined ? { cancelledInvoiceCount: lock.cancelledInvoiceCount } : {}),
+    };
     if (lock.lotLocks) server.items[0] = { ...server.items[0], locks: lock.lotLocks } as never;
     mockServerRead.mockImplementation(async () => ({ success: true, data: server }));
     mockRpc.mockImplementation(async (name: string) => {
@@ -670,13 +683,24 @@ describe('WH-571: a held header change the server\'s lock now refuses is left ou
   const sender = { sender: { from: null, to: SENDER } };
 
   describe('date', () => {
-    it('on an invoiced GRN the server\'s date shows and is not sent; the rack is', async () => {
-      hold(date, { invoice: { id: 'inv-1', invNo: 'INV-1' } });
+    it.each([
+      ['an invoice', { invoice: { id: 'inv-1', invNo: 'INV-1' } }],
+      ['grnInvoiced true', { grnInvoiced: true }],
+    ] as [string, Lock][])('on a GRN with %s the server\'s date shows and is not sent; the rack is', async (_name, lock) => {
+      hold(date, lock);
       const edit = await openCorrection();
       expect(edit.header.date).toBe('2026-11-20');
       await accept();
       expect(sentBody().header).toBeUndefined();
       expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('on a GRN with cancelled-only invoice (customerLocked / cancelledInvoiceCount without live invoice or grnInvoiced), the date is still laid over and sent', async () => {
+      hold(date, { customerLocked: true, cancelledInvoiceCount: 1, invoice: null, grnInvoiced: false });
+      const edit = await openCorrection();
+      expect(edit.header.date).toBe('2026-11-25');
+      await accept();
+      expect(sentBody().header).toMatchObject({ date: { from: '2026-11-20', to: '2026-11-25' } });
     });
 
     it('as the only change on an invoiced GRN: nothing to send, Accept is off with "Same as on the server now"', async () => {
@@ -700,6 +724,9 @@ describe('WH-571: a held header change the server\'s lock now refuses is left ou
       ['a dispatched lot', { lotLocks: dispatchedLot }],
       ['an order line', { lotLocks: { ...dispatchedLot, dispatched: false, hasHistory: false, onOrder: true } }],
       ['an invoice', { invoice: { id: 'inv-1', invNo: 'INV-1' } }],
+      ['grnInvoiced true', { grnInvoiced: true }],
+      ['customerLocked true from the server (e.g. cancelled/deleted invoice or deleted dispatch)', { customerLocked: true }],
+      ['cancelledInvoiceCount > 0 when an older server omits customerLocked', { cancelledInvoiceCount: 1 }],
     ] as [string, Lock][])('on a GRN with %s the server\'s customer shows and is not sent; the rack is', async (_name, lock) => {
       hold(customer, lock);
       const edit = await openCorrection();
@@ -732,6 +759,16 @@ describe('WH-571: a held header change the server\'s lock now refuses is left ou
       expect(edit.header).toMatchObject({ sender_id: '', sender_name: 'Typed Sender', customer_id: CUST_A.id });
       await accept();
       expect(sentBody().header).toBeUndefined();
+      expect(sentBody().lots).toEqual(RACK);
+    });
+
+    it('held with a customer change that already equals the server\'s customer on a locked GRN: the held sender is kept and sent (WH-572)', async () => {
+      hold({ customer_id: { from: CUST_B, to: CUST_A }, ...sender }, { customerLocked: true });
+      const edit = await openCorrection();
+      expect(edit.header).toMatchObject({ sender_id: SENDER.id, sender_name: SENDER.name, customer_id: CUST_A.id });
+      await accept();
+      expect(sentBody().header).toMatchObject({ sender: { to: SENDER } });
+      expect(sentBody().header.customer_id).toBeUndefined();
       expect(sentBody().lots).toEqual(RACK);
     });
 

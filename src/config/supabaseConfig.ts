@@ -579,6 +579,17 @@ export const clearAuthenticatedClientCache = () => {
   __cachedAuthToken = undefined;
 };
 
+/**
+ * Resets the cached Supabase client and active facility config after a clean leave or before
+ * restoring another facility's session, so a later `initializeSupabase` does not mistake it for
+ * an unexpected cross-URL switch.
+ */
+export const resetSupabaseClient = (): void => {
+  clearAuthenticatedClientCache();
+  __currentConfig = undefined;
+  __supabaseInstance = undefined;
+};
+
 export const initializeSupabase = (
   url: string,
   anonKey: string

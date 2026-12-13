@@ -6,7 +6,7 @@ import { normalizeDigits } from '@/i18n';
  * used to decide: it reads "1,250" as 1 and gives NaN for "--5", and NaN is
  * neither below zero nor above a maximum, so both used to pass the checks.
  */
-export function priceNumber(text: string | null | undefined, maxDecimals: number = 2): number | null {
+export function priceNumber(text: string | null | undefined, maxDecimals = 2): number | null {
   const cleaned = normalizeDigits(text ?? '').trim();
   const decimals = maxDecimals > 0 ? `(\\.\\d{1,${maxDecimals}})?` : '';
   const lead = maxDecimals > 0 ? `|\\.\\d{1,${maxDecimals}}` : '';
@@ -35,18 +35,39 @@ export function labourNumber(text: string | null | undefined): number | null {
   return n !== null && n <= LABOUR_MAX ? n : null;
 }
 
+/** The most a tax percentage may be. */
+export const TAX_MAX = 100;
+
+/** The tax percentage in a price-form field, or null when it is not a number with at most 2 decimals from 0 to TAX_MAX. */
+export function taxNumber(text: string | null | undefined): number | null {
+  const n = priceNumber(text, 2);
+  return n !== null && n <= TAX_MAX ? n : null;
+}
+
 /**
- * What a rent field holds after a key press: the typed text when it is still on its way to a rent (digits and one
- * point, at most 2 decimals, not above RENT_MAX), else the text it held before, so the extra digit is not taken.
- * ૦-૯ are read as 0-9 for the check; the text is kept as typed.
+ * What a decimal rate field holds after a key press: the typed text when it is still on its way to a valid figure
+ * (digits and one point, at most 2 decimals, not above `max`), else the text it held before, so the extra digit or
+ * over-limit value is not taken. ૦-૯ are read as 0-9 for the check; the text is kept as typed.
  */
-export function acceptRentText(previous: string, typed: string): string {
+function acceptAmountText(previous: string, typed: string, max: number): string {
   const plain = normalizeDigits(typed).trim();
   if (plain === '') return typed;
   if (!/^\d*\.?\d{0,2}$/.test(plain)) return previous;
   const n = plain === '.' ? 0 : Number(plain);
-  // A stored rent above the limit may still be shortened: text that is not above the old number is taken.
+  // A stored figure above the limit may still be shortened: text that is not above the old number is taken.
   const before = priceNumber(previous, 2);
-  if (n > RENT_MAX && !(before !== null && n <= before)) return previous;
+  if (n > max && !(before !== null && n <= before)) return previous;
   return typed;
+}
+
+export function acceptRentText(previous: string, typed: string): string {
+  return acceptAmountText(previous, typed, RENT_MAX);
+}
+
+export function acceptLabourText(previous: string, typed: string): string {
+  return acceptAmountText(previous, typed, LABOUR_MAX);
+}
+
+export function acceptTaxText(previous: string, typed: string): string {
+  return acceptAmountText(previous, typed, TAX_MAX);
 }
