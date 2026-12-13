@@ -89,6 +89,26 @@ export const EXPECTED_ANDROID_PERMISSIONS = [
  */
 const OWN_PACKAGE_PERMISSIONS = ['DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'];
 
+// A lowercase reverse-domain application ID, matching app.config.js.
+const REVERSE_DOMAIN_ID = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,}$/;
+
+/**
+ * Resolves the expected Android application ID, preferring an explicit or
+ * `WAREHOUSE_ANDROID_PACKAGE` override over `app.json` and rejecting invalid IDs.
+ */
+export function resolveAndroidPackage(appPackage, envPackage = process.env.WAREHOUSE_ANDROID_PACKAGE) {
+  if (envPackage !== undefined && envPackage !== '') {
+    if (typeof envPackage !== 'string' || !REVERSE_DOMAIN_ID.test(envPackage)) {
+      throw new Error('WAREHOUSE_ANDROID_PACKAGE must be a lowercase reverse-domain Android application ID.');
+    }
+    return envPackage;
+  }
+  if (typeof appPackage !== 'string' || !REVERSE_DOMAIN_ID.test(appPackage)) {
+    throw new Error('Android package name must be a lowercase reverse-domain Android application ID.');
+  }
+  return appPackage;
+}
+
 /** Every permission name in `aapt dump permissions` output, whatever its namespace. */
 function permissionNames(output) {
   const used = [...output.matchAll(/^\s*uses-permission(?:-sdk-\d+)?:\s*(?:name=)?'?([A-Za-z0-9_.]+)'?/gm)].map(match => match[1]);
@@ -97,6 +117,15 @@ function permissionNames(output) {
 }
 
 export function validatePermissions(output, blocked, { requireCamera = true, allowed = EXPECTED_ANDROID_PERMISSIONS, packageName } = {}) {
+  if (packageName !== undefined) {
+    if (typeof packageName !== 'string' || !REVERSE_DOMAIN_ID.test(packageName)) {
+      throw new Error('Android package name must be a lowercase reverse-domain Android application ID.');
+    }
+    const declaredPackages = [...output.matchAll(/^\s*package:\s*'?([^'\s]+)'?/gm)].map(match => match[1]);
+    if (declaredPackages.length > 0 && (declaredPackages.length !== 1 || declaredPackages[0] !== packageName)) {
+      throw new Error(`APK package name mismatch: expected ${packageName}, found ${declaredPackages.join(', ')}.`);
+    }
+  }
   const permissions = permissionNames(output);
   const presentBlocked = blocked.filter(permission => permissions.has(permission));
   if (presentBlocked.length) throw new Error(`Blocked Android permission(s) present: ${presentBlocked.join(', ')}`);
@@ -174,11 +203,12 @@ function findAapt() {
   return null;
 }
 
-export function auditArtifact(input, root = resolve(new URL('..', import.meta.url).pathname), { maxFileBytes } = {}) {
+export function auditArtifact(input, root = resolve(new URL('..', import.meta.url).pathname), { maxFileBytes, packageName } = {}) {
   const artifact = resolve(input);
   if (!existsSync(artifact)) throw new Error(`Artifact does not exist: ${artifact}`);
   const app = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8')).expo;
   const blocked = app.android.blockedPermissions;
+  const expectedPackage = resolveAndroidPackage(app.android.package, packageName);
   let entries;
   let permissions = [];
   let digest = null;
@@ -192,7 +222,7 @@ export function auditArtifact(input, root = resolve(new URL('..', import.meta.ur
     const aapt = findAapt();
     if (!aapt) throw new Error('Android build-tools aapt/aapt2 is required to verify manifest permissions.');
     const args = basename(aapt) === 'aapt2' ? ['dump', 'permissions', artifact] : ['dump', 'permissions', artifact];
-    permissions = validatePermissions(run(aapt, args), blocked, { packageName: app.android.package });
+    permissions = validatePermissions(run(aapt, args), blocked, { packageName: expectedPackage });
     const manifestArgs = basename(aapt) === 'aapt2'
       ? ['dump', 'xmltree', '--file', 'AndroidManifest.xml', artifact]
       : ['dump', 'xmltree', artifact, 'AndroidManifest.xml'];
@@ -207,7 +237,17 @@ export function auditArtifact(input, root = resolve(new URL('..', import.meta.ur
     if (!notices.includes('@expo/vector-icons') || !notices.includes('react-native-vector-icons')) throw new Error('Bundled icon fonts are missing attribution notices.');
   }
   const publicCertificates = entries.filter(name => allowedPublicCertificates.has(name));
-  return { artifact, sha256: digest, entries: entries.length, scanned: counts.scanned, skipped: counts.skipped, fonts, publicCertificates, permissions };
+  return {
+    artifact,
+    ...(artifact.endsWith('.apk') ? { packageName: expectedPackage } : {}),
+    sha256: digest,
+    entries: entries.length,
+    scanned: counts.scanned,
+    skipped: counts.skipped,
+    fonts,
+    publicCertificates,
+    permissions,
+  };
 }
 
 if (isMain(import.meta.url)) {
