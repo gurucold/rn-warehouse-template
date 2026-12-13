@@ -98,6 +98,87 @@ export function createApiRelay({ apiPort, publicOrigin }) {
   return server;
 }
 
+const formatStatusHead = (res, fallbackCode, fallbackMessage) => {
+  const message = String(res.statusMessage || fallbackMessage).replace(/[\r\n]/g, '');
+  let head = `HTTP/1.1 ${res.statusCode || fallbackCode} ${message}\r\n`;
+  for (let i = 0; i + 1 < res.rawHeaders.length; i += 2) {
+    const name = res.rawHeaders[i];
+    const value = res.rawHeaders[i + 1];
+    if (!/[\r\n]/.test(name) && !/[\r\n]/.test(value)) head += `${name}: ${value}\r\n`;
+  }
+  return `${head}\r\n`;
+};
+
+export function createMetroRelay({ internalMetroPort, allowedHost }) {
+  const expectedHost = typeof allowedHost === 'string' ? allowedHost.trim().toLowerCase() : '';
+  const isSafePath = url => typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !/[\r\n]/.test(url);
+  const isAllowedHost = host => Boolean(expectedHost) && typeof host === 'string' && !/[\s\r\n]/.test(host) && host.toLowerCase() === expectedHost;
+  const upstreamHost = `127.0.0.1:${internalMetroPort}`;
+
+  const server = http.createServer((request, response) => {
+    if (!isSafePath(request.url)) { response.writeHead(400).end(); return; }
+    if (!isAllowedHost(request.headers.host)) { response.writeHead(403).end(); return; }
+    const upstream = http.request({
+      hostname: '127.0.0.1', port: internalMetroPort, path: request.url, method: request.method,
+      headers: { ...request.headers, host: upstreamHost }, timeout: 60000,
+    }, incoming => {
+      response.writeHead(incoming.statusCode, incoming.headers);
+      incoming.on('error', () => response.destroy());
+      incoming.pipe(response);
+    });
+    upstream.on('timeout', () => upstream.destroy());
+    upstream.on('error', () => {
+      if (!response.headersSent) response.writeHead(502).end('Local Metro unavailable');
+      else response.destroy();
+    });
+    request.on('aborted', () => upstream.destroy());
+    response.on('close', () => upstream.destroy());
+    request.pipe(upstream);
+  });
+
+  server.on('upgrade', (request, socket, head) => {
+    if (!isSafePath(request.url)) {
+      socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return;
+    }
+    if (!isAllowedHost(request.headers.host)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return;
+    }
+    const upstream = http.request({
+      hostname: '127.0.0.1', port: internalMetroPort, path: request.url,
+      method: request.method || 'GET', headers: { ...request.headers, host: upstreamHost },
+    });
+    let upgraded = false;
+    let activeUpstreamSocket;
+    const teardown = () => {
+      if (activeUpstreamSocket) activeUpstreamSocket.destroy();
+      else upstream.destroy();
+    };
+    socket.on('error', teardown);
+    socket.once('close', teardown);
+    upstream.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
+      upgraded = true;
+      activeUpstreamSocket = upstreamSocket;
+      socket.write(formatStatusHead(upstreamRes, 101, 'Switching Protocols'));
+      if (upstreamHead?.length) socket.write(upstreamHead);
+      if (head?.length) upstreamSocket.write(head);
+      upstreamSocket.on('error', () => socket.destroy());
+      upstreamSocket.once('close', () => socket.destroy());
+      socket.pipe(upstreamSocket).pipe(socket);
+    });
+    upstream.on('response', upstreamRes => {
+      socket.write(formatStatusHead(upstreamRes, 502, 'Bad Gateway'));
+      upstreamRes.on('error', () => socket.destroy());
+      upstreamRes.pipe(socket);
+    });
+    upstream.on('error', () => {
+      if (!upgraded && !socket.destroyed) socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    });
+    upstream.end();
+  });
+
+  return server;
+}
+
 const listen = (server, host, port) => new Promise((resolve, reject) => {
   server.once('error', reject);
   server.listen(port, host, () => { server.removeListener('error', reject); resolve(); });
@@ -185,15 +266,13 @@ async function main() {
           const api = createApiRelay({ apiPort: options.apiPort, publicOrigin: origin });
           api.on('connection', track); servers.push(api);
           await listen(api, selected.address, options.apiPort);
-          const proxy = net.createServer(socket => {
-            track(socket);
-            const upstream = net.connect(options.internalMetroPort, '127.0.0.1');
-            track(upstream);
-            socket.on('error', () => upstream.destroy()); upstream.on('error', () => socket.destroy());
-            socket.once('close', () => upstream.destroy()); upstream.once('close', () => socket.destroy());
-            socket.pipe(upstream).pipe(socket);
+          const proxy = createMetroRelay({
+            internalMetroPort: options.internalMetroPort,
+            allowedHost: `${selected.address}:${options.metroPort}`,
           });
-          servers.push(proxy); await listen(proxy, selected.address, options.metroPort);
+          proxy.on('connection', track);
+          servers.push(proxy);
+          await listen(proxy, selected.address, options.metroPort);
           metro = spawn(process.execPath, [join(root, 'node_modules/expo/bin/cli'), 'start', '--localhost', '--port', String(options.internalMetroPort), '--max-workers', '2'], {
             cwd: root, stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1',
               EXPO_PUBLIC_CONFIG_API_URL: origin, WAREHOUSE_NO_WATCHMAN: '1', WAREHOUSE_USB_METRO: '1' },
