@@ -8,10 +8,8 @@ import { getActiveOperatorServer } from '@/config/operatorServer';
 import { t } from '@/i18n';
 import { leaveFacility } from '@/store/operatorSwitch';
 import { showAlert } from '@/utils/alert';
+import type { AppDispatch } from '@/store';
 import { switchKeepingFacility } from './keptFacilities';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches Dispatch in operatorSwitch.ts
-type Dispatch = (action: any) => any;
 
 function facilityLabel(): string {
   const server = getActiveOperatorServer();
@@ -19,7 +17,7 @@ function facilityLabel(): string {
 }
 
 export async function leaveForFacilities(
-  dispatch: Dispatch,
+  dispatch: AppDispatch,
   options: { keep: boolean }
 ): Promise<'left' | 'busy' | 'failed' | 'cleanupFailed'> {
   const facility = facilityLabel();
