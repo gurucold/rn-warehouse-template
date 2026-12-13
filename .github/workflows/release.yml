@@ -160,6 +160,8 @@ jobs:
           fi
           ./gradlew assembleRelease
       - name: Audit APK contents, permissions and notices
+        env:
+          WAREHOUSE_ANDROID_PACKAGE: in.gurucold.coldstorage
         run: npm run audit:artifact -- android/app/build/outputs/apk/release/app-release.apk
       - name: Keep the APK for the signing job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
