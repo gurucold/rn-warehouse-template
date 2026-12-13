@@ -69,8 +69,8 @@ function applyCache(index: KeptIndex | null): void {
     ? new Set(index.entries.filter((entry) => entry.state === 'parked').map((entry) => entry.server.origin))
     : new Set<string>();
   const same = next.size === parked.size && [...next].every((origin) => parked.has(origin));
-  parked = next;
   if (same) return;
+  parked = next;
   for (const listener of [...listeners]) listener();
 }
 
@@ -156,6 +156,11 @@ export async function clearKeptOwner(): Promise<void> {
 /** The fid of the entry using the single-slot layout, as of the last load or write; null before the first load or when unreadable. */
 export function legacyFid(): string | null {
   return legacy;
+}
+
+/** Snapshot of parked facility origins as of the last load or write; stable while the set is unchanged. */
+export function getKeptOrigins(): ReadonlySet<string> {
+  return parked;
 }
 
 /** True only for a parked facility, as of the last `loadKept`; false before the first one. */

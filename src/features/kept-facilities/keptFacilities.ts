@@ -3,6 +3,7 @@
  */
 import type * as keptEraseModule from './keptErase';
 import type * as storeModule from '@/store';
+import type { AppDispatch } from '@/store';
 import type * as operatorSwitchModule from '@/store/operatorSwitch';
 import type * as authSliceModule from '@/store/slices/authSlice';
 import type * as configServiceModule from '@/services/configService';
@@ -183,11 +184,8 @@ export function settleKeptOwner(centralUserId: string): Promise<void> {
   return run;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches Dispatch in operatorSwitch.ts
-type Dispatch = (action: any) => any;
-
 async function leaveWithoutKeeping(
-  dispatch: Dispatch,
+  dispatch: AppDispatch,
   options?: { localOnly?: boolean }
 ): Promise<'left' | 'busy' | 'cleanupFailed'> {
   /* eslint-disable @typescript-eslint/no-require-imports -- lazy require keeps keptFacilities lightweight for centralSession tests */
@@ -204,7 +202,7 @@ async function leaveWithoutKeeping(
  * (contract §2, §15.4, §15.5, §15.7). Falls back to `leaveFacility` when the facility has no kept copy.
  */
 export async function switchKeepingFacility(
-  dispatch: Dispatch,
+  dispatch: AppDispatch,
   options?: { localOnly?: boolean }
 ): Promise<'left' | 'busy' | 'failed' | 'cleanupFailed'> {
   /* eslint-disable @typescript-eslint/no-require-imports -- lazy require keeps keptFacilities lightweight for centralSession tests */

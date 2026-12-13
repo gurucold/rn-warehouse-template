@@ -17,7 +17,7 @@ import { useKeptFacilitiesOnFocus } from '@/features/kept-facilities/useKeptFaci
 import { resetScreenFocus, setScreenFocused } from './focusHarness';
 import { resetCentralStateForTests, setCentralState } from '@/config/centralState';
 import { loadMyFacilities, type MyFacility } from '@/config/centralFacilities';
-import { loadKept } from '@/features/kept-facilities/keptIndex';
+import { loadKept, updateKept } from '@/features/kept-facilities/keptIndex';
 import { checkKeptFacilities } from '@/features/kept-facilities/keptCheck';
 import { sweepKept } from '@/features/kept-facilities/keptFacilities';
 import { setLanguage } from '@/i18n';
@@ -166,6 +166,44 @@ describe('§2 the footnote', () => {
       await loadKept();
     });
     expect(keptNote(NORTH)).not.toBeOnTheScreen();
+  });
+
+  it('WH-585 updates cleanly via useSyncExternalStore when updateKept removes or adds a parked facility after mount', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await seedKept(NORTH);
+      await render(<FacilitiesScreen />);
+      expect(keptNote(NORTH)).toHaveTextContent('Records on this phone');
+      expect(keptNote(SOUTH)).not.toBeOnTheScreen();
+
+      await act(async () => {
+        await updateKept((current) => ({
+          ...current,
+          entries: current.entries.map((entry) => ({ ...entry, checkedAt: 1_700_000_123_000 })),
+        }));
+      });
+      expect(keptNote(NORTH)).toHaveTextContent('Records on this phone');
+
+      await act(async () => {
+        await updateKept(() => ({
+          owner: USER.id,
+          entries: [
+            {
+              fid: '1'.repeat(16),
+              server: { origin: SOUTH.origin, instanceId: 'instance-1', displayName: SOUTH.name, companyName: SOUTH.name },
+              state: 'parked',
+              lastOpenedAt: 1_700_000_000_000,
+              checkedAt: null,
+            },
+          ],
+        }));
+      });
+      expect(keptNote(NORTH)).not.toBeOnTheScreen();
+      expect(keptNote(SOUTH)).toHaveTextContent('Records on this phone');
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 
