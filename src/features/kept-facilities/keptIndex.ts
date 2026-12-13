@@ -7,7 +7,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { OperatorServer } from '@/config/operatorServer';
 
-export const KEPT_INDEX_KEY = 'kept_facilities_v1';
+export const KEPT_INDEX_KEY = 'kept_facilities_v1'; // gitleaks:allow
 
 export type KeptState = 'open' | 'parked' | 'erasing';
 
