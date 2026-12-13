@@ -19,6 +19,16 @@
       "upstreamPR": "https://github.com/TehShrike/deepmerge/pull/277",
       "upstreamStatus": "open and unmerged; no patched release (affected >=4.2.0 <=4.3.1)",
       "implementation": "Local copy of the upstream PR 277 approach: a setProperty helper defines an own enumerable __proto__ key as a data property with Object.defineProperty (so the legacy __proto__ setter never changes the returned object prototype) and uses ordinary assignment for every other key; both mergeObject copy loops use it. No key is dropped, so every other merge result is unchanged; not an upstream release"
+    },
+    "css-what": {
+      "advisories": [
+        "GHSA-4x64-245j-54h4",
+        "GHSA-2xp8-p559-r942",
+        "GHSA-9j36-46c5-8qff"
+      ],
+      "upstreamFixedVersion": "8.1.0",
+      "upstreamStatus": "fixed in css-what 8.1.0 (ESM-only, requires css-select 7); react-native-svg 15.16.0 pulls css-select 5.2.2 (CJS) -> css-what 6.2.2",
+      "implementation": "Local backport of css-what 8.1.0 fixes into lib/commonjs and lib/es (parse.js and stringify.js): reName excludes unescaped {, }, @, and ( delimiters (GHSA-4x64-245j-54h4); charsToEscapeInName adds %, ', #, >, <, /, ,, ;, =, &, ?, @, `, {, } and escapeName hex-escapes NUL (\\fffd ), control/DEL chars, lone hyphens, and leading digits except numeric nth-* pseudo arguments (GHSA-4x64-245j-54h4); parseSelector replaces recursive nested-pseudo parsing with an explicit stack (GHSA-2xp8-p559-r942); stringify replaces recursive nested-pseudo serialization with an explicit stack (GHSA-9j36-46c5-8qff)"
     }
   },
   "files": [
@@ -174,6 +184,132 @@
           "count": 1
         }
       ]
+    },
+    {
+      "package": "css-what",
+      "version": "6.2.2",
+      "file": "lib/commonjs/parse.js",
+      "originalSHA256": "1f5d2b62c0252fed524a4658d7d0b1bc663922f88d3ffb13f2bfe2d0fbea22ec",
+      "patchedSHA256": "bd0a7a5b20f23e9747a750361f9da6323da038b136f672b1444357c6681b5c64",
+      "edits": [
+        {
+          "before": "var reName = /^[^\\\\#]?(?:\\\\(?:[\\da-f]{1,6}\\s?|.)|[\\w\\-\\u00b0-\\uFFFF])+/;",
+          "after": "var reName = /^[^#\\\\{}@(]?(?:\\\\(?:[\\da-f]{1,6}\\s?|.)|[\\w\\-\\u00b0-\\uFFFF])+/;",
+          "count": 1
+        },
+        {
+          "before": "    stripWhitespace(0);\n    if (selector.length === selectorIndex) {\n        return selectorIndex;\n    }\n    loop: while (selectorIndex < selector.length) {",
+          "after": "    stripWhitespace(0);\n    if (selector.length === selectorIndex) {\n        return selectorIndex;\n    }\n    // Local fix for GHSA-2xp8-p559-r942 (upstream css-what 8.1.0): iterative stack replaces recursion.\n    var stack = [];\n    loop: while (selectorIndex < selector.length) {",
+          "count": 1
+        },
+        {
+          "before": "                    if (unpackPseudos.has(name_2)) {\n                        if (isQuote(selector.charCodeAt(selectorIndex + 1))) {\n                            throw new Error(\"Pseudo-selector \".concat(name_2, \" cannot be quoted\"));\n                        }\n                        data = [];\n                        selectorIndex = parseSelector(data, selector, selectorIndex + 1);\n                        if (selector.charCodeAt(selectorIndex) !==\n                            41 /* RightParenthesis */) {\n                            throw new Error(\"Missing closing parenthesis in :\".concat(name_2, \" (\").concat(selector, \")\"));\n                        }\n                        selectorIndex += 1;\n                    }\n                    else {\n                        data = readValueWithParenthesis();\n                        if (stripQuotesFromPseudos.has(name_2)) {\n                            var quot = data.charCodeAt(0);\n                            if (quot === data.charCodeAt(data.length - 1) &&\n                                isQuote(quot)) {\n                                data = data.slice(1, -1);\n                            }\n                        }\n                        data = unescapeCSS(data);\n                    }\n                }\n                tokens.push({ type: types_1.SelectorType.Pseudo, name: name_2, data: data });\n                break;",
+          "after": "                    if (unpackPseudos.has(name_2)) {\n                        if (isQuote(selector.charCodeAt(selectorIndex + 1))) {\n                            throw new Error(\"Pseudo-selector \".concat(name_2, \" cannot be quoted\"));\n                        }\n                        data = [];\n                        stripWhitespace(1);\n                        if (selectorIndex === selector.length) {\n                            throw new Error(\"Missing closing parenthesis in :\".concat(name_2, \" (\").concat(selector, \")\"));\n                        }\n                    }\n                    else {\n                        data = readValueWithParenthesis();\n                        if (stripQuotesFromPseudos.has(name_2)) {\n                            var quot = data.charCodeAt(0);\n                            if (quot === data.charCodeAt(data.length - 1) &&\n                                isQuote(quot)) {\n                                data = data.slice(1, -1);\n                            }\n                        }\n                        data = unescapeCSS(data);\n                    }\n                }\n                tokens.push({ type: types_1.SelectorType.Pseudo, name: name_2, data: data });\n                if (Array.isArray(data)) {\n                    stack.push({ subselects: subselects, tokens: tokens, name: name_2 });\n                    subselects = data;\n                    tokens = [];\n                }\n                break;",
+          "count": 1
+        },
+        {
+          "before": "                else if (reName.test(selector.slice(selectorIndex))) {\n                    name_3 = getName(0);\n                }\n                else {\n                    break loop;\n                }",
+          "after": "                else if (reName.test(selector.slice(selectorIndex))) {\n                    name_3 = getName(0);\n                }\n                else if (stack.length > 0 &&\n                    firstChar === 41 /* RightParenthesis */) {\n                    finalizeSubselector();\n                    var frame = stack.pop();\n                    subselects = frame.subselects;\n                    tokens = frame.tokens;\n                    selectorIndex += 1;\n                    break;\n                }\n                else {\n                    break loop;\n                }",
+          "count": 1
+        },
+        {
+          "before": "    }\n    finalizeSubselector();\n    return selectorIndex;",
+          "after": "    }\n    finalizeSubselector();\n    if (stack.length > 0) {\n        throw new Error(\"Missing closing parenthesis in :\".concat(stack[stack.length - 1].name, \" (\").concat(selector, \")\"));\n    }\n    return selectorIndex;",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "package": "css-what",
+      "version": "6.2.2",
+      "file": "lib/es/parse.js",
+      "originalSHA256": "71df2ad407b9a4b08a6080c9c295062f92b6f2f4fc4b2cac5bdef9f089983b31",
+      "patchedSHA256": "8e6c887c66880741a96a615aec822d29be053872ece878b215c7f9f837eb3f20",
+      "edits": [
+        {
+          "before": "const reName = /^[^\\\\#]?(?:\\\\(?:[\\da-f]{1,6}\\s?|.)|[\\w\\-\\u00b0-\\uFFFF])+/;",
+          "after": "const reName = /^[^#\\\\{}@(]?(?:\\\\(?:[\\da-f]{1,6}\\s?|.)|[\\w\\-\\u00b0-\\uFFFF])+/;",
+          "count": 1
+        },
+        {
+          "before": "    stripWhitespace(0);\n    if (selector.length === selectorIndex) {\n        return selectorIndex;\n    }\n    loop: while (selectorIndex < selector.length) {",
+          "after": "    stripWhitespace(0);\n    if (selector.length === selectorIndex) {\n        return selectorIndex;\n    }\n    // Local fix for GHSA-2xp8-p559-r942 (upstream css-what 8.1.0): iterative stack replaces recursion.\n    const stack = [];\n    loop: while (selectorIndex < selector.length) {",
+          "count": 1
+        },
+        {
+          "before": "                    if (unpackPseudos.has(name)) {\n                        if (isQuote(selector.charCodeAt(selectorIndex + 1))) {\n                            throw new Error(`Pseudo-selector ${name} cannot be quoted`);\n                        }\n                        data = [];\n                        selectorIndex = parseSelector(data, selector, selectorIndex + 1);\n                        if (selector.charCodeAt(selectorIndex) !==\n                            41 /* RightParenthesis */) {\n                            throw new Error(`Missing closing parenthesis in :${name} (${selector})`);\n                        }\n                        selectorIndex += 1;\n                    }\n                    else {\n                        data = readValueWithParenthesis();\n                        if (stripQuotesFromPseudos.has(name)) {\n                            const quot = data.charCodeAt(0);\n                            if (quot === data.charCodeAt(data.length - 1) &&\n                                isQuote(quot)) {\n                                data = data.slice(1, -1);\n                            }\n                        }\n                        data = unescapeCSS(data);\n                    }\n                }\n                tokens.push({ type: SelectorType.Pseudo, name, data });\n                break;",
+          "after": "                    if (unpackPseudos.has(name)) {\n                        if (isQuote(selector.charCodeAt(selectorIndex + 1))) {\n                            throw new Error(`Pseudo-selector ${name} cannot be quoted`);\n                        }\n                        data = [];\n                        stripWhitespace(1);\n                        if (selectorIndex === selector.length) {\n                            throw new Error(`Missing closing parenthesis in :${name} (${selector})`);\n                        }\n                    }\n                    else {\n                        data = readValueWithParenthesis();\n                        if (stripQuotesFromPseudos.has(name)) {\n                            const quot = data.charCodeAt(0);\n                            if (quot === data.charCodeAt(data.length - 1) &&\n                                isQuote(quot)) {\n                                data = data.slice(1, -1);\n                            }\n                        }\n                        data = unescapeCSS(data);\n                    }\n                }\n                tokens.push({ type: SelectorType.Pseudo, name, data });\n                if (Array.isArray(data)) {\n                    stack.push({ subselects, tokens, name });\n                    subselects = data;\n                    tokens = [];\n                }\n                break;",
+          "count": 1
+        },
+        {
+          "before": "                else if (reName.test(selector.slice(selectorIndex))) {\n                    name = getName(0);\n                }\n                else {\n                    break loop;\n                }",
+          "after": "                else if (reName.test(selector.slice(selectorIndex))) {\n                    name = getName(0);\n                }\n                else if (stack.length > 0 &&\n                    firstChar === 41 /* RightParenthesis */) {\n                    finalizeSubselector();\n                    ({ subselects, tokens } = stack.pop());\n                    selectorIndex += 1;\n                    break;\n                }\n                else {\n                    break loop;\n                }",
+          "count": 1
+        },
+        {
+          "before": "    }\n    finalizeSubselector();\n    return selectorIndex;",
+          "after": "    }\n    finalizeSubselector();\n    if (stack.length > 0) {\n        throw new Error(`Missing closing parenthesis in :${stack[stack.length - 1].name} (${selector})`);\n    }\n    return selectorIndex;",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "package": "css-what",
+      "version": "6.2.2",
+      "file": "lib/commonjs/stringify.js",
+      "originalSHA256": "c48ea3f3448add5825337430573462a090d043dee284e057560f19d25b35800c",
+      "patchedSHA256": "688a1ae32e8874915d43c43de50bf392274281506f5449fc99b0f672aa0efb6c",
+      "edits": [
+        {
+          "before": "    \"]\",\n    \" \",\n    \".\",\n], false).map(function (c) { return c.charCodeAt(0); }));",
+          "after": "    \"]\",\n    \" \",\n    \".\",\n    \"%\",\n    \"'\",\n    \"#\",\n    \">\",\n    \"<\",\n    \"/\",\n    \",\",\n    \";\",\n    \"=\",\n    \"&\",\n    \"?\",\n    \"@\",\n    \"`\",\n    \"{\",\n    \"}\",\n], false).map(function (c) { return c.charCodeAt(0); }));\nvar pseudosWithNumericArguments = new Set([\n    \"nth-child\",\n    \"nth-last-child\",\n    \"nth-of-type\",\n    \"nth-last-of-type\",\n]);",
+          "count": 1
+        },
+        {
+          "before": "function stringify(selector) {\n    return selector\n        .map(function (token) { return token.map(stringifyToken).join(\"\"); })\n        .join(\", \");\n}",
+          "after": "// Local fix for GHSA-9j36-46c5-8qff (upstream css-what 8.1.0): iterative stack replaces recursion.\nfunction stringify(selector) {\n    var result = \"\";\n    var stack = [{ selector: selector, group: 0, index: 0 }];\n    while (stack.length > 0) {\n        var frame = stack[stack.length - 1];\n        var tokens = frame.selector[frame.group];\n        if (frame.group === frame.selector.length) {\n            stack.pop();\n            if (stack.length > 0) {\n                result += \")\";\n            }\n        }\n        else if (frame.index === tokens.length) {\n            frame.index = 0;\n            if (++frame.group < frame.selector.length) {\n                result += \", \";\n            }\n        }\n        else {\n            var token = tokens[frame.index];\n            result += stringifyToken(token, frame.index, tokens);\n            if (token.type === types_1.SelectorType.Pseudo &&\n                Array.isArray(token.data)) {\n                stack.push({ selector: token.data, group: 0, index: 0 });\n            }\n            frame.index++;\n        }\n    }\n    return result;\n}",
+          "count": 1
+        },
+        {
+          "before": "        case types_1.SelectorType.Pseudo:\n            return \":\".concat(escapeName(token.name, charsToEscapeInName)).concat(token.data === null\n                ? \"\"\n                : \"(\".concat(typeof token.data === \"string\"\n                    ? escapeName(token.data, charsToEscapeInPseudoValue)\n                    : stringify(token.data), \")\"));",
+          "after": "        case types_1.SelectorType.Pseudo:\n            return \":\".concat(escapeName(token.name, charsToEscapeInName)).concat(token.data === null\n                ? \"\"\n                : typeof token.data === \"string\"\n                    ? \"(\".concat(escapeName(token.data, charsToEscapeInPseudoValue, !pseudosWithNumericArguments.has(token.name)), \")\")\n                    : \"(\");",
+          "count": 1
+        },
+        {
+          "before": "function escapeName(str, charsToEscape) {\n    var lastIdx = 0;\n    var ret = \"\";\n    for (var i = 0; i < str.length; i++) {\n        if (charsToEscape.has(str.charCodeAt(i))) {\n            ret += \"\".concat(str.slice(lastIdx, i), \"\\\\\").concat(str.charAt(i));\n            lastIdx = i + 1;\n        }\n    }\n    return ret.length > 0 ? ret + str.slice(lastIdx) : str;\n}",
+          "after": "function escapeName(str, charsToEscape, shouldEscapeLeadingDigits) {\n    if (shouldEscapeLeadingDigits === void 0) { shouldEscapeLeadingDigits = true; }\n    var lastIdx = 0;\n    var ret = \"\";\n    for (var i = 0; i < str.length; i++) {\n        var code = str.charCodeAt(i);\n        var isDigit = code >= 0x30 && code <= 0x39;\n        var isNeedsHex = code <= 0x1f ||\n            code === 0x7f ||\n            (shouldEscapeLeadingDigits &&\n                ((isDigit &&\n                    (i === 0 ||\n                        (i === 1 && str.charCodeAt(0) === 0x2d))) ||\n                    (i === 0 && code === 0x2d && str.length === 1)));\n        var escaped = isNeedsHex\n            ? \"\\\\\".concat(code === 0x00 ? \"fffd\" : code.toString(16), \" \")\n            : charsToEscape.has(code)\n                ? \"\\\\\".concat(str.charAt(i))\n                : undefined;\n        if (escaped !== undefined) {\n            ret += \"\".concat(str.slice(lastIdx, i), escaped);\n            lastIdx = i + 1;\n        }\n    }\n    return ret.length > 0 ? ret + str.slice(lastIdx) : str;\n}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "package": "css-what",
+      "version": "6.2.2",
+      "file": "lib/es/stringify.js",
+      "originalSHA256": "5e9a20d2f648db07d1e5d4f451ead9b7d2bbf02be3268226789d2289ca7850cc",
+      "patchedSHA256": "92ba3071bb17e8608b926a7849d1e29beb7631abd32f2d40841f031bab97f2ef",
+      "edits": [
+        {
+          "before": "    \"]\",\n    \" \",\n    \".\",\n].map((c) => c.charCodeAt(0)));",
+          "after": "    \"]\",\n    \" \",\n    \".\",\n    \"%\",\n    \"'\",\n    \"#\",\n    \">\",\n    \"<\",\n    \"/\",\n    \",\",\n    \";\",\n    \"=\",\n    \"&\",\n    \"?\",\n    \"@\",\n    \"`\",\n    \"{\",\n    \"}\",\n].map((c) => c.charCodeAt(0)));\nconst pseudosWithNumericArguments = new Set([\n    \"nth-child\",\n    \"nth-last-child\",\n    \"nth-of-type\",\n    \"nth-last-of-type\",\n]);",
+          "count": 1
+        },
+        {
+          "before": "export function stringify(selector) {\n    return selector\n        .map((token) => token.map(stringifyToken).join(\"\"))\n        .join(\", \");\n}",
+          "after": "// Local fix for GHSA-9j36-46c5-8qff (upstream css-what 8.1.0): iterative stack replaces recursion.\nexport function stringify(selector) {\n    let result = \"\";\n    const stack = [{ selector, group: 0, index: 0 }];\n    while (stack.length > 0) {\n        const frame = stack[stack.length - 1];\n        const tokens = frame.selector[frame.group];\n        if (frame.group === frame.selector.length) {\n            stack.pop();\n            if (stack.length > 0) {\n                result += \")\";\n            }\n        }\n        else if (frame.index === tokens.length) {\n            frame.index = 0;\n            if (++frame.group < frame.selector.length) {\n                result += \", \";\n            }\n        }\n        else {\n            const token = tokens[frame.index];\n            result += stringifyToken(token, frame.index, tokens);\n            if (token.type === SelectorType.Pseudo &&\n                Array.isArray(token.data)) {\n                stack.push({ selector: token.data, group: 0, index: 0 });\n            }\n            frame.index++;\n        }\n    }\n    return result;\n}",
+          "count": 1
+        },
+        {
+          "before": "        case SelectorType.Pseudo:\n            return `:${escapeName(token.name, charsToEscapeInName)}${token.data === null\n                ? \"\"\n                : `(${typeof token.data === \"string\"\n                    ? escapeName(token.data, charsToEscapeInPseudoValue)\n                    : stringify(token.data)})`}`;",
+          "after": "        case SelectorType.Pseudo:\n            return `:${escapeName(token.name, charsToEscapeInName)}${token.data === null\n                ? \"\"\n                : typeof token.data === \"string\"\n                    ? `(${escapeName(token.data, charsToEscapeInPseudoValue, !pseudosWithNumericArguments.has(token.name))})`\n                    : \"(\"}`;",
+          "count": 1
+        },
+        {
+          "before": "function escapeName(str, charsToEscape) {\n    let lastIdx = 0;\n    let ret = \"\";\n    for (let i = 0; i < str.length; i++) {\n        if (charsToEscape.has(str.charCodeAt(i))) {\n            ret += `${str.slice(lastIdx, i)}\\\\${str.charAt(i)}`;\n            lastIdx = i + 1;\n        }\n    }\n    return ret.length > 0 ? ret + str.slice(lastIdx) : str;\n}",
+          "after": "function escapeName(str, charsToEscape, shouldEscapeLeadingDigits = true) {\n    let lastIdx = 0;\n    let ret = \"\";\n    for (let i = 0; i < str.length; i++) {\n        const code = str.charCodeAt(i);\n        const isDigit = code >= 0x30 && code <= 0x39;\n        const isNeedsHex = code <= 0x1f ||\n            code === 0x7f ||\n            (shouldEscapeLeadingDigits &&\n                ((isDigit &&\n                    (i === 0 ||\n                        (i === 1 && str.charCodeAt(0) === 0x2d))) ||\n                    (i === 0 && code === 0x2d && str.length === 1)));\n        const escaped = isNeedsHex\n            ? `\\\\${code === 0x00 ? \"fffd\" : code.toString(16)} `\n            : charsToEscape.has(code)\n                ? `\\\\${str.charAt(i)}`\n                : undefined;\n        if (escaped !== undefined) {\n            ret += `${str.slice(lastIdx, i)}${escaped}`;\n            lastIdx = i + 1;\n        }\n    }\n    return ret.length > 0 ? ret + str.slice(lastIdx) : str;\n}",
+          "count": 1
+        }
+      ]
     }
   ],
   "unaffected": [
@@ -186,6 +322,11 @@
       "package": "deepmerge",
       "version": "3.3.0",
       "reason": "exempted by exact version, not repaired: 3.3.0 is outside the advisory range (>=4.2.0 <=4.3.1) but its older mergeObject has no prototype guard at all and is open to the same kind of poisoning; it ships in the app through react-native-paper theme provider (@callstack/react-theme-provider), where it merges only app-defined theme objects, never untrusted input"
+    },
+    {
+      "package": "css-what",
+      "fromVersion": "8.1.0",
+      "reason": "GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, and GHSA-9j36-46c5-8qff are fixed in css-what 8.1.0; only 6.2.2 needed the local backport"
     }
   ]
 }

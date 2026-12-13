@@ -1,5 +1,31 @@
 # Dependency security review — 2026-09-14
 
+## css-what 6.2.2 — 2026-12-13
+
+- **What failed.** `npm run audit:dependencies` failed (`FAIL_UNREPAIRED_DEPENDENCIES`) on three new moderate advisories
+  against `css-what` published after 2026-12-08: `GHSA-4x64-245j-54h4` (`>=3.0.0 <8.1.0`, raw CSS structural delimiters
+  accepted/re-emitted in selectors), `GHSA-2xp8-p559-r942` (`>=2.0.0 <8.1.0`, deeply nested selectors overflow parser call
+  stack), and `GHSA-9j36-46c5-8qff` (`>=3.0.0 <8.1.0`, serializing deeply nested selector ASTs exhausts call stack).
+  `css-what@6.2.2` enters through `react-native-svg@15.16.0` (latest `15.16.2` still declares `css-select: ^5.1.0`) →
+  `css-select@5.2.2` (CommonJS `require("css-what")`) → `css-what@6.2.2`. Upstream fixed release `css-what@8.1.0` is
+  ESM-only (`"type": "module"`) and requires `css-select@7.0.0`, so no compatible upstream CJS release is reachable through
+  `react-native-svg`.
+- **The repair is a local backport of the upstream `css-what@8.1.0` fixes into all four loadable files of `css-what@6.2.2`**
+  (`lib/commonjs/parse.js` for package `main`, `lib/es/parse.js` for package `module`, `lib/commonjs/stringify.js`, and
+  `lib/es/stringify.js`). In `parse.js`, `reName` now excludes `{`, `}`, `@`, and `(` from unescaped leading name characters
+  (`GHSA-4x64-245j-54h4`), and `parseSelector` uses an explicit heap stack for nested functional pseudos (`:is`, `:not`,
+  `:has`, `:where`, `:matches`, `:host`, `:host-context`) instead of recursion (`GHSA-2xp8-p559-r942`). In `stringify.js`,
+  `charsToEscapeInName` adds the remaining CSS structural delimiters (`%`, `'`, `#`, `>`, `<`, `/`, `,`, `;`, `=`, `&`,
+  `?`, `@`, `` ` ``, `{`, `}`) and `escapeName` hex-escapes NUL (`\fffd `), control/DEL characters, lone hyphens, and
+  leading digits (preserving numeric arguments on `nth-child`, `nth-last-child`, `nth-of-type`, `nth-last-of-type`,
+  `GHSA-4x64-245j-54h4`), while `stringify` replaces recursion with an explicit stack (`GHSA-9j36-46c5-8qff`).
+- `scripts/security-backports.json` verifies exact `6.2.2` checksums, exempts `>=8.1.0` (`fromVersion: "8.1.0"`), and refuses
+  any other unreviewed `css-what` version. `acceptedAdvisories` lists all three GHSAs with their exact `npm audit` ranges
+  and review date **2027-02-13**. At that date check whether `react-native-svg` / `css-select` has adopted an ESM-compatible
+  or CJS-fixed `css-what` release; if so, upgrade and remove the entries and backport.
+- `npm run audit:dependencies` reports `PASS_WITH_VERIFIED_BACKPORTS` again (`css-what`, `css-select`, and `react-native-svg`
+  covered).
+
 ## New advisories on cross-spawn, ws, terser, minimatch and glob — 2026-12-05
 
 - **What failed.** `npm run audit:dependencies` reported `FAIL_UNREPAIRED_DEPENDENCIES` (7 high or critical, 22 moderate) on

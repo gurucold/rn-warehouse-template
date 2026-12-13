@@ -16,6 +16,9 @@ export const acceptedAdvisories = {
   'GHSA-vfj7-8cjw-p6xm': { package: 'braces', range: '<=3.0.3', reviewBy: '2027-01-10', reason: 'local depth bound; no patched release' },
   'GHSA-hp3w-g68c-fv3c': { package: 'sprintf-js', range: '<=1.1.3', reviewBy: '2027-01-10', reason: 'local precision bound; no patched release' },
   'GHSA-gcqx-w48m-w2h4': { package: 'deepmerge', range: '>=4.2.0<=4.3.1', reviewBy: '2027-01-28', reason: 'local fix in deepmerge 4.3.1 (own __proto__ key defined as a data property, upstream PR 277); no patched release' },
+  'GHSA-4x64-245j-54h4': { package: 'css-what', range: '>=3.0.0<8.1.0', reviewBy: '2027-02-13', reason: 'local backport of css-what 8.1.0 delimiter rejection in reName and identifier/hex escaping in stringify; no CJS 6.x release' },
+  'GHSA-2xp8-p559-r942': { package: 'css-what', range: '>=2.0.0<8.1.0', reviewBy: '2027-02-13', reason: 'local backport of css-what 8.1.0 iterative stack in parseSelector; no CJS 6.x release' },
+  'GHSA-9j36-46c5-8qff': { package: 'css-what', range: '>=3.0.0<8.1.0', reviewBy: '2027-02-13', reason: 'local backport of css-what 8.1.0 iterative stack in stringify; no CJS 6.x release' },
 };
 // The second, separate list: advisories accepted WITHOUT a local repair. Only for packages that build and
 // development tooling uses and that the shipped app does not contain. Each entry names the advisory, the
