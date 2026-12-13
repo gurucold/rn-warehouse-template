@@ -132,7 +132,12 @@ test('an accepted advisory stops being accepted after its review date', () => {
 
 test('the accepted list is exactly the advisories with a local backport, each with a review date', () => {
   const manifest = JSON.parse(readFileSync(new URL('./security-backports.json', import.meta.url), 'utf8'));
-  const backported = Object.entries(manifest.references).map(([name, reference]) => `${reference.advisory} ${name}`).sort();
+  const backported = Object.entries(manifest.references).flatMap(([name, reference]) => {
+    const ids = reference.advisories ?? (reference.advisory ? [reference.advisory] : []);
+    assert.ok(ids.length > 0, `${name} must list at least one advisory`);
+    return ids.map(id => `${id} ${name}`);
+  }).sort();
+  assert.equal(new Set(backported).size, backported.length, 'no duplicate advisory entries in references');
   assert.deepEqual(Object.entries(acceptedAdvisories).map(([id, entry]) => `${id} ${entry.package}`).sort(), backported);
   for (const entry of Object.values(acceptedAdvisories)) {
     assert.match(entry.reviewBy, /^\d{4}-\d{2}-\d{2}$/);
@@ -165,6 +170,60 @@ test('audit refuses a changed deepmerge range and an overdue review', () => {
   const late = assess(withDeepmerge(), [...verified, ...deepmergeProof], on('2027-01-29'));
   assert.equal(late.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
   assert.ok(late.unresolved.some(entry => entry.reasons.includes('REVIEW_OVERDUE:GHSA-gcqx-w48m-w2h4')));
+});
+
+const cssWhatAdvisories = [
+  { name: 'css-what', url: 'https://github.com/advisories/GHSA-4x64-245j-54h4', range: '>=3.0.0 <8.1.0', severity: 'moderate' },
+  { name: 'css-what', url: 'https://github.com/advisories/GHSA-2xp8-p559-r942', range: '>=2.0.0 <8.1.0', severity: 'moderate' },
+  { name: 'css-what', url: 'https://github.com/advisories/GHSA-9j36-46c5-8qff', range: '>=3.0.0 <8.1.0', severity: 'moderate' },
+];
+const cssWhatIds = ['GHSA-2xp8-p559-r942', 'GHSA-4x64-245j-54h4', 'GHSA-9j36-46c5-8qff'];
+const cssWhatProof = [{ package: 'css-what', installedPath: 'node_modules/css-what' }];
+const cssWhatVulnerabilities = (advisories = cssWhatAdvisories) => ({
+  'css-what': { severity: 'moderate', nodes: ['node_modules/css-what'], via: advisories },
+  'css-select': { severity: 'moderate', nodes: ['node_modules/css-select'], via: ['css-what'] },
+  'react-native-svg': { severity: 'moderate', nodes: ['node_modules/react-native-svg'], via: ['css-select'] },
+});
+const withCssWhat = (advisories = cssWhatAdvisories) => report(cssWhatVulnerabilities(advisories));
+const cssWhatOnly = (advisories = cssWhatAdvisories) => ({
+  auditReportVersion: 2,
+  vulnerabilities: cssWhatVulnerabilities(advisories),
+  metadata: { vulnerabilities: { info: 0, low: 0, moderate: 3, high: 0, critical: 0 } },
+});
+
+test('audit accepts the 3 css-what advisories and downstream css-select / react-native-svg only when css-what is verified', () => {
+  const result = assess(withCssWhat(), [...verified, ...cssWhatProof]);
+  assert.equal(result.status, 'PASS_WITH_VERIFIED_BACKPORTS');
+  assert.equal(result.rawModerate, 3);
+  assert.deepEqual(result.unresolved, []);
+  for (const pkg of ['css-what', 'css-select', 'react-native-svg']) {
+    assert.deepEqual(result.covered.find(entry => entry.package === pkg).advisories, cssWhatIds);
+  }
+  assert.equal(assess(cssWhatOnly(), cssWhatProof, on('2027-02-13')).status, 'PASS_WITH_VERIFIED_BACKPORTS');
+  assert.throws(() => assess(withCssWhat(), verified), /every verified/);
+  const extraNode = withCssWhat();
+  extraNode.vulnerabilities['css-what'].nodes.push('node_modules/css-select/node_modules/css-what');
+  assert.throws(() => assess(extraNode, [...verified, ...cssWhatProof]), /every verified/);
+  for (const id of cssWhatIds) assert.equal(acceptedAdvisories[id].reviewBy, '2027-02-13');
+});
+
+test('audit refuses a changed css-what range and an overdue review', () => {
+  const reasons = (result, pkg) => result.unresolved.find(entry => entry.package === pkg)?.reasons ?? [];
+  for (const [index, advisoryEntry] of cssWhatAdvisories.entries()) {
+    const changed = cssWhatAdvisories.map((entry, i) => (i === index ? { ...entry, range: '>=2.0.0 <=8.1.0' } : entry));
+    const result = assess(withCssWhat(changed), [...verified, ...cssWhatProof]);
+    assert.equal(result.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
+    for (const pkg of ['css-what', 'css-select', 'react-native-svg']) {
+      assert.ok(reasons(result, pkg).includes(`UNREPAIRED:${advisoryEntry.url}`), `${pkg} ${advisoryEntry.url}`);
+    }
+  }
+  const late = assess(cssWhatOnly(), cssWhatProof, on('2027-02-14'));
+  assert.equal(late.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
+  for (const pkg of ['css-what', 'css-select', 'react-native-svg']) {
+    for (const id of cssWhatIds) {
+      assert.ok(reasons(late, pkg).includes(`REVIEW_OVERDUE:${id}`), `${pkg} ${id}`);
+    }
+  }
 });
 
 // Accepted without a local repair: build and dev tooling only, never in the shipped dependency tree.

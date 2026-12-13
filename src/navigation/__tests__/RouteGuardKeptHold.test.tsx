@@ -111,7 +111,7 @@ describe('§5 while the owner check is running (purging)', () => {
     // AsyncStorage's mock is a jest.fn: its own implementation is taken, replaced, and put back.
     const realGet = jest.mocked(AsyncStorage.getItem).getMockImplementation()!;
     jest.mocked(AsyncStorage.getItem).mockImplementation(async (key, ...rest) => {
-      if (key === 'kept_facilities_v1') await held;
+      if (key === 'kept_facilities_v1') await held; // gitleaks:allow
       return realGet(key, ...rest);
     });
     let settling!: Promise<void>;

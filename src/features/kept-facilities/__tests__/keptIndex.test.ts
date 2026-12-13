@@ -6,7 +6,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isKept, loadKept, subscribeKept } from '@/features/kept-facilities/keptIndex';
 
-const INDEX_KEY = 'kept_facilities_v1';
+const INDEX_KEY = 'kept_facilities_v1'; // gitleaks:allow
 const NORTH = { origin: 'https://north-cold.example.test', instanceId: 'instance-north', displayName: 'North', companyName: 'North Cold Store' };
 const SOUTH = { origin: 'https://south-cold.example.test', instanceId: 'instance-south', displayName: 'South', companyName: 'South Cold Store' };
 
