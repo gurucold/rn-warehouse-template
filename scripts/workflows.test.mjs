@@ -530,3 +530,29 @@ test('CI lints the files a pull request changes against HEAD^1 with rename detec
   assert.match(step, /node scripts\/ci-lint-changed\.mjs "\$RUNNER_TEMP\/changed-files\.txt" "\$base"/);
   assert.doesNotMatch(step, /pull_request\.base\.sha|--name-only/);
 });
+
+// WH-588: release.yml audits the neutral APK with the exact same WAREHOUSE_ANDROID_PACKAGE it built with.
+const releaseStep = stepName => {
+  const lines = releaseJobs().get('release');
+  const start = lines.findIndex(line => line === `      - name: ${stepName}`);
+  assert.ok(start >= 0, `release.yml step "${stepName}" exists`);
+  let end = start + 1;
+  while (end < lines.length && !/^ {6}- name: /.test(lines[end])) end += 1;
+  return lines.slice(start, end).join('\n');
+};
+
+test('WH-588: release.yml passes the same neutral WAREHOUSE_ANDROID_PACKAGE to the APK audit step as prebuild and assemble', () => {
+  const prebuild = releaseStep('Generate the neutral Android project');
+  const assemble = releaseStep('Assemble the release APK');
+  const audit = releaseStep('Audit APK contents, permissions and notices');
+
+  const prebuildPkg = /^\s+WAREHOUSE_ANDROID_PACKAGE:\s*(\S+)\s*$/m.exec(prebuild)?.[1];
+  const assemblePkg = /^\s+WAREHOUSE_ANDROID_PACKAGE:\s*(\S+)\s*$/m.exec(assemble)?.[1];
+  const auditEnvMatch = /^\s+env:\n(?:\s+[A-Z0-9_]+:.*\n)*?\s+WAREHOUSE_ANDROID_PACKAGE:\s*(\S+)\s*$/m.exec(audit);
+
+  assert.equal(prebuildPkg, 'in.gurucold.coldstorage');
+  assert.equal(assemblePkg, prebuildPkg);
+  assert.ok(auditEnvMatch, 'Audit APK contents, permissions and notices sets WAREHOUSE_ANDROID_PACKAGE in env');
+  assert.equal(auditEnvMatch[1], prebuildPkg);
+  assert.match(audit, /^\s+run: npm run audit:artifact -- android\/app\/build\/outputs\/apk\/release\/app-release\.apk$/m);
+});

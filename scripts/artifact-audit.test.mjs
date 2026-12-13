@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { EXPECTED_ANDROID_PERMISSIONS, auditArtifact, validateBackup, validateEntries, validatePermissions, validateText } from './artifact-audit.mjs';
+import { EXPECTED_ANDROID_PERMISSIONS, auditArtifact, resolveAndroidPackage, validateBackup, validateEntries, validatePermissions, validateText } from './artifact-audit.mjs';
 
 test('artifact paths reject credentials, databases, traversal and absolute paths', () => {
   assert.deepEqual(validateEntries(['assets/index.bundle', 'assets/expo-root.pem', 'res/font/MaterialIcons.ttf']), ['assets/index.bundle', 'assets/expo-root.pem', 'res/font/MaterialIcons.ttf']);
@@ -201,5 +201,190 @@ test('the command prints the counts as JSON, exits 0 when clean and non-zero on 
     const dirty = spawnSync(process.execPath, [script, directory], { encoding: 'utf8' });
     assert.notEqual(dirty.status, 0);
     assert.match(dirty.stderr, /forbidden secret or workstation-path pattern/);
+  });
+});
+
+function withEnv(overrides, check) {
+  const previous = new Map();
+  for (const [key, value] of Object.entries(overrides)) {
+    previous.set(key, Object.hasOwn(process.env, key) ? process.env[key] : undefined);
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    return check();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+test('WH-588: resolveAndroidPackage honours valid WAREHOUSE_ANDROID_PACKAGE overrides and rejects invalid IDs', () => {
+  assert.equal(resolveAndroidPackage('com.example.warehousemanager', undefined), 'com.example.warehousemanager');
+  assert.equal(resolveAndroidPackage('com.example.warehousemanager', ''), 'com.example.warehousemanager');
+  assert.equal(resolveAndroidPackage('com.example.warehousemanager', 'in.gurucold.coldstorage'), 'in.gurucold.coldstorage');
+
+  withEnv({ WAREHOUSE_ANDROID_PACKAGE: undefined }, () => {
+    assert.equal(resolveAndroidPackage('com.example.warehousemanager'), 'com.example.warehousemanager');
+  });
+  withEnv({ WAREHOUSE_ANDROID_PACKAGE: '' }, () => {
+    assert.equal(resolveAndroidPackage('com.example.warehousemanager'), 'com.example.warehousemanager');
+  });
+  withEnv({ WAREHOUSE_ANDROID_PACKAGE: 'in.gurucold.coldstorage' }, () => {
+    assert.equal(resolveAndroidPackage('com.example.warehousemanager'), 'in.gurucold.coldstorage');
+  });
+
+  for (const badEnv of ['IN.GURUCOLD.COLDSTORAGE', 'com.onlytwo', '../bad.pkg', 'in.gurucold.cold storage']) {
+    assert.throws(
+      () => resolveAndroidPackage('com.example.warehousemanager', badEnv),
+      /WAREHOUSE_ANDROID_PACKAGE must be a lowercase reverse-domain/
+    );
+  }
+  for (const badApp of ['IN.GURUCOLD.COLDSTORAGE', 'com.onlytwo', '', undefined]) {
+    assert.throws(
+      () => resolveAndroidPackage(badApp, undefined),
+      /Android package name must be a lowercase reverse-domain/
+    );
+  }
+});
+
+const neutralDump = [
+  'package: in.gurucold.coldstorage',
+  "uses-permission: name='android.permission.CAMERA'",
+  "uses-permission: name='android.permission.INTERNET'",
+  'permission: in.gurucold.coldstorage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+  "uses-permission: name='in.gurucold.coldstorage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+].join('\n');
+
+test('WH-588: validatePermissions allows the neutral package self-permission and rejects mismatched or invalid packages', () => {
+  assert.deepEqual(
+    validatePermissions(neutralDump, appBlocked, { packageName: 'in.gurucold.coldstorage' }),
+    [
+      'android.permission.CAMERA',
+      'android.permission.INTERNET',
+      'in.gurucold.coldstorage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+    ]
+  );
+
+  assert.throws(
+    () => validatePermissions(
+      `${neutralDump}\nuses-permission: name='com.example.warehousemanager.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`,
+      appBlocked,
+      { packageName: 'in.gurucold.coldstorage' }
+    ),
+    /Unexpected Android permission.*com\.example\.warehousemanager\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION/
+  );
+
+  assert.throws(
+    () => validatePermissions(expectedDump, appBlocked, { packageName: 'in.gurucold.coldstorage' }),
+    /APK package name mismatch: expected in\.gurucold\.coldstorage, found com\.example\.warehousemanager/
+  );
+
+  const mismatchedWithoutOwnPerm = [
+    'package: com.example.warehousemanager',
+    "uses-permission: name='android.permission.CAMERA'",
+    "uses-permission: name='android.permission.INTERNET'",
+  ].join('\n');
+  assert.throws(
+    () => validatePermissions(mismatchedWithoutOwnPerm, appBlocked, { packageName: 'in.gurucold.coldstorage' }),
+    /APK package name mismatch: expected in\.gurucold\.coldstorage, found com\.example\.warehousemanager/
+  );
+
+  assert.throws(
+    () => validatePermissions(`${neutralDump}\npackage: in.gurucold.other`, appBlocked, { packageName: 'in.gurucold.coldstorage' }),
+    /APK package name mismatch: expected in\.gurucold\.coldstorage, found in\.gurucold\.coldstorage, in\.gurucold\.other/
+  );
+
+  for (const badPackage of ['IN.GURUCOLD.COLDSTORAGE', 'com.onlytwo', '../bad.pkg', '']) {
+    assert.throws(
+      () => validatePermissions(neutralDump, appBlocked, { packageName: badPackage }),
+      /lowercase reverse-domain/
+    );
+  }
+});
+
+function withNeutralApkAndFakeAapt2(check) {
+  const dir = mkdtempSync(join(tmpdir(), 'artifact-audit-apk-'));
+  try {
+    const assetsDir = join(dir, 'payload', 'assets');
+    mkdirSync(assetsDir, { recursive: true });
+    writeFileSync(join(assetsDir, 'app.json'), '{"neutral":true}\n');
+    const apkPath = join(dir, 'app-release.apk');
+    const zipped = spawnSync('zip', ['-q', '-r', apkPath, 'assets'], { cwd: join(dir, 'payload'), encoding: 'utf8' });
+    assert.equal(zipped.status, 0, zipped.stderr);
+
+    const aapt2Path = join(dir, 'aapt2');
+    writeFileSync(aapt2Path, `#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = "dump" ] && [ "$2" = "permissions" ]; then
+  cat <<'DUMP'
+package: in.gurucold.coldstorage
+uses-permission: name='android.permission.CAMERA'
+uses-permission: name='android.permission.INTERNET'
+permission: in.gurucold.coldstorage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+uses-permission: name='in.gurucold.coldstorage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+DUMP
+  exit 0
+fi
+if [ "$1" = "dump" ] && [ "$2" = "xmltree" ] && [ "$3" = "--file" ] && [ "$4" = "AndroidManifest.xml" ]; then
+  cat <<'XML'
+E: manifest (line=1)
+    E: application (line=67)
+        A: http://schemas.android.com/apk/res/android:allowBackup(0x01010280)=false
+XML
+  exit 0
+fi
+echo "Unexpected aapt2 args: $*" >&2
+exit 2
+`);
+    chmodSync(aapt2Path, 0o755);
+    return check({ apkPath, aapt2Path });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('WH-588: auditArtifact and CLI audit a neutral APK when WAREHOUSE_ANDROID_PACKAGE is set and fail closed otherwise', () => {
+  withNeutralApkAndFakeAapt2(({ apkPath, aapt2Path }) => {
+    withEnv({ AAPT: aapt2Path, WAREHOUSE_ANDROID_PACKAGE: 'in.gurucold.coldstorage' }, () => {
+      const report = auditArtifact(apkPath);
+      assert.equal(report.packageName, 'in.gurucold.coldstorage');
+      assert.match(report.sha256, /^[0-9a-f]{64}$/);
+      assert.deepEqual(report.permissions, [
+        'android.permission.CAMERA',
+        'android.permission.INTERNET',
+        'in.gurucold.coldstorage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+      ]);
+    });
+
+    const cliOk = spawnSync(process.execPath, [script, apkPath], {
+      encoding: 'utf8',
+      env: { ...process.env, AAPT: aapt2Path, WAREHOUSE_ANDROID_PACKAGE: 'in.gurucold.coldstorage' },
+    });
+    assert.equal(cliOk.status, 0, cliOk.stderr);
+    const cliReport = JSON.parse(cliOk.stdout);
+    assert.equal(cliReport.packageName, 'in.gurucold.coldstorage');
+    assert.ok(cliReport.permissions.includes('in.gurucold.coldstorage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'));
+
+    withEnv({ AAPT: aapt2Path, WAREHOUSE_ANDROID_PACKAGE: undefined }, () => {
+      assert.throws(() => auditArtifact(apkPath), /APK package name mismatch/);
+    });
+    const unsetEnv = { ...process.env, AAPT: aapt2Path };
+    delete unsetEnv.WAREHOUSE_ANDROID_PACKAGE;
+    const cliUnset = spawnSync(process.execPath, [script, apkPath], { encoding: 'utf8', env: unsetEnv });
+    assert.notEqual(cliUnset.status, 0);
+    assert.match(cliUnset.stderr, /APK package name mismatch/);
+
+    withEnv({ AAPT: aapt2Path, WAREHOUSE_ANDROID_PACKAGE: 'BAD_PKG' }, () => {
+      assert.throws(() => auditArtifact(apkPath), /WAREHOUSE_ANDROID_PACKAGE must be a lowercase reverse-domain/);
+    });
+    const cliBad = spawnSync(process.execPath, [script, apkPath], {
+      encoding: 'utf8',
+      env: { ...process.env, AAPT: aapt2Path, WAREHOUSE_ANDROID_PACKAGE: 'BAD_PKG' },
+    });
+    assert.notEqual(cliBad.status, 0);
+    assert.match(cliBad.stderr, /WAREHOUSE_ANDROID_PACKAGE must be a lowercase reverse-domain/);
   });
 });
