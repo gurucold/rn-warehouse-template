@@ -4,7 +4,7 @@
  * Real: the module and AsyncStorage's own mock. The index is seeded in the shape section 1 gives.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { isKept, loadKept, subscribeKept } from '@/features/kept-facilities/keptIndex';
+import { getKeptOrigins, isKept, loadKept, subscribeKept, updateKept } from '@/features/kept-facilities/keptIndex';
 
 const INDEX_KEY = 'kept_facilities_v1'; // gitleaks:allow
 const NORTH = { origin: 'https://north-cold.example.test', instanceId: 'instance-north', displayName: 'North', companyName: 'North Cold Store' };
@@ -203,5 +203,54 @@ describe('§1, §10 answers of Development, 2026-12-09', () => {
     expect(fresh.isKept(NORTH.origin)).toBe(false);
     await fresh.loadKept();
     expect(fresh.isKept(NORTH.origin)).toBe(true);
+  });
+});
+
+describe('WH-585 getKeptOrigins snapshot stability', () => {
+  it('returns the exact same ReadonlySet reference across repeated calls and when loadKept or updateKept leaves parked origins unchanged', async () => {
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked'), entry('bbbbbbbbbbbbbbbb', SOUTH, 'open')] });
+    await loadKept();
+    const initial = getKeptOrigins();
+
+    expect(getKeptOrigins()).toBe(initial);
+    expect(Array.from(initial)).toEqual([NORTH.origin]);
+
+    await loadKept();
+    expect(getKeptOrigins()).toBe(initial);
+
+    await updateKept((current) => ({
+      ...current,
+      entries: current.entries.map((item) =>
+        item.server.origin === SOUTH.origin
+          ? { ...item, state: 'erasing' }
+          : { ...item, checkedAt: 1_700_000_123_000 }
+      ),
+    }));
+    expect(getKeptOrigins()).toBe(initial);
+  });
+
+  it('returns a new ReadonlySet reference with the updated origins when a parked entry is added or removed', async () => {
+    await seed({ owner: 'central-user-1', entries: [entry('aaaaaaaaaaaaaaaa', NORTH, 'parked'), entry('bbbbbbbbbbbbbbbb', SOUTH, 'open')] });
+    await loadKept();
+    const initial = getKeptOrigins();
+    expect(Array.from(initial)).toEqual([NORTH.origin]);
+
+    await updateKept((current) => ({
+      ...current,
+      entries: current.entries.map((item) =>
+        item.server.origin === SOUTH.origin ? { ...item, state: 'parked' } : item
+      ),
+    }));
+    const afterAdd = getKeptOrigins();
+    expect(afterAdd).not.toBe(initial);
+    expect(afterAdd).toEqual(new Set([NORTH.origin, SOUTH.origin]));
+
+    await updateKept((current) => ({
+      ...current,
+      entries: current.entries.filter((item) => item.server.origin !== NORTH.origin),
+    }));
+    const afterRemove = getKeptOrigins();
+    expect(afterRemove).not.toBe(afterAdd);
+    expect(afterRemove).toEqual(new Set([SOUTH.origin]));
   });
 });
