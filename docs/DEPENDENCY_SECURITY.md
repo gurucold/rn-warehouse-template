@@ -1,5 +1,21 @@
 # Dependency security review — 2026-09-14
 
+## Scheduled review of glob and minimatch — 2026-12-14
+
+- **What was reviewed.** Ahead of the `2026-12-15` UTC expiry on the 5 `glob`/`minimatch` `acceptedWithoutRepair`
+  entries (`GHSA-3g3m-2fjr-6pw4`, `GHSA-qxr8-q827-836c`, `GHSA-c6wh-w8c3-cv3g`, `GHSA-g3hv-75wg-m249`,
+  `GHSA-c859-jr93-m5j4`), the production and dev trees were checked on `main` (`f2ad57dd`).
+- **What is already clean.** `expo@58.1.3` and `eslint@10.15.0` no longer pull vulnerable `glob`/`minimatch`
+  (resolved to `minimatch@11.0.10` / `3.1.5`).
+- **Remaining dev/build-tooling paths.** `jest@30.5.2`, `jest-expo@58.0.16` (`babel-jest@29.7.0` →
+  `test-exclude@6.0.0` → `glob@7.2.3`), `babel-plugin-module-resolver@5.0.3` (`glob@9.3.5` → `minimatch@8.0.7`),
+  `test-exclude@7.0.2` (`glob@10.5.0` → `minimatch@9.0.9`), and `@sentry/bundler-plugins@10.75.2` (`glob@13.0.6`).
+  Upstream fixes live in `glob@14.0.6+` (major not accepted by Jest/Babel/Sentry) and `minimatch@11` (breaks
+  `glob@9`/`10`).
+- **Shipped tree and decision.** `shippedPaths: []` (none of the 5 advisories reach the shipped Android/iOS
+  bundle). Owner renewed all 5 `acceptedWithoutRepair` entries to **2027-02-12** (`+60 days`); `acceptedAdvisories`
+  and `toolingParents` remain unchanged.
+
 ## css-what 6.2.2 — 2026-12-13
 
 - **What failed.** `npm run audit:dependencies` failed (`FAIL_UNREPAIRED_DEPENDENCIES`) on three new moderate advisories
