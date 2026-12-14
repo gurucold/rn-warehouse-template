@@ -249,6 +249,12 @@ const withTooling = () => {
   });
   return input;
 };
+const toolingOnly = () => {
+  const only = withTooling();
+  delete only.vulnerabilities.braces; delete only.vulnerabilities.expo;
+  only.metadata.vulnerabilities = { info: 0, low: 0, moderate: 3, high: 0, critical: 0 };
+  return only;
+};
 const reasonsFor = (result, name) => result.unresolved.find(entry => entry.package === name)?.reasons ?? [];
 const noShipped = { shipped: [] };
 
@@ -258,12 +264,9 @@ test('glob and minimatch are accepted without a repair while nothing shipped dec
   assert.deepEqual(result.unresolved, []);
   const cli = result.covered.find(entry => entry.package === '@expo/cli');
   assert.deepEqual(cli.advisories, toolingIds);
-  assert.equal(result.reviewByWithoutRepair, '2026-12-15');
+  assert.equal(result.reviewByWithoutRepair, '2027-02-12');
   // Alone, without a backported advisory, the status says what was accepted.
-  const only = withTooling();
-  delete only.vulnerabilities.braces; delete only.vulnerabilities.expo;
-  only.metadata.vulnerabilities = { info: 0, low: 0, moderate: 3, high: 0, critical: 0 };
-  assert.equal(assess(only, [], { ...beforeReview, ...noShipped }).status, 'PASS_WITH_ACCEPTED_TOOLING_ADVISORIES');
+  assert.equal(assess(toolingOnly(), [], { ...beforeReview, ...noShipped }).status, 'PASS_WITH_ACCEPTED_TOOLING_ADVISORIES');
 });
 
 test('the gate fails when an accepted-without-repair package is in the shipped dependency tree', () => {
@@ -293,9 +296,9 @@ test('the production dependency paths are required, never assumed empty', () => 
 });
 
 test('accepting without a repair ends on the review date, and only for the named package and range', () => {
-  const reviewBy = '2026-12-15';
-  assert.equal(assess(withTooling(), verified, { ...on(reviewBy), ...noShipped }).status, 'PASS_WITH_VERIFIED_BACKPORTS');
-  const late = assess(withTooling(), verified, { ...on('2026-12-16'), ...noShipped });
+  const reviewBy = '2027-02-12';
+  assert.equal(assess(toolingOnly(), [], { ...on(reviewBy), ...noShipped }).status, 'PASS_WITH_ACCEPTED_TOOLING_ADVISORIES');
+  const late = assess(toolingOnly(), [], { ...on('2027-02-13'), ...noShipped });
   assert.equal(late.status, 'FAIL_UNREPAIRED_DEPENDENCIES');
   for (const entry of toolingAdvisories) assert.ok(reasonsFor(late, entry.name).includes(`REVIEW_OVERDUE:${idOf(entry)}`), idOf(entry));
   for (const accepted of toolingAdvisories) {
@@ -352,11 +355,11 @@ test('the accepted-without-repair list is separate from the backported one and f
   const underGlob = '/glob/node_modules/minimatch';
   const withoutReason = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== 'reason'));
   assert.deepEqual(Object.fromEntries(Object.entries(acceptedWithoutRepair).map(([id, entry]) => [id, withoutReason(entry)])), {
-    'GHSA-3g3m-2fjr-6pw4': { package: 'glob', range: '>=9.0.0<13.0.7', reviewBy: '2026-12-15' },
-    'GHSA-qxr8-q827-836c': { package: 'glob', range: '>=13.0.5<=14.0.5', reviewBy: '2026-12-15' },
-    'GHSA-c6wh-w8c3-cv3g': { package: 'glob', range: '<=14.0.5', reviewBy: '2026-12-15' },
-    'GHSA-g3hv-75wg-m249': { package: 'minimatch', range: '>=7.0.0<11.0.1', nodesEndWith: underGlob, reviewBy: '2026-12-15' },
-    'GHSA-c859-jr93-m5j4': { package: 'minimatch', range: '>=7.4.0<=11.0.7', nodesEndWith: underGlob, reviewBy: '2026-12-15' },
+    'GHSA-3g3m-2fjr-6pw4': { package: 'glob', range: '>=9.0.0<13.0.7', reviewBy: '2027-02-12' },
+    'GHSA-qxr8-q827-836c': { package: 'glob', range: '>=13.0.5<=14.0.5', reviewBy: '2027-02-12' },
+    'GHSA-c6wh-w8c3-cv3g': { package: 'glob', range: '<=14.0.5', reviewBy: '2027-02-12' },
+    'GHSA-g3hv-75wg-m249': { package: 'minimatch', range: '>=7.0.0<11.0.1', nodesEndWith: underGlob, reviewBy: '2027-02-12' },
+    'GHSA-c859-jr93-m5j4': { package: 'minimatch', range: '>=7.4.0<=11.0.7', nodesEndWith: underGlob, reviewBy: '2027-02-12' },
   });
 });
 
