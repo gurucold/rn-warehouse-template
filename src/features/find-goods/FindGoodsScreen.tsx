@@ -98,7 +98,8 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
   const gate = useFindGoodsState();
   const quickChange = useQuickChange();
   // A customer account with one customer sees its own name on every row: the line is left out (Design 9.7, DQ9).
-  const { isCustomerAccount, assignedCustomerIds } = useRoleBasedAccess();
+  const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && assignedCustomerIds.length === 0;
   const showCustomer = !(isCustomerAccount && new Set(assignedCustomerIds).size === 1);
   const openLotSheet = quickChange.open;
   const { text } = useFindGoodsSession();
@@ -129,18 +130,21 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
   }, []);
 
   useEffect(() => {
-    if (gate !== 'ready') return;
+    if (noLinkedCustomer || gate !== 'ready') {
+      sequence.current += 1;
+      return;
+    }
     if (query === '') {
       // Nothing typed: an answer still on its way is dropped.
       sequence.current += 1;
       return;
     }
     void searchFirstPage(query, sequence, report);
-  }, [gate, query, retries, report]);
+  }, [gate, query, retries, report, noLinkedCustomer]);
 
   const loadMore = useCallback(async () => {
     const current = shown.current;
-    if (current?.kind !== 'rows' || current.query !== queryRef.current || loadingMore.current) return;
+    if (noLinkedCustomer || current?.kind !== 'rows' || current.query !== queryRef.current || loadingMore.current) return;
     if (current.rows.length >= current.total) return;
     loadingMore.current = true;
     const mine = sequence.current;
@@ -157,10 +161,11 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
     } finally {
       loadingMore.current = false;
     }
-  }, [report]);
+  }, [noLinkedCustomer, report]);
 
   // After a sync that changed a lot: the loaded rows are read again from the top, once, with nothing on screen saying so.
   const readQuietly = useCallback(async () => {
+    if (noLinkedCustomer) return;
     const current = shown.current;
     if (current?.kind !== 'rows' || current.query !== queryRef.current) return;
     const mine = sequence.current;
@@ -182,10 +187,10 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
       return;
     }
     setOutcome({ kind: 'rows', query: current.query, rows, total, copyId });
-  }, []);
+  }, [noLinkedCustomer]);
   const quiet = useQuietReread({
     kinds: LOT_KINDS,
-    active: () => shown.current?.kind === 'rows',
+    active: () => !noLinkedCustomer && shown.current?.kind === 'rows',
     idle: () => true,
     read: readQuietly,
   });
@@ -217,12 +222,13 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
   const [fieldBlank, setFieldBlank] = useState(query === '');
 
   const onRefresh = useCallback(() => {
+    if (noLinkedCustomer) return;
     setRefreshing(true);
     // The copy is brought up to date; the lots on screen are read again when it changed.
     void syncNow('pull-to-refresh')
       .catch(() => undefined)
       .finally(() => setRefreshing(false));
-  }, []);
+  }, [noLinkedCustomer]);
 
   const openGrn = useCallback((item: GRNItem) => {
     router.push(`/grn-details/${item.id}`);
@@ -356,7 +362,7 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
   return (
     <View style={styles.container}>
       <View style={styles.titleRow}>
-        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} {...listRefreshAccessibility(onRefresh)}>
+        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} {...(noLinkedCustomer ? null : listRefreshAccessibility(onRefresh))}>
           {translate('nav.grnView.findGoods')}
         </Text>
         <Pressable
@@ -369,19 +375,32 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
         </Pressable>
       </View>
       {switcher}
-      <ListSearchField
-        listKey={RECENT_KEY}
-        testID="find-goods-search"
-        value={text}
-        onSearch={setFindGoodsText}
-        onBlankChange={setFieldBlank}
-        placeholder={translate('findGoods.searchPlaceholder')}
-        loading={searching}
-        minLength={1}
-        onRefresh={onRefresh}
-      />
-      {content}
-      {quickChange.sheet}
+      {noLinkedCustomer ? (
+        <ListEmptyState
+          activeFilterCount={0}
+          emptyIcon="account-off-outline"
+          emptyTitle={translate('reports.shared.noCustomerLinked')}
+          emptySubtitle={translate('reports.shared.noCustomer')}
+          showCreateButton={false}
+          testID="list-no-customer"
+        />
+      ) : (
+        <>
+          <ListSearchField
+            listKey={RECENT_KEY}
+            testID="find-goods-search"
+            value={text}
+            onSearch={setFindGoodsText}
+            onBlankChange={setFieldBlank}
+            placeholder={translate('findGoods.searchPlaceholder')}
+            loading={searching}
+            minLength={1}
+            onRefresh={onRefresh}
+          />
+          {content}
+          {quickChange.sheet}
+        </>
+      )}
     </View>
   );
 }

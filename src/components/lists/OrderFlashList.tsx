@@ -55,6 +55,7 @@ import type { Order, OrderFilters } from '@/types/order.types';
 import { ORDER_FILTERS } from '@/features/filters/configs';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
@@ -150,7 +151,8 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   const t = useTokens();
 
   // Who is signed in, and the customers linked to a customer account
-  const { role, assignedCustomerIds, canManageOrders } = useRoleBasedAccess();
+  const { role, assignedCustomerIds = [], canManageOrders, isCustomerAccount } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && !customerId && assignedCustomerIds.length === 0;
   // Administrator, supervisor and staff: each card opens its items, and "Recently dispatched" and the count badge show
   // (WH-439). A customer account keeps the plain list.
   const warehouse = canManageOrders;
@@ -211,6 +213,14 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // isSilent = true → fetch data without showing RefreshControl spinner.
   // Used by useFocusEffect to avoid contentOffset.y = -60 gap from RefreshControl.
   const fetchOrders = useCallback(async (isRefresh = false, isSilent = false) => {
+    if (noLinkedCustomer) {
+      setError(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      setIsLoadingMore(false);
+      setHasLoaded(true);
+      return;
+    }
     if (fetchInProgressRef.current) {
       // Run again when the request in flight ends, with the filters in effect then:
       // a live update, or a search or filter the user changed meanwhile.
@@ -292,7 +302,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         setIsLoadingMore(false);
       }
     }
-  }, [buildFilters]);
+  }, [buildFilters, noLinkedCustomer]);
   // The newest fetch, for a rerun queued while an older one was in flight.
   const fetchOrdersRef = useRef(fetchOrders);
   useEffect(() => {
@@ -302,7 +312,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // Next page, appended. Shares the in-flight guard and request id with refreshes,
   // so a refresh that starts later wins and a stale page is discarded.
   const handleLoadMore = useCallback(async () => {
-    if (!hasMore || isLoading || isLoadingMore || fetchInProgressRef.current) return;
+    if (noLinkedCustomer || !hasMore || isLoading || isLoadingMore || fetchInProgressRef.current) return;
     fetchInProgressRef.current = true;
     const sessionGeneration = getSessionGeneration();
     const currentRequestId = ++requestIdRef.current;
@@ -352,7 +362,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         void fetchOrdersRef.current(true, true);
       }
     }
-  }, [hasMore, isLoading, isLoadingMore, buildFilters]);
+  }, [noLinkedCustomer, hasMore, isLoading, isLoadingMore, buildFilters]);
 
   // E3 Fix: Cleanup on unmount to prevent state updates after unmount
   useEffect(() => {
@@ -364,7 +374,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
 
   // The list owns the refresh on a return to the screen (below), so the live updates
   // hook only re-reads on a 15 s timer while the screen is shown.
-  useOrderLiveUpdates(() => fetchOrders(true, true), true, { refreshOnFocus: false });
+  useOrderLiveUpdates(() => fetchOrders(true, true), !noLinkedCustomer, { refreshOnFocus: false });
 
   // One owner for loading. The list is mounted by its screen, so it starts focused;
   // a blur says otherwise.
@@ -377,13 +387,14 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // for the return, which loads it.
   useEffect(() => {
     loadedCountRef.current = 0;
+    if (noLinkedCustomer) return;
     if (!screenFocusedRef.current) {
       changedWhileHiddenRef.current = true;
       return;
     }
     void fetchOrders();
     // fetchOrders changes only with the customer and the search, which are listed
-  }, [customerId, searchText, fetchOrders]);
+  }, [customerId, searchText, fetchOrders, noLinkedCustomer]);
 
   // A real return to the screen (after a blur, e.g. back from editing an order)
   // loads once; a revisit refreshes silently: no RefreshControl pushing content down by ~60px.
@@ -399,18 +410,20 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         setExpandedOrders(prev => (prev.size > 0 ? new Set() : prev));
         // Filters applied while away load a new first page, like an inline change;
         // a revisit with the same request refreshes the loaded rows silently.
-        if (changedWhileHiddenRef.current) {
-          changedWhileHiddenRef.current = false;
-          void fetchOrdersRef.current();
-        } else {
-          void fetchOrdersRef.current(true, true);
+        if (!noLinkedCustomer) {
+          if (changedWhileHiddenRef.current) {
+            changedWhileHiddenRef.current = false;
+            void fetchOrdersRef.current();
+          } else {
+            void fetchOrdersRef.current(true, true);
+          }
         }
       }
       return () => {
         screenFocusedRef.current = false;
         blurredRef.current = true;
       };
-    }, [])
+    }, [noLinkedCustomer])
   );
 
   // ============================================================================
@@ -418,10 +431,11 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // ============================================================================
 
   const handleRefresh = useCallback(() => {
+    if (noLinkedCustomer) return;
     void fetchOrders(true);
     // Also read "Recently dispatched" again
     setRefreshTrigger(prev => prev + 1);
-  }, [fetchOrders]);
+  }, [fetchOrders, noLinkedCustomer]);
 
   const handleToggleExpand = useCallback((orderId: string) => {
     setExpandedOrders(prev => {
@@ -729,7 +743,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
         {held ? <ListSkeleton count={5} metricsCount={3} /> : content}
 
         {/* Not while the keyboard is up: lifted with the list it would ride over the cards (WH-497) */}
-        {keyboardShown ? null : <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />}
+        {keyboardShown || noLinkedCustomer ? null : <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />}
       </View>
     </SheetScreen>
   );
@@ -783,8 +797,30 @@ const makeStyles = (t: ThemeTokens) => ({
 /** Offline the list is only its title row and the needs-a-connection state: nothing is fetched or kept (WH-381). */
 const OrderFlashList: React.FC<OrderFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
+  const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && !props.customerId && assignedCustomerIds.length === 0;
+  const styles = useThemedStyles(makeStyles);
+  const { onFirstAnswer } = props;
+  useEffect(() => {
+    if (!needsConnection && noLinkedCustomer) onFirstAnswer?.();
+  }, [needsConnection, noLinkedCustomer, onFirstAnswer]);
   if (needsConnection) {
     return <ListNeedsConnection title={translate('lists.order.title')} testID="orders-needs-connection" />;
+  }
+  if (noLinkedCustomer) {
+    return (
+      <View style={styles.container}>
+        <ListTitleRow title={translate('lists.order.title')} />
+        <ListEmptyState
+          activeFilterCount={0}
+          emptyIcon="account-off-outline"
+          emptyTitle={translate('reports.shared.noCustomerLinked')}
+          emptySubtitle={translate('reports.shared.noCustomer')}
+          showCreateButton={false}
+          testID="list-no-customer"
+        />
+      </View>
+    );
   }
   return <OrderFlashListOnline {...props} />;
 };

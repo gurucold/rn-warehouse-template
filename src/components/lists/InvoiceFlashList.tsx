@@ -65,6 +65,7 @@ import { INVOICE_FILTERS } from '@/features/filters/configs';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
@@ -144,7 +145,8 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   const { canCreate } = usePermissions();
   // WH-143: the status tag shows only while payments are on (the server sends no status to staff).
   const showPayment = usePaymentsVisible();
-  const { canManageOrders: isWarehouseRole, assignedCustomerIds } = useRoleBasedAccess();
+  const { canManageOrders: isWarehouseRole, isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && assignedCustomerIds.length === 0;
   const assignedCustomerNames = useMemo(
     () => Object.fromEntries((userProfile?.assignedCustomers ?? []).map(customer => [customer.id, customer.name])),
     [userProfile?.assignedCustomers]
@@ -213,6 +215,15 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
   const fetchInvoices = useCallback(async (offset = 0, append = false, fresh = false) => {
+    if (noLinkedCustomer) {
+      setIsLoading(false);
+      setIsRefreshing(false);
+      setIsLoadingMore(false);
+      setLoadError(false);
+      setRefreshError(false);
+      setLoadMoreFailed(false);
+      return;
+    }
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify(request);
     try {
@@ -257,7 +268,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
         setIsLoadingMore(false);
       }
     }
-  }, [request, isWarehouseRole, assignedCustomerIds, assignedCustomerNames, showLoadFailure]);
+  }, [request, isWarehouseRole, assignedCustomerIds, assignedCustomerNames, noLinkedCustomer, showLoadFailure]);
 
   // One owner for loading the first page. The newest request is kept in a ref so the
   // focus callback below never changes identity: expo-router reruns a focus effect
@@ -276,13 +287,14 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   // history kept for the account (fresh=false). While the screen is hidden (e.g. on
   // the Sort and filter page) the change waits for the return, which loads it.
   useEffect(() => {
+    if (noLinkedCustomer) return;
     if (!screenFocusedRef.current) {
       changedWhileHiddenRef.current = true;
       return;
     }
     setCurrentOffset(0);
     void fetchInvoices(0, false);
-  }, [fetchInvoices]);
+  }, [fetchInvoices, noLinkedCustomer]);
 
   // Set by the first tap on "Create invoice" until the list is in front again:
   // a second tap opened a second step 1 and reset the form the first one had
@@ -299,13 +311,13 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
         const fresh = !changedWhileHiddenRef.current;
         blurredRef.current = false;
         changedWhileHiddenRef.current = false;
-        void fetchInvoicesRef.current(0, false, fresh);
+        if (!noLinkedCustomer) void fetchInvoicesRef.current(0, false, fresh);
       }
       return () => {
         screenFocusedRef.current = false;
         blurredRef.current = true;
       };
-    }, [])
+    }, [noLinkedCustomer])
   );
 
   // ============================================================================
@@ -313,17 +325,18 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   // ============================================================================
 
   const handleRefresh = useCallback(() => {
+    if (noLinkedCustomer) return;
     setIsRefreshing(true);
     // The offset stays until the answer sets it: a failed refresh keeps the rows, and the offset after them.
     void fetchInvoices(0, false, true);
-  }, [fetchInvoices]);
+  }, [fetchInvoices, noLinkedCustomer]);
 
   const handleLoadMore = useCallback(() => {
-    if (!isLoadingMore && hasMore && !isLoading) {
+    if (!noLinkedCustomer && !isLoadingMore && hasMore && !isLoading) {
       setLoadMoreFailed(false);
       void fetchInvoices(currentOffset, true);
     }
-  }, [isLoadingMore, hasMore, isLoading, currentOffset, fetchInvoices]);
+  }, [noLinkedCustomer, isLoadingMore, hasMore, isLoading, currentOffset, fetchInvoices]);
 
   // Reaching the end of the list asks for the next page, but not again right after one failed: the footer's
   // Try again is the way (otherwise a dead connection would be retried in a loop).
@@ -650,7 +663,25 @@ const makeStyles = (t: ThemeTokens) => ({
 /** Offline the list is only its title row and the needs-a-connection state: nothing is fetched or kept (WH-381). */
 const InvoiceFlashList: React.FC<InvoiceFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
+  const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && assignedCustomerIds.length === 0;
+  const styles = useThemedStyles(makeStyles);
   if (needsConnection) return <ListNeedsConnection title={translate('lists.invoice.title')} testID="invoices-needs-connection" />;
+  if (noLinkedCustomer) {
+    return (
+      <View style={styles.container}>
+        <ListTitleRow title={translate('lists.invoice.title')} />
+        <ListEmptyState
+          activeFilterCount={0}
+          emptyIcon="account-off-outline"
+          emptyTitle={translate('reports.shared.noCustomerLinked')}
+          emptySubtitle={translate('reports.shared.noCustomer')}
+          showCreateButton={false}
+          testID="list-no-customer"
+        />
+      </View>
+    );
+  }
   return <InvoiceFlashListOnline {...props} />;
 };
 
