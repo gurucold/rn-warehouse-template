@@ -80,7 +80,7 @@ const failed = (
 });
 
 /** The person an open began for, and the identity generation at that moment. */
-type Ticket = { user: CentralUser; generation: number };
+interface Ticket { user: CentralUser; generation: number }
 
 /** A ticket for the person signed in now, or null when nobody is. */
 function takeTicket(): Ticket | null {
@@ -121,7 +121,7 @@ const ended = (): OpenOutcome => failed('not_signed_in', t('central.errors.sessi
 async function leaveStaleSession(server: OperatorServer): Promise<OpenOutcome> {
   const facility = { origin: server.origin, instanceId: server.instanceId };
   const session = { generation: getSessionGeneration() };
-  await markStaleFacility(facility, session.generation).catch(() => {});
+  await markStaleFacility(facility, session.generation).catch(() => undefined);
   const retry = await leaveWithRetryDetailed(store.dispatch, { facility, session });
   if (retry.outcome === 'left') {
     await clearStaleFacility(facility);
@@ -385,8 +385,9 @@ function publish(ticket: Ticket | null, seq: number, origin: string, name: strin
   }
   if (latest) setCentralState({ opening: null });
   if (isAboutEarlierSession(outcome)) {
+    const titleKey = EARLIER_SESSION_TITLES[outcome.reason];
     if (getCentralState().outcome === null) setCentralState({ outcome: { id: nextOutcomeId(), origin: '', name: '', outcome } });
-    else showAlert(t(EARLIER_SESSION_TITLES[outcome.reason]!), outcome.message);
+    else if (titleKey) showAlert(t(titleKey), outcome.message);
   }
   return outcome;
 }
@@ -399,7 +400,7 @@ function publish(ticket: Ticket | null, seq: number, origin: string, name: strin
  */
 function signOutInProgress(): boolean {
   const auth = store.getState().auth;
-  return getCentralState().leaving > 0 || Boolean(auth.logoutRequest || auth.forceLogoutRequest || auth.deleteRequest);
+  return getCentralState().leaving > 0 || Boolean(auth.logoutRequest) || Boolean(auth.forceLogoutRequest) || Boolean(auth.deleteRequest);
 }
 
 /** The facility being opened and the sign-in it was started for (for the refusal of a second open). */
@@ -417,18 +418,21 @@ let openingFacility: { name: string; generation: number } | null = null;
  * is left alone, since another open may really be in flight.
  */
 export async function openFacility(origin: string, name: string): Promise<OpenOutcome> {
-  const stillSigningOut = signOutInProgress();
-  if (getCentralState().opening || stillSigningOut) {
-    // Said in a dialog of its own, at once. Not published as an answer: one may already be
-    // waiting, and a refusal that is dropped leaves the tap with no reaction at all.
+  const openingOrigin = getCentralState().opening;
+  // WH-597: `!openingOrigin` ensures an active open's own internal `switchOperatorServer` -> `logout(...)`
+  // is not mistaken for a user/session sign-out, while real sign-outs (`leaving > 0` or `!openingOrigin`) still refuse.
+  const stillSigningOut = getCentralState().leaving > 0 || (!openingOrigin && signOutInProgress());
+  if (openingOrigin || stillSigningOut) {
+    // Said in a dialog of its own, at once (except tapping the same opening row, which already shows a spinner).
+    // Not published as an answer: one may already be waiting, and a refusal that is dropped leaves the tap with no reaction at all.
     const title = stillSigningOut ? t('central.facilities.signingOutTitle') : t('auth.server.busyTitle');
     // The name is used only while it belongs to this sign-in; otherwise the message names no facility.
     const message = stillSigningOut
       ? t('central.facilities.signingOutMessage')
-      : openingFacility && openingFacility.generation === getCentralIdentityGeneration()
+      : openingFacility?.generation === getCentralIdentityGeneration()
         ? t('central.facilities.stillOpening', { facility: openingFacility.name })
         : t('central.switch.busyMessage');
-    showAlert(title, message);
+    if (stillSigningOut || openingOrigin !== origin) showAlert(title, message);
     return failed('busy', message);
   }
   const ticket = takeTicket();
@@ -452,7 +456,7 @@ export async function completeFacilityLink(code: string): Promise<OpenOutcome> {
   const link = getCentralState().pendingLink;
   const ticket = takeTicket();
   const server = getActiveOperatorServer();
-  if (!link || !ticket || !server || server.origin !== link.origin || link.phoneNumber !== ticket.user.phoneNumber)
+  if (!link || !ticket || server?.origin !== link.origin || link.phoneNumber !== ticket.user.phoneNumber)
     return failed('failed', t('central.open.failed', { facility: link?.name ?? '' }));
   try {
     return await settle(ticket, server, await exchange(ticket, link.origin, code), true);

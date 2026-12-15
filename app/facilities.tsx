@@ -18,7 +18,7 @@ import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessib
 import { SignOutReasonStrip } from '@/components/central/SignOutReasonStrip';
 import { Button } from '@/components/ui/Button';
 import { StatusTag, type StatusKind } from '@/components/ui/StatusTag';
-import { useAppDispatch } from '@/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { signOutPhoneWithMessages } from '@/features/account/useAccountActions';
 import { refuseIfUnsent } from '@/features/unsent/refuseAccountAction';
 import { useCentralState } from '@/hooks/useCentralState';
@@ -93,9 +93,18 @@ export default function FacilitiesScreen() {
   }, [userId]);
 
   useEffect(() => {
-    void load();
-    return onMyFacilitiesChange(() => { void load(); });
-  }, [load]);
+    let alive = true;
+    const initialLoad = async () => {
+      const items = await loadMyFacilities(userId);
+      if (alive) setList(items);
+    };
+    void initialLoad();
+    const unsubscribe = onMyFacilitiesChange(() => { void load(); });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [userId, load]);
 
   // The association's list is read (central only; no facility is contacted) so that a facility it no
   // longer lists is tagged Unavailable. The start-up open below waits for this read, so a facility that
@@ -115,25 +124,41 @@ export default function FacilitiesScreen() {
   }, [userId, load]);
   useEffect(() => {
     let alive = true;
-    void checkCatalogue(false).finally(() => { if (alive) setCatalogueChecked(true); });
+    const run = async () => {
+      if (!userId) return;
+      try {
+        const result = await fetchFacilityCatalogue({ force: false });
+        if (result.ok) {
+          await noteCatalogueRead(userId, result.facilities.map(f => f.origin));
+          const items = await loadMyFacilities(userId);
+          if (alive) setList(items);
+        }
+      } catch {
+        // A failed read leaves the list as it was.
+      }
+    };
+    void run().finally(() => { if (alive) setCatalogueChecked(true); });
     return () => { alive = false; };
-  }, [checkCatalogue]);
+  }, [userId]);
 
   // At start, exactly one approved facility and nothing else waiting: open it without
   // showing the list. One chance per start; "Switch facility" spends it before coming here.
   const autoOpenSpent = central.autoOpenSpent;
   const hasOutcome = central.outcome !== null;
   const leaving = central.leaving > 0;
+  // WH-597: wait for any trailing local logout thunk before auto-open so it does not trigger "Still signing out".
+  const authBusy = useAppSelector(s => Boolean(s?.auth?.logoutRequest) || Boolean(s?.auth?.forceLogoutRequest) || Boolean(s?.auth?.deleteRequest));
+  const signOutWaiting = leaving || (!opening && authBusy);
   const focused = useIsFocused();
   useEffect(() => {
     if (list === null || !catalogueChecked || autoOpenSpent) return;
     if (!focused) {
       // Left for another screen while a sign-out was finishing: the chance is gone.
-      if (leaving) setCentralState({ autoOpenSpent: true });
+      if (signOutWaiting) setCentralState({ autoOpenSpent: true });
       return;
     }
     // Not while a sign-out is still finishing: the open would be refused with a dialog nobody asked for.
-    if (leaving) return;
+    if (signOutWaiting) return;
     // "Sign in again" (WH-366): the facility it left selected opens this once, whatever else is listed. If that
     // open fails, the chance is already spent: the list stays, with no second try.
     const reopen = getCentralState().reopenOrigin;
@@ -142,7 +167,7 @@ export default function FacilitiesScreen() {
       ? list.find(item => item.origin === reopen && item.status === 'approved' && !item.gone)
       : soleApprovedFacility(list);
     if (target && !opening && !hasOutcome) void openFacility(target.origin, target.name);
-  }, [list, catalogueChecked, autoOpenSpent, leaving, focused, opening, hasOutcome]);
+  }, [list, catalogueChecked, autoOpenSpent, signOutWaiting, focused, opening, hasOutcome]);
 
   // The answer of an open. It is held outside this screen, because opening a facility
   // rebuilds the navigation tree and the screen that started it may be gone.
@@ -171,6 +196,7 @@ export default function FacilitiesScreen() {
         },
       ]);
     } else if (result.kind === 'failed' && result.reason === 'app_too_old' && result.appTooOld) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- consumes a one-shot external open outcome into local overlay state
       setTooOld(result.appTooOld);
     } else if (result.kind === 'failed') {
       const title = FAILED_TITLES[result.reason];
@@ -218,7 +244,7 @@ export default function FacilitiesScreen() {
           // A facility that is not in the list has no name to show: the general busy text.
           openingName ? tr('central.facilities.stillOpening', { facility: openingName }) : tr('central.switch.busyMessage')
         );
-  const personName = central.user?.name || tr('central.facilities.accountLabel');
+  const personName = central.user?.name?.length ? central.user.name : tr('central.facilities.accountLabel');
   const personPhone = formatMobile(central.user?.phoneNumber);
 
   const renderFacility = ({ item }: { item: MyFacility }) => {
