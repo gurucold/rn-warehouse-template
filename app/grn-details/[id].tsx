@@ -48,7 +48,6 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
 import { useBackHandler } from '@/hooks/useBackHandler';
 import { LostAnswerNotice } from '@/features/grn/components/LostAnswerNotice';
-import { CustomerAgeStrip } from '@/features/phone-copy/components/CustomerAgeStrip';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
 import { useGRNDetailTab } from '@/hooks/useGRNDetailTab';
 import { useGrnServerSummaries, type GrnSummariesAnswer } from '@/hooks/useGrnServerSummaries';
@@ -1087,7 +1086,6 @@ function GRNDetailScreen() {
           }}
         />
         <View style={styles.container}>
-          <CustomerAgeStrip />
           <View style={styles.centerContainer}>
             {loading ? (
               <DetailSkeleton tabCount={5} cardCount={4} />
@@ -1237,10 +1235,7 @@ function GRNDetailScreen() {
               : null
           }
           between={
-            <View pointerEvents={deleteChecking ? 'none' : 'auto'}>
-              <CustomerAgeStrip />
-              {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
-            </View>
+            deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : undefined
           }
           summary={
             <View pointerEvents={deleteChecking ? 'none' : 'auto'}>

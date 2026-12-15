@@ -70,12 +70,6 @@ export interface StatusBarView {
   actionDisabled: boolean;
 }
 
-/**
- * A customer account's bar (WH-306, Design 9.1): drawn only while the first load is not done (rows 5 and 7 and the states
- * before the copy is opened), and nowhere else; no line 2. Those rows are the ones of the two phases before the copy is ready.
- */
-export const customerBarShown = (phase: CopyPhase): boolean => phase === 'empty' || phase === 'stage1';
-
 /** What the bar draws: a row of 1.5, or one of the two states before the copy is opened. */
 export type StatusBarContent = Pick<StatusBarView, 'tone' | 'icon' | 'line1' | 'line2' | 'action' | 'actionDisabled'>;
 
@@ -208,23 +202,23 @@ export const line2OpensUnsent = (line2: StatusBarView['line2']): boolean =>
   line2.key !== 'updateLimit';
 
 /**
- * What the bar has to say right now (WH-438, Design offline-capture.md 1.9):
- * - `hidden`: nothing, not even a confirmation (the copy is not open yet, under 5 s; a customer account after its first load);
+ * What the bar has to say right now (WH-438, Design offline-capture.md 1.9; WH-593, Part 16):
+ * - `hidden`: nothing, not even a confirmation (the copy is not open yet, under 5 s);
  * - `quiet`: row 1 with nothing unsent or held: nothing to say, unless the bar is already up (then it says "Up to date" for a moment);
  * - `hold`: a routine update under 10 s: no bar of its own, but a bar that is already up stays as it is;
  * - `line2`: row 1 or a routine update with an unsent, held or waiting entry: that line alone;
  * - `full`: the bar as 1.5 draws it.
+ *
+ * Customer accounts share the exact same quiet bar rules as staff/admin (customers already get no record-limit or unsent
+ * states via `unsentStore.ts`).
  */
 export type BarNeed = 'hidden' | 'quiet' | 'hold' | 'line2' | 'full';
 
 export interface BarNeedInput {
-  /** A customer account: its bar is drawn only before the first load is done (WH-306). */
-  customer: boolean;
   /** The copy is not open or holds nothing usable yet and the run that says what happens next has not begun. */
   pending: boolean;
   /** While pending: opening has taken 5 s or more, or has failed. */
   openShown: boolean;
-  phase: CopyPhase;
   view: StatusBarView;
   /** The update of row 2 has run 10 s or more. */
   slowUpdate: boolean;
@@ -232,7 +226,6 @@ export interface BarNeedInput {
 
 export function deriveBarNeed(input: BarNeedInput): BarNeed {
   if (input.pending) return input.openShown ? 'full' : 'hidden';
-  if (input.customer) return customerBarShown(input.phase) ? 'full' : 'hidden';
   const { view } = input;
   if (view.limit || view.storage) return 'full';
   if (view.row === 3 || view.row === 4 || view.row === 5 || view.row === 7) return 'full';
