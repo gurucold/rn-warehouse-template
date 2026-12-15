@@ -40,6 +40,7 @@ import {
 } from '@/theme/tokens';
 import { getLanguage, t as tr } from '@/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
+import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitStrip';
 
 const configuredName = process.env.EXPO_PUBLIC_APP_NAME as string | undefined;
 // An empty setting counts as none.
@@ -84,7 +85,7 @@ export interface PhoneSignInFormProps {
   /** A code is being requested. */
   busy: boolean;
   /** The countdown is already in the language's digits. */
-  rateLimit: { isRateLimited: boolean; countdown: string; message: string };
+  rateLimit: { isRateLimited: boolean; countdown: string; message: string; secondsRemaining?: number };
   onSubmit: () => void;
   /**
    * Shown as a tick box. "Send code" stays pressable while it is unticked: a tap sends nothing, moves the focus to the
@@ -123,6 +124,10 @@ export function PhoneSignInForm({
   const styles = useThemedStyles(makeStyles);
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = rateLimit.countdown;
+  const compactCountdown =
+    rateLimit.secondsRemaining !== undefined && rateLimit.secondsRemaining > 0
+      ? formatWaitCompact(rateLimit.secondsRemaining, countdown)
+      : countdown;
   const termsMissing = Boolean(terms && !terms.accepted);
   const termsRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   // Every way of sending (the button, the keyboard's Send) goes through here.
@@ -200,21 +205,10 @@ export function PhoneSignInForm({
 
             {/* C. Rate Limit Warning (Fiori critical message strip) */}
             {rateLimit.isRateLimited && (
-              <View
-                style={styles.messageStrip}
-                accessible={true}
-                accessibilityRole="alert"
-                accessibilityLabel={tr('auth.rateLimit.warningLabel', { message: rateLimit.message, time: countdown })}
-                accessibilityLiveRegion="polite"
-              >
-                <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
-                <View style={styles.messageStripContent}>
-                  <Text style={styles.messageStripTitle}>{rateLimit.message}</Text>
-                  <Text style={styles.messageStripText}>
-                    {tr('auth.rateLimit.tryAgainIn', { time: countdown })}
-                  </Text>
-                </View>
-              </View>
+              <RateLimitStrip
+                secondsRemaining={rateLimit.secondsRemaining}
+                countdown={countdown}
+              />
             )}
 
             {/* D. Form Section */}
@@ -285,7 +279,7 @@ export function PhoneSignInForm({
                 loadingText={submitLabel?.busy ?? tr('auth.login.sendingCode')}
                 accessibilityLabel={
                   rateLimit.isRateLimited
-                    ? tr('auth.login.waitBeforeSending', { time: countdown })
+                    ? tr('auth.login.waitBeforeSending', { time: compactCountdown })
                     : (submitLabel?.label ?? tr('auth.login.sendCode'))
                 }
                 accessibilityHint={termsMissing ? tr('central.signIn.acceptFirst') : (submitLabel?.hint ?? tr('auth.login.sendCodeHint'))}
@@ -294,7 +288,7 @@ export function PhoneSignInForm({
                   busy: busy,
                 }}
               >
-                {rateLimit.isRateLimited ? tr('auth.rateLimit.wait', { time: countdown }) : (submitLabel?.label ?? tr('auth.login.sendCode'))}
+                {rateLimit.isRateLimited ? tr('auth.rateLimit.wait', { time: compactCountdown }) : (submitLabel?.label ?? tr('auth.login.sendCode'))}
               </Button>
               {alternative ? (
                 <Button
@@ -515,35 +509,6 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.body,
     fontWeight: fontWeight.semibold,
     color: t.text.primary,
-  },
-
-  // Critical message strip (style guide §13.9)
-  messageStrip: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    borderRadius: radius.button,
-    borderWidth: 1,
-    borderColor: t.status.critical.border,
-    backgroundColor: t.status.critical.background,
-    padding: space.md,
-    marginBottom: space.xxl,
-  },
-
-  messageStripContent: {
-    flex: 1,
-    marginLeft: space.sm,
-  },
-
-  messageStripTitle: {
-    ...typography.footnote,
-    fontWeight: fontWeight.semibold,
-    color: t.status.critical.text,
-  },
-
-  messageStripText: {
-    ...typography.footnote,
-    color: t.status.critical.text,
-    marginTop: space.xs,
   },
 
   formSection: {

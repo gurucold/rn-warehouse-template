@@ -39,6 +39,7 @@ export default function OTPScreen() {
   // Rate limit countdown
   const {
     isRateLimited,
+    secondsRemaining,
     countdownText,
     message: rateLimitMessage,
     handleRateLimitError,
@@ -145,7 +146,7 @@ export default function OTPScreen() {
       phoneNumber={phoneNumber}
       verifying={isVerifyingOTP}
       resending={isAuthenticating}
-      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
+      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage, secondsRemaining: isRateLimited ? secondsRemaining : undefined }}
       onVerify={handleVerifyOTPWithCode}
       onResend={handleResendOTP}
       onBack={handleBack}

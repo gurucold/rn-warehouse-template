@@ -76,7 +76,7 @@ export default function CentralLoginScreen() {
     showAlert(tr('central.signIn.endedTitle'), endedMessage);
   }, [endedMessage]);
 
-  const { isRateLimited, countdownText, message: rateLimitMessage, triggerRateLimit } = useRateLimitCountdown();
+  const { isRateLimited, secondsRemaining, countdownText, message: rateLimitMessage, triggerRateLimit } = useRateLimitCountdown();
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = localizeDigits(countdownText);
 
@@ -124,7 +124,7 @@ export default function CentralLoginScreen() {
       onChangePhone={setPhoneNumber}
       phoneError={phoneError}
       busy={busy}
-      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
+      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage, secondsRemaining: isRateLimited ? secondsRemaining : undefined }}
       onSubmit={() => { void sendCode(); }}
       terms={termsNeeded ? {
         accepted: termsAccepted,

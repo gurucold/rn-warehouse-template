@@ -43,6 +43,7 @@ import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, normalizeDigits, t as tr } from '@/i18n';
 import { createLogger } from '@/utils/logger';
 import type { ScrollViewRef, TextInputRef } from '@/types/nativeRefs';
+import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitStrip';
 
 export const CODE_LENGTH = 6;
 const otpLog = createLogger('CodeEntryForm');
@@ -182,7 +183,7 @@ export interface CodeEntryFormProps {
   /** Another code is being requested. */
   resending: boolean;
   /** The countdown is already in the language's digits. */
-  rateLimit: { isRateLimited: boolean; countdown: string; message: string };
+  rateLimit: { isRateLimited: boolean; countdown: string; message: string; secondsRemaining?: number };
   /** Called with six digits, from the button or on the sixth digit. */
   onVerify: (code: string) => void | Promise<void>;
   /** Ask for another code. True when one was sent: the timers start again and the boxes empty. */
@@ -223,6 +224,12 @@ export function CodeEntryForm({
   const styles = useThemedStyles(makeStyles);
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = rateLimit.countdown;
+  const compactCountdown =
+    rateLimit.isRateLimited &&
+    rateLimit.secondsRemaining !== undefined &&
+    rateLimit.secondsRemaining > 0
+      ? formatWaitCompact(rateLimit.secondsRemaining, countdown)
+      : countdown;
   // "Verify code" pressed with fewer than six digits: told in the same line as a refusal.
   const { error: shortCode, showError: showShortCode, clearError: clearShortCode } = useInlineError();
   const codeError = shortCode ?? refusal;
@@ -528,21 +535,10 @@ export function CodeEntryForm({
 
             {/* C. Rate Limit Warning (Fiori critical message strip) */}
             {rateLimit.isRateLimited && (
-              <View
-                style={styles.messageStrip}
-                accessible={true}
-                accessibilityRole="alert"
-                accessibilityLabel={tr('auth.rateLimit.warningLabel', { message: rateLimit.message, time: countdown })}
-                accessibilityLiveRegion="polite"
-              >
-                <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
-                <View style={styles.messageStripContent}>
-                  <Text style={styles.messageStripTitle}>{rateLimit.message}</Text>
-                  <Text style={styles.messageStripText}>
-                    {tr('auth.rateLimit.tryAgainIn', { time: countdown })}
-                  </Text>
-                </View>
-              </View>
+              <RateLimitStrip
+                secondsRemaining={rateLimit.secondsRemaining}
+                countdown={countdown}
+              />
             )}
 
             {/* D. Primary Action Button: never disabled to signal a short code (§10) */}
@@ -570,7 +566,7 @@ export function CodeEntryForm({
               <OtpResendSection
                 resetKey={timerResetKey}
                 isRateLimited={rateLimit.isRateLimited}
-                countdown={countdown}
+                countdown={compactCountdown}
                 resending={resending}
                 displayPhone={displayPhone}
                 onResendPress={handleResendPress}
@@ -766,12 +762,6 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.footnote,
     fontWeight: fontWeight.semibold,
     color: t.status.critical.text,
-  },
-
-  messageStripText: {
-    ...typography.footnote,
-    color: t.status.critical.text,
-    marginTop: space.xs,
   },
 
   // D. Button Section

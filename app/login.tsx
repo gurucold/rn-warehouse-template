@@ -71,6 +71,7 @@ export default function LoginScreen() {
   // Rate limit countdown
   const {
     isRateLimited,
+    secondsRemaining,
     countdownText,
     message: rateLimitMessage,
     handleRateLimitError,
@@ -146,7 +147,7 @@ export default function LoginScreen() {
       onChangePhone={setPhoneNumber}
       phoneError={phoneError}
       busy={isAuthenticating}
-      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
+      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage, secondsRemaining: isRateLimited ? secondsRemaining : undefined }}
       onSubmit={() => { void handleSendOTP(); }}
       onOpenTerms={() => router.push('/terms-of-service')}
       onOpenPrivacy={() => router.push('/privacy-policy')}
