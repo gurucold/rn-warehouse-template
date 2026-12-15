@@ -29,6 +29,11 @@ import { router } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
 import { ListSkeleton } from '@/components/skeletons';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { formatCount, formatNumber, formatTime } from '@/utils/formatters';
 import { t as translate } from '@/i18n';
@@ -799,6 +804,7 @@ const OrderFlashList: React.FC<OrderFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
   const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
   const noLinkedCustomer = Boolean(isCustomerAccount) && !props.customerId && assignedCustomerIds.length === 0;
+  const { contact, facilityName } = useFacilityContact(!needsConnection && noLinkedCustomer);
   const styles = useThemedStyles(makeStyles);
   const { onFirstAnswer } = props;
   useEffect(() => {
@@ -815,10 +821,12 @@ const OrderFlashList: React.FC<OrderFlashListProps> = props => {
           activeFilterCount={0}
           emptyIcon="account-off-outline"
           emptyTitle={translate('reports.shared.noCustomerLinked')}
-          emptySubtitle={translate('reports.shared.noCustomer')}
+          emptySubtitle={noCustomerContactSubtitle(contact, facilityName)}
           showCreateButton={false}
           testID="list-no-customer"
-        />
+        >
+          <FacilityContactBlock variant="noCustomer" />
+        </ListEmptyState>
       </View>
     );
   }

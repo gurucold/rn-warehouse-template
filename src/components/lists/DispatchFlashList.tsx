@@ -27,6 +27,11 @@ import { router } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useFocusEffect } from 'expo-router';
 import { ListSkeleton } from '@/components/skeletons';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 
 // Types and utilities
 import {
@@ -725,6 +730,7 @@ const DispatchFlashList: React.FC<DispatchFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
   const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
   const noLinkedCustomer = Boolean(isCustomerAccount) && !props.customerId && assignedCustomerIds.length === 0;
+  const { contact, facilityName } = useFacilityContact(!needsConnection && noLinkedCustomer);
   const styles = useThemedStyles(makeStyles);
   if (needsConnection) return <ListNeedsConnection title={translate('lists.dispatch.title')} testID="dispatch-needs-connection" />;
   if (noLinkedCustomer) {
@@ -735,10 +741,12 @@ const DispatchFlashList: React.FC<DispatchFlashListProps> = props => {
           activeFilterCount={0}
           emptyIcon="account-off-outline"
           emptyTitle={translate('reports.shared.noCustomerLinked')}
-          emptySubtitle={translate('reports.shared.noCustomer')}
+          emptySubtitle={noCustomerContactSubtitle(contact, facilityName)}
           showCreateButton={false}
           testID="list-no-customer"
-        />
+        >
+          <FacilityContactBlock variant="noCustomer" />
+        </ListEmptyState>
       </View>
     );
   }

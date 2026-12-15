@@ -13,6 +13,7 @@ import { digestOf } from '@/utils/tokenDigest';
 import { clearSecureSessionMarker } from '@/utils/secureSessionMarker';
 import { checkOTPRateLimit, recordOTPRequest } from '@/utils/otpRateLimiter';
 import { CACHE_DURATION_LONG_MS } from '@/config/cacheConfig';
+import { parseFacilityContact } from '@/config/facilityContact';
 import { getActiveOperatorServer } from '@/config/operatorServer';
 import {
   advanceSessionGeneration,
@@ -878,7 +879,12 @@ export const getEnrollmentStatus = async () => {
     const status = result.data?.status;
     if (!['pending', 'approved', 'rejected', 'disabled'].includes(String(status)))
       return { success: false as const, error: t('errors.auth.enrollmentInvalidStatus') };
-    return { success: true as const, status: status as 'pending' | 'approved' | 'rejected' | 'disabled' };
+    const contact = parseFacilityContact(result.data?.contact);
+    return {
+      success: true as const,
+      status: status as 'pending' | 'approved' | 'rejected' | 'disabled',
+      ...(contact ? { contact } : {}),
+    };
   } catch (error) {
     // The check's own limit can end the wait of an upgrade answer (gatedFetch): say so, not "check failed".
     if (isUpgradingAnswer(error)) return { success: false as const, error: t('components.upgrading.message') };

@@ -20,6 +20,7 @@ import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
 import { HelpSection as Section } from '@/components/HelpSection';
 import { AppVersionFooter } from '@/components/AppVersionFooter';
 import { ConnectionSection } from '@/features/connection/ConnectionSection';
+import { FacilityContactBlock, useFacilityContact } from '@/features/facility-contact/FacilityContactBlock';
 import { getActiveOperatorServer } from '@/config/operatorServer';
 import { isCentralLoginConfigured } from '@/config/envConfig';
 import { useAppSelector } from '@/store/hooks';
@@ -47,6 +48,7 @@ export default function HelpScreen() {
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
   const ownRole = useAppSelector((state) => state.auth.userProfile?.role);
+  const { hasContact } = useFacilityContact(ownRole !== 'admin');
   const server = getActiveOperatorServer();
   const facility = server ? server.companyName || server.displayName : '';
   const changes = [
@@ -97,7 +99,11 @@ export default function HelpScreen() {
             ) : (
               <>
                 <Text style={styles.body}>{t('settings.help.askAdmin')}</Text>
-                <Text style={styles.secondary}>{t('settings.help.noContact')}</Text>
+                {hasContact ? (
+                  <FacilityContactBlock variant="help" />
+                ) : (
+                  <Text style={styles.secondary}>{t('settings.help.noContact')}</Text>
+                )}
               </>
             )}
             <Text style={styles.secondary}>{t('settings.help.minimumPhone')}</Text>

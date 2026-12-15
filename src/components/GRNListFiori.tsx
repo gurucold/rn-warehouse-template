@@ -52,6 +52,11 @@ import { invoiceStateKind, invoiceStateLabel, parseInvoiceState, type InvoiceSta
 import { getStatusColors, getStockBadgeLabel, getStockValueLevel, STOCK_VALUE_ICONS } from '@/utils/stockStatus';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { ListSkeleton } from '@/components/skeletons';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
@@ -622,6 +627,7 @@ interface GRNListFioriProps {
 const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHeader }) => {
   const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
   const noLinkedCustomer = Boolean(isCustomerAccount) && assignedCustomerIds.length === 0;
+  const { contact, facilityName } = useFacilityContact(noLinkedCustomer);
   const styles = useThemedStyles(makeGRNListStyles);
   const t = useTokens();
   const isOffline = useIsOffline();
@@ -1283,10 +1289,12 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           activeFilterCount={0}
           emptyIcon="account-off-outline"
           emptyTitle={translate('reports.shared.noCustomerLinked')}
-          emptySubtitle={translate('reports.shared.noCustomer')}
+          emptySubtitle={noCustomerContactSubtitle(contact, facilityName)}
           showCreateButton={false}
           testID="list-no-customer"
-        />
+        >
+          <FacilityContactBlock variant="noCustomer" />
+        </ListEmptyState>
       </View>
     );
   }

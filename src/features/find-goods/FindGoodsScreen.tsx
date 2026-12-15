@@ -8,6 +8,11 @@ import { router, useFocusEffect } from 'expo-router';
 import { FlashList } from '@shopify/flash-list';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 import { ListSkeleton } from '@/components/skeletons';
 import { ListSearchField, RecentSearchChips, recentSearches, rememberSearch } from '@/features/filters/components/ListSearchField';
 import { searchWords } from '@/features/filters/components/HighlightedText';
@@ -100,6 +105,7 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
   // A customer account with one customer sees its own name on every row: the line is left out (Design 9.7, DQ9).
   const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
   const noLinkedCustomer = Boolean(isCustomerAccount) && assignedCustomerIds.length === 0;
+  const { contact, facilityName } = useFacilityContact(noLinkedCustomer);
   const showCustomer = !(isCustomerAccount && new Set(assignedCustomerIds).size === 1);
   const openLotSheet = quickChange.open;
   const { text } = useFindGoodsSession();
@@ -380,10 +386,12 @@ export function FindGoodsScreen({ switcher }: FindGoodsScreenProps) {
           activeFilterCount={0}
           emptyIcon="account-off-outline"
           emptyTitle={translate('reports.shared.noCustomerLinked')}
-          emptySubtitle={translate('reports.shared.noCustomer')}
+          emptySubtitle={noCustomerContactSubtitle(contact, facilityName)}
           showCreateButton={false}
           testID="list-no-customer"
-        />
+        >
+          <FacilityContactBlock variant="noCustomer" />
+        </ListEmptyState>
       ) : (
         <>
           <ListSearchField

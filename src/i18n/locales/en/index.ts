@@ -26,6 +26,7 @@ import { components } from './components';
 import { findGoods } from './findGoods';
 import { offline } from './offline';
 import { money } from './money';
+import { facilityContact } from './facilityContact';
 
 /** Every English text of the app, by area. */
 export const en = {
@@ -57,4 +58,5 @@ export const en = {
   findGoods,
   offline,
   money,
+  facilityContact,
 };

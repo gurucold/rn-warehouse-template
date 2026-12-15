@@ -24,6 +24,11 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { ActivityIndicator } from 'react-native-paper';
 import { router, useFocusEffect } from 'expo-router';
 import { ListSkeleton } from '@/components/skeletons';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 
 // Types and utilities
 import {
@@ -665,6 +670,7 @@ const InvoiceFlashList: React.FC<InvoiceFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
   const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
   const noLinkedCustomer = Boolean(isCustomerAccount) && assignedCustomerIds.length === 0;
+  const { contact, facilityName } = useFacilityContact(!needsConnection && noLinkedCustomer);
   const styles = useThemedStyles(makeStyles);
   if (needsConnection) return <ListNeedsConnection title={translate('lists.invoice.title')} testID="invoices-needs-connection" />;
   if (noLinkedCustomer) {
@@ -675,10 +681,12 @@ const InvoiceFlashList: React.FC<InvoiceFlashListProps> = props => {
           activeFilterCount={0}
           emptyIcon="account-off-outline"
           emptyTitle={translate('reports.shared.noCustomerLinked')}
-          emptySubtitle={translate('reports.shared.noCustomer')}
+          emptySubtitle={noCustomerContactSubtitle(contact, facilityName)}
           showCreateButton={false}
           testID="list-no-customer"
-        />
+        >
+          <FacilityContactBlock variant="noCustomer" />
+        </ListEmptyState>
       </View>
     );
   }
