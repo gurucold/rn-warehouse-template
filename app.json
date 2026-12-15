@@ -68,6 +68,7 @@
       "./plugins/with-ios-usb",
       "./plugins/with-ios-transport-policy",
       "./plugins/with-ios-backup-exclusion",
+      "./plugins/with-ios-textinput-no-recycle",
       "./plugins/with-android-lan-cleartext",
       "./plugins/with-data-extraction-rules",
       "expo-secure-store",
