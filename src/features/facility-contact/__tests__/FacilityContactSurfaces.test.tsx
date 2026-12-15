@@ -99,7 +99,6 @@ beforeEach(() => {
 
 afterEach(() => {
   setLanguage('en');
-  facilityContactStore.clearFacilityContact();
   jest.restoreAllMocks();
 });
 
@@ -178,12 +177,26 @@ describe('FacilityContactBlock', () => {
     expect(callNumberSpy).toHaveBeenCalledWith('+919876543210');
   });
 
-  it('renders nothing for variant="noCustomer" when phone is empty', async () => {
+  it('renders phone-only Call facility button for variant="noCustomer"', async () => {
+    facilityContactStore.setFacilityContactFromConfig(PHONE_ONLY);
+    const user = userEvent.setup({ delay: 0 });
+    await render(<FacilityContactBlock variant="noCustomer" />);
+
+    const callButton = screen.getByTestId('facility-contact-call');
+    expect(callButton).toHaveTextContent('Call facility');
+    expect(callButton.props.accessibilityLabel).toContain('+91 98765 43210');
+
+    await user.press(callButton);
+    expect(callNumberSpy).toHaveBeenCalledWith('+919876543210');
+  });
+
+  it('renders nothing for variant="noCustomer" when phone is empty (name only)', async () => {
     facilityContactStore.setFacilityContactFromConfig(NAME_ONLY);
     await render(<FacilityContactBlock variant="noCustomer" />);
     expect(screen.queryByTestId('facility-contact-call')).not.toBeOnTheScreen();
+  });
 
-    facilityContactStore.clearFacilityContact();
+  it('renders nothing for variant="noCustomer" when contact is empty', async () => {
     await render(<FacilityContactBlock variant="noCustomer" />);
     expect(screen.queryByTestId('facility-contact-call')).not.toBeOnTheScreen();
   });
@@ -211,7 +224,7 @@ describe('FacilityContactBlock', () => {
     expect(screen.queryByTestId('facility-contact-pending')).not.toBeOnTheScreen();
   });
 
-  it('renders variant="help" with name and tappable phone row and returns null when empty', async () => {
+  it('renders variant="help" with name and tappable phone row', async () => {
     facilityContactStore.setFacilityContactFromConfig(FULL_CONTACT);
     const user = userEvent.setup({ delay: 0 });
     await render(<FacilityContactBlock variant="help" />);
@@ -223,15 +236,16 @@ describe('FacilityContactBlock', () => {
 
     await user.press(phoneRow);
     expect(callNumberSpy).toHaveBeenCalledWith('+919876543210');
+  });
 
-    facilityContactStore.clearFacilityContact();
+  it('renders nothing for variant="help" when contact is empty', async () => {
     await render(<FacilityContactBlock variant="help" />);
     expect(screen.queryByTestId('facility-contact-help')).not.toBeOnTheScreen();
   });
 });
 
 describe('ReportNoCustomer integration', () => {
-  it('renders formatted contact subtitle and Call button when loaded, and falls back when cleared', async () => {
+  it('renders formatted contact subtitle and Call button when loaded', async () => {
     facilityContactStore.setFacilityContactFromConfig(FULL_CONTACT);
     const user = userEvent.setup({ delay: 0 });
     await render(<ReportNoCustomer title="Stock summary" />);
@@ -244,8 +258,9 @@ describe('ReportNoCustomer integration', () => {
     const callButton = screen.getByTestId('facility-contact-call');
     await user.press(callButton);
     expect(callNumberSpy).toHaveBeenCalledWith('+919876543210');
+  });
 
-    facilityContactStore.clearFacilityContact();
+  it('falls back cleanly to default noCustomer text when contact is cleared', async () => {
     await render(<ReportNoCustomer title="Stock summary" />);
     expect(
       screen.getByText('No customer is linked to your account. Ask your facility to link one.'),
@@ -297,7 +312,7 @@ describe('app/pending-enrollment integration', () => {
 
 describe('app/help integration', () => {
   it.each(['customer', 'staff', 'supervisor'] as const)(
-    'replaces noContact with admin contact for %s and keeps noContact when absent',
+    'replaces noContact with admin contact for %s when loaded',
     async (role) => {
       mockState = {
         ...mockState,
@@ -314,9 +329,18 @@ describe('app/help integration', () => {
           "The app has no support contact details of its own. Your facility's office can tell you who to ask.",
         ),
       ).not.toBeOnTheScreen();
+    },
+  );
 
-      facilityContactStore.clearFacilityContact();
+  it.each(['customer', 'staff', 'supervisor'] as const)(
+    'keeps noContact for %s when contact is absent',
+    async (role) => {
+      mockState = {
+        ...mockState,
+        auth: { userProfile: { id: 'profile-1', name: 'Kiran Shah', role, mobile: '9000000001' } },
+      };
       await render(<HelpScreen />);
+
       expect(screen.queryByTestId('facility-contact-help')).not.toBeOnTheScreen();
       expect(
         screen.getByText(
