@@ -19,6 +19,7 @@ import {
   Platform,
   ScrollView,
   AccessibilityInfo,
+  type TextInputProps,
 } from 'react-native';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,9 +41,11 @@ import {
 import { useInlineError } from '@/hooks/useInlineError';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, normalizeDigits, t as tr } from '@/i18n';
-import type { ScrollViewRef } from '@/types/nativeRefs';
+import { createLogger } from '@/utils/logger';
+import type { ScrollViewRef, TextInputRef } from '@/types/nativeRefs';
 
 export const CODE_LENGTH = 6;
+const otpLog = createLogger('CodeEntryForm');
 
 // Format timer display (a number: ૦-૯ in Gujarati)
 function formatTimer(seconds: number): string {
@@ -212,7 +215,9 @@ export function CodeEntryForm({
 }: CodeEntryFormProps) {
   const [otpCode, setOtpCode] = useState('');
   const [timerResetKey, setTimerResetKey] = useState(0);
+  const inputRef = useRef<TextInputRef | null>(null);
   const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyPressFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
@@ -240,9 +245,28 @@ export function CodeEntryForm({
   }, [refusal]);
 
   useEffect(() => {
+    if (__DEV__) {
+      otpLog.info('[WH-596 OTP] mount', { platform: Platform.OS });
+    }
+    if (Platform.OS === 'ios') {
+      const timer = setTimeout(() => {
+        if (__DEV__) {
+          otpLog.info('[WH-596 OTP] delayedFocus');
+        }
+        inputRef.current?.focus();
+      }, 200);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (autoSubmitTimerRef.current) {
         clearTimeout(autoSubmitTimerRef.current);
+      }
+      if (keyPressFallbackTimerRef.current) {
+        clearTimeout(keyPressFallbackTimerRef.current);
       }
     };
   }, []);
@@ -264,6 +288,11 @@ export function CodeEntryForm({
   };
 
   const handleOtpChange = (value: string) => {
+    if (keyPressFallbackTimerRef.current) {
+      clearTimeout(keyPressFallbackTimerRef.current);
+      keyPressFallbackTimerRef.current = null;
+    }
+
     // ૦-૯ typed on a Gujarati keyboard count as 0-9; the code is stored and sent in 0-9.
     const digits = normalizeDigits(value).replace(/[^0-9]/g, '');
     let numericValue: string;
@@ -273,11 +302,26 @@ export function CodeEntryForm({
         digits.length === CODE_LENGTH + 1 &&
         digits.startsWith(otpCode)
       ) {
+        if (__DEV__) {
+          otpLog.info('[WH-596 OTP] onChangeText', {
+            rawLen: value.length,
+            digitCount: digits.length,
+            nextLen: otpCode.length,
+          });
+        }
         return;
       }
       numericValue = digits.slice(-CODE_LENGTH);
     } else {
       numericValue = digits;
+    }
+
+    if (__DEV__) {
+      otpLog.info('[WH-596 OTP] onChangeText', {
+        rawLen: value.length,
+        digitCount: digits.length,
+        nextLen: numericValue.length,
+      });
     }
 
     setOtpCode(numericValue);
@@ -296,15 +340,51 @@ export function CodeEntryForm({
     }
   };
 
+  const handleOtpChangeRef = useRef(handleOtpChange);
+  useEffect(() => {
+    handleOtpChangeRef.current = handleOtpChange;
+  });
+
+  const handleKeyPress: NonNullable<TextInputProps['onKeyPress']> = (event) => {
+    const raw = event.nativeEvent.key ?? '';
+    const digits = normalizeDigits(raw).replace(/[^0-9]/g, '');
+    if (__DEV__) {
+      otpLog.info('[WH-596 OTP] onKeyPress', {
+        rawLen: raw.length,
+        digitCount: digits.length,
+      });
+    }
+    if (digits.length >= CODE_LENGTH) {
+      if (keyPressFallbackTimerRef.current) {
+        clearTimeout(keyPressFallbackTimerRef.current);
+      }
+      const candidate = digits.slice(-CODE_LENGTH);
+      keyPressFallbackTimerRef.current = setTimeout(() => {
+        keyPressFallbackTimerRef.current = null;
+        if (__DEV__) {
+          otpLog.info('[WH-596 OTP] keyPressFallback', {
+            digitCount: candidate.length,
+          });
+        }
+        handleOtpChangeRef.current(candidate);
+      }, 50);
+    }
+  };
+
   const handleResendPress = useCallback(async () => {
     if (await onResend()) {
       if (autoSubmitTimerRef.current) {
         clearTimeout(autoSubmitTimerRef.current);
         autoSubmitTimerRef.current = null;
       }
+      if (keyPressFallbackTimerRef.current) {
+        clearTimeout(keyPressFallbackTimerRef.current);
+        keyPressFallbackTimerRef.current = null;
+      }
       setOtpCode('');
       clearShortCode();
       setTimerResetKey(prev => prev + 1);
+      inputRef.current?.focus();
     }
   }, [onResend, clearShortCode]);
 
@@ -386,16 +466,29 @@ export function CodeEntryForm({
                 </View>
 
                 <TextInput
+                  ref={inputRef}
                   style={styles.overlayInput}
-                  selectionColor="transparent"
+                  selectionColor={Platform.OS === 'ios' ? `${t.text.primary}03` : 'transparent'}
                   underlineColorAndroid="transparent"
-                  caretHidden
+                  caretHidden={Platform.OS !== 'ios'}
+                  contextMenuHidden={false}
                   value={otpCode}
                   onChangeText={handleOtpChange}
+                  onKeyPress={handleKeyPress}
+                  onFocus={() => {
+                    if (__DEV__) {
+                      otpLog.info('[WH-596 OTP] onFocus');
+                    }
+                  }}
+                  onBlur={() => {
+                    if (__DEV__) {
+                      otpLog.info('[WH-596 OTP] onBlur');
+                    }
+                  }}
                   keyboardType="number-pad"
                   textContentType="oneTimeCode"
-                  autoComplete={Platform.OS === 'ios' ? 'one-time-code' : 'sms-otp'}
-                  autoFocus
+                  autoComplete="sms-otp"
+                  autoFocus={Platform.OS !== 'ios'}
                   editable={!verifying}
                   accessibilityLabel={tr('auth.otp.codeLabel')}
                   accessibilityHint={tr('auth.otp.codeHint', { phone: displayPhone })}
@@ -615,7 +708,8 @@ const makeStyles = (t: ThemeTokens) => ({
     right: 0,
     top: 0,
     bottom: 0,
-    color: 'transparent' as const,
+    color: `${t.text.primary}03`,
+    fontSize: typography.title2.fontSize,
     backgroundColor: 'transparent' as const,
     opacity: 1,
     zIndex: 1,

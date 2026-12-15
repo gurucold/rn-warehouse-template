@@ -13,6 +13,7 @@ import {
   View,
   Text,
   StyleSheet,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -131,6 +132,7 @@ export function PhoneSignInForm({
       if (termsRef.current) AccessibilityInfo.sendAccessibilityEvent(termsRef.current, 'focus');
       return;
     }
+    if (isValidMobile(phoneNumber)) Keyboard.dismiss();
     onSubmit();
   };
 
