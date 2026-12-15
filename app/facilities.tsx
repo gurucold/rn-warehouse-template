@@ -6,7 +6,7 @@
  */
 import AppTooOldScreen from '@/components/AppTooOldScreen';
 import type { AppTooOldInfo } from '@/config/appTooOld';
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ListSkeleton } from '@/components/skeletons';
 import { ActivityIndicator, BackHandler, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { CentralHeader } from '@/components/central/CentralHeader';
+import { OpeningFacilityView } from '@/components/central/OpeningFacilityView';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import { SignOutReasonStrip } from '@/components/central/SignOutReasonStrip';
 import { Button } from '@/components/ui/Button';
@@ -148,6 +149,13 @@ export default function FacilitiesScreen() {
   const leaving = central.leaving > 0;
   // WH-597: wait for any trailing local logout thunk before auto-open so it does not trigger "Still signing out".
   const authBusy = useAppSelector(s => Boolean(s?.auth?.logoutRequest) || Boolean(s?.auth?.forceLogoutRequest) || Boolean(s?.auth?.deleteRequest));
+  const hasFacilityProfile = useAppSelector(s => Boolean(s?.auth?.userProfile));
+  const [autoOpening, setAutoOpening] = useState<{ origin: string; name: string } | null>(null);
+  const autoOpenSawOpening = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+  const hasFacilityProfileRef = useRef(hasFacilityProfile);
+  useEffect(() => { hasFacilityProfileRef.current = hasFacilityProfile; }, [hasFacilityProfile]);
   const signOutWaiting = leaving || (!opening && authBusy);
   const focused = useIsFocused();
   useEffect(() => {
@@ -166,8 +174,33 @@ export default function FacilitiesScreen() {
     const target = reopen !== null
       ? list.find(item => item.origin === reopen && item.status === 'approved' && !item.gone)
       : soleApprovedFacility(list);
-    if (target && !opening && !hasOutcome) void openFacility(target.origin, target.name);
+    if (target && !opening && !hasOutcome) {
+      autoOpenSawOpening.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- keeps the full-screen loading view visible until auto-open completes or hands off
+      setAutoOpening({ origin: target.origin, name: target.name });
+      void Promise.resolve(openFacility(target.origin, target.name)).finally(() => {
+        if (
+          mountedRef.current &&
+          !autoOpenSawOpening.current &&
+          getCentralState().opening === null &&
+          !hasFacilityProfileRef.current
+        ) {
+          setAutoOpening(null);
+        }
+      });
+    }
   }, [list, catalogueChecked, autoOpenSpent, signOutWaiting, focused, opening, hasOutcome]);
+
+  useEffect(() => {
+    if (!autoOpening) return;
+    if (opening === autoOpening.origin) {
+      autoOpenSawOpening.current = true;
+      return;
+    }
+    if (hasOutcome || (autoOpenSawOpening.current && opening === null && !hasFacilityProfile)) {
+      setAutoOpening(null);
+    }
+  }, [autoOpening, opening, hasOutcome, hasFacilityProfile]);
 
   // The answer of an open. It is held outside this screen, because opening a facility
   // rebuilds the navigation tree and the screen that started it may be gone.
@@ -307,7 +340,19 @@ export default function FacilitiesScreen() {
     );
   };
 
+  const awaitingAutoOpen = !autoOpenSpent && !signOutWaiting && !hasOutcome && !tooOld;
+  const showAutoOpening =
+    awaitingAutoOpen || (autoOpening !== null && !tooOld && !hasOutcome && !signOutWaiting);
+  const openingFacilityName =
+    autoOpening?.name ??
+    (list
+      ? central.reopenOrigin !== null
+        ? list.find(i => i.origin === central.reopenOrigin && i.status === 'approved' && !i.gone)?.name
+        : soleApprovedFacility(list)?.name
+      : undefined);
+
   if (tooOld) return <AppTooOldScreen {...tooOld} onClose={() => setTooOld(null)} />;
+  if (showAutoOpening) return <OpeningFacilityView facilityName={openingFacilityName} />;
 
   return (
     <View style={styles.screen}>
