@@ -25,6 +25,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
   fontWeight,
   iconSize,
+  layout,
   motion,
   radius,
   space,
@@ -385,12 +386,18 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
     <>
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
       {backOnFirstStep && <FirstStepBackKey {...backOnFirstStep} askToDiscard={handleCancelPress} />}
-      <View style={[styles.container, { paddingTop: insets.top + space.sm }]}>
-        {/* With an entity icon the row is aligned at the top: a date that wraps under the number leaves the rest in place */}
-        <View style={[styles.headerRow, !!entityIcon && styles.headerRowTop, dotsBelow && styles.headerRowWrap]}>
+      <View style={[styles.container, !!entityIcon && styles.containerWithIcon, { paddingTop: insets.top + (entityIcon ? 0 : space.sm) }]}>
+        {/* When the dots wrap to their own line under an entity icon, align the row at the top so the badge and close button stay put */}
+        <View style={[styles.headerRow, !!entityIcon && dotsBelow && styles.headerRowTop, dotsBelow && styles.headerRowWrap, !!entityIcon && dotsBelow && styles.headerRowWrappedIcon]}>
           {/* Cancel: icon button, then the document being created */}
           <Pressable
-            style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed, cancelDisabled && styles.cancelButtonDisabled]}
+            style={({ pressed }) => [
+              styles.cancelButton,
+              !!entityIcon && !dotsBelow && styles.cancelButtonWithIcon,
+              !!entityIcon && dotsBelow && styles.cancelButtonWrapped,
+              pressed && styles.cancelButtonPressed,
+              cancelDisabled && styles.cancelButtonDisabled,
+            ]}
             onPress={handleCancelPress}
             disabled={cancelDisabled}
             accessibilityRole="button"
@@ -400,14 +407,14 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
           >
             <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
           </Pressable>
-          <View style={[styles.entityTextContainer, !!entityIcon && styles.entityTextRow]}>
+          <View style={[styles.entityTextContainer, !!entityIcon && styles.entityTextRow, !!entityIcon && dotsBelow && styles.entityTextRowWrapped]}>
             {entityIcon ? (
               <>
                 {/* The icon never leaves the row: what does not fit wraps inside the column beside it */}
-                <View style={styles.entityIconBox} accessible accessibilityRole="header" accessibilityLabel={entityName}>
-                  <Icon name={entityIcon} size={iconSize.md} color={t.icon.secondary} />
+                <View style={[styles.entityIconBox, dotsBelow && styles.entityIconBoxWrapped]} accessible accessibilityRole="header" accessibilityLabel={entityName}>
+                  <Icon name={entityIcon} size={iconSize.md} color={t.brand.tint} />
                 </View>
-                <View style={styles.entityIdColumn}>
+                <View style={[styles.entityIdColumn, !!entityIcon && styles.entityIdColumnWithIcon, !!entityIcon && dotsBelow && styles.entityIdColumnWrapped]}>
                   <StepDotsBelowContext.Provider value={setDotsBelow}>{idLines}</StepDotsBelowContext.Provider>
                 </View>
               </>
@@ -482,6 +489,9 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
+  containerWithIcon: {
+    paddingBottom: space.none,
+  },
   headerRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -492,12 +502,21 @@ const makeStyles = (t: ThemeTokens) => ({
   headerRowWrap: {
     flexWrap: 'wrap' as const,
   },
+  headerRowWrappedIcon: {
+    paddingBottom: space.sm,
+  },
   cancelButton: {
     width: touchTarget,
     height: touchTarget,
     borderRadius: radius.pill,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
+  },
+  cancelButtonWithIcon: {
+    marginVertical: space.sm,
+  },
+  cancelButtonWrapped: {
+    marginTop: space.xs,
   },
   cancelButtonPressed: {
     backgroundColor: t.surface.cardPressed,
@@ -514,22 +533,39 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.headline,
     color: t.text.primary,
   },
-  // The margins are tight so that a GRN's number and date fit beside three step dots (font scale 1.3, 411 dp).
+  // Tight horizontal margins keep the number and date readable beside the step dots on narrow phones.
   entityTextRow: {
     flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    columnGap: space.sm,
+    marginLeft: space.xs,
+    marginRight: space.sm,
+  },
+  entityTextRowWrapped: {
     alignItems: 'flex-start' as const,
-    columnGap: space.xs,
-    marginLeft: 0,
   },
   entityIconBox: {
-    height: touchTarget,
-    alignItems: 'flex-start' as const,
+    width: layout.avatar.sm,
+    height: layout.avatar.sm,
+    borderRadius: radius.button,
+    backgroundColor: t.brand.subtle,
+    alignItems: 'center' as const,
     justifyContent: 'center' as const,
+  },
+  entityIconBoxWrapped: {
+    marginTop: space.sm,
   },
   entityIdColumn: {
     flex: 1,
     minHeight: touchTarget,
     justifyContent: 'center' as const,
+  },
+  entityIdColumnWithIcon: {
+    minHeight: undefined,
+    paddingVertical: space.sm,
+  },
+  entityIdColumnWrapped: {
+    paddingBottom: space.xs,
   },
   entityIdText: {
     ...typography.footnote,
