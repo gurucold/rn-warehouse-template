@@ -1,10 +1,11 @@
 /**
- * The number and the date of the GRN form, as the header's two buttons (WH-447, all three steps).
+ * The number and the date of the GRN form (WH-447, WH-592).
  *
  * `useGrnNumberDate` holds the rules (who may change the number and when, "Given when sent" offline, the note about typed
- * numbers, the locked date of an invoiced GRN) and what the buttons open: the "GRN number" dialog and the date picker.
- * `GrnNumberDateDialogs` draws them. `idLine` is passed to `GRNStepIndicator`. The dialogs are the shared
- * `NumberDateDialogs`, as on the Dispatch form (`useDispatchNumberDate`).
+ * numbers, the locked date of an invoiced GRN) and what opens the "GRN number" dialog and the date picker.
+ * `GrnNumberDateDialogs` draws them. `idLine` passes only the GRN number to `GRNStepIndicator` across all three steps,
+ * while `GrnHeaderStep` (Step 1) renders the Date field and calls `openDatePicker` / reads `dateLocked`. The dialogs are
+ * the shared `NumberDateDialogs`, as on the Dispatch form (`useDispatchNumberDate`).
  */
 import React, { useState } from 'react';
 import { NumberDateDialogs } from '@/components/NumberDateDialogs';
@@ -21,7 +22,7 @@ import { useAppSelector } from '@/store/hooks';
 import { selectGRNFirstDispatchDate, selectGRNInvoice, selectGRNLoadedDate } from '@/store/slices/grnFormSlice';
 import { documentNumberState } from '@/utils/documentNumberCheck';
 import { showAlert } from '@/utils/alert';
-import { formatDate, formatSpokenDate, toCalendarDay, toLocalISODate } from '@/utils/formatters';
+import { toCalendarDay, toLocalISODate } from '@/utils/formatters';
 
 /** The parts of the form the two buttons need. */
 export type GrnNumberDateForm = Pick<
@@ -180,7 +181,6 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
     if (params.date) updateHeaderField('date', toLocalISODate(params.date));
   };
 
-  const date = header.date || toLocalISODate(new Date());
   const number = formatIdentifier(header.gr_no);
   // A saved GRN's number may not be changed: shown with a lock, a tap says why (design section 8).
   const numberLocked = !isCreateMode && !editingUnsent;
@@ -211,27 +211,15 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
 
   return {
     numberDialogOpen,
+    dateLocked,
     /** Opens the date picker (not for a locked date). */
     openDatePicker: () => {
       if (!dateLocked) setShowDatePicker(true);
     },
-    /** What to pass as `idLine` on `GRNStepIndicator`: the number and the date as buttons. */
+    /** What to pass as `idLine` on `GRNStepIndicator`: the GRN number as a button (Date lives in Step 1). */
     idLine: {
       ...numberPart,
       numberTestID: 'grn-header-number',
-      ...(dateLocked
-        ? {
-            dateLocked: true,
-            dateHint: tr('grn.refusal.dateInvoiced'),
-            dateLabel: `${tr('grn.header.dateLabel', { date: formatSpokenDate(date) })}, ${tr('common.locked')}`,
-            onDatePress: () => showAlert(tr('common.date'), tr('grn.refusal.dateInvoiced'), [{ text: tr('common.ok') }]),
-          }
-        : {
-            dateLabel: tr('grn.header.dateButton', { date: formatSpokenDate(date) }),
-            onDatePress: () => setShowDatePicker(true),
-          }),
-      dateText: formatDate(date),
-      dateTestID: 'grn-header-date',
     } satisfies StepHeaderIdLineProps,
     dialogs: {
       numberDialogOpen,

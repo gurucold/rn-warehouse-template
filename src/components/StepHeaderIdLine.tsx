@@ -23,6 +23,7 @@ export const StepDotsBelowContext = React.createContext<((below: boolean) => voi
 
 const NUMBER_HIT_SLOP = { top: space.sm, bottom: space.none, left: space.xs, right: space.md };
 const DATE_HIT_SLOP = { top: space.none, bottom: space.sm, left: space.xs, right: space.md };
+const SINGLE_HIT_SLOP = { top: space.none, bottom: space.none, left: space.xs, right: space.md };
 
 export interface StepHeaderIdLineProps {
   /** The number as it is shown (already formatted); leave out to show no number. */
@@ -69,16 +70,25 @@ const makeStyles = (tokens: ThemeTokens) => ({
   buttonPressed: {
     backgroundColor: tokens.surface.cardPressed,
   },
+  buttonSingle: {
+    minHeight: touchTarget,
+  },
   plainRow: {
     paddingVertical: space.xxs,
     justifyContent: 'center' as const,
     maxWidth: '100%' as const,
+  },
+  plainRowSingle: {
+    minHeight: touchTarget,
   },
   loading: {
     minHeight: typography.headline.lineHeight + space.xs,
     minWidth: touchTarget,
     justifyContent: 'center' as const,
     alignItems: 'flex-start' as const,
+  },
+  loadingSingle: {
+    minHeight: touchTarget,
   },
   numberText: {
     flexShrink: 1,
@@ -143,11 +153,15 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
     if (event.nativeEvent.lines.length > 1) setBrokenFor(layoutKey);
   };
 
+  const hasNumber = Boolean(numberLoadingLabel) || Boolean(numberText);
+  const hasDate = Boolean(dateText);
+  const singlePart = hasNumber !== hasDate;
+
   let numberPart: React.ReactNode = null;
   if (numberLoadingLabel) {
     numberPart = (
       <View
-        style={styles.loading}
+        style={[styles.loading, singlePart && styles.loadingSingle]}
         accessible
         accessibilityRole="progressbar"
         accessibilityLabel={numberLoadingLabel}
@@ -161,8 +175,8 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
     numberPart = onNumberPress ? (
       <Pressable
         onPress={onNumberPress}
-        style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-        hitSlop={NUMBER_HIT_SLOP}
+        style={({ pressed }) => [styles.button, singlePart && styles.buttonSingle, pressed && styles.buttonPressed]}
+        hitSlop={singlePart ? SINGLE_HIT_SLOP : NUMBER_HIT_SLOP}
         accessibilityRole="button"
         accessibilityLabel={numberLabel}
         accessibilityHint={numberHint}
@@ -185,7 +199,7 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         )}
       </Pressable>
     ) : (
-      <View style={styles.plainRow} testID={numberTestID}>
+      <View style={[styles.plainRow, singlePart && styles.plainRowSingle]} testID={numberTestID}>
         <Text style={styles.plainNumberText} onTextLayout={onTextLayout}>
           {numberText}
         </Text>
@@ -197,8 +211,8 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
     onDatePress ? (
       <Pressable
         onPress={onDatePress}
-        style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-        hitSlop={DATE_HIT_SLOP}
+        style={({ pressed }) => [styles.button, singlePart && styles.buttonSingle, pressed && styles.buttonPressed]}
+        hitSlop={singlePart ? SINGLE_HIT_SLOP : DATE_HIT_SLOP}
         accessibilityRole="button"
         accessibilityLabel={dateLabel}
         accessibilityHint={dateHint}
@@ -221,7 +235,7 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
         )}
       </Pressable>
     ) : (
-      <View style={styles.plainRow} testID={dateTestID}>
+      <View style={[styles.plainRow, singlePart && styles.plainRowSingle]} testID={dateTestID}>
         <Text style={styles.dateText} onTextLayout={onTextLayout}>
           {dateText}
         </Text>

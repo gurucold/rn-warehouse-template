@@ -30,7 +30,7 @@ import { SupervisorBottomSheet } from '@/features/grn/components/SupervisorBotto
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
 import { GrnNumberDateDialogs, useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
 import WizardBottomBar from '@/components/WizardBottomBar';
-import { formatNumber } from '@/utils/formatters';
+import { formatDate, formatNumber, formatSpokenDate } from '@/utils/formatters';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
 import { GhostTextInput, type GhostTextInputRef } from '@/components/GhostTextInput';
@@ -219,11 +219,11 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
         ]}
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${value || tr('grn.header.notSelected')}`}
+        accessibilityLabel={`${label}, ${value?.length ? value : tr('grn.header.notSelected')}`}
         accessibilityHint={hint}
       >
         <Text style={value ? styles.valueText : styles.placeholderText} numberOfLines={2}>
-          {value || placeholder}
+          {value?.length ? value : placeholder}
         </Text>
         <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
       </Pressable>
@@ -278,13 +278,17 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             ? { hasData: hasEnteredData, exitRoute: '/(tabs)/grn' }
             : { hasData: editChanged, enabled: editChanged, exitRoute: '/(tabs)/grn' }
         }
-        onStepPress={handleStepIndicatorPress}
+        onStepPress={(stepNumber) => {
+          void handleStepIndicatorPress(stepNumber);
+        }}
         idLine={numberDate.idLine}
         isEditMode={!isCreateMode}
       />
 
       <KeyboardAwareScrollView
+        // eslint-disable-next-line react-hooks/refs -- useRevealScrollRef exposes revealHandlers on the ref object; .current is never read during render
         ref={scrollRef}
+        // eslint-disable-next-line react-hooks/refs -- revealHandlers are event callbacks on the useRevealScrollRef object
         {...scrollRef.revealHandlers}
         style={styles.scrollView}
         contentContainerStyle={styles.contentContainer}
@@ -311,11 +315,51 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
           {tr('grn.header.basicInformation')}
         </Text>
         <View style={styles.formSection}>
+          <View style={styles.formField}>
+            {renderLabel(tr('common.date'), true)}
+            <Pressable
+              style={({ pressed }) => [
+                styles.input,
+                styles.rowInput,
+                numberDate.dateLocked && styles.inputReadOnly,
+                pressed && !numberDate.dateLocked && styles.inputPressed,
+                validationErrors.date ? styles.inputError : null,
+              ]}
+              onPress={numberDate.openDatePicker}
+              disabled={numberDate.dateLocked}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: numberDate.dateLocked }}
+              accessibilityLabel={tr('grn.header.dateLabel', {
+                date: formatSpokenDate(header.date || new Date()),
+              })}
+              accessibilityHint={
+                numberDate.dateLocked
+                  ? tr('grn.refusal.dateInvoiced')
+                  : tr('grn.header.dateHint')
+              }
+              testID="grn-header-date"
+            >
+              <Icon
+                name={numberDate.dateLocked ? 'lock-outline' : 'calendar-outline'}
+                size={iconSize.md}
+                color={t.icon.secondary}
+              />
+              <Text style={[styles.valueText, styles.tabularText]}>
+                {formatDate(header.date || new Date())}
+              </Text>
+            </Pressable>
+            {renderError(validationErrors.date)}
+            {numberDate.dateLocked ? (
+              <Text style={styles.lockHint}>{tr('grn.refusal.dateInvoiced')}</Text>
+            ) : null}
+          </View>
+
           {renderPickerField(
             tr('grn.header.sender'),
             header.sender_name,
             tr('grn.pickers.senderTitle'),
             validationErrors.sender_name,
+            // eslint-disable-next-line react-hooks/refs -- onPress callback passed to Pressable, never invoked during render
             () => senderBottomSheetRef.current?.open(),
             tr('grn.header.senderHint')
           )}
@@ -325,6 +369,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             header.customer_name,
             tr('grn.pickers.customerTitle'),
             validationErrors.customer_id,
+            // eslint-disable-next-line react-hooks/refs -- onPress callback passed to Pressable, never invoked during render
             () => customerBottomSheetRef.current?.open(),
             tr('grn.header.customerHint')
           )}
@@ -457,7 +502,10 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
       <WizardBottomBar
         currentStep={STEP_NUMBERS.HEADER}
         totalSteps={GRN_STEP_COUNT}
-        onNext={handleNext}
+        onNext={() => {
+          void handleNext();
+        }}
+        // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
         scrollRef={scrollRef}
       />
 
@@ -522,6 +570,7 @@ const makeStyles = (t: ThemeTokens) => ({
     borderWidth: 0,
   },
   valueText: { ...typography.body, color: t.text.primary, flex: 1 },
+  tabularText: { fontVariant: ['tabular-nums' as const] },
   placeholderText: { ...typography.body, color: t.text.placeholder, flex: 1 },
   errorRow: {
     flexDirection: 'row' as const,
