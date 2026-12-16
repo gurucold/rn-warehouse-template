@@ -1,7 +1,7 @@
 /**
- * The code step of a sign-in (style guide §14.8 step 2): six digit boxes
- * overlaid by a transparent TextInput in visible window bounds for reliable
- * one-time-code autofill, submit on the sixth digit, isolated countdown timers
+ * The code step of a sign-in (style guide §14.8 step 2): a single visible,
+ * centered, uncontrolled `<TextInput>` with `textContentType="oneTimeCode"` and
+ * `autoComplete="sms-otp"`, submit on the sixth digit, isolated countdown timers
  * (WH-596) and a way back.
  *
  * One layout for three uses: a facility's own SMS sign-in (app/otp.tsx), the
@@ -214,7 +214,8 @@ export function CodeEntryForm({
   refusal,
   leave,
 }: CodeEntryFormProps) {
-  const [otpCode, setOtpCode] = useState('');
+  const otpCodeRef = useRef('');
+  const [isFocused, setIsFocused] = useState(false);
   const [timerResetKey, setTimerResetKey] = useState(0);
   const inputRef = useRef<TextInputRef | null>(null);
   const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -253,19 +254,23 @@ export function CodeEntryForm({
 
   useEffect(() => {
     if (__DEV__) {
-      otpLog.info('[WH-596 OTP] mount', { platform: Platform.OS });
+      otpLog.info('[WH-596 OTP] mount', { platform: Platform.OS, resetKey: timerResetKey });
     }
     if (Platform.OS === 'ios') {
+      const delay = timerResetKey === 0 ? 200 : 50;
       const timer = setTimeout(() => {
         if (__DEV__) {
-          otpLog.info('[WH-596 OTP] delayedFocus');
+          otpLog.info('[WH-596 OTP] delayedFocus', { resetKey: timerResetKey });
         }
         inputRef.current?.focus();
-      }, 200);
+      }, delay);
       return () => clearTimeout(timer);
     }
+    if (timerResetKey > 0) {
+      inputRef.current?.focus();
+    }
     return undefined;
-  }, []);
+  }, [timerResetKey]);
 
   useEffect(() => {
     return () => {
@@ -302,18 +307,19 @@ export function CodeEntryForm({
 
     // ૦-૯ typed on a Gujarati keyboard count as 0-9; the code is stored and sent in 0-9.
     const digits = normalizeDigits(value).replace(/[^0-9]/g, '');
+    const prevCode = otpCodeRef.current;
     let numericValue: string;
     if (digits.length > CODE_LENGTH) {
       if (
-        otpCode.length === CODE_LENGTH &&
+        prevCode.length === CODE_LENGTH &&
         digits.length === CODE_LENGTH + 1 &&
-        digits.startsWith(otpCode)
+        digits.startsWith(prevCode)
       ) {
         if (__DEV__) {
           otpLog.info('[WH-596 OTP] onChangeText', {
             rawLen: value.length,
             digitCount: digits.length,
-            nextLen: otpCode.length,
+            nextLen: prevCode.length,
           });
         }
         return;
@@ -331,7 +337,7 @@ export function CodeEntryForm({
       });
     }
 
-    setOtpCode(numericValue);
+    otpCodeRef.current = numericValue;
     clearShortCode();
 
     if (autoSubmitTimerRef.current) {
@@ -388,10 +394,10 @@ export function CodeEntryForm({
         clearTimeout(keyPressFallbackTimerRef.current);
         keyPressFallbackTimerRef.current = null;
       }
-      setOtpCode('');
+      otpCodeRef.current = '';
       clearShortCode();
+      setIsFocused(false);
       setTimerResetKey(prev => prev + 1);
-      inputRef.current?.focus();
     }
   }, [onResend, clearShortCode]);
 
@@ -449,61 +455,40 @@ export function CodeEntryForm({
                 {tr('auth.otp.codeHeader')}
               </Text>
 
-              <View style={styles.otpContainer}>
-                <View
-                  style={styles.otpBoxes}
-                  pointerEvents="none"
-                  importantForAccessibility="no-hide-descendants"
-                  accessibilityElementsHidden
-                >
-                  {Array.from({ length: CODE_LENGTH }, (_, index) => {
-                    const digit = otpCode[index] || '';
-                    const isCurrent =
-                      index === otpCode.length && otpCode.length < CODE_LENGTH;
-
-                    return (
-                      <View
-                        key={index}
-                        style={[styles.otpBox, isCurrent && styles.otpBoxFocused]}
-                      >
-                        <Text style={styles.otpDigit}>{digit}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
-
-                <TextInput
-                  ref={inputRef}
-                  style={styles.overlayInput}
-                  selectionColor={Platform.OS === 'ios' ? `${t.text.primary}03` : 'transparent'}
-                  underlineColorAndroid="transparent"
-                  caretHidden={Platform.OS !== 'ios'}
-                  contextMenuHidden={false}
-                  value={otpCode}
-                  onChangeText={handleOtpChange}
-                  onKeyPress={handleKeyPress}
-                  onFocus={() => {
-                    if (__DEV__) {
-                      otpLog.info('[WH-596 OTP] onFocus');
-                    }
-                  }}
-                  onBlur={() => {
-                    if (__DEV__) {
-                      otpLog.info('[WH-596 OTP] onBlur');
-                    }
-                  }}
-                  keyboardType="number-pad"
-                  textContentType="oneTimeCode"
-                  autoComplete="sms-otp"
-                  autoFocus={Platform.OS !== 'ios'}
-                  editable={!verifying}
-                  accessibilityLabel={tr('auth.otp.codeLabel')}
-                  accessibilityHint={tr('auth.otp.codeHint', { phone: displayPhone })}
-                  accessibilityValue={{
-                    text: tr('auth.otp.codeProgress', { entered: otpCode.length, total: CODE_LENGTH }),
-                  }}
-                />
-              </View>
+              <TextInput
+                key={timerResetKey}
+                ref={inputRef}
+                style={[
+                  styles.otpInput,
+                  isFocused && styles.otpInputFocused,
+                  Boolean(codeError) && styles.otpInputError,
+                ]}
+                maxLength={CODE_LENGTH}
+                keyboardType={Platform.OS === 'ios' ? 'ascii-capable-number-pad' : 'number-pad'}
+                textContentType="oneTimeCode"
+                autoComplete="sms-otp"
+                autoFocus={Platform.OS !== 'ios'}
+                editable={!verifying}
+                selectionColor={t.brand.tint}
+                contextMenuHidden={false}
+                underlineColorAndroid="transparent"
+                onChangeText={handleOtpChange}
+                onKeyPress={handleKeyPress}
+                onFocus={() => {
+                  setIsFocused(true);
+                  if (__DEV__) {
+                    otpLog.info('[WH-596 OTP] onFocus');
+                  }
+                }}
+                onBlur={() => {
+                  setIsFocused(false);
+                  if (__DEV__) {
+                    otpLog.info('[WH-596 OTP] onBlur');
+                  }
+                }}
+                accessibilityLabel={tr('auth.otp.codeLabel')}
+                accessibilityHint={tr('auth.otp.codeHint', { phone: displayPhone })}
+              />
 
               {/* Helper text */}
               {facilityMade ? null : (
@@ -546,7 +531,7 @@ export function CodeEntryForm({
               <Button
                 type="primary"
                 size="fullWidth"
-                onPress={() => submit(otpCode)}
+                onPress={() => submit(otpCodeRef.current)}
                 disabled={verifying}
                 loading={verifying}
                 loadingText={tr('auth.otp.verifying')}
@@ -679,60 +664,38 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
     letterSpacing: trackedText(0.5),
     color: t.text.secondary,
-    marginBottom: space.lg,
+    marginBottom: space.md,
+    textAlign: 'center' as const,
   },
 
-  otpContainer: {
-    position: 'relative' as const,
-    justifyContent: 'center' as const,
-    marginBottom: space.lg,
-    minHeight: 70,
-    paddingVertical: space.sm,
-  },
-
-  otpBoxes: {
-    flexDirection: 'row' as const,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-    gap: space.sm,
+  otpInput: {
     width: '100%' as const,
-  },
-
-  overlayInput: {
-    position: 'absolute' as const,
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    color: `${t.text.primary}03`,
-    fontSize: typography.title2.fontSize,
-    backgroundColor: 'transparent' as const,
-    opacity: 1,
-    zIndex: 1,
-  },
-
-  // One code box; shrinks on narrow phones so six always fit
-  otpBox: {
-    flex: 1,
-    maxWidth: 48,
+    maxWidth: 280,
+    alignSelf: 'center' as const,
     height: 56,
+    marginBottom: space.lg,
     borderWidth: 1,
     borderColor: t.border.field,
     borderRadius: radius.button,
     backgroundColor: t.surface.field,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-  },
-  otpBoxFocused: {
-    borderWidth: 2,
-    borderColor: t.border.fieldFocus,
-  },
-
-  otpDigit: {
     ...typography.title2,
     fontWeight: fontWeight.semibold,
     color: t.text.primary,
     fontVariant: ['tabular-nums' as const],
+    letterSpacing: 8,
+    textAlign: 'center' as const,
+    paddingHorizontal: space.lg,
+    paddingVertical: 0,
+  },
+
+  otpInputFocused: {
+    borderWidth: 2,
+    borderColor: t.border.fieldFocus,
+  },
+
+  otpInputError: {
+    borderWidth: 2,
+    borderColor: t.status.critical.border,
   },
 
   helperText: {
