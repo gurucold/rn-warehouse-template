@@ -203,7 +203,7 @@ describe('WH-447: GRN number and date in the header', () => {
 
     // The date of an invoiced GRN (WH-592: in Basic information, not in the header): disabled, with the lock and the reason.
     mockUseGRNFormOverride.current = form;
-    await render(<GrnHeaderStep mode="edit" id="saved-grn-1" />, { wrapper: Safe });
+    await render(<GrnHeaderStep mode="edit" />, { wrapper: Safe });
     const dateBtn = screen.getByTestId('grn-header-date');
     expect(dateBtn).toBeDisabled();
     expect(within(dateBtn).getByTestId('icon-lock-outline')).toBeOnTheScreen();
