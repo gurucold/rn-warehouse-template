@@ -1,5 +1,5 @@
 /**
- * WH-228: the wizard bar keeps a field's declared block above itself. GRN step 1: GRN number, Vehicle registration
+ * WH-228: the wizard bar keeps a field's declared block above itself. GRN step 1: Vehicle registration
  * and Notes each sit in a view marked FIELD_BLOCK_ID that also holds the messages under the field. If a marker
  * disappears the reveal falls back to the bare input and these tests fail.
  */
@@ -44,13 +44,6 @@ jest.mock('@/components/CustomerSearchBottomSheet', () => ({
 jest.mock('@/features/grn/components/SupervisorBottomSheet', () => ({ SupervisorBottomSheet: () => null }));
 jest.mock('@/components/GRNStepIndicator', () => ({ GRNStepIndicator: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-// The vehicle box as a plain text input, so the focused input and its ancestors can be read.
-jest.mock('@/components/GhostTextInput', () => ({
-  GhostTextInput: require('react').forwardRef((props: { value: string }, ref: React.Ref<unknown>) => {
-    const { TextInput: Input } = require('react-native');
-    return <Input ref={ref} accessibilityLabel="Vehicle registration box" value={props.value} />;
-  }),
-}));
 jest.mock('@/services/vehicle-suggestion-service', () => ({ getTopVehicleSuggestion: jest.fn() }));
 
 const mount = async () => { await render(<GrnHeaderStep mode="create" />); };
@@ -62,14 +55,13 @@ const showOptional = async () => {
 beforeEach(() => { setLanguage('en'); reset(); });
 
 describe('GRN step 1 field blocks', () => {
-  it('has no GRN number or Date fields on step 1 (moved to the header, WH-447)', async () => {
+  it('has no GRN number field on step 1 (moved to the header, WH-447); the Date is its first field (WH-592)', async () => {
     reset({ numberReason: 'TYPE_IT', validationErrors: { gr_no: 'GRN number is required' } });
     await mount();
     expect(screen.queryByPlaceholderText('GRN####')).not.toBeOnTheScreen();
     expect(screen.queryByText('Type the GRN number.')).not.toBeOnTheScreen();
-    expect(screen.queryByText(/^Date/)).not.toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /Select date/i })).not.toBeOnTheScreen();
-    // Step 1 starts at Basic Information -> Sender / Customer; Vehicle registration is in its own block.
+    expect(screen.getByTestId('grn-header-date')).toBeOnTheScreen();
+    // Step 1 starts at Basic Information -> Date -> Sender / Customer; Vehicle registration is in its own block.
     expect(screen.getByText('Sender *')).toBeOnTheScreen();
     expect(screen.getByText('Customer *')).toBeOnTheScreen();
 
@@ -81,7 +73,7 @@ describe('GRN step 1 field blocks', () => {
 
   it('Vehicle registration: the input has a marked block of its own, apart from the other fields', async () => {
     await mount();
-    const block = blockOf(input('Vehicle registration box'));
+    const block = blockOf(input(tr('grn.header.vehicleRegistration')));
     expect(block).not.toBeNull();
     expect(inputsIn(block!)).toBe(1);
   });
@@ -99,7 +91,7 @@ describe('GRN step 1 field blocks', () => {
   it('the two step-1 blocks are two different views', async () => {
     await mount();
     await showOptional();
-    const blocks = [input('Vehicle registration box'), input(tr('common.notes'))].map(blockOf);
+    const blocks = [input(tr('grn.header.vehicleRegistration')), input(tr('common.notes'))].map(blockOf);
     expect(blocks.every((b) => b !== null)).toBe(true);
     expect(new Set(blocks).size).toBe(2);
   });
