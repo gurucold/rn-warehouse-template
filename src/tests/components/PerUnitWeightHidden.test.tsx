@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, userEvent } from '@testing-library/react-native';
 import { GRNItemsTab, type GRNItem } from '@/components/grn-details/GRNItemsTab';
 import { DispatchItemsTab } from '@/components/dispatch-details/DispatchItemsTab';
 import { DispatchGRNsTab } from '@/components/dispatch-details/DispatchGRNsTab';
@@ -63,7 +63,8 @@ function LinesTable({ flag }: { flag: Flag }) {
 
 /** One screen: how to draw it with the flag, and the weight it says when the flag does not hide it. */
 const screens: [string, (flag: Flag) => React.ReactElement, RegExp][] = [
-  ['GRN details Items tab', (flag) => <GRNItemsTab items={[GRN_LINE(flag)]} />, /^M1 · 1 kg each$/],
+  // WH-611: the weight each sits in the open lot, under its own label, not in the row.
+  ['GRN details Items tab', (flag) => <GRNItemsTab items={[GRN_LINE(flag)]} />, /^1 kg$/],
   ['dispatch details Items tab', (flag) => <DispatchItemsTab items={[DISPATCH_LINE(flag)]} />, /^1 kg each$/],
   ['dispatch details GRNs tab', (flag) => <DispatchGRNsTab items={[DISPATCH_LINE(flag)]} />, /^1 kg each$/],
   ['invoice line items', (flag) => <GestureHandlerRootView><InvoiceLineItemsTab items={INVOICE_LINE(flag)} /></GestureHandlerRootView>, /^PT · 1 kg each$/],
@@ -71,14 +72,21 @@ const screens: [string, (flag: Flag) => React.ReactElement, RegExp][] = [
   ['order line', (flag) => <OrderItemCard item={ORDER_LINE(flag)} onQuantityChange={jest.fn()} onRemove={jest.fn()} />, /^1 kg each$/],
 ];
 
-describe.each(screens)('%s, a line stored with weight 1 kg', (_name, draw, shown) => {
+/** The GRN details lot shows its weight only when open: open it before reading. */
+const openLot = async (name: string) => {
+  if (name === 'GRN details Items tab') await userEvent.press(screen.getByTestId('grn-item-row-line-1'));
+};
+
+describe.each(screens)('%s, a line stored with weight 1 kg', (name, draw, shown) => {
   it('hides the weight of a per-unit item (track_weight false)', async () => {
     await render(draw(false));
+    await openLot(name);
     expect(weightWords()).toEqual([]);
   });
 
   it.each([['true', true], ['missing', undefined]])('still shows it when track_weight is %s', async (_label, flag) => {
     await render(draw(flag));
+    await openLot(name);
     expect(texts().filter((text) => shown.test(text))).not.toEqual([]);
   });
 });
@@ -86,7 +94,9 @@ describe.each(screens)('%s, a line stored with weight 1 kg', (_name, draw, shown
 describe('the lot mark stays when the weight is hidden', () => {
   it('GRN details Items tab shows "M1" and no weight', async () => {
     await render(<GRNItemsTab items={[GRN_LINE(false)]} />);
+    await userEvent.press(screen.getByTestId('grn-item-row-line-1'));
     expect(texts()).toContain('M1');
+    expect(weightWords()).toEqual([]);
   });
 
   it('invoice line items show "PT" and no weight', async () => {

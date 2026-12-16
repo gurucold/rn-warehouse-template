@@ -62,13 +62,15 @@ describe.each(THEMES)('GRN details in %s %s', (brand, mode) => {
     // Everything dispatched is the normal end of a GRN: In stock reads 0, no error tag
     expect(screen.queryByText('Out of stock')).not.toBeOnTheScreen();
     expect(screen.queryByText('Low stock')).not.toBeOnTheScreen();
-    // The weight of one package, after the mark.
-    expect(screen.getByText(/^PT · 1,250\.5\skg each$/)).toBeOnTheScreen();
-    expect(screen.queryByText(/1,250\.5\skg$/)).not.toBeOnTheScreen();
+    // The row keeps only the item name: the mark and the weight of one package are in the open lot (WH-611).
+    expect(screen.queryByText(/1,250\.5\skg/)).not.toBeOnTheScreen();
+    expect(screen.queryByText('PT')).not.toBeOnTheScreen();
     await userEvent.press(screen.getByTestId('grn-item-row-l1'));
-    // The tag shows the value alone (icon and value); the screen reader keeps the word.
-    expect(screen.getByText('Rack B-14')).toBeOnTheScreen();
-    expect(screen.getAllByLabelText('Rack B-14').length).toBeGreaterThan(0);
+    // The open lot lists each value under its label; the screen reader reads the group in one sentence.
+    expect(screen.getByText('B-14')).toBeOnTheScreen();
+    expect(screen.getByText('PT')).toBeOnTheScreen();
+    expect(screen.getByText(/^1,250\.5\skg$/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/Rack B-14, Mark PT, Weight each 1,250\.5\skg$/)).toBeOnTheScreen();
     // The open row's accent bar is the one brand-coloured fill (table.accent); no row or card is.
     expect(screen.getAllByTestId('table-open-bar')).toHaveLength(1);
     const backgrounds = backgroundsExceptOpenBar();

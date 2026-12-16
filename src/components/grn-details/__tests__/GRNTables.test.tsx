@@ -67,8 +67,8 @@ describe('GRN Items table', () => {
     await render(<GRNItemsTab items={[potatoes, potatoesLot2, onions, garlic]} />);
 
     expect(textOf(byTestId('grn-items-table'))).toMatch(/^Item\|Received\|In stock\|/);
-    expect(textOf(byTestId('grn-item-row-p'))).toBe('Potatoes|PM · 50 kg each|100|80');
-    expect(textOf(byTestId('grn-item-row-p2'))).toBe('Potatoes|PM2 · 50 kg each|40|40');
+    expect(textOf(byTestId('grn-item-row-p'))).toBe('Potatoes|100|80');
+    expect(textOf(byTestId('grn-item-row-p2'))).toBe('Potatoes|40|40');
   });
 
   it('tags only Low stock, and shows no weight line for a lot without mark or weight', async () => {
@@ -78,18 +78,25 @@ describe('GRN Items table', () => {
     expect(screen.queryByText('Low stock')).toBeNull();
     expect(screen.getByText('Low stock', { includeHiddenElements: true })).toBeOnTheScreen();
     // Nothing left: the In stock column says 0, no tag repeats it.
-    expect(textOf(byTestId('grn-item-row-g'))).toBe('Garlic|G1|10|0');
+    expect(textOf(byTestId('grn-item-row-g'))).toBe('Garlic|10|0');
     expect(textOf(byTestId('grn-item-row-p'))).not.toMatch(/In stock/);
     expect(byTestId('grn-item-row-o')).toHaveAccessibleName('Onions, 60 received, 5 in stock, Low stock');
   });
 
-  it('opens a row to the bags dispatched, rack and packaging, and View dispatches', async () => {
+  it('opens a row to Stock as a sum, the lot values (rack, mark, packaging, weight each), and View dispatches, in that order', async () => {
     const onViewItemDispatches = jest.fn();
     await render(<GRNItemsTab items={[potatoes]} onViewItemDispatches={onViewItemDispatches} />);
 
     expect(has('grn-item-details-p')).toBe(false);
     await press('grn-item-row-p');
-    expect(textOf(byTestId('grn-item-details-p'))).toBe('Dispatched 20 Jute bag|Rack B-14|Packaging Jute bag|View dispatches');
+    // Stock first, as a sum with the operators; then the lot values in their order; View dispatches last. The group
+    // heading of the lot values is Design's wording and is not asserted.
+    expect(textOf(byTestId('grn-item-stock-p'))).toBe('Stock|Received|100 Jute bag|−|Dispatched|20 Jute bag|=|In stock|80 Jute bag');
+    expect(textOf(byTestId('grn-item-details-p'))).toMatch(
+      /^Stock\|.*\|Rack\|B-14\|Mark\|PM\|Packaging\|Jute bag\|Weight each\|50 kg\|View dispatches$/
+    );
+    expect(byTestId('grn-item-stock-p')).toHaveAccessibleName('Stock: 100 Jute bag received, 20 Jute bag dispatched, 80 Jute bag in stock');
+    expect(screen.getByLabelText(/Rack B-14, Mark PM, Packaging Jute bag, Weight each 50 kg$/)).toBeOnTheScreen();
     expect(byTestId('grn-item-row-p')).toBeExpanded();
     await press('grn-item-dispatches-p');
     expect(onViewItemDispatches).toHaveBeenCalledWith(potatoes);
@@ -104,18 +111,69 @@ describe('GRN Items table', () => {
     await press('grn-item-row-cr');
     await press('grn-item-row-un');
 
-    expect(textOf(byTestId('grn-item-details-bx'))).toMatch(/^Dispatched 23 boxes\|/);
-    expect(textOf(byTestId('grn-item-details-cr'))).toMatch(/^Dispatched 3 crates\|/);
-    expect(textOf(byTestId('grn-item-details-un'))).toMatch(/^Dispatched 1 Unit\|/);
+    expect(textOf(byTestId('grn-item-details-bx'))).toMatch(/^Stock\|Received\|100 boxes\|−\|Dispatched\|23 boxes\|=\|In stock\|77 boxes\|/);
+    expect(textOf(byTestId('grn-item-details-cr'))).toMatch(/^Stock\|Received\|100 crates\|−\|Dispatched\|3 crates\|=\|In stock\|97 crates\|/);
+    expect(textOf(byTestId('grn-item-details-un'))).toMatch(/^Stock\|Received\|100 Unit\|−\|Dispatched\|1 Unit\|=\|In stock\|99 Unit\|/);
   });
 
   it('uses the dispatch summary when it is there, and offers no View dispatches for a lot not dispatched', async () => {
     await render(<GRNItemsTab items={[lot({ id: 'x', stock: 100, dispatch_summary: { total_dispatched: 0 } }), lot({ id: 'y', stock: 70, dispatch_summary: { total_dispatched: 25 } })]} onViewItemDispatches={jest.fn()} />);
 
     await press('grn-item-row-x');
-    expect(textOf(byTestId('grn-item-details-x'))).toBe('Dispatched 0 Jute bag|Rack B-14|Packaging Jute bag');
+    expect(textOf(byTestId('grn-item-stock-x'))).toBe('Stock|Received|100 Jute bag|−|Dispatched|0 Jute bag|=|In stock|100 Jute bag');
+    expect(textOf(byTestId('grn-item-details-x'))).toMatch(/\|Rack\|B-14\|Mark\|PM\|Packaging\|Jute bag\|Weight each\|50 kg$/);
+    expect(has('grn-item-dispatches-x')).toBe(false);
     await press('grn-item-row-y');
-    expect(textOf(byTestId('grn-item-details-y'))).toMatch(/^Dispatched 25 Jute bag\|/);
+    expect(textOf(byTestId('grn-item-stock-y'))).toMatch(/Dispatched\|25 Jute bag\|/);
+    expect(has('grn-item-dispatches-y')).toBe(true);
+  });
+
+  it('keeps mark and weight each out of the row, in the open lot only, and leaves out the values a lot lacks', async () => {
+    await render(<GRNItemsTab items={[potatoes, onions]} />);
+    expect(textOf(byTestId('grn-item-row-p'))).not.toMatch(/PM|kg/);
+    await press('grn-item-row-p');
+    await press('grn-item-row-o');
+    expect(textOf(byTestId('grn-item-details-p'))).toMatch(/Mark\|PM\|/);
+    // Onions: no rack, mark, packaging or weight. Only Stock is left, and no lot value is drawn.
+    expect(textOf(byTestId('grn-item-details-o'))).toBe('Stock|Received|60 bags|−|Dispatched|55 bags|=|In stock|5 bags');
+  });
+
+  it('puts a Change link in the lot values only when the person may change, and calls it with the lot', async () => {
+    const onQuickChange = jest.fn();
+    await render(<GRNItemsTab items={[potatoes]} onQuickChange={onQuickChange} />);
+    await press('grn-item-row-p');
+    expect(textOf(byTestId('grn-lot-quick-change-p'))).toBe('Change');
+    expect(byTestId('grn-lot-quick-change-p')).toHaveAccessibleName(/^Change rack or mark of Potatoes, GRN/);
+    await press('grn-lot-quick-change-p');
+    expect(onQuickChange).toHaveBeenCalledWith(potatoes);
+    await screen.unmount();
+    await render(<GRNItemsTab items={[potatoes]} />);
+    await press('grn-item-row-p');
+    expect(has('grn-lot-quick-change-p')).toBe(false);
+  });
+
+  it('counts the dispatches in View dispatches when the summary has the count', async () => {
+    await render(<GRNItemsTab items={[lot({ id: 'c', dispatch_summary: { total_dispatched: 20, dispatch_count: 3 } })]} onViewItemDispatches={jest.fn()} />);
+    await press('grn-item-row-c');
+    expect(textOf(byTestId('grn-item-dispatches-c'))).toBe('View 3 dispatches');
+    expect(byTestId('grn-item-dispatches-c')).toHaveAccessibleName('View 3 dispatches');
+  });
+
+  it('turns Stock into three label and value rows without operators at large text', async () => {
+    mockFontScale = 2;
+    await render(<GRNItemsTab items={[potatoes]} />);
+    await press('grn-item-row-p');
+    expect(textOf(byTestId('grn-item-stock-p'))).toBe('Stock|Received|100 Jute bag|Dispatched|20 Jute bag|In stock|80 Jute bag');
+  });
+
+  it('writes the open lot in Gujarati, with Gujarati digits', async () => {
+    setLanguage('gu');
+    await render(<GRNItemsTab items={[lot({ id: 'c', dispatch_summary: { total_dispatched: 20, dispatch_count: 3 } })]} onViewItemDispatches={jest.fn()} />);
+    await press('grn-item-row-c');
+    const stock = textOf(byTestId('grn-item-stock-c'));
+    expect(stock).toMatch(/^સ્ટોક\|આવક\|.*\|−\|જાવક\|.*\|=\|સ્ટોકમાં\|/);
+    expect(stock).not.toMatch(/[0-9]/);
+    expect(textOf(byTestId('grn-item-dispatches-c'))).toBe('૩ જાવક જુઓ');
   });
 
   it('totals the lots, the bags received and the bags in stock', async () => {
@@ -130,7 +188,7 @@ describe('GRN Items table', () => {
     await render(<GRNItemsTab items={[potatoes]} />);
 
     expect(textOf(byTestId('grn-items-table'))).toMatch(/^Item\|In stock\|/);
-    expect(textOf(byTestId('grn-item-row-p'))).toBe('Potatoes|PM · 50 kg each|100 received|80');
+    expect(textOf(byTestId('grn-item-row-p'))).toBe('Potatoes|100 received|80');
     expect(textOf(byTestId('grn-items-total'))).toBe('Total|1 item line · 100 received|80');
   });
 
