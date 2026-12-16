@@ -11,7 +11,7 @@
  *   and held notes (Low stock is only in the row's spoken label). In stock is the number in the level-coloured pill of the GRN list.
  * - Item stays where it is; the other columns, the heading row and the Total row move together (one shared offset, the
  *   invoice line table's `SidewaysViewport`). The columns never stack, whatever the text size or width.
- * - Nothing opens in place. A row with dispatches shows a chevron in the Item cell and opens that lot's dispatches
+ * - Nothing opens in place. A row with dispatches opens that lot's dispatches on a tap anywhere on it
  *   (online only); a row with none is not pressable.
  * - Item, Received, Rack and In stock sort from their headings (not sorted, ascending, descending); the
  *   totals stay the sums of every line.
@@ -86,8 +86,6 @@ const PILL_SIDES = 2 * (space.sm + 1);
 const PINNED_SHARE = 0.4;
 /** The sort arrow next to a heading, with its gap. */
 const SORT_ROOM = iconSize.xs + space.xxs;
-/** The chevron at the end of the Item cell, with its gap. */
-const CHEVRON_ROOM = iconSize.sm + space.xs;
 /** The pinned column's right padding and the divider on its right. */
 const PINNED_EDGE = space.sm + TABLE_OUTLINE;
 const DASH = '\u2013';
@@ -227,7 +225,6 @@ const makeStyles = (t: ThemeTokens) => ({
   rightText: { textAlign: 'right' as const },
   receivedFigure: { flexShrink: 0, textAlign: 'right' as const },
   receivedBox: { flexShrink: 0, justifyContent: 'center' as const, marginLeft: space.sm },
-  chevronBox: { justifyContent: 'center' as const, marginLeft: space.xs },
   headLine: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: space.sm },
   grow: { flex: 1, minWidth: 0 },
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
@@ -397,7 +394,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     return result;
   })();
 
-  // The pinned Item column: its widest name (one line) and the chevron, held between the heading's width and 40 % of the table.
+  // The pinned Item column: its widest name (one line), held between the heading's width and 40 % of the table.
   const pinnedWidth = (() => {
     const est = (text: string, extra: number) => numberColumnWidth(screen, 0, [], [text]) + extra;
     // The widest received figure (a lot's or the total), which sits right of the name.
@@ -405,7 +402,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const widest = Math.max(
       est(headings.item, SORT_ROOM) + space.sm + est(headings.received, SORT_ROOM),
       est(tr('grn.detailsTable.total'), 0) + space.sm + figure,
-      ...items.map((item) => est(item.item_name, CHEVRON_ROOM + space.sm + figure))
+      ...items.map((item) => est(item.item_name, space.sm + figure))
     );
     return Math.min(Math.floor(PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
   })();
@@ -608,11 +605,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           <View style={[own.receivedBox, { minHeight: lineH }]}>
             <Text style={[styles.number, own.receivedFigure]} {...ONE_LINE}>{formatNumber(item.qty)}</Text>
           </View>
-          {canOpen ? (
-            <View style={[own.chevronBox, { minHeight: lineH }]}>
-              <Icon name="chevron-right" size={iconSize.sm} color={t.brand.tint} />
-            </View>
-          ) : null}
         </View>
         {markOf(item) ? (
           <Text style={[styles.secondary, own.receivedLine]} numberOfLines={1} ellipsizeMode="tail">{markOf(item)}</Text>
