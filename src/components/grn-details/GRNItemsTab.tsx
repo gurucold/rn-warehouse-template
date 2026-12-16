@@ -152,6 +152,8 @@ const makeStyles = (t: ThemeTokens) => ({
   grow: { flex: 1, minWidth: 0 },
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
   headWrap: { flexShrink: 1 },
+  // Sideways headings sit on the heading row's lower line, the arrow level with the block's bottom line (Rework 14 ruling).
+  sortableBottom: { alignItems: 'flex-end' as const, minHeight: 0, marginVertical: 0 },
   sortableNumeric: { justifyContent: 'flex-end' as const },
   sortIcon: { color: t.brand.tint },
   // Empty state (style guide §13.6)
@@ -403,7 +405,8 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const state = sorted === 'asc' ? tr('common.table.sortedAsc') : sorted === 'desc' ? tr('common.table.sortedDesc') : tr('common.table.notSorted');
     return (
       <Pressable
-        style={[own.sortable, right && own.sortableNumeric, id === 'item' && own.stretch]}
+        style={[own.sortable, right && own.sortableNumeric, id === 'item' && own.stretch, SCROLLING.includes(id) && own.sortableBottom]}
+        hitSlop={SCROLLING.includes(id) ? { top: space.sm, bottom: space.sm } : undefined}
         onPress={() => column.toggleSorting()}
         accessibilityRole="button"
         accessibilityLabel={tr('common.table.sortBy', { column: headings[id], state })}
@@ -434,7 +437,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id), minHeight: lineH, justifyContent: 'flex-end', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
             {heading(id)}
           </View>
         ))}
