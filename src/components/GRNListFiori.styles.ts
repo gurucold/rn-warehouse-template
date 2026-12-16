@@ -158,7 +158,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     alignSelf: 'flex-end' as const,
     alignItems: 'stretch' as const,
     paddingHorizontal: space.sm,
-    paddingVertical: space.sm,
+    paddingVertical: space.xxs,
     borderRadius: radius.pill,
     borderWidth: 1,
   },
