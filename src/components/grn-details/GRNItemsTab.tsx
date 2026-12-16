@@ -152,8 +152,8 @@ const makeStyles = (t: ThemeTokens) => ({
   grow: { flex: 1, minWidth: 0 },
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
   headWrap: { flexShrink: 1 },
-  // Sideways headings sit on the heading row's lower line, the arrow level with the block's bottom line (Rework 14 ruling).
-  sortableBottom: { alignItems: 'flex-end' as const, minHeight: 0, marginVertical: 0 },
+  // Sideways headings sit on the heading row's lower line, the arrow level with the block's bottom line (Rework 14 ruling), the 44 dp target filling the cell.
+  sortableBottom: { alignSelf: 'stretch' as const, alignItems: 'flex-end' as const, minHeight: touchTarget, marginVertical: 0 },
   sortableNumeric: { justifyContent: 'flex-end' as const },
   sortIcon: { color: t.brand.tint },
   // Empty state (style guide §13.6)
@@ -406,7 +406,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     return (
       <Pressable
         style={[own.sortable, right && own.sortableNumeric, id === 'item' && own.stretch, SCROLLING.includes(id) && own.sortableBottom]}
-        hitSlop={SCROLLING.includes(id) ? { top: space.sm, bottom: space.sm } : undefined}
         onPress={() => column.toggleSorting()}
         accessibilityRole="button"
         accessibilityLabel={tr('common.table.sortBy', { column: headings[id], state })}
