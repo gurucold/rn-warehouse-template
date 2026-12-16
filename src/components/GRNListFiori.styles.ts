@@ -138,7 +138,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
   },
 
-  // Badge, number with STOCK under it, total kg. It never grows past 45% of the card, so a long customer name cannot push it off.
+  // Number pill, total kg. It never grows past 45% of the card, so a long customer name cannot push it off.
   attributeStack: {
     alignItems: 'flex-end' as const,
     gap: space.xs,
@@ -153,31 +153,22 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     maxWidth: '100%' as const,
     marginTop: space.xs,
   },
-  stockValueContainerBelow: {
-    alignItems: 'flex-start' as const,
-  },
-
-  // Right-aligned status pill when the stock column sits beside the card text.
-  statusTag: {
+  // The number left in a pill in the level's colours (WH-608); the fill and number colour are set per card.
+  stockPill: {
     alignSelf: 'flex-end' as const,
+    minWidth: 32,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
   },
-
-  stockValueContainer: {
-    alignItems: 'flex-end' as const,
+  stockPillBelow: {
+    alignSelf: 'flex-start' as const,
   },
-
-  // The number left: headline (17), tabular.
-  stockValueText: {
+  stockPillText: {
     ...typography.headline,
-    color: t.text.primary,
+    fontWeight: fontWeight.semibold,
     fontVariant: ['tabular-nums' as const],
-    textAlign: 'right' as const,
-  },
-
-  stockLabel: {
-    ...typography.caption2,
-    color: t.text.secondary,
-    textAlign: 'right' as const,
+    textAlign: 'center' as const,
   },
 
   weightText: {

@@ -449,18 +449,18 @@ const GRNCardFiori = memo<GRNCardProps>(({
     </View>
   );
 
-  // Badge, the number left with STOCK under it, total kg. It grows with the text, with no cap (WH-495).
+  // The number left in a level-coloured pill, total kg. It grows with the text, with no cap (WH-495).
   const stockColumn = (
     <View style={[styles.attributeStack, stackedStock && styles.attributeStackBelow]} testID={`grn-card-stock-${group.grnId}`}>
-      {/* The card's own label says the badge, so it adds no stop for a screen reader. */}
-      <View style={stackedStock ? undefined : styles.statusTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <StatusTag status={valueLevel} label={badgeLabel} />
-      </View>
-      <View style={[styles.stockValueContainer, stackedStock && styles.stockValueContainerBelow]}>
-        <Text style={[styles.stockValueText, { color: levelColors.dark }]} {...singleLineText()}>
+      {/* The card's own label says the stock and the level word, so the pill adds no stop for a screen reader. */}
+      <View
+        style={[styles.stockPill, stackedStock && styles.stockPillBelow, { backgroundColor: t.status[valueLevel].background }]}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
+        <Text style={[styles.stockPillText, { color: t.status[valueLevel].text }]} {...singleLineText()}>
           {formatNumber(totalStock)}
         </Text>
-        <Text style={styles.stockLabel}>{translate('lists.grn.stockLabel')}</Text>
       </View>
       {weightText ? <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text> : null}
     </View>
