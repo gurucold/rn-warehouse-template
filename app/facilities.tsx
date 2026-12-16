@@ -342,14 +342,32 @@ export default function FacilitiesScreen() {
 
   const awaitingAutoOpen = !autoOpenSpent && !signOutWaiting && !hasOutcome && !tooOld;
   const showAutoOpening =
-    awaitingAutoOpen || (autoOpening !== null && !tooOld && !hasOutcome && !signOutWaiting);
+    awaitingAutoOpen ||
+    ((autoOpening !== null ||
+      (central.enteringFacility !== null && (opening !== null || hasFacilityProfile))) &&
+      !tooOld &&
+      !hasOutcome &&
+      !signOutWaiting);
   const openingFacilityName =
+    central.enteringFacility?.name ??
     autoOpening?.name ??
     (list
       ? central.reopenOrigin !== null
         ? list.find(i => i.origin === central.reopenOrigin && i.status === 'approved' && !i.gone)?.name
         : soleApprovedFacility(list)?.name
       : undefined);
+
+  useEffect(() => {
+    if (
+      central.enteringFacility !== null &&
+      opening === null &&
+      !hasFacilityProfile &&
+      autoOpenSpent &&
+      autoOpening === null
+    ) {
+      setCentralState({ enteringFacility: null });
+    }
+  }, [central.enteringFacility, opening, hasFacilityProfile, autoOpenSpent, autoOpening]);
 
   if (tooOld) return <AppTooOldScreen {...tooOld} onClose={() => setTooOld(null)} />;
   if (showAutoOpening) return <OpeningFacilityView facilityName={openingFacilityName} />;

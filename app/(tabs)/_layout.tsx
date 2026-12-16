@@ -20,11 +20,18 @@ import { useTheme } from '@/hooks/useTheme';
 import { useBelowCopyBar } from '@/hooks/useBelowCopyBar';
 import { useSessionGenerationGuard } from '@/hooks/useSessionGenerationGuard';
 import { getSessionGeneration } from '@/config/sessionLifecycle';
+import { setCentralState } from '@/config/centralState';
+import { useCentralState } from '@/hooks/useCentralState';
+import { OpeningFacilityView } from '@/components/central/OpeningFacilityView';
+import { createLogger } from '@/utils/logger';
 import { t as translate } from '@/i18n';
+
+const tabsLogger = createLogger('TabsLayout');
 
 export default function TabsLayout() {
   const router = useRouter();
   const dispatch = useAppDispatch();
+  const central = useCentralState();
   const { userProfile, session, user } = useAppSelector((state) => state.auth);
   const { tokens: t } = useTheme();
   const belowCopyBar = useBelowCopyBar();
@@ -38,6 +45,8 @@ export default function TabsLayout() {
     initializeGeneration === getSessionGeneration() ? initializeStatus ?? 'idle' : 'idle';
   const [statusAtMount] = useState(restoreStatus);
   const [hasAuthCheckSettled, setHasAuthCheckSettled] = useState(statusAtMount === 'settled');
+  const isAuthCheckSettled =
+    hasAuthCheckSettled || (statusAtMount === 'pending' && restoreStatus !== 'pending');
 
   // Restore credentials before mounting protected screens or deciding to redirect.
   useEffect(() => {
@@ -51,7 +60,7 @@ export default function TabsLayout() {
       })
       .catch(() => {
         // Do not include the thrown value: it can contain session or network details.
-        console.warn('[TabsLayout] Auth initialization failed');
+        tabsLogger.warn('Auth initialization failed');
       })
       .finally(() => {
         if (isMounted) setHasAuthCheckSettled(true);
@@ -60,12 +69,6 @@ export default function TabsLayout() {
       isMounted = false;
     };
   }, [dispatch, statusAtMount]);
-
-  // A restore already running when this layout mounted: settled once it ends
-  // (or is superseded by a sign-in, a sign-out or a new session).
-  useEffect(() => {
-    if (statusAtMount === 'pending' && restoreStatus !== 'pending') setHasAuthCheckSettled(true);
-  }, [statusAtMount, restoreStatus]);
 
   const isUnauthenticated = !userProfile && (!user || !session);
 
@@ -76,23 +79,32 @@ export default function TabsLayout() {
     void loadAuthSlice()
       .then(({ logout }) => dispatch(logout({ localOnly: true })).unwrap())
       .catch(() => {
-        console.warn('[TabsLayout] Local session teardown failed');
+        tabsLogger.warn('Local session teardown failed');
       });
   }, [dispatch]);
   useSessionGenerationGuard(Boolean(userProfile), onCredentialsGone);
 
   // Redirect to login if not authenticated
   useEffect(() => {
-    if (hasAuthCheckSettled && isUnauthenticated) {
+    if (isAuthCheckSettled && isUnauthenticated) {
       router.replace('/login');
     }
-  }, [hasAuthCheckSettled, isUnauthenticated, router]);
+  }, [isAuthCheckSettled, isUnauthenticated, router]);
+
+  useEffect(() => {
+    if (isAuthCheckSettled && !isUnauthenticated && central.enteringFacility !== null) {
+      setCentralState({ enteringFacility: null });
+    }
+  }, [isAuthCheckSettled, isUnauthenticated, central.enteringFacility]);
 
   // Screen background behind cards and lists
   const screenBg = t.background.base;
 
   // Keep a deliberate loading surface while navigation replaces an unauthenticated route.
-  if (!hasAuthCheckSettled || isUnauthenticated) {
+  if (!isAuthCheckSettled || isUnauthenticated) {
+    if (!isUnauthenticated && central.enteringFacility !== null) {
+      return <OpeningFacilityView facilityName={central.enteringFacility.name} />;
+    }
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: screenBg }}>
         <ActivityIndicator

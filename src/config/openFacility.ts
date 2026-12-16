@@ -377,13 +377,14 @@ let openSeq = 0;
 function publish(ticket: Ticket | null, seq: number, origin: string, name: string, outcome: OpenOutcome): OpenOutcome {
   const latest = seq === openSeq;
   if (ticket !== null && isCurrent(ticket)) {
+    const keepEntering = latest && outcome.kind === 'login';
     setCentralState({
-      ...(latest ? { opening: null } : {}),
+      ...(latest ? { opening: null, ...(!keepEntering ? { enteringFacility: null } : {}) } : {}),
       outcome: { id: nextOutcomeId(), origin, name, outcome },
     });
     return outcome;
   }
-  if (latest) setCentralState({ opening: null });
+  if (latest) setCentralState({ opening: null, enteringFacility: null });
   if (isAboutEarlierSession(outcome)) {
     const titleKey = EARLIER_SESSION_TITLES[outcome.reason];
     if (getCentralState().outcome === null) setCentralState({ outcome: { id: nextOutcomeId(), origin: '', name: '', outcome } });
@@ -438,7 +439,7 @@ export async function openFacility(origin: string, name: string): Promise<OpenOu
   const ticket = takeTicket();
   const seq = ++openSeq;
   openingFacility = { name, generation: getCentralIdentityGeneration() };
-  setCentralState({ opening: origin, outcome: null, autoOpenSpent: true });
+  setCentralState({ opening: origin, enteringFacility: { name, startedAt: Date.now() }, outcome: null, autoOpenSpent: true });
   try {
     return publish(ticket, seq, origin, name, await open(ticket, origin, name));
   } catch {

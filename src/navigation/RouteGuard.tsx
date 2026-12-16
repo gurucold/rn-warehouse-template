@@ -14,7 +14,7 @@
  * `GuardedScreen` keeps its spinner in place of the refused screen.
  */
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useNavigationContainerRef, useRouter, useSegments } from 'expo-router';
 import { useAppSelector } from '@/store/hooks';
@@ -22,6 +22,7 @@ import { useTokens } from '@/hooks/useTheme';
 import { t as translate } from '@/i18n';
 import { isCentralLoginConfigured } from '@/config/envConfig';
 import { useCentralState } from '@/hooks/useCentralState';
+import { OpeningFacilityView } from '@/components/central/OpeningFacilityView';
 import { useFacilityCapabilities } from '@/hooks/useCapability';
 import { isKeptOwnerSettled, isKeptPurging, subscribeKeptHold } from '@/features/kept-facilities/keptFacilities';
 import {
@@ -35,7 +36,7 @@ import {
 } from './routeAccess';
 
 /** A navigation state as far as the guard reads it. */
-type RootState = { index?: number; routes: ReadonlyArray<{ name: string; state?: RootState }> };
+interface RootState { index?: number; routes: readonly { name: string; state?: RootState }[] }
 
 /**
  * expo-router's own wrapper route around the root layout (INTERNAL_SLOT_NAME in
@@ -87,7 +88,7 @@ export function centralScreensInTheWay(state: RootState | undefined): boolean {
 /** True when My facilities lies in the root stack under the route that is shown. */
 export function myFacilitiesBelow(state: RootState | undefined): boolean {
   const stack = liveRootStack(state);
-  return stack !== undefined && stack.names.slice(0, stack.index).includes('facilities');
+  return stack?.names.slice(0, stack.index).includes('facilities') ?? false;
 }
 
 /** True when the route that is shown has anything under it in the root stack. */
@@ -225,10 +226,11 @@ export function useRootRouteGuard(authRestored: boolean): RouteDecision {
     calls: number;
     events: number;
   } | null>(null);
-  const watchRequest = () => {
-    const stop = navigationRef.addListener('state', () => {
+  const rootSegment = segments[0];
+  const watchRequest = useCallback(() => {
+    const stop = live.current.navigationRef.addListener('state', () => {
       const request = issued.current;
-      const shown = liveRootRoute(live.current.navigationRef.getRootState?.() as RootState | undefined);
+      const shown = liveRootRoute(live.current.navigationRef.getRootState?.());
       if (request === null || shown !== request.shown) {
         // The navigator moved: the request is being carried out.
         stop();
@@ -244,13 +246,13 @@ export function useRootRouteGuard(authRestored: boolean): RouteDecision {
       }
     });
     stopWaiting.current = stop;
-  };
+  }, []);
   useEffect(() => {
     stopWaiting.current?.();
     stopWaiting.current = null;
     if (decision === 'allow') issued.current = null;
     if (!navigationReady || decision === 'allow') return;
-    if (issued.current?.decision === decision && issued.current.root === segments[0]) {
+    if (issued.current?.decision === decision && issued.current.root === rootSegment) {
       watchRequest();
       return;
     }
@@ -279,7 +281,7 @@ export function useRootRouteGuard(authRestored: boolean): RouteDecision {
           central: { signedIn: now.centralSignedIn, facilitySms: Boolean(now.facilitySms) },
         }) === 'allow'
       ) {
-        const stop = navigationRef.addListener('state', () => {
+        const stop = now.navigationRef.addListener('state', () => {
           stop();
           if (stopWaiting.current === stop) stopWaiting.current = null;
           setStateTick((tick) => tick + 1);
@@ -312,8 +314,8 @@ export function useRootRouteGuard(authRestored: boolean): RouteDecision {
     // action aimed at the root stack.
     issued.current = {
       decision,
-      root: segments[0],
-      shown: liveRootRoute(now.navigationRef.getRootState?.() as RootState | undefined),
+      root: rootSegment,
+      shown: liveRootRoute(now.navigationRef.getRootState?.()),
       calls: leaveCentralScreens || leaveForSignIn || leaveFacilityScreens ? 2 : 1,
       events: 0,
     };
@@ -335,7 +337,7 @@ export function useRootRouteGuard(authRestored: boolean): RouteDecision {
     }
     watchRequest();
     // `path` is listed so a second refused route is replaced as well.
-  }, [decision, path, router, navigationReady, stateTick]);
+  }, [decision, path, rootSegment, router, navigationReady, stateTick, watchRequest]);
 
   return decision;
 }
@@ -351,6 +353,7 @@ const styles = StyleSheet.create({
 export function GuardedScreen({ routeName, children }: { routeName: string; children: React.ReactElement }) {
   const auth = useRouteAuthState();
   const t = useTokens();
+  const central = useCentralState();
   const keptHold = useKeptHold(auth.central?.signedIn);
   if (keptHold) {
     return (
@@ -366,6 +369,14 @@ export function GuardedScreen({ routeName, children }: { routeName: string; chil
   // With central login the facility's own sign-in screens are not for a person who belongs
   // on My facilities or central sign-in: they are not mounted while the guard replaces them.
   if (isPublicRoute(routeName) && decision !== 'facilities' && decision !== 'centralLogin') return children;
+  if (auth.central?.signedIn && central.enteringFacility !== null) {
+    return (
+      <OpeningFacilityView
+        facilityName={central.enteringFacility.name}
+        testID="route-guard-pending"
+      />
+    );
+  }
   return (
     <View style={[styles.pending, { backgroundColor: t.background.base }]} testID="route-guard-pending">
       <ActivityIndicator size="large" color={t.brand.tint} accessibilityLabel={translate('nav.loading')} />
