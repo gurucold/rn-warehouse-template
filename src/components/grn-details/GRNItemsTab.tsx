@@ -1,8 +1,10 @@
 /**
  * GRNItemsTab - the GRN's lots as a read-only spreadsheet that scrolls sideways (docs/STYLE_GUIDE.md 13.7, WH-611 rework 2)
  *
- * | Item (pinned) | Mark | Rack | Packaging | Weight each | Received | Dispatched | In stock |
- * | Potatoes    > | PM   | A-12 | Bag       | 50 kg       |    1,200 |        600 |    [600] |
+ * | Item (pinned)  | Mark | Rack | Packaging | Weight each | Dispatched | In stock |
+ * | Received       |      |      |           |             |            |          |
+ * | Potatoes     > | PM   | A-12 | Bag       | 50 kg       |        600 |    [600] |
+ * | 1,200 received |
  *
  * - One row per GRN line (lot), in the server's order (line ids are time-based: the order of entry). Every fact of the lot
  *   is its own column; none is "–" when missing (a per-unit item has no weight). Under the name: a Low stock tag, the unsent
@@ -11,7 +13,7 @@
  *   invoice line table's `SidewaysViewport`). The columns never stack, whatever the text size or width.
  * - Nothing opens in place. A row with dispatches shows a chevron in the Item cell and opens that lot's dispatches
  *   (online only); a row with none is not pressable.
- * - Item, Mark, Rack, Received, Dispatched and In stock sort from their headings (not sorted, ascending, descending); the
+ * - Item, Mark, Rack, Dispatched and In stock sort from their headings (not sorted, ascending, descending); the
  *   totals stay the sums of every line.
  * - A row is one element for a screen reader, with all its facts in its label.
  * - Virtualized (FlatList); loading and empty states as before.
@@ -29,7 +31,7 @@ import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { getStockValueLevel } from '@/utils/stockStatus';
 import { t as tr } from '@/i18n';
-import { ONE_LINE, TABLE_OUTLINE, makeTableStyles, numberColumnWidth, rowWidth, useTableLayout } from '@/components/common/DetailTable';
+import { ONE_LINE, TABLE_OUTLINE, nb, makeTableStyles, numberColumnWidth, rowWidth, useTableLayout } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { useDocumentScroll } from '@/components/common/documentFold';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
@@ -93,10 +95,10 @@ const CHEVRON_ROOM = iconSize.sm + space.xs;
 const PINNED_EDGE = space.sm + TABLE_OUTLINE;
 const DASH = '\u2013';
 
-type ColumnId = 'item' | 'mark' | 'rack' | 'packaging' | 'weight' | 'received' | 'dispatched' | 'stock';
+type ColumnId = 'item' | 'mark' | 'rack' | 'packaging' | 'weight' | 'dispatched' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
-const SCROLLING: readonly ColumnId[] = ['mark', 'rack', 'packaging', 'weight', 'received', 'dispatched', 'stock'];
-const NUMERIC: readonly ColumnId[] = ['received', 'dispatched', 'stock'];
+const SCROLLING: readonly ColumnId[] = ['mark', 'rack', 'packaging', 'weight', 'dispatched', 'stock'];
+const NUMERIC: readonly ColumnId[] = ['dispatched', 'stock'];
 
 const makeStyles = (t: ThemeTokens) => ({
   tag: {
@@ -133,6 +135,8 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   pinned: { paddingVertical: space.sm },
   cell: { paddingVertical: space.sm },
+  stretch: { alignSelf: 'stretch' as const },
+  receivedLine: { marginTop: space.xxs },
   itemLine: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xs },
   itemName: { flex: 1, minWidth: 0 },
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
@@ -238,10 +242,11 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     rack: tr('common.rack'),
     packaging: tr('common.packaging'),
     weight: tr('common.weightEach'),
-    received: tr('grn.stock.received'),
     dispatched: tr('grn.stock.dispatched'),
     stock: tr('grn.stock.inStock'),
   };
+  const receivedHeading = tr('grn.stock.received');
+  const receivedText = (quantity: number) => nb(tr('grn.stock.receivedCount', { quantity: formatNumber(quantity) }));
   const markOf = (item: GRNItem) => present(item.package_mark);
   const rackOf = (item: GRNItem) => present(item.rack);
   const packagingOf = (item: GRNItem) => present(item.packaging);
@@ -258,7 +263,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       rack: fit('rack', TEXT_WIDTH, items.map((item) => or(rackOf(item)))),
       packaging: fit('packaging', TEXT_WIDTH, items.map((item) => or(packagingOf(item)))),
       weight: fit('weight', TEXT_WIDTH, items.map((item) => or(weightOf(item)))),
-      received: fit('received', NUMBER_WIDTH, items.map((item) => formatNumber(item.qty)), [formatNumber(totals.received)]),
       dispatched: fit('dispatched', NUMBER_WIDTH, items.map((item) => formatNumber(dispatchedOf(item))), [formatNumber(totals.dispatched)]),
       stock: PILL_SIDES + fit('stock', NUMBER_WIDTH, items.map((item) => formatNumber(item.stock)), [formatNumber(totals.stock)]),
     };
@@ -270,7 +274,10 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const est = (text: string, extra: number) => numberColumnWidth(screen, 0, [], [text]) + extra;
     const widest = Math.max(
       est(headings.item, SORT_ROOM),
+      est(receivedHeading, 0),
       est(tr('grn.detailsTable.total'), 0),
+      est(receivedText(totals.received), 0),
+      ...items.map((item) => est(receivedText(item.qty), 0)),
       ...items.map((item) => est(item.item_name, CHEVRON_ROOM))
     );
     return Math.min(Math.floor(PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
@@ -291,7 +298,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         helper.accessor((item) => item.rack ?? '', { id: 'rack', header: 'rack', enableSorting: true, sortFn: 'text' }),
         helper.accessor((item) => item.packaging ?? '', { id: 'packaging', header: 'packaging' }),
         helper.accessor((item) => Number(item.weight) || 0, { id: 'weight', header: 'weight' }),
-        helper.accessor((item) => Number(item.qty) || 0, { id: 'received', header: 'received', enableSorting: true, sortFn: 'basic' }),
         helper.accessor((item) => dispatchedOf(item), { id: 'dispatched', header: 'dispatched', enableSorting: true, sortFn: 'basic' }),
         helper.accessor((item) => Number(item.stock) || 0, { id: 'stock', header: 'stock', enableSorting: true, sortFn: 'basic' }),
       ]),
@@ -369,7 +375,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const state = sorted === 'asc' ? tr('common.table.sortedAsc') : sorted === 'desc' ? tr('common.table.sortedDesc') : tr('common.table.notSorted');
     return (
       <Pressable
-        style={[own.sortable, numeric && own.sortableNumeric, id === 'item' && grid_.grow]}
+        style={[own.sortable, numeric && own.sortableNumeric, id === 'item' && own.stretch]}
         onPress={() => column.toggleSorting()}
         accessibilityRole="button"
         accessibilityLabel={tr('common.table.sortBy', { column: headings[id], state })}
@@ -389,7 +395,12 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         fill={t.table.headerFill}
         rowStyle={grid_.tableHeader}
         arrows={false}
-        pinned={<View style={[grid_.pinnedHead, { width: pinnedWidth }]}>{heading('item')}</View>}
+        pinned={
+          <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
+            {heading('item')}
+            <Text style={[grid_.headerText, { color: t.text.secondary }]} numberOfLines={1}>{receivedHeading}</Text>
+          </View>
+        }
       >
         {SCROLLING.map((id) => (
           <View key={id} style={[grid_.headCell, { width: columnBox(id), justifyContent: 'flex-end' }]}>
@@ -426,7 +437,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         {textCell('rack', rackOf(item))}
         {textCell('packaging', packagingOf(item))}
         {textCell('weight', weightOf(item))}
-        {numberCell('received', formatNumber(item.qty))}
         {numberCell('dispatched', formatNumber(dispatchedOf(item)))}
         <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
           <View style={own.pillBox}>
@@ -448,6 +458,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           </Text>
           {canOpen ? <Icon name="chevron-right" size={iconSize.sm} color={t.brand.tint} /> : null}
         </View>
+        <Text style={[styles.secondary, own.receivedLine]} numberOfLines={1}>{receivedText(item.qty)}</Text>
         {tag ? (
           <View style={own.tag}>
             <StatusTag status={tag.status} label={tag.label} icon={tag.icon} />
@@ -476,7 +487,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             disabled={!canOpen}
             accessibilityRole={canOpen ? 'button' : undefined}
             accessibilityLabel={rowLabel(item)}
-            accessibilityHint={canOpen ? (needsConnection ? tr('components.offlineRead.needsConnection') : tr('grn.detailsTable.viewDispatchesHint')) : undefined}
+            accessibilityHint={dispatchedOf(item) > 0 ? (needsConnection ? tr('components.offlineRead.needsConnection') : tr('grn.detailsTable.viewDispatchesHint')) : undefined}
             testID={`grn-item-row-${item.id}`}
           >
             {({ pressed }) => viewportRow(pressed && canOpen)}
@@ -510,13 +521,12 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           pinned={
             <View style={[grid_.pinnedBox, own.pinned, { width: pinnedWidth }]}>
               <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
-              <Text style={styles.secondary}>{lineCount}</Text>
+              <Text style={[styles.secondary, own.receivedLine]} numberOfLines={1}>{receivedText(totals.received)}</Text>
             </View>
           }
         >
           {SCROLLING.map((id) =>
-            id === 'received' ? numberCell(id, formatNumber(totals.received), true)
-            : id === 'dispatched' ? numberCell(id, formatNumber(totals.dispatched), true)
+            id === 'dispatched' ? numberCell(id, formatNumber(totals.dispatched), true)
             : id === 'stock' ? numberCell(id, formatNumber(totals.stock), true)
             : <View key={id} style={{ width: columnBox(id) }} />
           )}
