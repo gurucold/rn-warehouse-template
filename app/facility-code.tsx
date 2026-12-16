@@ -8,7 +8,7 @@
  * cannot send a code: choosing a facility makes it the selected server and opens its sign-in screen (app/login.tsx, app/otp.tsx),
  * which gives a session for that facility only. A phone with no facility types the facility's address instead.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, BackHandler, FlatList, Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -33,6 +33,7 @@ import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTok
 import { useInlineError } from '@/hooks/useInlineError';
 import { showAlert } from '@/utils/alert';
 import { t as tr, type TranslationKey } from '@/i18n';
+import { getLanguage, onLanguageChange } from '@/i18n/language';
 import { clearSignInDraft } from '@/utils/signInDraft';
 
 type Step = 'choose' | 'phone' | 'code' | 'address';
@@ -58,6 +59,7 @@ export default function FacilityCodeScreen() {
   const smsMode = mode === 'sms';
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
+  const language = useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
   const [step, setStep] = useState<Step>('choose');
   const [list, setList] = useState<MyFacility[] | null>(null);
   const [chosen, setChosen] = useState<MyFacility | null>(null);
@@ -69,6 +71,13 @@ export default function FacilityCodeScreen() {
   const [codeRefusal, setCodeRefusal] = useState<string | null>(null);
   // What is wrong with the number, said under the field until it is typed in again.
   const { error: phoneError, showError: showPhoneError, clearError: clearPhoneError } = useInlineError();
+  const prevLanguageRef = useRef(language);
+  useEffect(() => {
+    if (prevLanguageRef.current !== language) {
+      prevLanguageRef.current = language;
+      clearPhoneError();
+    }
+  }, [language, clearPhoneError]);
   // A ref, not the state: a second submit made from an older render still sees it.
   const busy = useRef(false);
 

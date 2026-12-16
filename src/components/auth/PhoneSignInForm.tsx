@@ -8,7 +8,7 @@
  * (app/central-login.tsx, with the terms tick on a first sign-in). The screens
  * own the number, the request and what happens next; this component only draws.
  */
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
   View,
@@ -38,7 +38,9 @@ import {
   type ThemeTokens,
   trackedText,
 } from '@/theme/tokens';
-import { getLanguage, t as tr } from '@/i18n';
+import { t as tr } from '@/i18n';
+import { getLanguage, onLanguageChange } from '@/i18n/language';
+import type { TextInputRef } from '@/types/nativeRefs';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitStrip';
 
@@ -119,6 +121,7 @@ export function PhoneSignInForm({
   const insets = useSafeAreaInsets();
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
+  const language = useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = rateLimit.countdown;
   const compactCountdown =
@@ -127,6 +130,30 @@ export function PhoneSignInForm({
       : countdown;
   const termsMissing = Boolean(terms && !terms.accepted);
   const termsRef = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const phoneInputRef = useRef<TextInputRef | null>(null);
+  const refocusFrameRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refocusFrameRef.current !== null) {
+        cancelAnimationFrame(refocusFrameRef.current);
+        refocusFrameRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleBeforeLanguageChange = () => {
+    if (!phoneInputRef.current?.isFocused()) return;
+    if (refocusFrameRef.current !== null) {
+      cancelAnimationFrame(refocusFrameRef.current);
+    }
+    refocusFrameRef.current = requestAnimationFrame(() => {
+      refocusFrameRef.current = null;
+      if (phoneInputRef.current && !phoneInputRef.current.isFocused()) {
+        phoneInputRef.current.focus();
+      }
+    });
+  };
   // Tapping "Send code" goes through here.
   const submit = () => {
     if (termsMissing) {
@@ -158,7 +185,7 @@ export function PhoneSignInForm({
           {/* Fiori: Welcome Screen Content */}
           <View style={styles.content}>
             {/* Language: English or Gujarati at the very top above Sign in */}
-            <LanguageSwitch style={styles.languageSwitch} />
+            <LanguageSwitch style={styles.languageSwitch} keepKeyboardOpen onBeforeChange={handleBeforeLanguageChange} />
 
             {/* Facility line: which warehouse this sign-in is for. Central sign-in has none. */}
             {facility ? (
@@ -214,6 +241,7 @@ export function PhoneSignInForm({
               </Text>
 
               <PhoneInput
+                ref={phoneInputRef}
                 placeholder="98765 43210"
                 value={groupMobileDigits(phoneNumber)}
                 onChangeText={(text) => onChangePhone(limitMobileDigits(text))}
@@ -340,7 +368,7 @@ export function PhoneSignInForm({
                 })}
               </Text>
               {/* The two pages are not translated: say so where they are linked. */}
-              {getLanguage() === 'gu' && (
+              {language === 'gu' && (
                 <Text style={[styles.footerText, styles.footerNote]}>{tr('auth.legal.englishOnly')}</Text>
               )}
             </View>

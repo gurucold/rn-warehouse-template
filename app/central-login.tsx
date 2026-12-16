@@ -4,7 +4,7 @@
  * Shown only in a build that names the central origin. The layout is the
  * facility sign-in's: src/components/auth/PhoneSignInForm.tsx.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { router } from 'expo-router';
 import { PhoneSignInForm, isValidMobile, toInternationalMobile } from '@/components/auth/PhoneSignInForm';
 import { useRateLimitCountdown } from '@/hooks/useRateLimitCountdown';
@@ -17,7 +17,8 @@ import { hasAcceptedTerms } from '@/config/centralTerms';
 import { SignOutReasonStrip } from '@/components/central/SignOutReasonStrip';
 import { CantSendStrip } from '@/components/central/CantSendStrip';
 import { showAlert } from '@/utils/alert';
-import { getLanguage, localizeDigits, t as tr } from '@/i18n';
+import { localizeDigits, t as tr } from '@/i18n';
+import { getLanguage, onLanguageChange } from '@/i18n/language';
 import { clearSignInDraft, readSignInDraft, saveSignInDraft } from '@/utils/signInDraft';
 
 /** The failures that mean the service cannot send a code now (not a wait it named, not a mistake in the number). */
@@ -25,11 +26,19 @@ const CANT_SEND_CODES: readonly string[] = ['network', 'timeout', 'unavailable',
 
 export default function CentralLoginScreen() {
   const central = useCentralState();
+  const language = useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
   // The draft of a half-typed number is kept per sign-in service, as the facility sign-in keeps it per facility.
   const draftKey = getCentralLoginConfig()?.origin ?? 'central';
   const [phoneNumber, setPhoneNumberState] = useState(() => readSignInDraft(draftKey));
   // What is wrong with the number, said under the field until it is typed in again.
   const { error: phoneError, showError: showPhoneError, clearError: clearPhoneError } = useInlineError();
+  const prevLanguageRef = useRef(language);
+  useEffect(() => {
+    if (prevLanguageRef.current !== language) {
+      prevLanguageRef.current = language;
+      clearPhoneError();
+    }
+  }, [language, clearPhoneError]);
   const setPhoneNumber = useCallback((value: string) => {
     setPhoneNumberState(value);
     saveSignInDraft(value, draftKey);
@@ -40,13 +49,13 @@ export default function CentralLoginScreen() {
     typedNumber.current = phoneNumber;
   }, [phoneNumber]);
   useEffect(() => {
-    const languageAtMount = getLanguage();
+    const languageAtMount = language;
     saveSignInDraft(typedNumber.current, draftKey);
-    // Leaving for another screen forgets the number; a rebuild for a new language keeps it.
+    // Leaving for another screen forgets the number; a rebuild or toggle to a new language keeps it.
     return () => {
       if (getLanguage() === languageAtMount) clearSignInDraft();
     };
-  }, [draftKey]);
+  }, [draftKey, language]);
 
   const [busy, setBusy] = useState(false);
   // The service could not send a code (error, outage, no answer in time): the facility's own SMS sign-in is offered.
