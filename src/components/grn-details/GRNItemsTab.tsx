@@ -1,33 +1,33 @@
 /**
- * GRNItemsTab - the GRN's lots as a table (docs/STYLE_GUIDE.md §13.7, common/DetailTable)
+ * GRNItemsTab - the GRN's lots as a read-only table (docs/STYLE_GUIDE.md §13.7, common/DetailTable)
  *
- * | Item               | Received | In stock |
- * | › Potatoes         |      100 |       80 |
- * |   PM · 50 kg each  |          |          |
+ * | Item                          | Received | Dispatched | In stock |
+ * | Potatoes                      |    1,200 |        600 |    [600] ›
+ * | PM · A-12 · Bag · 50 kg each  |          |            |          |
  *
  * - One row per GRN line (lot), in the server's order (line ids are time-based: the order of
- *   entry). The mark and the weight of one bag sit under the item; a Low stock tag under them
- *   (the In stock column already says "in stock" and "0").
- * - Tapping a row shows the bags dispatched, the rack and the packaging, and "View dispatches".
- * - Three columns, as the style guide asks on phones; at large text Received moves under the
- *   item. Footer: item lines and both totals.
- * - Item, Received and In stock sort from their headings (not sorted, ascending, descending); the totals stay
- *   the sums of every line. Received under the item at large text is no column and does not sort.
+ *   entry). The lot's facts (mark, rack, packaging, weight of one bag) are one grey line under the
+ *   item; a Low stock tag under them. In stock is the number in the level-coloured pill of the GRN list.
+ * - Nothing opens in place. A row with dispatches ends in a chevron and opens that lot's dispatches
+ *   (online only); a row with none is not pressable.
+ * - Four columns; at large text Received moves under the item. Footer: item lines and the three totals.
+ * - Item and the number columns sort from their headings (not sorted, ascending, descending); the totals
+ *   stay the sums of every line. Received under the item at large text is no column and does not sort.
  * - Built on the app's table setup (components/table): useAppTable, drawn by DataTable.
  * - Virtualized (FlatList); loading and empty states as before.
  */
 
 import React, { useMemo } from 'react';
-import { View, Text, ActivityIndicator, Pressable } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { iconSize, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { StatusTag } from '@/components/ui';
-import { formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
-import { formatPackages } from '@/utils/packagingWord';
+import { formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
-import { formatIdentifier, t as tr } from '@/i18n';
+import { getStockValueLevel } from '@/utils/stockStatus';
+import { t as tr } from '@/i18n';
 import {
   DotLine,
   ONE_LINE,
@@ -45,8 +45,7 @@ import { DataTable } from '@/components/table/DataTable';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
 import { HeldLotNote } from '@/features/unsent/HeldLotNote';
 import { useHeldLotNote } from '@/features/unsent/useHeldLotNote';
-import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
-import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
+import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { PullableState } from '@/components/common/documentRefresh';
 
 // ============================================================================
@@ -81,123 +80,28 @@ interface GRNItemsTabProps {
   items: GRNItem[];
   loading?: boolean;
   onViewItemDispatches?: (item: GRNItem) => void;
-  /** Opens the quick change of this lot's rack and mark (WH-302); absent = no button. */
-  onQuickChange?: (item: GRNItem) => void;
   /** Lots an unsent edit removes: they stay in place, greyed, with "Removed, not sent yet" (WH-303, Design 6.x DQ4). */
   removedLotIds?: readonly string[];
-  /** The GRN's number, for the button's screen-reader label. */
-  grnNumber?: string | number | null;
 }
 
 /** Number column width at font scale 1: room for "12,500" and the heading "Received". */
 const NUMBER_WIDTH = 60;
+
+/** The pill's side padding and 1 px border on both sides, which the In stock column adds to its number. */
+const PILL_SIDES = 2 * (space.sm + 1);
 
 const makeStyles = (t: ThemeTokens) => ({
   tag: {
     alignSelf: 'flex-start' as const,
     marginTop: space.xs,
   },
-  /** A detail under an open row: its icon centred under the chevron, its text under the item name. */
-  group: {
-    gap: space.md,
-  },
-  groupHeading: {
-    ...typography.caption1,
-    fontWeight: fontWeight.semibold,
-    color: t.text.secondary,
-    textTransform: 'uppercase' as const,
-    marginBottom: space.xs,
-  },
-  headingRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'space-between' as const,
-  },
-  changeLink: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    gap: space.xxs,
-    minHeight: touchTarget,
-    minWidth: touchTarget,
-    paddingHorizontal: space.xs,
-    borderRadius: radius.button,
-  },
-  sumRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-end' as const,
-  },
-  sumCell: {
-    flex: 1,
-    alignItems: 'flex-end' as const,
-  },
-  sumOperator: {
-    ...typography.subhead,
-    color: t.text.secondary,
-    paddingHorizontal: space.xs,
-  },
-  sumLabel: {
-    ...typography.caption1,
-    color: t.text.secondary,
-  },
-  sumValue: {
-    ...typography.subhead,
-    fontWeight: fontWeight.semibold,
-    fontVariant: ['tabular-nums' as const],
-    color: t.text.primary,
-  },
-  stackedRow: {
-    flexDirection: 'row' as const,
-    justifyContent: 'space-between' as const,
-    alignItems: 'baseline' as const,
-    gap: space.sm,
-  },
-  stackedTotal: {
-    borderTopWidth: 1,
-    borderTopColor: t.border.divider,
-    paddingTop: space.xs,
-  },
-  grid: {
-    flexDirection: 'row' as const,
-    flexWrap: 'wrap' as const,
-    rowGap: space.sm,
-  },
-  gridCell: {
-    flexBasis: '50%' as const,
-    flexGrow: 1,
-    paddingRight: space.sm,
-  },
-  gridCellOne: {
-    flexBasis: '100%' as const,
-  },
-  gridValue: {
-    ...typography.subhead,
-    color: t.text.primary,
-  },
-  action: {
-    alignSelf: 'flex-start' as const,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: space.xs,
-    minHeight: touchTarget,
+  // The number in a pill in the level's colours, as in the GRN list (WH-608); fill, border and number colour are set per row.
+  stockPill: {
+    alignSelf: 'flex-end' as const,
     paddingHorizontal: space.sm,
-    borderRadius: radius.button,
-  },
-  actionPressed: {
-    backgroundColor: t.brand.subtle,
-  },
-  // Disabled: its reason is the line under it.
-  actionOff: {
-    opacity: t.interaction.disabledOpacity,
-  },
-  // The reason lines up with the button's text.
-  needsLine: {
-    marginLeft: space.sm,
-  },
-  actionText: {
-    ...typography.subhead,
-    fontWeight: fontWeight.semibold,
-    color: t.brand.tint,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
   },
   // Empty state (style guide §13.6)
   emptyContainer: {
@@ -247,10 +151,21 @@ const makeStyles = (t: ThemeTokens) => ({
 export const dispatchedOf = (item: GRNItem): number =>
   item.dispatch_summary?.total_dispatched ?? Math.max(0, Number(item.qty || 0) - Number(item.stock || 0));
 
-/** "PM · 50 kg each", or null when the lot has neither (a weight of 0 is none). */
-export function lotLine(item: Pick<GRNItem, 'package_mark' | 'weight' | 'track_weight'>): string | null {
-  // A blank mark is dropped by the filter with the missing ones.
-  const parts = [item.package_mark ?? null,formatWeightEach(Number(shownWeight(item.weight, item.track_weight)))].filter((part): part is string => !!part);
+/** The text without blank space, or null when nothing is left. */
+const present = (text: string | null | undefined): string | null => {
+  const trimmed = (text ?? '').trim();
+  return trimmed === '' ? null : trimmed;
+};
+
+/** "PM · A-12 · Bag · 50 kg each": the lot's facts that exist, or null when it has none (a weight of 0 is none). */
+export function lotLine(item: Pick<GRNItem, 'package_mark' | 'rack' | 'packaging' | 'weight' | 'track_weight'>): string | null {
+  // A blank part is dropped by the filter with the missing ones.
+  const parts = [
+    present(item.package_mark),
+    present(item.rack),
+    present(item.packaging),
+    formatWeightEach(Number(shownWeight(item.weight, item.track_weight))),
+  ].filter((part): part is string => !!part);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -263,9 +178,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   items,
   loading = false,
   onViewItemDispatches,
-  onQuickChange,
   removedLotIds = [],
-  grnNumber,
 }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
@@ -278,21 +191,22 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const totals = useMemo(
     () => ({
       received: items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0),
+      dispatched: items.reduce((sum, item) => sum + dispatchedOf(item), 0),
       stock: items.reduce((sum, item) => sum + (Number(item.stock) || 0), 0),
     }),
     [items]
   );
-  // Both number columns as wide as the widest quantity or total, so none splits.
-  const width = numberColumnWidth(
+  // The number columns as wide as the widest quantity or total (and the pill's padding), so none splits.
+  const width = PILL_SIDES + numberColumnWidth(
     screen,
     NUMBER_WIDTH,
-    items.flatMap((item) => [formatNumber(item.qty), formatNumber(item.stock)]),
-    [formatNumber(totals.received), formatNumber(totals.stock)]
+    items.flatMap((item) => [formatNumber(item.qty), formatNumber(dispatchedOf(item)), formatNumber(item.stock)]),
+    [formatNumber(totals.received), formatNumber(totals.dispatched), formatNumber(totals.stock)]
   );
-  const layout = useStackedWhen(screen, crowded(rowWidth(screen), [width, width], undefined, screen.scale));
+  const layout = useStackedWhen(screen, crowded(rowWidth(screen), [width, width, width], undefined, screen.scale));
   const stacked = layout.stacked;
 
-  // Item, Received and In stock sort; Received stacked under the item is no column, so it does not.
+  // Item, Received, Dispatched and In stock sort; Received stacked under the item is no column, so it does not.
   const columns = useMemo(
     () =>
       helper.columns([
@@ -309,9 +223,11 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             // does not show, gets a tag (a long "Fully dispatched" tag was cut at font scale 1.3).
             const tag = status?.status === 'critical' ? status : null;
             const removed = removedLotIds.includes(String(item.id));
+            const facts = lotLine(item);
             return (
               <>
                 <Text style={removed ? [styles.primary, { color: t.text.secondary }] : styles.primary}>{item.item_name}</Text>
+                {facts ? <DotLine style={styles.secondary} text={facts} /> : null}
                 {stacked ? <Text style={styles.secondary}>{nb(tr('grn.stock.receivedCount', { quantity: formatNumber(item.qty) }))}</Text> : null}
                 {tag ? (
                   <View style={own.tag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
@@ -336,19 +252,40 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
                 cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.qty)}</Text>,
               }),
             ]),
+        helper.accessor((item) => dispatchedOf(item), {
+          id: 'dispatched',
+          header: tr('grn.stock.dispatched'),
+          enableSorting: true,
+          sortFn: 'basic',
+          meta: { width, numeric: true },
+          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(dispatchedOf(info.row.original))}</Text>,
+        }),
         helper.accessor((item) => Number(item.stock) || 0, {
           id: 'stock',
           header: tr('grn.stock.inStock'),
           enableSorting: true,
           sortFn: 'basic',
           meta: { width, numeric: true },
-          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.stock)}</Text>,
+          cell: (info) => {
+            const item = info.row.original;
+            const level = t.status[getStockValueLevel(item.stock, item.qty)];
+            // The row's label says the number, so the pill adds no stop for a screen reader.
+            return (
+              <View
+                style={[own.stockPill, { backgroundColor: level.background, borderColor: level.border }]}
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+              >
+                <Text style={[styles.number, { color: level.text }]} {...ONE_LINE}>{formatNumber(item.stock)}</Text>
+              </View>
+            );
+          },
         }),
       ]),
     [stacked, width, styles, own, removedLotIds, t, heldNote]
   );
 
-  const grid = useAppTable({ data: items, columns, getRowId: (item) => item.id, getRowCanExpand: () => true });
+  const grid = useAppTable({ data: items, columns, getRowId: (item) => item.id, getRowCanExpand: () => false });
 
   // Initial loading state
   if (loading && items.length === 0) {
@@ -385,6 +322,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         item: item.item_name,
         details: details ? `, ${details}` : '',
         received: formatNumber(item.qty),
+        dispatched: formatNumber(dispatchedOf(item)),
         stock: formatNumber(item.stock),
       }),
       tag?.label,
@@ -395,129 +333,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       .join(', ');
   };
 
-  const detail = (item: GRNItem) => {
-    const dispatched = dispatchedOf(item);
-    const level = getGRNStockStatus(item.stock, item.qty);
-    const stockColor = level ? t.status[level.status].text : t.text.primary;
-    const received = formatPackages(item.qty, item.packaging);
-    const dispatchedText = formatPackages(dispatched, item.packaging);
-    const inStock = formatPackages(item.stock, item.packaging);
-    const sumCells = [
-      { key: 'received', label: tr('grn.stock.received'), value: received, color: undefined },
-      { key: 'dispatched', label: tr('grn.stock.dispatched'), value: dispatchedText, color: undefined },
-      { key: 'stock', label: tr('grn.stock.inStock'), value: inStock, color: stockColor },
-    ];
-    const weightEach = shownWeight(item.weight, item.track_weight);
-    const storage: { key: string; label: string; value: string }[] = [
-      { key: 'rack', label: tr('common.rack'), value: item.rack ?? '' },
-      { key: 'mark', label: tr('grn.item.mark'), value: item.package_mark ?? '' },
-      { key: 'packaging', label: tr('common.packaging'), value: item.packaging ?? '' },
-      {
-        key: 'weight',
-        label: tr('common.weightEach'),
-        value: formatWeightEach(Number(weightEach)) ? formatWeight(Number(weightEach), 2) : '',
-      },
-    ].filter((entry) => entry.value.trim() !== '');
-    const dispatchCount = item.dispatch_summary?.dispatch_count;
-    const viewText =
-      typeof dispatchCount === 'number' && dispatchCount > 0
-        ? tr('grn.detailsTable.viewDispatchesCount', { dispatches: tr('grn.detailsTable.dispatchCount', { count: dispatchCount }) })
-        : tr('grn.detailsTable.viewDispatches');
-    const oneColumn = screen.scale >= 1.5;
-    return (
-      <View style={own.group}>
-        <View
-          accessible
-          accessibilityLabel={tr('grn.detailsTable.stockGroupLabel', { received, dispatched: dispatchedText, stock: inStock })}
-          testID={`grn-item-stock-${item.id}`}
-        >
-          <Text style={own.groupHeading} accessibilityRole="header">{tr('grn.detailsTable.stockTitle')}</Text>
-          {stacked || oneColumn ? (
-            <View style={own.group}>
-              {sumCells.map((cell) => (
-                <View key={cell.key} style={[own.stackedRow, cell.key === 'stock' && own.stackedTotal]}>
-                  <Text style={own.sumLabel}>{cell.label}</Text>
-                  <Text style={[own.sumValue, cell.color ? { color: cell.color } : null]}>{nb(cell.value)}</Text>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <View style={own.sumRow}>
-              {sumCells.map((cell, index) => (
-                <React.Fragment key={cell.key}>
-                  {index > 0 ? (
-                    <Text style={own.sumOperator} importantForAccessibility="no" accessibilityElementsHidden>
-                      {index === 1 ? '\u2212' : '='}
-                    </Text>
-                  ) : null}
-                  <View style={own.sumCell}>
-                    <Text style={own.sumLabel}>{cell.label}</Text>
-                    <Text style={[own.sumValue, cell.color ? { color: cell.color } : null]}>{nb(cell.value)}</Text>
-                  </View>
-                </React.Fragment>
-              ))}
-            </View>
-          )}
-        </View>
-        {storage.length > 0 || onQuickChange ? (
-          <View>
-            <View style={own.headingRow}>
-              <Text style={own.groupHeading} accessibilityRole="header">{tr('grn.detailsTable.lotTitle')}</Text>
-              {onQuickChange ? (
-                <Pressable
-                  onPress={() => onQuickChange(item)}
-                  style={({ pressed }) => [own.changeLink, pressed && own.actionPressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('offline.quickChange.actionLabel', { item: item.item_name ?? '', grn: formatIdentifier(grnNumber) })}
-                  testID={`grn-lot-quick-change-${item.id}`}
-                >
-                  <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />
-                  <Text style={own.actionText}>{tr('common.change')}</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            {storage.length > 0 ? (
-              <View
-                style={own.grid}
-                accessible
-                accessibilityLabel={[tr('grn.detailsTable.lotTitle') + ':', storage.map((entry) => `${entry.label} ${entry.value}`).join(', ')].join(' ')}
-              >
-                {storage.map((entry) => (
-                  <View key={entry.key} style={[own.gridCell, oneColumn && own.gridCellOne]}>
-                    <Text style={own.sumLabel}>{entry.label}</Text>
-                    <Text style={own.gridValue}>{entry.value}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        {dispatched > 0 && onViewItemDispatches ? (
-          <View>
-            <Pressable
-              onPress={() => onViewItemDispatches(item)}
-              disabled={needsConnection}
-              style={({ pressed }) => [own.action, pressed && !needsConnection && own.actionPressed, needsConnection && own.actionOff]}
-              accessibilityRole="button"
-              accessibilityLabel={needsConnection ? needsConnectionLabel(viewText) : viewText}
-              accessibilityHint={tr('grn.detailsTable.viewDispatchesHint')}
-              accessibilityState={{ disabled: needsConnection }}
-              testID={`grn-item-dispatches-${item.id}`}
-            >
-              <Text style={own.actionText}>{viewText}</Text>
-              <Icon name="chevron-right" size={iconSize.md} color={t.brand.tint} />
-            </Pressable>
-            {needsConnection ? (
-              <View style={own.needsLine}>
-                <NeedsConnectionLine testID={`grn-item-dispatches-needs-connection-${item.id}`} text={tr('components.offlineRead.needsConnection')} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-    );
-  };
-
   const footer = (
     <>
       <View
@@ -526,6 +341,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         accessibilityLabel={tr('grn.detailsTable.itemsTotalLabel', {
           lines: lineCount,
           received: formatNumber(totals.received),
+          dispatched: formatNumber(totals.dispatched),
           stock: formatNumber(totals.stock),
         })}
         testID="grn-items-total"
@@ -539,6 +355,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           />
         </View>
         {!stacked ? <Text style={[styles.numberStrong, { width }]} {...ONE_LINE}>{formatNumber(totals.received)}</Text> : null}
+        <Text style={[styles.numberStrong, { width }]} {...ONE_LINE}>{formatNumber(totals.dispatched)}</Text>
         <Text style={[styles.numberStrong, { width }]} {...ONE_LINE}>{formatNumber(totals.stock)}</Text>
       </View>
       {loading ? (
@@ -554,11 +371,11 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     <DataTable
       table={grid}
       list="flat"
-      renderDetail={(row) => detail(row.original)}
+      onRowPress={(row) => onViewItemDispatches?.(row.original)}
+      rowPressable={(row) => !!onViewItemDispatches && dispatchedOf(row.original) > 0 && !needsConnection}
       rowLabel={(row) => rowLabel(row.original)}
-      rowHint={() => tr('grn.detailsTable.showItemDetails')}
+      rowHint={() => (needsConnection ? tr('components.offlineRead.needsConnection') : tr('grn.detailsTable.viewDispatchesHint'))}
       rowTestID={(row) => `grn-item-row-${row.original.id}`}
-      detailTestID={(row) => `grn-item-details-${row.original.id}`}
       footer={footer}
       testID="grn-items-table"
     />

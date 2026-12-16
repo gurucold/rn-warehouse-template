@@ -102,7 +102,6 @@ import { markGrnReplacementsChecked } from '@/services/replacedEntriesService';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { HeldChangeStrip } from '@/features/unsent/HeldChangeStrip';
 import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
-import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
 const log = createLogger('grn');
 
@@ -187,7 +186,6 @@ function repeatedItemNames(items: readonly { item_name?: string | null }[]): Rea
 function GRNDetailScreen() {
   const { id, tab } = useLocalSearchParams<{ id: string; tab?: string | string[] }>();
   const { user, session, userProfile } = useAppSelector((state) => state.auth);
-  const quickChange = useQuickChange();
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -1334,21 +1332,7 @@ function GRNDetailScreen() {
               items={items}
               loading={loading}
               onViewItemDispatches={handleViewItemDispatches}
-              grnNumber={grn.gr_no}
               removedLotIds={unsentOverlay.lotsRemoved?.(String(grn.id)) ?? []}
-              onQuickChange={
-                quickChange.available
-                  ? (item) =>
-                      quickChange.open({
-                        lotId: String(item.id),
-                        grnId: String(grn.id),
-                        grnNumber: formatIdentifier(grn.gr_no),
-                        customer: grn.customer_details?.name ?? null,
-                        itemName: item.item_name ?? '',
-                        shown: { rack: item.rack ?? null, package_mark: item.package_mark ?? null },
-                      })
-                  : undefined
-              }
             />
           )}
 
@@ -1432,7 +1416,6 @@ function GRNDetailScreen() {
         placeholder={tr('grn.details.printPlaceholder', { example: 'Z0797' })}
       />
 
-      {quickChange.sheet}
     </>
   );
 }
