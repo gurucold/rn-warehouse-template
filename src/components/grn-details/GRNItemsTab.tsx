@@ -1,10 +1,10 @@
 /**
  * GRNItemsTab - the GRN's lots as a read-only spreadsheet that scrolls sideways (docs/STYLE_GUIDE.md 13.7, WH-611 rework 2)
  *
- * | Item (pinned)  | Mark | Rack | Packaging | Weight each | Dispatched | In stock |
- * | Received       |      |      |           |             |            |          |
- * | Potatoes     > | PM   | A-12 | Bag       | 50 kg       |        600 |    [600] |
- * | 1,200 received |
+ * | Item (pinned)       | Rack | Packaging | Weight each | Dispatched | In stock |
+ * | Received · Mark     |      |           |             |            |          |
+ * | Potatoes          > | A-12 | Bag       | 50 kg       |        600 |    [600] |
+ * | 1,200 received · PM |
  *
  * - One row per GRN line (lot), in the server's order (line ids are time-based: the order of entry). Every fact of the lot
  *   is its own column; none is "–" when missing (a per-unit item has no weight). Under the name: a Low stock tag, the unsent
@@ -13,7 +13,7 @@
  *   invoice line table's `SidewaysViewport`). The columns never stack, whatever the text size or width.
  * - Nothing opens in place. A row with dispatches shows a chevron in the Item cell and opens that lot's dispatches
  *   (online only); a row with none is not pressable.
- * - Item, Mark, Rack, Dispatched and In stock sort from their headings (not sorted, ascending, descending); the
+ * - Item, Rack, Dispatched and In stock sort from their headings (not sorted, ascending, descending); the
  *   totals stay the sums of every line.
  * - A row is one element for a screen reader, with all its facts in its label.
  * - Virtualized (FlatList); loading and empty states as before.
@@ -31,7 +31,7 @@ import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { getStockValueLevel } from '@/utils/stockStatus';
 import { t as tr } from '@/i18n';
-import { ONE_LINE, TABLE_OUTLINE, nb, makeTableStyles, numberColumnWidth, rowWidth, useTableLayout } from '@/components/common/DetailTable';
+import { ONE_LINE, TABLE_OUTLINE, nb, makeTableStyles, DotLine, numberColumnWidth, rowWidth, useTableLayout } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { useDocumentScroll } from '@/components/common/documentFold';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
@@ -95,9 +95,9 @@ const CHEVRON_ROOM = iconSize.sm + space.xs;
 const PINNED_EDGE = space.sm + TABLE_OUTLINE;
 const DASH = '\u2013';
 
-type ColumnId = 'item' | 'mark' | 'rack' | 'packaging' | 'weight' | 'dispatched' | 'stock';
+type ColumnId = 'item' | 'rack' | 'packaging' | 'weight' | 'dispatched' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
-const SCROLLING: readonly ColumnId[] = ['mark', 'rack', 'packaging', 'weight', 'dispatched', 'stock'];
+const SCROLLING: readonly ColumnId[] = ['rack', 'packaging', 'weight', 'dispatched', 'stock'];
 const NUMERIC: readonly ColumnId[] = ['dispatched', 'stock'];
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -238,7 +238,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   const headings: Record<ColumnId, string> = {
     item: tr('grn.detailsTable.item'),
-    mark: tr('grn.item.mark'),
     rack: tr('common.rack'),
     packaging: tr('common.packaging'),
     weight: tr('common.weightEach'),
@@ -246,7 +245,15 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     stock: tr('grn.stock.inStock'),
   };
   const receivedHeading = tr('grn.stock.received');
-  const receivedText = (quantity: number) => nb(tr('grn.stock.receivedCount', { quantity: formatNumber(quantity) }));
+  const receivedRaw = (quantity: number) => tr('grn.stock.receivedCount', { quantity: formatNumber(quantity) });
+  const receivedText = (quantity: number) => nb(receivedRaw(quantity));
+  const markHeading = tr('grn.item.mark');
+  const pinnedHeading = `${receivedHeading} · ${markHeading}`;
+  // Line 2 of a lot's pinned cell: "1,200 received · PM" (no dot when the lot has no mark).
+  const lotLine2 = (item: GRNItem) => {
+    const mark = markOf(item);
+    return mark ? `${receivedRaw(item.qty)} · ${mark}` : receivedRaw(item.qty);
+  };
   const markOf = (item: GRNItem) => present(item.package_mark);
   const rackOf = (item: GRNItem) => present(item.rack);
   const packagingOf = (item: GRNItem) => present(item.packaging);
@@ -259,7 +266,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const or = (text: string | null) => text ?? DASH;
     const result: Record<ColumnId, number> = {
       item: 0,
-      mark: fit('mark', TEXT_WIDTH, items.map((item) => or(markOf(item)))),
       rack: fit('rack', TEXT_WIDTH, items.map((item) => or(rackOf(item)))),
       packaging: fit('packaging', TEXT_WIDTH, items.map((item) => or(packagingOf(item)))),
       weight: fit('weight', TEXT_WIDTH, items.map((item) => or(weightOf(item)))),
@@ -274,10 +280,10 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const est = (text: string, extra: number) => numberColumnWidth(screen, 0, [], [text]) + extra;
     const widest = Math.max(
       est(headings.item, SORT_ROOM),
-      est(receivedHeading, 0),
+      est(pinnedHeading, 0),
       est(tr('grn.detailsTable.total'), 0),
       est(receivedText(totals.received), 0),
-      ...items.map((item) => est(receivedText(item.qty), 0)),
+      ...items.map((item) => est(nb(lotLine2(item)), 0)),
       ...items.map((item) => est(item.item_name, CHEVRON_ROOM))
     );
     return Math.min(Math.floor(PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
@@ -294,7 +300,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     () =>
       helper.columns([
         helper.accessor('item_name', { id: 'item', header: 'item', enableSorting: true, sortFn: 'text' }),
-        helper.accessor((item) => item.package_mark ?? '', { id: 'mark', header: 'mark', enableSorting: true, sortFn: 'text' }),
         helper.accessor((item) => item.rack ?? '', { id: 'rack', header: 'rack', enableSorting: true, sortFn: 'text' }),
         helper.accessor((item) => item.packaging ?? '', { id: 'packaging', header: 'packaging' }),
         helper.accessor((item) => Number(item.weight) || 0, { id: 'weight', header: 'weight' }),
@@ -398,7 +403,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         pinned={
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
             {heading('item')}
-            <Text style={[grid_.headerText, { color: t.text.secondary }]} numberOfLines={1}>{receivedHeading}</Text>
+            <DotLine style={[grid_.headerText, { color: t.text.secondary }]} text={pinnedHeading} />
           </View>
         }
       >
@@ -433,7 +438,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const interactive = !!onViewItemDispatches;
     const cells = (
       <>
-        {textCell('mark', markOf(item))}
         {textCell('rack', rackOf(item))}
         {textCell('packaging', packagingOf(item))}
         {textCell('weight', weightOf(item))}
@@ -458,7 +462,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           </Text>
           {canOpen ? <Icon name="chevron-right" size={iconSize.sm} color={t.brand.tint} /> : null}
         </View>
-        <Text style={[styles.secondary, own.receivedLine]} numberOfLines={1}>{receivedText(item.qty)}</Text>
+        <DotLine style={[styles.secondary, own.receivedLine]} text={lotLine2(item)} />
         {tag ? (
           <View style={own.tag}>
             <StatusTag status={tag.status} label={tag.label} icon={tag.icon} />
