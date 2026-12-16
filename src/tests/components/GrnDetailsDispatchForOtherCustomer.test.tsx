@@ -9,6 +9,7 @@ import React from 'react';
 import { render, screen, userEvent } from '@testing-library/react-native';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import { setLanguage, t } from '@/i18n';
+import { withGestures } from '../helpers/gestureRoot';
 
 let mockCustomerAccount = false;
 const mockRpc = jest.fn();
@@ -95,7 +96,7 @@ const open = async (dispatches: unknown[] | 'fail') => {
     }
     return { data: null, error: null };
   });
-  await render(<GRNDetailScreen />);
+  await render(<GRNDetailScreen />, withGestures);
   await userEvent.setup({ delay: 0 }).press(await screen.findByLabelText(new RegExp(`^${t('grn.tabs.dispatches')}$`)));
 };
 const line = (id: string) => screen.getByTestId(`grn-dispatch-line-${id}`);

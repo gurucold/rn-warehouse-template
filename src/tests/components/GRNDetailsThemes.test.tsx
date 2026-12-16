@@ -62,17 +62,12 @@ describe.each(THEMES)('GRN details in %s %s', (brand, mode) => {
     // Everything dispatched is the normal end of a GRN: In stock reads 0, no error tag
     expect(screen.queryByText('Out of stock')).not.toBeOnTheScreen();
     expect(screen.queryByText('Low stock')).not.toBeOnTheScreen();
-    // The row keeps only the item name: the mark and the weight of one package are in the open lot (WH-611).
-    expect(screen.queryByText(/1,250\.5\skg/)).not.toBeOnTheScreen();
-    expect(screen.queryByText('PT')).not.toBeOnTheScreen();
-    await userEvent.press(screen.getByTestId('grn-item-row-l1'));
-    // The open lot lists each value under its label; the screen reader reads the group in one sentence.
+    // WH-611 rework 2: every fact of the lot is its own column of the spreadsheet, nothing opens.
     expect(screen.getByText('B-14')).toBeOnTheScreen();
     expect(screen.getByText('PT')).toBeOnTheScreen();
     expect(screen.getByText(/^1,250\.5\skg$/)).toBeOnTheScreen();
-    expect(screen.getByLabelText(/Rack B-14, Mark PT, Weight each 1,250\.5\skg$/)).toBeOnTheScreen();
-    // The open row's accent bar is the one brand-coloured fill (table.accent); no row or card is.
-    expect(screen.getAllByTestId('table-open-bar')).toHaveLength(1);
+    expect(screen.getByTestId('grn-item-row-l1')).toHaveAccessibleName(/^Potato, Mark PT, Rack B-14, 1,250\.5\skg each, 120 received, 120 dispatched, 0 in stock$/);
+    // No row or card is filled with the brand colour.
     const backgrounds = backgroundsExceptOpenBar();
     expect(backgrounds).toEqual(expect.arrayContaining([t.surface.card, t.background.base]));
     expect(backgrounds).not.toContain(t.brand.fill);
