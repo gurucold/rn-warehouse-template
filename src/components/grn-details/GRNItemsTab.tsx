@@ -94,6 +94,8 @@ const CHEVRON_ROOM = iconSize.sm + space.xs;
 /** The pinned column's right padding and the divider on its right. */
 const PINNED_EDGE = space.sm + TABLE_OUTLINE;
 const DASH = '\u2013';
+/** Every pill is as wide as this number needs (WH-608); a larger number widens only its own pill. */
+const PILL_SIZING_NUMBER = 9999;
 
 type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'dispatched' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
@@ -112,7 +114,13 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRadius: radius.pill,
     borderWidth: 1,
   },
-  pillBox: { flex: 1, minWidth: 0, alignItems: 'flex-end' as const },
+  // The In stock column starts at its left edge (Rework 8); the number sits at the right inside the pill.
+  pillBox: { flex: 1, minWidth: 0, alignItems: 'flex-start' as const },
+  pillNumber: { textAlign: 'right' as const },
+  // The Total takes the pill's side padding and border so its figure ends where the pills' digits end.
+  totalBox: { paddingHorizontal: space.sm + 1 },
+  // Sets the pill's width without showing: the same text style as the number, no height (as the GRN list pill, WH-608).
+  pillSizer: { height: 0, opacity: 0, overflow: 'hidden' as const, textAlign: 'right' as const },
   // A row of the spreadsheet: the pinned Item cell, then the sideways viewport to the card's edge.
   row: {
     flexDirection: 'row' as const,
@@ -370,7 +378,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const column = grid.getColumn(id);
     const numeric = NUMERIC.includes(id);
     const label = (
-      <Text style={[grid_.headerText, numeric && grid_.headerNumber]} numberOfLines={id === 'item' ? 2 : 1} {...(numeric ? ONE_LINE : {})}>
+      <Text style={[grid_.headerText, numeric && id !== 'stock' && grid_.headerNumber]} numberOfLines={id === 'item' ? 2 : 1} {...(numeric ? ONE_LINE : {})}>
         {headings[id]}
       </Text>
     );
@@ -379,7 +387,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const state = sorted === 'asc' ? tr('common.table.sortedAsc') : sorted === 'desc' ? tr('common.table.sortedDesc') : tr('common.table.notSorted');
     return (
       <Pressable
-        style={[own.sortable, numeric && own.sortableNumeric, id === 'item' && own.stretch]}
+        style={[own.sortable, numeric && id !== 'stock' && own.sortableNumeric, id === 'item' && own.stretch]}
         onPress={() => column.toggleSorting()}
         accessibilityRole="button"
         accessibilityLabel={tr('common.table.sortBy', { column: headings[id], state })}
@@ -410,7 +418,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), justifyContent: 'flex-end' }]}>
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), justifyContent: id === 'stock' ? 'flex-start' : 'flex-end' }]}>
             {heading(id)}
           </View>
         ))}
@@ -429,6 +437,18 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     </View>
   );
 
+  // The Total of In stock: left edge at the column's left, figure right-aligned within the pill's width.
+  const totalStockCell = (text: string) => (
+    <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
+      <View style={own.totalBox}>
+        <Text style={[styles.numberStrong, own.pillNumber]} {...ONE_LINE}>{text}</Text>
+        <Text style={[styles.numberStrong, own.pillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
+          {formatNumber(PILL_SIZING_NUMBER)}
+        </Text>
+      </View>
+    </View>
+  );
+
   const renderRow = (item: GRNItem) => {
     const canOpen = opens(item);
     const removed = removedLotIds.includes(String(item.id));
@@ -443,7 +463,10 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
           <View style={own.pillBox}>
             <View style={[own.stockPill, { backgroundColor: level.background, borderColor: level.border }]}>
-              <Text style={[styles.number, { color: level.text }]} {...ONE_LINE}>{formatNumber(item.stock)}</Text>
+              <Text style={[styles.number, own.pillNumber, { color: level.text }]} {...ONE_LINE}>{formatNumber(item.stock)}</Text>
+              <Text style={[styles.number, own.pillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
+                {formatNumber(PILL_SIZING_NUMBER)}
+              </Text>
             </View>
           </View>
         </View>
@@ -538,7 +561,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         >
           {SCROLLING.map((id) =>
             id === 'dispatched' ? numberCell(id, formatNumber(totals.dispatched), true)
-            : id === 'stock' ? numberCell(id, formatNumber(totals.stock), true)
+            : id === 'stock' ? totalStockCell(formatNumber(totals.stock))
             : <View key={id} style={{ width: columnBox(id) }} />
           )}
         </SidewaysViewport>
