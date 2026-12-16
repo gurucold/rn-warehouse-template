@@ -69,10 +69,10 @@ describe('before the limit', () => {
   it('A6: online and up to date with nothing unsent: no line 2, and the bar has nothing to say', () => {
     const v = view(1, open);
     expect(v).toMatchObject({ line2: null, limit: false, tone: 'neutral' });
-    expect(deriveBarNeed({ customer: false, pending: false, openShown: false, phase: 'ready', view: v, slowUpdate: false })).toBe('quiet');
+    expect(deriveBarNeed({ pending: false, openShown: false, view: v, slowUpdate: false })).toBe('quiet');
     const updating = view(2, open);
     expect(updating.line2).toBeNull();
-    expect(deriveBarNeed({ customer: false, pending: false, openShown: false, phase: 'ready', view: updating, slowUpdate: false })).toBe('hold');
+    expect(deriveBarNeed({ pending: false, openShown: false, view: updating, slowUpdate: false })).toBe('hold');
   });
 });
 
@@ -95,7 +95,7 @@ describe('at the limit (row 8)', () => {
       const v = view(row, reached);
       expect(v).toMatchObject({ limit: true, tone: 'critical' });
       expect(v.line2).toEqual({ key: 'updateLimit', count: 0 });
-      expect(deriveBarNeed({ customer: false, pending: false, openShown: false, phase: 'ready', view: v, slowUpdate: false })).toBe('full');
+      expect(deriveBarNeed({ pending: false, openShown: false, view: v, slowUpdate: false })).toBe('full');
     }
   });
 
