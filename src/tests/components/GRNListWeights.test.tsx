@@ -128,7 +128,10 @@ const expand = async () => {
   await userEvent.setup({ delay: 0 }).press(screen.getByTestId(`grn-card-toggle-${GRN}`));
 };
 /** The stack at the end of the card: the number left in its pill (hidden from screen readers), then the total kg. */
-const attributeStack = (hidden = true) => textNodes(host(`grn-card-stock-${GRN}`), hidden).map(textOf);
+const attributeStack = (hidden = true) => textNodes(host(`grn-card-stock-${GRN}`), hidden).filter((node) => !isSizer(node)).map(textOf);
+/** The invisible text that sets every pill as wide as 9,999 needs (WH-608): no height, no opacity. */
+const isSizer = (node: Host) => StyleSheet.flatten(node.props.style)?.opacity === 0;
+const sizers = () => textNodes(host(`grn-card-stock-${GRN}`), true).filter(isSizer);
 /** The line hosts of the table, in order. */
 const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-/, { includeHiddenElements: true });
 /** The table's heading and its rows, cell by cell, with what each row says aloud. */
@@ -161,6 +164,21 @@ describe('GRN list card', () => {
     expect(host(`grn-card-${GRN}`).props.accessibilityLabel).toBe(
       `GRN RV15001, Fictional Orchard, 1 Oct 2026, 1 item, 80 of ${nb('100 bags')}, Partial, 5,000 kg`
     );
+  });
+
+  it.each([[5, '5'], [80, '80'], [12345, '12,345']])('sizes the stock pill with an invisible 9,999 that screen readers skip, whatever the stock (%d)', async (stock, shown) => {
+    await renderList([row('line-1', 'Potato', 100000, 50, stock)]);
+
+    const [sizer, ...others] = sizers();
+    expect(others).toEqual([]);
+    expect(textOf(sizer)).toBe('9,999');
+    expect(StyleSheet.flatten(sizer.props.style)).toMatchObject({ opacity: 0, height: 0 });
+    expect(sizer.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(sizer.props.accessibilityElementsHidden).toBe(true);
+    // The number the pill shows is the stock; neither the visible texts nor the card's spoken label carry the sizing number.
+    expect(attributeStack()[0]).toBe(shown);
+    expect(texts()).not.toContain('9,999');
+    expect(host(`grn-card-${GRN}`).props.accessibilityLabel).not.toContain('9,999');
   });
 
   it('heads the weight column "Kg each" over the weight of one package', async () => {
