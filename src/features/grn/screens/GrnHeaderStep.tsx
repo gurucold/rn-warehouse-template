@@ -33,8 +33,10 @@ import WizardBottomBar from '@/components/WizardBottomBar';
 import { formatDate, formatNumber, formatSpokenDate } from '@/utils/formatters';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
-import { GhostTextInput, type GhostTextInputRef } from '@/components/GhostTextInput';
-import { getTopVehicleSuggestion } from '@/services/vehicle-suggestion-service';
+import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '@/components/KeyboardStrip';
+import { getVehicleSuggestions } from '@/services/vehicle-suggestion-service';
+import { isVehicleChip } from '@/features/dispatch/services/recentVehiclesService';
+import type { TextInputRef } from '@/types/nativeRefs';
 
 import { StatusTag } from '@/components/ui';
 import { normalizeDigits, t as tr } from '@/i18n';
@@ -93,15 +95,18 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   const [showSupervisorBottomSheet, setShowSupervisorBottomSheet] = useState(false);
   const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
+  const [vehicleSuggestions, setVehicleSuggestions] = useState<string[]>([]);
 
   // Bottom sheet refs
   const senderBottomSheetRef = useRef<CustomerSearchBottomSheetRef>(null);
   const customerBottomSheetRef = useRef<CustomerSearchBottomSheetRef>(null);
+  const stripSlotRef = useRef<KeyboardStripSlotHandle>(null);
   const scrollRef = useRevealScrollRef<KeyboardAwareScrollView>();
 
-  // Input refs
-  const registrationInputRef = useRef<GhostTextInputRef>(null);
+  // Input & suggestion request refs
+  const registrationInputRef = useRef<TextInputRef>(null);
   const senderFocusFrameRef = useRef<number | null>(null);
+  const suggestionRequestRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -111,6 +116,55 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (focusedField !== 'registration') return undefined;
+    if (typeof getVehicleSuggestions !== 'function') return undefined;
+
+    let cancelled = false;
+    const requestId = ++suggestionRequestRef.current;
+    const prefix = (header.registration ?? '').trim();
+    const delayMs = prefix === '' ? 0 : 200;
+
+    const runFetch = () => {
+      void getVehicleSuggestions({
+        prefix,
+        limit: 5,
+        customerId: header.customer_id || null,
+      })
+        .then((list) => {
+          if (cancelled || requestId !== suggestionRequestRef.current) return;
+          const seen = new Set<string>();
+          const next: string[] = [];
+          for (const item of list) {
+            if (typeof item?.registration !== 'string') continue;
+            const normalized = normalizeVehicle(item.registration);
+            if (!isVehicleChip(normalized) || seen.has(normalized)) continue;
+            seen.add(normalized);
+            next.push(normalized);
+            if (next.length >= 5) break;
+          }
+          setVehicleSuggestions(next);
+        })
+        .catch(() => {
+          if (cancelled || requestId !== suggestionRequestRef.current) return;
+          setVehicleSuggestions([]);
+        });
+    };
+
+    if (delayMs === 0) {
+      runFetch();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const timer = setTimeout(runFetch, delayMs);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [focusedField, header.customer_id, header.registration]);
 
   // What is locked on the lines (get_grn_edit_state): dispatched lines keep quantity, item and packing, and lines on an
   // invoice also their weight. A line without locks (an older server) is dispatched while its stock differs from its quantity.
@@ -151,6 +205,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
 
   // Selection handlers
   const handleCustomerSelect = (customer: { id: string; name: string }) => {
+    setVehicleSuggestions([]);
     updateHeaderFields({
       sender_id: customer.id,
       sender_name: customer.name,
@@ -168,6 +223,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   };
 
   const handleSenderSelect = (customer: { id: string; name: string }) => {
+    setVehicleSuggestions([]);
     // Auto-populate customer with same value as sender
     updateHeaderFields({
       sender_id: customer.id,
@@ -250,6 +306,61 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     { value: 'MONTHLY' as const, label: tr('grn.header.monthly') },
   ];
 
+  const showVehicleStrip = focusedField === 'registration' && vehicleSuggestions.length > 0;
+  const currentNormalizedVehicle = normalizeVehicle(header.registration ?? '');
+  const stripContent = showVehicleStrip ? (
+    <KeyboardStrip
+      caption={tr('dispatch.form.recentVehicles')}
+      testID="grn-vehicle-strip"
+      trailing={
+        <Pressable
+          style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
+          onPress={() => {
+            void handleNext();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={tr('common.next')}
+          testID="grn-vehicle-strip-next"
+        >
+          <Text style={styles.stripNextText}>{tr('common.next')}</Text>
+          <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
+        </Pressable>
+      }
+    >
+      {vehicleSuggestions.map((registration) => {
+        const selected = currentNormalizedVehicle !== '' && registration === currentNormalizedVehicle;
+        return (
+          <Pressable
+            key={registration}
+            style={({ pressed }) => [
+              styles.vehicleChip,
+              selected && styles.vehicleChipSelected,
+              pressed && !selected && styles.vehicleChipPressed,
+            ]}
+            onPress={() => updateHeaderField('registration', normalizeVehicle(registration))}
+            accessibilityRole="button"
+            accessibilityState={selected ? { selected: true } : undefined}
+            accessibilityLabel={registration}
+          >
+            <Text
+              style={[styles.vehicleChipText, selected && styles.vehicleChipTextSelected]}
+              maxFontSizeMultiplier={1.6}
+            >
+              {registration}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </KeyboardStrip>
+  ) : null;
+
+  useEffect(() => {
+    stripSlotRef.current?.show(stripContent);
+  });
+  useEffect(() => () => {
+    stripSlotRef.current?.show(null);
+  }, []);
+
   return (
     <SheetScreen
       style={styles.container}
@@ -277,6 +388,12 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
                 ? { id: header.supervisor_id, name: header.supervisor_name }
                 : undefined
             }
+          />
+
+          <KeyboardStripSlot
+            ref={stripSlotRef}
+            docked={showVehicleStrip}
+            scrollRef={showVehicleStrip ? scrollRef : undefined}
           />
         </>
       }
@@ -309,9 +426,10 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
         enableOnAndroid
-        // WizardBottomBar keeps the focused field above itself (useRevealFocusedField): no automatic scroll, no keyboard room.
+        // WizardBottomBar (or KeyboardStripSlot while `showVehicleStrip` hides it) keeps the focused field above itself (useRevealFocusedField): no automatic scroll, no keyboard room.
         enableAutomaticScroll={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="none"
       >
         {hasDispatchedItems && (
           <View style={styles.warningBanner} accessible accessibilityRole="alert">
@@ -401,24 +519,33 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
           {/* Nothing shows under this field: the group ends at its box, the block the wizard bar keeps above itself. */}
           <View style={[styles.formField, styles.lastField]} nativeID={FIELD_BLOCK_ID}>
             {renderLabel(tr('grn.header.vehicleRegistration'))}
-            <GhostTextInput
-              ref={registrationInputRef}
-              value={header.registration}
-              onChangeText={(text) => updateHeaderField('registration', normalizeDigits(text))}
-              getSuggestion={getTopVehicleSuggestion}
-              suggestionContext={header.customer_id}
-              placeholder={tr('grn.form.forExample', { example: 'GJ01AB1234' })}
-              maxLength={20}
-              autoCapitalize="characters"
-              icon="car"
-              isFocused={focusedField === 'registration'}
-              onFocus={() => setFocusedField('registration')}
-              onBlur={() => {
-                setFocusedField(null);
-                const clean = normalizeVehicle(header.registration);
-                if (clean !== header.registration) updateHeaderField('registration', clean);
-              }}
-            />
+            <View style={[styles.input, styles.rowInput, focusedField === 'registration' && styles.inputFocused]}>
+              <Icon name="car" size={iconSize.md} color={t.icon.secondary} />
+              <TextInput
+                ref={registrationInputRef}
+                style={styles.registrationInput}
+                accessibilityLabel={tr('grn.header.vehicleRegistration')}
+                value={header.registration}
+                onChangeText={(text) => updateHeaderField('registration', normalizeDigits(text).toUpperCase())}
+                placeholder={tr('grn.form.forExample', { example: 'GJ01AB1234' })}
+                placeholderTextColor={t.text.placeholder}
+                maxLength={20}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => {
+                  void handleNext();
+                }}
+                onFocus={() => setFocusedField('registration')}
+                onBlur={() => {
+                  setFocusedField(null);
+                  const current = header.registration ?? '';
+                  const clean = normalizeVehicle(current);
+                  if (clean !== current) updateHeaderField('registration', clean);
+                }}
+              />
+            </View>
           </View>
         </View>
 
@@ -514,15 +641,17 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
         )}
       </KeyboardAwareScrollView>
 
-      <WizardBottomBar
-        currentStep={STEP_NUMBERS.HEADER}
-        totalSteps={GRN_STEP_COUNT}
-        onNext={() => {
-          void handleNext();
-        }}
-        // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
-        scrollRef={scrollRef}
-      />
+      {showVehicleStrip ? null : (
+        <WizardBottomBar
+          currentStep={STEP_NUMBERS.HEADER}
+          totalSteps={GRN_STEP_COUNT}
+          onNext={() => {
+            void handleNext();
+          }}
+          // eslint-disable-next-line react-hooks/refs -- WizardBottomBar reads scrollRef only inside effects and callbacks
+          scrollRef={scrollRef}
+        />
+      )}
 
       <GrnNumberDateDialogs control={numberDate} />
     </SheetScreen>
@@ -578,6 +707,43 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.sm,
   },
   grNoTextInput: { ...typography.body, color: t.text.primary, flex: 1, padding: 0 },
+  registrationInput: { ...typography.body, color: t.text.primary, flex: 1, padding: 0 },
+  vehicleChip: {
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: t.border.button,
+    backgroundColor: t.surface.card,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  vehicleChipPressed: { backgroundColor: t.surface.cardPressed },
+  vehicleChipSelected: { backgroundColor: t.brand.subtle, borderColor: t.brand.tint },
+  vehicleChipText: {
+    ...typography.caption1,
+    fontWeight: fontWeight.medium,
+    color: t.text.primary,
+    fontVariant: ['tabular-nums' as const],
+  },
+  vehicleChipTextSelected: { color: t.brand.tint },
+  stripNext: {
+    flexDirection: 'row' as const,
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.button,
+    backgroundColor: t.brand.fill,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  stripNextPressed: { backgroundColor: t.brand.fillPressed },
+  stripNextText: {
+    ...typography.callout,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.onFill,
+  },
   loadingInputContainer: {
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
