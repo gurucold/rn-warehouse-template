@@ -97,7 +97,7 @@ const DASH = '\u2013';
 
 type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'dispatched' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
-const SCROLLING: readonly ColumnId[] = ['rack', 'packaging', 'weight', 'dispatched', 'stock'];
+const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'dispatched', 'packaging'];
 const NUMERIC: readonly ColumnId[] = ['received', 'dispatched', 'stock'];
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -285,7 +285,9 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     return Math.min(Math.floor(PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
   })();
 
-  const columnBox = (id: ColumnId) => widths[id] + COL_GAP;
+  // The last column keeps space.md after it, inside the scroll (as the invoice line table does after Amount).
+  const endPad = (id: ColumnId) => (id === 'packaging' ? space.md : 0);
+  const columnBox = (id: ColumnId) => widths[id] + COL_GAP + endPad(id);
   const content = SCROLLING.reduce((sum, id) => sum + columnBox(id), 0);
   // The visible part of the scrolling columns: the card less the row's start padding and the pinned cell.
   const viewport = rowWidth(screen) + space.md - pinnedWidth;
@@ -408,7 +410,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), justifyContent: 'flex-end' }]}>
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), justifyContent: 'flex-end' }]}>
             {heading(id)}
           </View>
         ))}
@@ -417,12 +419,12 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   );
 
   const textCell = (id: ColumnId, text: string | null) => (
-    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id) }]}>
+    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingRight: endPad(id) }]}>
       <Text style={[text ? styles.primary : styles.secondary, grid_.figureText]} numberOfLines={1}>{text ?? DASH}</Text>
     </View>
   );
   const numberCell = (id: ColumnId, text: string, strong = false) => (
-    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id) }]}>
+    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingRight: endPad(id) }]}>
       <Text style={[strong ? styles.numberStrong : styles.number, grid_.figureText]} {...ONE_LINE}>{text}</Text>
     </View>
   );
@@ -438,10 +440,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const interactive = !!onViewItemDispatches;
     const cells = (
       <>
-        {textCell('rack', rackOf(item))}
-        {textCell('packaging', packagingOf(item))}
-        {textCell('weight', weightOf(item))}
-        {numberCell('dispatched', formatNumber(dispatchedOf(item)))}
         <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
           <View style={own.pillBox}>
             <View style={[own.stockPill, { backgroundColor: level.background, borderColor: level.border }]}>
@@ -449,6 +447,10 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             </View>
           </View>
         </View>
+        {textCell('rack', rackOf(item))}
+        {textCell('weight', weightOf(item))}
+        {numberCell('dispatched', formatNumber(dispatchedOf(item)))}
+        {textCell('packaging', packagingOf(item))}
       </>
     );
     const pinned = (
