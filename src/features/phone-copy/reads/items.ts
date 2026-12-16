@@ -25,6 +25,7 @@ export interface ItemListData {
 const itemOf = (row: Row): Row => ({
   id: pick(row, 'id'), name: pick(row, 'name'), packaging: pick(row, 'packaging'), description: pick(row, 'description'),
   active: pick(row, 'active'),
+  ...(row.track_weight !== undefined ? { track_weight: row.track_weight } : {}),
 });
 
 export async function readItemList(q: CopyReader, request: ItemListRequest): Promise<ItemListData> {
@@ -78,7 +79,10 @@ export async function readItemsWithoutRate(
 export async function readActiveItems(q: CopyReader): Promise<Row[]> {
   const rows = parseRows(await q.all<{ row: string }>('SELECT row FROM items WHERE active = 1'));
   rows.sort((a, b) => enCompare(textOf(a.name), textOf(b.name)) || compareText(String(a.id), String(b.id)));
-  return rows.map(row => ({ id: row.id, name: pick(row, 'name'), packaging: pick(row, 'packaging'), description: pick(row, 'description') }));
+  return rows.map(row => ({
+    id: row.id, name: pick(row, 'name'), packaging: pick(row, 'packaging'), description: pick(row, 'description'),
+    ...(row.track_weight !== undefined ? { track_weight: row.track_weight } : {}),
+  }));
 }
 
 /** One item as `get_item` answers it; null when there is none (the server answers `success: false`). */

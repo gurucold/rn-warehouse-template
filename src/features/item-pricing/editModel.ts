@@ -9,7 +9,7 @@ import { localizeDigits, normalizeDigits, t } from '@/i18n';
 import type { ItemStoragePrice, PriceType, RateErrorCode, ReplaceRatesInput, ReplaceRatesResult } from '@/types/item-pricing.types';
 import type { EditorMode, EditorParams } from './contract';
 import { rateRights } from './rateRights';
-import { addDays, bandText, dateText, money, unitText } from './rateText';
+import { addDays, bandOrFlatText, bandText, dateText, FLAT_BAND_MAX, FLAT_BAND_MIN, money, unitText } from './rateText';
 import {
   acceptLabourText,
   acceptRentText,
@@ -108,6 +108,16 @@ export interface EditorContext {
   todayOnlyReason?: 'mixed' | 'planned' | null;
   /** Mode addBand, todayOnlyReason 'planned': the start of that planned rate. */
   plannedStart?: string | null;
+  /** Whether the item tracks weight by kg (WH-605; false for flat per-unit items). */
+  trackWeight?: boolean;
+}
+
+/** True when the rate form edits a single flat per-unit rate rather than kg weight bands (WH-605). */
+export function isFlatRateEdit(draft: Draft, ctx: EditorContext): boolean {
+  return (
+    ctx.trackWeight === false &&
+    !((ctx.mode === 'correct' || ctx.mode === 'upcoming' || ctx.mode === 'change') && draft.bands.length > 1)
+  );
 }
 
 export interface Scope {
@@ -321,15 +331,23 @@ export function fromOf(draft: Draft, index: number): number | null {
  * The editor's fields in the order the keyboard's Next key visits them (and the first error is
  * looked for). A customer rate has a "From" on every band: `firstFrom`, then `band.<i>.from`.
  */
-export function fieldOrder(draft: Draft, customerId: string | null): string[] {
+export function fieldOrder(draft: Draft, ctxOrCustomerId: string | null | EditorContext): string[] {
+  const customerId =
+    typeof ctxOrCustomerId === 'object' && ctxOrCustomerId !== null ? ctxOrCustomerId.customerId : ctxOrCustomerId;
+  const flat =
+    typeof ctxOrCustomerId === 'object' && ctxOrCustomerId !== null ? isFlatRateEdit(draft, ctxOrCustomerId) : false;
   const perBand = draft.bands.some(b => b.labour !== undefined);
   const locked = draft.locked ?? 0;
-  const keys = draft.bands.flatMap((b, i) => i < locked ? [] : [
-    ...(customerId ? [i === 0 ? 'firstFrom' : `band.${i}.from`] : []),
-    `band.${i}.upTo`,
-    `band.${i}.rent`,
-    ...(perBand ? [`band.${i}.labour`, `band.${i}.tax`] : []),
-  ]);
+  const keys = draft.bands.flatMap((b, i) =>
+    i < locked
+      ? []
+      : [
+          ...(customerId && !flat ? [i === 0 ? 'firstFrom' : `band.${i}.from`] : []),
+          ...(flat ? [] : [`band.${i}.upTo`]),
+          `band.${i}.rent`,
+          ...(perBand ? [`band.${i}.labour`, `band.${i}.tax`] : []),
+        ]
+  );
   if (!perBand) keys.push(...(draft.priceType === 'one_time' ? [] : ['labour']), 'tax');
   return keys;
 }
@@ -558,14 +576,56 @@ export function copyTiersFrom(draft: Draft, rows: ItemStoragePrice[]): Draft {
   return { ...draftFromRows(sorted, draft.priceType, true, true), startsOn: draft.startsOn, startsOnChoice: draft.startsOnChoice };
 }
 
-/** One band 0-100 and nothing else filled in. */
-function emptyDraft(priceType: PriceType): Draft {
+/** Collapse a seeded draft into a single [0, 100000] flat rate band (WH-605). */
+function collapseDraftToFlat(draft: Draft): Draft {
+  const first = draft.bands[0];
+  const rents = new Set(draft.bands.map(b => b.rent));
+  const labour = first?.labour ?? draft.labour;
+  const tax = first?.tax ?? draft.tax;
+  return {
+    ...draft,
+    firstFrom: FLAT_BAND_MIN,
+    firstFromText: undefined,
+    firstBandZeroed: undefined,
+    bands: [
+      {
+        upTo: String(FLAT_BAND_MAX),
+        rent: rents.size === 1 ? (first?.rent ?? '') : '',
+      },
+    ],
+    labour,
+    tax,
+  };
+}
+
+/** Normalize a single-band draft of a per-unit item to [0, 100000]. */
+function normalizeSingleBandToFlat(draft: Draft): Draft {
+  if (draft.bands.length !== 1) return draft;
+  const band = draft.bands[0];
+  return {
+    ...draft,
+    firstFrom: FLAT_BAND_MIN,
+    firstFromText: undefined,
+    firstBandZeroed: undefined,
+    bands: [
+      {
+        ...band,
+        upTo: String(FLAT_BAND_MAX),
+        gapFrom: undefined,
+        fromText: undefined,
+      },
+    ],
+  };
+}
+
+/** One band 0-100 (or 0-100000 for flat per-unit items) and nothing else filled in. */
+function emptyDraft(priceType: PriceType, flat = false): Draft {
   return {
     priceType,
     startsOn: null,
     startsOnChoice: null,
     firstFrom: 0,
-    bands: [{ upTo: '100', rent: '' }],
+    bands: [{ upTo: flat ? String(FLAT_BAND_MAX) : '100', rent: '' }],
     labour: '',
     tax: '',
   };
@@ -579,15 +639,17 @@ function seedNewRate(
   rows: ItemStoragePrice[],
   priceType: PriceType,
   today: string,
-  zeroStart: boolean
+  zeroStart: boolean,
+  flat = false
 ): { draft: Draft; copied: boolean } {
   const defaultScope: Scope = { customerId: null, priceType };
   const sameTypeDefault = rowsInForce(rows, defaultScope, today);
   const endedDefault = mode === 'add' ? latestEnded(rows, defaultScope, today) : [];
   const otherType: PriceType = priceType === 'monthly' ? 'one_time' : 'monthly';
   const otherDefault = mode === 'add' ? rowsInForce(rows, { customerId: null, priceType: otherType }, today) : [];
-  if (sameTypeDefault.length > 0) return { draft: draftFromRows(sameTypeDefault, priceType, true, zeroStart), copied: true };
-  if (endedDefault.length > 0) return { draft: draftFromRows(endedDefault, priceType, true, zeroStart), copied: true };
+  const finish = (d: Draft) => (flat ? collapseDraftToFlat(d) : d);
+  if (sameTypeDefault.length > 0) return { draft: finish(draftFromRows(sameTypeDefault, priceType, true, zeroStart)), copied: true };
+  if (endedDefault.length > 0) return { draft: finish(draftFromRows(endedDefault, priceType, true, zeroStart)), copied: true };
   if (otherDefault.length > 0) {
     // Bands and tax of the other type's rate; its rent is not a rent of this type. A one-time
     // rate has no labour (stored as 0), so a monthly rate copied from it must ask for labour.
@@ -595,9 +657,9 @@ function seedNewRate(
     if (otherType === 'one_time') {
       draft = { ...draft, labour: '', bands: draft.bands.map(b => (b.labour === undefined ? b : { ...b, labour: '' })) };
     }
-    return { draft, copied: true };
+    return { draft: finish(draft), copied: true };
   }
-  return { draft: emptyDraft(priceType), copied: false };
+  return { draft: emptyDraft(priceType, flat), copied: false };
 }
 
 /**
@@ -607,7 +669,7 @@ function seedNewRate(
  */
 export function switchNewRateType(draft: Draft, ctx: EditorContext, priceType: PriceType): { draft: Draft; copied: boolean } {
   if (ctx.mode !== 'add' && ctx.mode !== 'addCustomer') return { draft: setPriceType(draft, priceType), copied: ctx.copied };
-  const seeded = seedNewRate(ctx.mode, ctx.rows, priceType, ctx.today, ctx.customerId === null);
+  const seeded = seedNewRate(ctx.mode, ctx.rows, priceType, ctx.today, ctx.customerId === null, ctx.trackWeight === false);
   // Nothing to copy for this type: what the person typed stays.
   if (!seeded.copied) return { draft: setPriceType(draft, priceType), copied: false };
   return {
@@ -629,10 +691,13 @@ interface OpenArgs {
   today: string;
   /** `earliest_start` of the rates read, when the server sent it. */
   earliest?: string | null;
+  /** Whether the item tracks weight by kg (WH-605; false for flat per-unit items). */
+  trackWeight?: boolean;
 }
 
-export function initialDraft({ mode, params, rows, role, today, earliest }: OpenArgs): { draft: Draft; context: EditorContext } {
+export function initialDraft({ mode, params, rows, role, today, earliest, trackWeight }: OpenArgs): { draft: Draft; context: EditorContext } {
   const rights = rateRights(role);
+  const flat = trackWeight === false;
   const customerId = params.customer_id || null;
   const itemName = params.item_name || rows[0]?.item_name || '';
   const customerName = params.customer_name || rows.find(r => customerId && r.customer_id === customerId)?.customer_name || null;
@@ -663,13 +728,14 @@ export function initialDraft({ mode, params, rows, role, today, earliest }: Open
     editingIds: [] as string[],
     originalStart: null as string | null,
     copied: false,
+    ...(trackWeight !== undefined ? { trackWeight } : {}),
   };
 
   // ---- Add rate on a rate in force: the rate's own bands closed, a new band open (WH-74) ----
   if (mode === 'addBand') {
     const own = rowsInForce(rows, scope, today);
     // Nothing in force (the rate ended meanwhile): the form opens as Add rate always did.
-    if (own.length === 0) return initialDraft({ mode: 'add', params, rows, role, today, earliest });
+    if (own.length === 0) return initialDraft({ mode: 'add', params, rows, role, today, earliest, trackWeight });
     const lastOwn = own[own.length - 1];
     const starts = [...new Set(own.map(r => day(r.effective_from)))].sort();
     const mixedStarts = starts.length > 1;
@@ -696,7 +762,7 @@ export function initialDraft({ mode, params, rows, role, today, earliest }: Open
 
   // ---- a new rate ----
   if (mode === 'add' || mode === 'addCustomer') {
-    const { draft, copied } = seedNewRate(mode, rows, priceType, today, zeroStart);
+    const { draft, copied } = seedNewRate(mode, rows, priceType, today, zeroStart, flat);
     return {
       draft: withStart(draft, 'today', today),
       context: {
@@ -717,19 +783,21 @@ export function initialDraft({ mode, params, rows, role, today, earliest }: Open
     // The page asked for the rate that starts on a day; when no rate starts that day any more, it was cancelled or moved.
     const wanted = params.starts_on && planned && planned.startsOn !== params.starts_on ? null : planned;
     if (wanted) {
+      const opened = draftFromRows(wanted.rows, priceType, true, zeroStart);
       return {
-        draft: withStart(draftFromRows(wanted.rows, priceType, true, zeroStart), 'other', wanted.startsOn),
+        draft: withStart(flat ? normalizeSingleBandToFlat(opened) : opened, 'other', wanted.startsOn),
         context: { ...base, mode, priceTypeChoosable: false, editingIds: wanted.rows.map(r => r.id), originalStart: wanted.startsOn },
       };
     }
-    return { draft: emptyDraft(priceType), context: { ...base, mode, priceTypeChoosable: false, plannedGone: true } };
+    return { draft: emptyDraft(priceType, flat), context: { ...base, mode, priceTypeChoosable: false, plannedGone: true } };
   }
 
   // ---- change / correct: the rate in force (else the planned one, else the last one) ----
   const inForce = rowsInForce(rows, scope, today);
   const planned = inForce.length === 0 ? upcomingGroup(rows, scope, today) : null;
   const source = inForce.length > 0 ? inForce : planned ? planned.rows : latestEnded(rows, scope, today);
-  const draft = source.length > 0 ? draftFromRows(source, priceType, true, zeroStart) : emptyDraft(priceType);
+  const rawDraft = source.length > 0 ? draftFromRows(source, priceType, true, zeroStart) : emptyDraft(priceType, flat);
+  const draft = flat ? normalizeSingleBandToFlat(rawDraft) : rawDraft;
 
   if (mode === 'correct') {
     const start = (params.starts_on && source.some(r => day(r.effective_from) === params.starts_on)
@@ -1043,7 +1111,18 @@ export function summaryLines(draft: Draft, ctx: EditorContext, packaging?: strin
       lines.push(t('pricing.edit.until', { date: dateText(addDays(draft.startsOn, -1)), amount: figure((ctx.lockedRows ?? []).map(r => r.unit_price)), unit }));
     }
     draft.bands.forEach((_, i) => {
-      lines.push(t('pricing.edit.fromBand', { date, band: bandText(spans[i][0] as number, spans[i][1] as number), amount: money(rents[i] as number), unit }));
+      lines.push(
+        t('pricing.edit.fromBand', {
+          date,
+          band: bandOrFlatText(spans[i][0] as number, spans[i][1] as number, {
+            trackWeight: ctx.trackWeight,
+            packaging,
+            singleBand: draft.bands.length === 1,
+          }),
+          amount: money(rents[i] as number),
+          unit,
+        })
+      );
     });
     return [...lines, ...stillStops];
   }
@@ -1065,7 +1144,11 @@ export function summaryLines(draft: Draft, ctx: EditorContext, packaging?: strin
       lines.push(
         t('pricing.edit.fromBand', {
           date,
-          band: bandText(spans[i][0] as number, spans[i][1] as number),
+          band: bandOrFlatText(spans[i][0] as number, spans[i][1] as number, {
+            trackWeight: ctx.trackWeight,
+            packaging,
+            singleBand: false,
+          }),
           amount: money(rents[i] as number),
           unit,
         })

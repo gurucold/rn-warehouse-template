@@ -21,7 +21,8 @@ import { SegmentedControl } from '@/components/ui/RadioButton';
 import { ChoiceChips } from '@/features/filters/components/ChoiceChips';
 import { wholeKg } from '@/features/item-pricing/editModel';
 import { figuresStack } from '@/features/item-pricing/figureRow';
-import { addDays, bandText, dateText, money } from '@/features/item-pricing/rateText';
+import { addDays, bandOrFlatText, dateText, FLAT_BAND_MAX, FLAT_BAND_MIN, money } from '@/features/item-pricing/rateText';
+import { packageUnit } from '@/utils/packagingWord';
 import { RateChangeDialog, rateChangeSummary } from './RateChangeDialog';
 import {
   acceptLabourText,
@@ -189,7 +190,17 @@ const referenceColumn = createAppColumnHelper<ReferenceRow>();
 const REF_WIDTH = 72;
 
 /** "View customer and everyone rates": Who | Rent | Labour | Tax, one row per rate it is set against. */
-function ReferenceTable({ rows, oneTime }: { rows: ReferenceRow[]; oneTime: boolean }) {
+function ReferenceTable({
+  rows,
+  oneTime,
+  trackWeight,
+  packaging,
+}: {
+  rows: ReferenceRow[];
+  oneTime: boolean;
+  trackWeight?: boolean;
+  packaging?: string | null;
+}) {
   const table = useThemedStyles(makeTableStyles);
   const columns = useMemo(() => {
     const figure = (header: string, id: string, pick: (rate: ReferenceRate) => number, text: (n: number | null) => string) =>
@@ -208,7 +219,12 @@ function ReferenceTable({ rows, oneTime }: { rows: ReferenceRow[]; oneTime: bool
           <>
             <Text style={table.primary} {...ONE_LINE}>{row.original.label}</Text>
             <Text style={table.secondary} {...ONE_LINE}>
-              {row.original.rate ? bandText(row.original.rate.band.weight_min, row.original.rate.band.weight_max) : t('grn.rates.sheet.refNoneShort')}
+              {row.original.rate
+                ? bandOrFlatText(row.original.rate.band.weight_min, row.original.rate.band.weight_max, {
+                    trackWeight,
+                    packaging,
+                  })
+                : t('grn.rates.sheet.refNoneShort')}
             </Text>
           </>
         ),
@@ -217,14 +233,14 @@ function ReferenceTable({ rows, oneTime }: { rows: ReferenceRow[]; oneTime: bool
       ...(oneTime ? [] : [figure(t('grn.rates.sheet.refLabour'), 'labour', rate => rate.figures.labour_rate, amountText)]),
       figure(t('grn.rates.sheet.refTax'), 'tax', rate => rate.figures.tax_percent, taxText),
     ]);
-  }, [oneTime, table]);
+  }, [oneTime, packaging, table, trackWeight]);
   const tanstack = useAppTable({ columns, data: rows, getRowId: row => row.key });
 
   const rowLabel = ({ label, rate }: ReferenceRow) =>
     rate
       ? t(oneTime ? 'grn.rates.sheet.refA11yOneTime' : 'grn.rates.sheet.refA11y', {
           who: label,
-          band: bandText(rate.band.weight_min, rate.band.weight_max),
+          band: bandOrFlatText(rate.band.weight_min, rate.band.weight_max, { trackWeight, packaging }),
           rent: money(rate.figures.unit_price),
           labour: money(rate.figures.labour_rate),
           tax: localizeDigits(String(rate.figures.tax_percent)),
@@ -298,19 +314,24 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
 
   if (!row || !preload) return null;
 
+  const isFlat = row.track_weight === false;
+
   const pickScope = (next: RateScope) => {
     setScope(next);
     setErrors({});
     setTaxRefused(false);
     // The first two scopes end where a planned rate of the band begins; Only this GRN has no end.
-    const nextTo = next === 'grn' ? null : defaultTo(next, row.item_id, { weight_min: wholeKg(from) ?? preload.band.weight_min, weight_max: wholeKg(upTo) ?? preload.band.weight_max }, input);
+    const bandForTo = isFlat
+      ? { weight_min: FLAT_BAND_MIN, weight_max: FLAT_BAND_MAX }
+      : { weight_min: wholeKg(from) ?? preload.band.weight_min, weight_max: wholeKg(upTo) ?? preload.band.weight_max };
+    const nextTo = next === 'grn' ? null : defaultTo(next, row.item_id, bandForTo, input);
     setTo(nextTo);
   };
 
   const save = () => {
-    const next: Record<string, string> = bandProblems(from, upTo);
-    const min = wholeKg(from);
-    const max = wholeKg(upTo);
+    const next: Record<string, string> = isFlat ? {} : bandProblems(from, upTo);
+    const min = isFlat ? FLAT_BAND_MIN : wholeKg(from);
+    const max = isFlat ? FLAT_BAND_MAX : wholeKg(upTo);
     const unit = rentNumber(rent);
     if (unit === null) next.rent = t('pricing.edit.err.rent');
     const labourRate = oneTime ? 0 : labourNumber(labour);
@@ -366,8 +387,11 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
     setDiscardOpen(true);
   };
 
-  const weightEach = row.weight > 0 ? formatWeightEach(row.weight) : t('grn.rates.noWeightTag');
+  const weightEach = isFlat ? null : (row.weight > 0 ? formatWeightEach(row.weight) : t('grn.rates.noWeightTag'));
   const heading = adding ? t('grn.rates.sheet.titleAdd') : t('grn.rates.sheet.titleChange');
+  const titleText = isFlat
+    ? t('grn.rates.sheet.titleFlat', { item: row.item_name, unit: packageUnit(row.packaging) })
+    : row.item_name;
   /**
    * What is wrong with the band as typed, on the field that is wrong, as the limit it must keep (owner, 2026-10-17:
    * "From (kg) · at most 1 kg"): the band must hold this line's weight, so From is at most it and Up to at least it.
@@ -462,7 +486,9 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
       {stepButton(key, value, set, -1, t(`grn.rates.sheet.field_${key}`))}
     </View>
   );
-  const fieldOrder: StepKey[] = oneTime ? ['from', 'upTo', 'rent', 'tax'] : ['from', 'upTo', 'rent', 'labour', 'tax'];
+  const fieldOrder: StepKey[] = isFlat
+    ? (oneTime ? ['rent', 'tax'] : ['rent', 'labour', 'tax'])
+    : (oneTime ? ['from', 'upTo', 'rent', 'tax'] : ['from', 'upTo', 'rent', 'labour', 'tax']);
   /** Next / Done on the keypad for a field: Next focuses the field after it; Done (the last) closes the keyboard. */
   const keypadProps = (key: StepKey) => {
     const next = fieldOrder[fieldOrder.indexOf(key) + 1];
@@ -516,9 +542,9 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
             {/* One line each, never wrapped (owner, 2026-10-17): a long item name shrinks a little, then ends in "…";
                 the whole of it is read out. */}
             {/* The price type is the GRN's (set in GRN details), so it is a fact in the header, not a field (owner, 2026-10-17). */}
-            <View style={styles.headerText} accessible accessibilityRole="header" accessibilityLabel={`${heading}, ${row.item_name}, ${weightEach}, ${priceTypeText}`}>
+            <View style={styles.headerText} accessible accessibilityRole="header" accessibilityLabel={[heading, titleText, weightEach, priceTypeText].filter(Boolean).join(', ')}>
               <Text style={styles.kicker} numberOfLines={1} testID="rate-sheet-kicker">{[heading, weightEach, priceTypeText].filter(Boolean).join(' · ')}</Text>
-              <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail" adjustsFontSizeToFit minimumFontScale={0.85} testID="rate-sheet-item">{row.item_name}</Text>
+              <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail" adjustsFontSizeToFit minimumFontScale={0.85} testID="rate-sheet-item">{titleText}</Text>
             </View>
           </View>
           <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={-insets.bottom}>
@@ -589,18 +615,22 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
             ) : null}
           </View>
 
-          <View style={stackPair ? styles.stack : styles.figures} onLayout={e => { sectionY.current.band = e.nativeEvent.layout.y; }} testID="rate-band">
-            <View style={stackPair ? undefined : styles.figure}>
-              <Input label={errors.from ? t('grn.rates.sheet.labelRule', { label: t('grn.rates.sheet.fromKg'), rule: errors.from }) : t('grn.rates.sheet.fromKg')} numeric selectTextOnFocus value={from} onChangeText={setFrom} onBlur={() => checkBand()} keyboardType="number-pad" {...keypadProps('from')} invalid={Boolean(errors.from)} accessibilityHint={errors.from} testID="rate-from" />
-              {steppers('from', from, setFrom)}
-            </View>
-            <View style={stackPair ? undefined : styles.figure}>
-              <Input label={errors.upTo ? t('grn.rates.sheet.labelRule', { label: t('grn.rates.sheet.upToKg'), rule: errors.upTo }) : t('grn.rates.sheet.upToKg')} numeric selectTextOnFocus value={upTo} onChangeText={setUpTo} onBlur={() => checkBand()} keyboardType="number-pad" {...keypadProps('upTo')} invalid={Boolean(errors.upTo)} accessibilityHint={errors.upTo} testID="rate-upto" />
-              {steppers('upTo', upTo, setUpTo)}
-            </View>
-          </View>
-          {/* A band that clashes with another rate's says so in words: it is not a typing slip. */}
-          {errors.overlap ? <Text style={[styles.error, styles.bandHint]} accessibilityRole="alert" testID="rate-band-overlap">{errors.overlap}</Text> : null}
+          {!isFlat ? (
+            <>
+              <View style={stackPair ? styles.stack : styles.figures} onLayout={e => { sectionY.current.band = e.nativeEvent.layout.y; }} testID="rate-band">
+                <View style={stackPair ? undefined : styles.figure}>
+                  <Input label={errors.from ? t('grn.rates.sheet.labelRule', { label: t('grn.rates.sheet.fromKg'), rule: errors.from }) : t('grn.rates.sheet.fromKg')} numeric selectTextOnFocus value={from} onChangeText={setFrom} onBlur={() => checkBand()} keyboardType="number-pad" {...keypadProps('from')} invalid={Boolean(errors.from)} accessibilityHint={errors.from} testID="rate-from" />
+                  {steppers('from', from, setFrom)}
+                </View>
+                <View style={stackPair ? undefined : styles.figure}>
+                  <Input label={errors.upTo ? t('grn.rates.sheet.labelRule', { label: t('grn.rates.sheet.upToKg'), rule: errors.upTo }) : t('grn.rates.sheet.upToKg')} numeric selectTextOnFocus value={upTo} onChangeText={setUpTo} onBlur={() => checkBand()} keyboardType="number-pad" {...keypadProps('upTo')} invalid={Boolean(errors.upTo)} accessibilityHint={errors.upTo} testID="rate-upto" />
+                  {steppers('upTo', upTo, setUpTo)}
+                </View>
+              </View>
+              {/* A band that clashes with another rate's says so in words: it is not a typing slip. */}
+              {errors.overlap ? <Text style={[styles.error, styles.bandHint]} accessibilityRole="alert" testID="rate-band-overlap">{errors.overlap}</Text> : null}
+            </>
+          ) : null}
 
           <View style={styles.refBox} testID="rate-reference">
           {/* Above the figures, so it stays in view over the keyboard while they are typed; closed until asked for, its
@@ -622,6 +652,8 @@ export function GrnRateSheet({ visible, onClose, row, input, customerName, price
           <Text style={styles.label} numberOfLines={1} testID="rate-ref-date">{t('grn.rates.sheet.refTitle', { date: dateText(input.ctx.day) })}</Text>
           <ReferenceTable
             oneTime={oneTime}
+            trackWeight={row.track_weight}
+            packaging={row.packaging}
             rows={[
               ...(current ? [{ key: 'current' as const, label: currentLabel, rate: current }] : []),
               { key: 'customer' as const, label: t('grn.rates.sheet.forCustomer'), rate: reference.customer },

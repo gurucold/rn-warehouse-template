@@ -373,7 +373,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   const valueLevel = getStockValueLevel(totalStock, totalQty);
   const levelColors = getStatusColors(valueLevel, t);
   const badgeLabel = getStockBadgeLabel(totalStock, totalQty);
-  const weightText = formatWeight(Math.round(totalWeight), 0);
+  const weightText = totalWeight > 0 ? formatWeight(Math.round(totalWeight), 0) : null;
   const stock = stockText(totalStock, totalQty, sharedPackaging(group.items.map((item) => item.packaging)));
   const displayDate = formatCardDate(group.date);
   // Under a line-level filter the items, bags and tag are those of the matching lines only, and the card says so.
@@ -462,7 +462,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
         </Text>
         <Text style={styles.stockLabel}>{translate('lists.grn.stockLabel')}</Text>
       </View>
-      <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text>
+      {weightText ? <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text> : null}
     </View>
   );
 

@@ -23,7 +23,7 @@ import { RateStrip } from '@/features/item-pricing/components/RateStrip';
 import { LABOUR_WIDTH, RENT_WIDTH, TAX_WIDTH, amountText, taxText } from './rateFigures';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { localizeDigits, t } from '@/i18n';
-import { bandText, dateText, money, spokenDateText, unitText } from '@/features/item-pricing/rateText';
+import { bandOrFlatText, bandText, dateText, flatPerUnitText, money, spokenDateText, unitText } from '@/features/item-pricing/rateText';
 import { packageUnit } from '@/utils/packagingWord';
 import { space, typography, type ThemeTokens } from '@/theme/tokens';
 import { formatWeightEach } from '@/utils/formatters';
@@ -99,7 +99,10 @@ function tagsOf(rate: RowRate | null): { label: string; status: 'neutral' | 'inf
 
 /** What a screen reader says for the row's facts (the actions are read on their own). */
 export function rowA11y(row: PricedRow, oneTime: boolean, day: string): string {
-  const name = t('grn.rates.rowName', { item: row.item_name, weight: rowWeightText(row.weight) });
+  const name =
+    row.track_weight === false
+      ? t('grn.rates.rowNameFlat', { item: row.item_name, unit: packageUnit(row.packaging) })
+      : t('grn.rates.rowName', { item: row.item_name, weight: rowWeightText(row.weight) });
   const rate = row.rate;
   if (!rate) return `${name}, ${t('grn.rates.noRate')}`;
   const parts = [
@@ -108,7 +111,7 @@ export function rowA11y(row: PricedRow, oneTime: boolean, day: string): string {
       amount: money(rate.unit_price),
       unit: unitText(oneTime ? 'one_time' : 'monthly', row.packaging),
       pack: packageUnit(row.packaging),
-      band: bandText(rate.weight_min, rate.weight_max),
+      band: bandOrFlatText(rate.weight_min, rate.weight_max, { trackWeight: row.track_weight, packaging: row.packaging }),
       labour: money(rate.labour_rate),
       percent: localizeDigits(String(rate.tax_percent)),
     }),
@@ -143,8 +146,12 @@ export function GrnRatesSection({ rows, status, offline, oneTime, day, invoiced 
           meta: { width: 'grow' },
           cell: ({ row: { original: row } }) => {
             const rate = row.rate;
+            const descriptor =
+              row.track_weight === false
+                ? flatPerUnitText(row.packaging)
+                : (formatWeightEach(row.weight) ?? t('grn.rates.noWeightTag'));
             const under = [
-              formatWeightEach(row.weight) ?? t('grn.rates.noWeightTag'),
+              descriptor,
               rate && stacked && !oneTime ? t('pricing.row.labour', { amount: money(rate.labour_rate) }) : null,
               rate && stacked ? t('pricing.row.tax', { percent: localizeDigits(String(rate.tax_percent)) }) : null,
               rate?.source === 'change' ? t('grn.rates.fromDate', { date: dateText(day) }) : null,
@@ -245,7 +252,10 @@ export function GrnRatesSection({ rows, status, offline, oneTime, day, invoiced 
           const row = tableRow.original;
           const index = tableRow.index;
           const rate = row.rate;
-          const a11yName = { item: row.item_name, weight: rowWeightText(row.weight) };
+          const a11yName = {
+            item: row.item_name,
+            weight: row.track_weight === false ? flatPerUnitText(row.packaging) : rowWeightText(row.weight),
+          };
           const restorable = isRestorable(row);
           return (
             <View key={tableRow.id} style={[styles.row, index > 0 && table.nestedDivider]} testID={`grn-rate-row-${index}`}>

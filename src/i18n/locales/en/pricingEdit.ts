@@ -117,6 +117,7 @@ export const pricingEdit = {
     laterKeep: 'Keep it',
     bandRange: '{{from}} to {{to}} kg',
     loading: 'Loading rates',
+    legacyBandsNote: 'This older period has weight bands. New rate changes use one flat rate per {{unit}}.',
   },
   stop: {
     title: 'Stop this rate',

@@ -89,6 +89,8 @@ export const INTRODUCED_BY_MIGRATION = {
   ownSessions: 251,
   /** `p_after_reload` on `get_sync_changes` after first load or a staged reload: closes GRN-family rows across `get_sync_page` snapshots (WH-418; topic "sync grn atomic closure"; 252 is a placeholder, the number is written at assembly). */
   syncAfterReload: 252,
+  /** `items.track_weight`, `p_track_weight` on `create_item`/`update_item`, and `track_weight` in item/rate RPCs (WH-605; topic "migration: item track weight"). */
+  itemTrackWeight: 278,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

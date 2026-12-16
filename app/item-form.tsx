@@ -42,6 +42,8 @@ import {
 import { itemService } from '@/services/item-service';
 import type { ItemFormData, ItemValidationErrors } from '@/types/item.types';
 
+import { backendHasFeature } from '@/config/backendFeatures';
+import { packageUnit } from '@/utils/packagingWord';
 import { showAlert } from '@/utils/alert';
 import { t as tr } from '@/i18n';
 import { isNetworkError, isStatementTimeout, isTimeoutError, serverText } from '@/utils/serverText';
@@ -62,6 +64,7 @@ const ItemFormScreen: React.FC = () => {
     packaging: '',
     description: '',
     active: true,
+    track_weight: true,
   });
   const [errors, setErrors] = useState<ItemValidationErrors>({});
   const offline = useIsOffline();
@@ -73,10 +76,17 @@ const ItemFormScreen: React.FC = () => {
   const [rateSource, setRateSource] = useState<PickableItem | null>(null);
   const [rateSourceError, setRateSourceError] = useState<string | undefined>();
   const { groups, suggestions } = usePackagingWords();
+  const supportsTrackWeight = backendHasFeature('itemTrackWeight');
+  const trackWeight = supportsTrackWeight ? formData.track_weight !== false : true;
 
   // Typed work is not thrown away without asking; an untouched form leaves at once.
   const hasChanges =
-    !!formData.name.trim() || !!formData.packaging.trim() || !!formData.description.trim() || !formData.active || rateChoice !== 'standard';
+    !!formData.name.trim() ||
+    !!formData.packaging.trim() ||
+    !!formData.description.trim() ||
+    !formData.active ||
+    (supportsTrackWeight && !trackWeight) ||
+    rateChoice !== (trackWeight ? 'standard' : 'none');
   const { leaveWithoutAsking } = useLeaveGuard({
     hasChanges,
     title: tr('items.form.discardNewTitle'),
@@ -95,6 +105,28 @@ const ItemFormScreen: React.FC = () => {
       }
     },
     [errors]
+  );
+
+  const handleTrackWeightChange = useCallback(
+    (next: boolean) => {
+      setFormData((prev) => ({ ...prev, track_weight: next }));
+      if (!next) {
+        const incompatibleSource = rateSource !== null && rateSource.track_weight !== false;
+        setRateChoice((prev) => (prev === 'standard' || incompatibleSource ? 'none' : prev));
+        if (incompatibleSource) {
+          setRateSource(null);
+          setRateSourceError(undefined);
+        }
+      } else {
+        const incompatibleSource = rateSource !== null && rateSource.track_weight === false;
+        setRateChoice((prev) => (prev === 'none' || incompatibleSource ? 'standard' : prev));
+        if (incompatibleSource) {
+          setRateSource(null);
+          setRateSourceError(undefined);
+        }
+      }
+    },
+    [rateSource]
   );
 
   // Validation: the number of fields to fix (0 when the form is right); the first wrong field gets focus.
@@ -150,6 +182,7 @@ const ItemFormScreen: React.FC = () => {
         p_packaging: normalizePackaging(formData.packaging, groups),
         p_description: formData.description.trim() || undefined,
         p_active: formData.active,
+        ...(supportsTrackWeight ? { p_track_weight: trackWeight } : {}),
         ...(rateChoice === 'item' && rateSource ? { p_rate_from_item: rateSource.id } : {}),
       });
 
@@ -271,6 +304,36 @@ const ItemFormScreen: React.FC = () => {
             />
           </View>
 
+          {supportsTrackWeight ? (
+            <Pressable
+              style={styles.switchRow}
+              onPress={() => handleTrackWeightChange(!trackWeight)}
+              testID="item-track-weight-switch"
+              accessibilityRole="switch"
+              accessibilityLabel={tr('items.form.trackWeight')}
+              accessibilityHint={tr('items.form.trackWeightHint')}
+              accessibilityState={{ checked: trackWeight }}
+            >
+              <View style={styles.switchLabel}>
+                <Text style={styles.switchTitle}>{tr('items.form.trackWeight')}</Text>
+                <Text style={styles.switchDescription}>
+                  {tr(trackWeight ? 'items.form.trackWeightOn' : 'items.form.trackWeightOff', {
+                    unit: packageUnit(formData.packaging),
+                  })}
+                </Text>
+              </View>
+              <Switch
+                value={trackWeight}
+                onValueChange={handleTrackWeightChange}
+                trackColor={{ false: t.control.trackOff, true: t.brand.fill }}
+                thumbColor={t.control.thumb}
+                ios_backgroundColor={t.control.trackOff}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+            </Pressable>
+          ) : null}
+
           <View style={styles.card}>
             <ItemRateChoice
               choice={rateChoice}
@@ -278,6 +341,7 @@ const ItemFormScreen: React.FC = () => {
               source={rateSource}
               onSource={item => { setRateSource(item); setRateSourceError(undefined); }}
               error={rateSourceError}
+              trackWeight={trackWeight}
             />
           </View>
 

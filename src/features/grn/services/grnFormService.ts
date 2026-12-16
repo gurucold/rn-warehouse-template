@@ -1343,12 +1343,29 @@ const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
       throw new Error(serverText(details?.message, t('grn.form.loadFailed')));
     }
     const grn = rawGrn as {
+      items?: { id?: unknown; item_details?: { id?: unknown; track_weight?: unknown } | null }[];
       rates?: unknown;
       invoiced?: unknown;
       imported?: unknown;
       customer_locked?: unknown;
       invoices_summary?: { cancelled_count?: unknown } | null;
     };
+    const trackWeightByLotId = new Map<string, boolean>();
+    const trackWeightByItemId = new Map<string, boolean>();
+    if (Array.isArray(grn.items)) {
+      for (const entry of grn.items) {
+        if (!entry || typeof entry !== 'object') continue;
+        const tw = entry.item_details?.track_weight;
+        if (typeof tw === 'boolean') {
+          if (typeof entry.id === 'string') trackWeightByLotId.set(entry.id, tw);
+          if (typeof entry.item_details?.id === 'string') trackWeightByItemId.set(entry.item_details.id, tw);
+        }
+      }
+    }
+    const itemsWithTrackWeight: GRNItemData[] = items.map(line => {
+      const tw = trackWeightByLotId.get(line.grn_trl_id) ?? trackWeightByItemId.get(line.item_table_id);
+      return { ...line, track_weight: tw !== false };
+    });
     const grnRates = grnRatesFromDetails(grn.rates);
     const grnInvoiced = grn.invoiced === true || (Array.isArray(grn.rates) && grn.rates.some((r: { archived?: unknown }) => r?.archived === true));
     const cancelledCount = Number(grn.invoices_summary?.cancelled_count);
@@ -1364,7 +1381,7 @@ const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
       success: true,
       data: {
         header,
-        items,
+        items: itemsWithTrackWeight,
         grnRates,
         grnInvoiced,
         grnImported: grn.imported === true,

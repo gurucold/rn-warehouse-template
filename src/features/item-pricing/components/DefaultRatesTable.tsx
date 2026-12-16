@@ -11,7 +11,7 @@ import { DataTable } from '@/components/table/DataTable';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { localizeDigits, t } from '@/i18n';
 import { typography } from '@/theme/tokens';
-import { bandText, money } from '../rateText';
+import { bandOrFlatText, money } from '../rateText';
 import type { BandRow } from './BandList';
 
 const defaultColumn = createAppColumnHelper<BandRow>();
@@ -19,7 +19,17 @@ const defaultColumn = createAppColumnHelper<BandRow>();
 const DEFAULT_FIGURE_WIDTH = 64;
 
 /** "View default rate": Band | Rent | Labour | Tax %, one row per band of the item's default rate in force today. */
-export function DefaultRatesTable({ bands, oneTime }: { bands: BandRow[]; oneTime: boolean }) {
+export function DefaultRatesTable({
+  bands,
+  oneTime,
+  trackWeight = true,
+  packaging,
+}: {
+  bands: BandRow[];
+  oneTime: boolean;
+  trackWeight?: boolean;
+  packaging?: string | null;
+}) {
   const table = useThemedStyles(makeTableStyles);
   const screen = useTableLayout();
   // Each figure column is as wide as its widest value or its heading at the current text size (rents go to 9999.99).
@@ -59,7 +69,13 @@ export function DefaultRatesTable({ bands, oneTime }: { bands: BandRow[]; oneTim
             : '';
           return (
             <View>
-              <Text style={table.primary} {...(stacked ? {} : ONE_LINE)}>{bandText(row.original.weight_min, row.original.weight_max)}</Text>
+              <Text style={table.primary} {...(stacked ? {} : ONE_LINE)}>
+                {bandOrFlatText(row.original.weight_min, row.original.weight_max, {
+                  trackWeight,
+                  packaging,
+                  singleBand: bands.length === 1,
+                })}
+              </Text>
               {under ? <Text style={table.secondary}>{nb(under)}</Text> : null}
             </View>
           );
@@ -70,7 +86,7 @@ export function DefaultRatesTable({ bands, oneTime }: { bands: BandRow[]; oneTim
       ...(stacked ? [] : [figure('tax', t('pricing.addForm.refTax'), taxWidth, taxText)]),
     ]);
     // The texts are functions of the bands; the widths say when they change.
-  }, [oneTime, stacked, table, rentWidth, labourWidth, taxWidth]);
+  }, [oneTime, stacked, table, rentWidth, labourWidth, taxWidth, trackWeight, packaging, bands.length]);
   const tanstack = useAppTable({ columns, data: bands, getRowId: b => b.id });
 
   return (
@@ -79,7 +95,11 @@ export function DefaultRatesTable({ bands, oneTime }: { bands: BandRow[]; oneTim
       variant="nested"
       rowLabel={row =>
         t(oneTime ? 'pricing.addForm.refA11yOneTime' : 'pricing.addForm.refA11y', {
-          band: bandText(row.original.weight_min, row.original.weight_max),
+          band: bandOrFlatText(row.original.weight_min, row.original.weight_max, {
+            trackWeight,
+            packaging,
+            singleBand: bands.length === 1,
+          }),
           rent: Number(row.original.unit_price).toFixed(2),
           labour: Number(row.original.labour_rate).toFixed(2),
           tax: localizeDigits(String(Number(row.original.tax_percent))),

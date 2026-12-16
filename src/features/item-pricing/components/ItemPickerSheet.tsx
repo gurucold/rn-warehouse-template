@@ -17,6 +17,8 @@ export interface PickableItem {
   id: string;
   name: string;
   packaging?: string | null;
+  /** Whether the item tracks weight by kg (WH-605). */
+  track_weight?: boolean;
   /** A second line under the name (the copy sheet shows the item's band count and rent range). */
   detail?: string;
 }
@@ -45,10 +47,10 @@ const makeStyles = (th: ThemeTokens) => ({
 export function ItemPickerSheet({ visible, onClose, onSelect, items, title, emptyText, loadError, onRetry }: ItemPickerSheetProps) {
   const styles = useThemedStyles(makeStyles);
   const [lastQuery, setLastQuery] = React.useState('');
-  const searchFn = useCallback(async (query: string): Promise<PickableItem[]> => {
+  const searchFn = useCallback((query: string): Promise<PickableItem[]> => {
     setLastQuery(query.trim());
     const terms = searchTerms(query);
-    return terms.length === 0 ? items : items.filter(item => matchesSearch(terms, [item.name, item.packaging ?? '']));
+    return Promise.resolve(terms.length === 0 ? items : items.filter(item => matchesSearch(terms, [item.name, item.packaging ?? ''])));
   }, [items]);
 
   const renderItem = useCallback(

@@ -20,6 +20,7 @@ export interface Item {
   packaging?: string;
   description?: string;
   active: boolean;
+  track_weight?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -39,6 +40,7 @@ export interface ItemListItem {
   packaging?: string;
   description?: string;
   active: boolean;
+  track_weight?: boolean;
 }
 
 // =============================================================================
@@ -53,6 +55,7 @@ export interface ItemFormData {
   packaging: string;
   description: string;
   active: boolean;
+  track_weight?: boolean;
 }
 
 /**
@@ -171,6 +174,8 @@ export interface CreateItemParams {
   p_active?: boolean;
   /** Copy the default rates in force today of this item (backend migration 85); omitted: the standard rate. */
   p_rate_from_item?: string;
+  /** Whether GRNs track weight (kg) and rates use kg bands (WH-605; backend migration 278). */
+  p_track_weight?: boolean;
 }
 
 /**
@@ -182,6 +187,8 @@ export interface UpdateItemParams {
   p_packaging?: string;
   p_description?: string;
   p_active?: boolean;
+  /** Whether GRNs track weight (kg) and rates use kg bands (WH-605; backend migration 278). */
+  p_track_weight?: boolean;
 }
 
 /**

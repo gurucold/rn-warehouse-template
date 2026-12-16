@@ -50,7 +50,7 @@ export interface EditorView {
 }
 
 export interface UseRateEditorArgs {
-  item: { id: string; name?: string };
+  item: { id: string; name?: string; track_weight?: boolean };
   /** The customer whose rate this is; null for the item's default rate. */
   customer: { id: string; name?: string } | null;
   /** Absent: the editor picks it (the rate in force; Monthly when the item has none). */
@@ -173,7 +173,15 @@ export function useRateEditor(args: UseRateEditorArgs): UseRateEditor {
       customer_name: customer?.name,
       price_type: priceType,
     } as EditorParams;
-    const opened = initialDraft({ mode, params: openParams, rows: fromRows, role, today: todayNow(), earliest: getRateStartFloor() });
+    const opened = initialDraft({
+      mode,
+      params: openParams,
+      rows: fromRows,
+      role,
+      today: todayNow(),
+      earliest: getRateStartFloor(),
+      trackWeight: item.track_weight !== false,
+    });
     setCore({ rows: fromRows, draft: opened.draft, initial: opened.draft, ctx: opened.context });
     // The draft is rebuilt from the server: it no longer holds another item's copied bands, nor the errors of the last
     // one. The strip stays: a refused save (STALE_RATES) reads the rows again and the message is for the new draft.
@@ -196,6 +204,7 @@ export function useRateEditor(args: UseRateEditorArgs): UseRateEditor {
       role,
       today: todayNow(),
       earliest,
+      trackWeight: item.track_weight !== false,
     });
     if (mode === 'addBand' && cur.draft.locked !== undefined && opened.draft.locked !== undefined) {
       // Add rate on a rate in force: the rate's own bands are the ones now held; the new bands typed stay.
@@ -284,7 +293,7 @@ export function useRateEditor(args: UseRateEditorArgs): UseRateEditor {
   };
 
   const dirty = !!open && !open.ctx.managerOnly && hasChanges(open.draft, open.initial);
-  const order = useMemo(() => (draft ? fieldOrder(draft, ctx?.customerId ?? null) : []), [draft, ctx]);
+  const order = useMemo(() => (draft && ctx ? fieldOrder(draft, ctx) : []), [draft, ctx]);
 
   const setStartsOn = (choice: StartsOnChoice, day: string) => {
     if (draft) setDraft(withStartsOn(draft, choice, day));

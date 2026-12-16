@@ -60,7 +60,10 @@ export async function itemDetailsById(q: CopyReader, itemIds: readonly string[])
   const rows = await q.all<{ row: string }>('SELECT row FROM items WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(itemIds)]);
   for (const record of rows) {
     const i = parseRow(record.row);
-    found.set(String(i.id), { id: i.id, name: pick(i, 'name'), packaging: pick(i, 'packaging'), description: pick(i, 'description'), active: pick(i, 'active') });
+    found.set(String(i.id), {
+      id: i.id, name: pick(i, 'name'), packaging: pick(i, 'packaging'), description: pick(i, 'description'), active: pick(i, 'active'),
+      ...(i.track_weight !== undefined ? { track_weight: i.track_weight } : {}),
+    });
   }
   return found;
 }

@@ -336,6 +336,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           package_mark: item.package_mark,
           trl_images: item.trl_images || [],
           errors: {},
+          ...(item.track_weight !== undefined ? { track_weight: item.track_weight !== false } : {}),
         }));
         setSavedItems(syncedItems);
         hasSyncedFromRedux.current = true;
@@ -388,6 +389,48 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       return updated;
     });
   };
+
+  const handleSelectItem = useCallback(
+    (picked: { id: string; name: string; packaging: string; track_weight: boolean } | null) => {
+      setCurrentItem((prev) => {
+        const errors = { ...prev.errors };
+        delete errors.item_table_id;
+        if (!picked) {
+          return {
+            ...prev,
+            item_table_id: '',
+            item_name: '',
+            packaging: '',
+            track_weight: true,
+            weight: prev.track_weight === false && prev.weight === '0' ? '' : prev.weight,
+            errors,
+          };
+        }
+        if (!picked.track_weight) {
+          delete errors.weight;
+          return {
+            ...prev,
+            item_table_id: picked.id,
+            item_name: picked.name,
+            packaging: picked.packaging,
+            track_weight: false,
+            weight: '0',
+            errors,
+          };
+        }
+        return {
+          ...prev,
+          item_table_id: picked.id,
+          item_name: picked.name,
+          packaging: picked.packaging,
+          track_weight: true,
+          weight: prev.track_weight === false && prev.weight === '0' ? '' : prev.weight,
+          errors,
+        };
+      });
+    },
+    []
+  );
 
   /**
    * Brings the first field with an error into view (the form is one sideways
@@ -478,6 +521,11 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         rack: savedItem.rack,
         package_mark: savedItem.package_mark,
         trl_images: photosOf(savedItem),
+        ...(savedItem.track_weight === false
+          ? { track_weight: false }
+          : stored?.track_weight !== undefined
+            ? { track_weight: true }
+            : {}),
       };
 
       let next: ItemFormData[];
@@ -636,6 +684,11 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         rack: itemToSave.rack,
         package_mark: itemToSave.package_mark,
         trl_images: itemToSave.trl_images || [],
+        ...(itemToSave.track_weight === false
+          ? { track_weight: false }
+          : existingInStore?.track_weight !== undefined
+            ? { track_weight: true }
+            : {}),
       });
     });
     dispatch(reconcileItems(storeItems));
@@ -1071,6 +1124,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
           autoFocusItem={!newLineNotice && !itemLocked}
           currentItem={currentItem}
           onFieldChange={updateFormField}
+          onSelectItem={handleSelectItem}
           onImagePick={handleCameraIconPress}
           onImageRemove={handleImageRemove}
           stripSlot={stripSlotRef}

@@ -44,6 +44,7 @@ interface RpcItemRow {
   packaging?: string;
   description?: string;
   active?: boolean;
+  track_weight?: boolean;
   created_at?: string;
   updated_at?: string;
   total_count?: number; // May be included in array items for total count
@@ -82,6 +83,7 @@ class ItemService {
           source: copy.source,
           data: (rows as unknown as RpcItemRow[]).map(item => ({
             id: item.id, name: item.name, packaging: item.packaging, description: item.description, active: item.active ?? true,
+            track_weight: item.track_weight !== false,
           })),
           pagination: { total_count: count, limit, offset, has_more: count > offset + limit },
         };
@@ -169,6 +171,7 @@ class ItemService {
         packaging: item.packaging,
         description: item.description,
         active: item.active ?? true,
+        track_weight: item.track_weight !== false,
       }));
 
       console.log('[ItemService] Mapped items count:', items.length);
@@ -225,6 +228,7 @@ class ItemService {
           message: t('errors.item.fetched'),
           source: copy.source,
           data: { id: row.id, name: row.name, packaging: row.packaging, description: row.description, active: row.active ?? true,
+            track_weight: row.track_weight !== false,
             created_at: row.created_at, updated_at: row.updated_at },
         };
       }
@@ -299,6 +303,7 @@ class ItemService {
         packaging: itemData.packaging,
         description: itemData.description,
         active: itemData.active ?? true,
+        track_weight: itemData.track_weight !== false,
         created_at: itemData.created_at,
         updated_at: itemData.updated_at,
       };
@@ -382,7 +387,7 @@ class ItemService {
       message?: string;
       item_id?: string;
       /** The item and `rate_source` (backend migration 85). */
-      data?: { id?: string; rate_source?: unknown } | null;
+      data?: { id?: string; rate_source?: unknown; track_weight?: boolean } | null;
       error?: string;
       /** DUPLICATE_NAME, INVALID_INPUT or PERMISSION_DENIED (backend, Items screens 2026-10-20). */
       error_code?: string;
@@ -439,6 +444,7 @@ class ItemService {
         packaging: params.p_packaging,
         description: params.p_description,
         active: params.p_active ?? true,
+        track_weight: rpcData.data?.track_weight ?? params.p_track_weight ?? true,
         created_at: new Date().toISOString(),
       } as Item,
     };
@@ -466,7 +472,7 @@ class ItemService {
       /** DUPLICATE_NAME, NOT_FOUND, INVALID_INPUT or PERMISSION_DENIED. */
       error_code?: string;
       /** `rate_source: 'standard'` when an inactive item turned active and got the standard rate. */
-      data?: { rate_source?: unknown } | null;
+      data?: { rate_source?: unknown; track_weight?: boolean } | null;
     }
 
     const result = await executeRPC<UpdateItemRpcResponse>(
@@ -505,10 +511,26 @@ class ItemService {
 
     console.log('[ItemService] Item updated via RPC');
     const rateSource = rpcData.data?.rate_source;
+    const updatedTrackWeight =
+      rpcData.data?.track_weight !== undefined
+        ? rpcData.data.track_weight !== false
+        : params.p_track_weight !== false;
     return {
       success: true,
       message: serverText(rpcData.message, t('errors.item.updated')),
       ...(typeof rateSource === 'string' ? { rateSource } : {}),
+      ...(rpcData.data
+        ? {
+            data: {
+              id: params.p_item_id,
+              name: params.p_name,
+              packaging: params.p_packaging,
+              description: params.p_description,
+              active: params.p_active ?? true,
+              track_weight: updatedTrackWeight,
+            },
+          }
+        : {}),
     };
   }
 

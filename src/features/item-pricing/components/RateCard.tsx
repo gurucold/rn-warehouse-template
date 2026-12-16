@@ -7,12 +7,12 @@ import React from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { KeyValueCell } from '@/components/fiori/KeyValueCell';
 import { useThemedStyles } from '@/hooks/useTheme';
-import { localizeDigits, t } from '@/i18n';
+import { t } from '@/i18n';
 import { layout, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { ItemStoragePrice, PriceType } from '@/types/item-pricing.types';
 import type { UpcomingGroup } from '../rateModel';
 import { applicableRate } from '../rateModel';
-import { bandText, dateText, money, percentRange, rentRange, unitText, labourText } from '../rateText';
+import { bandOrFlatText, dateText, money, percentRange, rentRange, unitText, labourText } from '../rateText';
 import type { TierTag } from '../standardRate';
 import { BandList, TierTagView } from './BandList';
 import { RateStrip } from './RateStrip';
@@ -31,6 +31,8 @@ export interface RateCardProps {
   tags?: TierTag[] | null;
   /** The item's packaging (Bag, Box, Crate): the rate and the labour are per bag, box or crate. */
   packaging?: string | null;
+  /** Whether the item tracks weight by kg (WH-605; default true). */
+  trackWeight?: boolean;
 }
 
 const TABULAR = ['tabular-nums' as const];
@@ -77,7 +79,16 @@ export function RateCard(props: RateCardProps) {
               <Text style={styles.unit}>{unitText(priceType, props.packaging)}</Text>
               {props.tags?.[0] ? <TierTagView tag={props.tags[0]} testID="band-tag-0" /> : null}
               <View>
-                <KeyValueCell layout={stackedLayout} keyLabel={t('pricing.band.weightEach')} value={bandText(bands[0].weight_min, bands[0].weight_max)} showDivider />
+                <KeyValueCell
+                  layout={stackedLayout}
+                  keyLabel={t(props.trackWeight === false ? 'items.page.pricingBasis' : 'pricing.band.weightEach')}
+                  value={bandOrFlatText(bands[0].weight_min, bands[0].weight_max, {
+                    trackWeight: props.trackWeight,
+                    packaging: props.packaging,
+                    singleBand: true,
+                  })}
+                  showDivider
+                />
                 {oneTime ? null : (
                   <KeyValueCell layout={stackedLayout} keyLabel={t('pricing.item.labour')} value={labourText(money(bands[0].labour_rate), props.packaging)} showDivider />
                 )}
@@ -88,7 +99,7 @@ export function RateCard(props: RateCardProps) {
           ) : (
             <>
               <Text style={styles.unit}>{unitText(priceType, props.packaging)}</Text>
-              <BandList bands={bands} priceType={priceType} tags={props.tags} />
+              <BandList bands={bands} priceType={priceType} tags={props.tags} trackWeight={props.trackWeight} packaging={props.packaging} />
               <View>
                 {oneTime || new Set(bands.map(b => b.labour_rate)).size > 1 ? null : (
                   <KeyValueCell layout={stackedLayout} keyLabel={t('pricing.item.labour')} value={labourText(money(bands[0].labour_rate), props.packaging)} showDivider />
@@ -102,7 +113,11 @@ export function RateCard(props: RateCardProps) {
             <RateStrip
               variant="critical"
               message={t('pricing.item.overlap', {
-                band: bandText(overlapRate.weight_min, overlapRate.weight_max),
+                band: bandOrFlatText(overlapRate.weight_min, overlapRate.weight_max, {
+                  trackWeight: props.trackWeight,
+                  packaging: props.packaging,
+                  singleBand: bands.length === 1,
+                }),
                 amount: money(overlapRate.unit_price),
               })}
             />

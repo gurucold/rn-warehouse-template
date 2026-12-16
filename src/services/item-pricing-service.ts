@@ -1,7 +1,8 @@
 // Item Storage Pricing Service
 // Uses RPC functions for all CRUD operations
 
-import { getAuthenticatedClient } from '../config/supabaseConfig';
+import { backendHasFeature } from '@/config/backendFeatures';
+import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { COPY_FORMAT_V3 } from '@/features/phone-copy/copySchema';
 import { forCustomerAccounts, readVia } from '@/features/phone-copy/readRoute';
 import { readGrnItemRates } from '@/features/phone-copy/reads/grnRates';
@@ -707,14 +708,19 @@ export const listActiveItems = async (): Promise<ActiveItem[]> => {
     return copy.value.map(row => ({
       id: String(row.id), name: typeof row.name === 'string' ? row.name : '', packaging: typeof row.packaging === 'string' ? row.packaging : null,
       description: typeof row.description === 'string' ? row.description : null,
+      ...(row.track_weight !== undefined ? { track_weight: row.track_weight !== false } : {}),
     }));
   }
   const client = await getAuthenticatedClient();
+  const hasTrackWeight = backendHasFeature('itemTrackWeight');
+  const selectFields = hasTrackWeight
+    ? 'id, name, packaging, description, track_weight'
+    : 'id, name, packaging, description';
   const out: ActiveItem[] = [];
   for (let from = 0; ; from += ITEMS_PAGE_SIZE) {
     const { data, error } = await client
       .from('items')
-      .select('id, name, packaging, description')
+      .select(selectFields)
       .eq('active', true)
       .order('name')
       .order('id')
@@ -723,9 +729,21 @@ export const listActiveItems = async (): Promise<ActiveItem[]> => {
       handleGlobalAuthError(error);
       throw new Error(error.message || 'Items could not be loaded');
     }
-    const page = (data ?? []) as { id: string; name: string; packaging: string | null; description?: string | null }[];
+    const page = (data ?? []) as unknown as {
+      id: string;
+      name: string;
+      packaging: string | null;
+      description?: string | null;
+      track_weight?: boolean;
+    }[];
     for (const row of page) {
-      out.push({ id: row.id, name: row.name, packaging: row.packaging ?? null, description: row.description ?? null });
+      out.push({
+        id: row.id,
+        name: row.name,
+        packaging: row.packaging ?? null,
+        description: row.description ?? null,
+        ...(row.track_weight !== undefined ? { track_weight: row.track_weight !== false } : hasTrackWeight ? { track_weight: true } : {}),
+      });
     }
     if (page.length < ITEMS_PAGE_SIZE) break;
   }
@@ -915,6 +933,7 @@ export const getGrnItemRates = async (grnId: string): Promise<RpcGrnItemRates | 
       item_id: String(r.item_id),
       item_name: String(r.item_name ?? ''),
       weight: Number(r.weight) || 0,
+      track_weight: r.track_weight !== false,
       source: sources.includes(r.source as string) ? (r.source as RpcGrnItemRate['source']) : null,
       unit_price: numOrNull(r.unit_price),
       labour_rate: numOrNull(r.labour_rate),

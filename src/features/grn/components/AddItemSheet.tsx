@@ -10,11 +10,13 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
+import { backendHasFeature } from '@/config/backendFeatures';
 import { SheetFrame } from '@/features/filters/components/SheetFrame';
 import { ChoiceChips } from '@/features/filters/components/ChoiceChips';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { markItemRatesStale } from '@/features/item-pricing/useItemRates';
 import { matchingPackaging, normalizePackaging, usePackagingWords } from '@/features/items/packagingSuggestions';
 import { itemService } from '@/services/item-service';
@@ -22,7 +24,8 @@ import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
 import { isNetworkError, isStatementTimeout, isTimeoutError, serverText } from '@/utils/serverText';
-import { space } from '@/theme/tokens';
+import { packageUnit } from '@/utils/packagingWord';
+import { layout, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
 import { t as tr } from '@/i18n';
 import type { TextInputRef } from '@/types/nativeRefs';
 
@@ -30,6 +33,7 @@ export interface AddedItem {
   id: string;
   name: string;
   packaging: string;
+  track_weight: boolean;
 }
 
 interface AddItemSheetProps {
@@ -42,12 +46,16 @@ interface AddItemSheetProps {
 }
 
 export const AddItemSheet: React.FC<AddItemSheetProps> = ({ visible, initialName, onClose, onAdded }) => {
+  const styles = useThemedStyles(makeStyles);
+  const t = useTokens();
   const [name, setName] = useState('');
   const [packaging, setPackaging] = useState('');
+  const [trackWeight, setTrackWeight] = useState(true);
   const [nameError, setNameError] = useState<string | undefined>();
   const [packagingError, setPackagingError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const offline = useIsOffline();
+  const supportsTrackWeight = backendHasFeature('itemTrackWeight');
   const { groups, suggestions } = usePackagingWords();
   const nameRef = useRef<TextInputRef>(null);
   const packagingRef = useRef<TextInputRef>(null);
@@ -57,6 +65,7 @@ export const AddItemSheet: React.FC<AddItemSheetProps> = ({ visible, initialName
     if (visible) {
       setName(initialName);
       setPackaging('');
+      setTrackWeight(true);
       setNameError(undefined);
       setPackagingError(undefined);
       setSaving(false);
@@ -96,7 +105,12 @@ export const AddItemSheet: React.FC<AddItemSheetProps> = ({ visible, initialName
     const word = normalizePackaging(packaging, groups);
     setSaving(true);
     try {
-      const result = await itemService.createItem({ p_name: itemName, p_packaging: word, p_active: true });
+      const result = await itemService.createItem({
+        p_name: itemName,
+        p_packaging: word,
+        p_active: true,
+        ...(supportsTrackWeight ? { p_track_weight: trackWeight } : {}),
+      });
       if (result.success && result.data?.id) {
         markItemRatesStale();
         const source = result.data.rate_source;
@@ -107,7 +121,12 @@ export const AddItemSheet: React.FC<AddItemSheetProps> = ({ visible, initialName
               ? tr('items.form.addedNoRateToast', { name: itemName })
               : tr('items.form.addedToast', { name: itemName }),
         );
-        onAdded({ id: result.data.id, name: itemName, packaging: word });
+        onAdded({
+          id: result.data.id,
+          name: itemName,
+          packaging: word,
+          track_weight: supportsTrackWeight ? trackWeight : true,
+        });
       } else if (result.code === 'DUPLICATE_NAME') {
         // An item with this name and word exists (also a deactivated one): the sheet stays open with the input kept.
         setNameError(tr('items.form.duplicateName'));
@@ -130,7 +149,7 @@ export const AddItemSheet: React.FC<AddItemSheetProps> = ({ visible, initialName
     } finally {
       setSaving(false);
     }
-  }, [saving, validate, offline, name, packaging, groups, onAdded, onClose]);
+  }, [saving, validate, offline, name, packaging, groups, supportsTrackWeight, trackWeight, onAdded, onClose]);
 
   return (
     <SheetFrame
@@ -188,9 +207,66 @@ export const AddItemSheet: React.FC<AddItemSheetProps> = ({ visible, initialName
             accessibilityLabel={tr('items.form.packagingSuggestions')}
           />
         )}
+        {supportsTrackWeight ? (
+          <Pressable
+            style={styles.switchRow}
+            onPress={() => setTrackWeight((prev) => !prev)}
+            testID="add-item-track-weight-switch"
+            accessibilityRole="switch"
+            accessibilityLabel={tr('items.form.trackWeight')}
+            accessibilityHint={tr('items.form.trackWeightHint')}
+            accessibilityState={{ checked: trackWeight }}
+          >
+            <View style={styles.switchLabel}>
+              <Text style={styles.switchTitle}>{tr('items.form.trackWeight')}</Text>
+              <Text style={styles.switchDescription}>
+                {tr(trackWeight ? 'items.form.trackWeightOn' : 'items.form.trackWeightOff', {
+                  unit: packageUnit(packaging),
+                })}
+              </Text>
+            </View>
+            <Switch
+              value={trackWeight}
+              onValueChange={setTrackWeight}
+              trackColor={{ false: t.control.trackOff, true: t.brand.fill }}
+              thumbColor={t.control.thumb}
+              ios_backgroundColor={t.control.trackOff}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            />
+          </Pressable>
+        ) : null}
       </View>
     </SheetFrame>
   );
 };
+
+const makeStyles = (t: ThemeTokens) => ({
+  switchRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    borderWidth: 1,
+    borderColor: t.border.divider,
+    borderRadius: radius.field,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    minHeight: layout.rowMinHeight,
+    backgroundColor: t.surface.card,
+  },
+  switchLabel: {
+    flex: 1,
+    marginRight: space.md,
+  },
+  switchTitle: {
+    ...typography.body,
+    color: t.text.primary,
+  },
+  switchDescription: {
+    ...typography.footnote,
+    marginTop: space.xxs,
+    color: t.text.secondary,
+  },
+});
 
 export default AddItemSheet;

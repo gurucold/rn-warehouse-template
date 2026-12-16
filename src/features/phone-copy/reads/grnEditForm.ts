@@ -85,13 +85,25 @@ export async function readGrnEditForm(q: CopyReader, grnId: string): Promise<Grn
 
   const invoice = invoiceRefOf(lockRow.invoice);
   const grnInvoiced = g.invoiced === true || invoice !== null || lockRow.invoice_state === 'invoiced';
+  const lotItemIds = [...new Set(lots.map(lot => text(lot.item_id)).filter(Boolean))];
+  const itemsById = new Map<string, Row>();
+  if (lotItemIds.length > 0) {
+    const itemRows = parseRows(
+      await q.all<{ row: string }>('SELECT row FROM items WHERE id IN (SELECT value FROM json_each(?))', [
+        JSON.stringify(lotItemIds),
+      ])
+    );
+    for (const item of itemRows) itemsById.set(String(item.id), item);
+  }
   const items: GRNItemData[] = [];
   for (const lot of lots) {
     const id = String(lot.id);
     const lotLocks = locks.get(id);
+    const itemId = text(lot.item_id);
+    const itemRow = itemsById.get(itemId);
     items.push({
       grn_trl_id: id,
-      item_table_id: text(lot.item_id),
+      item_table_id: itemId,
       item_name: text(lot.item_name),
       packaging: text(lot.packaging),
       qty: numberOf(lot.qty) ?? 0,
@@ -100,6 +112,7 @@ export async function readGrnEditForm(q: CopyReader, grnId: string): Promise<Grn
       rack: text(lot.rack),
       package_mark: text(lot.package_mark),
       trl_images: await photosOf(id),
+      track_weight: itemRow?.track_weight !== false,
       ...(lotLocks ? { locks: lotLocks } : {}),
     });
   }

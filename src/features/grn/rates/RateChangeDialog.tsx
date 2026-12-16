@@ -23,7 +23,7 @@ import { createAppColumnHelper, useAppTable } from '@/components/table/appTable'
 import { DialogActions, DialogBody, DialogButton, DialogCard, DialogHeading, DialogOverlay } from '@/components/DialogFrame';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { localizeDigits, t } from '@/i18n';
-import { bandText, dateText, money } from '@/features/item-pricing/rateText';
+import { bandOrFlatText, dateText, money } from '@/features/item-pricing/rateText';
 import { fontWeight, iconSize, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { ChangeFacts, RateRow } from './grnRateModel';
 
@@ -52,7 +52,12 @@ export interface RateChangeSummary {
   reach: string;
 }
 
-export function rateChangeSummary(facts: ChangeFacts, row: Pick<RateRow, 'item_name'>, customerName: string, oneTime: boolean): RateChangeSummary {
+export function rateChangeSummary(
+  facts: ChangeFacts,
+  row: Pick<RateRow, 'item_name' | 'track_weight' | 'packaging'>,
+  customerName: string,
+  oneTime: boolean
+): RateChangeSummary {
   const pct = (n: number) => `${localizeDigits(String(n))}%`;
   const labels: Record<RateFigureLine['key'], string> = {
     rent: t('grn.rates.confirm.rentLabel'),
@@ -78,7 +83,13 @@ export function rateChangeSummary(facts: ChangeFacts, row: Pick<RateRow, 'item_n
   if (facts.resumes) periodNotes.push(t('grn.rates.confirm.resumes', { rent: money(facts.resumes.figures.unit_price), date: dateText(facts.resumes.from) }));
 
   return {
-    subject: t('grn.rates.confirm.item', { item: row.item_name, band: bandText(facts.band.weight_min, facts.band.weight_max) }),
+    subject: t('grn.rates.confirm.item', {
+      item: row.item_name,
+      band: bandOrFlatText(facts.band.weight_min, facts.band.weight_max, {
+        trackWeight: row.track_weight,
+        packaging: row.packaging,
+      }),
+    }),
     audience: facts.scope === 'customer' ? t('grn.rates.confirm.forCustomer', { customer: customerName }) : t('grn.rates.confirm.forEveryone'),
     audienceNotes,
     figures: [

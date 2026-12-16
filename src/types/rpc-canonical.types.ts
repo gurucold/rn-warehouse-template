@@ -177,6 +177,7 @@ export interface RpcItemDetails {
   packaging: string | null;
   description: string | null;
   active: boolean;
+  track_weight?: boolean;
 }
 
 /**
@@ -351,6 +352,7 @@ export interface RpcGrnItemRate {
   item_id: string;
   item_name: string;
   weight: number;
+  track_weight?: boolean;
   source: 'invoice' | 'grn' | 'customer' | 'item' | null;
   unit_price: number | null;
   labour_rate: number | null;

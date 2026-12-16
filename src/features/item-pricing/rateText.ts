@@ -22,6 +22,23 @@ export const labourText = (amount: string, packaging?: string | null): string =>
 /** "0–40 kg" */
 export const bandText = (min: number, max: number): string => weightBandLabel(min, max);
 
+export const FLAT_BAND_MIN = 0;
+export const FLAT_BAND_MAX = 100000;
+
+export const isFlatBand = (min: number, max: number): boolean => min === FLAT_BAND_MIN && max === FLAT_BAND_MAX;
+
+export const flatPerUnitText = (packaging?: string | null): string =>
+  t('pricing.flatPerUnit', { unit: packageUnit(packaging) });
+
+export const bandOrFlatText = (
+  min: number,
+  max: number,
+  options?: { trackWeight?: boolean; packaging?: string | null; singleBand?: boolean }
+): string =>
+  options?.trackWeight === false && (options.singleBand || isFlatBand(min, max))
+    ? flatPerUnitText(options.packaging)
+    : bandText(min, max);
+
 /** A day with its year, in the digits of the language. */
 export const dateText = (isoDay: string): string => formatDate(isoDay);
 

@@ -9,6 +9,7 @@ export const pricing = {
   },
   kg: 'kg',
   weightBand: '{{min}}–{{max}} kg',
+  flatPerUnit: 'Flat per {{unit}}',
   list: {
     changeDate: 'Change date',
     backToToday: 'Back to today',

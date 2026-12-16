@@ -83,6 +83,8 @@ export interface GRNItemData {
   rack: string;
   package_mark: string;
   trl_images: GRNImageData[]; // Multiple images per item (changed from single trl_image)
+  /** Item-master metadata: false for flat per-unit items (WH-605). Never sent to the server. */
+  track_weight?: boolean;
   /** Edit only: what locks this saved line (see GRNLineLocks). Never sent to the server. */
   locks?: GRNLineLocks;
 }
@@ -104,7 +106,7 @@ export type GRNLoadSource = 'copy' | 'server' | 'heldEdit';
 /** The header and lines of an edit form as loaded: what an offline Save is compared with. */
 export interface GRNLoadedBaseline {
   header: Omit<GRNHeaderData, 'gr_images'>;
-  items: Omit<GRNItemData, 'trl_images' | 'locks'>[];
+  items: Omit<GRNItemData, 'trl_images' | 'locks' | 'track_weight'>[];
 }
 
 // Snapshot for rollback support

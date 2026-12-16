@@ -22,6 +22,8 @@ import {
   Platform,
   ActivityIndicator,
   AccessibilityInfo,
+  Pressable,
+  Switch,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,6 +51,12 @@ import type { ItemFormData, ItemValidationErrors, Item } from '@/types/item.type
 // The active state is not edited here (it is on the item page), so the form holds no `active`.
 type EditFormData = Omit<ItemFormData, 'active'>;
 
+import { backendHasFeature } from '@/config/backendFeatures';
+import { markItemRatesStale } from '@/features/item-pricing/useItemRates';
+import { todayDay } from '@/features/item-pricing/rateText';
+import { needsSwitchToFlatWarning } from '@/features/items/trackWeightWarning';
+import { listItemRates } from '@/services/item-pricing-service';
+import { packageUnit } from '@/utils/packagingWord';
 import { showAlert } from '@/utils/alert';
 import { t as tr } from '@/i18n';
 import { serverText } from '@/utils/serverText';
@@ -82,9 +90,12 @@ const ItemEditScreen: React.FC = () => {
     name: '',
     packaging: '',
     description: '',
+    track_weight: true,
   });
   const [errors, setErrors] = useState<ItemValidationErrors>({});
   const { groups, suggestions } = usePackagingWords();
+  const supportsTrackWeight = backendHasFeature('itemTrackWeight');
+  const trackWeight = supportsTrackWeight ? formData.track_weight !== false : true;
 
   // Load item data
   useEffect(() => {
@@ -107,6 +118,7 @@ const ItemEditScreen: React.FC = () => {
           name: item.name || '',
           packaging: item.packaging || '',
           description: item.description || '',
+          track_weight: item.track_weight !== false,
         });
       } else if (result.code === 'NOT_FOUND') {
         // The server answered: there is no such item. The page says so, with Go back.
@@ -125,7 +137,7 @@ const ItemEditScreen: React.FC = () => {
 
   // Field change handlers
   const handleFieldChange = useCallback(
-    (field: keyof EditFormData, value: string) => {
+    (field: keyof EditFormData, value: string | boolean) => {
       setFormData((prev) => ({ ...prev, [field]: value }));
       // Clear error when user types
       if (errors[field as keyof ItemValidationErrors]) {
@@ -176,9 +188,10 @@ const ItemEditScreen: React.FC = () => {
       // Both sides trimmed: an item stored as "Garlic " is not changed by opening it (CR-27).
       formData.name.trim() !== (originalItem.name || '').trim() ||
       formData.packaging.trim() !== (originalItem.packaging || '').trim() ||
-      formData.description.trim() !== (originalItem.description || '').trim()
+      formData.description.trim() !== (originalItem.description || '').trim() ||
+      (supportsTrackWeight && trackWeight !== (originalItem.track_weight !== false))
     );
-  }, [formData, originalItem]);
+  }, [formData, originalItem, supportsTrackWeight, trackWeight]);
 
   // Every way out asks first when something changed: the header Back, the phone's Back key, the swipe.
   const { leaveWithoutAsking } = useLeaveGuard({
@@ -188,20 +201,7 @@ const ItemEditScreen: React.FC = () => {
     blocked: saving,
   });
 
-  // Handle save
-  const handleSave = async () => {
-    // Taken first: a second tap while the first is sending does nothing.
-    if (saving) return;
-    if (validateForm() > 0) {
-      return;
-    }
-
-    // Nothing is sent from a phone that is offline.
-    if (offline) {
-      showAlert(tr('items.form.couldNotSaveTitle'), tr('items.offline.connectToSave'));
-      return;
-    }
-
+  const performSave = async () => {
     setSaving(true);
     try {
       // No p_active: the server keeps it. Packaging and description are always sent (an empty one clears it).
@@ -210,9 +210,11 @@ const ItemEditScreen: React.FC = () => {
         p_name: formData.name.trim(),
         p_packaging: normalizePackaging(formData.packaging, groups),
         p_description: formData.description.trim(),
+        ...(supportsTrackWeight ? { p_track_weight: trackWeight } : {}),
       });
 
       if (result.success) {
+        markItemRatesStale();
         leaveWithoutAsking(() => router.back());
         showToast(tr('items.form.savedToast', { name: formData.name.trim() }));
       } else if (result.code === 'DUPLICATE_NAME') {
@@ -236,6 +238,49 @@ const ItemEditScreen: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  // Handle save
+  const handleSave = async () => {
+    // Taken first: a second tap while the first is sending does nothing.
+    if (saving) return;
+    if (validateForm() > 0) {
+      return;
+    }
+
+    // Nothing is sent from a phone that is offline.
+    if (offline) {
+      showAlert(tr('items.form.couldNotSaveTitle'), tr('items.offline.connectToSave'));
+      return;
+    }
+
+    const switchingToFlat = supportsTrackWeight && originalItem?.track_weight !== false && !trackWeight;
+    if (switchingToFlat) {
+      setSaving(true);
+      try {
+        const rows = await listItemRates(id!);
+        if (needsSwitchToFlatWarning(rows, todayDay())) {
+          setSaving(false);
+          const unit = packageUnit(formData.packaging);
+          showAlert(tr('items.form.switchToFlatTitle', { unit }), tr('items.form.switchToFlatMessage', { unit }), [
+            { text: tr('common.cancel'), style: 'cancel' },
+            {
+              text: tr('items.form.saveItem'),
+              onPress: () => {
+                void performSave();
+              },
+            },
+          ]);
+          return;
+        }
+      } catch (err) {
+        setSaving(false);
+        showAlert(tr('items.form.couldNotSaveTitle'), serverText(err, tr('common.checkConnection'), { write: true, form: true }));
+        return;
+      }
+    }
+
+    await performSave();
   };
 
   // The header is the same while the item loads, so Back is always there.
@@ -364,6 +409,36 @@ const ItemEditScreen: React.FC = () => {
               }}
             />
           </View>
+
+          {supportsTrackWeight ? (
+            <Pressable
+              style={styles.switchRow}
+              onPress={() => handleFieldChange('track_weight', !trackWeight)}
+              testID="item-track-weight-switch"
+              accessibilityRole="switch"
+              accessibilityLabel={tr('items.form.trackWeight')}
+              accessibilityHint={tr('items.form.trackWeightHint')}
+              accessibilityState={{ checked: trackWeight }}
+            >
+              <View style={styles.switchLabel}>
+                <Text style={styles.switchTitle}>{tr('items.form.trackWeight')}</Text>
+                <Text style={styles.switchDescription}>
+                  {tr(trackWeight ? 'items.form.trackWeightOn' : 'items.form.trackWeightOff', {
+                    unit: packageUnit(formData.packaging),
+                  })}
+                </Text>
+              </View>
+              <Switch
+                value={trackWeight}
+                onValueChange={(value) => handleFieldChange('track_weight', value)}
+                trackColor={{ false: t.control.trackOff, true: t.brand.fill }}
+                thumbColor={t.control.thumb}
+                ios_backgroundColor={t.control.trackOff}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+            </Pressable>
+          ) : null}
         </ScrollView>
 
         {/* Under the form, not floating over it (style guide §14.4) */}
@@ -441,6 +516,29 @@ const makeStyles = (t: ThemeTokens) => ({
     borderRadius: radius.card,
     padding: space.lg,
     ...t.shadow[2],
+  },
+  switchRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    minHeight: layout.rowMinHeight,
+    borderRadius: radius.card,
+    padding: space.lg,
+    backgroundColor: t.surface.card,
+    ...t.shadow[2],
+  },
+  switchLabel: {
+    flex: 1,
+    marginRight: space.lg,
+  },
+  switchTitle: {
+    ...typography.body,
+    color: t.text.primary,
+  },
+  switchDescription: {
+    ...typography.footnote,
+    marginTop: space.xxs,
+    color: t.text.secondary,
   },
 });
 

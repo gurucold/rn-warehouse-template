@@ -58,8 +58,11 @@ export default function ItemPage() {
   const [busy, setBusy] = useState(false);
   const currentId = useRef(id);
   const deleting = useRef(false);
-  currentId.current = id;
   const pricingTab = useRef<PricingTabHandle>(null);
+
+  useEffect(() => {
+    currentId.current = id;
+  }, [id]);
 
   useEffect(() => {
     if (!isFocused || !id) return;
@@ -92,7 +95,7 @@ export default function ItemPage() {
   }, [id, isFocused, attempt]);
 
   // Another item's page never shows the last one's details.
-  const shown = item && item.id === id ? item : null;
+  const shown = item?.id === id ? item : null;
 
   const setActive = useCallback(
     async (active: boolean) => {
@@ -118,6 +121,7 @@ export default function ItemPage() {
                 name: shown.name,
                 packaging: shown.packaging ?? null,
                 description: shown.description ?? null,
+                track_weight: shown.track_weight !== false,
               },
               active,
               rateSource: result.rateSource,
@@ -253,7 +257,16 @@ export default function ItemPage() {
         <ItemOverviewTab item={shown} busy={busy} onToggleActive={onToggleActive} onDelete={onDelete} />
       )}
 
-      {shown && activeTab === 'pricing' && <ItemPricingTab ref={pricingTab} itemId={shown.id} itemName={shown.name} packaging={shown.packaging} active={shown.active} />}
+      {shown && activeTab === 'pricing' && (
+        <ItemPricingTab
+          ref={pricingTab}
+          itemId={shown.id}
+          itemName={shown.name}
+          packaging={shown.packaging}
+          active={shown.active}
+          trackWeight={shown.track_weight !== false}
+        />
+      )}
     </View>
   );
 }

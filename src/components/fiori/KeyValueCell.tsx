@@ -38,6 +38,7 @@ interface KeyValueCellProps {
   /** A node shown in the value position (a StatusTag); `value` is still what a screen reader says. */
   valueAccessory?: React.ReactNode;
   showDivider?: boolean;
+  testID?: string;
 }
 
 export const KeyValueCell: React.FC<KeyValueCellProps> = ({
@@ -52,13 +53,14 @@ export const KeyValueCell: React.FC<KeyValueCellProps> = ({
   valueSuffix,
   valueAccessory,
   showDivider = false,
+  testID,
 }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const { fontScale } = useWindowDimensions();
   const isStacked = layout === 'stacked' || fontScale > STACK_FONT_SCALE;
-  const formattedValue = `${valuePrefix || ''}${value}${valueSuffix || ''}`;
-  const spokenText = spokenValue !== undefined ? `${valuePrefix || ''}${spokenValue}${valueSuffix || ''}` : formattedValue;
+  const formattedValue = `${valuePrefix ?? ''}${value}${valueSuffix ?? ''}`;
+  const spokenText = spokenValue !== undefined ? `${valuePrefix ?? ''}${spokenValue}${valueSuffix ?? ''}` : formattedValue;
   const isPressable = actionable && !!onPress;
 
   const renderContent = (pressed: boolean) => (
@@ -94,6 +96,7 @@ export const KeyValueCell: React.FC<KeyValueCellProps> = ({
     <>
       {isPressable ? (
         <Pressable
+          testID={testID}
           onPress={onPress}
           accessibilityRole="button"
           accessibilityLabel={`${keyLabel}, ${spokenText}`}
@@ -101,7 +104,7 @@ export const KeyValueCell: React.FC<KeyValueCellProps> = ({
           {({ pressed }) => renderContent(pressed)}
         </Pressable>
       ) : (
-        <View accessible accessibilityLabel={`${keyLabel}, ${spokenText}`}>
+        <View testID={testID} accessible accessibilityLabel={`${keyLabel}, ${spokenText}`}>
           {renderContent(false)}
         </View>
       )}
@@ -112,7 +115,7 @@ export const KeyValueCell: React.FC<KeyValueCellProps> = ({
 
 // Key Value Group for displaying multiple key-value pairs
 interface KeyValueGroupProps {
-  items: Array<{
+  items: {
     key: string;
     value: string | number;
     spokenValue?: string;
@@ -121,7 +124,7 @@ interface KeyValueGroupProps {
     onPress?: () => void;
     valuePrefix?: string;
     valueSuffix?: string;
-  }>;
+  }[];
   showDividers?: boolean;
   layout?: KeyValueLayout;
 }
