@@ -24,10 +24,10 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { StatusTag } from '@/components/ui';
-import { formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
+import { formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { formatPackages } from '@/utils/packagingWord';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
-import { t as tr } from '@/i18n';
+import { formatIdentifier, t as tr } from '@/i18n';
 import {
   DotLine,
   ONE_LINE,
@@ -47,7 +47,6 @@ import { HeldLotNote } from '@/features/unsent/HeldLotNote';
 import { useHeldLotNote } from '@/features/unsent/useHeldLotNote';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
-import { QuickChangeButton } from '@/features/quick-change/QuickChangeButton';
 import { PullableState } from '@/components/common/documentRefresh';
 
 // ============================================================================
@@ -99,14 +98,81 @@ const makeStyles = (t: ThemeTokens) => ({
     marginTop: space.xs,
   },
   /** A detail under an open row: its icon centred under the chevron, its text under the item name. */
-  detailLine: {
+  group: {
+    gap: space.md,
+  },
+  groupHeading: {
+    ...typography.caption1,
+    fontWeight: fontWeight.semibold,
+    color: t.text.secondary,
+    textTransform: 'uppercase' as const,
+    marginBottom: space.xs,
+  },
+  headingRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+  },
+  changeLink: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: space.xxs,
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    paddingHorizontal: space.xs,
+    borderRadius: radius.button,
+  },
+  sumRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-end' as const,
+  },
+  sumCell: {
+    flex: 1,
+    alignItems: 'flex-end' as const,
+  },
+  sumOperator: {
+    ...typography.subhead,
+    color: t.text.secondary,
+    paddingHorizontal: space.xs,
+  },
+  sumLabel: {
+    ...typography.caption1,
+    color: t.text.secondary,
+  },
+  sumValue: {
+    ...typography.subhead,
+    fontWeight: fontWeight.semibold,
+    fontVariant: ['tabular-nums' as const],
+    color: t.text.primary,
+  },
+  stackedRow: {
+    flexDirection: 'row' as const,
+    justifyContent: 'space-between' as const,
+    alignItems: 'baseline' as const,
     gap: space.sm,
   },
-  detailIcon: {
-    width: iconSize.md,
-    textAlign: 'center' as const,
+  stackedTotal: {
+    borderTopWidth: 1,
+    borderTopColor: t.border.divider,
+    paddingTop: space.xs,
+  },
+  grid: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    rowGap: space.sm,
+  },
+  gridCell: {
+    flexBasis: '50%' as const,
+    flexGrow: 1,
+    paddingRight: space.sm,
+  },
+  gridCellOne: {
+    flexBasis: '100%' as const,
+  },
+  gridValue: {
+    ...typography.subhead,
+    color: t.text.primary,
   },
   action: {
     alignSelf: 'flex-start' as const,
@@ -115,17 +181,7 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.xs,
     minHeight: touchTarget,
     paddingHorizontal: space.sm,
-    // The text lines up with the details above.
-    marginLeft: iconSize.md,
     borderRadius: radius.button,
-  },
-  quickChange: {
-    alignSelf: 'flex-start' as const,
-    // Starts where "View dispatches" and the details above start.
-    marginLeft: iconSize.md,
-  },
-  quickChangeButton: {
-    paddingHorizontal: space.sm,
   },
   actionPressed: {
     backgroundColor: t.brand.subtle,
@@ -136,7 +192,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   // The reason lines up with the button's text.
   needsLine: {
-    marginLeft: iconSize.md + space.sm,
+    marginLeft: space.sm,
   },
   actionText: {
     ...typography.subhead,
@@ -248,7 +304,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           meta: { width: 'grow' },
           cell: (info) => {
             const item = info.row.original;
-            const details = lotLine(item);
             const status = getGRNStockStatus(item.stock, item.qty);
             // The In stock column already says "in stock" and "0"; only Low stock, which a number alone
             // does not show, gets a tag (a long "Fully dispatched" tag was cut at font scale 1.3).
@@ -257,7 +312,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
             return (
               <>
                 <Text style={removed ? [styles.primary, { color: t.text.secondary }] : styles.primary}>{item.item_name}</Text>
-                {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
                 {stacked ? <Text style={styles.secondary}>{nb(tr('grn.stock.receivedCount', { quantity: formatNumber(item.qty) }))}</Text> : null}
                 {tag ? (
                   <View style={own.tag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
@@ -343,42 +397,114 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   const detail = (item: GRNItem) => {
     const dispatched = dispatchedOf(item);
+    const level = getGRNStockStatus(item.stock, item.qty);
+    const stockColor = level ? t.status[level.status].text : t.text.primary;
+    const received = formatPackages(item.qty, item.packaging);
+    const dispatchedText = formatPackages(dispatched, item.packaging);
+    const inStock = formatPackages(item.stock, item.packaging);
+    const sumCells = [
+      { key: 'received', label: tr('grn.stock.received'), value: received, color: undefined },
+      { key: 'dispatched', label: tr('grn.stock.dispatched'), value: dispatchedText, color: undefined },
+      { key: 'stock', label: tr('grn.stock.inStock'), value: inStock, color: stockColor },
+    ];
+    const weightEach = shownWeight(item.weight, item.track_weight);
+    const storage: { key: string; label: string; value: string }[] = [
+      { key: 'rack', label: tr('common.rack'), value: item.rack ?? '' },
+      { key: 'mark', label: tr('grn.item.mark'), value: item.package_mark ?? '' },
+      { key: 'packaging', label: tr('common.packaging'), value: item.packaging ?? '' },
+      {
+        key: 'weight',
+        label: tr('common.weightEach'),
+        value: formatWeightEach(Number(weightEach)) ? formatWeight(Number(weightEach), 2) : '',
+      },
+    ].filter((entry) => entry.value.trim() !== '');
+    const dispatchCount = item.dispatch_summary?.dispatch_count;
+    const viewText =
+      typeof dispatchCount === 'number' && dispatchCount > 0
+        ? tr('grn.detailsTable.viewDispatchesCount', { dispatches: tr('grn.detailsTable.dispatchCount', { count: dispatchCount }) })
+        : tr('grn.detailsTable.viewDispatches');
+    const oneColumn = screen.scale >= 1.5;
     return (
-      <>
-        <View style={own.detailLine}>
-          <Icon name="truck-delivery-outline" size={iconSize.sm} color={t.icon.secondary} style={own.detailIcon} />
-          <Text style={styles.secondary}>{tr('grn.detailsTable.dispatchedBags', { bags: formatPackages(dispatched, item.packaging) })}</Text>
+      <View style={own.group}>
+        <View
+          accessible
+          accessibilityLabel={tr('grn.detailsTable.stockGroupLabel', { received, dispatched: dispatchedText, stock: inStock })}
+          testID={`grn-item-stock-${item.id}`}
+        >
+          <Text style={own.groupHeading} accessibilityRole="header">{tr('grn.detailsTable.stockTitle')}</Text>
+          {stacked || oneColumn ? (
+            <View style={own.group}>
+              {sumCells.map((cell) => (
+                <View key={cell.key} style={[own.stackedRow, cell.key === 'stock' && own.stackedTotal]}>
+                  <Text style={own.sumLabel}>{cell.label}</Text>
+                  <Text style={[own.sumValue, cell.color ? { color: cell.color } : null]}>{nb(cell.value)}</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={own.sumRow}>
+              {sumCells.map((cell, index) => (
+                <React.Fragment key={cell.key}>
+                  {index > 0 ? (
+                    <Text style={own.sumOperator} importantForAccessibility="no" accessibilityElementsHidden>
+                      {index === 1 ? '\u2212' : '='}
+                    </Text>
+                  ) : null}
+                  <View style={own.sumCell}>
+                    <Text style={own.sumLabel}>{cell.label}</Text>
+                    <Text style={[own.sumValue, cell.color ? { color: cell.color } : null]}>{nb(cell.value)}</Text>
+                  </View>
+                </React.Fragment>
+              ))}
+            </View>
+          )}
         </View>
-        {item.rack ? (
-          <View style={own.detailLine}>
-            <Icon name="view-grid-outline" size={iconSize.sm} color={t.icon.secondary} style={own.detailIcon} />
-            <Text style={styles.secondary} accessibilityLabel={tr('grn.item.rackWithValue', { rack: item.rack })}>{tr('grn.item.rackWithValue', { rack: item.rack })}</Text>
-          </View>
-        ) : null}
-        {item.packaging ? (
-          <View style={own.detailLine}>
-            <Icon name="package-variant-closed" size={iconSize.sm} color={t.icon.secondary} style={own.detailIcon} />
-            <Text style={styles.secondary}>{tr('grn.detailsTable.packaging', { packaging: item.packaging })}</Text>
-          </View>
-        ) : null}
-        {onQuickChange ? (
-          <View style={own.quickChange}>
-            <QuickChangeButton item={item.item_name ?? ''} grn={grnNumber} onPress={() => onQuickChange(item)} style={own.quickChangeButton} testID={`grn-lot-quick-change-${item.id}`} />
+        {storage.length > 0 || onQuickChange ? (
+          <View>
+            <View style={own.headingRow}>
+              <Text style={own.groupHeading} accessibilityRole="header">{tr('grn.detailsTable.storageTitle')}</Text>
+              {onQuickChange ? (
+                <Pressable
+                  onPress={() => onQuickChange(item)}
+                  style={({ pressed }) => [own.changeLink, pressed && own.actionPressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('offline.quickChange.actionLabel', { item: item.item_name ?? '', grn: formatIdentifier(grnNumber) })}
+                  testID={`grn-lot-quick-change-${item.id}`}
+                >
+                  <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />
+                  <Text style={own.actionText}>{tr('common.change')}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {storage.length > 0 ? (
+              <View
+                style={own.grid}
+                accessible
+                accessibilityLabel={[tr('grn.detailsTable.storageTitle') + ':', storage.map((entry) => `${entry.label} ${entry.value}`).join(', ')].join(' ')}
+              >
+                {storage.map((entry) => (
+                  <View key={entry.key} style={[own.gridCell, oneColumn && own.gridCellOne]}>
+                    <Text style={own.sumLabel}>{entry.label}</Text>
+                    <Text style={own.gridValue}>{entry.value}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </View>
         ) : null}
         {dispatched > 0 && onViewItemDispatches ? (
-          <>
+          <View>
             <Pressable
               onPress={() => onViewItemDispatches(item)}
               disabled={needsConnection}
               style={({ pressed }) => [own.action, pressed && !needsConnection && own.actionPressed, needsConnection && own.actionOff]}
               accessibilityRole="button"
-              accessibilityLabel={needsConnection ? needsConnectionLabel(tr('grn.detailsTable.viewDispatches')) : tr('grn.detailsTable.viewDispatches')}
+              accessibilityLabel={needsConnection ? needsConnectionLabel(viewText) : viewText}
               accessibilityHint={tr('grn.detailsTable.viewDispatchesHint')}
               accessibilityState={{ disabled: needsConnection }}
               testID={`grn-item-dispatches-${item.id}`}
             >
-              <Text style={own.actionText}>{tr('grn.detailsTable.viewDispatches')}</Text>
+              <Text style={own.actionText}>{viewText}</Text>
               <Icon name="chevron-right" size={iconSize.md} color={t.brand.tint} />
             </Pressable>
             {needsConnection ? (
@@ -386,9 +512,9 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
                 <NeedsConnectionLine testID={`grn-item-dispatches-needs-connection-${item.id}`} text={tr('components.offlineRead.needsConnection')} />
               </View>
             ) : null}
-          </>
+          </View>
         ) : null}
-      </>
+      </View>
     );
   };
 

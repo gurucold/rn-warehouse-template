@@ -151,6 +151,7 @@ in Gujarati script; **English** = left in English letters.
 | Rates and invoices (section) | દર અને ઇન્વૉઇસ | translate | Draft (WH-431) |
 | Numbers and forms (section) | નંબર અને ફૉર્મ | Gujarati letters | Draft (WH-431) |
 | Legal (section) | કાનૂની | translate | Draft (WH-431) |
+| Storage (section, GRN item) | સંગ્રહ | translate | Draft (WH-611) |
 | Language | ભાષા | translate | Checked |
 | Sign in, Sign out | લૉગિન કરો, લૉગઆઉટ કરો (no word "સેશન" in messages) | Gujarati letters | Owner's choice (wording review); લૉગઆઉટ follows from it |
 | Mobile number | મોબાઇલ નંબર | Gujarati letters | Checked |
