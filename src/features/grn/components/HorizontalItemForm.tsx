@@ -479,7 +479,8 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         );
 
         // What the keyboard strip shows (Design 2.2): the matching items while Item has the cursor and something is
-        // typed, the Floor or Chamber buttons while Rack has it, else nothing. A locked field has no strip.
+        // typed, a "Next" button while Quantity or Weight each has focus, the Floor or Chamber buttons while Rack has
+        // it, else nothing. A locked field has no strip.
         let stripContent: ReactNode = null;
         if (!blockedNotice && itemStrip.active && !isItemLocked) {
             stripContent = (
@@ -569,6 +570,28 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 <Icon name="chevron-right" size={iconSize.sm} color={t.brand.onFill} />
                             </Pressable>
                         </View>
+                    }
+                />
+            );
+        } else if (
+            !blockedNotice &&
+            ((focusedField === 'qty' && !isQtyLocked) || (focusedField === 'weight' && !isWeightLocked))
+        ) {
+            const currentField = focusedField;
+            stripContent = (
+                <KeyboardStrip
+                    testID="grn-keyboard-strip"
+                    trailing={
+                        <Pressable
+                            style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
+                            onPress={() => focusNext(currentField)}
+                            accessibilityRole="button"
+                            accessibilityLabel={tr('common.next')}
+                            testID="grn-strip-next"
+                        >
+                            <Text style={styles.stripNextText}>{tr('common.next')}</Text>
+                            <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
+                        </Pressable>
                     }
                 />
             );
@@ -810,7 +833,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
                                 {...NO_SUGGESTIONS}
-                                returnKeyType="next"
+                                returnKeyType={Platform.OS === 'ios' ? 'default' : 'next'}
                                 onSubmitEditing={() => focusNext('qty')}
                                 submitBehavior="submit"
                                 onFocus={() => {
@@ -874,7 +897,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
                                 {...NO_SUGGESTIONS}
-                                returnKeyType="next"
+                                returnKeyType={Platform.OS === 'ios' ? 'default' : 'next'}
                                 onSubmitEditing={() => focusNext('weight')}
                                 submitBehavior="submit"
                                 onFocus={() => {
@@ -1403,6 +1426,24 @@ const makeStyles = (t: ThemeTokens) => ({
     stripMessage: {
         ...typography.footnote,
         color: t.text.secondary,
+    },
+    stripNext: {
+        flexDirection: 'row' as const,
+        minHeight: touchTarget,
+        minWidth: touchTarget,
+        paddingHorizontal: space.lg,
+        borderRadius: radius.button,
+        backgroundColor: t.brand.fill,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+    },
+    stripNextPressed: {
+        backgroundColor: t.brand.fillPressed,
+    },
+    stripNextText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.onFill,
     },
     addItemText: {
         color: t.brand.tint,
