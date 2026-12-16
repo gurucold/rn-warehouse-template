@@ -12,8 +12,9 @@
  * Signed-in only: routeAccess sends a signed-out visitor to sign-in.
  */
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { HeaderBackButton } from '@/components/ui/HeaderBackButton';
@@ -25,7 +26,7 @@ import { getActiveOperatorServer } from '@/config/operatorServer';
 import { isCentralLoginConfigured } from '@/config/envConfig';
 import { useAppSelector } from '@/store/hooks';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { formatIdentifier, t, type TranslationKey } from '@/i18n';
+import { formatIdentifier, localizeDigits, t, type TranslationKey } from '@/i18n';
 import { roleLabel } from '@/utils/roleLabel';
 import {
   fontWeight,
@@ -43,8 +44,20 @@ const ROLES: { role: string; description: TranslationKey }[] = [
   { role: 'customer', description: 'users.roleDescription.customer' },
 ];
 
+/**
+ * The minimum-phone line. On iOS the version is the build's own deployment target (`expo.ios.deploymentTarget` in
+ * app.json, the single source), shown in the app's digits; with no target in the config the line is left out
+ * rather than guessed.
+ */
+function minimumPhoneLine(): string | null {
+  if (Platform.OS !== 'ios') return t('settings.help.minimumPhone');
+  const target = Constants.expoConfig?.ios?.deploymentTarget;
+  return target ? t('settings.help.minimumPhoneIos', { version: localizeDigits(target) }) : null;
+}
+
 export default function HelpScreen() {
   const insets = useSafeAreaInsets();
+  const minimumPhone = minimumPhoneLine();
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
   const ownRole = useAppSelector((state) => state.auth.userProfile?.role);
@@ -106,7 +119,7 @@ export default function HelpScreen() {
                 )}
               </>
             )}
-            <Text style={styles.secondary}>{t('settings.help.minimumPhone')}</Text>
+            {minimumPhone ? <Text style={styles.secondary}>{minimumPhone}</Text> : null}
           </View>
         </Section>
 

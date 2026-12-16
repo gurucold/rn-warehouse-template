@@ -9,6 +9,7 @@
     "backgroundColor": "#11222c",
     "scheme": "warehousemanager",
     "ios": {
+      "deploymentTarget": "16.4",
       "bundleIdentifier": "com.example.warehousemanager",
       "buildNumber": "1",
       "supportsTablet": false,
