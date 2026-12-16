@@ -101,6 +101,16 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
 
   // Input refs
   const registrationInputRef = useRef<GhostTextInputRef>(null);
+  const senderFocusFrameRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (senderFocusFrameRef.current !== null) {
+        cancelAnimationFrame(senderFocusFrameRef.current);
+        senderFocusFrameRef.current = null;
+      }
+    };
+  }, []);
 
   // What is locked on the lines (get_grn_edit_state): dispatched lines keep quantity, item and packing, and lines on an
   // invoice also their weight. A line without locks (an older server) is dispatched while its stock differs from its quantity.
@@ -165,11 +175,15 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
       customer_id: customer.id,
       customer_name: customer.name,
     });
-    // Dismiss keyboard and focus registration input
-    Keyboard.dismiss();
-    setTimeout(() => {
+    // Hand focus straight to Vehicle registration while the sheet closes with keepKeyboardOnSelect
+    registrationInputRef.current?.focus();
+    if (senderFocusFrameRef.current !== null) {
+      cancelAnimationFrame(senderFocusFrameRef.current);
+    }
+    senderFocusFrameRef.current = requestAnimationFrame(() => {
+      senderFocusFrameRef.current = null;
       registrationInputRef.current?.focus();
-    }, 100);
+    });
   };
 
   // Navigation - simplified with hook
@@ -245,6 +259,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             ref={senderBottomSheetRef}
             onSelect={handleSenderSelect}
             title={tr('grn.pickers.senderTitle')}
+            keepKeyboardOnSelect
           />
 
           <CustomerSearchBottomSheet

@@ -91,6 +91,8 @@ export interface CustomerSearchBottomSheetProps {
      * still go out). Left off, as in the GRN pickers, they stay hidden.
      */
     includeInactive?: boolean;
+    /** Keep the keyboard open when a row is selected because the caller immediately transfers focus to the next input. */
+    keepKeyboardOnSelect?: boolean;
 }
 
 export interface CustomerSearchBottomSheetRef {
@@ -99,7 +101,7 @@ export interface CustomerSearchBottomSheetRef {
 }
 
 export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef, CustomerSearchBottomSheetProps>(
-    ({ onSelect, title = tr('customers.search.title'), includeInactive = false }, ref) => {
+    ({ onSelect, title = tr('customers.search.title'), includeInactive = false, keepKeyboardOnSelect = false }, ref) => {
         const bottomSheetRef = useRef<BottomSheet>(null);
         const searchInputRef = useRef<{ focus: () => void; blur: () => void } | null>(null);
         const insets = useSafeAreaInsets();
@@ -119,11 +121,13 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         // Set when the sheet is asked to close (or has closed); only a deliberate open() clears it. While it is set, an index of
         // 0 or more (the sheet re-snapping when the keyboard hides) neither marks the sheet open nor gives the search the cursor.
         const closing = useRef(false);
+        const keepKeyboardDuringClose = useRef(false);
         // Close: the search lets go of the cursor and the keyboard goes first, then the sheet is force closed. `forceClose` makes the
         // library ignore every re-evaluation that is not the user's while it runs: the keyboard hiding, or the screen resizing with it
         // (a tab screen does), cannot snap the sheet back to a snap point and interrupt the close, so one tap is enough.
         const closeSheet = useCallback(() => {
             closing.current = true;
+            keepKeyboardDuringClose.current = false;
             searchInputRef.current?.blur();
             Keyboard.dismiss();
             bottomSheetRef.current?.forceClose();
@@ -183,6 +187,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 resetSearch();
                 void loadRecentCustomers();
                 closing.current = false;
+                keepKeyboardDuringClose.current = false;
                 bottomSheetRef.current?.expand();
             },
             close: () => {
@@ -221,18 +226,30 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             const city = 'city' in customer ? customer.city : undefined;
             const mobile = 'mobile' in customer ? customer.mobile : undefined;
             await RecentCustomersService.addRecentCustomer(customer.value, customer.label, detail, userId);
+            if (keepKeyboardOnSelect) {
+                closing.current = true;
+                keepKeyboardDuringClose.current = true;
+                resetSearch();
+                onSelect({ id: customer.value, name: customer.label, address: detail, city, mobile });
+                bottomSheetRef.current?.forceClose();
+                return;
+            }
             closeSheet();
             resetSearch();
             onSelect({ id: customer.value, name: customer.label, address: detail, city, mobile });
-        }, [onSelect, userId, closeSheet, resetSearch]);
+        }, [onSelect, userId, closeSheet, resetSearch, keepKeyboardOnSelect]);
 
         // The sheet reports its index. Index -1 means it is closed (by Close, the backdrop, a pull down or a pick): the
-        // keyboard goes with it. An index of 0 or more after a close was asked for is the sheet re-snapping when the keyboard
-        // hides: it is closed again, not marked open, so it cannot come back on screen.
+        // keyboard goes with it (unless keepKeyboardOnSelect handed focus off). An index of 0 or more after a close was asked
+        // for is the sheet re-snapping when the keyboard hides: it is closed again, not marked open, so it cannot come back on screen.
         const handleSheetChange = useCallback((index: number) => {
             if (index < 0) {
                 closing.current = true;
-                Keyboard.dismiss();
+                const keepKeyboard = keepKeyboardDuringClose.current;
+                keepKeyboardDuringClose.current = false;
+                if (!keepKeyboard) {
+                    Keyboard.dismiss();
+                }
                 setIsOpen(false);
             } else if (closing.current) {
                 bottomSheetRef.current?.forceClose();
