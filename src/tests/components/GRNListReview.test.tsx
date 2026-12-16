@@ -161,6 +161,9 @@ const textOf = (node: Host) =>
 // What is drawn on screen, and (for a negative or a count) everything mounted, hidden or not.
 const texts = () => screen.queryAllByText(/^/).map(textOf);
 const allTexts = () => screen.queryAllByText(/^/, anywhere).map(textOf);
+// The toggle's words and its count badge (the badge is hidden from a screen reader, so it is read with hidden elements included).
+const toggleParts = (n: number) => within(host(`grn-card-toggle-g${n}`)).queryAllByText(/^/, anywhere).map(textOf);
+const badges = () => screen.queryAllByTestId(/^grn-card-toggle-/).map((node) => within(node).queryAllByText(/^/, anywhere).map(textOf)[1]);
 const endReached = () => fireEvent(list(), 'endReached');
 const refresh = () => act(async () => { await list().props.refreshControl.props.onRefresh(); });
 /** The Swipeable around a card, or null when the card is not in one (read from the fiber; Testing Library shows host views only). */
@@ -322,7 +325,7 @@ describe('repeated lines on a next page (code review 2026-10-18, R1-01)', () => 
     const stockOf = (n: number) => [within(host(`grn-card-stock-g${n}`)).queryAllByText(/^/, { includeHiddenElements: true })[1].props.children].flat().join('');
     // The number left in stock (the card no longer prints "of N bags"): 20 once, not 40 if the repeat were added again.
     expect(stockOf(3)).toBe('20');
-    expect(allTexts().filter((text) => text === 'Show items (2)')).toHaveLength(1);
+    expect(badges().filter((count) => count === '2')).toHaveLength(1);
 
     await endReached();
     // Page 1 held 3 receipts, page 2 answered 2 (one a repeat): the server has counted 5.
@@ -335,7 +338,7 @@ describe('repeated lines on a next page (code review 2026-10-18, R1-01)', () => 
     await renderList();
     await endReached();
 
-    expect(allTexts().filter((text) => text === 'Show items (2)')).toHaveLength(1);
+    expect(badges().filter((count) => count === '2')).toHaveLength(1);
     expect(jest.mocked(getAllGRNItems).mock.calls.length).toBe(2);
   });
 });
@@ -451,7 +454,7 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1, 3)) as never);
     await renderList();
 
-    expect(texts()).toContain('Show items (3)');
+    expect(toggleParts(1)).toEqual(['Show items', '3']);
     expect(allTexts()).not.toContain('3 items');
     absent('grn-card-filtered-note-g1');
     expect(card(1)?.props.accessibilityLabel).not.toContain('Only the items that match');
@@ -463,7 +466,8 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
     await renderList();
 
     // The count of matching lines is in each toggle; no pill with it in the header.
-    expect(texts()).toEqual(expect.arrayContaining(['Show items (3)', 'Show items (1)']));
+    expect(toggleParts(1)).toEqual(['Show items', '3']);
+    expect(toggleParts(2)).toEqual(['Show items', '1']);
     expect(allTexts()).not.toEqual(expect.arrayContaining(['3 matching items']));
     expect(allTexts()).not.toContain('3 items');
     expect(allTexts().filter((text) => text === 'Only the items that match the filters are shown.')).toHaveLength(2);
@@ -476,7 +480,7 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1, 3)) as never);
     await renderList();
 
-    expect(texts()).toContain('Show items (3)');
+    expect(toggleParts(1)).toEqual(['Show items', '3']);
     expect(allTexts()).not.toContain('3 items');
     absent('grn-card-filtered-note-g1');
   });
@@ -615,16 +619,16 @@ describe('WH-499: GRN status pill, unified Show/Hide items footer, and Reduce Mo
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1)) as never);
     await renderList();
 
-    expect(screen.getByText('Show items (1)')).toBeOnTheScreen();
+    expect(toggleParts(1)).toEqual(['Show items', '1']);
     await press(toggle(1));
-    expect(screen.getByText('Hide items')).toBeOnTheScreen();
+    expect(toggleParts(1)).toEqual(['Hide items', '1']);
     expect(screen.queryByText('Show details', { includeHiddenElements: true })).toBeNull();
 
     setLanguage('gu');
     await screen.rerender(grnListElement());
-    expect(screen.getByText('આઇટમ છુપાવો')).toBeOnTheScreen();
+    expect(toggleParts(1)).toEqual(['આઇટમ છુપાવો', '૧']);
     await press(toggle(1));
-    expect(screen.getByText('આઇટમ બતાવો (૧)')).toBeOnTheScreen();
+    expect(toggleParts(1)).toEqual(['આઇટમ બતાવો', '૧']);
   });
 
   it('respects Reduce Motion when expanding a GRN card without FadeIn', async () => {
