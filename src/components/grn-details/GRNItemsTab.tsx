@@ -282,7 +282,11 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       packaging: fit('packaging', TEXT_WIDTH, items.map((item) => or(packagingOf(item)))),
       weight: fit('weight', TEXT_WIDTH, items.map((item) => or(weightOf(item)))),
       dispatched: fit('dispatched', NUMBER_WIDTH, items.map((item) => formatNumber(dispatchedOf(item))), [formatNumber(totals.dispatched)]),
-      stock: PILL_SIDES + fit('stock', NUMBER_WIDTH, items.map((item) => formatNumber(item.stock)), [formatNumber(totals.stock)]),
+      // Only as wide as the pill (9,999 or the widest figure or total, plus its sides) or the heading and its arrow (Rework 10).
+      stock: Math.max(
+        PILL_SIDES + numberColumnWidth(screen, 0, [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))], [formatNumber(totals.stock)]),
+        numberColumnWidth(screen, 0, [], [headings.stock]) + SORT_ROOM
+      ),
     };
     return result;
   })();
