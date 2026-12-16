@@ -8,9 +8,11 @@
  * (app/central-login.tsx, with the terms tick on a first sign-in). The screens
  * own the number, the request and what happens next; this component only draws.
  */
-import React, { useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
+  AppState,
+  type AppStateStatus,
   View,
   Text,
   StyleSheet,
@@ -20,6 +22,7 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
+import * as ExpoRouter from 'expo-router';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -46,6 +49,10 @@ import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitSt
 
 /** Splits the agreement sentence at its two link placeholders, keeping them. */
 const AGREEMENT_LINKS = /(\{\{terms\}\}|\{\{privacy\}\})/;
+
+/** Read route focus when inside an Expo Router navigator; default to focused in minimal test mocks. */
+const useOptionalIsFocused: () => boolean =
+  typeof ExpoRouter.useIsFocused === 'function' ? ExpoRouter.useIsFocused : () => true;
 
 /** Ten digits, or twelve that begin with 91. */
 export const isValidMobile = (phone: string): boolean => {
@@ -128,47 +135,101 @@ export function PhoneSignInForm({
     rateLimit.secondsRemaining !== undefined && rateLimit.secondsRemaining > 0
       ? formatWaitCompact(rateLimit.secondsRemaining, countdown)
       : countdown;
+  const isScreenFocused = useOptionalIsFocused();
+  const isScreenFocusedRef = useRef(isScreenFocused);
   const termsMissing = Boolean(terms && !terms.accepted);
   const canAutoFocus = !busy && !rateLimit.isRateLimited;
   const canAutoFocusRef = useRef(canAutoFocus);
   const termsRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   const phoneInputRef = useRef<TextInputRef | null>(null);
   const refocusFrameRef = useRef<number | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevLanguageRef = useRef(language);
+  const appStateRef = useRef(AppState.currentState);
+
+  useEffect(() => {
+    isScreenFocusedRef.current = isScreenFocused;
+  }, [isScreenFocused]);
 
   useEffect(() => {
     canAutoFocusRef.current = canAutoFocus;
   }, [canAutoFocus]);
 
-  useEffect(() => {
-    if (Platform.OS !== 'ios') return undefined;
-    const timer = setTimeout(() => {
-      if (canAutoFocusRef.current) {
+  const clearScheduledFocus = useCallback(() => {
+    if (focusTimerRef.current !== null) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+  }, []);
+
+  const clearRefocusFrame = useCallback(() => {
+    if (refocusFrameRef.current !== null) {
+      cancelAnimationFrame(refocusFrameRef.current);
+      refocusFrameRef.current = null;
+    }
+  }, []);
+
+  const scheduleFocus = useCallback((delayMs: number) => {
+    clearScheduledFocus();
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null;
+      if (canAutoFocusRef.current && isScreenFocusedRef.current) {
         phoneInputRef.current?.focus();
       }
-    }, 150);
-    return () => clearTimeout(timer);
-  }, []);
+    }, delayMs);
+  }, [clearScheduledFocus]);
+
+  // Focus on mount and when returning via navigation; cancel pending focus on blur.
+  useEffect(() => {
+    if (isScreenFocused) {
+      scheduleFocus(Platform.OS === 'ios' ? 150 : 50);
+    } else {
+      clearScheduledFocus();
+      clearRefocusFrame();
+    }
+  }, [isScreenFocused, scheduleFocus, clearScheduledFocus, clearRefocusFrame]);
+
+  // Refocus after language switches (including post-LayoutAnimation settle).
+  useEffect(() => {
+    if (prevLanguageRef.current === language) return;
+    prevLanguageRef.current = language;
+    if (canAutoFocusRef.current && isScreenFocusedRef.current) {
+      phoneInputRef.current?.focus();
+      scheduleFocus(80);
+    }
+  }, [language, scheduleFocus]);
+
+  // Refocus when returning from another app or the App Switcher.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      const wasInactive = appStateRef.current !== 'active';
+      appStateRef.current = nextState;
+      if (wasInactive && nextState === 'active' && isScreenFocusedRef.current && canAutoFocusRef.current) {
+        scheduleFocus(150);
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [scheduleFocus]);
 
   useEffect(() => {
     return () => {
-      if (refocusFrameRef.current !== null) {
-        cancelAnimationFrame(refocusFrameRef.current);
-        refocusFrameRef.current = null;
-      }
+      clearScheduledFocus();
+      clearRefocusFrame();
     };
-  }, []);
+  }, [clearScheduledFocus, clearRefocusFrame]);
 
   const handleBeforeLanguageChange = () => {
-    if (!phoneInputRef.current?.isFocused()) return;
-    if (refocusFrameRef.current !== null) {
-      cancelAnimationFrame(refocusFrameRef.current);
-    }
+    clearRefocusFrame();
+    if (!canAutoFocusRef.current || !isScreenFocusedRef.current) return;
     refocusFrameRef.current = requestAnimationFrame(() => {
       refocusFrameRef.current = null;
-      if (phoneInputRef.current && !phoneInputRef.current.isFocused()) {
-        phoneInputRef.current.focus();
+      if (canAutoFocusRef.current && isScreenFocusedRef.current) {
+        phoneInputRef.current?.focus();
       }
     });
+    scheduleFocus(80);
   };
   // Tapping "Send code" goes through here.
   const submit = () => {
@@ -262,7 +323,7 @@ export function PhoneSignInForm({
                 value={groupMobileDigits(phoneNumber)}
                 onChangeText={(text) => onChangePhone(limitMobileDigits(text))}
                 editable={!busy && !rateLimit.isRateLimited}
-                autoFocus={Platform.OS !== 'ios' && canAutoFocus}
+                autoFocus={Platform.OS !== 'ios' && canAutoFocus && isScreenFocused}
                 accessibilityLabel={tr('common.mobileNumber')}
                 accessibilityHint={phoneError ?? tr('auth.login.countryCodeHint', { code: '+91' })}
                 error={phoneError ?? undefined}
