@@ -66,8 +66,9 @@ let mockSeenAtDeletion: { autoOpenSpent: boolean; soleApproved: string | null; l
  */
 let mockDeletion: 'ok' | 'refused' | 'refusedForced' | 'unknown' | 'sessionChanged' | 'logoutRejected' = 'ok';
 const rejection = (code: string, serverDeleted: boolean | null, message: string) => ({ code, serverDeleted, message });
-const dispatch = jest.fn((action: { type: string }) => ({
-  unwrap: async () => {
+// The real dispatch takes the logout thunk or a plain action; the mock reads only `.type` (the mocked thunks return `{ type }`).
+const dispatch = jest.fn((action: any) => ({
+  unwrap: async (): Promise<{ localCleared?: boolean } | undefined> => {
     if (action.type === 'test/deleteAccount') {
       // The real thunk's `logout.pending` nulls the profile FIRST; the route guard then
       // shows My facilities while the cleanup and the revocation (up to 15 s) still run.
@@ -93,6 +94,7 @@ const dispatch = jest.fn((action: { type: string }) => ({
       if (mockLogoutFails) throw new Error('logout failed');
     }
     mockEvents.push(action.type === 'test/logout' ? 'logout' : action.type);
+    return undefined;
   },
 }));
 let mockLogoutFails = false;
