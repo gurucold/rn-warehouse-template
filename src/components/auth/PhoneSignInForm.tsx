@@ -96,8 +96,9 @@ export interface PhoneSignInFormProps {
   /**
    * Shown as a tick box. "Send code" stays pressable while it is unticked: a tap sends nothing, moves the focus to the
    * box and calls `onBlocked`; `error` then shows "Tick the box above to continue." under the box (style guide §10).
+   * `locked` shows an already-accepted number's consent as auto-ticked and disabled so the button never jumps.
    */
-  terms?: { accepted: boolean; onToggle: () => void; error?: boolean; onBlocked?: () => void };
+  terms?: { accepted: boolean; locked?: boolean; onToggle: () => void; error?: boolean; onBlocked?: () => void };
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
   /** A link under the button, for another way to sign in (central sign-in: a code from the facility). */
@@ -138,6 +139,7 @@ export function PhoneSignInForm({
   const isScreenFocused = useOptionalIsFocused();
   const isScreenFocusedRef = useRef(isScreenFocused);
   const termsMissing = Boolean(terms && !terms.accepted);
+  const termsDisabled = busy || Boolean(terms?.locked);
   const canAutoFocus = !busy && !rateLimit.isRateLimited;
   const canAutoFocusRef = useRef(canAutoFocus);
   const termsRef = useRef<React.ComponentRef<typeof Pressable>>(null);
@@ -342,13 +344,13 @@ export function PhoneSignInForm({
             {terms ? (
               <Pressable
                 ref={termsRef}
-                style={styles.termsRow}
+                style={[styles.termsRow, terms.locked && styles.termsRowLocked]}
                 onPress={terms.onToggle}
-                disabled={busy}
+                disabled={termsDisabled}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: terms.accepted, disabled: busy }}
+                accessibilityState={{ checked: terms.accepted, disabled: termsDisabled }}
                 accessibilityLabel={tr('central.signIn.acceptTerms')}
-                accessibilityHint={tr('central.signIn.acceptTermsHint')}
+                accessibilityHint={terms.locked ? undefined : tr('central.signIn.acceptTermsHint')}
                 testID="accept-terms"
               >
                 <View style={[styles.checkbox, terms.accepted && styles.checkboxChecked]}>
@@ -556,6 +558,9 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.md,
     minHeight: touchTarget,
     marginBottom: space.md,
+  },
+  termsRowLocked: {
+    opacity: t.interaction.disabledOpacity,
   },
   checkbox: {
     width: space.xxl,

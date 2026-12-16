@@ -65,7 +65,8 @@ export default function CentralLoginScreen() {
   // about and it has accepted before; a number just typed therefore shows the box
   // in the very frame it appears, never a stale answer for the previous number.
   const [checked, setChecked] = useState<{ number: string; accepted: boolean } | null>(null);
-  const termsNeeded = !(checked?.number === phoneNumber && checked.accepted);
+  const alreadyAccepted = checked?.number === phoneNumber && checked.accepted;
+  const termsNeeded = !alreadyAccepted;
   const [termsAccepted, setTermsAccepted] = useState(false);
   // "Send code" was tapped with the box unticked: the line under the box says to tick it.
   const [termsError, setTermsError] = useState(false);
@@ -134,12 +135,17 @@ export default function CentralLoginScreen() {
       busy={busy}
       rateLimit={{ isRateLimited, countdown, message: rateLimitMessage, secondsRemaining: isRateLimited ? secondsRemaining : undefined }}
       onSubmit={() => { void sendCode(); }}
-      terms={termsNeeded ? {
-        accepted: termsAccepted,
-        onToggle: () => { setTermsError(false); setTermsAccepted(value => !value); },
-        error: termsError,
+      terms={{
+        accepted: alreadyAccepted || termsAccepted,
+        locked: alreadyAccepted,
+        onToggle: () => {
+          if (alreadyAccepted) return;
+          setTermsError(false);
+          setTermsAccepted(value => !value);
+        },
+        error: termsNeeded && termsError,
         onBlocked: () => setTermsError(true),
-      } : undefined}
+      }}
       onOpenTerms={() => router.push('/terms-of-service')}
       onOpenPrivacy={() => router.push('/privacy-policy')}
       banner={<>
