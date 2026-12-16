@@ -19,8 +19,9 @@
  * - Virtualized (FlatList); loading and empty states as before.
  */
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useScreenReader } from '@/hooks/useScreenReader';
@@ -93,6 +94,9 @@ const DASH = '\u2013';
 /** Every pill is as wide as this number needs (WH-608); a larger number widens only its own pill. */
 const PILL_SIZING_NUMBER = 9999;
 
+type SizerKind = 'value' | 'strong' | 'head';
+interface SizerText { kind: SizerKind; text: string }
+
 type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'dispatched' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
 const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'dispatched', 'packaging'];
@@ -118,6 +122,10 @@ const makeStyles = (t: ThemeTokens) => ({
   totalBox: { paddingHorizontal: space.sm + 1, justifyContent: 'center' as const },
   // Sets the pill's width without showing: the same text style as the number, no height (as the GRN list pill, WH-608).
   pillSizer: { height: 0, opacity: 0, overflow: 'hidden' as const, textAlign: 'right' as const },
+  // Holds the invisible measuring texts: no height, no opacity, clipped, out of the flow; each text keeps its natural width.
+  sizerHost: { position: 'absolute' as const, top: 0, left: 0, height: 0, opacity: 0, overflow: 'hidden' as const },
+  sizerBox: { flexDirection: 'row' as const, alignSelf: 'flex-start' as const, flexShrink: 0 },
+  sizerText: { flexShrink: 0 },
   // A row of the spreadsheet: the pinned Item cell, then the sideways viewport to the card's edge.
   row: {
     flexDirection: 'row' as const,
@@ -244,6 +252,12 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const needsConnection = useNeedsConnection();
   // WH-567 (Design 7.9 PQ8): a change of the person's to a lot that a supervisor holds, under the row and at the end of its label.
   const heldNote = useHeldLotNote();
+  // Real widths of the invisible measuring texts, by column, kind and text, in whole dp (Rework 15).
+  const [sizes, setSizes] = useState<Record<string, number>>({});
+  const onSize = useCallback((key: string, width: number) => {
+    const whole = Math.ceil(width);
+    setSizes((prev) => (prev[key] === whole ? prev : { ...prev, [key]: whole }));
+  }, []);
   const totals = useMemo(
     () => ({
       received: items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0),
@@ -272,6 +286,27 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // A heading wraps at word breaks (two lines), so it needs only its widest word, in bold, in the shown language (Rework 14).
   const headingWord = (id: ColumnId) =>
     Math.max(0, ...headings[id].split(/\s+/).filter(Boolean).map((word) => numberColumnWidth(screen, 0, [], [word])));
+  const or = (text: string | null) => text ?? DASH;
+  const words = (id: ColumnId): SizerText[] => headings[id].split(/\s+/).filter(Boolean).map((text) => ({ kind: 'head', text }));
+  const distinct = (kind: SizerKind, texts: readonly string[]): SizerText[] => Array.from(new Set(texts)).map((text) => ({ kind, text }));
+  // What each sideways column must hold: its distinct values, the bold total, and each heading word (bold) - measured, not estimated.
+  const candidates: Record<ColumnId, SizerText[]> = {
+    item: [],
+    received: [],
+    rack: [...distinct('value', items.map((item) => or(rackOf(item)))), ...words('rack')],
+    packaging: [...distinct('value', items.map((item) => or(packagingOf(item)))), ...words('packaging')],
+    weight: [...distinct('value', items.map((item) => or(weightOf(item)))), ...words('weight')],
+    dispatched: [...distinct('value', items.map((item) => formatNumber(dispatchedOf(item)))), ...distinct('strong', [formatNumber(totals.dispatched)]), ...words('dispatched')],
+    stock: [...distinct('value', [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))]), ...distinct('strong', [formatNumber(totals.stock)]), ...words('stock')],
+  };
+  const sizerKey = (id: ColumnId, c: SizerText) => `${id}|${c.kind}|${c.text}`;
+  // The measured width of a column, or null until every one of its texts has been measured (then the estimate stands).
+  const measured = (id: ColumnId, side: number, room: number): number | null => {
+    const got = candidates[id].map((c) => sizes[sizerKey(id, c)]);
+    if (got.length === 0 || got.some((w) => w === undefined)) return null;
+    const widest = (kinds: readonly SizerKind[]) => Math.max(0, ...candidates[id].map((c, i) => (kinds.includes(c.kind) ? got[i] ?? 0 : 0)));
+    return Math.max(side + widest(['value', 'strong']), widest(['head']) + room);
+  };
   const widths = (() => {
     // The larger of the widest value (or bold total) and the bold heading, plus the arrow only where the column sorts (Rework 12).
     const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
@@ -279,16 +314,15 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         numberColumnWidth(screen, 0, values, strong),
         headingWord(id) + (id === 'rack' || id === 'dispatched' ? SORT_ROOM : 0)
       );
-    const or = (text: string | null) => text ?? DASH;
     const result: Record<ColumnId, number> = {
       item: 0,
       received: 0,
-      rack: fit('rack', items.map((item) => or(rackOf(item)))),
-      packaging: fit('packaging', items.map((item) => or(packagingOf(item)))),
-      weight: fit('weight', items.map((item) => or(weightOf(item)))),
-      dispatched: fit('dispatched', items.map((item) => formatNumber(dispatchedOf(item))), [formatNumber(totals.dispatched)]),
+      rack: measured('rack', 0, SORT_ROOM) ?? fit('rack', items.map((item) => or(rackOf(item)))),
+      packaging: measured('packaging', 0, 0) ?? fit('packaging', items.map((item) => or(packagingOf(item)))),
+      weight: measured('weight', 0, 0) ?? fit('weight', items.map((item) => or(weightOf(item)))),
+      dispatched: measured('dispatched', 0, SORT_ROOM) ?? fit('dispatched', items.map((item) => formatNumber(dispatchedOf(item))), [formatNumber(totals.dispatched)]),
       // Only as wide as the pill (9,999 or the widest figure or total, plus its sides) or the heading and its arrow (Rework 10).
-      stock: Math.max(
+      stock: measured('stock', PILL_SIDES, SORT_ROOM) ?? Math.max(
         PILL_SIDES + numberColumnWidth(screen, 0, [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))], [formatNumber(totals.stock)]),
         headingWord('stock') + SORT_ROOM
       ),
@@ -419,6 +453,19 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   const header = (
     <View style={styles.cardTop} testID="grn-items-table-heading">
+      <View style={own.sizerHost} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
+        {SCROLLING.flatMap((id) =>
+          candidates[id].map((c) => {
+            const key = sizerKey(id, c);
+            const style = c.kind === 'head' ? [grid_.headerText] : c.kind === 'strong' ? [styles.numberStrong] : id === 'stock' || id === 'dispatched' ? [styles.number] : [styles.primary];
+            return (
+              <View key={key} style={own.sizerBox} onLayout={(e: LayoutChangeEvent) => onSize(key, e.nativeEvent.layout.width)}>
+                <Text style={[...style, own.sizerText]} numberOfLines={1}>{c.text}</Text>
+              </View>
+            );
+          })
+        )}
+      </View>
       <SidewaysViewport
         scroll={scroll}
         content={content}
