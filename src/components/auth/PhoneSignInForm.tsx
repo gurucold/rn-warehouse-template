@@ -157,6 +157,9 @@ export function PhoneSignInForm({
         >
           {/* Fiori: Welcome Screen Content */}
           <View style={styles.content}>
+            {/* Language: English or Gujarati at the very top above Sign in */}
+            <LanguageSwitch style={styles.languageSwitch} />
+
             {/* Facility line: which warehouse this sign-in is for. Central sign-in has none. */}
             {facility ? (
               <View style={styles.facilityRow}>
@@ -341,9 +344,6 @@ export function PhoneSignInForm({
                 <Text style={[styles.footerText, styles.footerNote]}>{tr('auth.legal.englishOnly')}</Text>
               )}
             </View>
-
-            {/* G. Language: English or Gujarati, below everything so the form keeps its place */}
-            <LanguageSwitch style={styles.languageSwitch} />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -367,7 +367,7 @@ const makeStyles = (t: ThemeTokens) => ({
 
   scrollContent: {
     flexGrow: 1,
-    paddingTop: space.xl,
+    paddingTop: space.md,
   },
 
   // Centred form column, at most layout.maxFormWidth wide
@@ -423,7 +423,7 @@ const makeStyles = (t: ThemeTokens) => ({
 
   welcomeSection: {
     alignItems: 'center' as const,
-    marginBottom: space.xl,
+    marginBottom: space.lg,
   },
 
   welcomeTitle: {
@@ -536,6 +536,6 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 
   languageSwitch: {
-    marginTop: space.lg,
+    marginBottom: space.lg,
   },
 });
