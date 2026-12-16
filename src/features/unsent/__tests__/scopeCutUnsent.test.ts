@@ -729,7 +729,6 @@ describe('3. Holding list: GRN-only held rows and HeldStrip on GRN tab only', ()
     jest.doMock('@/features/find-goods/findGoodsGate', () => ({ useFindGoodsState: () => 'hidden' }));
     jest.doMock('@/features/find-goods/findGoodsSession', () => ({ useFindGoodsSession: () => ({ view: 'grn' }) }));
     jest.doMock('@/features/dispatch/hooks/useOpenNewDispatchForm', () => ({ useOpenNewDispatchForm: () => jest.fn() }));
-    jest.doMock('@/features/phone-copy/components/CustomerAgeStrip', () => ({ CustomerAgeStrip: () => null }));
     require('@testing-library/react-native/dist/matchers/extend-expect');
     return {
       rtl: require('@testing-library/react-native/pure') as typeof import('@testing-library/react-native/pure'),
