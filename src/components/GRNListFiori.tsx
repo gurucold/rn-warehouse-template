@@ -457,7 +457,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
     <View style={[styles.attributeStack, stackedStock && styles.attributeStackBelow]} testID={`grn-card-stock-${group.grnId}`}>
       {/* The card's own label says the stock and the level word, so the pill adds no stop for a screen reader. */}
       <View
-        style={[styles.stockPill, stackedStock && styles.stockPillBelow, { backgroundColor: t.status[valueLevel].background }]}
+        style={[styles.stockPill, stackedStock && styles.stockPillBelow, { backgroundColor: t.status[valueLevel].background, borderColor: levelColors.border }]}
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
       >

@@ -158,8 +158,9 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     alignSelf: 'flex-end' as const,
     alignItems: 'stretch' as const,
     paddingHorizontal: space.sm,
-    paddingVertical: space.xxs,
+    paddingVertical: space.sm,
     borderRadius: radius.pill,
+    borderWidth: 1,
   },
   stockPillBelow: {
     alignSelf: 'flex-start' as const,
@@ -168,7 +169,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     ...typography.headline,
     fontWeight: fontWeight.semibold,
     fontVariant: ['tabular-nums' as const],
-    textAlign: 'center' as const,
+    textAlign: 'right' as const,
   },
   // Sets the pill's width without showing (WH-608): same text style, no height.
   stockPillSizer: {
