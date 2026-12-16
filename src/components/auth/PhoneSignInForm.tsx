@@ -129,9 +129,25 @@ export function PhoneSignInForm({
       ? formatWaitCompact(rateLimit.secondsRemaining, countdown)
       : countdown;
   const termsMissing = Boolean(terms && !terms.accepted);
+  const canAutoFocus = !busy && !rateLimit.isRateLimited;
+  const canAutoFocusRef = useRef(canAutoFocus);
   const termsRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   const phoneInputRef = useRef<TextInputRef | null>(null);
   const refocusFrameRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    canAutoFocusRef.current = canAutoFocus;
+  }, [canAutoFocus]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return undefined;
+    const timer = setTimeout(() => {
+      if (canAutoFocusRef.current) {
+        phoneInputRef.current?.focus();
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -246,6 +262,7 @@ export function PhoneSignInForm({
                 value={groupMobileDigits(phoneNumber)}
                 onChangeText={(text) => onChangePhone(limitMobileDigits(text))}
                 editable={!busy && !rateLimit.isRateLimited}
+                autoFocus={Platform.OS !== 'ios' && canAutoFocus}
                 accessibilityLabel={tr('common.mobileNumber')}
                 accessibilityHint={phoneError ?? tr('auth.login.countryCodeHint', { code: '+91' })}
                 error={phoneError ?? undefined}
