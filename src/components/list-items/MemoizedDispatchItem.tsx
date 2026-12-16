@@ -17,7 +17,7 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 import { formatDate, formatSpokenDate, formatCount, formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
-import { t as translate, formatIdentifier } from '@/i18n';
+import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
 import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
@@ -29,6 +29,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
   iconSize,
   layout,
+  fontWeight,
   radius,
   singleLineText,
   space,
@@ -153,12 +154,6 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.xs,
     flexShrink: 0,
   },
-  // Vehicle + " · " + items: keeps " · " flush between them without double gap.
-  footerVehicle: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    flexWrap: 'wrap' as const,
-  },
   footerText: {
     ...typography.footnote,
     color: t.text.secondary,
@@ -223,6 +218,29 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.callout,
     color: t.brand.tint,
     flexShrink: 1,
+  },
+  // Count badge and chevron sit together at the right edge; the label is alone on the left.
+  expandTrailingGroup: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    flexShrink: 0,
+  },
+  // Same look as the plain count badge in ui/SectionHeader.
+  itemCountBadge: {
+    flexShrink: 0,
+    backgroundColor: t.brand.fill,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    minWidth: 24,
+    alignItems: 'center' as const,
+  },
+  itemCountBadgeText: {
+    ...typography.caption1,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.onFill,
+    fontVariant: ['tabular-nums' as const],
   },
 });
 
@@ -557,7 +575,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
             <HighlightedText style={styles.titleText} numberOfLines={2} text={translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) })} words={words} />
             <HighlightedText style={styles.subtitleText} numberOfLines={2} text={dispatch.customer_name ?? ''} words={words} />
 
-            {/* Footnote: date (when not under a day heading), vehicle, item count */}
+            {/* Footnote: date (when not under a day heading) and vehicle; the item count is the badge in the toggle */}
+            {showDate || dispatch.registration ? (
             <View style={styles.footerRow}>
               {showDate ? (
                 <View style={styles.footerItem}>
@@ -566,18 +585,13 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
                 </View>
               ) : null}
               {dispatch.registration ? (
-                <View style={styles.footerVehicle}>
-                  <View style={styles.footerItem}>
-                    <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
-                    <HighlightedText style={styles.footerText} text={dispatch.registration} words={words} />
-                  </View>
-                  <Text style={styles.footerText} accessible={false}>{' · '}</Text>
-                  <Text style={styles.footerText} {...singleLineText()}>{itemsLabel}</Text>
+                <View style={styles.footerItem}>
+                  <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
+                  <HighlightedText style={styles.footerText} text={dispatch.registration} words={words} />
                 </View>
-              ) : (
-                <Text style={styles.footerText} {...singleLineText()}>{itemsLabel}</Text>
-              )}
+              ) : null}
             </View>
+            ) : null}
 
             {/* Why this dispatch matched, when the match is inside the collapsed items */}
             {matched.length > 0 && !isExpanded ? (
@@ -626,11 +640,22 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
           <Text style={styles.expandButtonText}>
             {isExpanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
           </Text>
-          <Icon
-            name={isExpanded ? 'chevron-up' : 'chevron-down'}
-            size={iconSize.md}
-            color={t.brand.tint}
-          />
+          <View style={styles.expandTrailingGroup}>
+            <View
+              style={styles.itemCountBadge}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+            >
+              <Text style={styles.itemCountBadgeText} maxFontSizeMultiplier={1.6}>
+                {localizeDigits(String(totalItems))}
+              </Text>
+            </View>
+            <Icon
+              name={isExpanded ? 'chevron-up' : 'chevron-down'}
+              size={iconSize.md}
+              color={t.brand.tint}
+            />
+          </View>
         </Pressable>
       )}
     </View>
