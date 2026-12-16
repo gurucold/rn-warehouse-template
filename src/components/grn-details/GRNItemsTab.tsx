@@ -1,9 +1,9 @@
 /**
  * GRNItemsTab - the GRN's lots as a read-only spreadsheet that scrolls sideways (docs/STYLE_GUIDE.md 13.7, WH-611 rework 2)
  *
- * | Item (pinned) Received | Rack | Packaging | Weight each | Dispatched | In stock |
+ * | Item (pinned) Received | In stock | Rack | Weight each | Packaging |
  * | Mark                   |      |           |             |            |          |
- * | Potatoes      1,200  > | A-12 | Bag       | 50 kg       |        600 |    [600] |
+ * | Potatoes      1,200  > |    [600] | A-12 | 50 kg       | Bag       |
  * | PM                     |
  *
  * - One row per GRN line (lot), in the server's order (line ids are time-based: the order of entry). Every fact of the lot
@@ -13,7 +13,7 @@
  *   invoice line table's `SidewaysViewport`). The columns never stack, whatever the text size or width.
  * - Nothing opens in place. A row with dispatches shows a chevron in the Item cell and opens that lot's dispatches
  *   (online only); a row with none is not pressable.
- * - Item, Received, Rack, Dispatched and In stock sort from their headings (not sorted, ascending, descending); the
+ * - Item, Received, Rack and In stock sort from their headings (not sorted, ascending, descending); the
  *   totals stay the sums of every line.
  * - A row is one element for a screen reader, with all its facts in its label.
  * - Virtualized (FlatList); loading and empty states as before.
@@ -97,12 +97,12 @@ const PILL_SIZING_NUMBER = 9999;
 type SizerKind = 'value' | 'strong' | 'head';
 interface SizerText { kind: SizerKind; text: string }
 
-type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'dispatched' | 'stock';
+type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
-const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'dispatched', 'packaging'];
-const NUMERIC: readonly ColumnId[] = ['received', 'dispatched', 'stock'];
+const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'packaging'];
+const NUMERIC: readonly ColumnId[] = ['received', 'stock'];
 /** Columns whose values and heading sit on the right (figures); the others sit on the left (Rework 11). */
-const RIGHT_ALIGNED: readonly ColumnId[] = ['weight', 'dispatched'];
+const RIGHT_ALIGNED: readonly ColumnId[] = ['weight'];
 
 const makeStyles = (t: ThemeTokens) => ({
   // The number in a pill in the level's colours, as in the GRN list (WH-608); fill, border and number colour are set per row.
@@ -261,7 +261,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const totals = useMemo(
     () => ({
       received: items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0),
-      dispatched: items.reduce((sum, item) => sum + dispatchedOf(item), 0),
       stock: items.reduce((sum, item) => sum + (Number(item.stock) || 0), 0),
     }),
     [items]
@@ -273,7 +272,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     rack: tr('common.rack'),
     packaging: tr('common.packaging'),
     weight: tr('common.weightEach'),
-    dispatched: tr('grn.stock.dispatched'),
     stock: tr('grn.stock.inStock'),
   };
   const markHeading = tr('grn.item.mark');
@@ -296,7 +294,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     rack: [...distinct('value', items.map((item) => or(rackOf(item)))), ...words('rack')],
     packaging: [...distinct('value', items.map((item) => or(packagingOf(item)))), ...words('packaging')],
     weight: [...distinct('value', items.map((item) => or(weightOf(item)))), ...words('weight')],
-    dispatched: [...distinct('value', items.map((item) => formatNumber(dispatchedOf(item)))), ...distinct('strong', [formatNumber(totals.dispatched)]), ...words('dispatched')],
     stock: [...distinct('value', [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))]), ...distinct('strong', [formatNumber(totals.stock)]), ...words('stock')],
   };
   const sizerKey = (id: ColumnId, c: SizerText) => `${id}|${c.kind}|${c.text}`;
@@ -312,7 +309,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
       Math.max(
         numberColumnWidth(screen, 0, values, strong),
-        headingWord(id) + (id === 'rack' || id === 'dispatched' ? SORT_ROOM : 0)
+        headingWord(id) + (id === 'rack' ? SORT_ROOM : 0)
       );
     const result: Record<ColumnId, number> = {
       item: 0,
@@ -320,7 +317,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       rack: measured('rack', 0, SORT_ROOM) ?? fit('rack', items.map((item) => or(rackOf(item)))),
       packaging: measured('packaging', 0, 0) ?? fit('packaging', items.map((item) => or(packagingOf(item)))),
       weight: measured('weight', 0, 0) ?? fit('weight', items.map((item) => or(weightOf(item)))),
-      dispatched: measured('dispatched', 0, SORT_ROOM) ?? fit('dispatched', items.map((item) => formatNumber(dispatchedOf(item))), [formatNumber(totals.dispatched)]),
       // Only as wide as the pill (9,999 or the widest figure or total, plus its sides) or the heading and its arrow (Rework 10).
       stock: measured('stock', PILL_SIDES, SORT_ROOM) ?? Math.max(
         PILL_SIDES + numberColumnWidth(screen, 0, [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))], [formatNumber(totals.stock)]),
@@ -360,7 +356,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         helper.accessor((item) => item.rack ?? '', { id: 'rack', header: 'rack', enableSorting: true, sortFn: 'text' }),
         helper.accessor((item) => item.packaging ?? '', { id: 'packaging', header: 'packaging' }),
         helper.accessor((item) => Number(item.weight) || 0, { id: 'weight', header: 'weight' }),
-        helper.accessor((item) => dispatchedOf(item), { id: 'dispatched', header: 'dispatched', enableSorting: true, sortFn: 'basic' }),
         helper.accessor((item) => Number(item.stock) || 0, { id: 'stock', header: 'stock', enableSorting: true, sortFn: 'basic' }),
       ]),
     []
@@ -412,7 +407,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         item: item.item_name,
         details: parts.length > 0 ? `, ${parts.join(', ')}` : '',
         received: formatNumber(item.qty),
-        dispatched: formatNumber(dispatchedOf(item)),
         stock: formatNumber(item.stock),
       }),
       tag?.label,
@@ -457,7 +451,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         {SCROLLING.flatMap((id) =>
           candidates[id].map((c) => {
             const key = sizerKey(id, c);
-            const style = c.kind === 'head' ? [grid_.headerText] : c.kind === 'strong' ? [styles.numberStrong] : id === 'stock' || id === 'dispatched' ? [styles.number] : [styles.primary];
+            const style = c.kind === 'head' ? [grid_.headerText] : c.kind === 'strong' ? [styles.numberStrong] : id === 'stock' ? [styles.number] : [styles.primary];
             return (
               <View key={key} style={own.sizerBox} onLayout={(e: LayoutChangeEvent) => onSize(key, e.nativeEvent.layout.width)}>
                 <Text style={[...style, own.sizerText]} numberOfLines={1}>{c.text}</Text>
@@ -498,13 +492,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       </View>
     </View>
   );
-  const numberCell = (id: ColumnId, text: string, strong = false) => (
-    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id) }]}>
-      <View style={[own.lineBox, { minHeight: lineH }]}>
-        <Text style={[strong ? styles.numberStrong : styles.number, grid_.figureText]} {...ONE_LINE}>{text}</Text>
-      </View>
-    </View>
-  );
 
   // The Total of In stock: left edge at the column's left, figure right-aligned within the pill's width.
   const totalStockCell = (text: string) => (
@@ -537,7 +524,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         </View>
         {textCell('rack', rackOf(item))}
         {textCell('weight', weightOf(item), true)}
-        {numberCell('dispatched', formatNumber(dispatchedOf(item)))}
         {textCell('packaging', packagingOf(item))}
       </>
     );
@@ -605,7 +591,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         accessibilityLabel={tr('grn.detailsTable.itemsTotalLabel', {
           lines: lineCount,
           received: formatNumber(totals.received),
-          dispatched: formatNumber(totals.dispatched),
           stock: formatNumber(totals.stock),
         })}
         testID="grn-items-total"
@@ -629,8 +614,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           }
         >
           {SCROLLING.map((id) =>
-            id === 'dispatched' ? numberCell(id, formatNumber(totals.dispatched), true)
-            : id === 'stock' ? totalStockCell(formatNumber(totals.stock))
+            id === 'stock' ? totalStockCell(formatNumber(totals.stock))
             : <View key={id} style={{ width: columnBox(id) }} />
           )}
         </SidewaysViewport>
