@@ -228,12 +228,12 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     flexShrink: 1,
   },
 
-  // Label and count badge sit together on the left; the chevron stays on the right.
-  expandLabelGroup: {
+  // Count badge and chevron sit together at the right edge; the label is alone on the left.
+  expandTrailingGroup: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.sm,
-    flexShrink: 1,
+    flexShrink: 0,
   },
 
   // Same look as the plain count badge in ui/SectionHeader.

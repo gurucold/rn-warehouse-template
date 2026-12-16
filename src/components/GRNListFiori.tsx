@@ -575,10 +575,10 @@ const GRNCardFiori = memo<GRNCardProps>(({
             accessibilityState={{ expanded }}
             testID={`grn-card-toggle-${group.grnId}`}
           >
-            <View style={styles.expandLabelGroup}>
-              <Text style={styles.expandButtonText}>
-                {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
-              </Text>
+            <Text style={styles.expandButtonText}>
+              {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
+            </Text>
+            <View style={styles.expandTrailingGroup}>
               <View
                 style={styles.itemCountBadge}
                 importantForAccessibility="no-hide-descendants"
@@ -588,12 +588,12 @@ const GRNCardFiori = memo<GRNCardProps>(({
                   {localizeDigits(String(group.items.length))}
                 </Text>
               </View>
+              <Icon
+                name={expanded ? 'chevron-up' : 'chevron-down'}
+                size={iconSize.md}
+                color={t.brand.tint}
+              />
             </View>
-            <Icon
-              name={expanded ? 'chevron-up' : 'chevron-down'}
-              size={iconSize.md}
-              color={t.brand.tint}
-            />
           </Pressable>
         )}
       </View>
