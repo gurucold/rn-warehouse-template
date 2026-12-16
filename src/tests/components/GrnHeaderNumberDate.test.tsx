@@ -135,35 +135,39 @@ afterEach(() => {
 });
 
 describe('WH-447: GRN number and date in the header', () => {
-  it.each([1, 2, 3] as const)('step %d renders the one-row header with package-down icon, number + date buttons and step dots, and no title/step-line/progressbar', async (step) => {
+  // WH-592: the header's badge is the word "GRN" (no package-down icon) and the header reads the number only; the date
+  // moved into Step 1's Basic information.
+  it.each([1, 2, 3] as const)('step %d renders the one-row header with the GRN word badge, the number button and step dots, and no date/title/step-line/progressbar', async (step) => {
     const form = baseForm();
     await render(<HeaderStepProbe step={step} form={form} />, { wrapper: Safe });
 
-    expect(screen.getByTestId('icon-package-down')).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'GRN' })).toBeOnTheScreen();
-    // WH-508: each changeable part ends in the pencil (the mocked icon adds its name to the text, so read the text apart).
+    expect(screen.getByText('GRN')).toBeOnTheScreen();
+    expect(screen.queryByTestId('icon-package-down')).not.toBeOnTheScreen();
+    // WH-508: a changeable number ends in the pencil (the mocked icon adds its name to the text, so read the text apart).
     const number = screen.getByTestId('grn-header-number');
-    const date = screen.getByTestId('grn-header-date');
     expect(within(number).getByText('A0301')).toBeOnTheScreen();
     expect(within(number).getByTestId('icon-pencil-outline')).toBeOnTheScreen();
-    expect(within(date).getByText('29/11/26')).toBeOnTheScreen();
-    expect(within(date).getByTestId('icon-pencil-outline')).toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-header-date')).not.toBeOnTheScreen();
+    expect(screen.queryByText('29/11/26')).not.toBeOnTheScreen();
     expect(screen.queryByText(/^Step \d+ of 3/)).not.toBeOnTheScreen();
     expect(screen.queryByRole('progressbar', { name: /Step \d+ of 3/ })).not.toBeOnTheScreen();
-    expect(screen.queryByText('GRN')).not.toBeOnTheScreen();
   });
 
-  it('step 1 has no GRN number or Date fields and starts at Sender/Customer', async () => {
+  it('step 1 has no GRN number field, shows the Date button under Basic information, and then Sender/Customer', async () => {
     mockUseGRNFormOverride.current = baseForm();
     await render(<GrnHeaderStep mode="create" />, { wrapper: Safe });
 
     expect(screen.queryByLabelText('GRN number')).not.toBeOnTheScreen();
-    expect(screen.queryByText(/^Date/)).not.toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'BASIC INFORMATION' })).toBeOnTheScreen();
+    const date = screen.getByTestId('grn-header-date');
+    expect(date).toBeEnabled();
+    expect(within(date).getByText('29/11/26')).toBeOnTheScreen();
     expect(screen.getByText('Sender *')).toBeOnTheScreen();
     expect(screen.getByText('Customer *')).toBeOnTheScreen();
   });
 
-  it('locked number (Edit) and locked date (invoiced) show lock icon, spoken "locked" / "લૉક છે", and open alert with hint + OK', async () => {
+  it('locked number (Edit) in the header and locked date (invoiced) in Basic information show the lock icon, the number says "locked" / "લૉક છે" and opens an alert with hint + OK, the date says why', async () => {
     const header = grnFormReducer(undefined, resetForm()).header;
     mockStore.dispatch(loadGRNData({
       grnId: 'saved-grn-1',
@@ -178,10 +182,8 @@ describe('WH-447: GRN number and date in the header', () => {
     await render(<HeaderStepProbe step={1} form={form} id="saved-grn-1" />, { wrapper: Safe });
 
     const numberBtn = screen.getByTestId('grn-header-number');
-    const dateBtn = screen.getByTestId('grn-header-date');
     expect(numberBtn.props.accessibilityLabel).toContain('locked');
-    expect(dateBtn.props.accessibilityLabel).toContain('locked');
-    expect(screen.getAllByTestId('icon-lock-outline')).toHaveLength(2);
+    expect(screen.getAllByTestId('icon-lock-outline')).toHaveLength(1);
     // WH-508: a locked part shows the lock and no pencil.
     expect(screen.queryByTestId('icon-pencil-outline')).not.toBeOnTheScreen();
 
@@ -192,19 +194,20 @@ describe('WH-447: GRN number and date in the header', () => {
       [{ text: 'OK' }]
     );
 
-    alertSpy.mockClear();
-    await user().press(dateBtn);
-    expect(alertSpy).toHaveBeenCalledWith(
-      'Date',
-      'This GRN is invoiced. Delete or edit the invoice first.',
-      [{ text: 'OK' }]
-    );
-
     await screen.unmount();
     setLanguage('gu');
     await render(<HeaderStepProbe step={1} form={form} id="saved-grn-1" />, { wrapper: Safe });
     expect(screen.getByTestId('grn-header-number').props.accessibilityLabel).toContain('લૉક છે');
-    expect(screen.getByTestId('grn-header-date').props.accessibilityLabel).toContain('લૉક છે');
+    await screen.unmount();
+    setLanguage('en');
+
+    // The date of an invoiced GRN (WH-592: in Basic information, not in the header): disabled, with the lock and the reason.
+    mockUseGRNFormOverride.current = form;
+    await render(<GrnHeaderStep mode="edit" id="saved-grn-1" />, { wrapper: Safe });
+    const dateBtn = screen.getByTestId('grn-header-date');
+    expect(dateBtn).toBeDisabled();
+    expect(within(dateBtn).getByTestId('icon-lock-outline')).toBeOnTheScreen();
+    expect(screen.getByText('This GRN is invoiced. Delete or edit the invoice first.')).toBeOnTheScreen();
   });
 
   it('offline pending mode shows "Given when sent" as plain text without a button', async () => {
