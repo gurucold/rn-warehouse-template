@@ -190,50 +190,51 @@ describe('the step dots when the number or date cannot stay on one line', () => 
   });
 });
 
-// WH-508 rework 5: the " · " between the number and the date is drawn only while they share a line. It keeps its width
-// (opacity 0) so that hiding it cannot pull the date back up.
-describe('the " · " between the number and the date', () => {
+// WH-508 rework 5 drew a " · " between the number and the date while they shared a line. WH-592 (pass 0) stacked the
+// date under the number and removed the separator: whatever layout is reported, there is no " ·", and both parts stay.
+describe('no " · " between the number and the date (WH-592)', () => {
   const NUMBER_ID = 'header-number';
   const DATE_ID = 'header-date';
   const line = () => grnLine({ numberTestID: NUMBER_ID, dateTestID: DATE_ID });
   const place = async (id: string, y: number, height = 20) =>
     fireEvent(screen.getByTestId(id), 'layout', { nativeEvent: { layout: { x: 0, y, width: 100, height } } });
-  const separator = () => StyleSheet.flatten(screen.getByText('·').props.style);
-  const expectDrawn = () => expect(separator().opacity).not.toBe(0);
-  const expectHidden = () => expect(separator().opacity).toBe(0);
+  const expectNoSeparator = (number = 'GRN-2026-000123', date = '06/12/2026') => {
+    expect(screen.queryByText('·')).not.toBeOnTheScreen();
+    expect(screen.getByText(number)).toBeOnTheScreen();
+    expect(screen.getByText(date)).toBeOnTheScreen();
+  };
 
-  it('is drawn while the date sits on the number\'s line, and before any layout is known', async () => {
+  it('is not drawn while the date sits on the number\'s line, nor before any layout is known', async () => {
     await render(grn(line()));
-    expectDrawn();
+    expectNoSeparator();
     await place(NUMBER_ID, 0);
     await place(DATE_ID, 0);
-    expectDrawn();
+    expectNoSeparator();
   });
 
-  it('is not drawn once the date has wrapped under the number, and keeps its place in the line', async () => {
+  it('is not drawn once the date has wrapped under the number', async () => {
     await render(grn(line()));
     await place(NUMBER_ID, 0);
     await place(DATE_ID, 20);
-    expectHidden();
-    expect(screen.getByText('·')).toBeOnTheScreen();
+    expectNoSeparator();
   });
 
-  it('is hidden when the date starts exactly at the number\'s lower edge, and drawn when it starts one dp above', async () => {
+  it('is not drawn whether the date starts at the number\'s lower edge or one dp above', async () => {
     await render(grn(line()));
     await place(NUMBER_ID, 4, 16);
     await place(DATE_ID, 19);
-    expectDrawn();
+    expectNoSeparator();
     await place(DATE_ID, 20);
-    expectHidden();
+    expectNoSeparator();
   });
 
-  it('comes back when the date moves up to the number\'s line again', async () => {
+  it('is still not drawn when the date moves up to the number\'s line again', async () => {
     await render(grn(line()));
     await place(NUMBER_ID, 0);
     await place(DATE_ID, 20);
-    expectHidden();
+    expectNoSeparator();
     await place(DATE_ID, 0);
-    expectDrawn();
+    expectNoSeparator();
   });
 
   it('is not drawn when the dots go below and the date has wrapped', async () => {
@@ -242,26 +243,26 @@ describe('the " · " between the number and the date', () => {
     expectOwnLine();
     await place(NUMBER_ID, 0, 40);
     await place(DATE_ID, 40);
-    expectHidden();
+    expectNoSeparator();
   });
 
-  it('is not drawn for a button-style number and date once the date has wrapped', async () => {
+  it('is not drawn for a button-style number and date, wrapped or not', async () => {
     await render(grn(grnLine({ onNumberPress: jest.fn(), onDatePress: jest.fn(), numberTestID: NUMBER_ID, dateTestID: DATE_ID })));
     await place(NUMBER_ID, 0);
     await place(DATE_ID, 0);
-    expectDrawn();
+    expectNoSeparator();
     await place(DATE_ID, 24);
-    expectHidden();
+    expectNoSeparator();
   });
 
-  it('the Dispatch header hides it the same way', async () => {
+  it('the Dispatch header has none either', async () => {
     await render(
       <DispatchStepIndicator steps={steps} currentStep={1} completedSteps={[]} onCancel={jest.fn()} dispNo="DSP-2026-000045" dispDate="2026-12-06" onNumberPress={jest.fn()} onDatePress={jest.fn()} />,
     );
     await place('dispatch-header-number-button', 0);
     await place('dispatch-header-date-button', 0);
-    expectDrawn();
+    expectNoSeparator('DSP-2026-000045', '06/12/26');
     await place('dispatch-header-date-button', 20);
-    expectHidden();
+    expectNoSeparator('DSP-2026-000045', '06/12/26');
   });
 });
