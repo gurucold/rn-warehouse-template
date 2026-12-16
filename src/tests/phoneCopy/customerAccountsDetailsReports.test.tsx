@@ -1,6 +1,6 @@
 /**
  * WH-306 + WH-381 (commits b877979d, cd10e951; Design Part 13.1 A & C; settled Q1):
- *  - `CustomerAgeStrip` under the header of GRN details and kept stock reports (`ReportScaffold`);
+ *  - no `CustomerAgeStrip` under the header of GRN details and kept stock reports (WH-593 removed it; the quiet status bar answers);
  *    absent on Statement and Customer activity (customer accounts keep their own age, Design 9.7 DQ2/DQ4),
  *    on Temperature report (server-only), and on Dispatch details (WH-381: server-only, shows `dispatch-details-needs-connection`).
  *  - Offline: Stock summary's "Change customer" stays enabled while "Share PDF" is disabled and says it needs a connection;
@@ -217,15 +217,14 @@ async function pickCustomer(name: string) {
   await userEvent.press(await screen.findByText(name));
 }
 
-describe('CustomerAgeStrip on the details pages (WH-306 + WH-381)', () => {
-  it('GRN details, a customer account offline: the strip is under the header, with the time of the copy', async () => {
+describe('no CustomerAgeStrip on the details pages (WH-306 + WH-381)', () => {
+  it('GRN details, a customer account offline: the details show, with no age strip (WH-593)', async () => {
     await boot('customer');
     await connection(true);
     mockParams = { id: 'g-A2' };
     await render(<GRNDetailScreen />);
     await screen.findByRole('tab', { name: /overview/i });
-    expect(screen.getByTestId('customer-age-strip')).toBeOnTheScreen();
-    expect(screen.getByTestId('customer-age-time')).toBeOnTheScreen();
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen(); // WH-593: the strip is gone
   });
 
   it('GRN details, staff offline: no strip', async () => {
@@ -252,13 +251,13 @@ describe('CustomerAgeStrip on the details pages (WH-306 + WH-381)', () => {
 });
 
 describe('reports for a customer account with two customers, offline (WH-306 + WH-381)', () => {
-  it('Stock summary (the report layout): the strip; "Change customer" enabled; "Share PDF" disabled and says it needs a connection', async () => {
+  it('Stock summary (the report layout): no age strip (WH-593); "Change customer" enabled; "Share PDF" disabled and says it needs a connection', async () => {
     await boot('customer');
     await connection(true);
     await render(<StockSummaryScreen />);
     await pickCustomer('asha Traders');
-    expect(await screen.findByTestId('customer-age-strip')).toBeOnTheScreen();
-    expect(screen.getByTestId('customer-age-time')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Change customer' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen(); // WH-593: the strip is gone
 
     const change = screen.getByRole('button', { name: 'Change customer' });
     expect(change).toBeEnabled();
