@@ -151,6 +151,7 @@ const makeStyles = (t: ThemeTokens) => ({
   headLine: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: space.sm },
   grow: { flex: 1, minWidth: 0 },
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
+  headWrap: { flexShrink: 1 },
   sortableNumeric: { justifyContent: 'flex-end' as const },
   sortIcon: { color: t.brand.tint },
   // Empty state (style guide §13.6)
@@ -266,12 +267,15 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const weightOf = (item: GRNItem) => formatWeightPlain(Number(shownWeight(item.weight, item.track_weight)));
 
   // Each column as wide as its widest value or heading (with its sort arrow), at the current text size, so none splits or cuts.
+  // A heading wraps at word breaks (two lines), so it needs only its widest word, in bold, in the shown language (Rework 14).
+  const headingWord = (id: ColumnId) =>
+    Math.max(0, ...headings[id].split(/\s+/).filter(Boolean).map((word) => numberColumnWidth(screen, 0, [], [word])));
   const widths = (() => {
     // The larger of the widest value (or bold total) and the bold heading, plus the arrow only where the column sorts (Rework 12).
     const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
       Math.max(
         numberColumnWidth(screen, 0, values, strong),
-        numberColumnWidth(screen, 0, [], [headings[id]]) + (id === 'rack' || id === 'dispatched' ? SORT_ROOM : 0)
+        headingWord(id) + (id === 'rack' || id === 'dispatched' ? SORT_ROOM : 0)
       );
     const or = (text: string | null) => text ?? DASH;
     const result: Record<ColumnId, number> = {
@@ -284,7 +288,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       // Only as wide as the pill (9,999 or the widest figure or total, plus its sides) or the heading and its arrow (Rework 10).
       stock: Math.max(
         PILL_SIDES + numberColumnWidth(screen, 0, [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))], [formatNumber(totals.stock)]),
-        numberColumnWidth(screen, 0, [], [headings.stock]) + SORT_ROOM
+        headingWord('stock') + SORT_ROOM
       ),
     };
     return result;
@@ -388,8 +392,9 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const column = grid.getColumn(id);
     const numeric = NUMERIC.includes(id);
     const right = RIGHT_ALIGNED.includes(id);
+    const wraps = SCROLLING.includes(id);
     const label = (
-      <Text style={[grid_.headerText, right && grid_.headerNumber]} numberOfLines={id === 'item' ? 2 : 1} {...(numeric ? ONE_LINE : {})}>
+      <Text style={[grid_.headerText, right && grid_.headerNumber, wraps && own.headWrap]} numberOfLines={id === 'item' || wraps ? 2 : 1} {...(numeric && !wraps ? ONE_LINE : {})}>
         {headings[id]}
       </Text>
     );
