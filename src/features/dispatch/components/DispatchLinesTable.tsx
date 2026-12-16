@@ -26,7 +26,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t as tr } from '@/i18n';
 import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import type { DispatchItemData, OrderLotAsk } from '@/types/dispatch.types';
-import { formatNumber, formatWeightEach, formatWeightPlain } from '@/utils/formatters';
+import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 
 /** Qty column width at font scale 1. */
@@ -235,7 +235,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
         const item = line.original;
         // Line 1: the GRN number / quantity received as a link, then the item and the weight. Line 2: the mark and the rack.
         const grnNumber = formatIdentifier(item.grns_gr_no);
-        const weight = formatWeightPlain(item.grnItems_weight);
+        const weight = formatWeightPlain(shownWeight(item.grnItems_weight, item.grnItems_track_weight));
         const owner = otherGoodsOwner(customerId, item.grns_customer_id, item.grns_customer_name);
         return (
           <View style={styles.itemCell}>
@@ -344,7 +344,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       owner ? tr('dispatch.items.goodsOfSpoken', { owner }) : null,
       mark ? `${tr('common.packageMark')} ${mark}` : null,
       rack ? tr('grn.item.rackWithValue', { rack }) : null,
-      formatWeightEach(item.grnItems_weight),
+      formatWeightEach(shownWeight(item.grnItems_weight, item.grnItems_track_weight)),
       formatPackages(item.disp_quantity, item.grnItems_packaging),
     ]
       .filter(Boolean)

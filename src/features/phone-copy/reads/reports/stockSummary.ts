@@ -15,6 +15,8 @@ interface LotLine {
   lot: Row;
   /** The lot's `emptied_us`. */
   emptiedUs: number | null;
+  /** The item's `track_weight` in the copy, absent when the items row has none (WH-605). */
+  trackWeight?: boolean;
 }
 
 /** Newest receipt first: the order that names an item after its latest receipt. */
@@ -30,11 +32,13 @@ interface Record2 {
   lot_row: string;
   date_us: number | null;
   emptied_us: number | null;
+  track_weight: number | null;
 }
 
 async function lotLines(q: CopyReader, where: string, params: (string | number)[]): Promise<LotLine[]> {
   const found = await q.all<Record2>(
-    `SELECT g.row AS grn_row, t.row AS lot_row, g.date_us AS date_us, t.emptied_us AS emptied_us
+    `SELECT g.row AS grn_row, t.row AS lot_row, g.date_us AS date_us, t.emptied_us AS emptied_us,
+            (SELECT json_extract(ti.row, '$.track_weight') FROM items ti WHERE ti.id = t.item_id) AS track_weight
        FROM goodsreceived g JOIN goodsreceived_trl t ON t.gr_id = g.id
       WHERE g.deleted_at IS NULL AND ${where}`,
     params
@@ -43,6 +47,7 @@ async function lotLines(q: CopyReader, where: string, params: (string | number)[
     grn: { ...parseRow(record.grn_row), date_us: record.date_us },
     lot: parseRow(record.lot_row),
     emptiedUs: record.emptied_us,
+    ...(record.track_weight === null || record.track_weight === undefined ? {} : { trackWeight: record.track_weight !== 0 }),
   }));
 }
 
@@ -64,6 +69,7 @@ const grnEntry = (line: LotLine, emptied: boolean): Row => ({
   orig_qty: line.lot.qty ?? null,
   stock: line.lot.stock ?? null,
   item_weight: line.lot.weight ?? null,
+  ...(line.trackWeight === undefined ? {} : { item_track_weight: line.trackWeight }),
   rack: line.lot.rack ?? null,
   packaging: line.lot.packaging ?? null,
   package_mark: line.lot.package_mark ?? null,

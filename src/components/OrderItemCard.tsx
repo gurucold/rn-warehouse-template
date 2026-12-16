@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { LineSaved, OrderItem } from '@/types/order.types';
-import { formatDate, formatWeightEach } from '@/utils/formatters';
+import { formatDate, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
   fontWeight,
@@ -501,7 +501,7 @@ const OrderItemCardComponent: React.FC<OrderItemCardProps> = ({
       : tr('orders.item.lowerTo', { name: itemName, quantity: digits(lowered) });
   };
   // The lot's weight is the weight of one bag, box or crate; a lot without one shows no weight.
-  const weightEach = formatWeightEach(item.grn_item.weight);
+  const weightEach = formatWeightEach(shownWeight(item.grn_item.weight, item.grn_item.track_weight));
   const quantityStatus = isPending ? tr('common.saving') : showSaved ? tr('orders.item.saved') : tr('orders.item.qty');
   // What is being checked, and, while the phone has no network, what it is waiting for.
   const checkingText = checking === undefined

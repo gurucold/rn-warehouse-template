@@ -26,6 +26,7 @@ import { REFUSAL, refusalOf, type ServerRefusal } from '@/utils/serverRefusal';
 import { createLogger } from '@/utils/logger';
 import { escapeLike } from '@/utils/postgrestFilter';
 import { invalidateReportQueries } from '@/lib/queryClient';
+import { trackWeightField } from '@/utils/trackWeight';
 
 const invoiceFormLogger = createLogger('InvoiceFormService');
 
@@ -627,6 +628,7 @@ export const loadInvoiceFormData = async (
         package_mark: packageMark,
         rack: rack,
         weight: weight,
+        ...trackWeightField('track_weight', item, 'track_weight'),
         packaging,
 
         // Dispatch details
@@ -1151,6 +1153,7 @@ export const loadInvoiceData = async (
         package_mark: item.package_mark || '',
         rack: item.rack || '',
         weight: item.weight || 0,
+        ...trackWeightField('track_weight', item, 'track_weight'),
         packaging: item.packaging || null,
 
         // Dispatch details - now available from backend

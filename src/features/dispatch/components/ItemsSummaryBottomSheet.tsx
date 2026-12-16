@@ -20,7 +20,7 @@ import {
 } from '@/components/common/ItemsSummaryBottomSheet';
 import { countUniqueDispatchGrns } from '@/features/dispatch/utils/grnIdentity';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 
 interface DispatchItemsSummaryBottomSheetProps {
@@ -152,7 +152,7 @@ const DispatchItemCard: React.FC<{
   const t = useTokens();
   const bags = formatPackages(item.disp_quantity, item.grnItems_packaging);
   // The weight of one bag of the lot ("50 kg each"); null when the lot has none.
-  const weightEach = formatWeightEach(item.grnItems_weight);
+  const weightEach = formatWeightEach(shownWeight(item.grnItems_weight, item.grnItems_track_weight));
   const hasDetails = !!item.grnItems_package_mark || !!item.grnItems_rack || weightEach !== null || !!orderAsks || !!onInvoice;
 
   return (

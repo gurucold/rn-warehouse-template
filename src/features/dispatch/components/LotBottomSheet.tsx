@@ -44,7 +44,7 @@ import {
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import type { GRNDetailItem } from '@/types/dispatch.types';
-import { formatWeightEach } from '@/utils/formatters';
+import { formatWeightEach, shownWeight } from '@/utils/formatters';
 import { formatPackages } from '@/utils/packagingWord';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { StatusTag } from '@/components/ui/StatusTag';
@@ -395,7 +395,7 @@ export const LotBottomSheet: React.FC<LotBottomSheetProps> = ({
 
       const canViewGRN = !!grnInfo && !isDisabled;
       // The weight of one bag of the lot ("50 kg each"); null when the lot has none.
-      const weightEach = formatWeightEach(item.weight);
+      const weightEach = formatWeightEach(shownWeight(item.weight, item.track_weight));
 
       const lotContent = (
         <Pressable

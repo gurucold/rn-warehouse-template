@@ -34,6 +34,7 @@ import { invalidateReportQueries } from '@/lib/queryClient';
 import { parseOrderEffects } from '@/services/orderEffects';
 import { forgetUnfinishedSave, releaseUnfinishedSave, rememberUnfinishedSave } from '@/services/unfinishedSaves';
 import { invoiceLabelOf } from '@/utils/invoiceLabel';
+import { trackWeightField } from '@/utils/trackWeight';
 
 const log = createLogger('dispatch');
 
@@ -834,6 +835,7 @@ export const loadDispatchData = async (
           grnItems_packaging: item.grn_item_details?.packaging || item.item_details?.packaging || undefined,
           grnItems_rack: item.grn_item_details?.rack || '',
           grnItems_weight: item.grn_item_details?.weight || 0,
+          ...trackWeightField('grnItems_track_weight', item, 'grn_item_details', 'track_weight'),
           disp_quantity: item.disp_qty || 0,
           original_disp_quantity: item.disp_qty || 0,
           // The live invoice this line is on, if any: the line is then read only in the edit.

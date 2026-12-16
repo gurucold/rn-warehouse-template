@@ -31,7 +31,7 @@ import {
   singleLineText,
 } from '@/theme/tokens';
 import { formatPackages, itemWithPackaging } from '@/utils/packagingWord';
-import { formatCount, formatDate, formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatCount, formatDate, formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { StatusTag } from '@/components/ui';
 import { OrderService } from '@/services/order-service';
 import { StockService } from '@/services/stock-service';
@@ -81,7 +81,7 @@ const lotParts = (item: GRNItem): string[] =>
     itemWithPackaging(item.name, item.packaging),
     item.package_mark ? tr('orders.catalog.rowMark', { mark: item.package_mark }) : null,
     item.grn_number ? tr('orders.catalog.grn', { number: formatIdentifier(item.grn_number) }) : null,
-    formatWeightEach(item.weight),
+    formatWeightEach(shownWeight(item.weight, item.track_weight)),
   ].filter((part): part is string => Boolean(part));
 
 /** A lot as a quick-add pill: the catalog item (two items can share a name) and its own packaging word. */
@@ -172,6 +172,7 @@ const toGRNItem = (item: GRNItem): GRNItem => ({
   catalog: item.catalog,
   rack: item.rack,
   weight: item.weight,
+  ...(item.track_weight === undefined ? {} : { track_weight: item.track_weight }),
   gr_id: item.gr_id,
   grn_number: item.grn_number,
   grn_date: item.grn_date,
@@ -484,6 +485,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
               catalog_id: null,
               rack: item.rack,
               weight: item.weight,
+              ...(item.track_weight === undefined ? {} : { track_weight: item.track_weight }),
               gr_id: item.grn_id,
               grn_number: item.gr_no,
               grn_date: item.date,
@@ -1089,7 +1091,7 @@ const ItemCatalogBrowser: React.FC<ItemCatalogBrowserProps> = ({
     const stockWord = stockLabel(stockStatus);
     const grnDate = item.grn_date ? formatDate(item.grn_date) : null;
     // The weight of one package, "50 kg each"; none for a lot without a weight.
-    const weightText = formatWeightEach(item.weight);
+    const weightText = formatWeightEach(shownWeight(item.weight, item.track_weight));
     const rowLabel = [
       ...lotParts(item),
       tr('orders.catalog.rowStock', { status: stockWord, current: formatNumber(item.current_stock), total: formatPackages(item.original_quantity, item.packaging) }),

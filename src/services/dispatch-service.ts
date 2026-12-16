@@ -166,6 +166,8 @@ export interface DispatchItemDetail {
   item_name: string;
   disp_qty: number;
   weight: number | null;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   gr_no: string;
   grn_item_id: string;
   package_mark: string | null;
@@ -287,6 +289,7 @@ export const mapBackendDispatch = (dispatch: BackendDispatchData): Dispatch => {
       item_name: item.itemName || item.item_name || '',
       disp_qty: Number(item.dispQty || item.disp_qty) || 0,
       weight: Number(item.weight) || null,
+      ...(typeof item.track_weight === 'boolean' ? { track_weight: item.track_weight } : {}),
       gr_no: item.grNo || item.gr_no || '',
       grn_item_id: item.grnItemId || item.grn_item_id || '',
       package_mark: item.packageMark || item.package_mark || null,

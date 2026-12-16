@@ -6,7 +6,7 @@ import { useThemedStyles } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { StatusTag } from '@/components/ui';
-import { formatCount, formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatCount, formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as tr } from '@/i18n';
 import { LOCK_A11Y, LOCK_TAG, type LineLock } from '@/features/grn/utils/lineLock';
 
@@ -15,6 +15,8 @@ export interface SavedItemCardData {
   packaging?: string;
   quantity: string | number;
   weight?: string | number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  trackWeight?: boolean;
   rack?: string;
   packageMark?: string;
   images?: GRNImageData[];
@@ -47,7 +49,7 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
   const qty = typeof item.quantity === 'string' ? parseReceiptQuantity(item.quantity) ?? 0 : item.quantity || 0;
   const weightValue = typeof item.weight === 'string' ? parseReceiptWeight(item.weight) : item.weight;
   // The weight of one package ("50 kg each"); null when the line has none, and then no tag is drawn.
-  const weightText = formatWeightEach(weightValue);
+  const weightText = formatWeightEach(shownWeight(weightValue, item.trackWeight));
   const hasWeight = weightText !== null;
   const rack = item.rack?.trim();
   const packageMark = item.packageMark?.trim();

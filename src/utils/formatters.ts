@@ -92,6 +92,15 @@ export const formatWeight = (
 };
 
 /**
+ * The weight a line shows: none for a per-unit item (`track_weight === false`), the weight unchanged otherwise.
+ * Display only (WH-605): the stored weight is never changed, and a missing flag shows the weight as before.
+ */
+export const shownWeight = <T extends number | string | null | undefined>(
+  weight: T,
+  trackWeight: boolean | null | undefined
+): T | null => (trackWeight === false ? null : weight);
+
+/**
  * The weight of one bag, box or crate, which is the only weight a lot stores,
  * worded so it cannot be read as a total (style guide §12.3): "50 kg each".
  * Null when there is no weight to show: the caller then shows no weight at all.

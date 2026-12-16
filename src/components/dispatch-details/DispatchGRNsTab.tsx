@@ -22,7 +22,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatPackages } from '@/utils/packagingWord';
-import { formatNumber, formatSpokenDate, formatWeightEach, toDate } from '@/utils/formatters';
+import { formatNumber, formatSpokenDate, formatWeightEach, shownWeight, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { groupBySourceGrn, itemTotals, type DispatchItem, type GrnGroup } from './dispatchDetailsModel';
 import { grnDateText } from './DispatchItemsTab';
@@ -160,7 +160,7 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
           meta: { width: 'grow' },
           cell: (info) => {
             const line = info.row.original;
-            const weight = formatWeightEach(line.weight);
+            const weight = formatWeightEach(shownWeight(line.weight, line.track_weight));
             const mark = markOf(line);
             // Stacked, the mark joins the weight under the item.
             const under = nestedStacked ? [mark, weight].filter(Boolean).join(' · ') : weight;
@@ -202,7 +202,7 @@ const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
         rowStyle={own.lineCompact}
         rowLabel={(row) => {
           const line = row.original;
-          const weight = formatWeightEach(line.weight);
+          const weight = formatWeightEach(shownWeight(line.weight, line.track_weight));
           const mark = markOf(line);
           return tr('dispatch.details.table.lineRowLabel', {
             item: line.item_name,

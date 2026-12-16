@@ -607,6 +607,7 @@ export interface InvoiceItem {
     name: string;
     rack: string;
     weight: number;
+    track_weight?: boolean;
     packaging: string;
     package_mark: string;
     pricing_mode: string;
@@ -780,6 +781,8 @@ export interface InvoiceItemDetailed {
   packageMark: string;
   rack: string;
   weight?: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  trackWeight?: boolean;
   packaging?: string;
   labourRate?: number;
 }
@@ -840,6 +843,7 @@ interface RpcInvoiceItemRaw {
   packageMark?: string;
   rack?: string;
   weight?: number;
+  track_weight?: boolean;
   packaging?: string;
   labour_rate?: number;
   labourRate?: number;
@@ -854,6 +858,7 @@ interface RpcInvoiceItemRaw {
     package_mark?: string;
     rack?: string;
     weight?: number;
+    track_weight?: boolean;
     packaging?: string;
   };
   dispatch?: {
@@ -915,6 +920,7 @@ function mapDetailedInvoiceItem(item: RpcInvoiceItemRaw): InvoiceItemDetailed {
     rack: grnItem.rack || item.rack || '',
     // Additional fields that might be useful
     weight: grnItem.weight || item.weight || 0,
+    ...(typeof (grnItem.track_weight ?? item.track_weight) === 'boolean' ? { trackWeight: grnItem.track_weight ?? item.track_weight } : {}),
     // The lot's own word (blank reads bag); the flat field or the catalog's only when there is no lot.
     packaging: item.grn_item ? grnItem.packaging || '' : item.packaging || catalog.packaging || '',
     labourRate: item.labour_rate || item.labourRate || 0,

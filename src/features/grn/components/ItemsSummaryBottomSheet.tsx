@@ -30,6 +30,8 @@ export interface ItemFormData {
   packaging: string;
   qty: string;
   weight: string;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   rack: string;
   package_mark: string;
   trl_images: GRNImageData[];
@@ -116,6 +118,7 @@ const ItemsSummaryBottomSheet: React.FC<ItemsSummaryBottomSheetProps> = ({
           packaging: item.packaging,
           quantity: item.qty,
           weight: item.weight,
+          trackWeight: item.track_weight,
           rack: item.rack,
           packageMark: item.package_mark,
           images: item.trl_images,

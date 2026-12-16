@@ -502,6 +502,7 @@ const toGrnRows = (item: StockItemSummary, outOfStock: boolean): StockGRNRowData
       packaging: emptiedOn ? null : grn.packaging,
       rack: emptiedOn ? null : grn.rack,
       weightEach: grn.item_weight,
+      trackWeight: grn.item_track_weight,
       stock: grn.stock,
       total: grn.orig_qty,
     };

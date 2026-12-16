@@ -24,7 +24,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { StatusTag } from '@/components/ui';
-import { formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { formatPackages } from '@/utils/packagingWord';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { t as tr } from '@/i18n';
@@ -63,6 +63,8 @@ export interface GRNItem {
     dispatch_count?: number;
   };
   weight?: number | null;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   packaging?: string | null;
   rack?: string | null;
   package_mark?: string | null;
@@ -190,9 +192,9 @@ export const dispatchedOf = (item: GRNItem): number =>
   item.dispatch_summary?.total_dispatched ?? Math.max(0, Number(item.qty || 0) - Number(item.stock || 0));
 
 /** "PM · 50 kg each", or null when the lot has neither (a weight of 0 is none). */
-export function lotLine(item: Pick<GRNItem, 'package_mark' | 'weight'>): string | null {
+export function lotLine(item: Pick<GRNItem, 'package_mark' | 'weight' | 'track_weight'>): string | null {
   // A blank mark is dropped by the filter with the missing ones.
-  const parts = [item.package_mark ?? null,formatWeightEach(Number(item.weight))].filter((part): part is string => !!part);
+  const parts = [item.package_mark ?? null,formatWeightEach(Number(shownWeight(item.weight, item.track_weight)))].filter((part): part is string => !!part);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 

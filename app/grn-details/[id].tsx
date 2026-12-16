@@ -1122,6 +1122,8 @@ function GRNDetailScreen() {
   // none, and the Items table counts received less in stock instead of showing 0 dispatched.
   const items: GRNItem[] = (grn.items || []).map((item) => ({
     ...item,
+    // The item's flag sits on the nested item details; a per-unit item shows no weight (WH-605).
+    ...(typeof item.item_details?.track_weight === 'boolean' ? { track_weight: item.item_details.track_weight } : {}),
     dispatch_summary: (item as { dispatch_summary?: GRNItem['dispatch_summary'] }).dispatch_summary ??
       itemDispatchSummaries[item.id],
   }));

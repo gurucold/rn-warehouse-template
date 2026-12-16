@@ -25,7 +25,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatPackages } from '@/utils/packagingWord';
-import { formatDate, formatNumber, formatWeightEach, toDate } from '@/utils/formatters';
+import { formatDate, formatNumber, formatWeightEach, shownWeight, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { itemTotals, type DispatchItem } from './dispatchDetailsModel';
 import { dispatchedHeading } from './dispatchedHeading';
@@ -210,7 +210,7 @@ function useItemColumns({ stacked, grnWidth, bagsWidth, packaging, onViewGRN }: 
           meta: { width: 'grow' },
           cell: (info) => {
             const item = info.row.original;
-            const weight = formatWeightEach(item.weight);
+            const weight = formatWeightEach(shownWeight(item.weight, item.track_weight));
             return (
               <>
                 <Text style={styles.primary}>{item.item_name}</Text>
@@ -333,7 +333,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
       list="flat"
       rowLabel={(row) => {
         const item = row.original;
-        const weight = formatWeightEach(item.weight);
+        const weight = formatWeightEach(shownWeight(item.weight, item.track_weight));
         return tr('dispatch.details.table.itemRowLabel', {
           item: item.goods_of ? `${item.item_name}, ${tr('dispatch.items.goodsOfSpoken', { owner: item.goods_of })}` : item.item_name,
           details: weight ? `, ${weight}` : '',

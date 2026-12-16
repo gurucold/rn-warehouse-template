@@ -96,7 +96,7 @@ import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach } from '@/utils/formatters';
+import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
 import { t as translate, formatIdentifier } from '@/i18n';
@@ -135,7 +135,7 @@ const stockText = (stock: number, qty: number, packaging?: string | null) =>
     : nb(formatPackages(stock, packaging));
 
 /** Whole kilograms, as the column always showed. A line without a weight has none to show or say. */
-const kgEachOf = (item: GRNItem) => Math.round(item.weight ?? 0);
+const kgEachOf = (item: GRNItem) => Math.round(shownWeight(item.weight, item.track_weight) ?? 0);
 
 // Type for grouped GRN data
 interface GRNGroupData {
@@ -367,7 +367,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   // the total weight, an exception to style guide 12.3 (WH-58); the open table has each line's "Kg each".
   const totalQty = group.items.reduce((sum, item) => sum + (item.qty || 0), 0);
   const totalStock = group.items.reduce((sum, item) => sum + (item.stock || 0), 0);
-  const totalWeight = group.items.reduce((sum, item) => sum + (item.qty || 0) * (item.weight ?? 0), 0);
+  const totalWeight = group.items.reduce((sum, item) => sum + (item.qty || 0) * (shownWeight(item.weight, item.track_weight) ?? 0), 0);
 
   // One level colours the box, the badge and the number (style guide 3.5, WH-57 and WH-58). The lines keep their own tags.
   const valueLevel = getStockValueLevel(totalStock, totalQty);

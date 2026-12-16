@@ -516,6 +516,7 @@ const grnRows = (grns: GRNItem[], offset: number): StockGRNRowData[] =>
     receivedDate: grn.date,
     rack: grn.rack,
     weight: grn.weight,
+    trackWeight: grn.track_weight,
     stock: grn.stock,
     total: grn.qty,
   }));

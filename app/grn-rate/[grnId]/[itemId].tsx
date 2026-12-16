@@ -25,7 +25,7 @@ import { packageUnit } from '@/utils/packagingWord';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { formatIdentifier, localizeDigits, t } from '@/i18n';
 import { layout, radius, space, typography, type ThemeTokens } from '@/theme/tokens';
-import { formatWeight } from '@/utils/formatters';
+import { formatWeight, shownWeight } from '@/utils/formatters';
 
 const TABULAR = ['tabular-nums' as const];
 
@@ -56,7 +56,7 @@ function YourRateCard({ group, oneTime, packaging }: { group: RateGroup; oneTime
   const { fontScale } = useWindowDimensions();
   const kv = fontScale >= 1.3 ? 'stacked' : 'inline';
   const { rate } = group;
-  const weight = Number(group.weight) > 0 ? formatWeight(Number(group.weight)) : null;
+  const weight = Number(shownWeight(group.weight, rate.track_weight)) > 0 ? formatWeight(Number(group.weight)) : null;
   return (
     <View style={styles.card} testID={`your-rate-card-${rate.grn_item_id}`}>
       <Text accessibilityRole="header">

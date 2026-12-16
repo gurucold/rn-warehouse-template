@@ -52,7 +52,7 @@ import {
 import { EXPAND_ANIMATION, animateExpand } from '@/utils/layoutMotion';
 import { StatusTag } from '@/components/ui';
 import { Button } from '@/components/ui/Button';
-import { formatCount, formatIndiaDate, formatIndiaSpokenDate, formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatCount, formatIndiaDate, formatIndiaSpokenDate, formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { HighlightedText } from '@/features/filters/components/HighlightedText';
 import { FactLines, joinFacts } from './FactLines';
@@ -89,6 +89,8 @@ export interface StockGRNRowData {
    * ("50 kg each") when above 0. The stock summary gives the weight here.
    */
   weightEach?: number | null;
+  /** Whether the item tracks weight; false hides both weights above (WH-605). Absent: as before. */
+  trackWeight?: boolean;
   /** Units still in stock. */
   stock: number;
   /** Units received; "of {total}" is shown when above 0. */
@@ -380,10 +382,10 @@ const GRNRowView: React.FC<StockGRNRowProps & { styles: Styles; t: ThemeTokens }
     grn.packaging || null,
     grn.rack ? tr('reports.shared.rack', { rack: formatIdentifier(grn.rack) }) : null,
     // "50 kg each": null when the lot has no weight, and the fact is then left out.
-    formatWeightEach(grn.weight),
+    formatWeightEach(shownWeight(grn.weight, grn.trackWeight)),
   ];
   const hasTotal = !!grn.total && grn.total > 0;
-  const weightEach = formatWeightEach(grn.weightEach);
+  const weightEach = formatWeightEach(shownWeight(grn.weightEach, grn.trackWeight));
 
   // The mark is read once, after the title, in its own words; the other facts after the dates.
   const a11yLabel = [

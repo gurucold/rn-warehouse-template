@@ -92,7 +92,7 @@ import { downloadAndSharePDF } from '@/utils/shareDocument';
 import { askAlert, showAlert } from '@/utils/alert';
 import WizardBottomBar from '@/components/WizardBottomBar';
 import { ReviewCard, ReviewKeyValue, ReviewKeyValues, ReviewSection, useReviewSections } from '@/components/review/ReviewSections';
-import { formatCount, formatDate, formatQuantity, formatSpokenDate, formatNumber, formatWeightEach, toCalendarDay } from '@/utils/formatters';
+import { formatCount, formatDate, formatQuantity, formatSpokenDate, formatNumber, formatWeightEach, shownWeight, toCalendarDay } from '@/utils/formatters';
 import { ONE_LINE, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
@@ -2070,7 +2070,7 @@ function itemFactsCache() {
   const entry = (item: GRNItemData) => {
     let found = cache.get(item);
     if (!found) {
-      found = { weightText: formatWeightEach(item.weight), labels: new Map() };
+      found = { weightText: formatWeightEach(shownWeight(item.weight, item.track_weight)), labels: new Map() };
       cache.set(item, found);
     }
     return found;

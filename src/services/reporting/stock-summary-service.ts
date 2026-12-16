@@ -33,6 +33,7 @@ interface RawGrn {
   orig_qty?: number | null;
   stock?: number | null;
   item_weight?: number | null;
+  item_track_weight?: boolean | null;
   rack?: string | null;
   packaging?: string | null;
   package_mark: string;
@@ -172,6 +173,7 @@ export async function getCustomerStockSummary(
         orig_qty: grn.orig_qty ?? 0,
         stock: grn.stock ?? 0,
         item_weight: grn.item_weight ?? 0, // Per-unit weight
+        ...(typeof grn.item_track_weight === 'boolean' ? { item_track_weight: grn.item_track_weight } : {}),
         rack: grn.rack ?? '',
         packaging: grn.packaging ?? '',
         package_mark: grn.package_mark,

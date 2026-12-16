@@ -53,7 +53,7 @@ import {
 } from '../services/grnDetailService';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import type { GRNAutocompleteItem, GRNDetailHeader, GRNDetailItem } from '@/types/dispatch.types';
-import { formatDate, formatNumber, formatSpokenDate, formatWeightEach, formatWeightPlain } from '@/utils/formatters';
+import { formatDate, formatNumber, formatSpokenDate, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
 import { formatPackages } from '@/utils/packagingWord';
 import { getLanguage } from '@/i18n/language';
 import {
@@ -584,13 +584,13 @@ const leftOf = (lot: GRNDetailItem): string => formatPackages(lot.stock, lot.pac
 const leftNumber = (lot: GRNDetailItem): string => leftOf(lot).split(/\s+/)[0] ?? '';
 
 /** One package's weight with its unit ("50 kg", Gujarati digits and unit in Gujarati) as the line under the item's name; null when the lot has none. */
-const weightLine = (lot: GRNDetailItem): string | null => formatWeightPlain(lot.weight);
+const weightLine = (lot: GRNDetailItem): string | null => formatWeightPlain(shownWeight(lot.weight, lot.track_weight));
 
 /** What a screen reader says for a lot's row (the received quantity and the "left" words are kept off the visible row). */
 const lotLabel = (lot: GRNDetailItem, added: boolean): string =>
   [
     lot.item_name,
-    formatWeightEach(lot.weight),
+    formatWeightEach(shownWeight(lot.weight, lot.track_weight)),
     tr('dispatch.items.lotReceived', { quantity: formatPackages(lot.quantity, lot.packaging) }),
     markOf(lot),
     rackOf(lot) ? tr('grn.item.rackWithValue', { rack: rackOf(lot) }) : null,

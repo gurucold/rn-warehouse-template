@@ -257,6 +257,8 @@ export interface RpcGrnItemRow {
   qty: number;
   stock: number;
   weight: number | null;
+  /** Whether the item tracks weight by kg; false hides the weight on every screen (WH-605). Absent on an older server. */
+  track_weight?: boolean;
   rack: string | null;
   package_mark: string | null;
 
@@ -538,6 +540,8 @@ export interface RpcDispatchItemDetails {
     qty: number;
     stock: number;
     weight: number | null;
+    /** Whether the item tracks weight; false hides the weight (WH-605). Absent on an older server. */
+    track_weight?: boolean;
     rack?: string | null;
     package_mark: string | null;
     item_name: string;
@@ -740,6 +744,8 @@ export interface RpcOrderItemDetail {
   grn_items_qty?: number;
   grn_items_rack?: string;
   grn_items_weight?: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent on an older server. */
+  track_weight?: boolean;
   grn_items_image_url?: string;
   current_stock?: number;
   grns_id: string;
@@ -760,6 +766,8 @@ export interface RpcEnhancedGrnItem {
   package_mark?: string;
   rack?: string;
   weight?: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent on an older server. */
+  track_weight?: boolean;
   image_url?: string;
   grn_id: string;
   gr_no?: string;
