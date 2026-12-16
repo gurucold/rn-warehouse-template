@@ -35,7 +35,6 @@ import { ONE_LINE, TABLE_OUTLINE, makeTableStyles, numberColumnWidth, rowWidth, 
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { useDocumentScroll } from '@/components/common/documentFold';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
-import { COL_GAP } from '@/features/invoice/components/items/itemsLayout';
 import { makeItemsStyles } from '@/features/invoice/components/items/itemsStyles';
 import { makeTableScroll, SidewaysViewport } from '@/features/invoice/components/items/SidewaysViewport';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
@@ -79,10 +78,8 @@ interface GRNItemsTabProps {
   removedLotIds?: readonly string[];
 }
 
-/** Number column width at font scale 1: room for "12,500" and the heading "Received". */
-const NUMBER_WIDTH = 60;
-/** A text column's least width at font scale 1 (room for "A-12"). */
-const TEXT_WIDTH = 40;
+/** The gap between columns of this table, and after the pinned divider (Rework 12); not the invoice table's COL_GAP. */
+const GRID_GAP = space.md;
 /** The pill's side padding and 1 px border on both sides, which the In stock column adds to its number. */
 const PILL_SIDES = 2 * (space.sm + 1);
 /** The pinned Item column's greatest share of the table's width. */
@@ -275,16 +272,20 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   // Each column as wide as its widest value or heading (with its sort arrow), at the current text size, so none splits or cuts.
   const widths = (() => {
-    const fit = (id: ColumnId, base: number, values: readonly string[], strong: readonly string[] = []) =>
-      numberColumnWidth(screen, base, values, [headings[id], ...strong]) + (id === 'weight' || id === 'packaging' ? 0 : SORT_ROOM);
+    // The larger of the widest value (or bold total) and the bold heading, plus the arrow only where the column sorts (Rework 12).
+    const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
+      Math.max(
+        numberColumnWidth(screen, 0, values, strong),
+        numberColumnWidth(screen, 0, [], [headings[id]]) + (id === 'rack' || id === 'dispatched' ? SORT_ROOM : 0)
+      );
     const or = (text: string | null) => text ?? DASH;
     const result: Record<ColumnId, number> = {
       item: 0,
       received: 0,
-      rack: fit('rack', TEXT_WIDTH, items.map((item) => or(rackOf(item)))),
-      packaging: fit('packaging', TEXT_WIDTH, items.map((item) => or(packagingOf(item)))),
-      weight: fit('weight', TEXT_WIDTH, items.map((item) => or(weightOf(item)))),
-      dispatched: fit('dispatched', NUMBER_WIDTH, items.map((item) => formatNumber(dispatchedOf(item))), [formatNumber(totals.dispatched)]),
+      rack: fit('rack', items.map((item) => or(rackOf(item)))),
+      packaging: fit('packaging', items.map((item) => or(packagingOf(item)))),
+      weight: fit('weight', items.map((item) => or(weightOf(item)))),
+      dispatched: fit('dispatched', items.map((item) => formatNumber(dispatchedOf(item))), [formatNumber(totals.dispatched)]),
       // Only as wide as the pill (9,999 or the widest figure or total, plus its sides) or the heading and its arrow (Rework 10).
       stock: Math.max(
         PILL_SIDES + numberColumnWidth(screen, 0, [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))], [formatNumber(totals.stock)]),
@@ -309,7 +310,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   // The last column keeps space.md after it, inside the scroll (as the invoice line table does after Amount).
   const endPad = (id: ColumnId) => (id === 'packaging' ? space.md : 0);
-  const columnBox = (id: ColumnId) => widths[id] + COL_GAP + endPad(id);
+  const columnBox = (id: ColumnId) => widths[id] + GRID_GAP + endPad(id);
   const content = SCROLLING.reduce((sum, id) => sum + columnBox(id), 0);
   // The visible part of the scrolling columns: the card less the row's start padding and the pinned cell.
   const viewport = rowWidth(screen) + space.md - pinnedWidth;
@@ -433,7 +434,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
             {heading(id)}
           </View>
         ))}
@@ -442,14 +443,14 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   );
 
   const textCell = (id: ColumnId, text: string | null, right = false) => (
-    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingRight: endPad(id) }]}>
+    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id) }]}>
       <View style={[own.lineBox, { minHeight: lineH }]}>
         <Text style={[text ? styles.primary : styles.secondary, grid_.figureText, right && own.rightText]} numberOfLines={1}>{text ?? DASH}</Text>
       </View>
     </View>
   );
   const numberCell = (id: ColumnId, text: string, strong = false) => (
-    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingRight: endPad(id) }]}>
+    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id) }]}>
       <View style={[own.lineBox, { minHeight: lineH }]}>
         <Text style={[strong ? styles.numberStrong : styles.number, grid_.figureText]} {...ONE_LINE}>{text}</Text>
       </View>
@@ -458,7 +459,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   // The Total of In stock: left edge at the column's left, figure right-aligned within the pill's width.
   const totalStockCell = (text: string) => (
-    <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
+    <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock'), paddingLeft: GRID_GAP }]}>
       <View style={[own.totalBox, { minHeight: lineH }]}>
         <Text style={[styles.numberStrong, own.pillNumber]} {...ONE_LINE}>{text}</Text>
         <Text style={[styles.numberStrong, own.pillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
@@ -479,7 +480,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const interactive = !!onViewItemDispatches;
     const cells = (
       <>
-        <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
+        <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock'), paddingLeft: GRID_GAP }]}>
           <View style={[own.pillBox, { minHeight: lineH }]}>
             <View style={[own.stockPill, { backgroundColor: level.background, borderColor: level.border }]}>
               <Text style={[styles.number, own.pillNumber, { color: level.text }]} {...ONE_LINE}>{formatNumber(item.stock)}</Text>
