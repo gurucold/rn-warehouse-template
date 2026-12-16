@@ -96,7 +96,7 @@ import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
+import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatWeightParts, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
@@ -377,6 +377,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   const levelColors = getStatusColors(valueLevel, t);
   const badgeLabel = getStockBadgeLabel(totalStock, totalQty);
   const weightText = totalWeight > 0 ? formatWeight(Math.round(totalWeight), 0) : null;
+  const weightParts = totalWeight > 0 ? formatWeightParts(Math.round(totalWeight), 0) : null;
   const stock = stockText(totalStock, totalQty, sharedPackaging(group.items.map((item) => item.packaging)));
   const displayDate = formatCardDate(group.date);
   // Under a line-level filter the items, bags and tag are those of the matching lines only, and the card says so.
@@ -474,7 +475,12 @@ const GRNCardFiori = memo<GRNCardProps>(({
           {formatNumber(STOCK_PILL_SIZING_NUMBER)}
         </Text>
       </View>
-      {weightText ? <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text> : null}
+      {weightParts ? (
+        <Text style={styles.weightText} {...singleLineText()}>
+          <Text style={styles.weightNumber}>{weightParts.number}</Text>
+          <Text style={styles.weightUnit}>{` ${weightParts.unit}`}</Text>
+        </Text>
+      ) : null}
     </View>
   );
 

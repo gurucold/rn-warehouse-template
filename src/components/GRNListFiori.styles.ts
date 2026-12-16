@@ -179,10 +179,18 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   },
 
   weightText: {
+    textAlign: 'right' as const,
+  },
+  // Number strong, unit quiet (WH-610).
+  weightNumber: {
+    ...typography.subhead,
+    fontWeight: fontWeight.semibold,
+    color: t.text.primary,
+    fontVariant: ['tabular-nums' as const],
+  },
+  weightUnit: {
     ...typography.footnote,
     color: t.text.secondary,
-    fontVariant: ['tabular-nums' as const],
-    textAlign: 'right' as const,
   },
 
   // =========================================================================

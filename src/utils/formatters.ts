@@ -81,14 +81,22 @@ export const formatNumber = (
  * @param weight - Weight in kg
  * @param decimals - Maximum number of decimal places (default 2)
  */
+export const formatWeightParts = (
+  weight: number | null | undefined,
+  decimals = 2
+): { number: string; unit: string } => {
+  if (weight === null || weight === undefined || isNaN(weight)) {
+    return { number: localizeDigits('0'), unit: words().kg };
+  }
+  return { number: indianNumber(weight, { maximumFractionDigits: decimals }), unit: words().kg };
+};
+
 export const formatWeight = (
   weight: number | null | undefined,
   decimals: number = 2
 ): string => {
-  if (weight === null || weight === undefined || isNaN(weight)) {
-    return `${localizeDigits('0')} ${words().kg}`;
-  }
-  return `${indianNumber(weight, { maximumFractionDigits: decimals })} ${words().kg}`;
+  const { number, unit } = formatWeightParts(weight, decimals);
+  return `${number} ${unit}`;
 };
 
 /**
