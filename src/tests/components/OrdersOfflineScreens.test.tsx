@@ -79,7 +79,7 @@ let mockRole = 'supervisor';
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) =>
-    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'profile-1', role: mockRole, name: 'Fictional Supervisor' } } }),
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'profile-1', role: mockRole, name: 'Fictional Supervisor', assignedCustomerIds: mockRole === 'customer' ? ['fictional-customer'] : [] } } }),
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('@/components/skeletons', () => ({ ListSkeleton: () => null }));
