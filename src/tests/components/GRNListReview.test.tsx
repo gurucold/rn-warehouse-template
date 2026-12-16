@@ -322,7 +322,7 @@ describe('repeated lines on a next page (code review 2026-10-18, R1-01)', () => 
     const stockOf = (n: number) => [within(host(`grn-card-stock-g${n}`)).queryAllByText(/^/, { includeHiddenElements: true })[1].props.children].flat().join('');
     // The number left in stock (the card no longer prints "of N bags"): 20 once, not 40 if the repeat were added again.
     expect(stockOf(3)).toBe('20');
-    expect(allTexts().filter((text) => text === '2 items')).toHaveLength(1);
+    expect(allTexts().filter((text) => text === 'Show items (2)')).toHaveLength(1);
 
     await endReached();
     // Page 1 held 3 receipts, page 2 answered 2 (one a repeat): the server has counted 5.
@@ -335,7 +335,7 @@ describe('repeated lines on a next page (code review 2026-10-18, R1-01)', () => 
     await renderList();
     await endReached();
 
-    expect(allTexts().filter((text) => text === '2 items')).toHaveLength(1);
+    expect(allTexts().filter((text) => text === 'Show items (2)')).toHaveLength(1);
     expect(jest.mocked(getAllGRNItems).mock.calls.length).toBe(2);
   });
 });
@@ -451,7 +451,8 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1, 3)) as never);
     await renderList();
 
-    expect(texts()).toContain('3 items');
+    expect(texts()).toContain('Show items (3)');
+    expect(allTexts()).not.toContain('3 items');
     absent('grn-card-filtered-note-g1');
     expect(card(1)?.props.accessibilityLabel).not.toContain('Only the items that match');
   });
@@ -461,7 +462,9 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
     jest.mocked(getAllGRNItems).mockResolvedValue(answer([...receipt(1, 3), ...receipt(2)]) as never);
     await renderList();
 
-    expect(texts()).toEqual(expect.arrayContaining(['3 matching items', '1 matching item']));
+    // The count of matching lines is in each toggle; no pill with it in the header.
+    expect(texts()).toEqual(expect.arrayContaining(['Show items (3)', 'Show items (1)']));
+    expect(allTexts()).not.toEqual(expect.arrayContaining(['3 matching items']));
     expect(allTexts()).not.toContain('3 items');
     expect(allTexts().filter((text) => text === 'Only the items that match the filters are shown.')).toHaveLength(2);
     expect(card(1)?.props.accessibilityLabel).toContain('3 matching items');
@@ -473,7 +476,8 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1, 3)) as never);
     await renderList();
 
-    expect(texts()).toContain('3 items');
+    expect(texts()).toContain('Show items (3)');
+    expect(allTexts()).not.toContain('3 items');
     absent('grn-card-filtered-note-g1');
   });
 });
@@ -611,7 +615,7 @@ describe('WH-499: GRN status pill, unified Show/Hide items footer, and Reduce Mo
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1)) as never);
     await renderList();
 
-    expect(screen.getByText('Show items')).toBeOnTheScreen();
+    expect(screen.getByText('Show items (1)')).toBeOnTheScreen();
     await press(toggle(1));
     expect(screen.getByText('Hide items')).toBeOnTheScreen();
     expect(screen.queryByText('Show details', { includeHiddenElements: true })).toBeNull();
@@ -620,7 +624,7 @@ describe('WH-499: GRN status pill, unified Show/Hide items footer, and Reduce Mo
     await screen.rerender(grnListElement());
     expect(screen.getByText('આઇટમ છુપાવો')).toBeOnTheScreen();
     await press(toggle(1));
-    expect(screen.getByText('આઇટમ બતાવો')).toBeOnTheScreen();
+    expect(screen.getByText('આઇટમ બતાવો (૧)')).toBeOnTheScreen();
   });
 
   it('respects Reduce Motion when expanding a GRN card without FadeIn', async () => {
