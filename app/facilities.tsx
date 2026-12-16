@@ -340,7 +340,14 @@ export default function FacilitiesScreen() {
     );
   };
 
-  const awaitingAutoOpen = !autoOpenSpent && !signOutWaiting && !hasOutcome && !tooOld;
+  // Only once a target is known (the sole approved facility, or the one "Sign in again" reopens): with
+  // several facilities, none, or the list still loading, the list and its Sign out stay on screen.
+  const autoOpenTargetKnown =
+    list !== null &&
+    (central.reopenOrigin !== null
+      ? list.some(i => i.origin === central.reopenOrigin && i.status === 'approved' && !i.gone)
+      : soleApprovedFacility(list) !== null);
+  const awaitingAutoOpen = !autoOpenSpent && autoOpenTargetKnown && !signOutWaiting && !hasOutcome && !tooOld;
   const showAutoOpening =
     awaitingAutoOpen ||
     ((autoOpening !== null ||
