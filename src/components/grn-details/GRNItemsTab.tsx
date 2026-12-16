@@ -462,7 +462,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         {storage.length > 0 || onQuickChange ? (
           <View>
             <View style={own.headingRow}>
-              <Text style={own.groupHeading} accessibilityRole="header">{tr('grn.detailsTable.storageTitle')}</Text>
+              <Text style={own.groupHeading} accessibilityRole="header">{tr('grn.detailsTable.lotTitle')}</Text>
               {onQuickChange ? (
                 <Pressable
                   onPress={() => onQuickChange(item)}
@@ -480,7 +480,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
               <View
                 style={own.grid}
                 accessible
-                accessibilityLabel={[tr('grn.detailsTable.storageTitle') + ':', storage.map((entry) => `${entry.label} ${entry.value}`).join(', ')].join(' ')}
+                accessibilityLabel={[tr('grn.detailsTable.lotTitle') + ':', storage.map((entry) => `${entry.label} ${entry.value}`).join(', ')].join(' ')}
               >
                 {storage.map((entry) => (
                   <View key={entry.key} style={[own.gridCell, oneColumn && own.gridCellOne]}>
