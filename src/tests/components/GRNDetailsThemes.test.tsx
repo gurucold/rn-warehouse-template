@@ -66,7 +66,7 @@ describe.each(THEMES)('GRN details in %s %s', (brand, mode) => {
     expect(screen.getByText('B-14')).toBeOnTheScreen();
     expect(screen.getByText('PT')).toBeOnTheScreen();
     expect(screen.getByText(/^1,250\.5\skg$/)).toBeOnTheScreen();
-    expect(screen.getByTestId('grn-item-row-l1')).toHaveAccessibleName(/^Potato, Mark PT, Rack B-14, 1,250\.5\skg each, 120 received, 120 dispatched, 0 in stock$/);
+    expect(screen.getByTestId('grn-item-row-l1')).toHaveAccessibleName(/^Potato, Mark PT, Rack B-14, 1,250\.5\skg each, 120 received, 0 in stock$/);
     // No row or card is filled with the brand colour.
     const backgrounds = backgroundsExceptOpenBar();
     expect(backgrounds).toEqual(expect.arrayContaining([t.surface.card, t.background.base]));

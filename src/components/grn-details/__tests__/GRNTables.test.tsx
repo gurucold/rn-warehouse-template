@@ -19,6 +19,24 @@ jest.mock('@/store/hooks', () => ({
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+let mockNeedsConnection = false;
+let mockReduceMotion = false;
+let mockRepeats: number[] = [];
+jest.mock('@/features/phone-copy/useNeedsConnection', () => ({
+  ...jest.requireActual('@/features/phone-copy/useNeedsConnection'),
+  useNeedsConnection: () => mockNeedsConnection,
+}));
+// The animation itself does not run under Jest: only whether the arrow's nudging starts (withRepeat with its three nudges) and Reduce Motion are faked.
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual('react-native-reanimated');
+  return new Proxy(actual, {
+    get: (target, key) => {
+      if (key === 'useReducedMotion') return () => mockReduceMotion;
+      if (key === 'withRepeat') return (animation: unknown, count: number, ...rest: unknown[]) => { mockRepeats.push(count); return actual.withRepeat(animation, count, ...rest); };
+      return target[key as keyof typeof target];
+    },
+  });
+});
 let mockFontScale = 1;
 let mockWidth = 360;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -48,6 +66,9 @@ const record = (id: string, dispatchId: string, no: string, date: string, qty: n
 afterEach(() => {
   mockFontScale = 1;
   mockWidth = 360;
+  mockNeedsConnection = false;
+  mockReduceMotion = false;
+  mockRepeats = [];
   setLanguage('en');
 });
 
@@ -62,7 +83,15 @@ const textOf = (node?: Node): string =>
 // Rows, tables and totals have no role: they are found by test id.
 const byTestId = (id: string) => screen.getByTestId(id);
 /** A sideways table row or total row's texts, without the edge cues (◂ ▸) that show when more columns are off screen. */
-const cellsOf = (id: string): string => textOf(byTestId(id)).replace(/\|◂\|▸$/, '');
+const cellsOf = (id: string): string => visibleTextOf(byTestId(id)).replace(/\|◂\|▸$/, '');
+/** The arrow (a chevron-right) the Total row draws over its right end. */
+const arrows = () => screen.getByTestId('grn-items-total').queryAll((n) => n.props.name === 'chevron-right');
+/** The texts on screen: what is hidden from the screen (the measuring texts) is left out. */
+const visibleTextOf = (node: Node): string =>
+  within(node)
+    .queryAllByText(/[\s\S]*/)
+    .map((n) => [n.props.children].flat().join('').replace(/\u00A0/g, ' '))
+    .join('|');
 const has = (id: string) => screen.queryByTestId(id) !== null;
 const press = (id: string) => userEvent.press(byTestId(id));
 
@@ -76,56 +105,64 @@ const slides = (node: ReturnType<typeof screen.getByText>): boolean => {
 };
 
 describe('GRN Items table', () => {
-  // WH-611 rework 3: Received is not a column; it is the second line of the pinned heading and of each pinned cell.
-  const HEADINGS = 'Item|Received|Mark|Rack|Packaging|Weight each';
+  // WH-611 (final layout): Item is pinned with Received on its first line and the mark alone on its second; the sideways columns are
+  // In stock, Rack, Weight each, Packaging. There is no Dispatched column, no Mark column and no chevron.
+  const HEADINGS = 'Item|Received|Mark|In stock|Rack|Weight each|Packaging';
+  /** The heading row's visible texts (the hidden measuring texts are not on screen). */
+  const headingOf = () => cellsOf('grn-items-table-heading');
 
-  it('heads Item over Received, Mark, Rack, Packaging, Weight each, Dispatched, In stock, one row per lot, two lots of one item apart', async () => {
+  it('heads Item over Received and Mark, then In stock, Rack, Weight each, Packaging, one row per lot, two lots of one item apart', async () => {
     await render(<GRNItemsTab items={[potatoes, potatoesLot2, onions, garlic]} />, withGestures);
 
-    expect(textOf(byTestId('grn-items-table'))).toMatch(new RegExp(`^${HEADINGS}\\|`));
-    expect(textOf(byTestId('grn-items-table'))).toMatch(/Dispatched\|In stock/);
-    expect(has('grn-items-table-sort-received')).toBe(false);
-    expect(cellsOf('grn-item-row-p')).toBe('Potatoes|100 received|PM|B-14|Jute bag|50 kg|20|80');
-    expect(cellsOf('grn-item-row-p2')).toBe('Potatoes|40 received|PM2|B-14|Jute bag|50 kg|0|40');
+    expect(headingOf()).toBe(HEADINGS);
+    expect(textOf(byTestId('grn-items-table-heading'))).not.toMatch(/Dispatched/);
+    expect(has('grn-items-table-sort-received')).toBe(true);
+    expect(cellsOf('grn-item-row-p')).toBe('Potatoes|100|PM|80|B-14|50 kg|Jute bag');
+    expect(cellsOf('grn-item-row-p2')).toBe('Potatoes|40|PM2|40|B-14|50 kg|Jute bag');
   });
 
-  it('shows a dash for a missing mark, rack, packaging or weight, and for the weight of a per-unit item', async () => {
+  it('shows a dash for a missing rack, packaging or weight, and for the weight of a per-unit item', async () => {
     const perUnit = lot({ id: 'u', item_name: 'Eggs', track_weight: false, weight: 12 });
     await render(<GRNItemsTab items={[onions, garlic, perUnit]} />, withGestures);
 
-    // Onions: nothing but the three numbers. Garlic: no weight. The per-unit item keeps its mark but not its stored weight.
-    expect(cellsOf('grn-item-row-o')).toMatch(/^Onions\|60 received.*\|–\|–\|–\|–\|55\|5$/);
-    expect(cellsOf('grn-item-row-g')).toMatch(/^Garlic\|10 received\|G1\|B-14\|Jute bag\|–\|10\|0$/);
-    expect(cellsOf('grn-item-row-u')).toMatch(/^Eggs\|100 received\|PM\|B-14\|Jute bag\|–\|20\|80$/);
+    // Onions: no mark (its second line is empty), no rack, weight or packaging. Garlic: no weight. The per-unit item keeps its mark but not its stored weight.
+    expect(cellsOf('grn-item-row-o')).toBe('Onions|60|5|–|–|–');
+    expect(cellsOf('grn-item-row-g')).toBe('Garlic|10|G1|0|B-14|–|Jute bag');
+    expect(cellsOf('grn-item-row-u')).toBe('Eggs|100|PM|80|B-14|–|Jute bag');
     expect(cellsOf('grn-item-row-u')).not.toMatch(/kg/);
   });
 
-  it('keeps Item pinned: its heading and every name sit outside the sliding cells, and every other column inside them', async () => {
+  it('keeps Item, Received and the mark pinned: their texts sit outside the sliding cells, and every other column inside them', async () => {
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
 
+    const heading = within(byTestId('grn-items-table-heading'));
     expect(slides(screen.getByText('Potatoes'))).toBe(false);
-    expect(slides(within(byTestId('grn-items-table-heading')).getByText('Item'))).toBe(false);
+    expect(slides(within(byTestId('grn-item-row-p')).getByText('100'))).toBe(false);
+    expect(slides(within(byTestId('grn-item-row-p')).getByText('PM'))).toBe(false);
+    expect(slides(heading.getByText('Item'))).toBe(false);
+    expect(slides(heading.getByText('Received'))).toBe(false);
+    expect(slides(heading.getByText('Mark'))).toBe(false);
     expect(slides(screen.getByText('Total'))).toBe(false);
-    for (const cell of ['PM', 'B-14', 'Jute bag', '50 kg']) expect(slides(screen.getByText(cell.replace(' ', ' ')))).toBe(true);
-    expect(slides(within(byTestId('grn-items-table-heading')).getByText('Dispatched'))).toBe(true);
-    expect(slides(within(byTestId('grn-items-total')).getByText('20'))).toBe(true);
+    for (const cell of ['80', 'B-14', 'Jute bag', '50 kg']) expect(slides(within(byTestId('grn-item-row-p')).getByText(cell.replace(' ', ' ')))).toBe(true);
+    for (const name of ['In stock', 'Rack', 'Weight each', 'Packaging']) expect(slides(heading.getByText(name))).toBe(true);
+    expect(slides(within(byTestId('grn-items-total')).getByText('80'))).toBe(true);
   });
 
-  it('tags only Low stock, and the In stock column says 0 for a lot with nothing left', async () => {
+  it('shows no Low stock tag, only the number in its pill, and says 0 for a lot with nothing left; the spoken label keeps Low stock', async () => {
     await render(<GRNItemsTab items={[potatoes, onions, garlic]} />, withGestures);
 
-    expect(cellsOf('grn-item-row-o')).toMatch(/^Onions\|60 received\|Low stock\|/);
-    expect(screen.getAllByText('Low stock')).toHaveLength(1);
-    expect(cellsOf('grn-item-row-g')).toMatch(/\|10\|0$/);
-    expect(cellsOf('grn-item-row-p')).not.toMatch(/Low stock/);
-    expect(byTestId('grn-item-row-o')).toHaveAccessibleName('Onions, 60 received, 55 dispatched, 5 in stock, Low stock');
+    expect(cellsOf('grn-item-row-o')).toBe('Onions|60|5|–|–|–');
+    expect(screen.queryByText('Low stock')).toBeNull();
+    expect(cellsOf('grn-item-row-g')).toBe('Garlic|10|G1|0|B-14|–|Jute bag');
+    expect(byTestId('grn-item-row-o')).toHaveAccessibleName('Onions, 60 received, 5 in stock, Low stock');
+    expect(byTestId('grn-item-row-p')).not.toHaveAccessibleName(/Low stock/);
   });
 
-  it('reads each row once with all its facts, a per-unit item without its weight', async () => {
+  it('reads each row once with all its facts (the spoken itemRowLabel), a per-unit item without its weight', async () => {
     await render(<GRNItemsTab items={[potatoes, lot({ id: 'u', item_name: 'Eggs', track_weight: false, weight: 12, package_mark: null, rack: null })]} />, withGestures);
 
-    expect(byTestId('grn-item-row-p')).toHaveAccessibleName('Potatoes, Mark PM, Rack B-14, Jute bag, 50 kg each, 100 received, 20 dispatched, 80 in stock');
-    expect(byTestId('grn-item-row-u')).toHaveAccessibleName('Eggs, Jute bag, 100 received, 20 dispatched, 80 in stock');
+    expect(byTestId('grn-item-row-p')).toHaveAccessibleName('Potatoes, Mark PM, Rack B-14, Jute bag, 50 kg each, 100 received, 80 in stock');
+    expect(byTestId('grn-item-row-u')).toHaveAccessibleName('Eggs, Jute bag, 100 received, 80 in stock');
   });
 
   it('is read-only: no Change link, no quick change, no open lot, whatever the row does', async () => {
@@ -154,53 +191,143 @@ describe('GRN Items table', () => {
     expect(onViewItemDispatches).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the dispatches also from a tap on the In stock pill, and never from a row with 0 dispatched', async () => {
+    const onViewItemDispatches = jest.fn();
+    const untouched = lot({ id: 'x', stock: 100, dispatch_summary: { total_dispatched: 0 } });
+    await render(<GRNItemsTab items={[potatoes, untouched]} onViewItemDispatches={onViewItemDispatches} />, withGestures);
+
+    await userEvent.press(within(byTestId('grn-item-row-p')).getByText('80'));
+    expect(onViewItemDispatches).toHaveBeenCalledTimes(1);
+    expect(onViewItemDispatches).toHaveBeenCalledWith(potatoes);
+    await userEvent.press(within(byTestId('grn-item-row-x')).getAllByText('100')[1]!);
+    expect(onViewItemDispatches).toHaveBeenCalledTimes(1);
+  });
+
   it('is not pressable without a way to open the dispatches', async () => {
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
     expect(screen.queryByRole('button', { name: /^Potatoes/ })).toBeNull();
   });
 
-  it('uses the dispatch summary for Dispatched when it is there', async () => {
-    await render(<GRNItemsTab items={[lot({ id: 'x', stock: 100, dispatch_summary: { total_dispatched: 0 } }), lot({ id: 'y', stock: 70, dispatch_summary: { total_dispatched: 25 } })]} />, withGestures);
+  it('uses the dispatch summary, not received less stock, to decide whether a row opens', async () => {
+    const onViewItemDispatches = jest.fn();
+    // x: stock 100 of 100 but the summary says 0 dispatched; y: stock 70 of 100 and the summary says 25 (not 30).
+    const x = lot({ id: 'x', stock: 100, dispatch_summary: { total_dispatched: 0 } });
+    const y = lot({ id: 'y', stock: 70, dispatch_summary: { total_dispatched: 25 } });
+    // z: stock 100 of 100 by the sums, but the summary says 5 were dispatched.
+    const z = lot({ id: 'z', stock: 100, dispatch_summary: { total_dispatched: 5 } });
+    await render(<GRNItemsTab items={[x, y, z]} onViewItemDispatches={onViewItemDispatches} />, withGestures);
 
-    expect(cellsOf('grn-item-row-x')).toMatch(/\|50 kg\|0\|100$/);
-    expect(cellsOf('grn-item-row-y')).toMatch(/\|50 kg\|25\|70$/);
+    expect(byTestId('grn-item-row-x')).toBeDisabled();
+    expect(byTestId('grn-item-row-y')).toBeEnabled();
+    await press('grn-item-row-z');
+    expect(onViewItemDispatches).toHaveBeenCalledWith(z);
+  });
+
+  it('offline, no row opens and a row with dispatches says "Needs a connection"', async () => {
+    mockNeedsConnection = true;
+    const onViewItemDispatches = jest.fn();
+    await render(<GRNItemsTab items={[potatoes]} onViewItemDispatches={onViewItemDispatches} />, withGestures);
+
+    expect(byTestId('grn-item-row-p')).toBeDisabled();
+    expect(byTestId('grn-item-row-p')).toHaveProp('accessibilityHint', 'Needs a connection');
+    await press('grn-item-row-p');
+    expect(onViewItemDispatches).not.toHaveBeenCalled();
   });
 
   it('writes the table in Gujarati, with Gujarati digits', async () => {
     setLanguage('gu');
     await render(<GRNItemsTab items={[potatoes, onions]} />, withGestures);
 
-    expect(textOf(byTestId('grn-items-table'))).toMatch(/^આઇટમ\|આવક\|માર્કો\|રેક\|પેકિંગ\|દરેકનું વજન\|જાવક\|સ્ટોકમાં\|/);
-    expect(cellsOf('grn-item-row-p')).toMatch(/^Potatoes\|આવક ૧૦૦\|PM\|B-14\|Jute bag\|૫૦ કિલો\|૨૦\|૮૦$/);
-    expect(cellsOf('grn-items-total')).toMatch(/^કુલ\|આવક ૧૬૦\|૭૫\|૮૫$/);
-    expect(cellsOf('grn-items-total')).not.toMatch(/જથ્થા/);
-    expect(cellsOf('grn-item-row-o')).toMatch(/^Onions\|આવક ૬૦.*\|–\|–\|–\|–\|૫૫\|૫$/);
+    expect(headingOf()).toBe('આઇટમ|આવક|માર્કો|સ્ટોકમાં|રેક|દરેકનું વજન|પેકિંગ');
+    expect(cellsOf('grn-item-row-p')).toBe('Potatoes|૧૦૦|PM|૮૦|B-14|૫૦ કિલો|Jute bag');
+    expect(cellsOf('grn-items-total')).toBe('કુલ|૧૬૦|૮૫');
+    expect(cellsOf('grn-item-row-o')).toBe('Onions|૬૦|૫|–|–|–');
+    expect(textOf(byTestId('grn-items-total'))).not.toMatch(/જથ્થા/);
   });
 
-  it('totals the lots: received under Total, dispatched and in stock; the line count only in the spoken label', async () => {
+  it('speaks the row and total labels in Gujarati, word for word from the card, with Gujarati digits', async () => {
+    setLanguage('gu');
+    const plain = lot({ id: 'q', item_name: 'Rice', package_mark: null, rack: null, packaging: null, weight: null });
+    await render(<GRNItemsTab items={[plain, lot({ id: 'r', item_name: 'Wheat', qty: 60, stock: 60, package_mark: null, rack: null, packaging: null, weight: null })]} />, withGestures);
+
+    expect(byTestId('grn-item-row-q')).toHaveAccessibleName('Rice, આવક ૧૦૦, સ્ટોકમાં ૮૦');
+    expect(byTestId('grn-items-total')).toHaveAccessibleName('કુલ: ૨ જથ્થા, આવક ૧૬૦, સ્ટોકમાં ૧૪૦');
+  });
+
+  it('totals the lots: received beside Total and the In stock total in its column; the line count only in the spoken label', async () => {
     await render(<GRNItemsTab items={[potatoes, onions, garlic]} />, withGestures);
 
-    expect(cellsOf('grn-items-total')).toBe('Total|170 received|85|85');
+    expect(cellsOf('grn-items-total')).toBe('Total|170|85');
     expect(cellsOf('grn-items-total')).not.toMatch(/item lines/);
-    expect(byTestId('grn-items-total')).toHaveAccessibleName('Total: 3 item lines, 170 received, 85 dispatched, 85 in stock');
+    expect(byTestId('grn-items-total')).toHaveAccessibleName('Total: 3 item lines, 170 received, 85 in stock');
   });
 
   it('keeps every column at large text, with nothing moved under the item', async () => {
     mockFontScale = 2;
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
 
-    expect(textOf(byTestId('grn-items-table'))).toMatch(new RegExp(`^${HEADINGS}\\|`));
-    expect(cellsOf('grn-item-row-p')).toBe('Potatoes|100 received|PM|B-14|Jute bag|50 kg|20|80');
-    expect(cellsOf('grn-items-total')).toBe('Total|100 received|20|80');
+    expect(headingOf()).toBe(HEADINGS);
+    expect(cellsOf('grn-item-row-p')).toBe('Potatoes|100|PM|80|B-14|50 kg|Jute bag');
+    expect(cellsOf('grn-items-total')).toBe('Total|100|80');
   });
 
-  it('says to swipe the table sideways when the columns are wider than the screen, and not on a screen that fits them', async () => {
+  it('shows no swipe hint text, wide or narrow; the animated arrow is only on a table wider than the screen', async () => {
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
-    expect(screen.getByText('Swipe the table sideways to see more')).toBeOnTheScreen();
+    expect(screen.queryByText('Swipe the table sideways to see more')).toBeNull();
+    expect(arrows()).toHaveLength(1);
     await screen.unmount();
     mockWidth = 2400;
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
     expect(screen.queryByText('Swipe the table sideways to see more')).toBeNull();
+    expect(arrows()).toHaveLength(0);
+  });
+
+  it('puts the arrow in the Total row, hidden from screen readers, and not in the heading row or a body row', async () => {
+    await render(<GRNItemsTab items={[potatoes]} />, withGestures);
+
+    const [arrow] = arrows();
+    expect(byTestId('grn-items-table-heading').queryAll((n) => n.props.name === 'chevron-right')).toHaveLength(0);
+    expect(byTestId('grn-item-row-p').queryAll((n) => n.props.name === 'chevron-right')).toHaveLength(0);
+    let hidden = false;
+    for (let at = arrow?.parent; at; at = at.parent) if (at.props.importantForAccessibility === 'no-hide-descendants') hidden = true;
+    expect(hidden).toBe(true);
+  });
+
+  it('nudges the arrow three times, and under Reduce Motion does not nudge but still shows it', async () => {
+    await render(<GRNItemsTab items={[potatoes]} />, withGestures);
+    expect(mockRepeats).toEqual([3]);
+    expect(arrows()).toHaveLength(1);
+    await screen.unmount();
+    mockRepeats = [];
+    mockReduceMotion = true;
+    await render(<GRNItemsTab items={[potatoes]} />, withGestures);
+    expect(mockRepeats).toEqual([]);
+    expect(arrows()).toHaveLength(1);
+  });
+
+  it('gives the sort buttons at least a 44 dp target, and no hit slop', async () => {
+    await render(<GRNItemsTab items={[potatoes]} />, withGestures);
+
+    for (const id of ['item', 'received', 'rack', 'stock']) {
+      const button = byTestId(`grn-items-table-sort-${id}`);
+      expect(Number(StyleSheet.flatten(button.props.style).minHeight)).toBeGreaterThanOrEqual(44);
+      expect(button.props.hitSlop).toBeUndefined();
+    }
+  });
+
+  it('hides the 9,999 pill sizer from screen readers and from the screen', async () => {
+    await render(<GRNItemsTab items={[potatoes]} />, withGestures);
+
+    expect(screen.queryByText('9,999')).toBeNull();
+    const sizers = screen.getAllByText('9,999', { includeHiddenElements: true });
+    expect(sizers.length).toBeGreaterThan(0);
+    for (const sizer of sizers) {
+      let hidden = false;
+      for (let at: typeof sizer | null = sizer; at; at = at.parent) {
+        if (at.props.importantForAccessibility === 'no-hide-descendants' || at.props.accessibilityElementsHidden === true) hidden = true;
+      }
+      expect(hidden).toBe(true);
+    }
   });
 
   it('keeps the empty and loading states', async () => {
@@ -362,43 +489,47 @@ const rowIds = (prefix: string): string[] => [
 ];
 const sortLabel = (id: string) => byTestId(id);
 
+
 describe('GRN Items table, sorting', () => {
-  // Drawn in this order: p (100 received, 80 in stock), o (60, 5), g (10, 0), p2 (40, 40). Potatoes twice, so a
-  // tie keeps the server's order. Dispatched is 20, 55, 10, 0. By Dispatched: p2, g, p, o. By In stock: g, o, p2, p.
-  // By Item: Garlic, Onions, Potatoes, Potatoes. Received (rework 3) is not sortable.
+  // Drawn in this order: p (100 received, 80 in stock, rack B-14), o (60, 5, no rack), g (10, 0, B-14), p2 (40, 40, B-14).
+  // Potatoes twice, so a tie keeps the server's order. By In stock: g, o, p2, p. By Item: Garlic, Onions, Potatoes, Potatoes.
+  // By Rack: the lot without a rack first, the rest in the server's order.
   const lots = [potatoes, onions, garlic, potatoesLot2];
 
   it('sorts a column not sorted → ascending → descending → not sorted, one column at a time', async () => {
     await render(<GRNItemsTab items={lots} />, withGestures);
     const table = 'grn-items-table';
     expect(rowIds('grn-item-row-')).toEqual(['p', 'o', 'g', 'p2']);
-    expect(sortLabel(`${table}-sort-dispatched`)).toHaveAccessibleName('Sort by Dispatched, not sorted');
+    expect(sortLabel(`${table}-sort-stock`)).toHaveAccessibleName('Sort by In stock, not sorted');
 
-    await press(`${table}-sort-dispatched`);
-    expect(rowIds('grn-item-row-')).toEqual(['p2', 'g', 'p', 'o']);
-    expect(sortLabel(`${table}-sort-dispatched`)).toHaveAccessibleName('Sort by Dispatched, sorted ascending');
-    await press(`${table}-sort-dispatched`);
-    expect(rowIds('grn-item-row-')).toEqual(['o', 'p', 'g', 'p2']);
-    expect(sortLabel(`${table}-sort-dispatched`)).toHaveAccessibleName('Sort by Dispatched, sorted descending');
-    await press(`${table}-sort-dispatched`);
-    expect(rowIds('grn-item-row-')).toEqual(['p', 'o', 'g', 'p2']);
-    expect(sortLabel(`${table}-sort-dispatched`)).toHaveAccessibleName('Sort by Dispatched, not sorted');
-
-    // Another column replaces the sort: In stock ascending, Dispatched back to not sorted.
-    await press(`${table}-sort-dispatched`);
     await press(`${table}-sort-stock`);
     expect(rowIds('grn-item-row-')).toEqual(['g', 'o', 'p2', 'p']);
     expect(sortLabel(`${table}-sort-stock`)).toHaveAccessibleName('Sort by In stock, sorted ascending');
-    expect(sortLabel(`${table}-sort-dispatched`)).toHaveAccessibleName('Sort by Dispatched, not sorted');
+    await press(`${table}-sort-stock`);
+    expect(rowIds('grn-item-row-')).toEqual(['p', 'p2', 'o', 'g']);
+    expect(sortLabel(`${table}-sort-stock`)).toHaveAccessibleName('Sort by In stock, sorted descending');
+    await press(`${table}-sort-stock`);
+    expect(rowIds('grn-item-row-')).toEqual(['p', 'o', 'g', 'p2']);
+    expect(sortLabel(`${table}-sort-stock`)).toHaveAccessibleName('Sort by In stock, not sorted');
+
+    // Another column replaces the sort: Rack ascending, In stock back to not sorted.
+    await press(`${table}-sort-stock`);
+    await press(`${table}-sort-rack`);
+    expect(rowIds('grn-item-row-')).toEqual(['o', 'p', 'g', 'p2']);
+    expect(sortLabel(`${table}-sort-rack`)).toHaveAccessibleName('Sort by Rack, sorted ascending');
+    expect(sortLabel(`${table}-sort-stock`)).toHaveAccessibleName('Sort by In stock, not sorted');
   });
 
-  it('has no sort on the Received line of the pinned heading: pressing it changes nothing', async () => {
+  it('sorts by Received from the heading (rework 5 brought it back), ascending then descending, by number', async () => {
     await render(<GRNItemsTab items={lots} />, withGestures);
-    expect(has('grn-items-table-sort-received')).toBe(false);
-    expect(screen.queryByRole('button', { name: /Sort by Received/ })).toBeNull();
+    expect(sortLabel('grn-items-table-sort-received')).toHaveAccessibleName('Sort by Received, not sorted');
     await userEvent.press(within(byTestId('grn-items-table-heading')).getByText('Received'));
-    expect(rowIds('grn-item-row-')).toEqual(['p', 'o', 'g', 'p2']);
+    expect(rowIds('grn-item-row-')).toEqual(['g', 'p2', 'o', 'p']);
+    await press('grn-items-table-sort-received');
+    expect(rowIds('grn-item-row-')).toEqual(['p', 'o', 'p2', 'g']);
+    expect(sortLabel('grn-items-table-sort-received')).toHaveAccessibleName('Sort by Received, sorted descending');
   });
+
 
   it('sorts the Item column by name, equal names in the server order', async () => {
     await render(<GRNItemsTab items={lots} />, withGestures);
@@ -412,22 +543,22 @@ describe('GRN Items table, sorting', () => {
 
   it('keeps the totals the sums of every line while sorted', async () => {
     await render(<GRNItemsTab items={lots} />, withGestures);
-    expect(cellsOf('grn-items-total')).toBe('Total|210 received|85|125');
-    await press('grn-items-table-sort-dispatched');
-    await press('grn-items-table-sort-dispatched');
-    expect(rowIds('grn-item-row-')).toEqual(['o', 'p', 'g', 'p2']);
-    expect(cellsOf('grn-items-total')).toBe('Total|210 received|85|125');
+    expect(cellsOf('grn-items-total')).toBe('Total|210|125');
+    await press('grn-items-table-sort-stock');
+    await press('grn-items-table-sort-stock');
+    expect(rowIds('grn-item-row-')).toEqual(['p', 'p2', 'o', 'g']);
+    expect(cellsOf('grn-items-total')).toBe('Total|210|125');
   });
 
   it('sorts every sortable column at large text too, and never Packaging or Weight each', async () => {
     mockFontScale = 2;
     await render(<GRNItemsTab items={lots} />, withGestures);
-    for (const id of ['item', 'mark', 'rack', 'dispatched', 'stock']) expect(has(`grn-items-table-sort-${id}`)).toBe(true);
-    for (const id of ['received', 'packaging', 'weight']) expect(has(`grn-items-table-sort-${id}`)).toBe(false);
-    await press('grn-items-table-sort-dispatched');
-    expect(rowIds('grn-item-row-')).toEqual(['p2', 'g', 'p', 'o']);
-    await press('grn-items-table-sort-mark');
-    expect(rowIds('grn-item-row-')).toEqual(['o', 'g', 'p', 'p2']);
+    for (const id of ['item', 'received', 'rack', 'stock']) expect(has(`grn-items-table-sort-${id}`)).toBe(true);
+    for (const id of ['mark', 'dispatched', 'packaging', 'weight']) expect(has(`grn-items-table-sort-${id}`)).toBe(false);
+    await press('grn-items-table-sort-stock');
+    expect(rowIds('grn-item-row-')).toEqual(['g', 'o', 'p2', 'p']);
+    await press('grn-items-table-sort-rack');
+    expect(rowIds('grn-item-row-')).toEqual(['o', 'p', 'g', 'p2']);
   });
 
   it('does not sort the Dispatches table', async () => {
