@@ -115,10 +115,13 @@ const makeStyles = (t: ThemeTokens) => ({
     borderWidth: 1,
   },
   // The In stock column starts at its left edge (Rework 8); the number sits at the right inside the pill.
-  pillBox: { flex: 1, minWidth: 0, alignItems: 'flex-start' as const },
+  pillBox: { flex: 1, minWidth: 0, alignItems: 'flex-start' as const, justifyContent: 'center' as const },
+  // One first line for every cell of a row: a box as tall as the pill, its content centred (Rework 9); minHeight is set from lineH.
+  lineBox: { flex: 1, minWidth: 0, justifyContent: 'center' as const },
+  lineCell: { justifyContent: 'center' as const },
   pillNumber: { textAlign: 'right' as const },
   // The Total takes the pill's side padding and border so its figure ends where the pills' digits end.
-  totalBox: { paddingHorizontal: space.sm + 1 },
+  totalBox: { paddingHorizontal: space.sm + 1, justifyContent: 'center' as const },
   // Sets the pill's width without showing: the same text style as the number, no height (as the GRN list pill, WH-608).
   pillSizer: { height: 0, opacity: 0, overflow: 'hidden' as const, textAlign: 'right' as const },
   // A row of the spreadsheet: the pinned Item cell, then the sideways viewport to the card's edge.
@@ -142,14 +145,15 @@ const makeStyles = (t: ThemeTokens) => ({
     borderTopColor: t.table.separator,
   },
   pinned: { paddingVertical: space.sm },
-  cell: { paddingVertical: space.sm },
+  cell: { paddingVertical: space.sm, alignItems: 'flex-start' as const },
   stretch: { alignSelf: 'stretch' as const },
   receivedLine: { marginTop: space.xxs },
   itemLine: { flexDirection: 'row' as const, alignItems: 'flex-start' as const },
   itemName: { flex: 1, minWidth: 0 },
-  receivedFigure: { flexShrink: 0, marginLeft: space.sm, textAlign: 'right' as const },
-  chevron: { alignSelf: 'center' as const, marginLeft: space.xs },
-  headLine: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, justifyContent: 'space-between' as const, gap: space.sm },
+  receivedFigure: { flexShrink: 0, textAlign: 'right' as const },
+  receivedBox: { flexShrink: 0, justifyContent: 'center' as const, marginLeft: space.sm },
+  chevronBox: { justifyContent: 'center' as const, marginLeft: space.xs },
+  headLine: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: space.sm },
   grow: { flex: 1, minWidth: 0 },
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
   sortableNumeric: { justifyContent: 'flex-end' as const },
@@ -230,6 +234,9 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
   const screen = useTableLayout();
+  // The first line of every cell is as tall as the In stock pill: its number's line height at the current text size,
+  // the pill's top and bottom padding and its 1 px border on both sides (WH-611 rework 9).
+  const lineH = Math.ceil((typography.subhead.lineHeight ?? 20) * screen.scale) + 2 * space.xxs + 2;
   const screenReader = useScreenReader();
   const refreshControl = useDocumentRefreshControl();
   const foldScroll = useDocumentScroll();
@@ -409,7 +416,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         arrows={false}
         pinned={
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
-            <View style={own.headLine}>
+            <View style={[own.headLine, { minHeight: lineH }]}>
               <View style={own.grow}>{heading('item')}</View>
               {heading('received')}
             </View>
@@ -418,7 +425,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), justifyContent: id === 'stock' ? 'flex-start' : 'flex-end' }]}>
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: id === 'stock' ? 'flex-start' : 'flex-end' }]}>
             {heading(id)}
           </View>
         ))}
@@ -428,19 +435,23 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
 
   const textCell = (id: ColumnId, text: string | null) => (
     <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingRight: endPad(id) }]}>
-      <Text style={[text ? styles.primary : styles.secondary, grid_.figureText]} numberOfLines={1}>{text ?? DASH}</Text>
+      <View style={[own.lineBox, { minHeight: lineH }]}>
+        <Text style={[text ? styles.primary : styles.secondary, grid_.figureText]} numberOfLines={1}>{text ?? DASH}</Text>
+      </View>
     </View>
   );
   const numberCell = (id: ColumnId, text: string, strong = false) => (
     <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingRight: endPad(id) }]}>
-      <Text style={[strong ? styles.numberStrong : styles.number, grid_.figureText]} {...ONE_LINE}>{text}</Text>
+      <View style={[own.lineBox, { minHeight: lineH }]}>
+        <Text style={[strong ? styles.numberStrong : styles.number, grid_.figureText]} {...ONE_LINE}>{text}</Text>
+      </View>
     </View>
   );
 
   // The Total of In stock: left edge at the column's left, figure right-aligned within the pill's width.
   const totalStockCell = (text: string) => (
     <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
-      <View style={own.totalBox}>
+      <View style={[own.totalBox, { minHeight: lineH }]}>
         <Text style={[styles.numberStrong, own.pillNumber]} {...ONE_LINE}>{text}</Text>
         <Text style={[styles.numberStrong, own.pillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
           {formatNumber(PILL_SIZING_NUMBER)}
@@ -461,7 +472,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const cells = (
       <>
         <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock') }]}>
-          <View style={own.pillBox}>
+          <View style={[own.pillBox, { minHeight: lineH }]}>
             <View style={[own.stockPill, { backgroundColor: level.background, borderColor: level.border }]}>
               <Text style={[styles.number, own.pillNumber, { color: level.text }]} {...ONE_LINE}>{formatNumber(item.stock)}</Text>
               <Text style={[styles.number, own.pillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
@@ -479,14 +490,19 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const pinned = (
       <View style={[grid_.pinnedBox, own.pinned, { width: pinnedWidth }]}>
         <View style={own.itemLine}>
-          <Text
-            style={[own.itemName, styles.primaryStrong, removed && { color: t.text.secondary }]}
-            numberOfLines={2}
-          >
-            {item.item_name}
-          </Text>
-          <Text style={[styles.number, own.receivedFigure]} {...ONE_LINE}>{formatNumber(item.qty)}</Text>
-          {canOpen ? <Icon name="chevron-right" size={iconSize.sm} color={t.brand.tint} style={own.chevron} /> : null}
+          <View style={[own.itemName, own.lineCell, { minHeight: lineH }]}>
+            <Text style={[styles.primaryStrong, removed && { color: t.text.secondary }]} numberOfLines={2}>
+              {item.item_name}
+            </Text>
+          </View>
+          <View style={[own.receivedBox, { minHeight: lineH }]}>
+            <Text style={[styles.number, own.receivedFigure]} {...ONE_LINE}>{formatNumber(item.qty)}</Text>
+          </View>
+          {canOpen ? (
+            <View style={[own.chevronBox, { minHeight: lineH }]}>
+              <Icon name="chevron-right" size={iconSize.sm} color={t.brand.tint} />
+            </View>
+          ) : null}
         </View>
         {markOf(item) ? (
           <Text style={[styles.secondary, own.receivedLine]} numberOfLines={1} ellipsizeMode="tail">{markOf(item)}</Text>
@@ -553,8 +569,12 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           pinned={
             <View style={[grid_.pinnedBox, own.pinned, { width: pinnedWidth }]}>
               <View style={own.itemLine}>
-                <Text style={[own.itemName, styles.primaryStrong]}>{tr('grn.detailsTable.total')}</Text>
-                <Text style={[styles.numberStrong, own.receivedFigure]} {...ONE_LINE}>{formatNumber(totals.received)}</Text>
+                <View style={[own.itemName, own.lineCell, { minHeight: lineH }]}>
+                  <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
+                </View>
+                <View style={[own.receivedBox, { minHeight: lineH }]}>
+                  <Text style={[styles.numberStrong, own.receivedFigure]} {...ONE_LINE}>{formatNumber(totals.received)}</Text>
+                </View>
               </View>
             </View>
           }
