@@ -1,6 +1,7 @@
 /**
- * The phone number step of a sign-in (style guide §14.8 step 1): brand mark,
- * app name, title, the fixed +91 field and "Send code".
+ * The phone number step of a sign-in (style guide §14.8 step 1): compact Sign in
+ * header, the fixed +91 field, terms checkbox (on central first sign-in) and
+ * "Send code".
  *
  * One layout for both sign-ins: a facility's own SMS sign-in (app/login.tsx,
  * with the facility line on top) and the association's central sign-in
@@ -22,7 +23,6 @@ import {
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { BrandMark } from '@/components/BrandMark';
 import { PhoneInput } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { groupMobileDigits, limitMobileDigits } from '@/utils/mobileGrouping';
@@ -42,9 +42,6 @@ import { getLanguage, t as tr } from '@/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitStrip';
 
-const configuredName = process.env.EXPO_PUBLIC_APP_NAME as string | undefined;
-// An empty setting counts as none.
-const APP_NAME = configuredName !== undefined && configuredName !== '' ? configuredName : 'Warehouse Manager';
 /** Splits the agreement sentence at its two link placeholders, keeping them. */
 const AGREEMENT_LINKS = /(\{\{terms\}\}|\{\{privacy\}\})/;
 
@@ -130,7 +127,7 @@ export function PhoneSignInForm({
       : countdown;
   const termsMissing = Boolean(terms && !terms.accepted);
   const termsRef = useRef<React.ComponentRef<typeof Pressable>>(null);
-  // Every way of sending (the button, the keyboard's Send) goes through here.
+  // Tapping "Send code" goes through here.
   const submit = () => {
     if (termsMissing) {
       terms?.onBlocked?.();
@@ -184,18 +181,13 @@ export function PhoneSignInForm({
                 </Pressable>
               </View>
             ) : null}
-            {/* A. Logo Section */}
-            <View style={styles.logoContainer}>
-              <BrandMark label={APP_NAME} />
-            </View>
 
-            {/* B. Welcome Message Section */}
+            {/* A. Welcome Message Section */}
             <View
               style={styles.welcomeSection}
               accessible={true}
               accessibilityRole="header"
             >
-              <Text style={styles.appName}>{APP_NAME}</Text>
               <Text style={styles.welcomeTitle}>{tr('auth.signIn')}</Text>
               <Text style={styles.welcomeSubtitle}>
                 {subtitle ?? tr('auth.login.subtitle')}
@@ -228,8 +220,7 @@ export function PhoneSignInForm({
                 error={phoneError ?? undefined}
                 autoComplete="tel-national"
                 textContentType="telephoneNumber"
-                returnKeyType="send"
-                onSubmitEditing={submit}
+                last
                 leftIcon={
                   <View style={styles.countryCode}>
                     <Text style={styles.countryCodeText}>+91</Text>
@@ -376,7 +367,7 @@ const makeStyles = (t: ThemeTokens) => ({
 
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center' as const,
+    paddingTop: space.xl,
   },
 
   // Centred form column, at most layout.maxFormWidth wide
@@ -399,7 +390,7 @@ const makeStyles = (t: ThemeTokens) => ({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: t.border.divider,
     backgroundColor: t.surface.card,
-    marginBottom: space.giant,
+    marginBottom: space.lg,
   },
   facilityText: {
     flex: 1,
@@ -430,22 +421,9 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.brand.tint,
   },
 
-  logoContainer: {
-    alignItems: 'center' as const,
-    marginBottom: space.xxl,
-  },
-
   welcomeSection: {
     alignItems: 'center' as const,
-    marginBottom: space.xxxl,
-  },
-
-  // App name under the mark (style guide §13.12)
-  appName: {
-    ...typography.subhead,
-    color: t.text.secondary,
-    textAlign: 'center' as const,
-    marginBottom: space.sm,
+    marginBottom: space.xl,
   },
 
   welcomeTitle: {
@@ -471,7 +449,7 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     gap: space.md,
     minHeight: touchTarget,
-    marginBottom: space.lg,
+    marginBottom: space.md,
   },
   checkbox: {
     width: space.xxl,
@@ -512,7 +490,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 
   formSection: {
-    marginBottom: space.xxl,
+    marginBottom: space.md,
   },
 
   // Section header: footnote, capitals, secondary text
@@ -525,7 +503,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 
   buttonSection: {
-    marginBottom: space.xxl,
+    marginBottom: space.lg,
     gap: space.sm,
   },
 

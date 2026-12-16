@@ -119,7 +119,6 @@ export default function CentralLoginScreen() {
 
   return (
     <PhoneSignInForm
-      note={tr('central.signIn.note')}
       phoneNumber={phoneNumber}
       onChangePhone={setPhoneNumber}
       phoneError={phoneError}
