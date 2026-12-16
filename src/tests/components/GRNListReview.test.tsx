@@ -322,8 +322,8 @@ describe('repeated lines on a next page (code review 2026-10-18, R1-01)', () => 
     present('grn-card-stock-g3');
     await endReached();
 
-    const stockOf = (n: number) => [within(host(`grn-card-stock-g${n}`)).queryAllByText(/^/, { includeHiddenElements: true })[1].props.children].flat().join('');
-    // The number left in stock (the card no longer prints "of N bags"): 20 once, not 40 if the repeat were added again.
+    const stockOf = (n: number) => [within(host(`grn-card-stock-g${n}`)).queryAllByText(/^/, { includeHiddenElements: true })[0].props.children].flat().join('');
+    // The number left in stock, the pill's own text (the card no longer prints "of N bags"): 20 once, not 40 if the repeat were added again.
     expect(stockOf(3)).toBe('20');
     expect(badges().filter((count) => count === '2')).toHaveLength(1);
 
@@ -604,15 +604,44 @@ describe('WH-499: GRN status pill, unified Show/Hide items footer, and Reduce Mo
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1)) as never);
     await renderList();
 
-    expect(screen.queryByText('Full')).toBeNull();
-    const tagText = screen.getByText('Full', { includeHiddenElements: true });
-    expect(tagText).toBeOnTheScreen();
-    const hiddenWrap = tagText.parent?.parent;
-    expect(hiddenWrap).toHaveProp('importantForAccessibility', 'no-hide-descendants');
-    expect(hiddenWrap).toHaveProp('accessibilityElementsHidden', true);
-    const statusTag = tagText.parent as ReturnType<typeof host>;
-    expect(statusTag.children.some((child) => typeof child !== 'string' && child.type === 'Icon')).toBe(true);
+    // WH-608: the badge word and STOCK are gone from the card; one pill holds the number and is hidden from screen readers.
+    expect(screen.queryByText('Full', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText('STOCK', { includeHiddenElements: true })).toBeNull();
+    const pillText = within(host('grn-card-stock-g1')).getByText('10', { includeHiddenElements: true });
+    expect(pillText).toBeOnTheScreen();
+    expect(screen.queryByText('10')).toBeNull();
+    const pill = pillText.parent as ReturnType<typeof host>;
+    expect(pill).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(pill).toHaveProp('accessibilityElementsHidden', true);
+    expect(pill.children.some((child) => typeof child !== 'string' && child.type === 'Icon')).toBe(false);
     expect(host('grn-card-g1').props.accessibilityLabel).toContain('Full');
+  });
+
+  it('colours the stock pill by the level of what is left, grey when nothing was received (WH-608)', async () => {
+    mockState = { ...mockState, theme: { preference: 'light', brand: 'orange' } };
+    const t = getTokens('orange', 'light');
+    const withStock = (n: number, stock: number, qty = 10) => receipt(n).map((line) => ({ ...line, stock, qty }));
+    jest.mocked(getAllGRNItems).mockResolvedValue(
+      answer([...withStock(1, 10), ...withStock(2, 5), ...withStock(3, 1), ...withStock(4, 0, 0)]) as never
+    );
+    await renderList();
+
+    const pillOf = (n: number) => {
+      const text = within(host(`grn-card-stock-g${n}`)).getAllByText(/^[0-9]+$/, { includeHiddenElements: true })[0];
+      return { text: StyleSheet.flatten(text.props.style).color, fill: StyleSheet.flatten((text.parent as ReturnType<typeof host>).props.style).backgroundColor };
+    };
+    expect(pillOf(1)).toEqual({ text: t.status.positive.text, fill: t.status.positive.background });
+    expect(pillOf(2)).toEqual({ text: t.status.critical.text, fill: t.status.critical.background });
+    expect(pillOf(3)).toEqual({ text: t.status.negative.text, fill: t.status.negative.background });
+    expect(pillOf(4)).toEqual({ text: t.status.neutral.text, fill: t.status.neutral.background });
+  });
+
+  it('shows the number in the stock pill in Gujarati digits (WH-608)', async () => {
+    jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1).map((line) => ({ ...line, stock: 7 }))) as never);
+    setLanguage('gu');
+    await renderList();
+
+    expect(within(host('grn-card-stock-g1')).getByText('૭', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   it('uses "Show items" / "Hide items" in English and Gujarati', async () => {
