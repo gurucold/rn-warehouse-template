@@ -112,7 +112,7 @@ const NUDGE_COUNT = 3;
 const ARROW_FADE_MS = 150;
 
 const arrowStyles = StyleSheet.create({
-  box: { position: 'absolute', top: 0, bottom: 0, right: 0, justifyContent: 'center', paddingRight: 2 },
+  box: { position: 'absolute', top: 0, bottom: 0, right: 0, justifyContent: 'center', paddingRight: space.sm },
 });
 
 function startNudging(nudge: SharedValue<number>): void {
@@ -132,10 +132,10 @@ function stopNudging(nudge: SharedValue<number>): void {
   nudge.value = 0;
 }
 
-interface SwipeArrowProps { scroll: TableScroll; content: number }
+interface SwipeArrowProps { scroll: TableScroll; content: number; /** Where the In stock total ends, in the scrolling columns; the arrow hides while that figure would sit under it. */ stockEnd: number }
 
 /** A decorative chevron at the right of the heading row: nudges right, stops at the first pan, fades out at the right end. */
-function SwipeArrow({ scroll, content }: SwipeArrowProps) {
+function SwipeArrow({ scroll, content, stockEnd }: SwipeArrowProps) {
   const t = useTokens();
   const reduceMotion = useReducedMotion();
   const nudge = useSharedValue(0);
@@ -164,7 +164,7 @@ function SwipeArrow({ scroll, content }: SwipeArrowProps) {
     }
   );
   const style = useAnimatedStyle(() => ({
-    opacity: withTiming(atEnd.value || viewport.value <= 0 ? 0 : 1, { duration: ARROW_FADE_MS }),
+    opacity: withTiming(atEnd.value || viewport.value <= 0 || stockEnd - offset.value > viewport.value - space.sm - iconSize.md ? 0 : 1, { duration: ARROW_FADE_MS }),
     transform: [{ translateX: nudge.value }],
   }));
   return (
@@ -536,8 +536,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         content={content}
         fill={t.table.headerFill}
         rowStyle={grid_.tableHeader}
-        arrows={false}
-        endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} /> : undefined}
         pinned={
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
             <View style={[own.headLine, { minHeight: lineH }]}>
@@ -672,6 +670,8 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           content={content}
           fill={t.surface.card}
           rowStyle={own.totalRow}
+          arrows={false}
+          endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} stockEnd={columnBox('stock')} /> : undefined}
           pinned={
             <View style={[grid_.pinnedBox, own.pinned, { width: pinnedWidth }]}>
               <View style={own.itemLine}>
