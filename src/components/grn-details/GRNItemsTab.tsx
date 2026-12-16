@@ -101,6 +101,8 @@ type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'dispatc
 /** The scrolling columns, left to right (Item is the pinned one). */
 const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'dispatched', 'packaging'];
 const NUMERIC: readonly ColumnId[] = ['received', 'dispatched', 'stock'];
+/** Columns whose values and heading sit on the right (figures); the others sit on the left (Rework 11). */
+const RIGHT_ALIGNED: readonly ColumnId[] = ['weight', 'dispatched'];
 
 const makeStyles = (t: ThemeTokens) => ({
   tag: {
@@ -150,6 +152,7 @@ const makeStyles = (t: ThemeTokens) => ({
   receivedLine: { marginTop: space.xxs },
   itemLine: { flexDirection: 'row' as const, alignItems: 'flex-start' as const },
   itemName: { flex: 1, minWidth: 0 },
+  rightText: { textAlign: 'right' as const },
   receivedFigure: { flexShrink: 0, textAlign: 'right' as const },
   receivedBox: { flexShrink: 0, justifyContent: 'center' as const, marginLeft: space.sm },
   chevronBox: { justifyContent: 'center' as const, marginLeft: space.xs },
@@ -388,8 +391,9 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const heading = (id: ColumnId) => {
     const column = grid.getColumn(id);
     const numeric = NUMERIC.includes(id);
+    const right = RIGHT_ALIGNED.includes(id);
     const label = (
-      <Text style={[grid_.headerText, numeric && id !== 'stock' && grid_.headerNumber]} numberOfLines={id === 'item' ? 2 : 1} {...(numeric ? ONE_LINE : {})}>
+      <Text style={[grid_.headerText, right && grid_.headerNumber]} numberOfLines={id === 'item' ? 2 : 1} {...(numeric ? ONE_LINE : {})}>
         {headings[id]}
       </Text>
     );
@@ -398,7 +402,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const state = sorted === 'asc' ? tr('common.table.sortedAsc') : sorted === 'desc' ? tr('common.table.sortedDesc') : tr('common.table.notSorted');
     return (
       <Pressable
-        style={[own.sortable, numeric && id !== 'stock' && own.sortableNumeric, id === 'item' && own.stretch]}
+        style={[own.sortable, right && own.sortableNumeric, id === 'item' && own.stretch]}
         onPress={() => column.toggleSorting()}
         accessibilityRole="button"
         accessibilityLabel={tr('common.table.sortBy', { column: headings[id], state })}
@@ -429,7 +433,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: id === 'stock' ? 'flex-start' : 'flex-end' }]}>
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
             {heading(id)}
           </View>
         ))}
@@ -437,10 +441,10 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     </View>
   );
 
-  const textCell = (id: ColumnId, text: string | null) => (
+  const textCell = (id: ColumnId, text: string | null, right = false) => (
     <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingRight: endPad(id) }]}>
       <View style={[own.lineBox, { minHeight: lineH }]}>
-        <Text style={[text ? styles.primary : styles.secondary, grid_.figureText]} numberOfLines={1}>{text ?? DASH}</Text>
+        <Text style={[text ? styles.primary : styles.secondary, grid_.figureText, right && own.rightText]} numberOfLines={1}>{text ?? DASH}</Text>
       </View>
     </View>
   );
@@ -486,7 +490,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           </View>
         </View>
         {textCell('rack', rackOf(item))}
-        {textCell('weight', weightOf(item))}
+        {textCell('weight', weightOf(item), true)}
         {numberCell('dispatched', formatNumber(dispatchedOf(item)))}
         {textCell('packaging', packagingOf(item))}
       </>
