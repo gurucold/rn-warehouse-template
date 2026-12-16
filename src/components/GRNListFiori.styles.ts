@@ -156,7 +156,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   // The number left in a pill in the level's colours (WH-608); the fill and number colour are set per card.
   stockPill: {
     alignSelf: 'flex-end' as const,
-    minWidth: 32,
+    alignItems: 'stretch' as const,
     paddingHorizontal: space.sm,
     paddingVertical: space.xxs,
     borderRadius: radius.pill,
@@ -169,6 +169,12 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
     fontVariant: ['tabular-nums' as const],
     textAlign: 'center' as const,
+  },
+  // Sets the pill's width without showing (WH-608): same text style, no height.
+  stockPillSizer: {
+    height: 0,
+    opacity: 0,
+    overflow: 'hidden' as const,
   },
 
   weightText: {

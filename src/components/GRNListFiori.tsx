@@ -183,6 +183,9 @@ const BAGS_WIDTH = 48;
 const KG_WIDTH = 72;
 const STOCK_WIDTH = 52;
 
+/** The widest stock a pill is sized for (WH-608): all pills are as wide as this number needs. */
+const STOCK_PILL_SIZING_NUMBER = 9999;
+
 /**
  * The columns of an open card's lines table (§13.7): Item | Bags | Kg each | Stock. When they would crowd the
  * item (or from font scale 1.5) "Kg each" moves under it; if Bags and Stock still crowd it, Bags moves too; and a
@@ -460,6 +463,15 @@ const GRNCardFiori = memo<GRNCardProps>(({
       >
         <Text style={[styles.stockPillText, { color: t.status[valueLevel].text }]} {...singleLineText()}>
           {formatNumber(totalStock)}
+        </Text>
+        {/* Invisible sizing text: every pill is as wide as 9,999 needs at this font scale; a larger number widens only its own pill. */}
+        <Text
+          style={[styles.stockPillText, styles.stockPillSizer]}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          aria-hidden
+        >
+          {formatNumber(STOCK_PILL_SIZING_NUMBER)}
         </Text>
       </View>
       {weightText ? <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text> : null}
