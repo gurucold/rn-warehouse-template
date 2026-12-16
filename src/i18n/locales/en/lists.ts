@@ -55,6 +55,7 @@ export const lists = {
     editLabel: 'Edit {{title}}',
     hideDetailsOf: 'Hide item details of {{title}}',
     showDetailsOf: 'Show item details of {{title}}, {{items}}',
+    showItemsCount: 'Show items ({{count}})',
     create: 'Create GRN',
     loadingMore: 'Loading more GRNs…',
     loadFailedTitle: "Couldn't load GRNs",

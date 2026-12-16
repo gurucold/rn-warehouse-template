@@ -138,20 +138,6 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
   },
 
-  // The item count as a grey pill (no dot before it).
-  itemCountPill: {
-    backgroundColor: t.surface.cardPressed,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xxs,
-    flexShrink: 0,
-  },
-
-  itemCountText: {
-    ...typography.caption1,
-    color: t.text.secondary,
-  },
-
   // Badge, number with STOCK under it, total kg. It never grows past 45% of the card, so a long customer name cannot push it off.
   attributeStack: {
     alignItems: 'flex-end' as const,

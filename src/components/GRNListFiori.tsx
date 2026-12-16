@@ -96,7 +96,7 @@ import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
+import { formatSectionDate, indianNumber, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
 import { t as translate, formatIdentifier } from '@/i18n';
@@ -522,9 +522,6 @@ const GRNCardFiori = memo<GRNCardProps>(({
                   </View>
                 </>
               )}
-              <View style={styles.itemCountPill}>
-                <Text style={styles.itemCountText} {...singleLineText()}>{itemCountLabel}</Text>
-              </View>
             </View>
             {invoiceState === 'partly_invoiced' || group.imported ? (
               // The card's own label says every tag, so the tags add no stops for a screen reader.
@@ -579,7 +576,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
             testID={`grn-card-toggle-${group.grnId}`}
           >
             <Text style={styles.expandButtonText}>
-              {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
+              {expanded ? translate('lists.order.hideItems') : translate('lists.grn.showItemsCount', { count: indianNumber(group.items.length) })}
             </Text>
             <Icon
               name={expanded ? 'chevron-up' : 'chevron-down'}
