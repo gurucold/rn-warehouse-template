@@ -57,7 +57,6 @@ export const lists: Translation<typeof source> = {
     editLabel: '{{title}}માં ફેરફાર કરો',
     hideDetailsOf: '{{title}}ની આઇટમની વિગતો છુપાવો',
     showDetailsOf: '{{title}}ની આઇટમની વિગતો બતાવો, {{items}}',
-    showItemsCount: 'આઇટમ બતાવો ({{count}})',
     create: 'આવક પાવતી બનાવો',
     loadingMore: 'વધુ આવક પાવતી લોડ થઈ રહી છે…',
     loadFailedTitle: 'આવક પાવતી લોડ કરી શકાઈ નથી',

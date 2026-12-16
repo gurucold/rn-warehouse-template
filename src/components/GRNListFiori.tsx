@@ -96,10 +96,10 @@ import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { formatSectionDate, indianNumber, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
+import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
-import { t as translate, formatIdentifier } from '@/i18n';
+import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { markerText, onceSentLabel, UnsentFootnote, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
@@ -575,9 +575,20 @@ const GRNCardFiori = memo<GRNCardProps>(({
             accessibilityState={{ expanded }}
             testID={`grn-card-toggle-${group.grnId}`}
           >
-            <Text style={styles.expandButtonText}>
-              {expanded ? translate('lists.order.hideItems') : translate('lists.grn.showItemsCount', { count: indianNumber(group.items.length) })}
-            </Text>
+            <View style={styles.expandLabelGroup}>
+              <Text style={styles.expandButtonText}>
+                {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
+              </Text>
+              <View
+                style={styles.itemCountBadge}
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+              >
+                <Text style={styles.itemCountBadgeText} maxFontSizeMultiplier={1.6}>
+                  {localizeDigits(String(group.items.length))}
+                </Text>
+              </View>
+            </View>
             <Icon
               name={expanded ? 'chevron-up' : 'chevron-down'}
               size={iconSize.md}

@@ -237,6 +237,32 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     flexShrink: 1,
   },
 
+  // Label and count badge sit together on the left; the chevron stays on the right.
+  expandLabelGroup: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    flexShrink: 1,
+  },
+
+  // Same look as the plain count badge in ui/SectionHeader.
+  itemCountBadge: {
+    flexShrink: 0,
+    backgroundColor: t.brand.fill,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    minWidth: 24,
+    alignItems: 'center' as const,
+  },
+
+  itemCountBadgeText: {
+    ...typography.caption1,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.onFill,
+    fontVariant: ['tabular-nums' as const],
+  },
+
   // =========================================================================
   // Swipe actions (guide 13.6)
   // =========================================================================
