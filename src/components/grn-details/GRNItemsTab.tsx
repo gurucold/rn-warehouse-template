@@ -7,8 +7,8 @@
  * | PM                     |
  *
  * - One row per GRN line (lot), in the server's order (line ids are time-based: the order of entry). Every fact of the lot
- *   is its own column; none is "–" when missing (a per-unit item has no weight). Under the name: a Low stock tag, the unsent
- *   and held notes. In stock is the number in the level-coloured pill of the GRN list.
+ *   is its own column; none is "–" when missing (a per-unit item has no weight). Under the name: the unsent
+ *   and held notes (Low stock is only in the row's spoken label). In stock is the number in the level-coloured pill of the GRN list.
  * - Item stays where it is; the other columns, the heading row and the Total row move together (one shared offset, the
  *   invoice line table's `SidewaysViewport`). The columns never stack, whatever the text size or width.
  * - Nothing opens in place. A row with dispatches shows a chevron in the Item cell and opens that lot's dispatches
@@ -26,7 +26,6 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useScreenReader } from '@/hooks/useScreenReader';
 import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { StatusTag } from '@/components/ui';
 import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { getStockValueLevel } from '@/utils/stockStatus';
@@ -102,10 +101,6 @@ const NUMERIC: readonly ColumnId[] = ['received', 'dispatched', 'stock'];
 const RIGHT_ALIGNED: readonly ColumnId[] = ['weight', 'dispatched'];
 
 const makeStyles = (t: ThemeTokens) => ({
-  tag: {
-    alignSelf: 'flex-start' as const,
-    marginTop: space.xs,
-  },
   // The number in a pill in the level's colours, as in the GRN list (WH-608); fill, border and number colour are set per row.
   stockPill: {
     paddingHorizontal: space.sm,
@@ -472,10 +467,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const renderRow = (item: GRNItem) => {
     const canOpen = opens(item);
     const removed = removedLotIds.includes(String(item.id));
-    const status = getGRNStockStatus(item.stock, item.qty);
-    // The In stock column already says "in stock" and "0"; only Low stock, which a number alone
-    // does not show, gets a tag (a long "Fully dispatched" tag was cut at font scale 1.3).
-    const tag = status?.status === 'critical' ? status : null;
     const level = t.status[getStockValueLevel(item.stock, item.qty)];
     const interactive = !!onViewItemDispatches;
     const cells = (
@@ -515,11 +506,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         </View>
         {markOf(item) ? (
           <Text style={[styles.secondary, own.receivedLine]} numberOfLines={1} ellipsizeMode="tail">{markOf(item)}</Text>
-        ) : null}
-        {tag ? (
-          <View style={own.tag}>
-            <StatusTag status={tag.status} label={tag.label} icon={tag.icon} />
-          </View>
         ) : null}
         <UnsentLotLines lotId={String(item.id)} removed={removed} />
         <HeldLotNote lotId={String(item.id)} note={heldNote(String(item.id))} />
