@@ -49,6 +49,19 @@ function hostStyles() {
 const ZERO_WIDTH_SPACE = '​';
 const shown = (node: { props: Record<string, any> }) => [].concat(node.props.children).join('').split(ZERO_WIDTH_SPACE).join('');
 
+/** Background colours of every drawn element outside the toggle: the count badge in the toggle is the one brand fill the card may have (WH-609). */
+function bgsOutsideToggle() {
+  const inToggle = new Set<unknown>(screen.getByTestId('dispatch-card-toggle-d1').queryAll(() => true));
+  return screen.container
+    .queryAll(() => true)
+    .filter(node => !inToggle.has(node))
+    .map(node => StyleSheet.flatten(node.props.style)?.backgroundColor);
+}
+
+/** The toggle's words and its count badge (the badge is hidden from a screen reader, so hidden elements are included). */
+const toggleParts = () =>
+  within(screen.getByTestId('dispatch-card-toggle-d1')).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(shown);
+
 const textNodes = () => screen.queryAllByText(/[\s\S]*/, { includeHiddenElements: true });
 const texts = (): string[] => textNodes().map(shown);
 
@@ -90,7 +103,9 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     const bgs = hostStyles().map(s => s.backgroundColor);
     expect(bgs).toContain(t.surface.card);
     expect(bgs).not.toContain(t.status.positive.background);
-    expect(bgs).not.toContain(t.brand.fill);
+    // The count badge is the only brand fill, and it sits in the toggle.
+    expect(bgs.filter(bg => bg === t.brand.fill)).toHaveLength(1);
+    expect(bgsOutsideToggle()).not.toContain(t.brand.fill);
     expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', '120 bags']));
     expect(texts()).not.toContain('Complete');
     expect(texts().some(text => /kg/i.test(text))).toBe(false);
@@ -101,7 +116,8 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     const bgs = hostStyles().map(s => s.backgroundColor);
     expect(bgs).toContain(t.surface.card);
     expect(bgs).toContain(t.status.critical.background);
-    expect(bgs).not.toContain(t.brand.fill);
+    expect(bgs.filter(bg => bg === t.brand.fill)).toHaveLength(1);
+    expect(bgsOutsideToggle()).not.toContain(t.brand.fill);
     expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', 'Pending', '0 bags']));
   });
 
@@ -435,15 +451,62 @@ describe('WH-499: unified expand footers, lighter dispatch cards, showDate', () 
     expect(screen.getByText('આઇટમ બતાવો')).toBeOnTheScreen();
   });
 
-  it('MemoizedDispatchItem puts " · " between vehicle and items, allows 2 lines for customer, and hides visible date when showDate={false}', async () => {
+  it('MemoizedDispatchItem keeps the item count off the date line (toggle + badge instead of " · "), allows 2 lines for customer, and hides visible date when showDate={false}', async () => {
     await draw(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} showDate={false} />);
     expect(screen.getByText('Patel Traders')).toHaveProp('numberOfLines', 2);
-    expect(screen.getByText(' · ', { includeHiddenElements: true })).toHaveProp('accessible', false);
+    expect(screen.getByText('GJ01AB1234')).toBeOnTheScreen();
+    expect(screen.queryByText(' · ', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText('2 items', { includeHiddenElements: true })).toBeNull();
+    expect(toggleParts()).toEqual(['Show items', '2']);
     expect(screen.queryByText('09/10/26', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel).toContain('9 Oct 2026');
 
     await screen.rerender(<MemoizedDispatchItem dispatch={{ ...dispatch, registration: null } as unknown as Dispatch} onPress={jest.fn()} showDate />);
     expect(screen.getByText('09/10/26')).toBeOnTheScreen();
     expect(screen.queryByText(' · ', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText('2 items', { includeHiddenElements: true })).toBeNull();
+  });
+});
+
+describe('WH-609: the item count is a badge beside the toggle chevron', () => {
+  const toggle = () => screen.getByTestId('dispatch-card-toggle-d1');
+  const badge = () => within(toggle()).getByText('2', { includeHiddenElements: true }).parent!;
+  const withItems = (over: Partial<Dispatch> = {}) => ({ ...dispatch, ...over }) as unknown as Dispatch;
+  const card = (value: Dispatch, expanded = false) => <MemoizedDispatchItem dispatch={value} onPress={jest.fn()} expanded={expanded} onToggle={jest.fn()} />;
+
+  it('toggle shows "Show items" / "Hide items" with the count badge in both states', async () => {
+    await draw(card(dispatch));
+    expect(toggleParts()).toEqual(['Show items', '2']);
+    await screen.rerender(card(dispatch, true));
+    expect(toggleParts()).toEqual(['Hide items', '2']);
+  });
+
+  it('the badge shows the dispatch total_items, not the number of lines drawn', async () => {
+    await draw(card(withItems({ total_items: 7 } as Partial<Dispatch>)));
+    expect(toggleParts()).toEqual(['Show items', '7']);
+  });
+
+  it('the badge uses Gujarati digits in Gujarati', async () => {
+    setLanguage('gu');
+    await draw(card(dispatch));
+    expect(toggleParts()).toEqual(['આઇટમ બતાવો', '૨']);
+    await screen.rerender(card(dispatch, true));
+    expect(toggleParts()).toEqual(['આઇટમ છુપાવો', '૨']);
+  });
+
+  it('the badge is hidden from screen readers while the toggle and the card still say the count', async () => {
+    await draw(card(dispatch));
+    expect(badge()).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(badge()).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.queryByText('2')).not.toBeOnTheScreen();
+    expect(toggle().props.accessibilityLabel).toContain('2 items');
+    expect(screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel).toContain('2 items');
+  });
+
+  it('the date line has no row when there is no date and no vehicle', async () => {
+    await draw(<MemoizedDispatchItem dispatch={withItems({ registration: null } as Partial<Dispatch>)} onPress={jest.fn()} showDate={false} />);
+    expect(screen.queryByText('GJ01AB1234')).toBeNull();
+    expect(screen.queryByText('2 items', { includeHiddenElements: true })).toBeNull();
+    expect(toggleParts()).toEqual(['Show items', '2']);
   });
 });
