@@ -19,12 +19,11 @@
  * - Virtualized (FlatList); loading and empty states as before.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { useScreenReader } from '@/hooks/useScreenReader';
 import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
@@ -36,7 +35,8 @@ import { createAppColumnHelper, useAppTable } from '@/components/table/appTable'
 import { useDocumentScroll } from '@/components/common/documentFold';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { makeItemsStyles } from '@/features/invoice/components/items/itemsStyles';
-import { makeTableScroll, SidewaysViewport } from '@/features/invoice/components/items/SidewaysViewport';
+import Animated, { cancelAnimation, Easing, useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
+import { makeTableScroll, SidewaysViewport, type TableScroll } from '@/features/invoice/components/items/SidewaysViewport';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
 import { HeldLotNote } from '@/features/unsent/HeldLotNote';
 import { useHeldLotNote } from '@/features/unsent/useHeldLotNote';
@@ -103,6 +103,78 @@ const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'packaging'];
 const NUMERIC: readonly ColumnId[] = ['received', 'stock'];
 /** Columns whose values and heading sit on the right (figures); the others sit on the left (Rework 11). */
 const RIGHT_ALIGNED: readonly ColumnId[] = ['weight'];
+
+/** The heading's arrow: three nudges of 700 ms with 300 ms between, the first 400 ms after the table appears (Rework 17). */
+const NUDGE_MS = 700;
+const NUDGE_PAUSE_MS = 300;
+const NUDGE_START_MS = 400;
+const NUDGE_COUNT = 3;
+const ARROW_FADE_MS = 150;
+
+const arrowStyles = StyleSheet.create({
+  box: { position: 'absolute', top: 0, bottom: 0, right: 0, justifyContent: 'center', paddingRight: 2 },
+});
+
+function startNudging(nudge: SharedValue<number>): void {
+  const ease = Easing.inOut(Easing.ease);
+  nudge.value = withDelay(
+    NUDGE_START_MS,
+    withRepeat(
+      withSequence(withTiming(space.sm, { duration: NUDGE_MS, easing: ease }), withTiming(0, { duration: NUDGE_MS, easing: ease }), withTiming(0, { duration: NUDGE_PAUSE_MS })),
+      NUDGE_COUNT
+    )
+  );
+}
+
+function stopNudging(nudge: SharedValue<number>): void {
+  'worklet';
+  cancelAnimation(nudge);
+  nudge.value = 0;
+}
+
+interface SwipeArrowProps { scroll: TableScroll; content: number }
+
+/** A decorative chevron at the right of the heading row: nudges right, stops at the first pan, fades out at the right end. */
+function SwipeArrow({ scroll, content }: SwipeArrowProps) {
+  const t = useTokens();
+  const reduceMotion = useReducedMotion();
+  const nudge = useSharedValue(0);
+  const atEnd = useSharedValue(false);
+  const stopped = useSharedValue(false);
+  const { offset, viewport } = scroll;
+  useEffect(() => {
+    if (reduceMotion) return;
+    startNudging(nudge);
+    return () => cancelAnimation(nudge);
+  }, [reduceMotion, nudge]);
+  // The first sideways move (a pan) ends the nudging for good; the arrow stays where it rests.
+  useAnimatedReaction(
+    () => offset.value,
+    (now, before) => {
+      if (before !== null && now !== before && !stopped.value) {
+        stopped.value = true;
+        stopNudging(nudge);
+      }
+    }
+  );
+  useAnimatedReaction(
+    () => viewport.value > 0 && offset.value >= content - viewport.value - 1,
+    (end) => {
+      atEnd.value = end;
+    }
+  );
+  const style = useAnimatedStyle(() => ({
+    opacity: withTiming(atEnd.value || viewport.value <= 0 ? 0 : 1, { duration: ARROW_FADE_MS }),
+    transform: [{ translateX: nudge.value }],
+  }));
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={arrowStyles.box}>
+      <Animated.View style={style}>
+        <Icon name="chevron-right" size={iconSize.md} color={t.brand.tint} />
+      </Animated.View>
+    </View>
+  );
+}
 
 const makeStyles = (t: ThemeTokens) => ({
   // The number in a pill in the level's colours, as in the GRN list (WH-608); fill, border and number colour are set per row.
@@ -243,7 +315,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // The first line of every cell is as tall as the In stock pill: its number's line height at the current text size,
   // the pill's top and bottom padding and its 1 px border on both sides (WH-611 rework 9).
   const lineH = Math.ceil((typography.subhead.lineHeight ?? 20) * screen.scale) + 2 * space.xxs + 2;
-  const screenReader = useScreenReader();
   const refreshControl = useDocumentRefreshControl();
   const foldScroll = useDocumentScroll();
   // The one sideways position of the heading, the rows and the Total row.
@@ -466,6 +537,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         fill={t.table.headerFill}
         rowStyle={grid_.tableHeader}
         arrows={false}
+        endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} /> : undefined}
         pinned={
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
             <View style={[own.headLine, { minHeight: lineH }]}>
@@ -619,7 +691,6 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           )}
         </SidewaysViewport>
       </View>
-      {sideways && !screenReader ? <Text style={grid_.hint}>{tr('invoice.items.swipeHint')}</Text> : null}
       {loading ? (
         <View style={own.loadingFooter} accessibilityRole="progressbar" accessibilityLabel={tr('grn.itemsTab.loadingLabel')}>
           <ActivityIndicator size="small" color={t.brand.tint} />
