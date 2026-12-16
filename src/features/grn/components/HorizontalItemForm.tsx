@@ -208,6 +208,8 @@ interface HorizontalItemFormProps {
      * the strip is drawn at the bottom of the form.
      */
     stripSlot?: RefObject<KeyboardStripSlotHandle | null>;
+    /** Focuses the Item search field once on mount unless locked/blocked or cancelled. */
+    autoFocusItem?: boolean;
 }
 
 export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalItemFormProps>(
@@ -233,6 +235,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             editingItemNumber,
             savedItemsCount,
             stripSlot,
+            autoFocusItem = false,
         } = props;
 
         const styles = useThemedStyles(makeStyles);
@@ -256,6 +259,52 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const packageMarkInputRef = useRef<TextInputRef>(null);
         const itemInputRef = useRef<RemoteAutocompleteInputHandle>(null);
         const requiredErrorsRef = useRef<() => Record<string, string>>(() => ({}));
+        const initialFocusCancelledRef = useRef(false);
+        const canAutoFocusItem = Boolean(autoFocusItem && !blockedNotice && !isItemLocked);
+        const canAutoFocusItemRef = useRef(canAutoFocusItem);
+        const initialFocusFrameRef = useRef<number | null>(null);
+        const initialFocusTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+        const cancelInitialFocus = useCallback(() => {
+            initialFocusCancelledRef.current = true;
+            if (initialFocusFrameRef.current !== null) {
+                cancelAnimationFrame(initialFocusFrameRef.current);
+                initialFocusFrameRef.current = null;
+            }
+            for (const timer of initialFocusTimersRef.current) {
+                clearTimeout(timer);
+            }
+            initialFocusTimersRef.current = [];
+        }, []);
+
+        useEffect(() => {
+            canAutoFocusItemRef.current = canAutoFocusItem;
+            if (!canAutoFocusItem) {
+                cancelInitialFocus();
+            }
+        }, [canAutoFocusItem, cancelInitialFocus]);
+
+        useEffect(() => {
+            if (!canAutoFocusItemRef.current) return cancelInitialFocus;
+            const tryFocus = () => {
+                if (
+                    canAutoFocusItemRef.current &&
+                    !initialFocusCancelledRef.current &&
+                    !itemInputRef.current?.isFocused()
+                ) {
+                    itemInputRef.current?.focus();
+                }
+            };
+            // Grab first responder synchronously so an open Step 1 keyboard stays up with zero bounce.
+            itemInputRef.current?.focus();
+            initialFocusFrameRef.current = requestAnimationFrame(() => {
+                initialFocusFrameRef.current = null;
+                tryFocus();
+            });
+            const delays = Platform.OS === 'ios' ? [150, 350] : [50, 150];
+            initialFocusTimersRef.current = delays.map((ms) => setTimeout(tryFocus, ms));
+            return cancelInitialFocus;
+        }, [cancelInitialFocus]);
 
         // Scroll to keep focused field visible
         const scrollToField = useCallback((offset: number) => {
@@ -265,6 +314,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         // Expose methods to parent via ref
         useImperativeHandle(ref, () => ({
             focusField: (field) => {
+                cancelInitialFocus();
                 const inputRef = { item: itemInputRef, qty: qtyInputRef, weight: weightInputRef, rack: rackInputRef, package_mark: packageMarkInputRef }[field];
                 // A field keeps the cursor while a dialog is open over it, so to
                 // React Native it is still the focused field, and focus() on the
@@ -279,11 +329,12 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                 scrollToField(offsetOf(field));
             },
             startNextLine: () => {
+                cancelInitialFocus();
                 scrollRef.current?.scrollTo({ x: 0, animated: true });
                 itemInputRef.current?.focus();
             },
             requiredErrors: () => requiredErrorsRef.current(),
-        }), [scrollToField, offsetOf]);
+        }), [scrollToField, offsetOf, cancelInitialFocus]);
 
         // Focus chain for keyboard navigation
         const focusNext = useCallback((current: 'qty' | 'weight' | 'rack' | 'package_mark') => {
@@ -402,11 +453,12 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
 
         // A tap on the Floor or Chamber part shows its choices; the cursor is in the Rack input.
         const showRackPart = useCallback((part: RackPart) => {
+            cancelInitialFocus();
             setRackPart(part);
             if (rackInputRef.current?.isFocused()) return;
             pendingRackPart.current = part;
             rackInputRef.current?.focus();
-        }, []);
+        }, [cancelInitialFocus]);
 
         // The part whose choices are on the strip while the cursor is in Rack: Floor, or Chamber where there is no Floor.
         const stripPart: 'floor' | 'chamber' | null =
@@ -837,6 +889,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 onSubmitEditing={() => focusNext('qty')}
                                 submitBehavior="submit"
                                 onFocus={() => {
+                                    cancelInitialFocus();
                                     if (isQtyLocked) {
                                         onQtyLockedPress?.();
                                         Keyboard.dismiss();
@@ -901,6 +954,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 onSubmitEditing={() => focusNext('weight')}
                                 submitBehavior="submit"
                                 onFocus={() => {
+                                    cancelInitialFocus();
                                     setFocusedField('weight');
                                     scrollToField(offsetOf('weight'));
                                 }}
@@ -950,6 +1004,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 onSubmitEditing={() => focusNext('rack')}
                                 submitBehavior="submit"
                                 onFocus={() => {
+                                    cancelInitialFocus();
                                     setFocusedField('rack');
                                     // Arriving in Rack shows Floor, unless a tap on a part brought the cursor here.
                                     setRackPart(pendingRackPart.current ?? 'rack');
@@ -1000,6 +1055,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             onSubmitEditing={() => focusNext('package_mark')}
                             submitBehavior="submit"
                             onFocus={() => {
+                                cancelInitialFocus();
                                 setFocusedField('package_mark');
                                 scrollToField(offsetOf('package_mark'));
                             }}

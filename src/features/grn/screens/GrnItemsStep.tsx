@@ -1068,6 +1068,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       <View style={styles.formContent}>
         <HorizontalItemForm
           ref={formRef}
+          autoFocusItem={!newLineNotice && !itemLocked}
           currentItem={currentItem}
           onFieldChange={updateFormField}
           onImagePick={handleCameraIconPress}

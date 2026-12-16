@@ -244,10 +244,10 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
 
   // Navigation - simplified with hook
   const handleNext = async () => {
-    Keyboard.dismiss();
-    // navigateToStep validates step 1 (same check as the swipe), shows the
-    // error alert, and routes on success.
-    await navigateToStep(STEP_NUMBERS.ITEMS);
+    // Keep the keyboard up while advancing to Step 2 so Item takes focus immediately;
+    // only dismiss if Step 1 validation fails and the error alert opens.
+    const moved = await navigateToStep(STEP_NUMBERS.ITEMS);
+    if (!moved) Keyboard.dismiss();
   };
 
   const handleStepIndicatorPress = useCallback(async (stepNumber: number) => {
