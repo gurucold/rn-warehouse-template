@@ -130,17 +130,26 @@ const makeStyles = (t: ThemeTokens) => ({
   rowPressed: {
     backgroundColor: t.surface.cardPressed,
   },
-  rowParts: {
+  dateAndPress: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
-    alignItems: 'center' as const,
+    alignItems: 'flex-start' as const,
     columnGap: space.sm,
-    rowGap: space.xxs,
   },
   dateText: {
     fontVariant: ['tabular-nums' as const],
+    paddingVertical: space.sm,
+  },
+  numberText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowPressWrap: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: touchTarget * 3,
   },
   chevron: {
     height: typography.subhead.lineHeight,
@@ -234,10 +243,7 @@ const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, 
 
   const content = (
     <>
-      <View style={own.rowParts}>
-        <Text style={[styles.primary, own.dateText, { width: dateWidth }]}>{dateText(dispatch.disp_date)}</Text>
-        <Text style={closed ? styles.primary : styles.link}>{number}</Text>
-      </View>
+      <Text style={[closed ? styles.primary : styles.link, own.numberText]}>{number}</Text>
       <Text style={styles.number} {...ONE_LINE}>{bags(dispatch.disp_quantity, packaging)}</Text>
       {closed ? null : (
         <View style={own.chevron}>
@@ -264,21 +270,30 @@ const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, 
             </Pressable>
           ) : null}
         </View>
-        {closed ? (
-          <View style={own.rowPress} accessible accessibilityLabel={label}>
-            {content}
-          </View>
-        ) : (
-          <Pressable
-            onPress={() => onViewDispatch(dispatch.dispatch_id)}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            accessibilityHint={tr('grn.dispatches.openHint')}
-            style={({ pressed }) => [own.rowPress, pressed && own.rowPressed]}
+        <View style={own.dateAndPress}>
+          <Text
+            style={[styles.primary, own.dateText, { width: dateWidth }]}
+            importantForAccessibility="no"
+            accessibilityElementsHidden
           >
-            {content}
-          </Pressable>
-        )}
+            {dateText(dispatch.disp_date)}
+          </Text>
+          {closed ? (
+            <View style={[own.rowPress, own.rowPressWrap]} accessible accessibilityLabel={label}>
+              {content}
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => onViewDispatch(dispatch.dispatch_id)}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityHint={tr('grn.dispatches.openHint')}
+              style={({ pressed }) => [own.rowPress, own.rowPressWrap, pressed && own.rowPressed]}
+            >
+              {content}
+            </Pressable>
+          )}
+        </View>
       </View>
       {folded && hasDetails ? (
         <View style={own.foldDetails} testID={`grn-dispatch-details-${dispatch.id}`}>
