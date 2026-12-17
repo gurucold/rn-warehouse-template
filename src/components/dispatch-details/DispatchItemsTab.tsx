@@ -67,6 +67,13 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     columnGap: space.xs,
   },
+  // The GRN link and the dot after it stay together, so a wrapped line never starts with "·".
+  grnWithDot: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    columnGap: space.xs,
+    flexShrink: 1,
+  },
   bottomLine: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
@@ -208,25 +215,23 @@ const ItemRow: React.FC<ItemRowProps> = ({ item, first, numberWidth, mixed, onVi
       <View style={own.rowText}>
         <Text style={styles.primary}>{item.item_name}</Text>
         <View style={own.grnLine}>
-          <Pressable
-            onPress={() => {
-              if (canOpenGrn && grnId) onViewGRN?.(grnId);
-            }}
-            disabled={!canOpenGrn}
-            // The row is one element for a screen reader; it offers this as an action instead.
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
-            style={({ pressed }) => [styles.linkTarget, pressed && canOpenGrn && styles.linkPressed]}
-            testID={`dispatch-item-grn-${item.id}`}
-          >
-            <Text style={canOpenGrn ? styles.link : styles.secondary}>{grnText}</Text>
-          </Pressable>
-          {rest !== '' ? (
-            <>
-              <Text style={styles.secondary}>·</Text>
-              <DotLine style={styles.secondary} text={rest} />
-            </>
-          ) : null}
+          <View style={own.grnWithDot}>
+            <Pressable
+              onPress={() => {
+                if (canOpenGrn && grnId) onViewGRN?.(grnId);
+              }}
+              disabled={!canOpenGrn}
+              // The row is one element for a screen reader; it offers this as an action instead.
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+              style={({ pressed }) => [styles.linkTarget, pressed && canOpenGrn && styles.linkPressed]}
+              testID={`dispatch-item-grn-${item.id}`}
+            >
+              <Text style={canOpenGrn ? styles.link : styles.secondary}>{grnText}</Text>
+            </Pressable>
+            {rest !== '' ? <Text style={styles.secondary}>·</Text> : null}
+          </View>
+          {rest !== '' ? <DotLine style={styles.secondary} text={rest} /> : null}
         </View>
         {item.goods_of ? (
           <Text style={styles.secondary} testID={`dispatch-details-goods-of-${item.id}`}>
