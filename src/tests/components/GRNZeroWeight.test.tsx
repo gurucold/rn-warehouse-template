@@ -11,6 +11,7 @@ import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 import { GRNDispatchesTab } from '@/components/grn-details/GRNDispatchesTab';
 import { GRNItemsTab, type GRNItem } from '@/components/grn-details/GRNItemsTab';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
@@ -47,16 +48,26 @@ const spoken = () => screen.getAllByLabelText(/^(?!Sort by ).+/)[0].props.access
 
 const dispatch = { id: 'r1', dispatch_id: 'd1', disp_no: '42', disp_date: '2026-10-09', disp_quantity: 3, customer_name: '', registration: '', supervisor_name: '' };
 
+// WH-611: the Items table is a spreadsheet: the mark is on its own line under the item and the weight is its own
+// column under "Weight each" ("1,250 kg"). The Dispatches table still writes "M1 · 1,250 kg each" under the item.
+const combined = (kg: string) => ({ mark: 'M1 · ' + kg + ' each', weight: null as string | null });
+const spreadsheet = (kg: string) => ({ mark: 'M1', weight: kg });
+
 describe.each([
-  ['Items table', (weight: number | null | undefined) => render(<GRNItemsTab items={[item(weight)]} />)],
-  ['Dispatches table', (weight: number | null | undefined) => render(<GRNDispatchesTab items={[item(weight)]} dispatchesByItem={{ 'line-1': [dispatch] }} />)],
-])('GRN %s, the line under the item', (_name, show) => {
+  ['Items table', (weight: number | null | undefined) => render(<GRNItemsTab items={[item(weight)]} />, withGestures), spreadsheet],
+  ['Dispatches table', (weight: number | null | undefined) => render(<GRNDispatchesTab items={[item(weight)]} dispatchesByItem={{ 'line-1': [dispatch] }} />, withGestures), combined],
+])('GRN %s, the line under the item', (name, show, shown) => {
+  const dispatches = name === 'Dispatches table';
   // Review 2026-10-14, finding 7: at font scale 2.0 on a 360 dp phone a long mark and
   // "1,250 kg each" must wrap, never be cut.
   it('writes the mark and the weight in full, with no line limit, at font scale 2', async () => {
     mockFontScale = 2;
     await show(1250);
-    const line = screen.getByText('M1 · 1,250 kg each');
+    const { mark, weight } = shown('1,250 kg');
+    const line = screen.getByText(mark);
+    if (weight) expect(screen.getByText(weight)).toBeOnTheScreen();
+    // The Items table keeps the mark to one line with an ellipsis by design (WH-611 rework 5); only the Dispatches line wraps.
+    if (!dispatches) return;
     expect(line.props.numberOfLines).toBeUndefined();
     const column = line.parent!;
     expect(typeof column.type).toBe('string');
@@ -74,19 +85,21 @@ describe.each([
   it('shows a weight that is there as the weight of one package', async () => {
     await show(50);
     expect(looseText()).toEqual([]);
-    expect(texts()).toContain('M1 · 50 kg each');
-    expect(texts(true).some(text => /\b50 kg$/.test(text))).toBe(false);
+    const { mark, weight } = shown('50 kg');
+    expect(texts()).toContain(mark);
+    if (weight) expect(texts()).toContain(weight);
+    // Only the Dispatches line writes "50 kg each"; the Items column says "50 kg" under its "Weight each" heading.
+    if (dispatches) expect(texts(true).some(text => /\b50 kg$/.test(text))).toBe(false);
   });
 });
-
 describe('GRN Items table, what a screen reader says', () => {
   it.each([[0], [null], [undefined]])('says no weight for a line with weight %p', async (weight) => {
-    await render(<GRNItemsTab items={[item(weight)]} />);
-    expect(spoken()).toBe('Example Potatoes, M1, 10 received, 10 in stock');
+    await render(<GRNItemsTab items={[item(weight)]} />, withGestures);
+    expect(spoken()).toBe('Example Potatoes, Mark M1, Bag, 10 received, 10 in stock');
   });
 
   it('says the weight of one package', async () => {
-    await render(<GRNItemsTab items={[item(50)]} />);
-    expect(spoken()).toBe('Example Potatoes, M1 · 50 kg each, 10 received, 10 in stock');
+    await render(<GRNItemsTab items={[item(50)]} />, withGestures);
+    expect(spoken()).toBe('Example Potatoes, Mark M1, Bag, 50 kg each, 10 received, 10 in stock');
   });
 });

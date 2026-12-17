@@ -19,15 +19,42 @@ export const LANGUAGES: { value: AppLanguage; label: string }[] = [
 ];
 
 let current: AppLanguage = 'en';
+let lastNotified: AppLanguage = current;
+let preserveStackOnNextChange = false;
 const listeners = new Set<(language: AppLanguage) => void>();
 
 export const getLanguage = (): AppLanguage => current;
 
+/** Keep the navigation stack mounted across the next language toggle (used by Sign in to keep the keyboard open). */
+export function preserveStackOnNextLanguageChange(): void {
+  preserveStackOnNextChange = true;
+}
+
+/** Read and clear the one-shot flag set by `preserveStackOnNextLanguageChange`. */
+export function consumePreserveStackOnLanguageChange(): boolean {
+  const preserve = preserveStackOnNextChange;
+  preserveStackOnNextChange = false;
+  return preserve;
+}
+
 /** Set the language for formatters and everything else outside React. Use `applyLanguage` in `@/i18n` from the app. */
 export function setLanguage(language: AppLanguage): void {
-  if (language === current) return;
+  if (language === current && lastNotified === language) return;
   current = language;
+  lastNotified = language;
   listeners.forEach(listener => listener(language));
+}
+
+/** Sync `current` during render so `t()`/formatters read the new language immediately without triggering child updates mid-render. */
+export function syncLanguageForRender(language: AppLanguage): void {
+  current = language;
+}
+
+/** Flush deferred language listener notifications after render commits (no-op if already notified). */
+export function flushLanguageListeners(): void {
+  if (lastNotified === current) return;
+  lastNotified = current;
+  listeners.forEach(listener => listener(current));
 }
 
 export function onLanguageChange(listener: (language: AppLanguage) => void): () => void {

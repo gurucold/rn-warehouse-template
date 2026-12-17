@@ -48,6 +48,8 @@ export interface CustomerGRNItem {
   qty: number;
   stock: number;
   weight?: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   packaging?: string;
   package_mark?: string;
   rack?: string;

@@ -22,6 +22,16 @@ export async function readGrnItemRates(q: CopyReader, grnId: string): Promise<Gr
   if (!found) return null;
   const grn = parseRow(found.row);
   const lots = parseRows(await q.all<{ row: string }>('SELECT row FROM goodsreceived_trl WHERE gr_id = ? ORDER BY id', [grnId]));
+  const itemIds = [...new Set(lots.map(lot => textOf(lot.item_id)).filter((id): id is string => id !== null))];
+  const itemsById = new Map<string, Row>();
+  if (itemIds.length > 0) {
+    const itemRows = parseRows(
+      await q.all<{ row: string }>('SELECT row FROM items WHERE id IN (SELECT value FROM json_each(?))', [
+        JSON.stringify(itemIds),
+      ])
+    );
+    for (const item of itemRows) itemsById.set(String(item.id), item);
+  }
   const date = textOf(grn.date);
   return {
     gr_id: grnId,
@@ -30,8 +40,10 @@ export async function readGrnItemRates(q: CopyReader, grnId: string): Promise<Gr
     invoiced: grn.invoiced === true,
     rates: lots.map(lot => {
       const rate = (typeof lot.item_rate === 'object' && lot.item_rate !== null ? lot.item_rate : {}) as Row;
+      const item = itemsById.get(String(lot.item_id));
       return {
         grn_item_id: lot.id, item_id: pick(lot, 'item_id'), item_name: pick(lot, 'item_name'), weight: pick(lot, 'weight'),
+        ...(item?.track_weight !== undefined ? { track_weight: item.track_weight } : {}),
         source: pick(rate, 'source'), unit_price: pick(rate, 'unit_price'), labour_rate: pick(rate, 'labour_rate'),
         tax_percent: pick(rate, 'tax_percent'), weight_min: pick(rate, 'weight_min'), weight_max: pick(rate, 'weight_max'),
         varies: rate.varies === true,

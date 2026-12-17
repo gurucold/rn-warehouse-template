@@ -40,6 +40,8 @@ export interface GRNItem {
   catalog?: Catalog;
   rack?: string;
   weight?: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   gr_id: string;
   grn_number?: string;
   grn_date?: string;

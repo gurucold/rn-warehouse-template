@@ -96,6 +96,7 @@ import { useUpgrading } from '@/hooks/useUpgrading';
 import { createLogger } from '@/utils/logger';
 import { useAppDispatch } from '@/store/hooks';
 import { useAppLanguage } from '@/i18n/useAppLanguage';
+import { consumePreserveStackOnLanguageChange } from '@/i18n/language';
 import { useProfileLanguage } from '@/i18n/useProfileLanguage';
 import { useUnfinishedSaveCheck } from '@/hooks/useUnfinishedSaveCheck';
 import { GuardedScreen, useRootRouteGuard } from '@/navigation/RouteGuard';
@@ -113,6 +114,9 @@ import { isCentralLoginConfigured } from '@/config/envConfig';
 import { getFacilityRelease } from '@/config/backendFeatures';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { restoreCentralSession, retryCentralRestoreIfNeeded } from '@/config/centralSession';
+import { getCentralState } from '@/config/centralState';
+import { useCentralState } from '@/hooks/useCentralState';
+import { OpeningFacilityView } from '@/components/central/OpeningFacilityView';
 import { retryStaleFacilityCleanup } from '@/store/operatorSwitch';
 import { endSessionKeepingFacility } from '@/store/signInAgain';
 import { recordStoreUnreadableTry, resetStoreUnreadableTries } from '@/config/storeUnreadableTries';
@@ -495,13 +499,22 @@ export function NavigationStack({ screenBackground }: { screenBackground: string
 // Themed content component that uses Redux state for theme
 function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralUnreadable: boolean) => void }) {
   const dispatch = useAppDispatch();
+  const central = useCentralState();
   const [authCheckSettled, setAuthCheckSettled] = useState(false);
   // Brand and mode from the Settings choice (falls back to the system mode).
   const { brand, resolvedMode, tokens } = useTheme();
   const isDarkMode = resolvedMode === 'dark';
   // English or Gujarati. The key below rebuilds every screen when it changes, so
-  // text and number formats switch at once, with no restart.
+  // text and number formats switch at once, with no restart (unless Sign in preserves the stack).
   const { language } = useAppLanguage();
+  const [syncedLanguage, setSyncedLanguage] = useState(language);
+  const [stackKey, setStackKey] = useState(0);
+  if (language !== syncedLanguage) {
+    setSyncedLanguage(language);
+    if (!consumePreserveStackOnLanguageChange()) {
+      setStackKey(prev => prev + 1);
+    }
+  }
   // The choice is also kept on the person's profile at the facility.
   useProfileLanguage();
   // A GRN or dispatch whose save was in flight when the app last closed: the server is asked what became of it.
@@ -601,6 +614,9 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
   }, [screenBackground, isDarkMode]);
 
   if (!authCheckSettled) {
+    if (isCentralLoginConfigured() && central.enteringFacility !== null) {
+      return <OpeningFacilityView facilityName={central.enteringFacility.name} />;
+    }
     return (
       <View
         style={{
@@ -643,7 +659,7 @@ function ThemedContent({ onSessionUnreadable }: { onSessionUnreadable: (centralU
                 <BottomSheetModalProvider>
                   <BehindSheet style={{ flex: 1 }}>
                     <BelowOfflineBanner>
-                      <NavigationStack key={language} screenBackground={screenBackground} />
+                      <NavigationStack key={stackKey} screenBackground={screenBackground} />
                     </BelowOfflineBanner>
                   </BehindSheet>
                 </BottomSheetModalProvider>
@@ -664,11 +680,22 @@ async function clearReplacedOperatorInstance() {
   await ConfigService.clearCache();
 }
 
+const waitFacilitySplashFloor = async () => {
+  if (process.env.NODE_ENV === 'test' || !isCentralLoginConfigured()) return;
+  const entering = getCentralState().enteringFacility;
+  if (!entering) return;
+  const remaining = Math.max(0, 650 - (Date.now() - entering.startedAt));
+  if (remaining > 0) {
+    await new Promise(resolve => setTimeout(resolve, remaining));
+  }
+};
+
 // Bootstrap component (inside providers)
 function BootstrapApp() {
   // The saved language, before anything below is drawn or worded: the splash, the server choice and the
   // refusal screens come up without ThemedContent (WH-351). The store is rehydrated here (PersistGate).
   useAppLanguage();
+  const central = useCentralState();
   const [isReady, setIsReady] = useState(false);
   const [needsSelection, setNeedsSelection] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -808,6 +835,7 @@ function BootstrapApp() {
           void queryClient.refetchQueries({ type: 'active', predicate: query => query.state.status === 'error' });
           void queryClient.invalidateQueries({ type: 'inactive', predicate: query => query.state.status === 'error' });
         });
+        await waitFacilitySplashFloor();
         if (run === bootstrapRun.current) { setConfigError(null); setIsReady(true); }
         return;
       }
@@ -850,12 +878,7 @@ function BootstrapApp() {
 
       bootstrapLogger.info('Bootstrap complete - app ready');
 
-      // DEBUG: Add minimum splash display time to see the animation
-      // Remove this in production
-      if (__DEV__) {
-        bootstrapLogger.info('Waiting for splash animation...');
-        await new Promise(resolve => setTimeout(resolve, 3000)); // 3 second minimum
-      }
+      await waitFacilitySplashFloor();
 
       if (run === bootstrapRun.current) { setConfigError(null); setIsReady(true); }
     } catch (error: unknown) {
@@ -952,6 +975,9 @@ function BootstrapApp() {
   }, [bootstrapApp, retryBootstrap]);
 
   if (!isReady) {
+    if (isCentralLoginConfigured() && central.enteringFacility !== null) {
+      return <OpeningFacilityView facilityName={central.enteringFacility.name} />;
+    }
     return <SplashScreen />;
   }
 

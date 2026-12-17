@@ -1,6 +1,6 @@
 /** Gujarati text: items. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { items as source } from '../en/items';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const items: Translation<typeof source> = {
   list: {
@@ -59,6 +59,9 @@ export const items: Translation<typeof source> = {
     loadFailedTitle: 'આ આઇટમ ખોલી શકાઈ નથી',
     notFoundTitle: 'આઇટમ મળી નથી',
     notFoundMessage: 'કદાચ તે ડિલીટ થઈ ગઈ છે.',
+    pricingBasis: 'દરનો આધાર',
+    basisWeight: 'વજન મુજબ (કિલો)',
+    basisFlat: '{{unit}} દીઠ એક જ દર',
   },
   delete: {
     confirmTitle: '{{name}} ડિલીટ કરવી છે?',
@@ -116,6 +119,15 @@ export const items: Translation<typeof source> = {
     rateItemSelected: '{{item}} જેવો. બીજી આઇટમ પસંદ કરો.',
     rateItemRequired: 'જે આઇટમના દર આ આઇટમને મળે તે પસંદ કરો.',
     rateNoItems: 'આજે લાગુ દર ધરાવતી કોઈ આઇટમ નથી.',
+    trackWeight: 'વજન મુજબ (કિલો)',
+    trackWeightOn: 'આવક પાવતીમાં દરેક {{unit}}નું વજન ભરો અને કિલો મુજબ દર રાખો.',
+    trackWeightOff: 'આવક પાવતીમાં વજન નથી; {{unit}} દીઠ એક જ દર.',
+    trackWeightHint: 'વજન મુજબ અને નંગ દીઠ એક જ દર વચ્ચે બદલે છે',
+    rateLater: 'દર પછી નક્કી કરો',
+    rateLaterSummary: 'શરૂઆતમાં દર નથી. ઉમેર્યા પછી એક જ દર નક્કી કરો.',
+    rateNoUnitItems: 'આજે લાગુ દર ધરાવતી કોઈ વજન વગરની આઇટમ નથી.',
+    switchToFlatTitle: '{{unit}} દીઠ એક જ દર રાખવો છે?',
+    switchToFlatMessage: 'જૂની આવક પાવતી અને જૂના વજન મર્યાદાના દર એમ જ રહેશે. નવી આવક પાવતીમાં વજન નહીં પૂછાય, અને નવા દર {{unit}} દીઠ એક જ રહેશે.',
     couldNotAddTitle: 'આઇટમ ઉમેરી શકાઈ નથી',
     notConfirmedTitle: 'આઇટમની ખાતરી થઈ શકી નથી',
     notConfirmedMessage: '{{name}} ઉમેરાઈ કે નહીં તેની ખાતરી થઈ શકી નથી. ઉમેરતા પહેલાં તેને ફરી શોધો. આ આવક પાવતીમાં બીજું કંઈ ગુમાવાયું નથી.',

@@ -123,7 +123,9 @@ export async function readItemStoragePrices(q: CopyReader, request: ItemRatesReq
     const item = items.get(String(row.item_id));
     const customer = customers.get(String(row.customer_id));
     return {
-      id: row.id, item_id: pick(row, 'item_id'), item_name: pick(item, 'name'), item_packaging: textOf(item?.packaging) ?? '', customer_id: pick(row, 'customer_id'),
+      id: row.id, item_id: pick(row, 'item_id'), item_name: pick(item, 'name'), item_packaging: textOf(item?.packaging) ?? '',
+      ...(item?.track_weight !== undefined ? { item_track_weight: item.track_weight } : {}),
+      customer_id: pick(row, 'customer_id'),
       customer_name: pick(customer, 'name'), price_type: pick(row, 'price_type'), unit_price: pick(row, 'unit_price'), weight_min: pick(row, 'weight_min'),
       weight_max: pick(row, 'weight_max'), labour_rate: pick(row, 'labour_rate'), tax_percent: pick(row, 'tax_percent'),
       effective_from: pick(row, 'effective_from'), effective_to: pick(row, 'effective_to'), created_at: pick(row, 'created_at'), created_by: pick(row, 'created_by'),

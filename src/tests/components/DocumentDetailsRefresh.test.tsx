@@ -14,6 +14,7 @@ import * as grnDetailService from '@/services/grn-detail-service';
 import * as readRoute from '@/features/phone-copy/readRoute';
 import { forgetCopyChanges, noteCopyChange, publishCopyChanges } from '@/features/phone-copy/copyChanges';
 import { resetScreenFocus, setScreenFocused } from './focusHarness';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 const mockRpc = jest.fn();
 const mockNet = { offline: false };
@@ -124,7 +125,7 @@ const openTab = async (name: string) => { await user().press(await tabByName(nam
 const mount = async (page: Page) => {
   replies = { [askName[page]]: documents[page] };
   const Screen = Screens[page];
-  await render(<Screen />);
+  await render(<Screen />, withGestures);
   await tabByName(tabNames[page][0]);
 };
 const STRIP = { grn: "Couldn't refresh this GRN.", dispatch: "Couldn't refresh this dispatch." } as const;
@@ -335,7 +336,7 @@ describe('grn details: reload failures keep loaded GRN and show stale strip (WH-
     };
     const readViaSpy = jest.spyOn(readRoute, 'readVia').mockResolvedValueOnce(copyRead as never).mockResolvedValue(null);
 
-    await render(<GRNDetailScreen />);
+    await render(<GRNDetailScreen />, withGestures);
     await openTab('Overview');
     expect(screen.getByRole('header', { name: /A0301/ })).toBeOnTheScreen();
     expect(screen.getByTestId('grn-details-section-needs-connection-rates')).toBeOnTheScreen();
@@ -380,7 +381,7 @@ describe('grn details: reload failures keep loaded GRN and show stale strip (WH-
 
   it('first-load failure ({success: false} or thrown non-abort error) shows full error state and no stale strip', async () => {
     replies.get_grn_details = LOST;
-    await render(<GRNDetailScreen />);
+    await render(<GRNDetailScreen />, withGestures);
     expect(await screen.findByText(GRN_LOAD_FAILED)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
     expect(screen.queryByTestId('grn-details-stale-strip')).not.toBeOnTheScreen();
@@ -502,7 +503,7 @@ describe('grn details: reload failures keep loaded GRN and show stale strip (WH-
       })
     );
 
-    await render(<GRNDetailScreen />);
+    await render(<GRNDetailScreen />, withGestures);
 
     mockDocId = 'doc-2';
     replies.get_grn_details = ok({ success: true, data: { grn: grnWithNumber('doc-2', 'A0302') } });

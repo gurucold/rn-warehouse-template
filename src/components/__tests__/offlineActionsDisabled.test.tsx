@@ -28,7 +28,9 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, 
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-image', () => ({ Image: 'Image' }));
 jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate: true, canUpdate: true, canDelete: true, isCustomer: false }) }));
-jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ assignedCustomerIds: [] as string[], isCustomerAccount: false }) }));
+// One stable array: a fresh [] on every call would be a new dependency on every render (WH-594 reads it in effects).
+const mockNoCustomerIds: string[] = [];
+jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ assignedCustomerIds: mockNoCustomerIds, isCustomerAccount: false }) }));
 jest.mock('@/hooks/useCanPrint', () => ({ useCanPrint: () => true }));
 jest.mock('@/hooks/useNetworkStatus', () => ({
   useIsOffline: () => false,

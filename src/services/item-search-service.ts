@@ -7,6 +7,7 @@ export interface ItemSearchResult {
   id: string;
   name: string;
   packaging?: string;
+  track_weight?: boolean;
 }
 
 // Shared by both GRN item-entry layouts. A search that could not be answered throws, so the caller can say so; an
@@ -34,5 +35,6 @@ export async function searchItems(query: string): Promise<ItemSearchResult[]> {
     id: item.id,
     name: item.name,
     packaging: item.packaging ?? '',
+    track_weight: item.track_weight !== false,
   }));
 }

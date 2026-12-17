@@ -35,6 +35,8 @@ export interface StockGRNDetail {
   orig_qty: number;
   stock: number;
   item_weight: number; // Per-unit weight, not aggregate
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent on an older server. */
+  item_track_weight?: boolean;
   rack: string;
   packaging: string;
   package_mark?: string;
@@ -131,6 +133,8 @@ export interface DispatchItemDetail {
   source_grn: string;
   source_grn_id?: string; // GRN ID for navigation
   weight?: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   orig_qty?: number; // Original quantity from source GRN
   package_mark?: string; // Package mark from source GRN
   rack?: string; // Rack location from source GRN

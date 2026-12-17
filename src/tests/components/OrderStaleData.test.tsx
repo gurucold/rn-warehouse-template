@@ -32,7 +32,7 @@ jest.mock('@/features/filters/configs', () => ({ ...jest.requireActual('@/featur
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) => {
-    const profile = { role: mockRole, name: mockRole === 'admin' ? 'Fictional Administrator' : 'Fictional Customer' };
+    const profile = { role: mockRole, name: mockRole === 'admin' ? 'Fictional Administrator' : 'Fictional Customer', assignedCustomerIds: mockRole === 'admin' ? [] : ['fictional-customer'] };
     // Theme state for the token hooks; auth for the list; the profile itself for older selectors.
     return selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: profile, ...profile }, listFilters: { lists: {} }, ...profile });
   },

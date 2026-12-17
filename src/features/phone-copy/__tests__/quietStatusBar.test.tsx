@@ -268,18 +268,25 @@ describe('Quiet status bar timing & visibility (Design 1.9)', () => {
     expect(getBarGate().visible).toBe(false);
   });
 
-  it('customer account stays unchanged: bar shows during first load and never after ready', async () => {
+  it('customer account has the same quiet bar as staff (WH-593): shows during first load, goes once ready and current, comes back offline', async () => {
     mockRole = 'customer';
     await mountDriver({ ...READY_CURRENT, phase: 'stage1', running: 'first-load', current: false });
     expect(screen.getByTestId('offline-status-bar-line1')).toHaveTextContent('Loading the warehouse onto this phone…');
 
+    await act(async () => {
+      updateSyncSnapshot({ phase: 'ready', running: null, current: true, lastRunFailed: false });
+    });
+    await advance(0);
+    expect(screen.getByTestId('offline-status-bar-line1')).toHaveTextContent('Up to date');
+    await advance(4_000 + motion.standard + 50);
+    expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
+
     mockOffline = true;
-    mockUnsent = { count: 2, sendBy: 0, limitReached: false };
     await act(async () => {
       updateSyncSnapshot({ phase: 'ready', running: null, current: false, lastRunFailed: true });
     });
     await advance(motion.standard + 50);
-    expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('offline-status-bar')).toBeOnTheScreen();
   });
 
   it('closing freeze (WH-438): keeps stage1 loading frozen until CLOSE_MS without flashing "not ready" or "Try again"', async () => {

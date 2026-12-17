@@ -115,10 +115,12 @@ interface Props {
   arrows?: boolean;
   /** Called when a swipe of this row ends. */
   onSwipe?: () => void;
+  /** Drawn over the right-edge fade, inside the viewport (the GRN Items heading's arrow); absent: nothing, as before. */
+  endOverlay?: React.ReactNode;
 }
 
 // Not memoized: `pinned` and `children` are new elements on every render, so a memo would never skip.
-export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinned, children, arrows = true, onSwipe }: Props) {
+export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinned, children, arrows = true, onSwipe, endOverlay }: Props) {
   const t = useTokens();
   const { offset, viewport } = scroll;
   const start = useSharedValue(0);
@@ -183,6 +185,7 @@ export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinn
           <Animated.View style={[styles.cells, { width: content }, slide]}>{children}</Animated.View>
           <EdgeCue side="left" fill={fill} glyphColor={t.text.secondary} style={leftCue} arrow={arrows} />
           <EdgeCue side="right" fill={fill} glyphColor={t.text.secondary} style={rightCue} arrow={arrows} />
+          {endOverlay}
         </View>
       </View>
     </GestureDetector>

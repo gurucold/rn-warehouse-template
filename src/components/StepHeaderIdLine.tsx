@@ -1,24 +1,29 @@
 /**
- * The line under a wizard header's title that reads a form's number and date, each its own button in the link colour
- * (WH-444 Dispatch, WH-447 GRN; docs/STYLE_GUIDE.md §14.3). Passed to `GenericStepIndicatorHeader` as `entityIdSlot`.
+ * The two-tier line beside a wizard header's badge that reads a form's number and date, each its own button
+ * (WH-444 Dispatch, WH-447 GRN, WH-592 two-tier polish; docs/STYLE_GUIDE.md §14.3). Passed to
+ * `GenericStepIndicatorHeader` as `entityIdSlot`.
  *
- * A part that can be changed ends in a pencil (WH-508); a locked one starts with a lock instead. A part without
- * `onPress` is plain `text.secondary` (a number or a date that may not be changed). The number can also be a small
- * spinner (the next number is being fetched).
+ * Line 1 shows the document number in `headline` (`text.primary` when editable, `text.secondary` when locked or plain);
+ * line 2 shows the date beneath it in `footnote` medium (`text.secondary`), flush-left with no "·" separator. A part
+ * that can be changed ends in a pencil (WH-508); a locked one starts with a lock instead. A part without `onPress` is
+ * plain `text.secondary`. The number can also be a small spinner (the next number is being fetched).
  *
- * A number or a date never breaks inside itself (WH-508): the date wraps under the number, and if a part still cannot
- * be laid out on one line, the line asks the header (`StepDotsBelowContext`) to move the step dots under it.
- * The " · " between them is drawn only while they share a line. It keeps its width when it is not drawn, so that
- * leaving it out cannot pull the date back up and flip the line to and fro.
+ * Both buttons stay compact visually while non-overlapping outward `hitSlop` extends each pressable's touch area.
+ * If either part still wraps onto multiple lines beside the step dots, the line asks the header
+ * (`StepDotsBelowContext`) to move the step dots under it (WH-508).
  */
 import React, { useContext, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View, useWindowDimensions, type TextProps, type ViewProps } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View, useWindowDimensions, type TextProps } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 
 /** Given by the header that draws the step dots beside this line: `true` moves them to their own line under it. */
 export const StepDotsBelowContext = React.createContext<((below: boolean) => void) | null>(null);
+
+const NUMBER_HIT_SLOP = { top: space.sm, bottom: space.none, left: space.xs, right: space.md };
+const DATE_HIT_SLOP = { top: space.none, bottom: space.sm, left: space.xs, right: space.md };
+const SINGLE_HIT_SLOP = { top: space.none, bottom: space.none, left: space.xs, right: space.md };
 
 export interface StepHeaderIdLineProps {
   /** The number as it is shown (already formatted); leave out to show no number. */
@@ -46,44 +51,70 @@ export interface StepHeaderIdLineProps {
 
 const makeStyles = (tokens: ThemeTokens) => ({
   line: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    flexWrap: 'wrap' as const,
+    flexDirection: 'column' as const,
+    alignItems: 'flex-start' as const,
   },
   button: {
-    minHeight: touchTarget,
     minWidth: touchTarget,
     // A part wider than the whole line is held to it, so its text breaks and the dots are asked to move below.
     maxWidth: '100%' as const,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
-    justifyContent: 'center' as const,
+    justifyContent: 'flex-start' as const,
     gap: space.xs,
+    paddingVertical: space.xxs,
+    paddingHorizontal: space.xs,
+    marginLeft: -space.xs,
+    borderRadius: radius.field,
+  },
+  buttonPressed: {
+    backgroundColor: tokens.surface.cardPressed,
+  },
+  buttonSingle: {
+    minHeight: touchTarget,
+  },
+  plainRow: {
+    paddingVertical: space.xxs,
+    justifyContent: 'center' as const,
+    maxWidth: '100%' as const,
+  },
+  plainRowSingle: {
+    minHeight: touchTarget,
   },
   loading: {
-    minHeight: touchTarget,
+    minHeight: typography.headline.lineHeight + space.xs,
     minWidth: touchTarget,
     justifyContent: 'center' as const,
-    alignItems: 'center' as const,
+    alignItems: 'flex-start' as const,
   },
-  buttonText: {
+  loadingSingle: {
+    minHeight: touchTarget,
+  },
+  numberText: {
     flexShrink: 1,
-    ...typography.subhead,
-    color: tokens.brand.tint,
+    ...typography.headline,
+    color: tokens.text.primary,
     fontVariant: ['tabular-nums' as const],
   },
-  plainText: {
+  numberLockedText: {
     flexShrink: 1,
-    ...typography.subhead,
+    ...typography.headline,
     color: tokens.text.secondary,
     fontVariant: ['tabular-nums' as const],
   },
-  separator: {
+  plainNumberText: {
+    flexShrink: 1,
     ...typography.subhead,
+    fontWeight: fontWeight.medium,
     color: tokens.text.secondary,
+    fontVariant: ['tabular-nums' as const],
   },
-  separatorWrapped: {
-    opacity: 0,
+  dateText: {
+    flexShrink: 1,
+    ...typography.footnote,
+    fontWeight: fontWeight.medium,
+    color: tokens.text.secondary,
+    fontVariant: ['tabular-nums' as const],
   },
 });
 
@@ -122,28 +153,20 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
     if (event.nativeEvent.lines.length > 1) setBrokenFor(layoutKey);
   };
 
-  // Where the two parts landed in the line: the date has wrapped when it starts at or under the number's lower edge.
-  const [numberBottom, setNumberBottom] = useState<number | null>(null);
-  const [dateTop, setDateTop] = useState<number | null>(null);
-  const dateWrapped = numberBottom !== null && dateTop !== null && dateTop >= numberBottom;
-  const onNumberLayout: NonNullable<ViewProps['onLayout']> = (event) => {
-    setNumberBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
-  };
-  const onDateLayout: NonNullable<ViewProps['onLayout']> = (event) => {
-    setDateTop(event.nativeEvent.layout.y);
-  };
+  const hasNumber = Boolean(numberLoadingLabel) || Boolean(numberText);
+  const hasDate = Boolean(dateText);
+  const singlePart = hasNumber !== hasDate;
 
   let numberPart: React.ReactNode = null;
   if (numberLoadingLabel) {
     numberPart = (
       <View
-        style={styles.loading}
+        style={[styles.loading, singlePart && styles.loadingSingle]}
         accessible
         accessibilityRole="progressbar"
         accessibilityLabel={numberLoadingLabel}
         accessibilityState={{ busy: true }}
         testID={numberTestID}
-        onLayout={onNumberLayout}
       >
         <ActivityIndicator size="small" color={t.brand.tint} />
       </View>
@@ -152,21 +175,35 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
     numberPart = onNumberPress ? (
       <Pressable
         onPress={onNumberPress}
-        style={styles.button}
+        style={({ pressed }) => [styles.button, singlePart && styles.buttonSingle, pressed && styles.buttonPressed]}
+        hitSlop={singlePart ? SINGLE_HIT_SLOP : NUMBER_HIT_SLOP}
         accessibilityRole="button"
         accessibilityLabel={numberLabel}
         accessibilityHint={numberHint}
         testID={numberTestID}
-        onLayout={onNumberLayout}
       >
-        {numberLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
-        <Text style={numberLocked ? styles.plainText : styles.buttonText} onTextLayout={onTextLayout}>{numberText}</Text>
-        {numberLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
+        {numberLocked ? (
+          <>
+            <Icon name="lock-outline" size={iconSize.xs} color={t.icon.secondary} />
+            <Text style={styles.numberLockedText} onTextLayout={onTextLayout}>
+              {numberText}
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.numberText} onTextLayout={onTextLayout}>
+              {numberText}
+            </Text>
+            <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />
+          </>
+        )}
       </Pressable>
     ) : (
-      <Text style={styles.plainText} testID={numberTestID} onLayout={onNumberLayout} onTextLayout={onTextLayout}>
-        {numberText}
-      </Text>
+      <View style={[styles.plainRow, singlePart && styles.plainRowSingle]} testID={numberTestID}>
+        <Text style={styles.plainNumberText} onTextLayout={onTextLayout}>
+          {numberText}
+        </Text>
+      </View>
     );
   }
 
@@ -174,21 +211,35 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
     onDatePress ? (
       <Pressable
         onPress={onDatePress}
-        style={styles.button}
+        style={({ pressed }) => [styles.button, singlePart && styles.buttonSingle, pressed && styles.buttonPressed]}
+        hitSlop={singlePart ? SINGLE_HIT_SLOP : DATE_HIT_SLOP}
         accessibilityRole="button"
         accessibilityLabel={dateLabel}
         accessibilityHint={dateHint}
         testID={dateTestID}
-        onLayout={onDateLayout}
       >
-        {dateLocked ? <Icon name="lock-outline" size={iconSize.xs} color={t.text.secondary} /> : null}
-        <Text style={dateLocked ? styles.plainText : styles.buttonText} onTextLayout={onTextLayout}>{dateText}</Text>
-        {dateLocked ? null : <Icon name="pencil-outline" size={iconSize.sm} color={t.brand.tint} />}
+        {dateLocked ? (
+          <>
+            <Icon name="lock-outline" size={iconSize.xs} color={t.icon.secondary} />
+            <Text style={styles.dateText} onTextLayout={onTextLayout}>
+              {dateText}
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.dateText} onTextLayout={onTextLayout}>
+              {dateText}
+            </Text>
+            <Icon name="pencil-outline" size={iconSize.xs} color={t.brand.tint} />
+          </>
+        )}
       </Pressable>
     ) : (
-      <Text style={styles.plainText} testID={dateTestID} onLayout={onDateLayout} onTextLayout={onTextLayout}>
-        {dateText}
-      </Text>
+      <View style={[styles.plainRow, singlePart && styles.plainRowSingle]} testID={dateTestID}>
+        <Text style={styles.dateText} onTextLayout={onTextLayout}>
+          {dateText}
+        </Text>
+      </View>
     )
   ) : null;
 
@@ -196,7 +247,6 @@ export const StepHeaderIdLine: React.FC<StepHeaderIdLineProps> = ({
   return (
     <View style={styles.line}>
       {numberPart}
-      {numberPart && datePart ? <Text style={[styles.separator, dateWrapped && styles.separatorWrapped]}>·</Text> : null}
       {datePart}
     </View>
   );

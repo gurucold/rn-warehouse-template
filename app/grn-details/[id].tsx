@@ -48,7 +48,6 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
 import { useBackHandler } from '@/hooks/useBackHandler';
 import { LostAnswerNotice } from '@/features/grn/components/LostAnswerNotice';
-import { CustomerAgeStrip } from '@/features/phone-copy/components/CustomerAgeStrip';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
 import { useGRNDetailTab } from '@/hooks/useGRNDetailTab';
 import { useGrnServerSummaries, type GrnSummariesAnswer } from '@/hooks/useGrnServerSummaries';
@@ -103,7 +102,6 @@ import { markGrnReplacementsChecked } from '@/services/replacedEntriesService';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { HeldChangeStrip } from '@/features/unsent/HeldChangeStrip';
 import { onceSentLabel, UnsentDetailsStrip, useFollowSentRoute, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
-import { useQuickChange } from '@/features/quick-change/useQuickChange';
 
 const log = createLogger('grn');
 
@@ -188,7 +186,6 @@ function repeatedItemNames(items: readonly { item_name?: string | null }[]): Rea
 function GRNDetailScreen() {
   const { id, tab } = useLocalSearchParams<{ id: string; tab?: string | string[] }>();
   const { user, session, userProfile } = useAppSelector((state) => state.auth);
-  const quickChange = useQuickChange();
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -1087,7 +1084,6 @@ function GRNDetailScreen() {
           }}
         />
         <View style={styles.container}>
-          <CustomerAgeStrip />
           <View style={styles.centerContainer}>
             {loading ? (
               <DetailSkeleton tabCount={5} cardCount={4} />
@@ -1124,6 +1120,8 @@ function GRNDetailScreen() {
   // none, and the Items table counts received less in stock instead of showing 0 dispatched.
   const items: GRNItem[] = (grn.items || []).map((item) => ({
     ...item,
+    // The item's flag sits on the nested item details; a per-unit item shows no weight (WH-605).
+    ...(typeof item.item_details?.track_weight === 'boolean' ? { track_weight: item.item_details.track_weight } : {}),
     dispatch_summary: (item as { dispatch_summary?: GRNItem['dispatch_summary'] }).dispatch_summary ??
       itemDispatchSummaries[item.id],
   }));
@@ -1237,10 +1235,7 @@ function GRNDetailScreen() {
               : null
           }
           between={
-            <View pointerEvents={deleteChecking ? 'none' : 'auto'}>
-              <CustomerAgeStrip />
-              {deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : null}
-            </View>
+            deleteChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checkingDelete')} /> : undefined
           }
           summary={
             <View pointerEvents={deleteChecking ? 'none' : 'auto'}>
@@ -1337,21 +1332,7 @@ function GRNDetailScreen() {
               items={items}
               loading={loading}
               onViewItemDispatches={handleViewItemDispatches}
-              grnNumber={grn.gr_no}
               removedLotIds={unsentOverlay.lotsRemoved?.(String(grn.id)) ?? []}
-              onQuickChange={
-                quickChange.available
-                  ? (item) =>
-                      quickChange.open({
-                        lotId: String(item.id),
-                        grnId: String(grn.id),
-                        grnNumber: formatIdentifier(grn.gr_no),
-                        customer: grn.customer_details?.name ?? null,
-                        itemName: item.item_name ?? '',
-                        shown: { rack: item.rack ?? null, package_mark: item.package_mark ?? null },
-                      })
-                  : undefined
-              }
             />
           )}
 
@@ -1435,7 +1416,6 @@ function GRNDetailScreen() {
         placeholder={tr('grn.details.printPlaceholder', { example: 'Z0797' })}
       />
 
-      {quickChange.sheet}
     </>
   );
 }

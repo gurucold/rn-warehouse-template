@@ -33,6 +33,8 @@ export interface DispatchItem {
   original_quantity?: number;
   /** Weight of one bag of the lot, in kg. */
   weight?: number | null;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   package_mark?: string | null;
   /** What the lot is counted in (Bag, Box, Crate ...); null when the server does not say. */
   packaging?: string | null;
@@ -94,6 +96,7 @@ export function mapDispatchItems(
       grn_id: text(line.grn_details?.id) ?? text(line.grn_id),
       original_quantity: optionalNumber(line.grn_item_details?.qty),
       weight: line.grn_item_details?.weight ?? null,
+      ...(typeof line.grn_item_details?.track_weight === 'boolean' ? { track_weight: line.grn_item_details.track_weight } : {}),
       package_mark: text(line.grn_item_details?.package_mark),
       packaging: text(line.grn_item_details?.packaging) ?? text(line.item_details?.packaging),
       ...(owner ? { goods_of: owner } : {}),

@@ -215,7 +215,7 @@ describe('A6: online, nothing changes', () => {
     const bar = barOf(phone, { offline: false });
     expect(bar).toMatchObject({ line2: null, limit: false, tone: 'neutral' });
     const { deriveBarNeed } = require('@/features/phone-copy/statusBarState') as typeof import('@/features/phone-copy/statusBarState');
-    expect(['quiet', 'hold']).toContain(deriveBarNeed({ customer: false, pending: false, openShown: false, phase: 'ready', view: bar, slowUpdate: false }));
+    expect(['quiet', 'hold']).toContain(deriveBarNeed({ pending: false, openShown: false, view: bar, slowUpdate: false }));
     // Each finished sync restarts the 2 hours: they now run from the last one, three hours after the first.
     expectRecordBy(phone, TEN + 3 * HOUR + TWO_HOURS);
   });

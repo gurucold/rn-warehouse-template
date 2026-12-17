@@ -73,6 +73,8 @@ export interface InvoiceItemData {
   package_mark: string;
   rack: string;
   weight: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   /** What the lot is counted in (Bag, Box, Crate); missing on a server that does not send it (read as bags). */
   packaging?: string | null;
 

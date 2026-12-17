@@ -19,25 +19,26 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  Platform,
   ActivityIndicator,
   BackHandler,
   Keyboard,
 } from 'react-native';
 import type { TextInputProps } from 'react-native';
-import BottomSheet, { BottomSheetBackdrop, BottomSheetBackdropProps, BottomSheetTextInput, BottomSheetFlatList } from '@gorhom/bottom-sheet';
+import BottomSheet, { BottomSheetBackdrop, BottomSheetTextInput, BottomSheetFlatList } from '@gorhom/bottom-sheet';
+import type { BottomSheetBackdropProps } from '@gorhom/bottom-sheet';
 import { SHEET_A11Y, SHEET_BACKDROP_A11Y } from './common/sheetA11y';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { SheetSearchField } from '@/components/common/SheetSearchField';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { searchService } from '@/services/search-service';
-import { RecentCustomersService, RecentCustomer } from '@/services/recent-customers-service';
+import { RecentCustomersService, type RecentCustomer } from '@/services/recent-customers-service';
 import { customerService } from '@/services/customer-service';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { useAppSelector } from '@/store/hooks';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { normalizeDigits, t as tr } from '@/i18n';
+import { createLogger, loggableError } from '@/utils/logger';
 import {
   fontWeight,
   iconSize,
@@ -49,6 +50,8 @@ import {
   type ThemeTokens,
   trackedText,
 } from '@/theme/tokens';
+
+const log = createLogger('customer-search');
 
 /** Shows the part of `text` that matches `query` in bold (style guide §14.6). */
 function HighlightedText({ text, query, style, boldStyle }: {
@@ -88,6 +91,8 @@ export interface CustomerSearchBottomSheetProps {
      * still go out). Left off, as in the GRN pickers, they stay hidden.
      */
     includeInactive?: boolean;
+    /** Keep the keyboard open when a row is selected because the caller immediately transfers focus to the next input. */
+    keepKeyboardOnSelect?: boolean;
 }
 
 export interface CustomerSearchBottomSheetRef {
@@ -96,11 +101,11 @@ export interface CustomerSearchBottomSheetRef {
 }
 
 export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef, CustomerSearchBottomSheetProps>(
-    ({ onSelect, title = tr('customers.search.title'), includeInactive = false }, ref) => {
+    ({ onSelect, title = tr('customers.search.title'), includeInactive = false, keepKeyboardOnSelect = false }, ref) => {
         const bottomSheetRef = useRef<BottomSheet>(null);
         const searchInputRef = useRef<{ focus: () => void; blur: () => void } | null>(null);
         const insets = useSafeAreaInsets();
-        const snapPoints = useMemo(() => ['70%', '90%'], []);
+        const snapPoints = useMemo(() => ['100%'], []);
 
         const [searchQuery, setSearchQuery] = useState('');
         const [searchResults, setSearchResults] = useState<CustomerSearchResult[]>([]);
@@ -116,11 +121,13 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         // Set when the sheet is asked to close (or has closed); only a deliberate open() clears it. While it is set, an index of
         // 0 or more (the sheet re-snapping when the keyboard hides) neither marks the sheet open nor gives the search the cursor.
         const closing = useRef(false);
+        const keepKeyboardDuringClose = useRef(false);
         // Close: the search lets go of the cursor and the keyboard goes first, then the sheet is force closed. `forceClose` makes the
         // library ignore every re-evaluation that is not the user's while it runs: the keyboard hiding, or the screen resizing with it
         // (a tab screen does), cannot snap the sheet back to a snap point and interrupt the close, so one tap is enough.
         const closeSheet = useCallback(() => {
             closing.current = true;
+            keepKeyboardDuringClose.current = false;
             searchInputRef.current?.blur();
             Keyboard.dismiss();
             bottomSheetRef.current?.forceClose();
@@ -132,21 +139,6 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         // Get user ID for scoping recent customers storage
         const userId = useAppSelector((state) => state.auth.userProfile?.id);
 
-        // Expose open/close methods to parent
-        useImperativeHandle(ref, () => ({
-            open: () => {
-                setSearchQuery('');
-                setSearchResults([]);
-                setSearchFailed(false);
-                loadRecentCustomers();
-                closing.current = false;
-                bottomSheetRef.current?.expand();
-            },
-            close: () => {
-                closeSheet();
-            },
-        }), []);
-
         // Load recent customers (user-scoped)
         const loadRecentCustomers = useCallback(async () => {
             try {
@@ -157,17 +149,57 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 setInactiveRecentIds(new Set(recent.filter(c => states?.get(c.id)?.active === false).map(c => c.id)));
                 setRecentCustomers(states ? recent.filter(c => !states.get(c.id)?.deleted) : recent);
             } catch (error) {
-                console.error('[CustomerSearchBottomSheet] Error loading recent customers:', error);
+                log.error('Error loading recent customers', loggableError(error));
                 setRecentCustomers([]);
             }
-        }, [userId, includeInactive]);
+        }, [userId]);
+
+        const resetSearch = useCallback(() => {
+            latestSearch.current += 1;
+            setSearchQuery('');
+            setSearchResults([]);
+            setSearchFailed(false);
+            setIsSearching(false);
+        }, []);
+
+        const handleSearchChange = useCallback((query: string) => {
+            setSearchQuery(query);
+            if (query.length >= 1) {
+                setIsSearching(true);
+                setSearchFailed(false);
+            } else {
+                latestSearch.current += 1;
+                setSearchResults([]);
+                setSearchFailed(false);
+                setIsSearching(false);
+            }
+        }, []);
+
+        const handleRetry = useCallback(() => {
+            setIsSearching(true);
+            setSearchFailed(false);
+            setRetryCount(count => count + 1);
+        }, []);
+
+        // Expose open/close methods to parent
+        useImperativeHandle(ref, () => ({
+            open: () => {
+                resetSearch();
+                void loadRecentCustomers();
+                closing.current = false;
+                keepKeyboardDuringClose.current = false;
+                bottomSheetRef.current?.expand();
+            },
+            close: () => {
+                closeSheet();
+            },
+        }), [closeSheet, loadRecentCustomers, resetSearch]);
 
         // Search customers with debounce
         useEffect(() => {
-            if (searchQuery.length >= 1) {
-                setIsSearching(true);
-                setSearchFailed(false);
-                const timeoutId = setTimeout(async () => {
+            if (searchQuery.length < 1) return;
+            const timeoutId = setTimeout(() => {
+                void (async () => {
                     const search = ++latestSearch.current;
                     try {
                         const results = await searchService.searchCustomersOrThrow(normalizeDigits(searchQuery), { includeInactive });
@@ -175,21 +207,16 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                         setSearchResults(results || []);
                     } catch (error) {
                         if (search !== latestSearch.current) return;
-                        console.error('[CustomerSearchBottomSheet] Search error:', error);
+                        log.error('Search error', loggableError(error));
                         setSearchResults([]);
                         // The failure text below is a polite live region: it is announced once, there.
                         setSearchFailed(true);
                     } finally {
                         if (search === latestSearch.current) setIsSearching(false);
                     }
-                }, 300);
-                return () => clearTimeout(timeoutId);
-            } else {
-                latestSearch.current += 1;
-                setSearchResults([]);
-                setSearchFailed(false);
-                setIsSearching(false);
-            }
+                })();
+            }, 300);
+            return () => clearTimeout(timeoutId);
         }, [searchQuery, retryCount, includeInactive]);
 
         // Handle customer selection (user-scoped)
@@ -199,19 +226,30 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             const city = 'city' in customer ? customer.city : undefined;
             const mobile = 'mobile' in customer ? customer.mobile : undefined;
             await RecentCustomersService.addRecentCustomer(customer.value, customer.label, detail, userId);
+            if (keepKeyboardOnSelect) {
+                closing.current = true;
+                keepKeyboardDuringClose.current = true;
+                resetSearch();
+                onSelect({ id: customer.value, name: customer.label, address: detail, city, mobile });
+                bottomSheetRef.current?.forceClose();
+                return;
+            }
             closeSheet();
-            setSearchQuery('');
-            setSearchResults([]);
+            resetSearch();
             onSelect({ id: customer.value, name: customer.label, address: detail, city, mobile });
-        }, [onSelect, userId, closeSheet]);
+        }, [onSelect, userId, closeSheet, resetSearch, keepKeyboardOnSelect]);
 
         // The sheet reports its index. Index -1 means it is closed (by Close, the backdrop, a pull down or a pick): the
-        // keyboard goes with it. An index of 0 or more after a close was asked for is the sheet re-snapping when the keyboard
-        // hides: it is closed again, not marked open, so it cannot come back on screen.
+        // keyboard goes with it (unless keepKeyboardOnSelect handed focus off). An index of 0 or more after a close was asked
+        // for is the sheet re-snapping when the keyboard hides: it is closed again, not marked open, so it cannot come back on screen.
         const handleSheetChange = useCallback((index: number) => {
             if (index < 0) {
                 closing.current = true;
-                Keyboard.dismiss();
+                const keepKeyboard = keepKeyboardDuringClose.current;
+                keepKeyboardDuringClose.current = false;
+                if (!keepKeyboard) {
+                    Keyboard.dismiss();
+                }
                 setIsOpen(false);
             } else if (closing.current) {
                 bottomSheetRef.current?.forceClose();
@@ -278,7 +316,11 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 ref={bottomSheetRef}
                 index={-1}
                 snapPoints={snapPoints}
+                enableDynamicSizing={false}
                 enablePanDownToClose
+                keyboardBehavior="extend"
+                keyboardBlurBehavior="none"
+                android_keyboardInputMode="adjustResize"
                 onChange={handleSheetChange}
                 backdropComponent={renderBackdrop}
                 backgroundStyle={styles.sheetBackground}
@@ -310,10 +352,10 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                         style={styles.searchField}
                         value={searchQuery}
                         placeholder={tr('customers.search.placeholder')}
-                        onChangeText={setSearchQuery}
+                        onChangeText={handleSearchChange}
                         loading={isSearching}
                         loadingLabel={tr('customers.search.searchingLabel')}
-                        onClear={() => setSearchQuery('')}
+                        onClear={resetSearch}
                         inputProps={{ autoCapitalize: 'none', autoCorrect: false }}
                     />
 
@@ -390,7 +432,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                                 {searchFailed && !isSearching ? (
                                     <>
                                         <Text style={styles.emptyTitle} accessibilityLiveRegion="polite">{tr('customers.search.failed')}</Text>
-                                        <Button type="secondary" onPress={() => setRetryCount(count => count + 1)} testID="customer-search-retry">{tr('common.retry')}</Button>
+                                        <Button type="secondary" onPress={handleRetry} testID="customer-search-retry">{tr('common.retry')}</Button>
                                     </>
                                 ) : (
                                     <>

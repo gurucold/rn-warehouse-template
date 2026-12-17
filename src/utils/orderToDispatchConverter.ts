@@ -70,6 +70,7 @@ export function convertOrderToDispatchData(order: Order): ConvertedDispatchData 
       grnItems_packaging: grnItem.packaging || undefined,
       grnItems_rack: grnItem.rack || '',
       grnItems_weight: grnItem.weight || 0,
+      ...(grnItem.track_weight === undefined ? {} : { grnItems_track_weight: grnItem.track_weight }),
 
       // Use requested quantity, capped at available stock
       disp_quantity: Math.min(orderItem.requested_quantity, grnItem.current_stock),

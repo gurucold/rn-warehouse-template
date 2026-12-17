@@ -29,6 +29,8 @@ interface ReportEmptyStateProps {
   onAction?: () => void;
   /** Button type of the action (default: secondary) */
   actionType?: 'primary' | 'secondary';
+  /** Optional extra content rendered below description (e.g. Call button) */
+  children?: React.ReactNode;
 }
 
 const makeStyles = (t: ThemeTokens) =>
@@ -69,6 +71,7 @@ export const ReportEmptyState: React.FC<ReportEmptyStateProps> = ({
   actionLabel,
   onAction,
   actionType = 'secondary',
+  children,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -87,6 +90,7 @@ export const ReportEmptyState: React.FC<ReportEmptyStateProps> = ({
         {message}
       </Text>
       {description ? <Text style={styles.description}>{description}</Text> : null}
+      {children}
       {actionLabel && onAction ? (
         <View style={styles.action}>
           <Button type={actionType} size="standalone" onPress={onAction}>

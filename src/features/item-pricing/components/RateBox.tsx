@@ -132,7 +132,7 @@ export function RateBox({ editor, fields, caption, startSignal, oneTime, tags, l
         testID={`${testID}-table`}
       />
 
-      {adding && !disabled ? (
+      {adding && !disabled && ctx.trackWeight !== false ? (
         <Button type="tertiary" leftIcon="content-copy" onPress={() => setCopyOpen(true)} disabled={offline} testID="copy-tiers">
           {t('pricing.edit.copyTiers')}
         </Button>

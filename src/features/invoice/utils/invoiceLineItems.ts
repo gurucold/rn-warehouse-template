@@ -71,6 +71,7 @@ export function buildInvoiceLineItems(
         grn_quantity: grnItem.original_quantity || 0,
         grn_date: invoice.grn?.date || '',
         weight: grnItem.weight || 0,
+        ...(typeof (grnItem.track_weight ?? serverLine?.trackWeight) === 'boolean' ? { track_weight: grnItem.track_weight ?? serverLine?.trackWeight } : {}),
         // The lot's own word (blank reads bag, as on the items step and on the server); the catalog's only when there is no lot.
         packaging: item.grn_item ? grnItem.packaging || '' : catalog.packaging || '',
         // Rates for grouping calculations
@@ -106,6 +107,7 @@ export function buildInvoiceLineItems(
     grn_quantity: item.grnQuantity,
     grn_date: undefined,
     weight: item.weight,
+    ...(item.trackWeight === undefined ? {} : { track_weight: item.trackWeight }),
     packaging: item.packaging,
     // Rates
     labour_rate: item.labourRate ?? 0,

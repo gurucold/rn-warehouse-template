@@ -189,7 +189,6 @@ describe.each(THEMES)('central login screens in %s %s', (brand, mode) => {
     for (const words of [
       'Sign in',
       'Enter your mobile number to get a one-time code.',
-      'One sign-in for every member cold storage.',
       'MOBILE NUMBER',
       '+91',
       'I agree to the Terms of Service and the Privacy Policy',
@@ -197,6 +196,8 @@ describe.each(THEMES)('central login screens in %s %s', (brand, mode) => {
     ]) {
       expect(screen.getByText(words)).toBeOnTheScreen();
     }
+    // WH-600: the "One sign-in for every member cold storage." note is gone.
+    expect(screen.queryByText('One sign-in for every member cold storage.')).not.toBeOnTheScreen();
     // No facility line: this sign-in is not for one facility.
     expect(screen.queryByText('Change', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(hasBackground(t.background.base)).toBe(true);
@@ -344,7 +345,11 @@ describe('central sign-in', () => {
     expect(termsError().length).toBeGreaterThan(0);
   });
 
-  const tickShown = () => screen.queryAllByTestId('accept-terms').length > 0;
+  // WH-600: a number already agreed to still shows the box, ticked and locked; an unknown one shows it unticked and open.
+  const tickShown = () => {
+    const box = screen.getByTestId('accept-terms');
+    return !(box.props.accessibilityState.checked === true && box.props.accessibilityState.disabled === true);
+  };
 
   it('asks the tick of every NUMBER once: a second person on the same phone sees it, the first does not', async () => {
     // Asha has signed in on this phone before.
@@ -410,7 +415,10 @@ describe('central sign-in', () => {
     await type('9000000001');
     await press(button('Send code'));
     expect(alerts()).toHaveLength(0);
-    expect(screen.getByText('Please wait 42 seconds before requesting another code.')).toBeOnTheScreen();
+    // WH-598: a titled strip with the wait in plain words, not the service's frozen sentence.
+    expect(screen.getByText('Wait before trying again')).toBeOnTheScreen();
+    expect(screen.getByText('You can request a new code in 42 seconds.')).toBeOnTheScreen();
+    expect(screen.queryByText('Please wait 42 seconds before requesting another code.')).not.toBeOnTheScreen();
     expect(router.push).not.toHaveBeenCalled();
   });
 

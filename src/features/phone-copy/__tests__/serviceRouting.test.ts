@@ -83,7 +83,7 @@ const PLAIN: [string, () => Promise<unknown>, unknown][] = [
   ['getCustomerStates', async () => (require('@/services/customer-service') as typeof import('@/services/customer-service')).customerService.getCustomerStates(['c1']),
     new Map([['c1', { active: true, deleted: false }]])],
   ['searchItems', () => (require('@/services/item-search-service') as typeof import('@/services/item-search-service')).searchItems('pea'),
-    [{ id: 'i1', name: 'Peas', packaging: 'Bag' }]],
+    [{ id: 'i1', name: 'Peas', packaging: 'Bag', track_weight: true }]],
   ['searchGRNItems', async () => (await search().searchService.searchGRNItems('pea')).map(r => r.value), ['i1']],
   ['rackPresetsForForm', () => racks().rackPresetsForForm(), { floor: ['F-1'], chamber: ['C-1', 'C-2'] }],
   ['getRackPresets', async () => { const a = await racks().getRackPresets(); return a && { floor: a.floor, chamber: a.chamber, version: a.version, maxLabelLength: a.maxLabelLength, maxPerList: a.maxPerList }; },

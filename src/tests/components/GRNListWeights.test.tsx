@@ -10,7 +10,7 @@ import { render, screen, userEvent, within } from '@testing-library/react-native
 import { grnListElement } from '../helpers/grnListElement';
 import { StyleSheet } from 'react-native';
 import { FIRST_COLUMN_EM, crowded, lastColumnAlone, nb, nestedRowWidth, numberColumnWidth } from '@/components/common/DetailTable';
-import { space, typography } from '@/theme/tokens';
+import { getTokens, space, typography } from '@/theme/tokens';
 import { getAllGRNItems } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
 
@@ -127,8 +127,11 @@ const host = (testID: string) => screen.getByTestId(testID, { includeHiddenEleme
 const expand = async () => {
   await userEvent.setup({ delay: 0 }).press(screen.getByTestId(`grn-card-toggle-${GRN}`));
 };
-/** The stack at the end of the card: status tag (hidden from screen readers), what is left, STOCK, total kg. */
-const attributeStack = (hidden = true) => textNodes(host(`grn-card-stock-${GRN}`), hidden).map(textOf);
+/** The stack at the end of the card: the number left in its pill (hidden from screen readers), then the total kg. */
+const attributeStack = (hidden = true) => textNodes(host(`grn-card-stock-${GRN}`), hidden).filter((node) => !isSizer(node)).map(textOf);
+/** The invisible text that sets every pill as wide as 9,999 needs (WH-608): no height, no opacity. */
+const isSizer = (node: Host) => StyleSheet.flatten(node.props.style)?.opacity === 0;
+const sizers = () => textNodes(host(`grn-card-stock-${GRN}`), true).filter(isSizer);
 /** The line hosts of the table, in order. */
 const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-/, { includeHiddenElements: true });
 /** The table's heading and its rows, cell by cell, with what each row says aloud. */
@@ -153,14 +156,29 @@ describe('GRN list card', () => {
 
     const all = texts();
     expect(all).toContain('GRN RV15001');
-    // The tag, the number left with STOCK under it, then the weight received (bags x kg each).
-    expect(attributeStack()).toEqual(['Partial', '80', 'STOCK', '5,000 kg']);
-    expect(attributeStack(false)).toEqual(['80', 'STOCK', '5,000 kg']);
+    // The number left in its pill (no badge word, no STOCK), then the weight received (bags x kg each).
+    expect(attributeStack()).toEqual(['80', '5,000 kg']);
+    expect(attributeStack(false)).toEqual(['5,000 kg']);
     expect(all).toContain('5,000 kg');
     expect(allTexts().filter((text) => /kg|kilo/i.test(text))).toEqual(['5,000 kg']);
     expect(host(`grn-card-${GRN}`).props.accessibilityLabel).toBe(
       `GRN RV15001, Fictional Orchard, 1 Oct 2026, 1 item, 80 of ${nb('100 bags')}, Partial, 5,000 kg`
     );
+  });
+
+  it.each([[5, '5'], [80, '80'], [12345, '12,345']])('sizes the stock pill with an invisible 9,999 that screen readers skip, whatever the stock (%d)', async (stock, shown) => {
+    await renderList([row('line-1', 'Potato', 100000, 50, stock)]);
+
+    const [sizer, ...others] = sizers();
+    expect(others).toEqual([]);
+    expect(textOf(sizer)).toBe('9,999');
+    expect(StyleSheet.flatten(sizer.props.style)).toMatchObject({ opacity: 0, height: 0 });
+    expect(sizer.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(sizer.props.accessibilityElementsHidden).toBe(true);
+    // The number the pill shows is the stock; neither the visible texts nor the card's spoken label carry the sizing number.
+    expect(attributeStack()[0]).toBe(shown);
+    expect(texts()).not.toContain('9,999');
+    expect(host(`grn-card-${GRN}`).props.accessibilityLabel).not.toContain('9,999');
   });
 
   it('heads the weight column "Kg each" over the weight of one package', async () => {
@@ -174,7 +192,7 @@ describe('GRN list card', () => {
     expect(rows).toEqual([['Potato', '100', '50', '100']]);
     expect(spoken).toEqual(['Potato, 100 bags, 50 kg each, 100 in stock, In stock']);
     // With the table open the card keeps its total; the heading and the total are the texts that name kilograms.
-    expect(attributeStack()).toEqual(['Full', '100', 'STOCK', '5,000 kg']);
+    expect(attributeStack()).toEqual(['100', '5,000 kg']);
     expect(allTexts().filter((text) => /kg|kilo/i.test(text))).toEqual(['5,000 kg', 'Kg each']);
   });
 
@@ -361,7 +379,8 @@ describe('GRN card figures, marks and stock text (phone run GL, 2026-10-18)', ()
   it('keeps "9,999 bags" together in the spoken stock text: a wrap falls after "of", and the card shows the number left', async () => {
     await renderList([row('line-1', 'Potato', 9999, 50, 2621)]);
     const stock = host(`grn-card-${GRN}`).props.accessibilityLabel as string;
-    expect(attributeStack().slice(0, 3)).toEqual(['Partial', '2,621', 'STOCK']);
+    expect(attributeStack().slice(0, 1)).toEqual(['2,621']);
+    expect(attributeStack()).not.toContain('STOCK');
     expect(stock).toContain(`2,621 of 9,999\u00a0bags`);
     expect(stock).toContain('9,999\u00a0bags');
   });

@@ -8,6 +8,11 @@ import { View } from 'react-native';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { t as tr } from '@/i18n';
 import type { ThemeTokens } from '@/theme/tokens';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 import { ReportEmptyState } from './ReportEmptyState';
 import { ReportHeader } from './ReportHeader';
 
@@ -22,10 +27,17 @@ const makeStyles = (t: ThemeTokens) => ({
 
 export function ReportNoCustomer({ title }: ReportNoCustomerProps) {
   const styles = useThemedStyles(makeStyles);
+  const { contact, facilityName } = useFacilityContact();
   return (
     <View style={styles.container}>
       <ReportHeader title={title} />
-      <ReportEmptyState icon="account-off-outline" message={tr('reports.shared.noCustomerLinked')} description={tr('reports.shared.noCustomer')} />
+      <ReportEmptyState
+        icon="account-off-outline"
+        message={tr('reports.shared.noCustomerLinked')}
+        description={noCustomerContactSubtitle(contact, facilityName)}
+      >
+        <FacilityContactBlock variant="noCustomer" />
+      </ReportEmptyState>
     </View>
   );
 }

@@ -45,7 +45,7 @@ import { isOtherCustomersStock } from '@/features/dispatch/utils/lotOwnership';
 import { readDispatchQuantityInput } from '@/features/dispatch/utils/dispatchQuantityInput';
 import { showAlert } from '@/utils/alert';
 import { invoicedLineText } from '@/features/dispatch/components/ItemsSummaryBottomSheet';
-import { formatNumber, formatWeightEach, formatWeightPlain } from '@/utils/formatters';
+import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
 import { formatPackages, packNoun, packNounCapital } from '@/utils/packagingWord';
 import { localizeDigits, t as tr, formatIdentifier } from '@/i18n';
 import type { TextInputRef } from '@/types/nativeRefs';
@@ -243,6 +243,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
             grnItems_packaging: lot.packaging,
             grnItems_rack: lot.rack,
             grnItems_weight: lot.weight,
+            ...(lot.track_weight === undefined ? {} : { grnItems_track_weight: lot.track_weight }),
             // The same lot keeps its bags; another lot starts again.
             disp_quantity: prev.grnItems_id === lot.id ? prev.disp_quantity : 0,
             original_disp_quantity: heldBagsOfLot,
@@ -409,6 +410,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
             grnItems_packaging: item.grnItems_packaging,
             grnItems_rack: item.grnItems_rack,
             grnItems_weight: item.grnItems_weight,
+            ...(item.grnItems_track_weight === undefined ? {} : { grnItems_track_weight: item.grnItems_track_weight }),
             disp_quantity: item.disp_quantity,
             // What the dispatch held on this line's lot when it was read, not what the line itself says: the line
             // may have been moved to another lot since.
@@ -521,7 +523,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
     const exceedsMax = rejectedQuantityText === null && (currentItem.disp_quantity ?? 0) > maxAllowedQty;
     const quantityHasError = !!validationErrors.disp_quantity || exceedsMax;
     // The weight of one bag of the lot ("50 kg each"); null when the lot has none.
-    const lotWeightEach = formatWeightEach(currentItem.grnItems_weight);
+    const lotWeightEach = formatWeightEach(shownWeight(currentItem.grnItems_weight, currentItem.grnItems_track_weight));
     const packaging = currentItem.grnItems_packaging;
 
     // The lines as a table, newest first (Item | GRN/Received | Qty), with sticky Total at the card's bottom (hidden while the keyboard is up)
@@ -661,7 +663,7 @@ export function DispatchItemsStep({ mode, backGuard: backGuardRef }: DispatchIte
             <LotFacts
                 mark={currentItem.grnItems_package_mark}
                 rack={currentItem.grnItems_rack}
-                weight={formatWeightPlain(currentItem.grnItems_weight)}
+                weight={formatWeightPlain(shownWeight(currentItem.grnItems_weight, currentItem.grnItems_track_weight))}
                 spokenWeight={lotWeightEach}
                 textStyle={styles.lotLineText}
                 testID="dispatch-items-lot-details"

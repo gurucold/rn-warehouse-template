@@ -14,7 +14,7 @@ import { t } from '@/i18n';
 import { iconSize, layout, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { ItemStoragePrice } from '@/types/item-pricing.types';
 import type { CustomerItemEntry } from '../customerRates';
-import { bandText, dateText, spokenDateText, money, percentRange, rentRange, unitText } from '../rateText';
+import { bandOrFlatText, dateText, spokenDateText, money, percentRange, rentRange, unitText } from '../rateText';
 
 export interface CustomerItemRateRowProps {
   entry: CustomerItemEntry;
@@ -46,8 +46,11 @@ const makeStyles = (th: ThemeTokens) => ({
 });
 
 /** "0–100 kg · ₹3.00 · Labour ₹1.50 · Tax 5%" (a one-time rate has no labour). */
-export function bandLine(band: ItemStoragePrice): string {
-  const parts = [bandText(band.weight_min, band.weight_max), money(band.unit_price)];
+export function bandLine(
+  band: ItemStoragePrice,
+  options?: { trackWeight?: boolean; packaging?: string | null; singleBand?: boolean }
+): string {
+  const parts = [bandOrFlatText(band.weight_min, band.weight_max, options), money(band.unit_price)];
   if (band.price_type !== 'one_time') parts.push(t('pricing.row.labour', { amount: money(band.labour_rate) }));
   parts.push(t('pricing.row.tax', { percent: percentRange(band.tax_percent, band.tax_percent) }));
   return parts.join(' · ');
@@ -72,7 +75,13 @@ function CustomerItemRateRowBase({ entry, onPress, testID, showDivider = true }:
   const th = useTokens();
   const styles = useThemedStyles(makeStyles);
   const since = entry.since ? t('pricing.customerTab.since', { date: dateText(entry.since) }) : null;
-  const lines = entry.bands.map(bandLine);
+  const lines = entry.bands.map(band =>
+    bandLine(band, {
+      trackWeight: entry.trackWeight,
+      packaging: entry.packaging,
+      singleBand: entry.bands.length === 1,
+    })
+  );
   const compare = defaultLine(entry);
   const tags = tagTexts(entry);
   const spokenSince = entry.since ? t('pricing.customerTab.since', { date: spokenDateText(entry.since) }) : null;

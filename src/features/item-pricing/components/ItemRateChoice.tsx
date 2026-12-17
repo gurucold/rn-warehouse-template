@@ -21,7 +21,7 @@ import { useItemRates } from '../useItemRates';
 import { useStandardRate } from '../useStandardRate';
 import { ItemPickerSheet, type PickableItem } from './ItemPickerSheet';
 
-export type RateChoice = 'standard' | 'item';
+export type RateChoice = 'standard' | 'none' | 'item';
 
 export interface ItemRateChoiceProps {
   choice: RateChoice;
@@ -31,6 +31,8 @@ export interface ItemRateChoiceProps {
   onSource: (item: PickableItem) => void;
   /** Shown under the row when "Same as another item" is chosen and no item was picked. */
   error?: string;
+  /** Whether the new item is tracked by weight (WH-605, default true). */
+  trackWeight?: boolean;
 }
 
 const makeStyles = (th: ThemeTokens) => ({
@@ -57,7 +59,12 @@ const makeStyles = (th: ThemeTokens) => ({
 });
 
 /** "Same as another item": the row that opens the picker, over the items with a default rate in force today. */
-function SourceRow({ source, onSource, error }: Pick<ItemRateChoiceProps, 'source' | 'onSource' | 'error'>) {
+function SourceRow({
+  source,
+  onSource,
+  error,
+  trackWeight,
+}: Pick<ItemRateChoiceProps, 'source' | 'onSource' | 'error'> & { trackWeight: boolean }) {
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
   const { items, rates, status, refresh } = useItemRates();
@@ -66,13 +73,15 @@ function SourceRow({ source, onSource, error }: Pick<ItemRateChoiceProps, 'sourc
   const offered = useMemo(() => {
     const day = todayDay();
     return items.filter(item => {
+      if (trackWeight ? item.track_weight === false : item.track_weight !== false) return false;
       const own = rates.filter(r => r.item_id === item.id);
       return (['monthly', 'one_time'] as const).some(priceType => rowsInForce(own, { customerId: null, priceType }, day).length > 0);
     });
-  }, [items, rates]);
+  }, [items, rates, trackWeight]);
 
   // Offline with nothing loaded there is nothing to pick from, and nothing would ever arrive.
   const blocked = offline && status !== 'ready';
+  const emptyCopy = trackWeight ? t('items.form.rateNoItems') : t('items.form.rateNoUnitItems');
   return (
     <>
       <Pressable
@@ -94,7 +103,7 @@ function SourceRow({ source, onSource, error }: Pick<ItemRateChoiceProps, 'sourc
         onSelect={item => { setOpen(false); onSource(item); }}
         items={offered}
         title={t('items.form.ratePickItem')}
-        emptyText={status === 'ready' ? t('items.form.rateNoItems') : t('pricing.edit.copyLoading')}
+        emptyText={status === 'ready' ? emptyCopy : t('pricing.edit.copyLoading')}
         loadError={status === 'error'}
         onRetry={() => { void refresh(); }}
       />
@@ -102,28 +111,37 @@ function SourceRow({ source, onSource, error }: Pick<ItemRateChoiceProps, 'sourc
   );
 }
 
-export function ItemRateChoice({ choice, onChoice, source, onSource, error }: ItemRateChoiceProps) {
+export function ItemRateChoice({ choice, onChoice, source, onSource, error, trackWeight = true }: ItemRateChoiceProps) {
   const styles = useThemedStyles(makeStyles);
   const standard = useStandardRate();
   const tiers = standard.rate?.tiers ?? [];
   const summary =
     standard.status !== 'ready' ? null : tiers.length > 0 ? tierSummary(tiers) : t('items.form.rateNoStandard', { tools: t('common.toolsAndSettings'), screen: t('settings.features.standardRate') });
+  const tracksWeight = trackWeight !== false;
+  const options: { value: RateChoice; label: string }[] = tracksWeight
+    ? [
+        { value: 'standard', label: t('items.form.rateStandard') },
+        { value: 'item', label: t('items.form.rateSame') },
+      ]
+    : [
+        { value: 'none', label: t('items.form.rateLater') },
+        { value: 'item', label: t('items.form.rateSame') },
+      ];
   return (
     <View style={styles.wrap} testID="item-rate-choice">
       <Text style={styles.label}>{t('items.form.rateTitle')}</Text>
       <ChoiceChips<RateChoice>
-        options={[
-          { value: 'standard', label: t('items.form.rateStandard') },
-          { value: 'item', label: t('items.form.rateSame') },
-        ]}
+        options={options}
         value={choice}
         onChange={onChoice}
         accessibilityLabel={t('items.form.rateTitle')}
       />
       {choice === 'standard' ? (
         summary ? <Text style={styles.summary} testID="rate-standard-summary">{summary}</Text> : null
+      ) : choice === 'none' ? (
+        <Text style={styles.summary} testID="rate-later-summary">{t('items.form.rateLaterSummary')}</Text>
       ) : (
-        <SourceRow source={source} onSource={onSource} error={error} />
+        <SourceRow source={source} onSource={onSource} error={error} trackWeight={tracksWeight} />
       )}
     </View>
   );

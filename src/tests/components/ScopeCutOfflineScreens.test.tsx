@@ -55,6 +55,7 @@ import { PaymentsTab } from '@/features/payments/PaymentsTab';
 import * as engine from '@/features/phone-copy/syncEngine';
 import * as syncStore from '@/features/phone-copy/syncStore';
 import { setLanguage, t } from '@/i18n';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 import { payments as enPayments } from '@/i18n/locales/en/payments';
 import { payments as guPayments } from '@/i18n/locales/gu/payments';
 import { DISPATCH_ACTIVITY_CUSTOMERS } from '@/features/filters/configs/reports/dispatchActivity';
@@ -1108,25 +1109,18 @@ describe('WH-381 Section 4.2: GRN details tabs, expanded lot and already-mounted
     expect(screen.queryByText('INV-8001')).not.toBeOnTheScreen();
   });
 
-  it('GRNItemsTab expanded lot offline: View dispatches disabled with ", needs a connection" + footnote, Change rack or mark stays enabled (en & gu)', async () => {
+  it('GRNItemsTab offline: a lot with dispatches is not pressable and opens nothing; no Change, no View dispatches (WH-611 rework 2)', async () => {
     startOnlineWithCopy('staff');
     await setOffline(true);
     const onViewDispatches = jest.fn();
-    const onQuickChange = jest.fn();
-    await render(<GRNItemsTab items={[lot]} onViewItemDispatches={onViewDispatches} onQuickChange={onQuickChange} grnNumber="GR-101" />);
-    await userEvent.press(screen.getByTestId('grn-item-row-lot-fictional-1'));
+    await render(<GRNItemsTab items={[lot]} onViewItemDispatches={onViewDispatches} />, withGestures);
 
-    const btn = screen.getByTestId('grn-item-dispatches-lot-fictional-1');
-    expect(btn).toBeDisabled();
-    expect(btn).toHaveAccessibleName('View dispatches, needs a connection');
-    expect(screen.getByTestId('grn-item-dispatches-needs-connection-lot-fictional-1')).toHaveTextContent('Needs a connection');
-    await userEvent.press(btn);
+    const row = screen.getByTestId('grn-item-row-lot-fictional-1');
+    expect(row).toBeDisabled();
+    await userEvent.press(row);
     expect(onViewDispatches).not.toHaveBeenCalled();
-
-    const quickChange = screen.getByTestId('grn-lot-quick-change-lot-fictional-1');
-    expect(quickChange).toBeEnabled();
-    await userEvent.press(quickChange);
-    expect(onQuickChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('grn-item-dispatches-lot-fictional-1')).toBeNull();
+    expect(screen.queryByTestId('grn-lot-quick-change-lot-fictional-1')).toBeNull();
   });
 
   it('PaymentsTab already mounted when connection drops: DS1 invoice-details-section-needs-connection-payments, no rows, no Record payment', async () => {

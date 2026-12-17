@@ -18,7 +18,7 @@
  * bottom, disabled until something differs from the copy; leaving with changes asks "Discard this rate?" (both for the
  * default rate and for a customer's rate); a save goes back to the Pricing tab.
  */
-import { itemWithPackaging, packNoun, pickedItemName } from '@/utils/packagingWord';
+import { itemWithPackaging, packageUnit, packNoun, pickedItemName } from '@/utils/packagingWord';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
@@ -35,10 +35,10 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { localizeDigits, t } from '@/i18n';
 import { useAppSelector } from '@/store/hooks';
 import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
-import { appendBandBlock, appendEmptyBand, bandPlannedNote, fromOf, lotsRule, ownStartDay, removeBand, summaryLines, wholeKg, setBandField, setBandFrom, setFirstFrom, setSharedField, setUpTo, type Draft } from '../editModel';
+import { appendBandBlock, appendEmptyBand, bandPlannedNote, fromOf, isFlatRateEdit, lotsRule, ownStartDay, removeBand, summaryLines, wholeKg, setBandField, setBandFrom, setFirstFrom, setSharedField, setUpTo, type Draft } from '../editModel';
 import { priceNumber } from '@/utils/priceNumbers';
 import { laterDialogText } from '../laterRates';
-import { bandText, dateText, money, todayDay, unitText } from '../rateText';
+import { bandOrFlatText, bandText, dateText, money, todayDay, unitText } from '../rateText';
 import { planScope } from '../scopePlan';
 import { useItemRatesFor } from '../useItemRates';
 import { useEditorFields } from '../useEditorFields';
@@ -284,6 +284,8 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
   }
 
   const set = (next: Draft) => editor.setDraft(next);
+  const flat = isFlatRateEdit(draft, ctx);
+  const legacyMulti = ctx.trackWeight === false && draft.bands.length > 1;
   const perBand = draft.bands.some(b => b.labour !== undefined);
   const fromTextOf = (i: number) => (i === 0 ? draft.firstFromText ?? String(draft.firstFrom) : draft.bands[i].fromText ?? (fromOf(draft, i) === null ? '' : String(fromOf(draft, i))));
   const inThePast = !!draft.startsOn && draft.startsOn < ctx.today && ctx.mode !== 'correct' && ctx.mode !== 'addBand';
@@ -302,7 +304,11 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
     const base = defaultBands.find(r => r.weight_min === from && r.weight_max === upTo);
     return [{
       key: `${from}-${upTo}`,
-      band: bandText(from, upTo),
+      band: bandOrFlatText(from, upTo, {
+        trackWeight: ctx.trackWeight,
+        packaging,
+        singleBand: draft.bands.length === 1,
+      }),
       rent: priceNumber(band.rent, 2),
       labour: oneTime ? 0 : priceNumber(perBand ? band.labour ?? '' : draft.labour, 2),
       tax: priceNumber(perBand ? band.tax ?? '' : draft.tax, 2),
@@ -346,6 +352,7 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
   // Rent beside labour and tax (per-band figures), or labour beside tax (shared), or rent alone.
   const figuresStacked = stackedFor(1 + (perBand && !oneTime ? 1 : 0) + (perBand ? 1 : 0));
   const sharedStacked = stackedFor(oneTime ? 1 : 2);
+  const flatStacked = stackedFor(oneTime ? 2 : 3);
 
   // A band-wide refusal (gap, overlap) is the strip at the top of the form; it is not drawn a second time under the bands.
   const bandsErrors = editor.strip && editor.strip === errors.bands ? { ...errors, bands: '' } : errors;
@@ -458,111 +465,129 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
             {inThePast && ctx.canStartInPast ? <Text style={styles.warning}>{t('pricing.edit.pastDate', { date: dateText(draft.startsOn ?? '') })}</Text> : null}
           </View>
 
-          {customerId ? null : addRow}
-          {addingBand ? <Text style={styles.note} testID="add-rate-locked-note">{t('pricing.addForm.lockedNote')}</Text> : null}
+          {customerId || flat ? null : addRow}
+          {addingBand && !flat ? <Text style={styles.note} testID="add-rate-locked-note">{t('pricing.addForm.lockedNote')}</Text> : null}
+          {legacyMulti ? (
+            <Text style={styles.note} testID="legacy-bands-note">
+              {t('pricing.edit.legacyBandsNote', { unit: packageUnit(packaging) })}
+            </Text>
+          ) : null}
 
-          {/* One card per weight band, as an accordion: the title names the weights, and closed, the rate. */}
-          {draft.bands.map((band, i) => {
-            const n = localizeDigits(String(i + 1));
-            const fromKey = i === 0 ? 'firstFrom' : `band.${i}.from`;
-            const isLocked = i < lockedCount;
-            const open = !isLocked && i === openBand;
-            const from = fromOf(draft, i);
-            const upTo = wholeKg(band.upTo);
-            // The rate's own band is named by its stored weights, so a gap or an overlap shows (WH-75).
-            const stored = isLocked ? ctx.lockedRows?.[i] : undefined;
-            // A range only when the band ends at or above its start; "31–0 kg" is never shown while typing.
-            const range = stored
-              ? bandText(stored.weight_min, stored.weight_max)
-              : from !== null && upTo !== null && upTo >= from ? bandText(from, upTo) : t('pricing.addForm.bandNew');
-            const labour = perBand ? band.labour ?? '' : draft.labour;
-            const tax = perBand ? band.tax ?? '' : draft.tax;
-            // The typed figures in the language's digits (Gujarati digits in Gujarati), "—" where one is not a number yet.
-            const rate = oneTime
-              ? t('pricing.addForm.bandRateOnce', { rent: figure(band.rent), tax: localizeDigits(tax || '—') })
-              : t('pricing.addForm.bandRate', { rent: figure(band.rent), labour: figure(labour), tax: localizeDigits(tax || '—') });
-            const title = t('pricing.addForm.bandTitle', { n, range });
-            if (isLocked) {
-              // The rate's own band: closed, no field, no remove; read out with its figures.
-              return (
-                <View
-                  key={i}
-                  style={styles.card}
-                  accessible
-                  accessibilityLabel={t('pricing.addForm.lockedA11y', { title, rate })}
-                  testID={`add-rate-band-${i}`}
-                  onLayout={e => { bandY.current[i] = e.nativeEvent.layout.y; }}
-                >
-                  <View style={styles.cardTitles}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
-                    <Text style={styles.cardLine} numberOfLines={2} testID={`add-rate-band-${i}-rate`}>{rate}</Text>
-                  </View>
-                </View>
-              );
-            }
-            return (
-              <View key={i} style={[styles.card, open && styles.cardOpen]} testID={`add-rate-band-${i}`} onLayout={e => { bandY.current[i] = e.nativeEvent.layout.y; }}>
-                <View style={styles.cardHead}>
-                  <Pressable
-                    style={styles.cardToggle}
-                    onPress={() => setOpenBand(open ? -1 : i)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${title}, ${rate}`}
-                    accessibilityState={{ expanded: open }}
-                    testID={`add-rate-band-${i}-toggle`}
-                  >
-                    <View style={styles.cardTitles}>
-                      <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
-                      {open ? null : <Text style={styles.cardLine} numberOfLines={2} testID={`add-rate-band-${i}-rate`}>{rate}</Text>}
-                    </View>
-                    <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={th.brand.tint} />
-                  </Pressable>
-                  {draft.bands.length > 1 && !isLocked ? (
-                    <Pressable style={styles.remove} onPress={() => set(removeBand(draft, i))} accessibilityRole="button" accessibilityLabel={t('pricing.addForm.removeBand', { n })} testID={`add-rate-band-${i}-remove`}>
-                      <Icon name="trash-can-outline" size={iconSize.md} color={th.icon.secondary} />
-                    </Pressable>
-                  ) : null}
-                </View>
-                {open ? (
-                  <>
-                    {customerId ? (
-                      <View style={pairStacked ? styles.stack : styles.pair}>
-                        {field(pairStacked, fromKey, t('pricing.addForm.fromKg'), fromTextOf(i), text => set(i === 0 ? setFirstFrom(draft, text) : setBandFrom(draft, i, text)), 'kg', t('pricing.addForm.fieldFrom'))}
-                        {field(pairStacked, `band.${i}.upTo`, t('pricing.addForm.upToKg'), band.upTo, text => set(setUpTo(draft, i, text)), 'kg', t('pricing.addForm.fieldUpTo'))}
-                      </View>
-                    ) : (
-                      <>
-                        {/* An item's own rate starts at 0 kg and each band follows on: the start is shown, never typed. */}
-                        <Text style={styles.fromLine} testID={`add-rate-band-${i}-from`}>{t('pricing.edit.fromKg', { kg: localizeDigits(String(from ?? '–')) })}</Text>
-                        {field(true, `band.${i}.upTo`, t('pricing.addForm.upToKg'), band.upTo, text => set(setUpTo(draft, i, text)), 'kg', t('pricing.addForm.fieldUpTo'))}
-                      </>
-                    )}
-                    <View style={figuresStacked ? styles.stack : styles.pair}>
-                      {field(figuresStacked, `band.${i}.rent`, rentLabel, band.rent, text => set(setBandField(draft, i, 'rent', text)), 'rent', t('pricing.addForm.fieldRent'))}
-                      {perBand && !oneTime ? field(figuresStacked, `band.${i}.labour`, t('pricing.addForm.labour'), band.labour ?? '', text => set(setBandField(draft, i, 'labour', text)), 'rupee', t('pricing.addForm.fieldLabour')) : null}
-                      {perBand ? field(figuresStacked, `band.${i}.tax`, t('pricing.addForm.tax'), band.tax ?? '', text => set(setBandField(draft, i, 'tax', text)), 'percent', t('pricing.addForm.fieldTax'), '%') : null}
-                    </View>
-                  </>
-                ) : null}
-              </View>
-            );
-          })}
-
-          {customerId ? null : bandsActions}
-
-          {/* Labour and tax once, for every band, unless the bands differ in them. */}
-          {perBand ? null : (
-            <View style={styles.section} testID="add-rate-shared">
-              <Text style={styles.note}>{t('pricing.addForm.sharedCaption')}</Text>
-              <View style={sharedStacked ? styles.stack : styles.pair}>
-                {oneTime ? null : field(sharedStacked, 'labour', t('pricing.addForm.labour'), draft.labour, text => set(setSharedField(draft, 'labour', text)), 'rupee', t('pricing.addForm.fieldLabour'))}
-                {field(sharedStacked, 'tax', t('pricing.addForm.tax'), draft.tax, text => set(setSharedField(draft, 'tax', text)), 'percent', t('pricing.addForm.fieldTax'), '%')}
+          {flat ? (
+            <View style={styles.section} testID="add-rate-flat">
+              <View style={flatStacked ? styles.stack : styles.pair}>
+                {field(flatStacked, 'band.0.rent', rentLabel, draft.bands[0]?.rent ?? '', text => set(setBandField(draft, 0, 'rent', text)), 'rent', t('pricing.addForm.fieldRent'))}
+                {oneTime ? null : field(flatStacked, 'labour', t('pricing.addForm.labour'), draft.labour, text => set(setSharedField(draft, 'labour', text)), 'rupee', t('pricing.addForm.fieldLabour'))}
+                {field(flatStacked, 'tax', t('pricing.addForm.tax'), draft.tax, text => set(setSharedField(draft, 'tax', text)), 'percent', t('pricing.addForm.fieldTax'), '%')}
               </View>
               {oneTime ? <Text style={styles.note}>{t('pricing.edit.oneTimeLabour')}</Text> : null}
             </View>
-          )}
+          ) : (
+            <>
+              {/* One card per weight band, as an accordion: the title names the weights, and closed, the rate. */}
+              {draft.bands.map((band, i) => {
+                const n = localizeDigits(String(i + 1));
+                const fromKey = i === 0 ? 'firstFrom' : `band.${i}.from`;
+                const isLocked = i < lockedCount;
+                const open = !isLocked && i === openBand;
+                const from = fromOf(draft, i);
+                const upTo = wholeKg(band.upTo);
+                // The rate's own band is named by its stored weights, so a gap or an overlap shows (WH-75).
+                const stored = isLocked ? ctx.lockedRows?.[i] : undefined;
+                // A range only when the band ends at or above its start; "31–0 kg" is never shown while typing.
+                const range = stored
+                  ? bandText(stored.weight_min, stored.weight_max)
+                  : from !== null && upTo !== null && upTo >= from ? bandText(from, upTo) : t('pricing.addForm.bandNew');
+                const labour = perBand ? band.labour ?? '' : draft.labour;
+                const tax = perBand ? band.tax ?? '' : draft.tax;
+                // The typed figures in the language's digits (Gujarati digits in Gujarati), "—" where one is not a number yet.
+                const rate = oneTime
+                  ? t('pricing.addForm.bandRateOnce', { rent: figure(band.rent), tax: localizeDigits(tax || '—') })
+                  : t('pricing.addForm.bandRate', { rent: figure(band.rent), labour: figure(labour), tax: localizeDigits(tax || '—') });
+                const title = t('pricing.addForm.bandTitle', { n, range });
+                if (isLocked) {
+                  // The rate's own band: closed, no field, no remove; read out with its figures.
+                  return (
+                    <View
+                      key={i}
+                      style={styles.card}
+                      accessible
+                      accessibilityLabel={t('pricing.addForm.lockedA11y', { title, rate })}
+                      testID={`add-rate-band-${i}`}
+                      onLayout={e => { bandY.current[i] = e.nativeEvent.layout.y; }}
+                    >
+                      <View style={styles.cardTitles}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
+                        <Text style={styles.cardLine} numberOfLines={2} testID={`add-rate-band-${i}-rate`}>{rate}</Text>
+                      </View>
+                    </View>
+                  );
+                }
+                return (
+                  <View key={i} style={[styles.card, open && styles.cardOpen]} testID={`add-rate-band-${i}`} onLayout={e => { bandY.current[i] = e.nativeEvent.layout.y; }}>
+                    <View style={styles.cardHead}>
+                      <Pressable
+                        style={styles.cardToggle}
+                        onPress={() => setOpenBand(open ? -1 : i)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${title}, ${rate}`}
+                        accessibilityState={{ expanded: open }}
+                        testID={`add-rate-band-${i}-toggle`}
+                      >
+                        <View style={styles.cardTitles}>
+                          <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
+                          {open ? null : <Text style={styles.cardLine} numberOfLines={2} testID={`add-rate-band-${i}-rate`}>{rate}</Text>}
+                        </View>
+                        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={th.brand.tint} />
+                      </Pressable>
+                      {draft.bands.length > 1 && !isLocked ? (
+                        <Pressable style={styles.remove} onPress={() => set(removeBand(draft, i))} accessibilityRole="button" accessibilityLabel={t('pricing.addForm.removeBand', { n })} testID={`add-rate-band-${i}-remove`}>
+                          <Icon name="trash-can-outline" size={iconSize.md} color={th.icon.secondary} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {open ? (
+                      <>
+                        {customerId ? (
+                          <View style={pairStacked ? styles.stack : styles.pair}>
+                            {field(pairStacked, fromKey, t('pricing.addForm.fromKg'), fromTextOf(i), text => set(i === 0 ? setFirstFrom(draft, text) : setBandFrom(draft, i, text)), 'kg', t('pricing.addForm.fieldFrom'))}
+                            {field(pairStacked, `band.${i}.upTo`, t('pricing.addForm.upToKg'), band.upTo, text => set(setUpTo(draft, i, text)), 'kg', t('pricing.addForm.fieldUpTo'))}
+                          </View>
+                        ) : (
+                          <>
+                            {/* An item's own rate starts at 0 kg and each band follows on: the start is shown, never typed. */}
+                            <Text style={styles.fromLine} testID={`add-rate-band-${i}-from`}>{t('pricing.edit.fromKg', { kg: localizeDigits(String(from ?? '–')) })}</Text>
+                            {field(true, `band.${i}.upTo`, t('pricing.addForm.upToKg'), band.upTo, text => set(setUpTo(draft, i, text)), 'kg', t('pricing.addForm.fieldUpTo'))}
+                          </>
+                        )}
+                        <View style={figuresStacked ? styles.stack : styles.pair}>
+                          {field(figuresStacked, `band.${i}.rent`, rentLabel, band.rent, text => set(setBandField(draft, i, 'rent', text)), 'rent', t('pricing.addForm.fieldRent'))}
+                          {perBand && !oneTime ? field(figuresStacked, `band.${i}.labour`, t('pricing.addForm.labour'), band.labour ?? '', text => set(setBandField(draft, i, 'labour', text)), 'rupee', t('pricing.addForm.fieldLabour')) : null}
+                          {perBand ? field(figuresStacked, `band.${i}.tax`, t('pricing.addForm.tax'), band.tax ?? '', text => set(setBandField(draft, i, 'tax', text)), 'percent', t('pricing.addForm.fieldTax'), '%') : null}
+                        </View>
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })}
 
-          {customerId ? bandsActions : null}
+              {customerId ? null : bandsActions}
+
+              {/* Labour and tax once, for every band, unless the bands differ in them. */}
+              {perBand ? null : (
+                <View style={styles.section} testID="add-rate-shared">
+                  <Text style={styles.note}>{t('pricing.addForm.sharedCaption')}</Text>
+                  <View style={sharedStacked ? styles.stack : styles.pair}>
+                    {oneTime ? null : field(sharedStacked, 'labour', t('pricing.addForm.labour'), draft.labour, text => set(setSharedField(draft, 'labour', text)), 'rupee', t('pricing.addForm.fieldLabour'))}
+                    {field(sharedStacked, 'tax', t('pricing.addForm.tax'), draft.tax, text => set(setSharedField(draft, 'tax', text)), 'percent', t('pricing.addForm.fieldTax'), '%')}
+                  </View>
+                  {oneTime ? <Text style={styles.note}>{t('pricing.edit.oneTimeLabour')}</Text> : null}
+                </View>
+              )}
+
+              {customerId ? bandsActions : null}
+            </>
+          )}
 
           {/* The item's default rate, to set the new figures against; closed until asked for. A customer's rate only. */}
           {customerId ? (
@@ -585,7 +610,7 @@ export function RateForm({ itemId, mode, changeRate, customerId, customerName: n
                 {defaultBands.length === 0 ? (
                   <Text style={styles.note} testID="add-rate-no-default">{t('pricing.addForm.noDefault')}</Text>
                 ) : (
-                  <DefaultRatesTable bands={defaultBands} oneTime={oneTime} />
+                  <DefaultRatesTable bands={defaultBands} oneTime={oneTime} trackWeight={ctx.trackWeight} packaging={packaging} />
                 )}
               </View>
             ) : null}

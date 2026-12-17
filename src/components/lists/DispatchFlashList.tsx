@@ -27,6 +27,11 @@ import { router } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useFocusEffect } from 'expo-router';
 import { ListSkeleton } from '@/components/skeletons';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 
 // Types and utilities
 import {
@@ -74,6 +79,7 @@ import { DISPATCH_FILTERS } from '@/features/filters/configs';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
@@ -151,7 +157,8 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
 
   // User state & permissions
   const { canCreate } = usePermissions();
-  const { canManageOrders: isWarehouseRole, assignedCustomerIds } = useRoleBasedAccess();
+  const { canManageOrders: isWarehouseRole, isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && !customerId && assignedCustomerIds.length === 0;
   const canPrint = useCanPrint();
   const canCreateDispatch = canCreate;
 
@@ -224,6 +231,15 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
   const fetchDispatches = useCallback(async (offset = 0, append = false, fresh = false) => {
+    if (noLinkedCustomer) {
+      setIsLoading(false);
+      setIsRefreshing(false);
+      setIsLoadingMore(false);
+      setLoadError(false);
+      setRefreshError(false);
+      setLoadMoreFailed(false);
+      return;
+    }
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify([request, customerId ?? null]);
     try {
@@ -280,7 +296,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         setIsLoadingMore(false);
       }
     }
-  }, [customerId, request, isWarehouseRole, assignedCustomerIds, showLoadFailure]);
+  }, [customerId, request, isWarehouseRole, assignedCustomerIds, noLinkedCustomer, showLoadFailure]);
 
   // One owner for loading the first page. The newest request is kept in a ref so the
   // focus callback below never changes identity: expo-router reruns a focus effect
@@ -299,13 +315,14 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // history kept for the account (fresh=false). While the screen is hidden (e.g. on
   // the Sort and filter page) the change waits for the return, which loads it.
   useEffect(() => {
+    if (noLinkedCustomer) return;
     if (!screenFocusedRef.current) {
       changedWhileHiddenRef.current = true;
       return;
     }
     setCurrentOffset(0);
     void fetchDispatches(0, false);
-  }, [fetchDispatches]);
+  }, [fetchDispatches, noLinkedCustomer]);
 
   // A real return to the screen (after a blur, e.g. back from an edit) loads once.
   useFocusEffect(
@@ -317,13 +334,13 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         const fresh = !changedWhileHiddenRef.current;
         blurredRef.current = false;
         changedWhileHiddenRef.current = false;
-        void fetchDispatchesRef.current(0, false, fresh);
+        if (!noLinkedCustomer) void fetchDispatchesRef.current(0, false, fresh);
       }
       return () => {
         screenFocusedRef.current = false;
         blurredRef.current = true;
       };
-    }, [])
+    }, [noLinkedCustomer])
   );
 
   // ============================================================================
@@ -331,17 +348,18 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // ============================================================================
 
   const handleRefresh = useCallback(() => {
+    if (noLinkedCustomer) return;
     setIsRefreshing(true);
     // The offset stays until the answer sets it: a failed refresh keeps the rows, and the offset after them.
     void fetchDispatches(0, false, true);
-  }, [fetchDispatches]);
+  }, [fetchDispatches, noLinkedCustomer]);
 
   const handleLoadMore = useCallback(() => {
-    if (!isLoadingMore && hasMore && !isLoading) {
+    if (!noLinkedCustomer && !isLoadingMore && hasMore && !isLoading) {
       setLoadMoreFailed(false);
       void fetchDispatches(currentOffset, true);
     }
-  }, [isLoadingMore, hasMore, isLoading, currentOffset, fetchDispatches]);
+  }, [noLinkedCustomer, isLoadingMore, hasMore, isLoading, currentOffset, fetchDispatches]);
 
   // Reaching the end of the list asks for the next page, but not again right after one failed: the footer's
   // Try again is the way (otherwise a dead connection would be retried in a loop).
@@ -710,7 +728,28 @@ const makeStyles = (t: ThemeTokens) => ({
 /** Offline the list is only its title row and the needs-a-connection state: nothing is fetched or kept (WH-381). */
 const DispatchFlashList: React.FC<DispatchFlashListProps> = props => {
   const needsConnection = useListNeedsConnection();
+  const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && !props.customerId && assignedCustomerIds.length === 0;
+  const { contact, facilityName } = useFacilityContact(!needsConnection && noLinkedCustomer);
+  const styles = useThemedStyles(makeStyles);
   if (needsConnection) return <ListNeedsConnection title={translate('lists.dispatch.title')} testID="dispatch-needs-connection" />;
+  if (noLinkedCustomer) {
+    return (
+      <View style={styles.container}>
+        <ListTitleRow title={translate('lists.dispatch.title')} />
+        <ListEmptyState
+          activeFilterCount={0}
+          emptyIcon="account-off-outline"
+          emptyTitle={translate('reports.shared.noCustomerLinked')}
+          emptySubtitle={noCustomerContactSubtitle(contact, facilityName)}
+          showCreateButton={false}
+          testID="list-no-customer"
+        >
+          <FacilityContactBlock variant="noCustomer" />
+        </ListEmptyState>
+      </View>
+    );
+  }
   return <DispatchFlashListOnline {...props} />;
 };
 

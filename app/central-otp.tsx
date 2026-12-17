@@ -36,7 +36,7 @@ export default function CentralOtpScreen() {
   const [resending, setResending] = useState(false);
   // A wrong code is told under the code boxes.
   const [codeRefusal, setCodeRefusal] = useState<string | null>(null);
-  const { isRateLimited, countdownText, message: rateLimitMessage, triggerRateLimit } = useRateLimitCountdown();
+  const { isRateLimited, secondsRemaining, countdownText, message: rateLimitMessage, triggerRateLimit } = useRateLimitCountdown();
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = localizeDigits(countdownText);
 
@@ -137,7 +137,7 @@ export default function CentralOtpScreen() {
       phoneNumber={phoneNumber}
       verifying={verifying}
       resending={resending}
-      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
+      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage, secondsRemaining: isRateLimited ? secondsRemaining : undefined }}
       onVerify={verify}
       onResend={resend}
       onBack={() => { removed.current = true; router.back(); }}

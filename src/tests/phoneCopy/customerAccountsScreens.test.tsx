@@ -6,8 +6,6 @@
  * the phone's native modules, the connection, the navigator, FlashList's native drawing.
  *
  * ===== AGREE WITH DEVELOPMENT (testIDs and words of contract 7.2, accepted by Design DQ7) =====
- *  - `customer-age-strip` with ONE child of `customer-age-current`, `customer-age-today` or `customer-age-earlier`, and the
- *    time in `customer-age-time`. The icon is a child element whose `name` prop is the icon (the Icon is mocked as 'Icon').
  *  - Texts of Design 9.3 (English, Gujarati). The time is `formatLoadedAt`; here it is only checked to be present.
  *  - The bar is `offline-status-bar`; the list's own time line on the GRN tab is `grn-last-updated`.
  *  - First load online (DQ8): the GRN list answers from the server, with no `grn-last-updated` line and no strip.
@@ -202,75 +200,64 @@ function iconsOf(testID: string): string[] {
 const Bar = () => (useCopyBarShown() ? <OfflineStatusBar /> : null);
 const TabUnderBar = () => <><Bar /><Tab /></>;
 
-describe('the strip: three states (Design 9.2 with 9.7 DQ1, 9.3)', () => {
-  it('current: "Up to date, <time>" with the check icon; no status bar; no list time line', async () => {
+describe('no CustomerAgeStrip for a customer account: the quiet status bar answers (WH-593, replaces Design 9.2 strip)', () => {
+  it('current: no strip, no status bar, no list time line', async () => {
     seedCustomerAccount(['c1']);
     signIn('customer', ['c1']);
     await loadCopy();
-    await render(<Tab />);
+    await render(<TabUnderBar />);
     expect(await screen.findByTestId('grn-card-g-B1')).toBeOnTheScreen();
-    const strip = await screen.findByTestId('customer-age-strip');
-    expect(within(strip).getByTestId('customer-age-current')).toBeOnTheScreen();
-    expect(within(strip).getByTestId('customer-age-time')).toBeOnTheScreen();
-    expect(strip).toHaveTextContent(/^Up to date, \S+/);
-    expect(iconsOf('customer-age-strip')).toContain('check-circle-outline');
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('grn-last-updated')).not.toBeOnTheScreen();
   });
 
-  it('offline the same day: "Last updated today at <time>. Connect to see changes since." with the clock icon', async () => {
+  it('offline the same day: the status bar shows, there is no strip', async () => {
     seedCustomerAccount(['c1']);
     env.feed.asOf = new Date().toISOString();
     signIn('customer', ['c1']);
     await loadCopy();
-    await render(<Tab />);
+    await render(<TabUnderBar />);
     await screen.findByTestId('grn-card-g-B1');
     await connection(true);
-    const strip = await screen.findByTestId('customer-age-today');
-    expect(screen.getByTestId('customer-age-strip')).toHaveTextContent(/Last updated today at \S+.*Connect to see changes since\./);
-    expect(strip).toBeOnTheScreen();
-    expect(screen.queryByTestId('customer-age-current')).not.toBeOnTheScreen();
-    expect(iconsOf('customer-age-strip')).toContain('clock-outline');
-    expect(iconsOf('customer-age-strip')).not.toContain('clock-alert-outline');
-    expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
+    expect(await screen.findByTestId('offline-status-bar')).toBeOnTheScreen();
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
   });
 
-  it('offline from an earlier day: the warning strip with the date, "Your stock may have changed since", and the alert icon', async () => {
+  it('offline from an earlier day: the status bar shows, there is no strip', async () => {
     seedCustomerAccount(['c1']);
     env.feed.asOf = '2026-11-20T05:12:00.000+00:00';
     signIn('customer', ['c1']);
     await loadCopy();
-    await render(<Tab />);
+    await render(<TabUnderBar />);
     await screen.findByTestId('grn-card-g-B1');
     await connection(true);
-    await screen.findByTestId('customer-age-earlier');
-    const strip = screen.getByTestId('customer-age-strip');
-    expect(strip).toHaveTextContent(/^Last updated .*20.*\. Your stock may have changed since\. Connect to see today's\.$/);
-    expect(iconsOf('customer-age-strip')).toContain('clock-alert-outline');
-    expect(screen.queryByTestId('customer-age-today')).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
+    expect(await screen.findByTestId('offline-status-bar')).toBeOnTheScreen();
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
   });
 
-  it('an empty list still shows the strip (it sits outside the list)', async () => {
+  it('an empty list shows no strip and no cards', async () => {
     seedCustomerAccount(['c1']);
     env.feed.rows.goodsreceived = [];
     env.feed.rows.goodsreceived_trl = [];
     signIn('customer', ['c1']);
     await loadCopy();
-    await render(<Tab />);
-    expect(await screen.findByTestId('customer-age-strip')).toBeOnTheScreen();
+    await render(<TabUnderBar />);
+    await wait(150);
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
     expect(screen.queryByTestId(/^grn-card-/)).not.toBeOnTheScreen();
   });
 
-  it('Gujarati: the words of 9.3, with no Latin digit in the time', async () => {
+  it('Gujarati, offline: the status bar shows, there is no strip', async () => {
     await setLanguage('gu');
     seedCustomerAccount(['c1']);
     signIn('customer', ['c1']);
     await loadCopy();
-    await render(<Tab />);
-    const strip = await screen.findByTestId('customer-age-strip');
-    expect(strip).toHaveTextContent(/^અપડેટ છે, /);
-    expect(within(strip).getByTestId('customer-age-time')).not.toHaveTextContent(/[0-9]/);
+    await render(<TabUnderBar />);
+    await screen.findByTestId('grn-card-g-B1');
+    await connection(true);
+    expect(await screen.findByTestId('offline-status-bar')).toBeOnTheScreen();
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
   });
 
   it('staff: no strip anywhere on the tab', async () => {
@@ -298,7 +285,7 @@ describe('the first load (Design 9.1 rows 5 and 7, DQ8)', () => {
     expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('grn-last-updated')).not.toBeOnTheScreen();
     await act(async () => { gate.release(); await run; });
-    expect(await screen.findByTestId('customer-age-strip')).toBeOnTheScreen();
+    expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen(); // WH-593: the strip is gone for good
     expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
   });
 });

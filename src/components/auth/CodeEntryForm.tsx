@@ -1,14 +1,15 @@
 /**
- * The code step of a sign-in (style guide §14.8 step 2): six boxes over one
- * hidden field with one-time-code autofill, submit on the sixth digit, a
- * resend link with a countdown and a way back.
+ * The code step of a sign-in (style guide §14.8 step 2): a single visible,
+ * centered, uncontrolled `<TextInput>` with `textContentType="oneTimeCode"` and
+ * `autoComplete="sms-otp"`, submit on the sixth digit, isolated countdown timers
+ * (WH-596) and a way back.
  *
  * One layout for three uses: a facility's own SMS sign-in (app/otp.tsx), the
  * association's central sign-in (app/central-otp.tsx) and confirming a number
  * at a facility once to link an existing profile (app/facility-link.tsx). The
  * screens own the check of the code and what happens next.
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -17,8 +18,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Pressable,
   AccessibilityInfo,
+  type TextInputProps,
 } from 'react-native';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,9 +41,135 @@ import {
 import { useInlineError } from '@/hooks/useInlineError';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, normalizeDigits, t as tr } from '@/i18n';
+import { createLogger } from '@/utils/logger';
 import type { ScrollViewRef, TextInputRef } from '@/types/nativeRefs';
+import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitStrip';
 
 export const CODE_LENGTH = 6;
+const otpLog = createLogger('CodeEntryForm');
+
+// Format timer display (a number: ૦-૯ in Gujarati)
+function formatTimer(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return localizeDigits(`${mins}:${secs.toString().padStart(2, '0')}`);
+}
+
+type CodeEntryStyles = ReturnType<typeof makeStyles>;
+
+interface OtpExpiryTextProps {
+  resetKey: number;
+  style: CodeEntryStyles['helperText'];
+}
+
+const OtpExpiryText = React.memo(function OtpExpiryText({
+  resetKey,
+  style,
+}: OtpExpiryTextProps) {
+  const [expiryTimer, setExpiryTimer] = useState(300); // 5 minutes
+  const [syncedResetKey, setSyncedResetKey] = useState(resetKey);
+  if (resetKey !== syncedResetKey) {
+    setSyncedResetKey(resetKey);
+    setExpiryTimer(300);
+  }
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setExpiryTimer(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resetKey]);
+
+  return (
+    <Text style={style}>
+      {tr('auth.otp.expiresIn', { time: formatTimer(expiryTimer) })}
+    </Text>
+  );
+});
+
+interface OtpResendSectionProps {
+  resetKey: number;
+  isRateLimited: boolean;
+  countdown: string;
+  resending: boolean;
+  displayPhone: string;
+  onResendPress: () => Promise<void>;
+  styles: CodeEntryStyles;
+}
+
+const OtpResendSection = React.memo(function OtpResendSection({
+  resetKey,
+  isRateLimited,
+  countdown,
+  resending,
+  displayPhone,
+  onResendPress,
+  styles,
+}: OtpResendSectionProps) {
+  const [resendTimer, setResendTimer] = useState(60);
+  const [syncedResetKey, setSyncedResetKey] = useState(resetKey);
+  if (resetKey !== syncedResetKey) {
+    setSyncedResetKey(resetKey);
+    setResendTimer(60);
+  }
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setResendTimer(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resetKey]);
+
+  const handlePress = () => {
+    if (resendTimer > 0 || isRateLimited || resending) return;
+    void onResendPress();
+  };
+
+  return (
+    <View style={styles.resendSection}>
+      <View style={styles.divider} />
+
+      <Text style={styles.resendLabel}>
+        {tr('auth.otp.notReceived')}
+      </Text>
+
+      {resendTimer > 0 || isRateLimited ? (
+        <Text
+          style={styles.resendTimer}
+          accessible={true}
+          accessibilityRole="timer"
+          accessibilityLabel={
+            isRateLimited
+              ? tr('auth.otp.waitBeforeResending', { time: countdown })
+              : tr('auth.otp.resendAvailableIn', { time: formatTimer(resendTimer) })
+          }
+          accessibilityLiveRegion="polite"
+        >
+          {isRateLimited
+            ? tr('auth.rateLimit.wait', { time: countdown })
+            : tr('auth.otp.resendIn', { time: formatTimer(resendTimer) })}
+        </Text>
+      ) : (
+        <Button
+          type="tertiary"
+          variant="tint"
+          size="auto"
+          onPress={handlePress}
+          disabled={resending}
+          loading={resending}
+          accessibilityLabel={tr('auth.otp.resend')}
+          accessibilityHint={tr('auth.otp.resendHint', { phone: displayPhone })}
+          accessibilityState={{
+            disabled: resending,
+            busy: resending,
+          }}
+        >
+          {tr('auth.otp.resend')}
+        </Button>
+      )}
+    </View>
+  );
+});
 
 export interface CodeEntryFormProps {
   /** The number the code was sent to, as stored; shown formatted. */
@@ -56,7 +183,7 @@ export interface CodeEntryFormProps {
   /** Another code is being requested. */
   resending: boolean;
   /** The countdown is already in the language's digits. */
-  rateLimit: { isRateLimited: boolean; countdown: string; message: string };
+  rateLimit: { isRateLimited: boolean; countdown: string; message: string; secondsRemaining?: number };
   /** Called with six digits, from the button or on the sixth digit. */
   onVerify: (code: string) => void | Promise<void>;
   /** Ask for another code. True when one was sent: the timers start again and the boxes empty. */
@@ -87,18 +214,23 @@ export function CodeEntryForm({
   refusal,
   leave,
 }: CodeEntryFormProps) {
-  const [otpCode, setOtpCode] = useState('');
-  const [resendTimer, setResendTimer] = useState(60);
-  const [expiryTimer, setExpiryTimer] = useState(300); // 5 minutes
-  const [, setFocusedIndex] = useState(0);
-  const hiddenInputRef = useRef<TextInputRef | null>(null);
+  const otpCodeRef = useRef('');
+  const [isFocused, setIsFocused] = useState(false);
+  const [timerResetKey, setTimerResetKey] = useState(0);
+  const inputRef = useRef<TextInputRef | null>(null);
   const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyPressFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = rateLimit.countdown;
+  const compactCountdown =
+    rateLimit.isRateLimited &&
+    rateLimit.secondsRemaining !== undefined &&
+    rateLimit.secondsRemaining > 0
+      ? formatWaitCompact(rateLimit.secondsRemaining, countdown)
+      : countdown;
   // "Verify code" pressed with fewer than six digits: told in the same line as a refusal.
   const { error: shortCode, showError: showShortCode, clearError: clearShortCode } = useInlineError();
   const codeError = shortCode ?? refusal;
@@ -121,19 +253,32 @@ export function CodeEntryForm({
   }, [refusal]);
 
   useEffect(() => {
-    // Start countdown timers
-    const timer = setInterval(() => {
-      setResendTimer(prev => (prev > 0 ? prev - 1 : 0));
-      setExpiryTimer(prev => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
+    if (__DEV__) {
+      otpLog.info('[WH-596 OTP] mount', { platform: Platform.OS, resetKey: timerResetKey });
+    }
+    if (Platform.OS === 'ios') {
+      const delay = timerResetKey === 0 ? 200 : 50;
+      const timer = setTimeout(() => {
+        if (__DEV__) {
+          otpLog.info('[WH-596 OTP] delayedFocus', { resetKey: timerResetKey });
+        }
+        inputRef.current?.focus();
+      }, delay);
+      return () => clearTimeout(timer);
+    }
+    if (timerResetKey > 0) {
+      inputRef.current?.focus();
+    }
+    return undefined;
+  }, [timerResetKey]);
 
+  useEffect(() => {
     return () => {
-      clearInterval(timer);
       if (autoSubmitTimerRef.current) {
         clearTimeout(autoSubmitTimerRef.current);
       }
-      if (focusTimerRef.current) {
-        clearTimeout(focusTimerRef.current);
+      if (keyPressFallbackTimerRef.current) {
+        clearTimeout(keyPressFallbackTimerRef.current);
       }
     };
   }, []);
@@ -155,10 +300,44 @@ export function CodeEntryForm({
   };
 
   const handleOtpChange = (value: string) => {
+    if (keyPressFallbackTimerRef.current) {
+      clearTimeout(keyPressFallbackTimerRef.current);
+      keyPressFallbackTimerRef.current = null;
+    }
+
     // ૦-૯ typed on a Gujarati keyboard count as 0-9; the code is stored and sent in 0-9.
-    const numericValue = normalizeDigits(value).replace(/[^0-9]/g, '').slice(0, CODE_LENGTH);
-    setOtpCode(numericValue);
-    setFocusedIndex(numericValue.length);
+    const digits = normalizeDigits(value).replace(/[^0-9]/g, '');
+    const prevCode = otpCodeRef.current;
+    let numericValue: string;
+    if (digits.length > CODE_LENGTH) {
+      if (
+        prevCode.length === CODE_LENGTH &&
+        digits.length === CODE_LENGTH + 1 &&
+        digits.startsWith(prevCode)
+      ) {
+        if (__DEV__) {
+          otpLog.info('[WH-596 OTP] onChangeText', {
+            rawLen: value.length,
+            digitCount: digits.length,
+            nextLen: prevCode.length,
+          });
+        }
+        return;
+      }
+      numericValue = digits.slice(-CODE_LENGTH);
+    } else {
+      numericValue = digits;
+    }
+
+    if (__DEV__) {
+      otpLog.info('[WH-596 OTP] onChangeText', {
+        rawLen: value.length,
+        digitCount: digits.length,
+        nextLen: numericValue.length,
+      });
+    }
+
+    otpCodeRef.current = numericValue;
     clearShortCode();
 
     if (autoSubmitTimerRef.current) {
@@ -174,56 +353,59 @@ export function CodeEntryForm({
     }
   };
 
-  const focusHiddenInput = () => {
-    hiddenInputRef.current?.blur();
-    if (focusTimerRef.current) {
-      clearTimeout(focusTimerRef.current);
+  const handleOtpChangeRef = useRef(handleOtpChange);
+  useEffect(() => {
+    handleOtpChangeRef.current = handleOtpChange;
+  });
+
+  const handleKeyPress: NonNullable<TextInputProps['onKeyPress']> = (event) => {
+    const raw = event.nativeEvent.key ?? '';
+    const digits = normalizeDigits(raw).replace(/[^0-9]/g, '');
+    if (__DEV__) {
+      otpLog.info('[WH-596 OTP] onKeyPress', {
+        rawLen: raw.length,
+        digitCount: digits.length,
+      });
     }
-    focusTimerRef.current = setTimeout(() => {
-      hiddenInputRef.current?.focus();
-    }, 10);
+    if (digits.length >= CODE_LENGTH) {
+      if (keyPressFallbackTimerRef.current) {
+        clearTimeout(keyPressFallbackTimerRef.current);
+      }
+      const candidate = digits.slice(-CODE_LENGTH);
+      keyPressFallbackTimerRef.current = setTimeout(() => {
+        keyPressFallbackTimerRef.current = null;
+        if (__DEV__) {
+          otpLog.info('[WH-596 OTP] keyPressFallback', {
+            digitCount: candidate.length,
+          });
+        }
+        handleOtpChangeRef.current(candidate);
+      }, 50);
+    }
   };
 
-  const resend = async () => {
-    if (resendTimer > 0 || rateLimit.isRateLimited) return;
+  const handleResendPress = useCallback(async () => {
     if (await onResend()) {
-      setResendTimer(60);
-      setExpiryTimer(300); // Reset to 5 minutes
-      setOtpCode('');
-      setFocusedIndex(0);
+      if (autoSubmitTimerRef.current) {
+        clearTimeout(autoSubmitTimerRef.current);
+        autoSubmitTimerRef.current = null;
+      }
+      if (keyPressFallbackTimerRef.current) {
+        clearTimeout(keyPressFallbackTimerRef.current);
+        keyPressFallbackTimerRef.current = null;
+      }
+      otpCodeRef.current = '';
       clearShortCode();
+      setIsFocused(false);
+      setTimerResetKey(prev => prev + 1);
     }
-  };
-
-  // Format timer display (a number: ૦-૯ in Gujarati)
-  const formatTimer = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return localizeDigits(`${mins}:${secs.toString().padStart(2, '0')}`);
-  };
+  }, [onResend, clearShortCode]);
 
   const displayPhone = formatMobile(phoneNumber);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + space.sm }]}>
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
-
-      {/* Hidden TextInput for code entry; the boxes below mirror its value */}
-      <TextInput
-        ref={hiddenInputRef}
-        value={otpCode}
-        onChangeText={handleOtpChange}
-        keyboardType="number-pad"
-        textContentType="oneTimeCode"
-        autoComplete="sms-otp"
-        maxLength={CODE_LENGTH}
-        autoFocus
-        caretHidden
-        editable={!verifying}
-        style={styles.hiddenInput}
-        accessibilityLabel={tr('auth.otp.codeLabel')}
-        accessibilityHint={tr('auth.otp.codeHint', { phone: displayPhone })}
-      />
 
       {/* Navigation bar - back button, outside the ScrollView */}
       <HeaderBackButton onPress={onBack} style={styles.backButton} />
@@ -273,34 +455,44 @@ export function CodeEntryForm({
                 {tr('auth.otp.codeHeader')}
               </Text>
 
-              <Pressable
-                style={styles.otpContainer}
-                onPress={focusHiddenInput}
-                accessibilityRole="button"
-                accessibilityLabel={tr('auth.otp.codeProgress', { entered: otpCode.length, total: CODE_LENGTH })}
-                accessibilityHint={tr('auth.otp.openKeyboardHint')}
-              >
-                {Array.from({ length: CODE_LENGTH }, (_, index) => {
-                  const digit = otpCode[index] || '';
-                  const isCurrent =
-                    index === otpCode.length && otpCode.length < CODE_LENGTH;
-
-                  return (
-                    <View
-                      key={index}
-                      style={[styles.otpBox, isCurrent && styles.otpBoxFocused]}
-                    >
-                      <Text style={styles.otpDigit}>{digit}</Text>
-                    </View>
-                  );
-                })}
-              </Pressable>
+              <TextInput
+                key={timerResetKey}
+                ref={inputRef}
+                style={[
+                  styles.otpInput,
+                  isFocused && styles.otpInputFocused,
+                  Boolean(codeError) && styles.otpInputError,
+                ]}
+                maxLength={CODE_LENGTH}
+                keyboardType={Platform.OS === 'ios' ? 'ascii-capable-number-pad' : 'number-pad'}
+                textContentType="oneTimeCode"
+                autoComplete="sms-otp"
+                autoFocus={Platform.OS !== 'ios'}
+                editable={!verifying}
+                selectionColor={t.brand.tint}
+                contextMenuHidden={false}
+                underlineColorAndroid="transparent"
+                onChangeText={handleOtpChange}
+                onKeyPress={handleKeyPress}
+                onFocus={() => {
+                  setIsFocused(true);
+                  if (__DEV__) {
+                    otpLog.info('[WH-596 OTP] onFocus');
+                  }
+                }}
+                onBlur={() => {
+                  setIsFocused(false);
+                  if (__DEV__) {
+                    otpLog.info('[WH-596 OTP] onBlur');
+                  }
+                }}
+                accessibilityLabel={tr('auth.otp.codeLabel')}
+                accessibilityHint={tr('auth.otp.codeHint', { phone: displayPhone })}
+              />
 
               {/* Helper text */}
               {facilityMade ? null : (
-                <Text style={styles.helperText}>
-                  {tr('auth.otp.expiresIn', { time: formatTimer(expiryTimer) })}
-                </Text>
+                <OtpExpiryText resetKey={timerResetKey} style={styles.helperText} />
               )}
             </View>
 
@@ -328,21 +520,10 @@ export function CodeEntryForm({
 
             {/* C. Rate Limit Warning (Fiori critical message strip) */}
             {rateLimit.isRateLimited && (
-              <View
-                style={styles.messageStrip}
-                accessible={true}
-                accessibilityRole="alert"
-                accessibilityLabel={tr('auth.rateLimit.warningLabel', { message: rateLimit.message, time: countdown })}
-                accessibilityLiveRegion="polite"
-              >
-                <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
-                <View style={styles.messageStripContent}>
-                  <Text style={styles.messageStripTitle}>{rateLimit.message}</Text>
-                  <Text style={styles.messageStripText}>
-                    {tr('auth.rateLimit.tryAgainIn', { time: countdown })}
-                  </Text>
-                </View>
-              </View>
+              <RateLimitStrip
+                secondsRemaining={rateLimit.secondsRemaining}
+                countdown={countdown}
+              />
             )}
 
             {/* D. Primary Action Button: never disabled to signal a short code (§10) */}
@@ -350,7 +531,7 @@ export function CodeEntryForm({
               <Button
                 type="primary"
                 size="fullWidth"
-                onPress={() => submit(otpCode)}
+                onPress={() => submit(otpCodeRef.current)}
                 disabled={verifying}
                 loading={verifying}
                 loadingText={tr('auth.otp.verifying')}
@@ -367,48 +548,15 @@ export function CodeEntryForm({
 
             {/* E. Resend Section */}
             {facilityMade ? null : (
-              <View style={styles.resendSection}>
-                <View style={styles.divider} />
-
-                <Text style={styles.resendLabel}>
-                  {tr('auth.otp.notReceived')}
-                </Text>
-
-                {resendTimer > 0 || rateLimit.isRateLimited ? (
-                  <Text
-                    style={styles.resendTimer}
-                    accessible={true}
-                    accessibilityRole="timer"
-                    accessibilityLabel={
-                      rateLimit.isRateLimited
-                        ? tr('auth.otp.waitBeforeResending', { time: countdown })
-                        : tr('auth.otp.resendAvailableIn', { time: formatTimer(resendTimer) })
-                    }
-                    accessibilityLiveRegion="polite"
-                  >
-                    {rateLimit.isRateLimited
-                      ? tr('auth.rateLimit.wait', { time: countdown })
-                      : tr('auth.otp.resendIn', { time: formatTimer(resendTimer) })}
-                  </Text>
-                ) : (
-                  <Button
-                    type="tertiary"
-                    variant="tint"
-                    size="auto"
-                    onPress={() => void resend()}
-                    disabled={resending}
-                    loading={resending}
-                    accessibilityLabel={tr('auth.otp.resend')}
-                    accessibilityHint={tr('auth.otp.resendHint', { phone: displayPhone })}
-                    accessibilityState={{
-                      disabled: resending,
-                      busy: resending,
-                    }}
-                  >
-                    {tr('auth.otp.resend')}
-                  </Button>
-                )}
-              </View>
+              <OtpResendSection
+                resetKey={timerResetKey}
+                isRateLimited={rateLimit.isRateLimited}
+                countdown={compactCountdown}
+                resending={resending}
+                displayPhone={displayPhone}
+                onResendPress={handleResendPress}
+                styles={styles}
+              />
             )}
 
             {/* F. Wrong number: back to sign-in */}
@@ -439,15 +587,6 @@ const makeStyles = (t: ThemeTokens) => ({
   container: {
     flex: 1,
     backgroundColor: t.background.base,
-  },
-
-  hiddenInput: {
-    position: 'absolute' as const,
-    top: -1000,
-    left: 0,
-    width: 1,
-    height: 50,
-    opacity: 0.01,
   },
 
   keyboardView: {
@@ -525,41 +664,38 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
     letterSpacing: trackedText(0.5),
     color: t.text.secondary,
-    marginBottom: space.lg,
+    marginBottom: space.md,
+    textAlign: 'center' as const,
   },
 
-  otpContainer: {
-    flexDirection: 'row' as const,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-    gap: space.sm,
-    marginBottom: space.lg,
-    minHeight: 70,
-    paddingVertical: space.sm,
-  },
-
-  // One code box; shrinks on narrow phones so six always fit
-  otpBox: {
-    flex: 1,
-    maxWidth: 48,
+  otpInput: {
+    width: '100%' as const,
+    maxWidth: 280,
+    alignSelf: 'center' as const,
     height: 56,
+    marginBottom: space.lg,
     borderWidth: 1,
     borderColor: t.border.field,
     borderRadius: radius.button,
     backgroundColor: t.surface.field,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-  },
-  otpBoxFocused: {
-    borderWidth: 2,
-    borderColor: t.border.fieldFocus,
-  },
-
-  otpDigit: {
     ...typography.title2,
     fontWeight: fontWeight.semibold,
     color: t.text.primary,
     fontVariant: ['tabular-nums' as const],
+    letterSpacing: 8,
+    textAlign: 'center' as const,
+    paddingHorizontal: space.lg,
+    paddingVertical: 0,
+  },
+
+  otpInputFocused: {
+    borderWidth: 2,
+    borderColor: t.border.fieldFocus,
+  },
+
+  otpInputError: {
+    borderWidth: 2,
+    borderColor: t.status.critical.border,
   },
 
   helperText: {
@@ -589,12 +725,6 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.footnote,
     fontWeight: fontWeight.semibold,
     color: t.status.critical.text,
-  },
-
-  messageStripText: {
-    ...typography.footnote,
-    color: t.status.critical.text,
-    marginTop: space.xs,
   },
 
   // D. Button Section

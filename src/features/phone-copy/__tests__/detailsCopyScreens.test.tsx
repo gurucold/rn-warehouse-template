@@ -37,6 +37,7 @@ import { saveOperatorServer } from '@/config/operatorServer';
 import { resetFacilityCapabilities, setFacilityCapabilities } from '@/config/facilityCapabilities';
 import { resetFacilityRelease, setFacilityRelease } from '@/config/backendFeatures';
 import { setLanguage } from '@/i18n';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 import authReducer from '@/store/slices/authSlice';
 import themeReducer from '@/store/slices/themeSlice';
 
@@ -208,7 +209,7 @@ async function sync(changes: unknown[]) {
 const upsert = (e: string, id: string, row: unknown) => ({ e, id, op: 'upsert', v: 'b000000000000001', row });
 async function openGrn() {
   mockParams = { id: 'g-A2' };
-  await render(<GRNDetailScreen />);
+  await render(<GRNDetailScreen />, withGestures);
   await screen.findByRole('tab', { name: /overview|સારાંશ/i });
 }
 async function openDispatch() {
@@ -270,25 +271,27 @@ describe('DS1: sections that need the server on GRN details (WH-299 + WH-381 Par
     expect(serverCalls).toEqual([]);
   });
 
-  it('GRN Items tab expanded lot offline: View dispatches disabled with ", needs a connection" + footnote, Change rack or mark stays enabled', async () => {
+  it('GRN Items tab offline: no row opens its dispatches (not pressable), and nothing offers Change or View dispatches', async () => {
     await connection(true);
     await openGrn();
-    await userEvent.press(await screen.findByTestId('grn-item-row-l02'));
-    const viewDispatches = await screen.findByTestId('grn-item-dispatches-l02');
-    expect(viewDispatches).toBeDisabled();
-    expect(viewDispatches).toHaveAccessibleName('View dispatches, needs a connection');
-    expect(screen.getByTestId('grn-item-dispatches-needs-connection-l02')).toHaveTextContent('Needs a connection');
-    expect(screen.getByTestId('grn-lot-quick-change-l02')).toBeEnabled();
+    expect(await screen.findByTestId('grn-item-row-l02')).toBeDisabled();
+    expect(screen.queryByText('Change')).toBeNull();
+    expect(screen.queryByTestId('grn-lot-quick-change-l02')).toBeNull();
+    expect(screen.queryByTestId('grn-item-dispatches-l02')).toBeNull();
   });
 
-  it('Gujarati GRN details offline: Dispatches tab, Invoices tab and lot View dispatches use Design 13.3 wording', async () => {
+  it('GRN Items tab offline: a lot with dispatches says "Needs a connection" in its row hint (card WH-611 rework 1, point 6)', async () => {
+    await connection(true);
+    await openGrn();
+    expect(await screen.findByTestId('grn-item-row-l02')).toHaveProp('accessibilityHint', 'Needs a connection');
+  });
+
+  it('Gujarati GRN details offline: Dispatches tab, Invoices tab and lot row use Design 13.3 wording', async () => {
     await setLanguage('gu');
     await connection(true);
     await openGrn();
-    await userEvent.press(await screen.findByTestId('grn-item-row-l02'));
-    expect(await screen.findByTestId('grn-item-dispatches-l02')).toBeDisabled();
-    expect(screen.getByTestId('grn-item-dispatches-l02')).toHaveAccessibleName(/, કનેક્શન જોઈએ$/);
-    expect(screen.getByTestId('grn-item-dispatches-needs-connection-l02')).toHaveTextContent('કનેક્શન જોઈએ');
+    expect(await screen.findByTestId('grn-item-row-l02')).toBeDisabled();
+    expect(screen.queryByTestId('grn-item-dispatches-l02')).toBeNull();
     await tab(/જાવક/);
     expect(await screen.findByTestId('grn-details-section-needs-connection-dispatches')).toHaveTextContent(NEEDS_GU);
     await tab(/ઇન્વૉઇસ|બિલ/);
@@ -364,7 +367,7 @@ describe('PR9: GRN details after a sync', () => {
     await connection(true);
     serverCalls.length = 0;
     mockParams = { id: 'g-A2' };
-    await render(<GRNDetailScreen />);
+    await render(<GRNDetailScreen />, withGestures);
     expect(await screen.findByText('GRN not found')).toBeOnTheScreen();
     expect(serverCalls).toEqual([]);
   });
@@ -376,7 +379,7 @@ describe('PR9: GRN details after a sync', () => {
       data: { grn: { id: 'g-A2', gr_no: 'A2', date: '2026-11-27T05:00:00+00:00', customer_id: 'c1', customer_name: 'asha Traders', note: 'Saved a moment ago', items: [], header_images: [], statistics: {} } },
     };
     mockParams = { id: 'g-A2' };
-    await render(<GRNDetailScreen />);
+    await render(<GRNDetailScreen />, withGestures);
     await screen.findByRole('tab', { name: /overview|સારાંશ/i });
     expect(screen.queryByText('GRN not found')).not.toBeOnTheScreen();
     expect(serverCalls).toContain('get_grn_details');

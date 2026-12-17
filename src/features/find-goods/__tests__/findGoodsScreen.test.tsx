@@ -558,6 +558,26 @@ describe('S6: a row', () => {
     expect(row).toHaveProp('accessibilityHint', 'Opens the GRN');
   });
 
+  it('WH-611: Find goods keeps the quick change of a lot (the GRN details Items tab no longer has it): each row offers the button for its lot', async () => {
+    // The button is gated by the backend release that has the quick change (migration 226).
+    setFacilityRelease(SERVER, { schemaHead: '00000000000226_lot_rack_and_mark' });
+    await loadCopy();
+    await openFindGoods();
+    await search('b-3');
+    await screen.findByTestId('find-goods-row-l03');
+    // The row offers the quick change of its lot; the sheet it opens is covered by useQuickChange.test.tsx.
+    expect(screen.getByTestId('find-goods-quick-change-l03')).toHaveAccessibleName('Change rack or mark of Beans, GRN A2');
+    expect(screen.getByTestId('find-goods-quick-change-l03')).toBeEnabled();
+  });
+
+  it('WH-611: no quick change button on a Find goods row when the backend release lacks it', async () => {
+    await loadCopy();
+    await openFindGoods();
+    await search('b-3');
+    await screen.findByTestId('find-goods-row-l03');
+    expect(screen.queryByTestId('find-goods-quick-change-l03')).not.toBeOnTheScreen();
+  });
+
   it('a lot with no stock: found, last, with the Empty badge and 0', async () => {
     await loadCopy();
     await openFindGoods();

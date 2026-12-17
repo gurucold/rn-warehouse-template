@@ -475,6 +475,7 @@ export class OrderService {
           original_quantity: item?.grn_items_qty ?? 0,
           rack: item?.grn_items_rack ?? '',
           weight: item?.grn_items_weight ?? 0,
+          ...(typeof item?.track_weight === 'boolean' ? { track_weight: item.track_weight } : {}),
           image_url: item?.grn_items_image_url ?? '',
           gr_id: item?.grns_id ?? '',
           grn_number: item?.grns_gr_no ?? '',
@@ -912,6 +913,7 @@ export class OrderService {
           catalog: undefined,
           rack: item.rack || '',
           weight: item.weight || 0,
+          ...(typeof item.track_weight === 'boolean' ? { track_weight: item.track_weight } : {}),
           gr_id: item.grn_id,
           grn_number: item.gr_no || item.grn_details?.gr_no,
           grn_date: item.grn_date || item.date || item.grn_details?.date,
@@ -1072,6 +1074,7 @@ export class OrderService {
         package_mark: item.package_mark || '',
         rack: item.rack || '',
         weight: item.weight || 0,
+        ...(typeof item.track_weight === 'boolean' ? { track_weight: item.track_weight } : {}),
         image_url: item.image_url || item.grns_image_url || '',
 
         // GRN information

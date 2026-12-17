@@ -182,8 +182,11 @@ export interface LineRecord {
   lot_row: string;
   lot_id: string;
   invoice_state: string | null;
+  /** The item's `track_weight` in the copy (0 or 1), null when the items row has none (WH-605). */
+  track_weight: number | null;
 }
-export const LINE_COLUMNS = 'g.row AS grn_row, t.row AS lot_row, t.id AS lot_id, lk.invoice_state AS invoice_state';
+export const LINE_COLUMNS =
+  "g.row AS grn_row, t.row AS lot_row, t.id AS lot_id, lk.invoice_state AS invoice_state, (SELECT json_extract(ti.row, '$.track_weight') FROM items ti WHERE ti.id = t.item_id) AS track_weight";
 export const LOCK_JOIN = 'LEFT JOIN grn_lock lk ON lk.id = g.id';
 
 const parseRow = (text: string): Record<string, unknown> => JSON.parse(text) as Record<string, unknown>;
@@ -216,6 +219,7 @@ export function listRow(record: LineRecord): GRNItem {
     qty: pick(t, 'qty'),
     stock: typeof t.stock === 'number' ? stock : pick(t, 'stock'),
     weight: pick(t, 'weight'),
+    ...(record.track_weight === null || record.track_weight === undefined ? {} : { track_weight: record.track_weight !== 0 }),
     rack: lotValue('rack'),
     package_mark: lotValue('package_mark'),
     trl_img_url: pick(t, 'trl_img_url'),

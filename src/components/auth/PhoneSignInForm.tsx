@@ -1,27 +1,31 @@
 /**
- * The phone number step of a sign-in (style guide §14.8 step 1): brand mark,
- * app name, title, the fixed +91 field and "Send code".
+ * The phone number step of a sign-in (style guide §14.8 step 1): compact Sign in
+ * header, the fixed +91 field, terms checkbox (on central first sign-in) and
+ * "Send code".
  *
  * One layout for both sign-ins: a facility's own SMS sign-in (app/login.tsx,
  * with the facility line on top) and the association's central sign-in
  * (app/central-login.tsx, with the terms tick on a first sign-in). The screens
  * own the number, the request and what happens next; this component only draws.
  */
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
+  AppState,
+  type AppStateStatus,
   View,
   Text,
   StyleSheet,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   Pressable,
 } from 'react-native';
+import * as ExpoRouter from 'expo-router';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { BrandMark } from '@/components/BrandMark';
 import { PhoneInput } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { groupMobileDigits, limitMobileDigits } from '@/utils/mobileGrouping';
@@ -37,14 +41,18 @@ import {
   type ThemeTokens,
   trackedText,
 } from '@/theme/tokens';
-import { getLanguage, t as tr } from '@/i18n';
+import { t as tr } from '@/i18n';
+import { getLanguage, onLanguageChange } from '@/i18n/language';
+import type { TextInputRef } from '@/types/nativeRefs';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
+import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitStrip';
 
-const configuredName = process.env.EXPO_PUBLIC_APP_NAME as string | undefined;
-// An empty setting counts as none.
-const APP_NAME = configuredName !== undefined && configuredName !== '' ? configuredName : 'Warehouse Manager';
 /** Splits the agreement sentence at its two link placeholders, keeping them. */
 const AGREEMENT_LINKS = /(\{\{terms\}\}|\{\{privacy\}\})/;
+
+/** Read route focus when inside an Expo Router navigator; default to focused in minimal test mocks. */
+const useOptionalIsFocused: () => boolean =
+  typeof ExpoRouter.useIsFocused === 'function' ? ExpoRouter.useIsFocused : () => true;
 
 /** Ten digits, or twelve that begin with 91. */
 export const isValidMobile = (phone: string): boolean => {
@@ -83,13 +91,14 @@ export interface PhoneSignInFormProps {
   /** A code is being requested. */
   busy: boolean;
   /** The countdown is already in the language's digits. */
-  rateLimit: { isRateLimited: boolean; countdown: string; message: string };
+  rateLimit: { isRateLimited: boolean; countdown: string; message: string; secondsRemaining?: number };
   onSubmit: () => void;
   /**
    * Shown as a tick box. "Send code" stays pressable while it is unticked: a tap sends nothing, moves the focus to the
    * box and calls `onBlocked`; `error` then shows "Tick the box above to continue." under the box (style guide §10).
+   * `locked` shows an already-accepted number's consent as auto-ticked and disabled so the button never jumps.
    */
-  terms?: { accepted: boolean; onToggle: () => void; error?: boolean; onBlocked?: () => void };
+  terms?: { accepted: boolean; locked?: boolean; onToggle: () => void; error?: boolean; onBlocked?: () => void };
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
   /** A link under the button, for another way to sign in (central sign-in: a code from the facility). */
@@ -120,17 +129,118 @@ export function PhoneSignInForm({
   const insets = useSafeAreaInsets();
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
+  const language = useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
   // A countdown is a number: ૦-૯ in Gujarati.
   const countdown = rateLimit.countdown;
+  const compactCountdown =
+    rateLimit.secondsRemaining !== undefined && rateLimit.secondsRemaining > 0
+      ? formatWaitCompact(rateLimit.secondsRemaining, countdown)
+      : countdown;
+  const isScreenFocused = useOptionalIsFocused();
+  const isScreenFocusedRef = useRef(isScreenFocused);
   const termsMissing = Boolean(terms && !terms.accepted);
+  const termsDisabled = busy || Boolean(terms?.locked);
+  const canAutoFocus = !busy && !rateLimit.isRateLimited;
+  const canAutoFocusRef = useRef(canAutoFocus);
   const termsRef = useRef<React.ComponentRef<typeof Pressable>>(null);
-  // Every way of sending (the button, the keyboard's Send) goes through here.
+  const phoneInputRef = useRef<TextInputRef | null>(null);
+  const refocusFrameRef = useRef<number | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevLanguageRef = useRef(language);
+  const appStateRef = useRef(AppState.currentState);
+
+  useEffect(() => {
+    isScreenFocusedRef.current = isScreenFocused;
+  }, [isScreenFocused]);
+
+  useEffect(() => {
+    canAutoFocusRef.current = canAutoFocus;
+  }, [canAutoFocus]);
+
+  const clearScheduledFocus = useCallback(() => {
+    if (focusTimerRef.current !== null) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+  }, []);
+
+  const clearRefocusFrame = useCallback(() => {
+    if (refocusFrameRef.current !== null) {
+      cancelAnimationFrame(refocusFrameRef.current);
+      refocusFrameRef.current = null;
+    }
+  }, []);
+
+  const scheduleFocus = useCallback((delayMs: number) => {
+    clearScheduledFocus();
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null;
+      if (canAutoFocusRef.current && isScreenFocusedRef.current) {
+        phoneInputRef.current?.focus();
+      }
+    }, delayMs);
+  }, [clearScheduledFocus]);
+
+  // Focus on mount and when returning via navigation; cancel pending focus on blur.
+  useEffect(() => {
+    if (isScreenFocused) {
+      scheduleFocus(Platform.OS === 'ios' ? 150 : 50);
+    } else {
+      clearScheduledFocus();
+      clearRefocusFrame();
+    }
+  }, [isScreenFocused, scheduleFocus, clearScheduledFocus, clearRefocusFrame]);
+
+  // Refocus after language switches (including post-LayoutAnimation settle).
+  useEffect(() => {
+    if (prevLanguageRef.current === language) return;
+    prevLanguageRef.current = language;
+    if (canAutoFocusRef.current && isScreenFocusedRef.current) {
+      phoneInputRef.current?.focus();
+      scheduleFocus(80);
+    }
+  }, [language, scheduleFocus]);
+
+  // Refocus when returning from another app or the App Switcher.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      const wasInactive = appStateRef.current !== 'active';
+      appStateRef.current = nextState;
+      if (wasInactive && nextState === 'active' && isScreenFocusedRef.current && canAutoFocusRef.current) {
+        scheduleFocus(150);
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [scheduleFocus]);
+
+  useEffect(() => {
+    return () => {
+      clearScheduledFocus();
+      clearRefocusFrame();
+    };
+  }, [clearScheduledFocus, clearRefocusFrame]);
+
+  const handleBeforeLanguageChange = () => {
+    clearRefocusFrame();
+    if (!canAutoFocusRef.current || !isScreenFocusedRef.current) return;
+    refocusFrameRef.current = requestAnimationFrame(() => {
+      refocusFrameRef.current = null;
+      if (canAutoFocusRef.current && isScreenFocusedRef.current) {
+        phoneInputRef.current?.focus();
+      }
+    });
+    scheduleFocus(80);
+  };
+  // Tapping "Send code" goes through here.
   const submit = () => {
     if (termsMissing) {
       terms?.onBlocked?.();
       if (termsRef.current) AccessibilityInfo.sendAccessibilityEvent(termsRef.current, 'focus');
       return;
     }
+    if (isValidMobile(phoneNumber)) Keyboard.dismiss();
     onSubmit();
   };
 
@@ -153,6 +263,9 @@ export function PhoneSignInForm({
         >
           {/* Fiori: Welcome Screen Content */}
           <View style={styles.content}>
+            {/* Language: English or Gujarati at the very top above Sign in */}
+            <LanguageSwitch style={styles.languageSwitch} keepKeyboardOpen onBeforeChange={handleBeforeLanguageChange} />
+
             {/* Facility line: which warehouse this sign-in is for. Central sign-in has none. */}
             {facility ? (
               <View style={styles.facilityRow}>
@@ -177,18 +290,13 @@ export function PhoneSignInForm({
                 </Pressable>
               </View>
             ) : null}
-            {/* A. Logo Section */}
-            <View style={styles.logoContainer}>
-              <BrandMark label={APP_NAME} />
-            </View>
 
-            {/* B. Welcome Message Section */}
+            {/* A. Welcome Message Section */}
             <View
               style={styles.welcomeSection}
               accessible={true}
               accessibilityRole="header"
             >
-              <Text style={styles.appName}>{APP_NAME}</Text>
               <Text style={styles.welcomeTitle}>{tr('auth.signIn')}</Text>
               <Text style={styles.welcomeSubtitle}>
                 {subtitle ?? tr('auth.login.subtitle')}
@@ -198,21 +306,10 @@ export function PhoneSignInForm({
 
             {/* C. Rate Limit Warning (Fiori critical message strip) */}
             {rateLimit.isRateLimited && (
-              <View
-                style={styles.messageStrip}
-                accessible={true}
-                accessibilityRole="alert"
-                accessibilityLabel={tr('auth.rateLimit.warningLabel', { message: rateLimit.message, time: countdown })}
-                accessibilityLiveRegion="polite"
-              >
-                <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
-                <View style={styles.messageStripContent}>
-                  <Text style={styles.messageStripTitle}>{rateLimit.message}</Text>
-                  <Text style={styles.messageStripText}>
-                    {tr('auth.rateLimit.tryAgainIn', { time: countdown })}
-                  </Text>
-                </View>
-              </View>
+              <RateLimitStrip
+                secondsRemaining={rateLimit.secondsRemaining}
+                countdown={countdown}
+              />
             )}
 
             {/* D. Form Section */}
@@ -223,17 +320,18 @@ export function PhoneSignInForm({
               </Text>
 
               <PhoneInput
+                ref={phoneInputRef}
                 placeholder="98765 43210"
                 value={groupMobileDigits(phoneNumber)}
                 onChangeText={(text) => onChangePhone(limitMobileDigits(text))}
                 editable={!busy && !rateLimit.isRateLimited}
+                autoFocus={Platform.OS !== 'ios' && canAutoFocus && isScreenFocused}
                 accessibilityLabel={tr('common.mobileNumber')}
                 accessibilityHint={phoneError ?? tr('auth.login.countryCodeHint', { code: '+91' })}
                 error={phoneError ?? undefined}
                 autoComplete="tel-national"
                 textContentType="telephoneNumber"
-                returnKeyType="send"
-                onSubmitEditing={submit}
+                last
                 leftIcon={
                   <View style={styles.countryCode}>
                     <Text style={styles.countryCodeText}>+91</Text>
@@ -246,13 +344,13 @@ export function PhoneSignInForm({
             {terms ? (
               <Pressable
                 ref={termsRef}
-                style={styles.termsRow}
+                style={[styles.termsRow, terms.locked && styles.termsRowLocked]}
                 onPress={terms.onToggle}
-                disabled={busy}
+                disabled={termsDisabled}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: terms.accepted, disabled: busy }}
+                accessibilityState={{ checked: terms.accepted, disabled: termsDisabled }}
                 accessibilityLabel={tr('central.signIn.acceptTerms')}
-                accessibilityHint={tr('central.signIn.acceptTermsHint')}
+                accessibilityHint={terms.locked ? undefined : tr('central.signIn.acceptTermsHint')}
                 testID="accept-terms"
               >
                 <View style={[styles.checkbox, terms.accepted && styles.checkboxChecked]}>
@@ -283,7 +381,7 @@ export function PhoneSignInForm({
                 loadingText={submitLabel?.busy ?? tr('auth.login.sendingCode')}
                 accessibilityLabel={
                   rateLimit.isRateLimited
-                    ? tr('auth.login.waitBeforeSending', { time: countdown })
+                    ? tr('auth.login.waitBeforeSending', { time: compactCountdown })
                     : (submitLabel?.label ?? tr('auth.login.sendCode'))
                 }
                 accessibilityHint={termsMissing ? tr('central.signIn.acceptFirst') : (submitLabel?.hint ?? tr('auth.login.sendCodeHint'))}
@@ -292,7 +390,7 @@ export function PhoneSignInForm({
                   busy: busy,
                 }}
               >
-                {rateLimit.isRateLimited ? tr('auth.rateLimit.wait', { time: countdown }) : (submitLabel?.label ?? tr('auth.login.sendCode'))}
+                {rateLimit.isRateLimited ? tr('auth.rateLimit.wait', { time: compactCountdown }) : (submitLabel?.label ?? tr('auth.login.sendCode'))}
               </Button>
               {alternative ? (
                 <Button
@@ -350,13 +448,10 @@ export function PhoneSignInForm({
                 })}
               </Text>
               {/* The two pages are not translated: say so where they are linked. */}
-              {getLanguage() === 'gu' && (
+              {language === 'gu' && (
                 <Text style={[styles.footerText, styles.footerNote]}>{tr('auth.legal.englishOnly')}</Text>
               )}
             </View>
-
-            {/* G. Language: English or Gujarati, below everything so the form keeps its place */}
-            <LanguageSwitch style={styles.languageSwitch} />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -380,7 +475,7 @@ const makeStyles = (t: ThemeTokens) => ({
 
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center' as const,
+    paddingTop: space.md,
   },
 
   // Centred form column, at most layout.maxFormWidth wide
@@ -403,7 +498,7 @@ const makeStyles = (t: ThemeTokens) => ({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: t.border.divider,
     backgroundColor: t.surface.card,
-    marginBottom: space.giant,
+    marginBottom: space.lg,
   },
   facilityText: {
     flex: 1,
@@ -434,22 +529,9 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.brand.tint,
   },
 
-  logoContainer: {
-    alignItems: 'center' as const,
-    marginBottom: space.xxl,
-  },
-
   welcomeSection: {
     alignItems: 'center' as const,
-    marginBottom: space.xxxl,
-  },
-
-  // App name under the mark (style guide §13.12)
-  appName: {
-    ...typography.subhead,
-    color: t.text.secondary,
-    textAlign: 'center' as const,
-    marginBottom: space.sm,
+    marginBottom: space.lg,
   },
 
   welcomeTitle: {
@@ -475,7 +557,10 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     gap: space.md,
     minHeight: touchTarget,
-    marginBottom: space.lg,
+    marginBottom: space.md,
+  },
+  termsRowLocked: {
+    opacity: t.interaction.disabledOpacity,
   },
   checkbox: {
     width: space.xxl,
@@ -515,37 +600,8 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.text.primary,
   },
 
-  // Critical message strip (style guide §13.9)
-  messageStrip: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    borderRadius: radius.button,
-    borderWidth: 1,
-    borderColor: t.status.critical.border,
-    backgroundColor: t.status.critical.background,
-    padding: space.md,
-    marginBottom: space.xxl,
-  },
-
-  messageStripContent: {
-    flex: 1,
-    marginLeft: space.sm,
-  },
-
-  messageStripTitle: {
-    ...typography.footnote,
-    fontWeight: fontWeight.semibold,
-    color: t.status.critical.text,
-  },
-
-  messageStripText: {
-    ...typography.footnote,
-    color: t.status.critical.text,
-    marginTop: space.xs,
-  },
-
   formSection: {
-    marginBottom: space.xxl,
+    marginBottom: space.md,
   },
 
   // Section header: footnote, capitals, secondary text
@@ -558,7 +614,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 
   buttonSection: {
-    marginBottom: space.xxl,
+    marginBottom: space.lg,
     gap: space.sm,
   },
 
@@ -591,6 +647,6 @@ const makeStyles = (t: ThemeTokens) => ({
   },
 
   languageSwitch: {
-    marginTop: space.lg,
+    marginBottom: space.lg,
   },
 });

@@ -18,6 +18,7 @@ import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTok
 import {
   fromOf,
   gapBefore,
+  isFlatRateEdit,
   removeBand,
   setBandField,
   setBandFrom,
@@ -29,7 +30,7 @@ import {
   type EditorContext,
 } from '../editModel';
 import { figuresStack } from '../figureRow';
-import { bandText, unitText } from '../rateText';
+import { bandText, flatPerUnitText, unitText } from '../rateText';
 import { packageUnit } from '@/utils/packagingWord';
 import type { TierTag } from '../standardRate';
 import { TierTagView } from './BandList';
@@ -81,6 +82,8 @@ export function RateBandFields({ draft, ctx, errors, onChange, order, fields, ta
   const th = useTokens();
   const { width, fontScale } = useWindowDimensions();
   const oneTime = draft.priceType === 'one_time';
+  const flat = isFlatRateEdit(draft, ctx);
+  const legacyMulti = ctx.trackWeight === false && draft.bands.length > 1;
   const perBand = draft.bands.some(b => b.labour !== undefined);
   const customer = !!ctx.customerId;
   const several = draft.bands.length >= 2;
@@ -160,8 +163,54 @@ export function RateBandFields({ draft, ctx, errors, onChange, order, fields, ta
     </>
   );
 
+  const flatBandName = flatPerUnitText(packaging);
+  const flatCount = 1 + (oneTime ? 0 : 1) + 1;
+  const flatStacked = stackedFor(flatCount, layout.marginCompact);
+  const flatError = firstError(errors, ['band.0.rent', 'labour', 'tax']);
+
+  if (flat) {
+    return (
+      <View style={styles.list} testID={testID}>
+        <View style={styles.band} testID="band-0">
+          {tags?.[0] ? (
+            <View style={styles.tag}>
+              <TierTagView tag={tags[0]} testID="band-tag-0" />
+            </View>
+          ) : null}
+          <View style={flatStacked ? styles.stack : styles.row} testID="band-0-figures">
+            <FigureField
+              fieldKey="band.0.rent"
+              label={rentLabel}
+              value={draft.bands[0]?.rent ?? ''}
+              onChangeText={text => onChange(setBandField(draft, 0, 'rent', text))}
+              kind="rent"
+              fieldName={stepName(t('pricing.addForm.fieldRent'), flatBandName)}
+              a11yLabel={spoken(name.rent, flatBandName, unit.rent)}
+              error={errors['band.0.rent']}
+              fields={fields}
+              returnKeyType={keypad('band.0.rent')}
+              readOnly={readOnly}
+              stacked={flatStacked}
+              testID="band-0-rent"
+            />
+            {sharedFigures(flatStacked, flatBandName)}
+          </View>
+          {flatError ? (
+            <Text style={styles.error} accessibilityRole="alert" testID="band-0-error">{flatError}</Text>
+          ) : null}
+          {oneTime ? <Text style={styles.note}>{t('pricing.edit.oneTimeLabour')}</Text> : null}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.list} testID={testID}>
+      {legacyMulti ? (
+        <Text style={styles.note} testID="legacy-bands-note">
+          {t('pricing.edit.legacyBandsNote', { unit: packageUnit(packaging) })}
+        </Text>
+      ) : null}
       {draft.bands.map((band, i) => {
         const from = fromOf(draft, i);
         const upTo = wholeKg(band.upTo);

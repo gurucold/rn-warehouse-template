@@ -1,6 +1,6 @@
 /** Gujarati text: pricing. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { pricing as source } from '../en/pricing';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 import { pricingEdit } from './pricingEdit';
 
 export const pricing: Translation<typeof source> = {
@@ -11,6 +11,7 @@ export const pricing: Translation<typeof source> = {
   },
   kg: 'કિલો',
   weightBand: '{{min}}–{{max}} કિલો',
+  flatPerUnit: '{{unit}} દીઠ એક જ દર',
   list: {
     changeDate: 'તારીખ બદલો',
     backToToday: 'આજ પર પાછા જાઓ',

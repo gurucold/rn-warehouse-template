@@ -74,6 +74,8 @@ export interface DispatchItemData {
   grnItems_packaging?: string;
   grnItems_rack: string;
   grnItems_weight: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  grnItems_track_weight?: boolean;
 
   // Dispatch quantity
   disp_quantity: number;        // User-entered dispatch quantity
@@ -297,6 +299,8 @@ export interface GRNDetailItem {
   packaging?: string;
   rack: string;
   weight: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
 }
 
 /**
@@ -425,6 +429,7 @@ export interface BackendDispatchData {
     dispQty?: number | string;
     disp_qty?: number | string;
     weight?: number | string;
+    track_weight?: boolean;
     grNo?: string;
     gr_no?: string;
     grnItemId?: string;
@@ -542,6 +547,8 @@ export interface RecentDispatchedOrderItem {
   package_mark: string | null;
   gr_no: string;
   weight: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   /** What the GRN received, and the GRN's id (backend 0.7.x and newer); absent from an older backend. */
   grn_qty?: number;
   grn_id?: string | null;

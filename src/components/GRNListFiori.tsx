@@ -35,7 +35,7 @@ import { syncNow } from '@/features/phone-copy/syncEngine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useQuietReread, type QuietReread } from '@/features/phone-copy/useQuietReread';
 import type { EntityName } from '@/features/phone-copy/copySchema';
-import { useAppSelector } from '@/store/hooks';
+import { useRoleBasedAccess } from '@/hooks/useRoleBasedAccess';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
 import { useIsOffline } from '@/hooks/useNetworkStatus';
@@ -52,6 +52,11 @@ import { invoiceStateKind, invoiceStateLabel, parseInvoiceState, type InvoiceSta
 import { getStatusColors, getStockBadgeLabel, getStockValueLevel, STOCK_VALUE_ICONS } from '@/utils/stockStatus';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
+import {
+  FacilityContactBlock,
+  noCustomerContactSubtitle,
+  useFacilityContact,
+} from '@/features/facility-contact/FacilityContactBlock';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { ListSkeleton } from '@/components/skeletons';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
@@ -81,6 +86,7 @@ import { grnLinesHidden } from '@/features/filters/configs/grn';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters/components/HighlightedText';
@@ -90,10 +96,10 @@ import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach } from '@/utils/formatters';
+import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
-import { t as translate, formatIdentifier } from '@/i18n';
+import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { markerText, onceSentLabel, UnsentFootnote, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
@@ -129,7 +135,7 @@ const stockText = (stock: number, qty: number, packaging?: string | null) =>
     : nb(formatPackages(stock, packaging));
 
 /** Whole kilograms, as the column always showed. A line without a weight has none to show or say. */
-const kgEachOf = (item: GRNItem) => Math.round(item.weight ?? 0);
+const kgEachOf = (item: GRNItem) => Math.round(shownWeight(item.weight, item.track_weight) ?? 0);
 
 // Type for grouped GRN data
 interface GRNGroupData {
@@ -176,6 +182,9 @@ const BAGS_WIDTH = 48;
 /** 72: room for the Gujarati heading "દરેકના kg" on one line (2026-10-14, e8d3fe9). */
 const KG_WIDTH = 72;
 const STOCK_WIDTH = 52;
+
+/** The widest stock a pill is sized for (WH-608): all pills are as wide as this number needs. */
+const STOCK_PILL_SIZING_NUMBER = 9999;
 
 /**
  * The columns of an open card's lines table (§13.7): Item | Bags | Kg each | Stock. When they would crowd the
@@ -361,13 +370,13 @@ const GRNCardFiori = memo<GRNCardProps>(({
   // the total weight, an exception to style guide 12.3 (WH-58); the open table has each line's "Kg each".
   const totalQty = group.items.reduce((sum, item) => sum + (item.qty || 0), 0);
   const totalStock = group.items.reduce((sum, item) => sum + (item.stock || 0), 0);
-  const totalWeight = group.items.reduce((sum, item) => sum + (item.qty || 0) * (item.weight ?? 0), 0);
+  const totalWeight = group.items.reduce((sum, item) => sum + (item.qty || 0) * (shownWeight(item.weight, item.track_weight) ?? 0), 0);
 
   // One level colours the box, the badge and the number (style guide 3.5, WH-57 and WH-58). The lines keep their own tags.
   const valueLevel = getStockValueLevel(totalStock, totalQty);
   const levelColors = getStatusColors(valueLevel, t);
   const badgeLabel = getStockBadgeLabel(totalStock, totalQty);
-  const weightText = formatWeight(Math.round(totalWeight), 0);
+  const weightText = totalWeight > 0 ? formatWeight(Math.round(totalWeight), 0) : null;
   const stock = stockText(totalStock, totalQty, sharedPackaging(group.items.map((item) => item.packaging)));
   const displayDate = formatCardDate(group.date);
   // Under a line-level filter the items, bags and tag are those of the matching lines only, and the card says so.
@@ -443,20 +452,29 @@ const GRNCardFiori = memo<GRNCardProps>(({
     </View>
   );
 
-  // Badge, the number left with STOCK under it, total kg. It grows with the text, with no cap (WH-495).
+  // The number left in a level-coloured pill, total kg. It grows with the text, with no cap (WH-495).
   const stockColumn = (
     <View style={[styles.attributeStack, stackedStock && styles.attributeStackBelow]} testID={`grn-card-stock-${group.grnId}`}>
-      {/* The card's own label says the badge, so it adds no stop for a screen reader. */}
-      <View style={stackedStock ? undefined : styles.statusTag} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <StatusTag status={valueLevel} label={badgeLabel} />
-      </View>
-      <View style={[styles.stockValueContainer, stackedStock && styles.stockValueContainerBelow]}>
-        <Text style={[styles.stockValueText, { color: levelColors.dark }]} {...singleLineText()}>
+      {/* The card's own label says the stock and the level word, so the pill adds no stop for a screen reader. */}
+      <View
+        style={[styles.stockPill, stackedStock && styles.stockPillBelow, { backgroundColor: t.status[valueLevel].background, borderColor: levelColors.border }]}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
+        <Text style={[styles.stockPillText, { color: t.status[valueLevel].text }]} {...singleLineText()}>
           {formatNumber(totalStock)}
         </Text>
-        <Text style={styles.stockLabel}>{translate('lists.grn.stockLabel')}</Text>
+        {/* Invisible sizing text: every pill is as wide as 9,999 needs at this font scale; a larger number widens only its own pill. */}
+        <Text
+          style={[styles.stockPillText, styles.stockPillSizer]}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          aria-hidden
+        >
+          {formatNumber(STOCK_PILL_SIZING_NUMBER)}
+        </Text>
       </View>
-      <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text>
+      {weightText ? <Text style={styles.weightText} {...singleLineText()}>{weightText}</Text> : null}
     </View>
   );
 
@@ -516,9 +534,6 @@ const GRNCardFiori = memo<GRNCardProps>(({
                   </View>
                 </>
               )}
-              <View style={styles.itemCountPill}>
-                <Text style={styles.itemCountText} {...singleLineText()}>{itemCountLabel}</Text>
-              </View>
             </View>
             {invoiceState === 'partly_invoiced' || group.imported ? (
               // The card's own label says every tag, so the tags add no stops for a screen reader.
@@ -575,11 +590,22 @@ const GRNCardFiori = memo<GRNCardProps>(({
             <Text style={styles.expandButtonText}>
               {expanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
             </Text>
-            <Icon
-              name={expanded ? 'chevron-up' : 'chevron-down'}
-              size={iconSize.md}
-              color={t.brand.tint}
-            />
+            <View style={styles.expandTrailingGroup}>
+              <View
+                style={styles.itemCountBadge}
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+              >
+                <Text style={styles.itemCountBadgeText} maxFontSizeMultiplier={1.6}>
+                  {localizeDigits(String(group.items.length))}
+                </Text>
+              </View>
+              <Icon
+                name={expanded ? 'chevron-up' : 'chevron-down'}
+                size={iconSize.md}
+                color={t.brand.tint}
+              />
+            </View>
           </Pressable>
         )}
       </View>
@@ -619,24 +645,18 @@ interface GRNListFioriProps {
 }
 
 const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHeader }) => {
-  const { userProfile } = useAppSelector((state) => state.auth);
+  const { isCustomerAccount, assignedCustomerIds = [] } = useRoleBasedAccess();
+  const noLinkedCustomer = Boolean(isCustomerAccount) && assignedCustomerIds.length === 0;
+  const { contact, facilityName } = useFacilityContact(noLinkedCustomer);
   const styles = useThemedStyles(makeGRNListStyles);
   const t = useTokens();
   const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
   const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
-  const isCustomerAccount = userProfile?.role === 'customer';
-  const assignedCustomerIds = useMemo(
-    () =>
-      userProfile?.assignedCustomerIds ??
-      userProfile?.assignedCustomers?.map(customer => customer.id) ??
-      [],
-    [userProfile]
-  );
 
   // State
   const [data, setData] = useState<GRNListResponse['data'] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!noLinkedCustomer);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [currentOffset, setCurrentOffset] = useState(0);
@@ -742,6 +762,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
   // The same request again, from the top, for as many rows as are loaded, with nothing on screen saying so (§11.1).
   const readQuietly = async () => {
+    if (noLinkedCustomer) return;
     const asked = latestRequest.current;
     const offset = loadedCount.current;
     const params = withReceiptPages({ ...request, p_limit: Math.max(PAGE_SIZE, offset), p_offset: 0 });
@@ -777,7 +798,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   };
   const quiet: QuietReread = useQuietReread({
     kinds: LIST_KINDS,
-    active: () => phoneCopyShown.current,
+    active: () => !noLinkedCustomer && phoneCopyShown.current,
     idle: () => !busy.current,
     read: readQuietly,
   });
@@ -791,6 +812,15 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // screen below, call the one in force then.
   const fetchGRNItemsRef = useRef<FetchGRNItems | null>(null);
   const fetchGRNItems = useCallback(async (offset = 0, append = false, keepPlace = false) => {
+    if (noLinkedCustomer) {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
+      setLoadError(false);
+      setRefreshError(false);
+      setLoadMoreFailed(false);
+      return;
+    }
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify(request);
     // A load of the whole list brings what a sync changed.
@@ -888,7 +918,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         setLoadingMore(false);
       }
     }
-  }, [assignedCustomerIds, request, isCustomerAccount, showLoadFailure, quiet]);
+  }, [assignedCustomerIds, request, isCustomerAccount, noLinkedCustomer, showLoadFailure, quiet]);
   useLayoutEffect(() => {
     fetchGRNItemsRef.current = fetchGRNItems;
   });
@@ -896,8 +926,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // Any change of filter, search or sort is a new first page; so is the moment the Invoicing filter starts or stops
   // having to wait.
   useEffect(() => {
+    if (noLinkedCustomer) return;
     void fetchGRNItemsRef.current?.();
-  }, [fetchGRNItems, invoiceFilterWaits]);
+  }, [fetchGRNItems, invoiceFilterWaits, noLinkedCustomer]);
 
   // The list reads again when the screen comes back into view (after a GRN was created, edited or deleted, or
   // goods were dispatched): the first focus is the mount, which the effect above loads. A failed refresh keeps
@@ -914,7 +945,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     useCallback(() => {
       const whenLeft = requestWhenLeftRef.current;
       requestWhenLeftRef.current = null;
-      if (whenLeft !== null && whenLeft === requestKeyRef.current) {
+      if (!noLinkedCustomer && whenLeft !== null && whenLeft === requestKeyRef.current) {
         // Rows of the phone copy are read again quietly, keeping their place (WH-299).
         if (phoneCopyShown.current) quiet.markDue();
         else void fetchGRNItemsRef.current?.(0, false, true);
@@ -924,7 +955,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         requestWhenLeftRef.current = requestKeyRef.current;
         quiet.setFocused(false);
       };
-    }, [quiet])
+    }, [quiet, noLinkedCustomer])
   );
 
   // Event handlers
@@ -974,6 +1005,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   }, []);
 
   const onRefresh = useCallback(() => {
+    if (noLinkedCustomer) return;
     setRefreshing(true);
     if (!fromPhoneCopy) {
       void fetchGRNItems();
@@ -983,13 +1015,13 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     void syncNow('pull-to-refresh')
       .catch(() => undefined)
       .then(() => fetchGRNItemsRef.current?.());
-  }, [fetchGRNItems, fromPhoneCopy]);
+  }, [fetchGRNItems, fromPhoneCopy, noLinkedCustomer]);
 
   const handleLoadMore = useCallback(() => {
-    if (!data?.pagination.has_more || loadingMore || loading) return;
+    if (noLinkedCustomer || !data?.pagination.has_more || loadingMore || loading) return;
     setLoadMoreFailed(false);
     void fetchGRNItems(currentOffset, true);
-  }, [data, loadingMore, loading, fetchGRNItems, currentOffset]);
+  }, [noLinkedCustomer, data, loadingMore, loading, fetchGRNItems, currentOffset]);
 
   // Reaching the end of the list asks for the next page, but not again right after one failed: the footer's
   // Try again is the way (otherwise a dead connection would be retried on every scroll back to the end).
@@ -1156,7 +1188,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const showsSkeleton = !invoiceFilterWaits && (unanswered || (loading && (!data || (!hasRows && !refreshing))));
   // No rows on screen: a failed first page, new filter, or reload of a request that had none is the error state.
   const showsLoadError = !invoiceFilterWaits && !showsSkeleton && !hasRows && (loadError || refreshError);
-  useReloadWhenVerified(showsLoadError, handleRetry);
+  useReloadWhenVerified(!noLinkedCustomer && showsLoadError, handleRetry);
   const showsRows = !showsSkeleton && hasRows;
   // New results load over the rows on screen (a filter, sort or search changed).
   const reloading = loading && !refreshing && data !== null;
@@ -1266,6 +1298,24 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         createButtonLabel={translate('lists.grn.create')}
         onCreatePress={handleCreateGRN}
       />
+    );
+  }
+
+  if (noLinkedCustomer) {
+    return (
+      <View style={styles.container}>
+        <ListTitleRow title={translate('lists.grn.title')}>{subHeader}</ListTitleRow>
+        <ListEmptyState
+          activeFilterCount={0}
+          emptyIcon="account-off-outline"
+          emptyTitle={translate('reports.shared.noCustomerLinked')}
+          emptySubtitle={noCustomerContactSubtitle(contact, facilityName)}
+          showCreateButton={false}
+          testID="list-no-customer"
+        >
+          <FacilityContactBlock variant="noCustomer" />
+        </ListEmptyState>
+      </View>
     );
   }
 

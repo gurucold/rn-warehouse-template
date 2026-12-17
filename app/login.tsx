@@ -4,7 +4,7 @@
  * A facility's own SMS sign-in (style guide §14.8). The layout is shared with
  * the central sign-in: src/components/auth/PhoneSignInForm.tsx.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { router } from 'expo-router';
 import { useAppSelector, useAppDispatch } from '@/store/hooks';
 import {
@@ -21,7 +21,8 @@ import { useRateLimitCountdown } from '@/hooks/useRateLimitCountdown';
 import { useInlineError } from '@/hooks/useInlineError';
 
 import { showAlert } from '@/utils/alert';
-import { getLanguage, localizeDigits, t as tr } from '@/i18n';
+import { localizeDigits, t as tr } from '@/i18n';
+import { getLanguage, onLanguageChange } from '@/i18n/language';
 import { clearSignInDraft, readSignInDraft, saveSignInDraft } from '@/utils/signInDraft';
 import { serverText } from '@/utils/serverText';
 import { SignOutReasonStrip } from '@/components/central/SignOutReasonStrip';
@@ -29,17 +30,25 @@ import { SignOutReasonStrip } from '@/components/central/SignOutReasonStrip';
 export default function LoginScreen() {
   const dispatch = useAppDispatch();
   const { isAuthenticating } = useAppSelector((state) => state.auth);
+  const language = useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
   // The warehouse this sign-in is for. With central login this screen is used only for a
   // facility that does not accept association sign-in.
   const facility = getActiveOperatorServer();
   const facilityHost = facility ? facility.origin.replace(/^https:\/\//, '') : '';
   const facilityOrigin = facility?.origin ?? '';
 
-  // The language switch below rebuilds every screen (app/_layout.tsx), this one
-  // included: the number typed so far is kept outside the component and read back.
+  // The language switch below keeps the stack mounted or rebuilds every screen (app/_layout.tsx):
+  // the number typed so far is kept outside the component and read back.
   const [phoneNumber, setPhoneNumberState] = useState(() => readSignInDraft(facilityOrigin));
   // What is wrong with the number, said under the field until it is typed in again.
   const { error: phoneError, showError: showPhoneError, clearError: clearPhoneError } = useInlineError();
+  const prevLanguageRef = useRef(language);
+  useEffect(() => {
+    if (prevLanguageRef.current !== language) {
+      prevLanguageRef.current = language;
+      clearPhoneError();
+    }
+  }, [language, clearPhoneError]);
   const setPhoneNumber = useCallback((value: string) => {
     setPhoneNumberState(value);
     saveSignInDraft(value, facilityOrigin);
@@ -50,13 +59,13 @@ export default function LoginScreen() {
     typedNumber.current = phoneNumber;
   }, [phoneNumber]);
   useEffect(() => {
-    const languageAtMount = getLanguage();
+    const languageAtMount = language;
     saveSignInDraft(typedNumber.current, facilityOrigin);
-    // Leaving for another screen forgets the number; a rebuild for a new language keeps it.
+    // Leaving for another screen forgets the number; a rebuild or toggle to a new language keeps it.
     return () => {
       if (getLanguage() === languageAtMount) clearSignInDraft();
     };
-  }, [facilityOrigin]);
+  }, [facilityOrigin, language]);
 
   useEffect(() => {
     let active = true;
@@ -71,6 +80,7 @@ export default function LoginScreen() {
   // Rate limit countdown
   const {
     isRateLimited,
+    secondsRemaining,
     countdownText,
     message: rateLimitMessage,
     handleRateLimitError,
@@ -146,7 +156,7 @@ export default function LoginScreen() {
       onChangePhone={setPhoneNumber}
       phoneError={phoneError}
       busy={isAuthenticating}
-      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage }}
+      rateLimit={{ isRateLimited, countdown, message: rateLimitMessage, secondsRemaining: isRateLimited ? secondsRemaining : undefined }}
       onSubmit={() => { void handleSendOTP(); }}
       onOpenTerms={() => router.push('/terms-of-service')}
       onOpenPrivacy={() => router.push('/privacy-policy')}

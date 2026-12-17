@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, userEvent } from '@testing-library/react-native';
 import { GRNDispatchesTab } from '@/components/grn-details/GRNDispatchesTab';
 import { GRNItemsTab } from '@/components/grn-details/GRNItemsTab';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
@@ -31,7 +32,8 @@ it('shows a retryable error instead of an empty-success dispatch state', async (
       dispatchesByItem={{}}
       error="Customer access denied"
       onRetry={retry}
-    />
+    />,
+    withGestures
   );
 
   expect(screen.getByText("Couldn't load dispatches")).toBeOnTheScreen();
@@ -42,9 +44,12 @@ it('shows a retryable error instead of an empty-success dispatch state', async (
 });
 
 it('derives a safe dispatched total from quantity and stock while history loads', async () => {
-  await render(<GRNItemsTab items={[item]} />);
+  const onViewItemDispatches = jest.fn();
+  await render(<GRNItemsTab items={[item]} onViewItemDispatches={onViewItemDispatches} />, withGestures);
 
-  // Open the row: its details say how many bags were dispatched.
+  // WH-611: nothing opens in place any more. With no dispatch summary, the 20 dispatched (100 received, 80 in stock)
+  // still make the row a button that opens that lot's dispatches.
   await userEvent.press(screen.getByTestId('grn-item-row-line-a'));
-  expect(screen.getByText('Dispatched 20 bags')).toBeOnTheScreen();
+  expect(onViewItemDispatches).toHaveBeenCalledTimes(1);
+  expect(onViewItemDispatches).toHaveBeenCalledWith(item);
 });

@@ -53,6 +53,8 @@ export interface ItemPricingTabProps {
   packaging?: string | null;
   /** The item is deactivated (Overview -> Deactivate): its rates cannot change; the item page shows the strip under its header. */
   active?: boolean;
+  /** Whether the item tracks weight by kg (WH-605; defaults to itemRates.item.track_weight !== false). */
+  trackWeight?: boolean;
   /** The tab's pull to refresh, for the page title's "Refresh" screen-reader action (WH-519). */
   ref?: Ref<PricingTabHandle>;
 }
@@ -72,7 +74,7 @@ const makeStyles = (th: ThemeTokens) => ({
   block: { gap: space.md },
 });
 
-export function ItemPricingTab({ itemId, itemName, packaging, active = true, ref }: ItemPricingTabProps) {
+export function ItemPricingTab({ itemId, itemName, packaging, active = true, trackWeight, ref }: ItemPricingTabProps) {
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
   const insets = useSafeAreaInsets();
@@ -127,6 +129,7 @@ export function ItemPricingTab({ itemId, itemName, packaging, active = true, ref
     stopsAfter: view.stopsAfter,
     seenRows: seenRowIds(rows, null, priceType),
   });
+  const tracksWeight = trackWeight ?? itemRates?.item.track_weight !== false;
   // With a rate in force, "Add rate" adds the next weight band and "Change rate" opens the copy form (WH-74); without one, "Add rate" is the copy form as before.
   const hasRateInForce = view.inForce.length > 0;
   const lastUpTo = view.inForce.reduce((max, r) => Math.max(max, r.weight_max), 0);
@@ -192,21 +195,23 @@ export function ItemPricingTab({ itemId, itemName, packaging, active = true, ref
         />
         {canChange ? (
           <View style={styles.addRow}>
-            <Button
-              type="tertiary"
-              leftIcon="plus"
-              style={styles.add}
-              disabled={offline || busy || noNextBand}
-              onPress={() => openForm(hasRateInForce ? 'addBand' : 'add')}
-              accessibilityLabel={t(
-                hasRateInForce
-                  ? priceType === 'monthly' ? 'pricing.itemTab.addBandMonthlyA11y' : 'pricing.itemTab.addBandOneTimeA11y'
-                  : priceType === 'monthly' ? 'pricing.itemTab.addMonthlyA11y' : 'pricing.itemTab.addOneTimeA11y'
-              )}
-              testID="period-add"
-            >
-              {t('pricing.itemTab.addRate')}
-            </Button>
+            {tracksWeight || !hasRateInForce ? (
+              <Button
+                type="tertiary"
+                leftIcon="plus"
+                style={styles.add}
+                disabled={offline || busy || noNextBand}
+                onPress={() => openForm(hasRateInForce ? 'addBand' : 'add')}
+                accessibilityLabel={t(
+                  hasRateInForce
+                    ? priceType === 'monthly' ? 'pricing.itemTab.addBandMonthlyA11y' : 'pricing.itemTab.addBandOneTimeA11y'
+                    : priceType === 'monthly' ? 'pricing.itemTab.addMonthlyA11y' : 'pricing.itemTab.addOneTimeA11y'
+                )}
+                testID="period-add"
+              >
+                {t('pricing.itemTab.addRate')}
+              </Button>
+            ) : null}
             {hasRateInForce ? (
               <Button
                 type="tertiary"
@@ -222,10 +227,10 @@ export function ItemPricingTab({ itemId, itemName, packaging, active = true, ref
             ) : null}
           </View>
         ) : null}
-        {hasRateInForce && lastUpTo < 9999 ? (
+        {tracksWeight && hasRateInForce && lastUpTo < 9999 ? (
           <Text style={styles.note} testID="item-heavier-no-rate">{t('pricing.edit.heavierNoRate', { things: packNounCapital(packaging), kg: localizeDigits(String(lastUpTo)) })}</Text>
         ) : null}
-        {canChange && noNextBand ? <Text style={styles.note} testID="period-add-blocked">{noNextText}</Text> : null}
+        {tracksWeight && canChange && noNextBand ? <Text style={styles.note} testID="period-add-blocked">{noNextText}</Text> : null}
         {periods.length === 0 ? (
           <Text style={styles.empty} testID="item-pricing-empty">
             {t(priceType === 'monthly' ? 'pricing.itemTab.emptyMonthly' : 'pricing.itemTab.emptyOneTime')}
@@ -233,9 +238,9 @@ export function ItemPricingTab({ itemId, itemName, packaging, active = true, ref
         ) : (
           <View style={styles.cards}>
             {periods.map(period => {
-              const tags = period.state === 'inForce' && priceType === 'monthly' ? tierTags(period.rows, standard.rate?.tiers) : null;
+              const tags = tracksWeight && period.state === 'inForce' && priceType === 'monthly' ? tierTags(period.rows, standard.rate?.tiers) : null;
               return (
-                <RatePeriodCard key={period.key} period={period} tags={tags} packaging={packaging} actions={buttonsOf(period)}>
+                <RatePeriodCard key={period.key} period={period} tags={tags} packaging={packaging} trackWeight={tracksWeight} actions={buttonsOf(period)}>
                   {period === inForcePeriod && view.stopsAfter ? (
                     <RateStrip
                       variant="warning"

@@ -28,7 +28,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { calculateItemAmounts, roundMoney, formatInvoiceAmount } from '@/utils/invoiceCalculations';
-import { formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { t as tr, formatIdentifier } from '@/i18n';
 import {
@@ -86,6 +86,8 @@ export interface InvoiceLineItem {
   grn_quantity?: number;
   grn_date?: string;
   weight?: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   packaging?: string;
   // Rates
   labour_rate?: number;
@@ -122,6 +124,8 @@ export interface InvoiceLineItemGroupData {
   item_name: string;
   packaging?: string;
   weight: number;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   grn_quantity: number;
   /** The lot's GRN is priced ONE_TIME: no months, no labour. */
   one_time: boolean;
@@ -166,6 +170,7 @@ export const groupItemsByGrnItem = (items: InvoiceLineItem[]): InvoiceLineItemGr
         item_name: item.item_name,
         packaging: item.packaging,
         weight: item.weight || 0,
+        ...(item.track_weight === undefined ? {} : { track_weight: item.track_weight }),
         grn_quantity: item.grn_quantity || 0,
         one_time: !!item.one_time,
         total_dispatch_qty: 0,
@@ -335,8 +340,8 @@ const makeStyles = (t: ThemeTokens) => ({
 
 
 /** "PM · 50 kg each", or null when the lot has neither. */
-const lotLine = (group: Pick<InvoiceLineItemGroupData, 'package_mark' | 'weight'>): string | null => {
-  const parts = [group.package_mark || null, formatWeightEach(group.weight)].filter((part): part is string => !!part);
+const lotLine = (group: Pick<InvoiceLineItemGroupData, 'package_mark' | 'weight' | 'track_weight'>): string | null => {
+  const parts = [group.package_mark || null, formatWeightEach(shownWeight(group.weight, group.track_weight))].filter((part): part is string => !!part);
   return parts.length > 0 ? parts.join(' · ') : null;
 };
 

@@ -7,7 +7,7 @@
  * a customer's rate first, then the default; the narrowest band, the latest start; a rate for this GRN
  * only wins over both.
  */
-import { addDays } from '@/features/item-pricing/rateText';
+import { addDays, FLAT_BAND_MAX, FLAT_BAND_MIN } from '@/features/item-pricing/rateText';
 import { applicableRate, rateState } from '@/features/item-pricing/rateModel';
 import type { ItemStoragePrice, PriceType, StandardTier } from '@/types/item-pricing.types';
 import type { GrnRate, RateBand, RateChange, RateFigures, RateScope, RatesPayloadEntry } from './types';
@@ -19,6 +19,8 @@ export interface GrnLine {
   weight?: number | null;
   /** The item's packaging (Bag, Box, Crate ...), for "per box" in the row's texts. */
   packaging?: string | null;
+  /** Whether the item tracks weight by kg (WH-605; default true). */
+  track_weight?: boolean;
 }
 
 /** One row of the section: an item and the weight of one bag. Two lines of the same item and weight share a row. */
@@ -28,6 +30,7 @@ export interface RateRow {
   item_name: string;
   weight: number;
   packaging?: string | null;
+  track_weight?: boolean;
 }
 
 /** Where a row's rate comes from. 'change' is a change of the item's rate waiting in the form. */
@@ -83,9 +86,22 @@ export function groupRows(lines: GrnLine[]): RateRow[] {
   const rows = new Map<string, RateRow>();
   for (const line of lines) {
     if (!line.item_table_id) continue;
+    const trackWeight = line.track_weight !== false;
     const weight = lineWeight(line);
-    const key = `${line.item_table_id}|${weight}`;
-    if (!rows.has(key)) rows.set(key, { key, item_id: line.item_table_id, item_name: line.item_name, weight, packaging: line.packaging });
+    const key = trackWeight ? `${line.item_table_id}|${weight}` : `${line.item_table_id}|flat`;
+    const existing = rows.get(key);
+    if (!existing) {
+      rows.set(key, {
+        key,
+        item_id: line.item_table_id,
+        item_name: line.item_name,
+        weight,
+        packaging: line.packaging,
+        track_weight: trackWeight,
+      });
+    } else if (!trackWeight && weight === 0 && existing.weight !== 0) {
+      rows.set(key, { ...existing, weight: 0 });
+    }
   }
   return [...rows.values()];
 }
@@ -202,7 +218,7 @@ export function defaultTo(scope: RateScope, itemId: string, band: RateBand, a: P
  */
 export function preloadAdd(row: RateRow, a: PreloadInput): SheetPreload {
   const { ctx } = a;
-  const orders: Array<{ customerId: string | null; scope: RateScope }> = [
+  const orders: { customerId: string | null; scope: RateScope }[] = [
     ...(ctx.customerId ? [{ customerId: ctx.customerId, scope: 'customer' as RateScope }] : []),
     { customerId: null, scope: 'everyone' },
   ];
@@ -221,6 +237,17 @@ export function preloadAdd(row: RateRow, a: PreloadInput): SheetPreload {
       figures: figuresOf(gap.row),
       to: addDays(gap.row.effective_from, -1),
       origin: 'gap',
+    };
+  }
+
+  // 2. For flat per-unit items (WH-605), skip kg-above and standard-tier steps and default to [0, 100000].
+  if (row.track_weight === false) {
+    return {
+      scope: 'everyone',
+      band: { weight_min: FLAT_BAND_MIN, weight_max: FLAT_BAND_MAX },
+      figures: { unit_price: null, labour_rate: null, tax_percent: null },
+      to: null,
+      origin: 'blank',
     };
   }
 
@@ -264,7 +291,7 @@ export function preloadAdd(row: RateRow, a: PreloadInput): SheetPreload {
  * To of the first two scopes ready as the day before the next planned rate of the band.
  */
 export function preloadChange(row: RateRow, current: RowRate, a: PreloadInput): SheetPreload {
-  const band = bandOf(current);
+  const band = row.track_weight === false ? { weight_min: FLAT_BAND_MIN, weight_max: FLAT_BAND_MAX } : bandOf(current);
   // The planned rate that would follow is looked for where the stored rate lives: the customer's own, else the default.
   const storedScope: RateScope = current.stored?.customer_id ? 'customer' : 'everyone';
   return {
@@ -554,18 +581,20 @@ export function buildRates(a: {
 export function grnRatesFromDetails(raw: unknown): GrnRate[] {
   if (!Array.isArray(raw)) return [];
   const out: GrnRate[] = [];
-  for (const r of raw as Array<Record<string, unknown>>) {
-    if (r?.price_type !== 'monthly' && r?.price_type !== 'one_time') continue;
-    const entry = {
-      item_id: String(r?.item_id ?? ''),
-      price_type: r.price_type as PriceType,
+  for (const r of raw as Record<string, unknown>[]) {
+    const priceType: PriceType | null = r?.price_type === 'monthly' ? 'monthly' : r?.price_type === 'one_time' ? 'one_time' : null;
+    if (!priceType) continue;
+    const entry: GrnRate = {
+      item_id: typeof r?.item_id === 'string' ? r.item_id : '',
+      price_type: priceType,
       weight_min: Number(r?.weight_min),
       weight_max: Number(r?.weight_max),
       unit_price: Number(r?.unit_price),
       labour_rate: Number(r?.labour_rate),
       tax_percent: Number(r?.tax_percent),
+      saved: true,
     };
-    if (entry.item_id && Object.values(entry).every(v => typeof v === 'string' || Number.isFinite(v))) out.push({ ...entry, saved: true });
+    if (entry.item_id && Object.values(entry).every(v => typeof v === 'string' || typeof v === 'boolean' || Number.isFinite(v))) out.push(entry);
   }
   return out;
 }

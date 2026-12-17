@@ -118,6 +118,7 @@ export const pricingEdit: Translation<typeof source> = {
     laterKeep: 'રાખો',
     bandRange: '{{from}} થી {{to}} કિલો',
     loading: 'દર લોડ થઈ રહ્યા છે',
+    legacyBandsNote: 'આ જૂના સમયગાળામાં વજન મર્યાદા છે. નવા દરના ફેરફારમાં {{unit}} દીઠ એક જ દર વપરાશે.',
   },
   stop: {
     title: 'આ દર બંધ કરો',

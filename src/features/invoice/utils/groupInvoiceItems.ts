@@ -15,6 +15,7 @@
  * row of a group that was not edited keeps its props.
  */
 import type { GroupedInvoiceItems, InvoiceItemData } from '@/types/invoice.types';
+import { shownWeight } from '@/utils/formatters';
 
 export type InvoiceItemGroup = GroupedInvoiceItems & {
   /** Every line of the group, in the order given. */
@@ -40,10 +41,11 @@ const sameLines = (a: InvoiceItemData[], b: InvoiceItemData[]): boolean =>
  * without a weight (none, 0, not a number) has none to add. A weight that
  * arrives as text ("50" in a server answer) counts as its number.
  */
-export const distinctWeights = (lines: readonly Pick<InvoiceItemData, 'weight'>[]): number[] => {
+export const distinctWeights = (lines: readonly Pick<InvoiceItemData, 'weight' | 'track_weight'>[]): number[] => {
   const weights = new Set<number>();
-  lines.forEach(({ weight }) => {
-    const kg = Number(weight);
+  lines.forEach(({ weight, track_weight }) => {
+    // A per-unit item has no weight to add (WH-605).
+    const kg = Number(shownWeight(weight, track_weight));
     if (Number.isFinite(kg) && kg > 0) weights.add(kg);
   });
   return [...weights].sort((a, b) => a - b);

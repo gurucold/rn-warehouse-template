@@ -138,21 +138,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
   },
 
-  // The item count as a grey pill (no dot before it).
-  itemCountPill: {
-    backgroundColor: t.surface.cardPressed,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xxs,
-    flexShrink: 0,
-  },
-
-  itemCountText: {
-    ...typography.caption1,
-    color: t.text.secondary,
-  },
-
-  // Badge, number with STOCK under it, total kg. It never grows past 45% of the card, so a long customer name cannot push it off.
+  // Number pill, total kg. It never grows past 45% of the card, so a long customer name cannot push it off.
   attributeStack: {
     alignItems: 'flex-end' as const,
     gap: space.xs,
@@ -167,31 +153,29 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     maxWidth: '100%' as const,
     marginTop: space.xs,
   },
-  stockValueContainerBelow: {
-    alignItems: 'flex-start' as const,
-  },
-
-  // Right-aligned status pill when the stock column sits beside the card text.
-  statusTag: {
+  // The number left in a pill in the level's colours (WH-608); the fill and number colour are set per card.
+  stockPill: {
     alignSelf: 'flex-end' as const,
+    alignItems: 'stretch' as const,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
   },
-
-  stockValueContainer: {
-    alignItems: 'flex-end' as const,
+  stockPillBelow: {
+    alignSelf: 'flex-start' as const,
   },
-
-  // The number left: headline (17), tabular.
-  stockValueText: {
+  stockPillText: {
     ...typography.headline,
-    color: t.text.primary,
+    fontWeight: fontWeight.semibold,
     fontVariant: ['tabular-nums' as const],
     textAlign: 'right' as const,
   },
-
-  stockLabel: {
-    ...typography.caption2,
-    color: t.text.secondary,
-    textAlign: 'right' as const,
+  // Sets the pill's width without showing (WH-608): same text style, no height.
+  stockPillSizer: {
+    height: 0,
+    opacity: 0,
+    overflow: 'hidden' as const,
   },
 
   weightText: {
@@ -249,6 +233,32 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
     color: t.brand.tint,
     flexShrink: 1,
+  },
+
+  // Count badge and chevron sit together at the right edge; the label is alone on the left.
+  expandTrailingGroup: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    flexShrink: 0,
+  },
+
+  // Same look as the plain count badge in ui/SectionHeader.
+  itemCountBadge: {
+    flexShrink: 0,
+    backgroundColor: t.brand.fill,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    minWidth: 24,
+    alignItems: 'center' as const,
+  },
+
+  itemCountBadgeText: {
+    ...typography.caption1,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.onFill,
+    fontVariant: ['tabular-nums' as const],
   },
 
   // =========================================================================

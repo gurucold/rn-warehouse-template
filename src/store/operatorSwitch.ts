@@ -44,7 +44,14 @@ import { facilitySlotId } from '@/features/kept-facilities/facilitySlot';
 import { eraseKeptFacility } from '@/features/kept-facilities/keptErase';
 
 /** The store's dispatch; `logout` is a thunk, so its result is unwrapped. */
-type Dispatch = (action: any) => any;
+type LogoutAction = ReturnType<typeof logout>;
+interface LogoutResult {
+  unwrap(): Promise<{ localCleared?: boolean } | undefined>;
+}
+interface Dispatch {
+  (action: LogoutAction): LogoutResult;
+  (action: UnknownAction): unknown;
+}
 
 export type OperatorSwitchOutcome =
   /** The new server is committed and the old session and its state are gone. */
@@ -93,7 +100,7 @@ export async function switchOperatorServer(
       if (previous && !replacedAtSameOrigin) await signOutPendingEnrollment();
       else await clearPendingEnrollment();
     }
-    await clearSessionScopedState(dispatch as (action: UnknownAction) => unknown);
+    await clearSessionScopedState(dispatch);
     if (previous && !(await eraseKeptFacility(facilitySlotId(previous), { revoke: false }))) {
       throw new Error('kept facility not erased');
     }
@@ -112,7 +119,7 @@ export async function switchOperatorServer(
 
 export type LeaveFacilityOutcome = 'left' | 'busy' | 'failed';
 
-export type LeaveFacilityOptions = {
+export interface LeaveFacilityOptions {
   /** Nothing is revoked through the facility; its pending enrollment is only forgotten. */
   localOnly?: boolean;
   /**
@@ -136,7 +143,7 @@ export type LeaveFacilityOptions = {
 };
 
 /** The generation of the session a cleanup is about; the cleanup's own sign-out updates it. */
-export type StaleSessionRef = { generation: number };
+export interface StaleSessionRef { generation: number }
 
 /**
  * Central login: leave the facility for "My facilities". The same cleanup as a
@@ -185,7 +192,7 @@ async function leaveFacilityGated(dispatch: Dispatch, options: LeaveFacilityOpti
     if (options.facility && !isSameFacility(previous, options.facility)) return 'left';
     if (options.session && options.session.generation !== getSessionGeneration()) return 'left';
     // The person asked to see the list: it must not send them straight back in.
-    setCentralState({ autoOpenSpent: true, facilitySmsOrigin: null, pendingLink: null });
+    setCentralState({ autoOpenSpent: true, facilitySmsOrigin: null, pendingLink: null, enteringFacility: null });
     const ending = dispatch(logout(options.localOnly ? { localOnly: true } : undefined));
     // The logout's signOut moved the generation before its first await.
     if (options.session) options.session.generation = getSessionGeneration();
@@ -194,11 +201,11 @@ async function leaveFacilityGated(dispatch: Dispatch, options: LeaveFacilityOpti
     if (ended?.localCleared === false) onStorageKept();
     if (await getPendingEnrollmentToken()) {
       // Offline the sign-out forgets the token and then throws: what counts is that it is gone.
-      if (previous && !options.localOnly) await signOutPendingEnrollment().catch(() => {});
+      if (previous && !options.localOnly) await signOutPendingEnrollment().catch(() => undefined);
       else await clearPendingEnrollment();
       if (await getPendingEnrollmentToken()) throw new Error('pending enrollment not cleared');
     }
-    await clearSessionScopedState(dispatch as (action: UnknownAction) => unknown);
+    await clearSessionScopedState(dispatch);
     if (previous && !(await eraseKeptFacility(facilitySlotId(previous), { revoke: false }))) {
       onStorageKept();
     }
@@ -278,7 +285,7 @@ export async function forceLeaveFacility(
       complete = false;
     }
   };
-  setCentralState({ autoOpenSpent: true, facilitySmsOrigin: null, pendingLink: null });
+  setCentralState({ autoOpenSpent: true, facilitySmsOrigin: null, pendingLink: null, enteringFacility: null });
   const ending = dispatch(logout());
   // The logout's signOut has moved the generation by now; whatever moves it again is new.
   const ended = getSessionGeneration();
@@ -291,10 +298,10 @@ export async function forceLeaveFacility(
   if (!nothingNewSince()) return complete;
   await step(async () => {
     // Offline the sign-out forgets the token and then throws: what counts is that it is gone.
-    if (await getPendingEnrollmentToken()) await signOutPendingEnrollment().catch(() => {});
+    if (await getPendingEnrollmentToken()) await signOutPendingEnrollment().catch(() => undefined);
     if (await getPendingEnrollmentToken()) complete = false;
   });
-  if (nothingNewSince()) await step(() => clearSessionScopedState(dispatch as (action: UnknownAction) => unknown));
+  if (nothingNewSince()) await step(() => clearSessionScopedState(dispatch));
   if (nothingNewSince()) await step(() => ConfigService.clearCache());
   if (nothingNewSince()) resetSupabaseClient?.();
   if (nothingNewSince()) await step(() => clearOperatorServer());

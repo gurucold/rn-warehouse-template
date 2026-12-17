@@ -85,7 +85,8 @@ export interface RateGroup {
 export function groupRates(rates: RpcGrnItemRate[]): RateGroup[] {
   const groups = new Map<string, RateGroup>();
   for (const rate of rates) {
-    const key = [rate.item_id, rate.weight, rate.source, rate.unit_price, rate.labour_rate, rate.tax_percent, rate.weight_min, rate.weight_max, rate.varies].join('|');
+    const weightKey = rate.track_weight === false ? 'flat' : rate.weight;
+    const key = [rate.item_id, weightKey, rate.source, rate.unit_price, rate.labour_rate, rate.tax_percent, rate.weight_min, rate.weight_max, rate.varies].join('|');
     if (!groups.has(key)) groups.set(key, { key, item_name: rate.item_name, weight: rate.weight, rate });
   }
   return [...groups.values()];
@@ -181,7 +182,7 @@ export function GrnItemRates({ grnId, grnNumber, customerId, customerName, canEd
       const { rate } = group;
       const priced = rate.source !== null;
       const { managerTarget, link } = linkOf(rate);
-      const details = repeated.has(rate.item_id) ? formatWeightEach(group.weight) : null;
+      const details = rate.track_weight === false ? null : repeated.has(rate.item_id) ? formatWeightEach(group.weight) : null;
       // Stacked, labour and tax go under the item.
       const extra =
         stacked && priced

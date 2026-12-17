@@ -25,6 +25,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
   fontWeight,
   iconSize,
+  layout,
   motion,
   radius,
   space,
@@ -98,6 +99,8 @@ export interface GenericStepIndicatorHeaderProps {
    * the current step name and the progress bar are left out and the header is one row (Dispatch form, WH-444).
    */
   entityIcon?: React.ComponentProps<typeof Icon>['name'];
+  /** Short badge label drawn in place of `entityIcon` (e.g. "GRN" / "આવક"), using the same compact single-row header. */
+  entityBadgeText?: string;
   /** Title for cancel confirmation alert */
   cancelTitle?: string;
   /** Message for cancel confirmation alert */
@@ -180,6 +183,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   entityIdSlot,
   contextLine,
   entityIcon,
+  entityBadgeText,
   cancelTitle,
   discardText,
   cancelMessage: cancelMessageProp,
@@ -189,6 +193,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
   leaveWarning,
 }) => {
   const insets = useSafeAreaInsets();
+  const compactHeader = Boolean(entityIcon) || Boolean(entityBadgeText);
   // Asked for by the id line when a number or a date cannot stay whole beside the dots (a large font on a narrow phone).
   const [dotsBelow, setDotsBelow] = useState(false);
   const t = useTokens();
@@ -385,12 +390,18 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
     <>
       <EdgeToEdgeStatusBar barStyle={t.statusBarStyle} />
       {backOnFirstStep && <FirstStepBackKey {...backOnFirstStep} askToDiscard={handleCancelPress} />}
-      <View style={[styles.container, { paddingTop: insets.top + space.sm }]}>
-        {/* With an entity icon the row is aligned at the top: a date that wraps under the number leaves the rest in place */}
-        <View style={[styles.headerRow, !!entityIcon && styles.headerRowTop, dotsBelow && styles.headerRowWrap]}>
+      <View style={[styles.container, compactHeader && styles.containerWithIcon, { paddingTop: insets.top + (compactHeader ? 0 : space.sm) }]}>
+        {/* When the dots wrap to their own line under an entity icon, align the row at the top so the badge and close button stay put */}
+        <View style={[styles.headerRow, compactHeader && dotsBelow && styles.headerRowTop, dotsBelow && styles.headerRowWrap, compactHeader && dotsBelow && styles.headerRowWrappedIcon]}>
           {/* Cancel: icon button, then the document being created */}
           <Pressable
-            style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed, cancelDisabled && styles.cancelButtonDisabled]}
+            style={({ pressed }) => [
+              styles.cancelButton,
+              compactHeader && !dotsBelow && styles.cancelButtonWithIcon,
+              compactHeader && dotsBelow && styles.cancelButtonWrapped,
+              pressed && styles.cancelButtonPressed,
+              cancelDisabled && styles.cancelButtonDisabled,
+            ]}
             onPress={handleCancelPress}
             disabled={cancelDisabled}
             accessibilityRole="button"
@@ -400,14 +411,28 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
           >
             <Icon name="close" size={iconSize.lg} color={t.icon.primary} />
           </Pressable>
-          <View style={[styles.entityTextContainer, !!entityIcon && styles.entityTextRow]}>
-            {entityIcon ? (
+          <View style={[styles.entityTextContainer, compactHeader && styles.entityTextRow, compactHeader && dotsBelow && styles.entityTextRowWrapped]}>
+            {compactHeader ? (
               <>
                 {/* The icon never leaves the row: what does not fit wraps inside the column beside it */}
-                <View style={styles.entityIconBox} accessible accessibilityRole="header" accessibilityLabel={entityName}>
-                  <Icon name={entityIcon} size={iconSize.md} color={t.icon.secondary} />
+                <View
+                  style={[
+                    entityBadgeText ? styles.entityTextBadge : styles.entityIconBox,
+                    dotsBelow && styles.entityIconBoxWrapped,
+                  ]}
+                  accessible
+                  accessibilityRole="header"
+                  accessibilityLabel={entityName}
+                >
+                  {entityBadgeText ? (
+                    <Text style={styles.entityBadgeLabel} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+                      {entityBadgeText}
+                    </Text>
+                  ) : entityIcon ? (
+                    <Icon name={entityIcon} size={iconSize.md} color={t.brand.tint} />
+                  ) : null}
                 </View>
-                <View style={styles.entityIdColumn}>
+                <View style={[styles.entityIdColumn, compactHeader && styles.entityIdColumnWithIcon, compactHeader && dotsBelow && styles.entityIdColumnWrapped]}>
                   <StepDotsBelowContext.Provider value={setDotsBelow}>{idLines}</StepDotsBelowContext.Provider>
                 </View>
               </>
@@ -424,7 +449,7 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
 
           {/* Step circles with connectors */}
           {/* The last circle ends on the page margin (space.lg: the container's padding and the row's), as the cards below */}
-          <View style={[styles.stepsRow, !!entityIcon && styles.stepsRowBesideIcon, dotsBelow && styles.stepsRowBelow]} testID="step-header-dots">
+          <View style={[styles.stepsRow, compactHeader && styles.stepsRowBesideIcon, dotsBelow && styles.stepsRowBelow]} testID="step-header-dots">
             {steps.map((step, index) => (
               <React.Fragment key={index}>
                 {renderStepCircle(step, index, getStepState(index))}
@@ -442,14 +467,14 @@ export const GenericStepIndicatorHeader: React.FC<GenericStepIndicatorHeaderProp
         </View>
 
         {/* Current step name (phones show only this one) */}
-        {current && !entityIcon && (
+        {current && !compactHeader && (
           <Text style={styles.currentStepText} numberOfLines={2}>
             {tr('components.steps.currentStep', { step: currentStep, total: steps.length, name: current.label })}
           </Text>
         )}
 
         {/* Progress */}
-        {!entityIcon && (
+        {!compactHeader && (
           <View
             style={styles.progressBarBackground}
             accessible={true}
@@ -482,6 +507,9 @@ const makeStyles = (t: ThemeTokens) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border.divider,
   },
+  containerWithIcon: {
+    paddingBottom: space.none,
+  },
   headerRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -492,12 +520,21 @@ const makeStyles = (t: ThemeTokens) => ({
   headerRowWrap: {
     flexWrap: 'wrap' as const,
   },
+  headerRowWrappedIcon: {
+    paddingBottom: space.sm,
+  },
   cancelButton: {
     width: touchTarget,
     height: touchTarget,
     borderRadius: radius.pill,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
+  },
+  cancelButtonWithIcon: {
+    marginVertical: space.sm,
+  },
+  cancelButtonWrapped: {
+    marginTop: space.xs,
   },
   cancelButtonPressed: {
     backgroundColor: t.surface.cardPressed,
@@ -514,22 +551,52 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.headline,
     color: t.text.primary,
   },
-  // The margins are tight so that a GRN's number and date fit beside three step dots (font scale 1.3, 411 dp).
+  // Tight horizontal margins keep the number and date readable beside the step dots on narrow phones.
   entityTextRow: {
     flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    columnGap: space.sm,
+    marginLeft: space.xs,
+    marginRight: space.sm,
+  },
+  entityTextRowWrapped: {
     alignItems: 'flex-start' as const,
-    columnGap: space.xs,
-    marginLeft: 0,
   },
   entityIconBox: {
-    height: touchTarget,
-    alignItems: 'flex-start' as const,
+    width: layout.avatar.sm,
+    height: layout.avatar.sm,
+    borderRadius: radius.button,
+    backgroundColor: t.brand.subtle,
+    alignItems: 'center' as const,
     justifyContent: 'center' as const,
+  },
+  entityIconBoxWrapped: {
+    marginTop: space.sm,
+  },
+  entityTextBadge: {
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+    borderRadius: radius.button,
+    backgroundColor: t.brand.subtle,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  entityBadgeLabel: {
+    ...typography.footnote,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.tint,
   },
   entityIdColumn: {
     flex: 1,
     minHeight: touchTarget,
     justifyContent: 'center' as const,
+  },
+  entityIdColumnWithIcon: {
+    minHeight: undefined,
+    paddingVertical: space.sm,
+  },
+  entityIdColumnWrapped: {
+    paddingBottom: space.xs,
   },
   entityIdText: {
     ...typography.footnote,

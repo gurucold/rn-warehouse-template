@@ -16,7 +16,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
-import { formatDate, formatSpokenDate, formatCount, formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatDate, formatSpokenDate, formatCount, formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
@@ -249,6 +249,8 @@ export interface DispatchLine {
   item_name?: string | null;
   disp_qty: number;
   weight?: number | null;
+  /** Whether the item tracks weight; false hides the weight (WH-605). Absent: as before. */
+  track_weight?: boolean;
   package_mark?: string | null;
   rack?: string | null;
   gr_no?: string | null;
@@ -271,7 +273,7 @@ const GRN_WIDTH = 56;
 const QTY_WIDTH = 36;
 
 /** Whole kilograms of one bag, as the column shows them. */
-const kgEachOf = (item: DispatchLine) => Math.round(Number(item.weight) || 0);
+const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
 /** "RV15001/5": the GRN number and what was received; just the number when the backend sent no received quantity. */
 const grnText = (item: DispatchLine) =>
   item.grn_qty === null || item.grn_qty === undefined ? (item.gr_no ?? '') : `${item.gr_no ?? ''}/${formatNumber(item.grn_qty)}`;

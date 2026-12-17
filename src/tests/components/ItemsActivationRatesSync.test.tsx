@@ -479,7 +479,7 @@ describe('WH-512 ItemPage after-write rates sync', () => {
     expect(reloadSpy).toHaveBeenCalledWith({
       afterWrite: true,
       activeChange: {
-        item: { id: 'i1', name: 'Dry Red Chillies', packaging: 'Bag', description: 'Whole' },
+        item: { id: 'i1', name: 'Dry Red Chillies', packaging: 'Bag', description: 'Whole', track_weight: true },
         active: false,
         rateSource: undefined,
       },
@@ -498,7 +498,7 @@ describe('WH-512 ItemPage after-write rates sync', () => {
     expect(reloadSpy).toHaveBeenLastCalledWith({
       afterWrite: true,
       activeChange: {
-        item: { id: 'i1', name: 'Dry Red Chillies', packaging: 'Bag', description: 'Whole' },
+        item: { id: 'i1', name: 'Dry Red Chillies', packaging: 'Bag', description: 'Whole', track_weight: true },
         active: true,
         rateSource: 'standard',
       },
@@ -522,7 +522,7 @@ describe('WH-512 ItemPage after-write rates sync', () => {
     expect(reloadSpy).toHaveBeenCalledWith({
       afterWrite: true,
       activeChange: {
-        item: { id: 'i1', name: 'Dry Red Chillies', packaging: 'Bag', description: '' },
+        item: { id: 'i1', name: 'Dry Red Chillies', packaging: 'Bag', description: '', track_weight: true },
         active: true,
         rateSource: undefined,
       },

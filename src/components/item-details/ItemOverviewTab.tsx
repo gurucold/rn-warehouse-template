@@ -12,11 +12,17 @@ import { useThemedStyles } from '@/hooks/useTheme';
 import type { Item } from '@/types/item.types';
 import { layout, space, type ThemeTokens } from '@/theme/tokens';
 import { t as tr } from '@/i18n';
+import { backendHasFeature } from '@/config/backendFeatures';
+import { packageUnit } from '@/utils/packagingWord';
 import { ItemGstTreatment } from '@/features/gst/ItemGstTreatment';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
 
-type Row = { label: string; value: string | undefined | null };
+interface Row {
+  label: string;
+  value: string | undefined | null;
+  testID?: string;
+}
 
 interface ItemOverviewTabProps {
   item: Item;
@@ -32,9 +38,22 @@ export function ItemOverviewTab({ item, busy, onToggleActive, onDelete }: ItemOv
   const needsConnection = useNeedsConnectionV3();
   const toggleLabel = tr(item.active ? 'items.list.deactivateItem' : 'items.page.activate');
 
+  const supportsTrackWeight = backendHasFeature('itemTrackWeight');
   const rows: Row[] = [
     { label: tr('items.form.itemName'), value: item.name },
     { label: tr('common.packaging'), value: item.packaging },
+    ...(supportsTrackWeight
+      ? [
+          {
+            label: tr('items.page.pricingBasis'),
+            value:
+              item.track_weight === false
+                ? tr('items.page.basisFlat', { unit: packageUnit(item.packaging) })
+                : tr('items.page.basisWeight'),
+            testID: 'item-pricing-basis',
+          },
+        ]
+      : []),
     { label: tr('items.form.description'), value: item.description },
   ].filter(row => !!row.value?.trim());
 
@@ -49,7 +68,13 @@ export function ItemOverviewTab({ item, busy, onToggleActive, onDelete }: ItemOv
           <SectionHeader title={tr('items.page.details')} />
           <View style={styles.cells}>
             {rows.map((row, index) => (
-              <KeyValueCell key={row.label} keyLabel={row.label} value={row.value as string} showDivider={index < rows.length - 1} />
+              <KeyValueCell
+                key={row.label}
+                keyLabel={row.label}
+                value={row.value ?? ''}
+                showDivider={index < rows.length - 1}
+                testID={row.testID}
+              />
             ))}
           </View>
         </View>

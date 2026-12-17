@@ -174,27 +174,30 @@ describe('a customer account with one business', () => {
   });
 });
 
+// WH-594: an account with no linked customer is not sent through "Create order" and a failed connection message: the
+// Orders tab says so ("No customer linked") and has no Create order button, so there is no chooser to open.
 describe('a customer account with no business on the phone', () => {
-  it('is told that no business is linked when the facility lists none', async () => {
-    mockReadOwnBusinesses.mockResolvedValue([]);
-    await renderList(customerWith());
-    await tapCreateOrder();
-    expect(mockReadOwnBusinesses).toHaveBeenCalledTimes(1);
-    for (const text of ['No business linked', 'No business is linked to your account. Ask your facility to link one.']) has(text);
+  const expectNoCustomerLinked = () => {
+    expect(screen.getByTestId('list-no-customer')).toBeOnTheScreen();
+    for (const text of ['No customer linked', 'No customer is linked to your account. Ask your facility to link one.']) has(text);
+    lacks(/Couldn't load orders|Check your connection/);
+    expect(screen.queryByRole('button', { name: 'Create order' })).not.toBeOnTheScreen();
+    expect(getOrdersList).not.toHaveBeenCalled();
+    expect(mockReadOwnBusinesses).not.toHaveBeenCalled();
     expect(businessRows(true)).toHaveLength(0);
     expect(push).not.toHaveBeenCalled();
     expect(snackbars()).toHaveLength(0);
     expect(mockSearchSheet.open).not.toHaveBeenCalled();
+  };
+
+  it('is told that no customer is linked when the account has none', async () => {
+    await renderList(customerWith());
+    expectNoCustomerLinked();
   });
 
-  it('still chooses when the facility does list businesses: the phone holding none is not proof', async () => {
-    // A sign-in whose lookup failed stores a profile with no list of customers.
+  it('is told the same when the sign-in stored no list of customers (a failed lookup)', async () => {
     await renderList({ id: 'profile-fictional', role: 'customer', name: 'Fictional Grower' });
-    await tapCreateOrder();
-    expect(businessRows()).toHaveLength(2);
-    lacks('No business linked');
-    await user.press(businessRows()[0]);
-    expect(push).toHaveBeenCalledWith('/orders/business-amber');
+    expectNoCustomerLinked();
   });
 });
 

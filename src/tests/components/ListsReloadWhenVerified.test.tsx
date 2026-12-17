@@ -190,6 +190,7 @@ describe.each(LISTS)('$name', ({ element, rpc, errorTitle, answer, spy, role }) 
   let asked: jest.Mock;
   beforeEach(() => {
     mockState.auth.userProfile.role = role ?? 'admin';
+    (mockState.auth.userProfile as Record<string, unknown>).assignedCustomers = role === 'customer' ? [{ id: 'customer-fictional-1', name: CUSTOMER }] : [];
     answers = { [rpc]: answer };
     asked = spy();
   });

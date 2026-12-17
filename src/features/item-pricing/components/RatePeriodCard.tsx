@@ -25,6 +25,8 @@ export interface RatePeriodCardProps {
   actions?: RateStripAction[];
   /** The item's packaging (Bag, Box, Crate): the rate and the labour are per bag, box or crate. */
   packaging?: string | null;
+  /** Whether the item tracks weight by kg (WH-605; default true). */
+  trackWeight?: boolean;
   /** Under the figures, above the buttons (the strip of a rate that stops). */
   children?: React.ReactNode;
 }
@@ -43,7 +45,7 @@ const makeStyles = (th: ThemeTokens) => ({
   actions: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, gap: space.sm },
 });
 
-export function RatePeriodCard({ period, tags, actions, packaging, children }: RatePeriodCardProps) {
+export function RatePeriodCard({ period, tags, actions, packaging, trackWeight = true, children }: RatePeriodCardProps) {
   const styles = useThemedStyles(makeStyles);
   const { fontScale } = useWindowDimensions();
   const stackedLayout = fontScale >= 1.3 ? 'stacked' : 'inline';
@@ -71,7 +73,7 @@ export function RatePeriodCard({ period, tags, actions, packaging, children }: R
         <Text style={styles.days}>{days}</Text>
       </View>
       <Text style={styles.unit}>{unitText(priceType, packaging)}</Text>
-      <BandList bands={rows} priceType={priceType} tags={tags} />
+      <BandList bands={rows} priceType={priceType} tags={tags} trackWeight={trackWeight} packaging={packaging} />
       <View>
         {oneTime || !sameLabour ? null : (
           <KeyValueCell layout={stackedLayout} keyLabel={t('pricing.item.labour')} value={labourText(money(rows[0].labour_rate), packaging)} showDivider={sameTax} />

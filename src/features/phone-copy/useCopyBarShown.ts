@@ -1,9 +1,8 @@
 /**
  * Whether the phone copy's status bar is drawn, and so what top inset the screens below it get (WH-438, Design
- * offline-capture.md 1.9; before it WH-306, 9.1). The bar is quiet when all is well: it shows only for what the person
- * should know (offline, a failed or slow update, a first load, an unsent or held entry, the critical states), says
- * "Up to date" for 4 s after a change for the better, and then goes. A customer account's bar is drawn only before its
- * first load is done.
+ * offline-capture.md 1.9; WH-593, Part 16). The bar is quiet when all is well: it shows only for what the person should
+ * know (offline, a failed or slow update, a first load, an unsent or held entry, the critical states), says "Up to date"
+ * for 4 s after a change for the better, and then goes — identically for staff/admin and customer accounts.
  *
  * The decision is made here and nowhere else: `useCopyBarShown` is what the root reads for the screens' inset and for
  * mounting the bar; `useCopyBarDisplay` is what the bar reads for what to draw. `useCopyBarGate` is the one driver
@@ -14,7 +13,6 @@ import { useEffect, useRef } from 'react';
 import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { useCopyFeatureOn } from '@/hooks/usePhoneCopyStatus';
 import { useUnsentSummary } from '@/features/unsent/unsentStore';
-import { useAppSelector } from '@/store/hooks';
 import { motion } from '@/theme/tokens';
 import { resolveBarContent } from './barContent';
 import { resetBarGate, updateBarGate, type BarGate } from './copyBarGate';
@@ -49,9 +47,8 @@ export interface CopyBarModel {
 
 export function useCopyBarModel(): CopyBarModel {
   const on = useCopyFeatureOn();
-  const customer = useAppSelector(state => state.auth.userProfile?.role === 'customer');
   const { snapshot, view, gate, pending, awaitingOpen, openFailed, openShown } = useCopyBarView();
-  const need = deriveBarNeed({ customer, pending, openShown, phase: snapshot.phase, view, slowUpdate: gate.slowUpdate });
+  const need = deriveBarNeed({ pending, openShown, view, slowUpdate: gate.slowUpdate });
   const mode = on ? deriveBarMode(need, gate) : 'none';
   return { on, view, need, mode, gate, pending, awaitingOpen, openFailed, openRetrying: snapshot.openRetrying === true };
 }

@@ -11,14 +11,14 @@
  * This file imports nothing, so the route guard can read it in every test.
  */
 
-export type CentralUser = {
+export interface CentralUser {
   /** The central user id (`sub`), stable for the life of the account. */
   id: string;
   /** `91` and ten digits, as the service answers. */
   phoneNumber: string;
   name: string | null;
   createdAt: string;
-};
+}
 
 /** `unknown` until the stored session has been read at start. */
 export type CentralStatus = 'unknown' | 'signedOut' | 'signedIn';
@@ -73,15 +73,15 @@ export type OpenOutcome =
   | { kind: 'sms_offer' }
   | { kind: 'failed'; reason: OpenFailureReason; message: string; retryAfterSeconds?: number; appTooOld?: { minimum: string; current: string; updateUrl?: string } };
 
-export type PendingLink = {
+export interface PendingLink {
   origin: string;
   /** The facility's name, for the heading of the code step. */
   name: string;
   /** The central phone number the facility sent its code to. */
   phoneNumber: string;
-};
+}
 
-export type CentralState = {
+export interface CentralState {
   status: CentralStatus;
   user: CentralUser | null;
   /** The number a central code was sent to, between the two sign-in steps. */
@@ -102,7 +102,14 @@ export type CentralState = {
   autoOpenSpent: boolean;
   /** The facility "Sign in again" left selected after it removed the central sign-in (WH-366): opened once after the next central sign-in. */
   reopenOrigin: string | null;
-};
+  /**
+   * The facility currently being entered (WH-599): holds the cold-storage
+   * splash continuously across the navigation tree rebuild (`app/_layout.tsx`
+   * -> `RouteGuard` -> `TabsLayout`) until `TabsLayout` settles, or is cleared
+   * immediately when the open fails or is left.
+   */
+  enteringFacility: { name: string; startedAt: number } | null;
+}
 
 const initial: CentralState = {
   status: 'unknown',
@@ -116,6 +123,7 @@ const initial: CentralState = {
   pendingLink: null,
   autoOpenSpent: false,
   reopenOrigin: null,
+  enteringFacility: null,
 };
 
 let state: CentralState = initial;
@@ -142,7 +150,12 @@ export const getCentralIdentityGeneration = (): number => identityGeneration;
 export function setCentralState(patch: Partial<CentralState>): void {
   const before = state;
   state = { ...state, ...patch };
-  if (state.status !== before.status || state.user?.id !== before.user?.id) identityGeneration += 1;
+  if (state.status !== before.status || state.user?.id !== before.user?.id) {
+    identityGeneration += 1;
+    if (patch.enteringFacility === undefined) {
+      state = { ...state, enteringFacility: null };
+    }
+  }
   for (const listener of [...listeners]) listener();
 }
 

@@ -24,7 +24,7 @@ jest.mock('@/store', () => ({ store: { dispatch: jest.fn() } }));
 jest.mock('@/features/filters/configs', () => ({ ...jest.requireActual('@/features/filters/configs/order'), FILTER_CONFIGS: {} }));
 let mockState = {
   theme: { preference: 'light', brand: 'orange' },
-  auth: { userProfile: { role: 'admin', name: 'Fictional Administrator' } },
+  auth: { userProfile: { role: 'admin', name: 'Fictional Administrator', assignedCustomerIds: [] as string[] } },
   listFilters: { lists: {} },
 };
 jest.mock('@/store/hooks', () => ({
@@ -111,7 +111,7 @@ describe.each(BRANDS.flatMap(brand => (['light', 'dark'] as Mode[]).map(mode => 
 );
 
 it('lists only orders with lines, with no section headers for warehouse roles and count badge from total_count', async () => {
-  mockState = { ...mockState, auth: { userProfile: { role: 'admin', name: 'Fictional Administrator' } } };
+  mockState = { ...mockState, auth: { userProfile: { role: 'admin', name: 'Fictional Administrator', assignedCustomerIds: [] as string[] } } };
   const getOrdersList = jest.mocked(OrderService.getOrdersList);
   getOrdersList.mockReset();
   const withLines = page(0, 2);
@@ -125,7 +125,7 @@ it('lists only orders with lines, with no section headers for warehouse roles an
 });
 
 it('lists only orders with lines, under one heading for customers: no "Empty orders" section', async () => {
-  mockState = { ...mockState, auth: { userProfile: { role: 'customer', name: 'Fictional Customer' } } };
+  mockState = { ...mockState, auth: { userProfile: { role: 'customer', name: 'Fictional Customer', assignedCustomerIds: ['fictional-customer'] } } };
   const getOrdersList = jest.mocked(OrderService.getOrdersList);
   getOrdersList.mockReset();
   const withLines = page(0, 2);

@@ -15,13 +15,14 @@ import {
   getPendingEnrollmentToken,
   signOutPendingEnrollment,
 } from '@/config/supabaseConfig';
+import type { FacilityContact } from '@/config/facilityContact';
+import { FacilityContactBlock } from '@/features/facility-contact/FacilityContactBlock';
 import { getActiveOperatorServer } from '@/config/operatorServer';
 import { isCentralLoginConfigured } from '@/config/envConfig';
 import { setCentralState } from '@/config/centralState';
 import { returnToMyFacilities } from '@/navigation/myFacilities';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
-  fontWeight,
   iconSize,
   layout,
   radius,
@@ -45,12 +46,14 @@ const STATUS_VIEW: Record<EnrollmentStatus, { kind: StatusKind; icon: IconName; 
 
 export default function PendingEnrollmentScreen() {
   const [status, setStatus] = useState<EnrollmentStatus>('pending');
+  const [contact, setContact] = useState<FacilityContact | null>(null);
   const [loading, setLoading] = useState(true);
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const facility = getActiveOperatorServer();
-  const facilityName = facility?.companyName || tr('auth.enrollment.theFacility');
+  const facilityName =
+    [facility?.companyName].map((part) => part?.trim()).find(Boolean) ?? tr('auth.enrollment.theFacility');
   const facilityHost = facility ? facility.origin.replace(/^https:\/\//, '') : '';
 
   const refresh = useCallback(async () => {
@@ -59,7 +62,9 @@ export default function PendingEnrollmentScreen() {
     setLoading(false);
     if (result.success) {
       setStatus(result.status);
+      setContact(result.status === 'approved' ? null : (result.contact ?? null));
     } else {
+      setContact(null);
       showAlert(tr('auth.enrollment.couldNotCheckTitle'), tr('common.checkConnection'));
     }
   }, []);
@@ -133,6 +138,9 @@ export default function PendingEnrollmentScreen() {
 
           {/* What happens next */}
           <Text style={styles.message}>{message}</Text>
+          {!loading && status !== 'approved' && contact ? (
+            <FacilityContactBlock variant="pending" contact={contact} />
+          ) : null}
 
           {loading ? (
             <ActivityIndicator color={t.brand.tint} accessibilityLabel={tr('auth.enrollment.checking')} />

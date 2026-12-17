@@ -29,9 +29,7 @@ import type { useListFilters } from '@/features/filters/useListFilters';
 import type { ReportQuery } from '@/features/reports/useReportQuery';
 import { useCopyOffline } from '@/features/phone-copy/useCopyOffline';
 import { getBarGate, subscribeBarGate } from '@/features/phone-copy/copyBarGate';
-import { CustomerAgeStrip } from '@/features/phone-copy/components/CustomerAgeStrip';
 import { ScreenNeedsConnection } from '@/features/phone-copy/components/ScreenNeedsConnection';
-import { useHideListTime } from '@/features/phone-copy/useCustomerAge';
 import { useNeedsConnection, useNeedsConnectionV3 } from '@/features/phone-copy/useNeedsConnection';
 import { usePhoneCopyStatus } from '@/hooks/usePhoneCopyStatus';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -134,11 +132,6 @@ interface ReportScaffoldBaseProps<T> {
   periodChip?: { label: string; accessibilityLabel: string };
   /** Kept answers (WH-305): how old the figures are, the first thing under the header (Design offline-capture.md 8.1). */
   ageLine?: React.ReactNode;
-  /**
-   * Money screens (Statement, Customer activity) show their own kept-answer age (`money.asOf*`, WH-305 / Design 9.7 DQ2 &
-   * DQ4), never `CustomerAgeStrip`.
-   */
-  hideCustomerAgeStrip?: boolean;
 }
 
 /** The search, filters, sort and period, and what the rows are for "No GRNs match ...": the noun is needed only with filters. */
@@ -214,7 +207,6 @@ function ReportScaffoldInner<T>({
   notHere,
   periodChip,
   ageLine,
-  hideCustomerAgeStrip = false,
 }: ReportScaffoldProps<T>) {
   const t = useTokens();
   const phoneNeedsConnection = useNeedsConnectionV3();
@@ -222,14 +214,12 @@ function ReportScaffoldInner<T>({
   // temperature report keep today's rule, a copy of format 3 or newer.
   const phoneOffline = useNeedsConnection();
   const serverOnlyOffline = Boolean(needsConnectionId) && (serverOnly ? phoneOffline : phoneNeedsConnection);
-  const hideListTime = useHideListTime();
-  const showCustomerAge = !needsConnectionId && !hideCustomerAgeStrip;
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { phase, error, retry, refresh, isRefreshing, isFetching } = query;
-  // Customer accounts and money screens carry their own age banner, and warehouse copy-backed reports hide their
-  // status-line time whenever OfflineStatusBar is already showing a time (offline, failed sync, or slow update);
-  // online when the bar is quiet, query.updatedAt still renders "Last updated {time}" (WH-502).
+  // WH-593: customer accounts share OfflineStatusBar + barShowsTime with warehouse roles; money screens still carry ageLine.
+  // Copy-backed reports hide their status-line time whenever OfflineStatusBar is already showing a time (offline, failed
+  // sync, or slow update); online when the bar is quiet, query.updatedAt still renders "Last updated {time}" (WH-502).
   const fromPhoneCopy = Boolean(query.fromPhoneCopy);
   const offline = useCopyOffline();
   const copySnapshot = usePhoneCopyStatus();
@@ -241,7 +231,7 @@ function ReportScaffoldInner<T>({
     !copySnapshot.storageLow &&
     copySnapshot.asOf !== null &&
     (offline || (!copySnapshot.current && (copySnapshot.lastRunFailed || barGate.slowUpdate)));
-  const updatedAt = barShowsTime || Boolean(ageLine) || (showCustomerAge && hideListTime) ? undefined : query.updatedAt;
+  const updatedAt = barShowsTime || Boolean(ageLine) ? undefined : query.updatedAt;
   // Hide Share PDF once loaded with 0 rows; while loading keep actions as today (WH-502).
   const visibleActions = useMemo(
     () => (phase !== 'loading' && rows.length === 0 ? actions?.filter(action => !action.isExport) : actions),
@@ -272,7 +262,6 @@ function ReportScaffoldInner<T>({
   const head = (
     <>
       <ReportHeader title={title} subtitle={subtitle} onBack={onBack} actions={headerActions} onRefresh={pullable ? pull : undefined} />
-      {showCustomerAge ? <CustomerAgeStrip /> : null}
       {sharingNeedsConnection ? (
         <Text style={styles.needsConnection} testID={reportId ? `${reportId}-header-needs-connection` : undefined}>
           {tr('reports.shared.reportActionsNeedConnection')}

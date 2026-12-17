@@ -89,6 +89,7 @@ export const RecentItemsService = {
         grnItems_rack?: string;
         weight?: number;
         grnItems_weight?: number;
+        track_weight?: boolean;
         grn_id?: string;
         grnItems_grId?: string;
         grn_details?: { gr_no?: string; date?: string };
@@ -127,6 +128,7 @@ export const RecentItemsService = {
           catalog: undefined,
           rack: dispatch.rack || dispatch.grnItems_rack || '',
           weight: dispatch.weight || dispatch.grnItems_weight || 0,
+          ...(typeof dispatch.track_weight === 'boolean' ? { track_weight: dispatch.track_weight } : {}),
           gr_id: dispatch.grn_id || dispatch.grnItems_grId || '',
           grn_number: dispatch.grn_details?.gr_no || dispatch.grnItems_grnNumber || '',
           grn_date: dispatch.grn_details?.date || dispatch.grnItems_grnDate || '',

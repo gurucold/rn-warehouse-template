@@ -16,6 +16,7 @@ import type {
 import { serverText } from '@/utils/serverText';
 import { rpcRefusal } from '@/utils/rpcRefusal';
 import { createLogger } from '@/utils/logger';
+import { trackWeightField } from '@/utils/trackWeight';
 
 const log = createLogger('dispatch');
 
@@ -367,6 +368,9 @@ export const getGRNDetailByNumber = async (
         packaging: item.packaging || item.itemDetails?.packaging || item.item_details?.packaging || '',
         rack: item.rack || '',
         weight: item.weight || 0,
+        ...trackWeightField('track_weight', item, 'track_weight'),
+        ...trackWeightField('track_weight', item, 'itemDetails', 'track_weight'),
+        ...trackWeightField('track_weight', item, 'item_details', 'track_weight'),
       }));
 
     console.log('[GRNDetailService] Loaded GRN detail:', {
@@ -453,6 +457,9 @@ export const getGRNDetailById = async (grnId: string, includeZeroStock = false):
         packaging: item.packaging || item.itemDetails?.packaging || item.item_details?.packaging || '',
         rack: item.rack || '',
         weight: item.weight || 0,
+        ...trackWeightField('track_weight', item, 'track_weight'),
+        ...trackWeightField('track_weight', item, 'itemDetails', 'track_weight'),
+        ...trackWeightField('track_weight', item, 'item_details', 'track_weight'),
       }));
 
     console.log('[GRNDetailService] Loaded GRN detail by ID:', {
@@ -547,6 +554,9 @@ export const getGRNItemsGroupedByItem = async (
         packaging: item.packaging || item.itemDetails?.packaging || '',
         rack: item.rack || '',
         weight: item.weight || 0,
+        ...trackWeightField('track_weight', item, 'track_weight'),
+        ...trackWeightField('track_weight', item, 'itemDetails', 'track_weight'),
+        ...trackWeightField('track_weight', item, 'item_details', 'track_weight'),
       };
 
       const existing = groupedMap.get(itemId);

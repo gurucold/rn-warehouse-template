@@ -247,24 +247,3 @@ function resetFeedTo(own: string[]) {
   seedKeptCustomerAccount(own);
   Object.assign(env.feed, { copy, startPosition, asOf });
 }
-
-describe('A1: customerAge (Design 9.2 and 9.7, contract 7.1)', () => {
-  const age = (a: { asOf: string; current: boolean; phoneDay: string }) =>
-    (require('@/features/phone-copy/customerAge') as { customerAge(a: unknown): string }).customerAge(a);
-
-  it('current wins whatever the day', () => {
-    expect(age({ asOf: '2026-11-25T05:12:00.000+00:00', current: true, phoneDay: '2026-11-25' })).toBe('current');
-  });
-  it('not current, the copy\'s own day: today', () => {
-    expect(age({ asOf: '2026-11-25T05:12:00.000+00:00', current: false, phoneDay: '2026-11-25' })).toBe('today');
-  });
-  it('not current, an earlier day: earlier', () => {
-    expect(age({ asOf: '2026-11-25T05:12:00.000+00:00', current: false, phoneDay: '2026-11-26' })).toBe('earlier');
-  });
-  it('the phone clock set back (its day before the copy\'s): earlier, never today', () => {
-    expect(age({ asOf: '2026-11-25T05:12:00.000+00:00', current: false, phoneDay: '2026-11-24' })).toBe('earlier');
-  });
-  it('the business day is the facility\'s (Asia/Kolkata): 20:00 UTC on the 25th is the 26th', () => {
-    expect(age({ asOf: '2026-11-25T20:00:00.000+00:00', current: false, phoneDay: '2026-11-26' })).toBe('today');
-  });
-});

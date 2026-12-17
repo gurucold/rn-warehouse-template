@@ -97,6 +97,7 @@ export interface ItemPickerRow {
   packaging: unknown;
   description: unknown;
   active: unknown;
+  track_weight?: unknown;
 }
 
 /**
@@ -122,6 +123,7 @@ export async function readItemSearch(q: CopyReader, search: string, activeOnly: 
       packaging: row.packaging ?? null,
       description: row.description ?? null,
       active: row.active ?? null,
+      ...(row.track_weight !== undefined ? { track_weight: row.track_weight } : {}),
     })),
     total_count: rows.length,
   };

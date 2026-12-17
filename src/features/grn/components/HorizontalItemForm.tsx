@@ -75,6 +75,7 @@ interface FoundItem {
     id: string;
     name: string;
     packaging?: string;
+    track_weight?: boolean;
 }
 
 /** Which part of the Rack line has its choices on the strip. The cursor is in the Rack input in every case. */
@@ -99,11 +100,20 @@ const FIELD_GAP = space.md;
  * (`rackWidth`). Worked out from the table above, so a width cannot change
  * without the offsets following it.
  */
-const scrollOffsetOf = (field: ItemFormFieldName, fontScale: number, rackWidth: number): number =>
-    FIELD_ORDER.slice(0, FIELD_ORDER.indexOf(field)).reduce(
-        (sum, name) => sum + (name === 'rack' ? Math.max(rackWidth, widthOf('rack', fontScale)) : widthOf(name, fontScale)) + FIELD_GAP,
-        0
-    );
+const scrollOffsetOf = (
+    field: ItemFormFieldName,
+    fontScale: number,
+    rackWidth: number,
+    tracksWeight = true
+): number => {
+    const order = tracksWeight ? FIELD_ORDER : FIELD_ORDER.filter((name) => name !== 'weight');
+    return order
+        .slice(0, order.indexOf(field))
+        .reduce(
+            (sum, name) => sum + (name === 'rack' ? Math.max(rackWidth, widthOf('rack', fontScale)) : widthOf(name, fontScale)) + FIELD_GAP,
+            0
+        );
+};
 
 /**
  * How long `focusField` waits before it gives a field the cursor. The items
@@ -142,6 +152,7 @@ export interface ItemFormData {
     package_mark: string;
     trl_images: GRNImageData[];
     errors: Record<string, string>;
+    track_weight?: boolean;
 }
 
 // Ref handle exposed to parent
@@ -171,6 +182,7 @@ export interface HorizontalItemFormRef {
 interface HorizontalItemFormProps {
     currentItem: ItemFormData;
     onFieldChange: (field: keyof ItemFormData, value: string) => void;
+    onSelectItem?: (item: { id: string; name: string; packaging: string; track_weight: boolean } | null) => void;
 
     onImagePick: () => void;
     onImageRemove: (imageId: string) => void;
@@ -208,6 +220,8 @@ interface HorizontalItemFormProps {
      * the strip is drawn at the bottom of the form.
      */
     stripSlot?: RefObject<KeyboardStripSlotHandle | null>;
+    /** Focuses the Item search field once on mount unless locked/blocked or cancelled. */
+    autoFocusItem?: boolean;
 }
 
 export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalItemFormProps>(
@@ -215,6 +229,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const {
             currentItem,
             onFieldChange,
+            onSelectItem,
             onImagePick,
             onImageRemove,
             onSaveItem,
@@ -233,6 +248,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             editingItemNumber,
             savedItemsCount,
             stripSlot,
+            autoFocusItem = false,
         } = props;
 
         const styles = useThemedStyles(makeStyles);
@@ -245,10 +261,14 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const [addItemOpen, setAddItemOpen] = useState(false);
         const [addItemName, setAddItemName] = useState('');
 
+        const tracksWeight = currentItem.track_weight !== false;
         const { fontScale } = useWindowDimensions();
         // The width the Rack column took (it is as wide as its longest chip line).
         const [rackWidth, setRackWidth] = useState(0);
-        const offsetOf = useCallback((field: ItemFormFieldName) => scrollOffsetOf(field, fontScale, rackWidth), [fontScale, rackWidth]);
+        const offsetOf = useCallback(
+            (field: ItemFormFieldName) => scrollOffsetOf(field, fontScale, rackWidth, tracksWeight),
+            [fontScale, rackWidth, tracksWeight]
+        );
         const scrollRef = useRef<ScrollViewRef>(null);
         const qtyInputRef = useRef<TextInputRef>(null);
         const weightInputRef = useRef<TextInputRef>(null);
@@ -256,6 +276,52 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const packageMarkInputRef = useRef<TextInputRef>(null);
         const itemInputRef = useRef<RemoteAutocompleteInputHandle>(null);
         const requiredErrorsRef = useRef<() => Record<string, string>>(() => ({}));
+        const initialFocusCancelledRef = useRef(false);
+        const canAutoFocusItem = Boolean(autoFocusItem && !blockedNotice && !isItemLocked);
+        const canAutoFocusItemRef = useRef(canAutoFocusItem);
+        const initialFocusFrameRef = useRef<number | null>(null);
+        const initialFocusTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+        const cancelInitialFocus = useCallback(() => {
+            initialFocusCancelledRef.current = true;
+            if (initialFocusFrameRef.current !== null) {
+                cancelAnimationFrame(initialFocusFrameRef.current);
+                initialFocusFrameRef.current = null;
+            }
+            for (const timer of initialFocusTimersRef.current) {
+                clearTimeout(timer);
+            }
+            initialFocusTimersRef.current = [];
+        }, []);
+
+        useEffect(() => {
+            canAutoFocusItemRef.current = canAutoFocusItem;
+            if (!canAutoFocusItem) {
+                cancelInitialFocus();
+            }
+        }, [canAutoFocusItem, cancelInitialFocus]);
+
+        useEffect(() => {
+            if (!canAutoFocusItemRef.current) return cancelInitialFocus;
+            const tryFocus = () => {
+                if (
+                    canAutoFocusItemRef.current &&
+                    !initialFocusCancelledRef.current &&
+                    !itemInputRef.current?.isFocused()
+                ) {
+                    itemInputRef.current?.focus();
+                }
+            };
+            // Grab first responder synchronously so an open Step 1 keyboard stays up with zero bounce.
+            itemInputRef.current?.focus();
+            initialFocusFrameRef.current = requestAnimationFrame(() => {
+                initialFocusFrameRef.current = null;
+                tryFocus();
+            });
+            const delays = Platform.OS === 'ios' ? [150, 350] : [50, 150];
+            initialFocusTimersRef.current = delays.map((ms) => setTimeout(tryFocus, ms));
+            return cancelInitialFocus;
+        }, [cancelInitialFocus]);
 
         // Scroll to keep focused field visible
         const scrollToField = useCallback((offset: number) => {
@@ -265,6 +331,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         // Expose methods to parent via ref
         useImperativeHandle(ref, () => ({
             focusField: (field) => {
+                cancelInitialFocus();
                 const inputRef = { item: itemInputRef, qty: qtyInputRef, weight: weightInputRef, rack: rackInputRef, package_mark: packageMarkInputRef }[field];
                 // A field keeps the cursor while a dialog is open over it, so to
                 // React Native it is still the focused field, and focus() on the
@@ -279,16 +346,17 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                 scrollToField(offsetOf(field));
             },
             startNextLine: () => {
+                cancelInitialFocus();
                 scrollRef.current?.scrollTo({ x: 0, animated: true });
                 itemInputRef.current?.focus();
             },
             requiredErrors: () => requiredErrorsRef.current(),
-        }), [scrollToField, offsetOf]);
+        }), [scrollToField, offsetOf, cancelInitialFocus]);
 
         // Focus chain for keyboard navigation
         const focusNext = useCallback((current: 'qty' | 'weight' | 'rack' | 'package_mark') => {
             const chain = {
-                qty: weightInputRef,
+                qty: tracksWeight ? weightInputRef : rackInputRef,
                 weight: rackInputRef,
                 rack: packageMarkInputRef,
                 package_mark: null, // Last field
@@ -300,7 +368,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                 // Save on last field submit
                 onSaveItem();
             }
-        }, [isValid, onSaveItem]);
+        }, [isValid, onSaveItem, tracksWeight]);
 
 
 
@@ -361,12 +429,18 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         useEffect(() => {
             requiredErrorsRef.current = () => {
                 const errors: Record<string, string> = {};
+                const qtyText = String(currentItem.qty ?? '').trim();
+                if (!isQtyLocked && qtyText === '') {
+                    errors.qty = tr('grn.validation.quantityRequired');
+                }
                 // A locked weight cannot be changed here, so it is not asked for. Only a blank or a zero weight is
                 // "required"; a negative, a decimal or text gets the schema's own message.
-                const weightText = String(currentItem.weight ?? '').trim();
-                const weightMissing = weightText === '' || parseReceiptWeight(weightText) === 0 || Number(weightText) === 0;
-                if (!isWeightLocked && weightMissing) {
-                    errors.weight = tr('validation.required', { field: tr('common.weightEach') });
+                if (tracksWeight && !isWeightLocked) {
+                    const weightText = String(currentItem.weight ?? '').trim();
+                    const weightMissing = weightText === '' || parseReceiptWeight(weightText) === 0 || Number(weightText) === 0;
+                    if (weightMissing) {
+                        errors.weight = tr('validation.required', { field: tr('common.weightEach') });
+                    }
                 }
                 const missing: 'floor' | 'chamber' | null =
                     hasFloor && !selectedFloor ? 'floor' : hasChamber && !selectedChamber ? 'chamber' : null;
@@ -402,11 +476,12 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
 
         // A tap on the Floor or Chamber part shows its choices; the cursor is in the Rack input.
         const showRackPart = useCallback((part: RackPart) => {
+            cancelInitialFocus();
             setRackPart(part);
             if (rackInputRef.current?.isFocused()) return;
             pendingRackPart.current = part;
             rackInputRef.current?.focus();
-        }, []);
+        }, [cancelInitialFocus]);
 
         // The part whose choices are on the strip while the cursor is in Rack: Floor, or Chamber where there is no Floor.
         const stripPart: 'floor' | 'chamber' | null =
@@ -479,7 +554,8 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         );
 
         // What the keyboard strip shows (Design 2.2): the matching items while Item has the cursor and something is
-        // typed, the Floor or Chamber buttons while Rack has it, else nothing. A locked field has no strip.
+        // typed, a "Next" button while Quantity or Weight each has focus, the Floor or Chamber buttons while Rack has
+        // it, else nothing. A locked field has no strip.
         let stripContent: ReactNode = null;
         if (!blockedNotice && itemStrip.active && !isItemLocked) {
             stripContent = (
@@ -569,6 +645,28 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 <Icon name="chevron-right" size={iconSize.sm} color={t.brand.onFill} />
                             </Pressable>
                         </View>
+                    }
+                />
+            );
+        } else if (
+            !blockedNotice &&
+            ((focusedField === 'qty' && !isQtyLocked) || (focusedField === 'weight' && !isWeightLocked))
+        ) {
+            const currentField = focusedField;
+            stripContent = (
+                <KeyboardStrip
+                    testID="grn-keyboard-strip"
+                    trailing={
+                        <Pressable
+                            style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
+                            onPress={() => focusNext(currentField)}
+                            accessibilityRole="button"
+                            accessibilityLabel={tr('common.next')}
+                            testID="grn-strip-next"
+                        >
+                            <Text style={styles.stripNextText}>{tr('common.next')}</Text>
+                            <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
+                        </Pressable>
                     }
                 />
             );
@@ -731,8 +829,12 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             // the earlier item while the field shows other text.
                             onTextChange={(text) => {
                                 if (currentItem.item_table_id) {
-                                    onFieldChange('item_table_id', '');
-                                    onFieldChange('packaging', '');
+                                    if (onSelectItem) {
+                                        onSelectItem(null);
+                                    } else {
+                                        onFieldChange('item_table_id', '');
+                                        onFieldChange('packaging', '');
+                                    }
                                 }
                                 onFieldChange('item_name', text);
                             }}
@@ -741,9 +843,18 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             getItemAccessibilityLabel={(item) => tr('grn.item.selectItemLabel', { name: itemWithPackaging(item.name, item.packaging) })}
                             onSelect={(item) => {
                                 if (item) {
-                                    onFieldChange('item_table_id', item.id);
-                                    onFieldChange('item_name', item.name);
-                                    onFieldChange('packaging', item.packaging ?? '');
+                                    if (onSelectItem) {
+                                        onSelectItem({
+                                            id: item.id,
+                                            name: item.name,
+                                            packaging: item.packaging ?? '',
+                                            track_weight: item.track_weight !== false,
+                                        });
+                                    } else {
+                                        onFieldChange('item_table_id', item.id);
+                                        onFieldChange('item_name', item.name);
+                                        onFieldChange('packaging', item.packaging ?? '');
+                                    }
                                     // Focus Qty
                                     setTimeout(() => {
                                         qtyInputRef.current?.focus();
@@ -751,9 +862,13 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                     }, 100);
                                 } else {
                                     // Clear
-                                    onFieldChange('item_table_id', '');
-                                    onFieldChange('item_name', '');
-                                    onFieldChange('packaging', '');
+                                    if (onSelectItem) {
+                                        onSelectItem(null);
+                                    } else {
+                                        onFieldChange('item_table_id', '');
+                                        onFieldChange('item_name', '');
+                                        onFieldChange('packaging', '');
+                                    }
                                 }
                             }}
                             renderItem={(item) => (
@@ -810,10 +925,11 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
                                 {...NO_SUGGESTIONS}
-                                returnKeyType="next"
+                                returnKeyType={Platform.OS === 'ios' ? 'default' : 'next'}
                                 onSubmitEditing={() => focusNext('qty')}
                                 submitBehavior="submit"
                                 onFocus={() => {
+                                    cancelInitialFocus();
                                     if (isQtyLocked) {
                                         onQtyLockedPress?.();
                                         Keyboard.dismiss();
@@ -842,7 +958,8 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     </View>
 
                     {/* Field 3: Weight of one bag, box or crate */}
-                    <View style={[styles.fieldContainer, { width: widthOf('weight', fontScale) }]}>
+                    {tracksWeight && (
+                    <View testID="grn-weight-field" style={[styles.fieldContainer, { width: widthOf('weight', fontScale) }]}>
                         <View style={styles.labelRow}>
                             <Text style={styles.label}>{tr('common.weightEach')}<Text style={styles.required}> *</Text></Text>
                             {isWeightLocked && (
@@ -874,10 +991,11 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 placeholderTextColor={t.text.placeholder}
                                 keyboardType="numeric"
                                 {...NO_SUGGESTIONS}
-                                returnKeyType="next"
+                                returnKeyType={Platform.OS === 'ios' ? 'default' : 'next'}
                                 onSubmitEditing={() => focusNext('weight')}
                                 submitBehavior="submit"
                                 onFocus={() => {
+                                    cancelInitialFocus();
                                     setFocusedField('weight');
                                     scrollToField(offsetOf('weight'));
                                 }}
@@ -898,6 +1016,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                         </View>
                         {renderError(currentItem.errors.weight)}
                     </View>
+                    )}
 
                     {/* Field 4: Rack with Floor/Chamber Chips */}
                     <View style={[styles.fieldContainer, { minWidth: widthOf('rack', fontScale) }]} onLayout={(e) => setRackWidth(Math.round(e.nativeEvent.layout.width))}>
@@ -927,6 +1046,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 onSubmitEditing={() => focusNext('rack')}
                                 submitBehavior="submit"
                                 onFocus={() => {
+                                    cancelInitialFocus();
                                     setFocusedField('rack');
                                     // Arriving in Rack shows Floor, unless a tap on a part brought the cursor here.
                                     setRackPart(pendingRackPart.current ?? 'rack');
@@ -977,6 +1097,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             onSubmitEditing={() => focusNext('package_mark')}
                             submitBehavior="submit"
                             onFocus={() => {
+                                cancelInitialFocus();
                                 setFocusedField('package_mark');
                                 scrollToField(offsetOf('package_mark'));
                             }}
@@ -1062,9 +1183,18 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     onAdded={(item) => {
                         // The new item is chosen and its word filled; nothing else on the step or the GRN changes.
                         setAddItemOpen(false);
-                        onFieldChange('item_table_id', item.id);
-                        onFieldChange('item_name', item.name);
-                        onFieldChange('packaging', item.packaging);
+                        if (onSelectItem) {
+                            onSelectItem({
+                                id: item.id,
+                                name: item.name,
+                                packaging: item.packaging,
+                                track_weight: item.track_weight,
+                            });
+                        } else {
+                            onFieldChange('item_table_id', item.id);
+                            onFieldChange('item_name', item.name);
+                            onFieldChange('packaging', item.packaging);
+                        }
                         setTimeout(() => {
                             qtyInputRef.current?.focus();
                             scrollToField(offsetOf('qty'));
@@ -1403,6 +1533,24 @@ const makeStyles = (t: ThemeTokens) => ({
     stripMessage: {
         ...typography.footnote,
         color: t.text.secondary,
+    },
+    stripNext: {
+        flexDirection: 'row' as const,
+        minHeight: touchTarget,
+        minWidth: touchTarget,
+        paddingHorizontal: space.lg,
+        borderRadius: radius.button,
+        backgroundColor: t.brand.fill,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+    },
+    stripNextPressed: {
+        backgroundColor: t.brand.fillPressed,
+    },
+    stripNextText: {
+        ...typography.callout,
+        fontWeight: fontWeight.semibold,
+        color: t.brand.onFill,
     },
     addItemText: {
         color: t.brand.tint,

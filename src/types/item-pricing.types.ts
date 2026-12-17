@@ -10,6 +10,8 @@ export interface ItemStoragePrice {
   item_name: string;
   /** The item's packaging word (additive since migration 144). */
   item_packaging?: string | null;
+  /** Whether the item tracks weight by kg (WH-605; additive since migration 278). */
+  item_track_weight?: boolean;
   customer_id: string | null;
   customer_name: string | null;
   price_type: PriceType;
@@ -260,6 +262,8 @@ export interface ActiveItem {
   packaging: string | null;
   /** Shown in the Items list rows (the No rate filter lists these items from the rates cache). */
   description?: string | null;
+  /** Whether the item tracks weight by kg (WH-605; additive since migration 278). */
+  track_weight?: boolean;
 }
 
 // The facility's standard rate (backend migration 85): monthly tiers by weight that a new item gets.

@@ -26,7 +26,7 @@ import { lotsRule, seenRowIds, summaryLines } from '../editModel';
 import { laterDialogText } from '../laterRates';
 import { applicableRate, type ScopeView } from '../rateModel';
 import type { RateRights } from '../rateRights';
-import { bandText, dateText, money, rentRange, unitText } from '../rateText';
+import { bandOrFlatText, dateText, money, rentRange, unitText } from '../rateText';
 import { planScope } from '../scopePlan';
 import { useRateActions, type RateScope } from '../useRateActions';
 import { useRateEditor, type EditorView } from '../useRateEditor';
@@ -39,7 +39,7 @@ import type { RateSaveBarState } from './ScopeSaveBar';
 export type { RateSaveBarState } from './ScopeSaveBar';
 
 export interface ScopeRatesProps {
-  item: { id: string; name: string; packaging?: string | null };
+  item: { id: string; name: string; packaging?: string | null; track_weight?: boolean };
   /** The customer whose own rate this is. */
   customerId: string;
   customerName?: string;
@@ -78,7 +78,7 @@ interface BoxReport {
 }
 
 interface Shared {
-  item: { id: string; name: string; packaging?: string | null };
+  item: { id: string; name: string; packaging?: string | null; track_weight?: boolean };
   customerId: string;
   customerName?: string;
   rows: ItemStoragePrice[];
@@ -496,6 +496,7 @@ export function ScopeRates({
                 overlap={Boolean(scopeView.overlap)}
                 day={day}
                 packaging={item.packaging}
+                trackWeight={item.track_weight !== false}
               />
             </View>
           );
@@ -527,7 +528,14 @@ export function ScopeRates({
               <View style={styles.strip}>
                 <RateStrip
                   variant="critical"
-                  message={t('pricing.item.overlap', { band: bandText(overlapRate.weight_min, overlapRate.weight_max), amount: money(overlapRate.unit_price) })}
+                  message={t('pricing.item.overlap', {
+                    band: bandOrFlatText(overlapRate.weight_min, overlapRate.weight_max, {
+                      trackWeight: item.track_weight !== false,
+                      packaging: item.packaging,
+                      singleBand: bands.length === 1,
+                    }),
+                    amount: money(overlapRate.unit_price),
+                  })}
                 />
               </View>
             ) : null}

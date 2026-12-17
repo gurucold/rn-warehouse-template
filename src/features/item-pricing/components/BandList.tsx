@@ -7,9 +7,9 @@ import { DataTable } from '@/components/table/DataTable';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { localizeDigits, t } from '@/i18n';
-import { space, typography, type ThemeTokens } from '@/theme/tokens';
+import { space, typography } from '@/theme/tokens';
 import type { ItemStoragePrice, PriceType } from '@/types/item-pricing.types';
-import { bandText, money } from '../rateText';
+import { bandOrFlatText, money } from '../rateText';
 import type { TierTag } from '../standardRate';
 
 /** What a band row shows: a rate in force, or a rate set for one GRN only. */
@@ -20,11 +20,13 @@ export interface BandListProps {
   priceType: PriceType;
   /** One tag per band ('Standard' or 'This item'), or none. Only a default monthly rate is tagged. */
   tags?: TierTag[] | null;
+  trackWeight?: boolean;
+  packaging?: string | null;
 }
 
 const bandColumn = createAppColumnHelper<BandRow>();
 
-const makeStyles = (_th: ThemeTokens) => ({
+const makeStyles = () => ({
   first: { gap: space.xxs },
 });
 
@@ -40,10 +42,13 @@ export function TierTagView({ tag, testID }: { tag: TierTag; testID?: string }) 
   );
 }
 
-export function BandList({ bands, priceType, tags }: BandListProps) {
+export function BandList({ bands, priceType, tags, trackWeight = true, packaging }: BandListProps) {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const screen = useTableLayout();
+  const singleFlat = trackWeight === false && bands.length === 1;
+  const bandLabel = (b: Pick<BandRow, 'weight_min' | 'weight_max'>) =>
+    bandOrFlatText(b.weight_min, b.weight_max, { trackWeight, packaging, singleBand: bands.length === 1 });
   const showLabour = new Set(bands.map(b => b.labour_rate)).size > 1;
   const showTax = new Set(bands.map(b => b.tax_percent)).size > 1;
   const rentHeader = priceType === 'one_time' ? t('pricing.band.rentOnce') : t('pricing.band.rentMonthly');
@@ -69,7 +74,7 @@ export function BandList({ bands, priceType, tags }: BandListProps) {
       bandColumn.columns([
         bandColumn.display({
           id: 'band',
-          header: t('pricing.band.weightEach'),
+          header: t(singleFlat ? 'items.page.pricingBasis' : 'pricing.band.weightEach'),
           meta: { width: 'grow' },
           cell: ({ row }) => {
             const tag = tags?.[row.index];
@@ -79,7 +84,7 @@ export function BandList({ bands, priceType, tags }: BandListProps) {
             ].filter(Boolean).join(' · ');
             return (
               <View style={styles.first}>
-                <Text style={table.primary}>{bandText(row.original.weight_min, row.original.weight_max)}</Text>
+                <Text style={table.primary}>{bandOrFlatText(row.original.weight_min, row.original.weight_max, { trackWeight, packaging, singleBand: bands.length === 1 })}</Text>
                 {under ? <Text style={table.secondary}>{nb(under)}</Text> : null}
                 {tag ? <TierTagView tag={tag} testID={`band-tag-${row.index}`} /> : null}
               </View>
@@ -113,7 +118,7 @@ export function BandList({ bands, priceType, tags }: BandListProps) {
             ]
           : []),
       ]),
-    [tags, table, styles, stacked, rentHeader, labourHeader, taxHeader, showLabour, showTax, rentWidth, labourWidth, taxWidth]
+    [tags, table, styles, stacked, rentHeader, labourHeader, taxHeader, showLabour, showTax, rentWidth, labourWidth, taxWidth, singleFlat, trackWeight, packaging, bands.length]
   );
   const tanstack = useAppTable({ columns, data: bands, getRowId: b => b.id });
 
@@ -121,7 +126,7 @@ export function BandList({ bands, priceType, tags }: BandListProps) {
   const rowLabel = (b: BandRow, index: number) => {
     const tag = tags?.[index];
     return [
-      bandText(b.weight_min, b.weight_max),
+      bandLabel(b),
       `${rentHeader} ${money(b.unit_price)}`,
       showLabour ? t('pricing.row.labour', { amount: money(b.labour_rate) }) : null,
       showTax ? t('pricing.row.tax', { percent: localizeDigits(String(b.tax_percent)) }) : null,

@@ -118,6 +118,8 @@ export interface FullConfig {
     apiRateLimitPerMinute: number;
     apiRateLimitPerHour: number;
   };
+  /** Facility admin contact returned by authenticated `get-config` (WH-595); absent on older backends. */
+  contact?: Partial<Record<'name' | 'phone', string>>;
 }
 
 interface CachedConfig<T> {
@@ -134,11 +136,29 @@ class ConfigService {
   private static fullKey: string | null = null;
   private static cacheGeneration = 0;
   private static writes: Promise<unknown> = Promise.resolve();
+  private static fullConfigListeners = new Set<(config: FullConfig | null) => void>();
+
+  static onFullConfigChange(listener: (config: FullConfig | null) => void): () => void {
+    this.fullConfigListeners.add(listener);
+    return () => {
+      this.fullConfigListeners.delete(listener);
+    };
+  }
+
+  private static notifyFullConfig(config: FullConfig | null): void {
+    for (const listener of [...this.fullConfigListeners]) {
+      try {
+        listener(config);
+      } catch {
+        /* Listeners never break configuration loading. */
+      }
+    }
+  }
 
   private static write(operation: () => Promise<unknown>): Promise<unknown> {
     const result = this.writes.then(operation, operation);
-    this.writes = result.catch(() => {});
-    return result.catch(() => {}); // Cache persistence is optional.
+    this.writes = result.catch(() => undefined);
+    return result.catch(() => undefined); // Cache persistence is optional.
   }
 
   private static fresh<T>(
@@ -158,7 +178,8 @@ class ConfigService {
 
   private static async read<T>(key: string): Promise<CachedConfig<T> | null> {
     try {
-      return JSON.parse((await AsyncStorage.getItem(key)) || 'null');
+      const raw = await AsyncStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as CachedConfig<T>) : null;
     } catch {
       return null;
     }
@@ -207,7 +228,7 @@ class ConfigService {
             );
           }
           answered?.(response);
-          return response.json();
+          return (await response.json()) as unknown;
         })(),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
@@ -224,7 +245,7 @@ class ConfigService {
   static async getPublicConfig(): Promise<PublicConfig> {
     const origin = httpOrigin(getActiveOperatorOrigin());
     const key = `public_config_v2:${origin}`;
-    const cached = this.publicCache || (await this.read<PublicConfig>(key));
+    const cached = this.publicCache ?? (await this.read<PublicConfig>(key));
     if (this.fresh(cached, origin, this.PUBLIC_TTL)) {
       try {
         const data = validatePublicConfig(
@@ -246,7 +267,7 @@ class ConfigService {
       const failed = error as { httpStatus?: number; tunnel?: boolean } | null;
       const age = cached ? Date.now() - cached.timestamp : NaN;
       // Not a copy from the future (a wrong clock), and not another facility's. A copy past its hour is the point.
-      if (cached && cached.scope === origin && Number.isFinite(age) && age >= 0 && (failed?.httpStatus === undefined || failed.tunnel === true)) {
+      if (cached?.scope === origin && Number.isFinite(age) && age >= 0 && (failed?.httpStatus === undefined || failed.tunnel === true)) {
         try {
           return validatePublicConfig({ success: true, data: cached.data }, origin);
         } catch {
@@ -265,6 +286,7 @@ class ConfigService {
   static async getFullConfig(
     _supabase?: SupabaseClient
   ): Promise<FullConfig | null> {
+    void _supabase;
     const generation = getSessionGeneration();
     const cacheGeneration = this.cacheGeneration;
     const current = () =>
@@ -281,10 +303,10 @@ class ConfigService {
       }
       const claims = JSON.parse(
         atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))
-      );
+      ) as Record<string, unknown>;
       if (
-        typeof claims.sub !== 'string' ||
-        typeof claims.session_id !== 'string'
+        typeof claims?.sub !== 'string' ||
+        typeof claims?.session_id !== 'string'
       ) {
         await this.clearAuthenticatedCache();
         return null;
@@ -300,7 +322,7 @@ class ConfigService {
       }
       if (!current()) return null;
       this.fullKey = key;
-      const cached = this.fullCache || (await this.read<FullConfig>(key));
+      const cached = this.fullCache ?? (await this.read<FullConfig>(key));
       if (!current()) return null;
       if (this.fresh(cached, scope, this.FULL_TTL)) {
         try {
@@ -309,6 +331,7 @@ class ConfigService {
             origin
           );
           this.fullCache = cached;
+          this.notifyFullConfig(data);
           return data;
         } catch {
           /* Revalidate corrupt cache through the server. */
@@ -338,7 +361,11 @@ class ConfigService {
         if (current() && this.fullKey === key)
           await AsyncStorage.setItem(key, JSON.stringify(entry));
       });
-      return current() && this.fullKey === key ? data : null;
+      if (current() && this.fullKey === key) {
+        this.notifyFullConfig(data);
+        return data;
+      }
+      return null;
     } catch {
       // No stale fallback after auth rejection, timeout, or invalid configuration.
       if (current() && (requestKey === null || this.fullKey === requestKey))
@@ -351,6 +378,7 @@ class ConfigService {
     this.cacheGeneration += 1;
     this.fullCache = null;
     this.fullKey = null;
+    this.notifyFullConfig(null);
     await this.write(async () => {
       const keys = await AsyncStorage.getAllKeys();
       await AsyncStorage.multiRemove(
