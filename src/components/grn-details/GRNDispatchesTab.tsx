@@ -3,7 +3,7 @@
  *
  * - One block per GRN line, in the server's order: the item name and its lot line.
  *   Nothing opens or closes. Under it the dispatches, newest first (plain quantities); a line not dispatched yet says so.
- *   The block ends with a ledger under the quantity column: Total dispatched (when dispatched), Received, In stock.
+ *   The block ends with a two-line ledger: "Received N /" with the total dispatched in the quantity column, then In stock.
  * - A dispatch row opens the dispatch unless this account may not (`can_open`; an older server does not say, and then a
  *   customer account does not open another customer's dispatch). A dispatch made for another customer carries an
  *   "Other customer" tag; its customer, vehicle and note fold under a button, closed by default.
@@ -388,7 +388,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
       numberColumnWidth(
         table,
         0,
-        groups.flatMap((group) => [formatNumber(group.bags), formatNumber(group.item.qty), formatNumber(group.item.stock)])
+        groups.flatMap((group) => [formatNumber(group.bags), formatNumber(group.item.stock)])
       ),
     [table, groups]
   );
@@ -512,15 +512,11 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
           }
           testID={`grn-dispatch-footer-${item.id}`}
         >
-          {dispatches.length > 0 ? (
-            <View style={own.ledgerLine}>
-              <Text style={[styles.secondary, own.ledgerLabel]}>{tr('grn.dispatches.footerTotalDispatched')}</Text>
-              <Text style={[styles.number, { width: ledgerWidth }]} {...ONE_LINE}>{summary.dispatched}</Text>
-            </View>
-          ) : null}
           <View style={own.ledgerLine}>
-            <Text style={[styles.secondary, own.ledgerLabel]}>{tr('grn.dispatches.ledgerReceived')}</Text>
-            <Text style={[styles.number, { width: ledgerWidth }]} {...ONE_LINE}>{summary.received}</Text>
+            <Text style={[styles.secondary, own.ledgerLabel]}>
+              {tr('grn.dispatches.ledgerReceivedOf', { received: summary.received })}
+            </Text>
+            <Text style={[styles.number, { width: ledgerWidth }]} {...ONE_LINE}>{summary.dispatched}</Text>
           </View>
           <View style={own.ledgerLine}>
             <Text style={[styles.primaryStrong, own.ledgerLabel]}>{tr('grn.dispatches.ledgerInStock')}</Text>
