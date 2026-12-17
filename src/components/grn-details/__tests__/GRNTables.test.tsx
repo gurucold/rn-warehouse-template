@@ -487,39 +487,33 @@ describe('GRN Dispatches table', () => {
     expect(within(line).getByRole('button')).not.toHaveAccessibleName(/\d\d\/\d\d\/\d\d/);
   });
 
-  describe('the "Other customer" tag', () => {
-    it('shows for a dispatch made for another customer by name, and not for the GRN customer', async () => {
-      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), record('r1', 'd1', 'DD0041', '2026-10-09', 12)] }} />);
+  describe('no "Other customer" tag (WH-619 rework 1)', () => {
+    const closed = { ...record('r5', 'd5', 'DD0051', '2026-10-13', 3), can_open: false };
+    const all = () => ({ p: [shah(), closed, record('r1', 'd1', 'DD0041', '2026-10-09', 12)] });
 
-      expect(within(byTestId('grn-dispatch-line-r4')).getByText('Other customer')).toBeOnTheScreen();
-      expect(within(byTestId('grn-dispatch-line-r1')).queryByText('Other customer')).not.toBeOnTheScreen();
+    it('draws no tag on any row, closed or open, for a named, a not-openable or an own dispatch', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={all()} />);
+      expect(textOf()).not.toMatch(/Other customer/);
+      await press(foldId('r4'));
+      expect(screen.getByText('Dispatched for Shah Traders')).toBeOnTheScreen();
+      expect(textOf()).not.toMatch(/Other customer/);
     });
 
-    it('shows for a dispatch this account may not open (can_open false) even with no name', async () => {
-      const closed = { ...record('r5', 'd5', 'DD0051', '2026-10-13', 3), can_open: false };
+    it('draws no tag in Gujarati either', async () => {
+      setLanguage('gu');
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={all()} />);
+      await press(foldId('r4'));
+      expect(textOf()).not.toContain('બીજા વેપારી');
+    });
+
+    it('a dispatch this account may not open (can_open false) with no name, vehicle or note is plain text with no fold button', async () => {
       await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [closed] }} />);
 
-      expect(within(byTestId('grn-dispatch-line-r5')).getByText('Other customer')).toBeOnTheScreen();
-      // Nothing to fold (no name, vehicle or note), and nothing to open.
+      expect(within(byTestId('grn-dispatch-line-r5')).getByText('DD0051')).toBeOnTheScreen();
       expect(has(foldId('r5'))).toBe(false);
       expect(within(byTestId('grn-dispatch-line-r5')).queryByRole('button')).not.toBeOnTheScreen();
     });
-
-    it('does not show for a dispatch that can be opened and has no other customer', async () => {
-      const open = { ...record('r6', 'd6', 'DD0052', '2026-10-13', 3), can_open: true };
-      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [open] }} />);
-
-      expect(screen.queryByText('Other customer')).not.toBeOnTheScreen();
-    });
-
-    it('stays on the row when its details are open', async () => {
-      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah()] }} />);
-      await press(foldId('r4'));
-
-      expect(within(byTestId('grn-dispatch-line-r4')).getByText('Other customer')).toBeOnTheScreen();
-    });
   });
-
   describe('the fold button', () => {
     it('is only on rows with details, and the details are closed by default', async () => {
       const plain = record('r1', 'd1', 'DD0041', '2026-10-09', 12);
@@ -648,7 +642,6 @@ describe('GRN Dispatches table', () => {
     expect(screen.getByText('આવક ૧૦૦ · જાવક ૧૭ · સ્ટોકમાં ૮૦')).toBeOnTheScreen();
     expect(screen.getByText('આવક ૬૦ · જાવક ૦ · સ્ટોકમાં ૫')).toBeOnTheScreen();
     expect(screen.getByText('હજુ જાવક થઈ નથી')).toBeOnTheScreen();
-    expect(within(byTestId('grn-dispatch-line-r4')).getByText('બીજા વેપારી')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'જાવક DD0050ની વિગત' })).toBeOnTheScreen();
     // Identifiers stay 0-9 while the quantities are in Gujarati digits.
     expect(screen.getByText('DD0050')).toBeOnTheScreen();
