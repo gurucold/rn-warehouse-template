@@ -159,12 +159,8 @@ const scrollTo = (y: number, content = 2400, viewport = 600) =>
   });
 
 const folded = () => screen.queryByTestId('document-fold-band') !== null;
-/** The summary's own "Received" labels: the Items table (WH-611) has a "Received" column heading of its own. */
-const summaryReceived = (options?: { includeHiddenElements: boolean }) =>
-  screen.queryAllByText('Received', options).filter((node) => {
-    for (let up: typeof node | null = node; up; up = up.parent) if (up.props.testID === 'grn-items-table') return false;
-    return true;
-  });
+/** The summary line (WH-620: "N in stock (of M received)"), the one text of the header that folds away with it. */
+const summaryReceived = (options?: { includeHiddenElements: boolean }) => screen.queryAllByText(/^[\d,]+ in stock \(of /, options);
 
 beforeEach(() => {
   jest.clearAllMocks();

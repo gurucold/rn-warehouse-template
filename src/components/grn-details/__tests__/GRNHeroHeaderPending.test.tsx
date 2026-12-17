@@ -59,7 +59,7 @@ describe('GRN hero header number', () => {
   it('shows and speaks no pending text when there is a number', async () => {
     await render(hero('A0010'));
 
-    expect(screen.getByLabelText('Received: 10')).toBeOnTheScreen();
+    expect(screen.getByLabelText('10 in stock of 10 received, 0 dispatched, 100% in stock')).toBeOnTheScreen();
     expect(screen.queryByText('Number when sent')).not.toBeOnTheScreen();
     expect(screen.queryByLabelText(/number when sent/i)).not.toBeOnTheScreen();
     // The summary does not repeat the number the title shows.

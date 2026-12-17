@@ -46,11 +46,11 @@ describe.each(THEMES)('GRN details in %s %s', (brand, mode) => {
   it('renders the hero header on the GRN card colour with a worded stock split', async () => {
     await show(<GRNHeroHeader gr_no="Z0797" total_qty={100} total_stock={10} total_dispatched={90} />, brand, mode);
     expect(screen.root).toHaveStyle({ backgroundColor: t.documentTint.grn.background });
-    expect(screen.getByLabelText('Received: 100')).toBeOnTheScreen();
-    // The percentages say the state: one stop in words, and no stock tag (WH-471).
-    expect(screen.getByLabelText('10% in stock, 90% dispatched')).toBeOnTheScreen();
+    expect(screen.getByLabelText('10 in stock of 100 received, 90 dispatched, 10% in stock')).toBeOnTheScreen();
     expect(screen.queryByText('Low stock')).not.toBeOnTheScreen();
-    expect(screen.getByText('Received')).toHaveStyle({ color: t.documentTint.grn.textSecondary });
+    // The summary line: the number in the card's text colour, the words after it in its secondary colour.
+    expect(screen.getByText('10', { exact: true })).toHaveStyle({ color: t.documentTint.grn.text });
+    expect(screen.getByText('in stock (of 100 received)')).toHaveStyle({ color: t.documentTint.grn.textSecondary });
   });
 
   it('renders an item row with tokens and a status word', async () => {
