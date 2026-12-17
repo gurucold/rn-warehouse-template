@@ -20,7 +20,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { MIXED_PACKAGING, formatPackages } from '@/utils/packagingWord';
-import { formatDate, formatNumber, formatWeightEach, shownWeight, toDate } from '@/utils/formatters';
+import { formatDate, formatNumber, formatWeightEach, formatWeightNumber, shownWeight, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { itemTotals, type DispatchItem } from './dispatchDetailsModel';
 import {
@@ -211,7 +211,10 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   };
   const or = (text: string | null) => text ?? DASH;
   const markOf = (item: DispatchItem) => present(item.package_mark);
-  const weightOf = (item: DispatchItem) => formatWeightEach(shownWeight(item.weight, item.track_weight));
+  const shownOf = (item: DispatchItem) => shownWeight(item.weight, item.track_weight);
+  // The cell shows the number only (the heading says kg); the spoken row label keeps "kg each".
+  const weightOf = (item: DispatchItem) => formatWeightNumber(shownOf(item));
+  const weightSpoken = (item: DispatchItem) => formatWeightEach(shownOf(item));
 
   const distinct = (kind: SizerKind, texts: readonly string[]): SizerText[] => Array.from(new Set(texts)).map((text) => ({ kind, text }));
   // What each sideways column must hold: its distinct values and the bold total - measured, not estimated. A heading is an icon (Rework 3): it needs iconSize.md, and Dispatched also its sort arrow.
@@ -379,12 +382,13 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     const grnId = item.grn_id;
     const canOpenGrn = Boolean(grnId && item.can_open_grn !== false && onViewGRN);
     const weight = weightOf(item);
+    const spokenWeight = weightSpoken(item);
     const actions = canOpenGrn
       ? [{ name: 'openGrn', label: tr('dispatch.details.table.openGrnAction', { number: formatIdentifier(item.grn_no) }) }]
       : undefined;
     const label = tr('dispatch.details.table.itemRowLabel', {
       item: item.goods_of ? `${item.item_name}, ${tr('dispatch.items.goodsOfSpoken', { owner: item.goods_of })}` : item.item_name,
-      details: weight ? `, ${weight}` : '',
+      details: spokenWeight ? `, ${spokenWeight}` : '',
       source: sourceSpoken(item),
       bags: bags(item.dispatch_quantity, item.packaging),
     });
