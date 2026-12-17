@@ -1,9 +1,9 @@
 /**
  * GRNDispatchesTab - dispatches of the GRN's lots, every one shown under its item (WH-619)
  *
- * - One block per GRN line, in the server's order: the item with its In stock pill, and its lot line.
+ * - One block per GRN line, in the server's order: the item name and its lot line.
  *   Nothing opens or closes. Under it the dispatches, newest first (plain quantities); a line not dispatched yet says so.
- *   The block ends with "Received" and "Total dispatched", the total under the quantity column.
+ *   The block ends with a ledger under the quantity column: Total dispatched (when dispatched), Received, In stock.
  * - A dispatch row opens the dispatch unless this account may not (`can_open`; an older server does not say, and then a
  *   customer account does not open another customer's dispatch). A dispatch made for another customer carries an
  *   "Other customer" tag; its customer, vehicle and note fold under a button, closed by default.
@@ -28,7 +28,6 @@ import { SectionNeedsConnection } from '@/features/phone-copy/components/Section
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { useDocumentScroll } from '@/components/common/documentFold';
-import { getStockValueLevel } from '@/utils/stockStatus';
 import { lotLine, type GRNItem } from './GRNItemsTab';
 
 interface GRNDispatchesTabProps {
@@ -110,41 +109,27 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
   },
-  headingLine: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    gap: space.sm,
-    paddingRight: QTY_INSET,
-  },
-  headingName: {
-    flex: 1,
-    minWidth: 0,
-  },
-  // The In stock pill of the Items tab (WH-611); fill, border and number colour are set per item.
-  stockPill: {
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xxs,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  footerRow: {
-    flexDirection: 'row' as const,
-    flexWrap: 'wrap' as const,
-    justifyContent: 'space-between' as const,
-    alignItems: 'flex-start' as const,
-    columnGap: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: t.table.divider,
+  ledger: {
     paddingLeft: touchTarget,
     paddingRight: space.md + QTY_INSET,
-    paddingVertical: space.sm,
+    paddingBottom: space.sm,
   },
-  footerTotal: {
+  ledgerLine: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
-    gap: space.sm,
-    marginLeft: 'auto' as const,
+    columnGap: space.md,
+    paddingTop: space.xs,
+  },
+  ledgerLabel: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'right' as const,
+  },
+  ledgerDivider: {
+    height: 1,
+    backgroundColor: t.table.divider,
+    marginLeft: touchTarget,
+    marginRight: space.md,
   },
   dispatchRow: {
     flexDirection: 'row' as const,
@@ -397,6 +382,16 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
       ),
     [table, groups]
   );
+  // One width for the ledger numbers, so every label ends the same distance before its number.
+  const ledgerWidth = useMemo(
+    () =>
+      numberColumnWidth(
+        table,
+        0,
+        groups.flatMap((group) => [formatNumber(group.bags), formatNumber(group.item.qty), formatNumber(group.item.stock)])
+      ),
+    [table, groups]
+  );
   const firstWithDispatches = groups.find((group) => group.dispatches.length > 0)?.item.id;
 
   if (loading) {
@@ -465,7 +460,6 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   const renderGroup = ({ item: group }: { item: ItemGroup }) => {
     const { item, dispatches } = group;
     const details = lotLine(item);
-    const level = t.status[getStockValueLevel(item.stock, item.qty)];
     const summary = {
       received: formatNumber(item.qty),
       dispatched: formatNumber(group.bags),
@@ -484,12 +478,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
             ...summary,
           })}
         >
-          <View style={own.headingLine}>
-            <Text style={[styles.primary, own.headingName]}>{item.item_name}</Text>
-            <View style={[own.stockPill, { backgroundColor: level.background, borderColor: level.border }]}>
-              <Text style={[styles.number, { color: level.text }]} {...ONE_LINE}>{summary.stock}</Text>
-            </View>
-          </View>
+          <Text style={styles.primary}>{item.item_name}</Text>
           {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
         </View>
         {dispatches.length === 0 ? (
@@ -512,16 +501,30 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
             ))}
           </View>
         )}
+        <View style={own.ledgerDivider} />
         <View
-          style={own.footerRow}
+          style={own.ledger}
           accessible
-          accessibilityLabel={tr('grn.dispatches.footerLabel', { received: summary.received, dispatched: summary.dispatched })}
+          accessibilityLabel={
+            dispatches.length > 0
+              ? tr('grn.dispatches.footerLabel', summary)
+              : tr('grn.dispatches.footerLabelNone', summary)
+          }
           testID={`grn-dispatch-footer-${item.id}`}
         >
-          <Text style={styles.secondary}>{tr('grn.dispatches.footerReceived', { received: summary.received })}</Text>
-          <View style={own.footerTotal}>
-            <Text style={styles.secondary}>{tr('grn.dispatches.footerTotalDispatched')}</Text>
-            <Text style={[styles.numberStrong, { fontVariant: ['tabular-nums'] }]}>{summary.dispatched}</Text>
+          {dispatches.length > 0 ? (
+            <View style={own.ledgerLine}>
+              <Text style={[styles.secondary, own.ledgerLabel]}>{tr('grn.dispatches.footerTotalDispatched')}</Text>
+              <Text style={[styles.number, { width: ledgerWidth }]} {...ONE_LINE}>{summary.dispatched}</Text>
+            </View>
+          ) : null}
+          <View style={own.ledgerLine}>
+            <Text style={[styles.secondary, own.ledgerLabel]}>{tr('grn.dispatches.ledgerReceived')}</Text>
+            <Text style={[styles.number, { width: ledgerWidth }]} {...ONE_LINE}>{summary.received}</Text>
+          </View>
+          <View style={own.ledgerLine}>
+            <Text style={[styles.primaryStrong, own.ledgerLabel]}>{tr('grn.dispatches.ledgerInStock')}</Text>
+            <Text style={[styles.numberStrong, { width: ledgerWidth }]} {...ONE_LINE}>{summary.stock}</Text>
           </View>
         </View>
       </View>
