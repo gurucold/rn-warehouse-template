@@ -14,12 +14,12 @@ import React, { useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { StatusTag } from '@/components/ui/StatusTag';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
+import { getStatusColors } from '@/utils/stockStatus';
 import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
 import type { Dispatch } from '@/services/dispatch-service';
 import { PrintSwipe } from './PrintSwipe';
@@ -118,7 +118,7 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
   },
-  // The card's box icon, as on the GRN list: 40 dp, neutral because a dispatch has no stock level.
+  // The card's box icon, as on the GRN list: 40 dp, coloured by the dispatch's status (colours set where drawn).
   iconContainer: {
     width: 40,
     height: 40,
@@ -127,8 +127,6 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     marginRight: space.md,
-    backgroundColor: t.status.neutral.background,
-    borderColor: t.status.neutral.border,
   },
   mainContent: {
     flex: 1,
@@ -182,7 +180,7 @@ const makeStyles = (t: ThemeTokens) => ({
     maxWidth: '100%' as const,
     marginTop: space.xs,
   },
-  // The total dispatched in a neutral pill, as the GRN list's stock pill (colours set where drawn).
+  // The total dispatched in a pill in the status's colours, as the GRN list's stock pill (colours set where drawn).
   stockPill: {
     alignSelf: 'flex-end' as const,
     alignItems: 'stretch' as const,
@@ -580,8 +578,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   // A change of this dispatch that this phone has not sent (WH-301, Design 2.2).
   const unsentMarker = useUnsentOverlay().marker('dispatch', String(dispatchId));
 
-  // One combined label for the row (guide §11.3): tags shown on the card are spoken here (WH-518); Complete is not shown or said (WH-488).
-  const showStatusTag = statusConfig.kind !== 'positive';
+  // One combined label for the row (guide §11.3): tags shown on the card are spoken here (WH-518); the status is spoken too, as its colour is not read (WH-609).
+  const statusColors = getStatusColors(statusConfig.kind, t);
   const accessibilityDescription = [
     translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) }),
     dispatch.customer_name,
@@ -591,7 +589,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
     dispatch.registration ? translate('lists.card.vehicle', { number: formatIdentifier(dispatch.registration) }) : null,
     formatSpokenDate(dispatch.disp_date),
     dispatch.imported ? translate('common.importedTag') : null,
-    showStatusTag ? statusConfig.label : null,
+    statusConfig.label,
     matched.length > 0 ? translate('lists.card.matched', { matches: matched.join(', ') }) : null,
     unsentMarker === null ? null : markerText(unsentMarker),
   ].filter(Boolean).join(', ');
@@ -602,15 +600,15 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   const printTitle = translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) });
   const printLabel = translate('lists.dispatch.printLabel', { title: printTitle });
 
-  // The total dispatched in a neutral pill, then total kg. The card's own label says both, so neither adds a stop for a screen reader.
+  // The total dispatched in a pill in the status's colours, then total kg. The card's own label says both, so neither adds a stop for a screen reader.
   const pillColumn = (
     <View style={[styles.attributeStack, stackedPill && styles.attributeStackBelow]}>
       <View
-        style={[styles.stockPill, stackedPill && styles.stockPillBelow, { backgroundColor: t.status.neutral.background, borderColor: t.status.neutral.border }]}
+        style={[styles.stockPill, stackedPill && styles.stockPillBelow, { backgroundColor: t.status[statusConfig.kind].background, borderColor: statusColors.border }]}
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
       >
-        <Text style={[styles.stockPillText, { color: t.status.neutral.text }]} {...singleLineText()}>
+        <Text style={[styles.stockPillText, { color: t.status[statusConfig.kind].text }]} {...singleLineText()}>
           {formatNumber(totalQty)}
         </Text>
         {/* Invisible sizing text: every pill is as wide as 9,999 needs at this font scale; a larger number widens only its own pill. */}
@@ -644,8 +642,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
       >
         <View style={styles.objectCellRow}>
           {/* Object icon (left) */}
-          <View style={styles.iconContainer} accessible={false} importantForAccessibility="no-hide-descendants">
-            <Icon name="truck-delivery-outline" size={iconSize.lg} color={t.status.neutral.element} />
+          <View style={[styles.iconContainer, { backgroundColor: statusColors.light, borderColor: statusColors.border }]} accessible={false} importantForAccessibility="no-hide-descendants">
+            <Icon name={statusConfig.icon} size={iconSize.lg} color={statusColors.main} />
           </View>
 
           {/* Main content */}
@@ -677,13 +675,9 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
               <HighlightedText style={styles.matchedText} numberOfLines={2} text={matched.join(' · ')} words={words} />
             ) : null}
             {/* The card's own label says every tag, so the tags add no stops for a screen reader. */}
-            {dispatch.imported || showStatusTag ? (
+            {dispatch.imported ? (
               <View style={styles.attributeTags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                {dispatch.imported ? <ImportedTag /> : null}
-                {/* Complete is the normal state and is not said; every other state keeps its tag (WH-488). */}
-                {showStatusTag ? (
-                  <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} />
-                ) : null}
+                <ImportedTag />
               </View>
             ) : null}
             {stackedPill ? pillColumn : null}
