@@ -360,7 +360,7 @@ describe('GRN Dispatches table', () => {
 
     expect(textOf(byTestId('grn-dispatches-table'))).not.toMatch(/Dispatches\||Units dispatched|Dispatch\|Date/);
     expect(textOf(byTestId('grn-dispatch-row-p'))).toBe(
-      'Potatoes|PM · 50 kg each|Received 100 · Dispatched 20 · In stock 80|DD0042|11/10/26|8 Jute bag|DD0041|09/10/26|12 Jute bag'
+      'Potatoes|PM · 50 kg each|Received 100 · Dispatched 20 · In stock 80|11/10/26|DD0042|8 Jute bag|09/10/26|DD0041|12 Jute bag'
     );
   });
 
@@ -368,8 +368,8 @@ describe('GRN Dispatches table', () => {
     await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} />);
 
     expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|Received 60 · Dispatched 0 · In stock 5|Not dispatched yet');
-    expect(textOf(byTestId('grn-dispatch-row-p'))).toContain('Received 100 · Dispatched 20 · In stock 80|DD0042');
-    expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|Received 10 · Dispatched 10 · In stock 0|DD0042|11/10/26|10 Jute bag');
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toContain('Received 100 · Dispatched 20 · In stock 80|11/10/26|DD0042');
+    expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|Received 10 · Dispatched 10 · In stock 0|11/10/26|DD0042|10 Jute bag');
     expect(rowIds('grn-dispatch-row-')).toEqual(['o', 'p', 'g']);
   });
 
@@ -478,6 +478,37 @@ describe('GRN Dispatches table', () => {
     expect(has('grn-dispatch-lines-o')).toBe(false);
     expect(within(block).queryByRole('button')).not.toBeOnTheScreen();
     expect(within(byTestId('grn-dispatch-row-p')).queryByText('Not dispatched yet')).not.toBeOnTheScreen();
+  });
+
+  it('draws the date first and the dispatch number after it, on every row (WH-619 rework 2)', async () => {
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), ...byItem.p] }} />);
+
+    for (const [id, date, no] of [['r4', '12/10/26', 'DD0050'], ['r2', '11/10/26', 'DD0042'], ['r1', '09/10/26', 'DD0041']]) {
+      const texts = textOf(byTestId(`grn-dispatch-line-${id}`)).split('|');
+      expect(texts.slice(0, 2)).toEqual([date, no]);
+    }
+  });
+
+  it('speaks the date first, then the dispatch number, in English (WH-619 rework 2)', async () => {
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), byItem.p[0]] }} />);
+
+    expect(screen.getByRole('button', { name: '9 Oct 2026, dispatch DD0041, 12 Jute bag' })).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', {
+        name: '12 Oct 2026, dispatch DD0050, 5 Jute bag, dispatched for Shah Traders, vehicle GJ01AB1234, note: sent on request',
+      })
+    ).toBeOnTheScreen();
+  });
+
+  it('speaks the date first, then the dispatch number, in Gujarati (WH-619 rework 2)', async () => {
+    setLanguage('gu');
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), byItem.p[0]] }} />);
+
+    const names = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel as string);
+    const plain = names.find((n) => n.includes('DD0041'))!;
+    const named = names.find((n) => n.includes('DD0050') && !n.includes('વિગત'))!;
+    expect(plain).toMatch(/^[^,]+, જાવક DD0041, [^,]+$/);
+    expect(named).toMatch(/^[^,]+, જાવક DD0050, [^,]+, Shah Tradersના નામે જાવક, /);
   });
 
   it('reads the dispatch date in words for a screen reader', async () => {
@@ -607,7 +638,7 @@ describe('GRN Dispatches table', () => {
     await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
 
     expect(textOf(byTestId('grn-dispatch-row-p'))).toBe(
-      'Potatoes|PM · 50 kg each|Received 100 · Dispatched 20 · In stock 80|DD0042|11/10/26|8 Jute bag|DD0041|09/10/26|12 Jute bag'
+      'Potatoes|PM · 50 kg each|Received 100 · Dispatched 20 · In stock 80|11/10/26|DD0042|8 Jute bag|09/10/26|DD0041|12 Jute bag'
     );
   });
 
