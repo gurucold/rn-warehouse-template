@@ -695,7 +695,6 @@ export const grn: Translation<typeof source> = {
     itemSummary: 'આવક {{received}} · જાવક {{dispatched}} · સ્ટોકમાં {{stock}}',
     itemHeadingLabel: '{{item}}{{details}}, આવક {{received}} {{things}}, જાવક {{dispatched}}, સ્ટોકમાં {{stock}}',
     notDispatched: 'હજુ જાવક થઈ નથી',
-    otherCustomerTag: 'બીજા વેપારી',
     detailsButton: 'જાવક {{number}}ની વિગત',
     noteLine: 'નોંધ: {{note}}',
   },

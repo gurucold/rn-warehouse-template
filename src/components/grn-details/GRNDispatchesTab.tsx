@@ -23,7 +23,6 @@ import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/form
 import { t as tr, formatIdentifier } from '@/i18n';
 import { formatPackages, packNoun, sharedPackaging } from '@/utils/packagingWord';
 import { ONE_LINE, DotLine, TABLE_OUTLINE, makeTableStyles, nb } from '@/components/common/DetailTable';
-import { StatusTag } from '@/components/ui/StatusTag';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
@@ -210,13 +209,12 @@ interface DispatchRowProps {
   onViewDispatch: (dispatch_id: string) => void;
 }
 
-/** One dispatch under an item: fold button slot, number, date, tag, quantity; the details fold open under it. */
+/** One dispatch under an item: fold button slot, number, date, quantity; the details fold open under it. */
 const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, folded, onToggle, onViewDispatch }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
   const { customer, vehicle, note } = otherCustomerDetails(dispatch);
-  const other = customer !== '' || dispatch.can_open === false;
   const hasDetails = customer !== '' || vehicle !== '' || note !== '';
   const number = formatIdentifier(dispatch.disp_no);
   const parts = {
@@ -235,7 +233,6 @@ const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, 
       <View style={own.rowParts}>
         <Text style={closed ? styles.primary : styles.link}>{number}</Text>
         <Text style={styles.secondary}>{dateText(dispatch.disp_date)}</Text>
-        {other ? <StatusTag status="neutral" label={tr('grn.dispatches.otherCustomerTag')} /> : null}
       </View>
       <Text style={styles.number} {...ONE_LINE}>{bags(dispatch.disp_quantity, packaging)}</Text>
       {closed ? null : (

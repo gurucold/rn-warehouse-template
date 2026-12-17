@@ -705,7 +705,6 @@ export const grn = {
     itemSummary: 'Received {{received}} · Dispatched {{dispatched}} · In stock {{stock}}',
     itemHeadingLabel: '{{item}}{{details}}, {{received}} {{things}} received, {{dispatched}} dispatched, {{stock}} in stock',
     notDispatched: 'Not dispatched yet',
-    otherCustomerTag: 'Other customer',
     detailsButton: 'Details of dispatch {{number}}',
     noteLine: 'Note: {{note}}',
   },
