@@ -692,6 +692,12 @@ export const grn: Translation<typeof source> = {
     spokenVehicle: 'વાહન {{number}}',
     spokenNote: 'નોંધ: {{note}}',
     openHint: 'જાવક ખોલે છે',
+    itemSummary: 'આવક {{received}} · જાવક {{dispatched}} · સ્ટોકમાં {{stock}}',
+    itemHeadingLabel: '{{item}}{{details}}, આવક {{received}} {{things}}, જાવક {{dispatched}}, સ્ટોકમાં {{stock}}',
+    notDispatched: 'હજુ જાવક થઈ નથી',
+    otherCustomerTag: 'બીજા વેપારી',
+    detailsButton: 'જાવક {{number}}ની વિગત',
+    noteLine: 'નોંધ: {{note}}',
   },
 
   images: {
@@ -724,8 +730,6 @@ export const grn: Translation<typeof source> = {
     viewDispatches: 'જાવકની યાદી જુઓ',
     viewDispatchesHint: 'આ આવક પાવતીની જાવકની યાદી બતાવે છે',
     itemsTotalLabel: 'કુલ: {{lines}}, આવક {{received}}, સ્ટોકમાં {{stock}}',
-    dispatchItemRowLabel: '{{item}}{{details}}, {{dispatches}}, {{received}} માંથી {{dispatched}} {{things}}ની જાવક થઈ',
-    showDispatches: 'આ આઇટમની જાવક બતાવે છે',
     dispatchesTotalLabel: 'કુલ: {{dispatches}}, {{bags}} જાવક થઈ',
     invoicesNote: 'દરેક રકમ ઇન્વૉઇસની કુલ રકમ છે, ટેક્સ સાથે અને છૂટ બાદ કરીને.',
     invoicesEmpty: 'આ આવક પાવતીનું કોઈ ઇન્વૉઇસ નથી.',

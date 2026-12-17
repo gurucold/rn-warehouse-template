@@ -702,6 +702,12 @@ export const grn = {
     spokenVehicle: 'vehicle {{number}}',
     spokenNote: 'note: {{note}}',
     openHint: 'Opens the dispatch',
+    itemSummary: 'Received {{received}} · Dispatched {{dispatched}} · In stock {{stock}}',
+    itemHeadingLabel: '{{item}}{{details}}, {{received}} {{things}} received, {{dispatched}} dispatched, {{stock}} in stock',
+    notDispatched: 'Not dispatched yet',
+    otherCustomerTag: 'Other customer',
+    detailsButton: 'Details of dispatch {{number}}',
+    noteLine: 'Note: {{note}}',
   },
 
   // Images tab
@@ -736,8 +742,6 @@ export const grn = {
     viewDispatches: 'View dispatches',
     viewDispatchesHint: 'Shows the dispatches of this GRN',
     itemsTotalLabel: 'Total: {{lines}}, {{received}} received, {{stock}} in stock',
-    dispatchItemRowLabel: '{{item}}{{details}}, {{dispatches}}, {{dispatched}} of {{received}} {{things}} dispatched',
-    showDispatches: 'Shows the dispatches of this item',
     dispatchesTotalLabel: 'Total: {{dispatches}}, {{bags}} dispatched',
     invoicesNote: 'Each amount is the invoice total, with tax and less any discount.',
     invoicesEmpty: 'No invoices for this GRN.',
