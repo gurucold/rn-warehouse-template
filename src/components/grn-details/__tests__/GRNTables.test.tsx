@@ -617,6 +617,49 @@ describe('GRN Dispatches table', () => {
     expect(onViewDispatch).toHaveBeenCalledWith('d4');
   });
 
+  describe('the date does not open the dispatch (WH-619 rework 3)', () => {
+    const chevrons = (id: string) => byTestId(`grn-dispatch-line-${id}`).queryAll((n) => n.props.name === 'chevron-right');
+
+    it('a press on the date opens nothing, a press on the number, the quantity or the chevron row opens it', async () => {
+      const onViewDispatch = jest.fn();
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [byItem.p[0]] }} onViewDispatch={onViewDispatch} />);
+
+      await userEvent.press(screen.getByText('09/10/26', { includeHiddenElements: true }));
+      expect(onViewDispatch).not.toHaveBeenCalled();
+
+      await userEvent.press(screen.getByText('DD0041'));
+      expect(onViewDispatch).toHaveBeenCalledTimes(1);
+      expect(onViewDispatch).toHaveBeenLastCalledWith('d1');
+      await userEvent.press(screen.getByText('12 Jute bag'));
+      expect(onViewDispatch).toHaveBeenCalledTimes(2);
+    });
+
+    it('hides the date from a screen reader, while the one button still says the date first', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [byItem.p[0]] }} />);
+
+      expect(screen.queryByText('09/10/26')).not.toBeOnTheScreen();
+      const date = screen.getByText('09/10/26', { includeHiddenElements: true });
+      expect(date).toHaveProp('importantForAccessibility', 'no');
+      expect(date).toHaveProp('accessibilityElementsHidden', true);
+      const button = screen.getByRole('button', { name: /^9 Oct 2026, dispatch DD0041, 12 Jute bag$/ });
+      expect(button).toHaveProp('accessibilityHint', 'Opens the dispatch');
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+    });
+
+    it('a row this account may not open stays plain: no button, no chevron, nothing opens', async () => {
+      const onViewDispatch = jest.fn();
+      const closed = { ...record('r5', 'd5', 'DD0051', '2026-10-13', 3), can_open: false };
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [closed, byItem.p[0]] }} onViewDispatch={onViewDispatch} />);
+
+      expect(chevrons('r5')).toHaveLength(0);
+      expect(chevrons('r1')).toHaveLength(1);
+      expect(within(byTestId('grn-dispatch-line-r5')).queryByRole('button')).not.toBeOnTheScreen();
+      await userEvent.press(screen.getByText('13/10/26', { includeHiddenElements: true }));
+      await userEvent.press(screen.getByText('DD0051'));
+      expect(onViewDispatch).not.toHaveBeenCalled();
+    });
+  });
+
   it('does not open a dispatch this account may not open', async () => {
     const onViewDispatch = jest.fn();
     const closed = { ...record('r5', 'd5', 'DD0051', '2026-10-13', 3), can_open: false };
