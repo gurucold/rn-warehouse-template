@@ -19,24 +19,23 @@
  * - Virtualized (FlatList); loading and empty states as before.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { LayoutChangeEvent } from 'react-native';
+import React, { useMemo } from 'react';
+import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { iconSize, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
 import { getStockValueLevel } from '@/utils/stockStatus';
 import { t as tr } from '@/i18n';
-import { ONE_LINE, TABLE_OUTLINE, makeTableStyles, numberColumnWidth, rowWidth, useTableLayout } from '@/components/common/DetailTable';
+import { ONE_LINE, makeTableStyles, numberColumnWidth, rowWidth, useTableLayout } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
+import { DASH, GRID_GAP, PINNED_EDGE, PINNED_SHARE, SORT_ROOM, SizerHost, SortHeading, SwipeArrow, makeSheetStyles, measuredWidth, sheetLineHeight, sizerKey, useSizes, type SizerKind, type SizerText } from '@/components/common/SheetGrid';
 import { useDocumentScroll } from '@/components/common/documentFold';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { makeItemsStyles } from '@/features/invoice/components/items/itemsStyles';
-import Animated, { cancelAnimation, Easing, useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
-import { makeTableScroll, SidewaysViewport, type TableScroll } from '@/features/invoice/components/items/SidewaysViewport';
+import { makeTableScroll, SidewaysViewport } from '@/features/invoice/components/items/SidewaysViewport';
 import { UnsentLotLines } from '@/features/unsent/UnsentMarkers';
 import { HeldLotNote } from '@/features/unsent/HeldLotNote';
 import { useHeldLotNote } from '@/features/unsent/useHeldLotNote';
@@ -78,22 +77,10 @@ interface GRNItemsTabProps {
   removedLotIds?: readonly string[];
 }
 
-/** The gap between columns of this table, and after the pinned divider (Rework 12); not the invoice table's COL_GAP. */
-const GRID_GAP = space.md;
 /** The pill's side padding and 1 px border on both sides, which the In stock column adds to its number. */
 const PILL_SIDES = 2 * (space.sm + 1);
-/** The pinned Item column's greatest share of the table's width. */
-const PINNED_SHARE = 0.4;
-/** The sort arrow next to a heading, with its gap. */
-const SORT_ROOM = iconSize.xs + space.xxs;
-/** The pinned column's right padding and the divider on its right. */
-const PINNED_EDGE = space.sm + TABLE_OUTLINE;
-const DASH = '\u2013';
 /** Every pill is as wide as this number needs (WH-608); a larger number widens only its own pill. */
 const PILL_SIZING_NUMBER = 9999;
-
-type SizerKind = 'value' | 'strong' | 'head';
-interface SizerText { kind: SizerKind; text: string }
 
 type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
@@ -101,78 +88,6 @@ const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'packaging'];
 const NUMERIC: readonly ColumnId[] = ['received', 'stock'];
 /** Columns whose values and heading sit on the right (figures); the others sit on the left (Rework 11). */
 const RIGHT_ALIGNED: readonly ColumnId[] = ['weight'];
-
-/** The heading's arrow: three nudges of 700 ms with 300 ms between, the first 400 ms after the table appears (Rework 17). */
-const NUDGE_MS = 700;
-const NUDGE_PAUSE_MS = 300;
-const NUDGE_START_MS = 400;
-const NUDGE_COUNT = 3;
-const ARROW_FADE_MS = 150;
-
-const arrowStyles = StyleSheet.create({
-  box: { position: 'absolute', top: 0, bottom: 0, right: 0, justifyContent: 'center', paddingRight: space.sm },
-});
-
-function startNudging(nudge: SharedValue<number>): void {
-  const ease = Easing.inOut(Easing.ease);
-  nudge.value = withDelay(
-    NUDGE_START_MS,
-    withRepeat(
-      withSequence(withTiming(space.sm, { duration: NUDGE_MS, easing: ease }), withTiming(0, { duration: NUDGE_MS, easing: ease }), withTiming(0, { duration: NUDGE_PAUSE_MS })),
-      NUDGE_COUNT
-    )
-  );
-}
-
-function stopNudging(nudge: SharedValue<number>): void {
-  'worklet';
-  cancelAnimation(nudge);
-  nudge.value = 0;
-}
-
-interface SwipeArrowProps { scroll: TableScroll; content: number; /** Where the In stock total ends, in the scrolling columns; the arrow hides while that figure would sit under it. */ stockEnd: number }
-
-/** A decorative chevron at the right of the heading row: nudges right, stops at the first pan, fades out at the right end. */
-function SwipeArrow({ scroll, content, stockEnd }: SwipeArrowProps) {
-  const t = useTokens();
-  const reduceMotion = useReducedMotion();
-  const nudge = useSharedValue(0);
-  const atEnd = useSharedValue(false);
-  const stopped = useSharedValue(false);
-  const { offset, viewport } = scroll;
-  useEffect(() => {
-    if (reduceMotion) return;
-    startNudging(nudge);
-    return () => cancelAnimation(nudge);
-  }, [reduceMotion, nudge]);
-  // The first sideways move (a pan) ends the nudging for good; the arrow stays where it rests.
-  useAnimatedReaction(
-    () => offset.value,
-    (now, before) => {
-      if (before !== null && now !== before && !stopped.value) {
-        stopped.value = true;
-        stopNudging(nudge);
-      }
-    }
-  );
-  useAnimatedReaction(
-    () => viewport.value > 0 && offset.value >= content - viewport.value - 1,
-    (end) => {
-      atEnd.value = end;
-    }
-  );
-  const style = useAnimatedStyle(() => ({
-    opacity: withTiming(atEnd.value || viewport.value <= 0 || stockEnd - offset.value > viewport.value - space.sm - iconSize.md ? 0 : 1, { duration: ARROW_FADE_MS }),
-    transform: [{ translateX: nudge.value }],
-  }));
-  return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={arrowStyles.box}>
-      <Animated.View style={style}>
-        <Icon name="chevron-right" size={iconSize.md} color={t.brand.tint} />
-      </Animated.View>
-    </View>
-  );
-}
 
 const makeStyles = (t: ThemeTokens) => ({
   // The number in a pill in the level's colours, as in the GRN list (WH-608); fill, border and number colour are set per row.
@@ -184,55 +99,11 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   // The In stock column starts at its left edge (Rework 8); the number sits at the right inside the pill.
   pillBox: { flex: 1, minWidth: 0, alignItems: 'flex-start' as const, justifyContent: 'center' as const },
-  // One first line for every cell of a row: a box as tall as the pill, its content centred (Rework 9); minHeight is set from lineH.
-  lineBox: { flex: 1, minWidth: 0, justifyContent: 'center' as const },
-  lineCell: { justifyContent: 'center' as const },
   pillNumber: { textAlign: 'right' as const },
   // The Total takes the pill's side padding and border so its figure ends where the pills' digits end.
   totalBox: { paddingHorizontal: space.sm + 1, justifyContent: 'center' as const },
   // Sets the pill's width without showing: the same text style as the number, no height (as the GRN list pill, WH-608).
   pillSizer: { height: 0, opacity: 0, overflow: 'hidden' as const, textAlign: 'right' as const },
-  // Holds the invisible measuring texts: no height, no opacity, clipped, out of the flow; each text keeps its natural width.
-  sizerHost: { position: 'absolute' as const, top: 0, left: 0, height: 0, opacity: 0, overflow: 'hidden' as const },
-  sizerBox: { flexDirection: 'row' as const, alignSelf: 'flex-start' as const, flexShrink: 0 },
-  sizerText: { flexShrink: 0 },
-  // A row of the spreadsheet: the pinned Item cell, then the sideways viewport to the card's edge.
-  row: {
-    flexDirection: 'row' as const,
-    alignItems: 'stretch' as const,
-    minHeight: touchTarget,
-    paddingLeft: space.md,
-    backgroundColor: t.surface.card,
-    borderBottomWidth: 1,
-    borderBottomColor: t.table.divider,
-  },
-  rowPressed: { backgroundColor: t.surface.cardPressed },
-  totalRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'stretch' as const,
-    minHeight: touchTarget,
-    paddingLeft: space.md,
-    backgroundColor: t.surface.card,
-    borderTopWidth: 1,
-    borderTopColor: t.table.separator,
-  },
-  pinned: { paddingVertical: space.sm },
-  cell: { paddingVertical: space.sm, alignItems: 'flex-start' as const },
-  stretch: { alignSelf: 'stretch' as const },
-  receivedLine: { marginTop: space.xxs },
-  itemLine: { flexDirection: 'row' as const, alignItems: 'flex-start' as const },
-  itemName: { flex: 1, minWidth: 0 },
-  rightText: { textAlign: 'right' as const },
-  receivedFigure: { flexShrink: 0, textAlign: 'right' as const },
-  receivedBox: { flexShrink: 0, justifyContent: 'center' as const, marginLeft: space.sm },
-  headLine: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: space.sm },
-  grow: { flex: 1, minWidth: 0 },
-  sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
-  headWrap: { flexShrink: 1 },
-  // Sideways headings sit on the heading row's lower line, the arrow level with the block's bottom line (Rework 14 ruling), the 44 dp target filling the cell.
-  sortableBottom: { alignSelf: 'stretch' as const, alignItems: 'flex-end' as const, minHeight: touchTarget, marginVertical: 0 },
-  sortableNumeric: { justifyContent: 'flex-end' as const },
-  sortIcon: { color: t.brand.tint },
   // Empty state (style guide §13.6)
   emptyContainer: {
     flex: 1,
@@ -307,11 +178,12 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const styles = useThemedStyles(makeTableStyles);
   const grid_ = useThemedStyles(makeItemsStyles);
   const own = useThemedStyles(makeStyles);
+  const sheet = useThemedStyles(makeSheetStyles);
   const t = useTokens();
   const screen = useTableLayout();
   // The first line of every cell is as tall as the In stock pill: its number's line height at the current text size,
   // the pill's top and bottom padding and its 1 px border on both sides (WH-611 rework 9).
-  const lineH = Math.ceil((typography.subhead.lineHeight ?? 20) * screen.scale) + 2 * space.xxs + 2;
+  const lineH = sheetLineHeight(typography.subhead.lineHeight ?? 20, screen.scale);
   const refreshControl = useDocumentRefreshControl();
   const foldScroll = useDocumentScroll();
   // The one sideways position of the heading, the rows and the Total row.
@@ -321,11 +193,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // WH-567 (Design 7.9 PQ8): a change of the person's to a lot that a supervisor holds, under the row and at the end of its label.
   const heldNote = useHeldLotNote();
   // Real widths of the invisible measuring texts, by column, kind and text, in whole dp (Rework 15).
-  const [sizes, setSizes] = useState<Record<string, number>>({});
-  const onSize = useCallback((key: string, width: number) => {
-    const whole = Math.ceil(width);
-    setSizes((prev) => (prev[key] === whole ? prev : { ...prev, [key]: whole }));
-  }, []);
+  const { sizes, onSize } = useSizes();
   const totals = useMemo(
     () => ({
       received: items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0),
@@ -364,14 +232,8 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     weight: [...distinct('value', items.map((item) => or(weightOf(item)))), ...words('weight')],
     stock: [...distinct('value', [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))]), ...distinct('strong', [formatNumber(totals.stock)]), ...words('stock')],
   };
-  const sizerKey = (id: ColumnId, c: SizerText) => `${id}|${c.kind}|${c.text}`;
   // The measured width of a column, or null until every one of its texts has been measured (then the estimate stands).
-  const measured = (id: ColumnId, side: number, room: number): number | null => {
-    const got = candidates[id].map((c) => sizes[sizerKey(id, c)]);
-    if (got.length === 0 || got.some((w) => w === undefined)) return null;
-    const widest = (kinds: readonly SizerKind[]) => Math.max(0, ...candidates[id].map((c, i) => (kinds.includes(c.kind) ? got[i] ?? 0 : 0)));
-    return Math.max(side + widest(['value', 'strong']), widest(['head']) + room);
-  };
+  const measured = (id: ColumnId, side: number, room: number): number | null => measuredWidth(id, candidates[id], sizes, side, room);
   const widths = (() => {
     // The larger of the widest value (or bold total) and the bold heading, plus the arrow only where the column sorts (Rework 12).
     const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
@@ -492,42 +354,38 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const right = RIGHT_ALIGNED.includes(id);
     const wraps = SCROLLING.includes(id);
     const label = (
-      <Text style={[grid_.headerText, right && grid_.headerNumber, wraps && own.headWrap]} numberOfLines={id === 'item' || wraps ? 2 : 1} {...(numeric && !wraps ? ONE_LINE : {})}>
+      <Text style={[grid_.headerText, right && grid_.headerNumber, wraps && sheet.headWrap]} numberOfLines={id === 'item' || wraps ? 2 : 1} {...(numeric && !wraps ? ONE_LINE : {})}>
         {headings[id]}
       </Text>
     );
     if (!column?.getCanSort()) return label;
-    const sorted = column.getIsSorted();
-    const state = sorted === 'asc' ? tr('common.table.sortedAsc') : sorted === 'desc' ? tr('common.table.sortedDesc') : tr('common.table.notSorted');
     return (
-      <Pressable
-        style={[own.sortable, right && own.sortableNumeric, id === 'item' && own.stretch, SCROLLING.includes(id) && own.sortableBottom]}
-        onPress={() => column.toggleSorting()}
-        accessibilityRole="button"
-        accessibilityLabel={tr('common.table.sortBy', { column: headings[id], state })}
+      <SortHeading
+        name={headings[id]}
+        sorted={column.getIsSorted()}
+        onToggle={() => column.toggleSorting()}
+        right={right}
+        stretch={id === 'item'}
+        bottom={SCROLLING.includes(id)}
         testID={`grn-items-table-sort-${id}`}
       >
         {label}
-        <Icon name={sorted === 'asc' ? 'arrow-up' : sorted === 'desc' ? 'arrow-down' : 'swap-vertical'} size={iconSize.xs} color={sorted ? t.brand.tint : t.icon.secondary} />
-      </Pressable>
+      </SortHeading>
     );
   };
 
   const header = (
     <View style={styles.cardTop} testID="grn-items-table-heading">
-      <View style={own.sizerHost} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
-        {SCROLLING.flatMap((id) =>
-          candidates[id].map((c) => {
-            const key = sizerKey(id, c);
-            const style = c.kind === 'head' ? [grid_.headerText] : c.kind === 'strong' ? [styles.numberStrong] : id === 'stock' ? [styles.number] : [styles.primary];
-            return (
-              <View key={key} style={own.sizerBox} onLayout={(e: LayoutChangeEvent) => onSize(key, e.nativeEvent.layout.width)}>
-                <Text style={[...style, own.sizerText]} numberOfLines={1}>{c.text}</Text>
-              </View>
-            );
-          })
+      <SizerHost
+        onSize={onSize}
+        entries={SCROLLING.flatMap((id) =>
+          candidates[id].map((c) => ({
+            key: sizerKey(id, c),
+            text: c.text,
+            style: c.kind === 'head' ? [grid_.headerText] : c.kind === 'strong' ? [styles.numberStrong] : id === 'stock' ? [styles.number] : [styles.primary],
+          }))
         )}
-      </View>
+      />
       <SidewaysViewport
         scroll={scroll}
         content={content}
@@ -535,8 +393,8 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         rowStyle={grid_.tableHeader}
         pinned={
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
-            <View style={[own.headLine, { minHeight: lineH }]}>
-              <View style={own.grow}>{heading('item')}</View>
+            <View style={[sheet.headLine, { minHeight: lineH }]}>
+              <View style={sheet.grow}>{heading('item')}</View>
               {heading('received')}
             </View>
             <Text style={[grid_.headerText, { color: t.text.secondary }]} {...ONE_LINE}>{markHeading}</Text>
@@ -553,16 +411,16 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   );
 
   const textCell = (id: ColumnId, text: string | null, right = false) => (
-    <View key={id} style={[grid_.columnBox, own.cell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id) }]}>
-      <View style={[own.lineBox, { minHeight: lineH }]}>
-        <Text style={[text ? styles.primary : styles.secondary, grid_.figureText, right && own.rightText]} numberOfLines={1}>{text ?? DASH}</Text>
+    <View key={id} style={[grid_.columnBox, sheet.cell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id) }]}>
+      <View style={[sheet.lineBox, { minHeight: lineH }]}>
+        <Text style={[text ? styles.primary : styles.secondary, grid_.figureText, right && sheet.rightText]} numberOfLines={1}>{text ?? DASH}</Text>
       </View>
     </View>
   );
 
   // The Total of In stock: left edge at the column's left, figure right-aligned within the pill's width.
   const totalStockCell = (text: string) => (
-    <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock'), paddingLeft: GRID_GAP }]}>
+    <View key="stock" style={[grid_.columnBox, sheet.cell, { width: columnBox('stock'), paddingLeft: GRID_GAP }]}>
       <View style={[own.totalBox, { minHeight: lineH }]}>
         <Text style={[styles.numberStrong, own.pillNumber]} {...ONE_LINE}>{text}</Text>
         <Text style={[styles.numberStrong, own.pillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
@@ -579,7 +437,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
     const interactive = !!onViewItemDispatches;
     const cells = (
       <>
-        <View key="stock" style={[grid_.columnBox, own.cell, { width: columnBox('stock'), paddingLeft: GRID_GAP }]}>
+        <View key="stock" style={[grid_.columnBox, sheet.cell, { width: columnBox('stock'), paddingLeft: GRID_GAP }]}>
           <View style={[own.pillBox, { minHeight: lineH }]}>
             <View style={[own.stockPill, { backgroundColor: level.background, borderColor: level.border }]}>
               <Text style={[styles.number, own.pillNumber, { color: level.text }]} {...ONE_LINE}>{formatNumber(item.stock)}</Text>
@@ -595,19 +453,19 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
       </>
     );
     const pinned = (
-      <View style={[grid_.pinnedBox, own.pinned, { width: pinnedWidth }]}>
-        <View style={own.itemLine}>
-          <View style={[own.itemName, own.lineCell, { minHeight: lineH }]}>
+      <View style={[grid_.pinnedBox, sheet.pinned, { width: pinnedWidth }]}>
+        <View style={sheet.itemLine}>
+          <View style={[sheet.itemName, sheet.lineCell, { minHeight: lineH }]}>
             <Text style={[styles.primaryStrong, removed && { color: t.text.secondary }]} numberOfLines={2}>
               {item.item_name}
             </Text>
           </View>
-          <View style={[own.receivedBox, { minHeight: lineH }]}>
-            <Text style={[styles.number, own.receivedFigure]} {...ONE_LINE}>{formatNumber(item.qty)}</Text>
+          <View style={[sheet.receivedBox, { minHeight: lineH }]}>
+            <Text style={[styles.number, sheet.receivedFigure]} {...ONE_LINE}>{formatNumber(item.qty)}</Text>
           </View>
         </View>
         {markOf(item) ? (
-          <Text style={[styles.secondary, own.receivedLine]} numberOfLines={1} ellipsizeMode="tail">{markOf(item)}</Text>
+          <Text style={[styles.secondary, sheet.receivedLine]} numberOfLines={1} ellipsizeMode="tail">{markOf(item)}</Text>
         ) : null}
         <UnsentLotLines lotId={String(item.id)} removed={removed} />
         <HeldLotNote lotId={String(item.id)} note={heldNote(String(item.id))} />
@@ -618,7 +476,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         scroll={scroll}
         content={content}
         fill={pressed ? t.surface.cardPressed : t.surface.card}
-        rowStyle={[own.row, pressed && own.rowPressed]}
+        rowStyle={[sheet.row, pressed && sheet.rowPressed]}
         pinned={pinned}
       >
         {cells}
@@ -661,17 +519,17 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           scroll={scroll}
           content={content}
           fill={t.surface.card}
-          rowStyle={own.totalRow}
+          rowStyle={sheet.totalRow}
           arrows={false}
-          endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} stockEnd={columnBox('stock')} /> : undefined}
+          endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} firstEnd={columnBox('stock')} /> : undefined}
           pinned={
-            <View style={[grid_.pinnedBox, own.pinned, { width: pinnedWidth }]}>
-              <View style={own.itemLine}>
-                <View style={[own.itemName, own.lineCell, { minHeight: lineH }]}>
+            <View style={[grid_.pinnedBox, sheet.pinned, { width: pinnedWidth }]}>
+              <View style={sheet.itemLine}>
+                <View style={[sheet.itemName, sheet.lineCell, { minHeight: lineH }]}>
                   <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
                 </View>
-                <View style={[own.receivedBox, { minHeight: lineH }]}>
-                  <Text style={[styles.numberStrong, own.receivedFigure]} {...ONE_LINE}>{formatNumber(totals.received)}</Text>
+                <View style={[sheet.receivedBox, { minHeight: lineH }]}>
+                  <Text style={[styles.numberStrong, sheet.receivedFigure]} {...ONE_LINE}>{formatNumber(totals.received)}</Text>
                 </View>
               </View>
             </View>
