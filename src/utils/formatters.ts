@@ -130,12 +130,12 @@ export const formatWeightPlain = (weight: number | null | undefined, decimals = 
   return formatWeight(kg, decimals);
 };
 
-/** The number part of a package weight, with no unit word: "50", "12.5" (WH-621: the column heading says kg). Null when there is no weight, as formatWeightPlain. */
+/** The number part of a package weight, with no unit word: "50", "12.5" (WH-621: the column heading says kg). Always two whole-number digits at least: "05", "05.5" (Rework 9). Null when there is no weight, as formatWeightPlain. */
 export const formatWeightNumber = (weight: number | null | undefined, decimals = 2): string | null => {
   if (weight === null || weight === undefined) return null;
   const kg = Number(weight);
   if (!Number.isFinite(kg) || Number(kg.toFixed(decimals)) <= 0) return null;
-  return indianNumber(kg, { maximumFractionDigits: decimals });
+  return indianNumber(kg, { minimumIntegerDigits: 2, maximumFractionDigits: decimals });
 };
 
 /**
