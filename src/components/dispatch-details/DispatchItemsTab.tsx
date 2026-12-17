@@ -68,6 +68,14 @@ const SCROLLING: readonly ColumnId[] = ['dispatched', 'mark', 'weight'];
 /** Columns whose values and heading sit on the right (figures); the others sit on the left. */
 const RIGHT_ALIGNED: readonly ColumnId[] = ['dispatched', 'weight'];
 
+const HEADING_ICONS: Record<ColumnId, React.ComponentProps<typeof Icon>['name']> = {
+  item: 'package-variant-closed',
+  grn: 'package-down',
+  dispatched: 'truck-fast-outline',
+  mark: 'tag-text-outline',
+  weight: 'weight-kilogram',
+};
+
 const makeStyles = (t: ThemeTokens) => ({
   emptyContainer: {
     flex: 1,
@@ -205,21 +213,22 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   const markOf = (item: DispatchItem) => present(item.package_mark);
   const weightOf = (item: DispatchItem) => formatWeightEach(shownWeight(item.weight, item.track_weight));
 
-  const headingWord = (id: ColumnId) =>
-    Math.max(0, ...headings[id].split(/\s+/).filter(Boolean).map((word) => numberColumnWidth(screen, 0, [], [word])));
-  const words = (id: ColumnId): SizerText[] => headings[id].split(/\s+/).filter(Boolean).map((text) => ({ kind: 'head', text }));
   const distinct = (kind: SizerKind, texts: readonly string[]): SizerText[] => Array.from(new Set(texts)).map((text) => ({ kind, text }));
-  // What each sideways column must hold: its distinct values, the bold total and each heading word (bold) - measured, not estimated.
+  // What each sideways column must hold: its distinct values and the bold total - measured, not estimated. A heading is an icon (Rework 3): it needs iconSize.md, and Dispatched also its sort arrow.
   const candidates: Record<ColumnId, SizerText[]> = {
     item: [],
     grn: [],
-    dispatched: [...distinct('value', items.map(dispatchedOf)), ...distinct('strong', [totalText]), ...words('dispatched')],
-    mark: [...distinct('value', items.map((item) => or(markOf(item)))), ...words('mark')],
-    weight: [...distinct('value', items.map((item) => or(weightOf(item)))), ...words('weight')],
+    dispatched: [...distinct('value', items.map(dispatchedOf)), ...distinct('strong', [totalText])],
+    mark: [...distinct('value', items.map((item) => or(markOf(item))))],
+    weight: [...distinct('value', items.map((item) => or(weightOf(item))))],
   };
-  const measured = (id: ColumnId): number | null => measuredWidth(id, candidates[id], sizes, 0, 0);
+  const headRoom = (id: ColumnId) => iconSize.md + (id === 'dispatched' ? SORT_ROOM : 0);
+  const measured = (id: ColumnId): number | null => {
+    const got = measuredWidth(id, candidates[id], sizes, 0, id === 'dispatched' ? SORT_ROOM : 0);
+    return got === null ? null : Math.max(got, headRoom(id));
+  };
   const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
-    Math.max(numberColumnWidth(screen, 0, values, strong), headingWord(id));
+    Math.max(numberColumnWidth(screen, 0, values, strong), headRoom(id));
   const widths: Record<ColumnId, number> = {
     item: 0,
     grn: 0,
@@ -234,7 +243,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   const sourceFigure = Math.max(est(grnCount, 0), ...items.map((item) => est(sourceText(item), 0)));
   const pinnedWidth = (() => {
     const widest = Math.max(
-      est(headings.item, SORT_ROOM) + space.sm + est(headings.grn, 0),
+      iconSize.md + SORT_ROOM + space.sm + iconSize.md,
       est(tr('grn.detailsTable.total'), 0) + space.sm + sourceFigure,
       ...items.map((item) => est(item.item_name, space.sm + sourceFigure))
     );
@@ -291,12 +300,23 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     const column = grid.getColumn(id);
     const right = RIGHT_ALIGNED.includes(id);
     const wraps = SCROLLING.includes(id);
+    // The heading is an icon; its word is the spoken name (the icon itself is hidden from screen readers).
     const label = (
-      <Text style={[grid_.headerText, right && grid_.headerNumber, wraps && sheet.headWrap]} numberOfLines={id === 'item' || wraps ? 2 : 1} {...(id === 'grn' ? ONE_LINE : {})}>
-        {headings[id]}
-      </Text>
+      <Icon
+        name={HEADING_ICONS[id]}
+        size={iconSize.md}
+        color={t.icon.secondary}
+        importantForAccessibility="no"
+        accessibilityElementsHidden
+      />
     );
-    if (!column?.getCanSort()) return label;
+    if (!column?.getCanSort()) {
+      return (
+        <View accessible accessibilityLabel={headings[id]} testID={`dispatch-items-table-heading-${id}`}>
+          {label}
+        </View>
+      );
+    }
     return (
       <SortHeading
         name={headings[id]}
@@ -320,7 +340,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
           candidates[id].map((c) => ({
             key: sizerKey(id, c),
             text: c.text,
-            style: c.kind === 'head' ? [grid_.headerText] : id === 'dispatched' ? [c.kind === 'strong' ? styles.numberStrong : styles.number] : c.kind === 'strong' ? [styles.primaryStrong] : [styles.primary],
+            style: id === 'dispatched' ? [c.kind === 'strong' ? styles.numberStrong : styles.number] : c.kind === 'strong' ? [styles.primaryStrong] : [styles.primary],
           }))
         )}
       />
