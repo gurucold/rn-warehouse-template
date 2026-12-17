@@ -450,8 +450,8 @@ export function dispatchLinesLayout(
   return { stacked, qtyUnder: stacked && lastColumnAlone(row, qtyWidth, screen.scale, DISPATCH_LINES_FIRST_COLUMN) };
 }
 
-/** Whether a line has a mark or a rack to show in its sub-section. */
-const hasSubSection = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack);
+/** Whether a line has another owner, a mark or a rack to show in its sub-section. */
+const hasSubSection = (item: DispatchLine, owner: string | null) => Boolean(owner) || Boolean(item.package_mark) || Boolean(item.rack);
 
 export const DispatchLinesTable = React.memo<{
   items: DispatchLine[];
@@ -470,6 +470,10 @@ export const DispatchLinesTable = React.memo<{
     const styles = useThemedStyles(makeStyles);
     const t = useTokens();
     const screen = useTableLayout();
+    const ownerOf = useCallback(
+      (item: DispatchLine) => otherGoodsOwner(customerId, item.grn_customer_id, item.grn_customer_name),
+      [customerId]
+    );
     const [ownOpen, setOwnOpen] = useState<ReadonlySet<string>>(() => new Set());
     const shownOpen = openLines ?? ownOpen;
     const toggleLine = useCallback(
@@ -490,9 +494,9 @@ export const DispatchLinesTable = React.memo<{
     // A search that matches a line's mark or rack opens that line (a tap closes it); other lines open and close by tap.
     const isLineOpen = useCallback(
       (item: DispatchLine, lineKey: string) =>
-        hasSubSection(item) &&
+        hasSubSection(item, ownerOf(item)) &&
         (words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) !== shownOpen.has(lineKey),
-      [words, shownOpen]
+      [words, shownOpen, ownerOf]
     );
     const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
     // The columns are drawn `space.xs` wider than the estimate, so an estimate a little short never cuts a figure
@@ -523,8 +527,7 @@ export const DispatchLinesTable = React.memo<{
             cell: ({ row }) => {
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
-              const owner = otherGoodsOwner(customerId, item.grn_customer_id, item.grn_customer_name);
-              const sub = hasSubSection(item);
+              const sub = hasSubSection(item, ownerOf(item));
               const open = isLineOpen(item, row.id);
               const name = (
                 <View style={styles.nameLine}>
@@ -532,11 +535,6 @@ export const DispatchLinesTable = React.memo<{
                   {sub ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} /> : null}
                 </View>
               );
-              const goodsOf = owner ? (
-                <Text style={table.secondary} testID={`dispatch-items-goods-of-${item.grn_item_id ?? item.gr_no}`}>
-                  {translate('dispatch.items.goodsOf', { owner })}
-                </Text>
-              ) : null;
               return (
                 <>
                   {sub ? (
@@ -551,13 +549,9 @@ export const DispatchLinesTable = React.memo<{
                       testID={`dispatch-line-toggle-${row.id}`}
                     >
                       {name}
-                      {goodsOf}
                     </Pressable>
                   ) : (
-                    <>
-                      {name}
-                      {goodsOf}
-                    </>
+                    name
                   )}
                   {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
                   {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} wrap onViewGRN={onViewGRN} /> : null}
@@ -586,7 +580,7 @@ export const DispatchLinesTable = React.memo<{
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, qtyWidth, table, styles, t, words, onViewGRN, customerId, items, isLineOpen, toggleLine]
+      [stacked, qtyUnder, kgWidth, grnWidth, qtyWidth, table, styles, t, words, onViewGRN, ownerOf, items, isLineOpen, toggleLine]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
     // The sub-section starts at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
@@ -598,31 +592,37 @@ export const DispatchLinesTable = React.memo<{
         variant="nested"
         headerOneLine={false}
         rowStyle={styles.lineCompact}
-        rowLabel={(row) => lineLabel(row.original, otherGoodsOwner(customerId, row.original.grn_customer_id, row.original.grn_customer_name))}
+        rowLabel={(row) => lineLabel(row.original, ownerOf(row.original))}
         rowActions={(row) => {
           const actions: { name: string; label: string }[] = [];
           if (row.original.grn_id && row.original.can_open_grn !== false && onViewGRN) {
             actions.push({ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) });
           }
-          if (hasSubSection(row.original)) {
+          if (hasSubSection(row.original, ownerOf(row.original))) {
             actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
           }
           return actions.length > 0 ? actions : undefined;
         }}
         onRowAction={(row, actionName) => {
           if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
-          if (actionName === 'toggleLine' && hasSubSection(row.original)) toggleLine(row.id);
+          if (actionName === 'toggleLine' && hasSubSection(row.original, ownerOf(row.original))) toggleLine(row.id);
         }}
         rowFooter={(row) => {
           const item = row.original;
           if (!isLineOpen(item, row.id)) return null;
+          const owner = ownerOf(item);
           const parts = [
             item.package_mark ? translate('grn.item.markWithValue', { mark: item.package_mark }) : null,
             item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
           ].filter((part): part is string => part !== null);
           return (
             <View style={[styles.subSection, { paddingLeft: subIndent }]} testID={`dispatch-line-sub-${row.id}`}>
-              <HighlightedText style={table.secondary} text={parts.join(' · ')} words={words} />
+              {owner ? (
+                <Text style={table.secondary} testID={`dispatch-items-goods-of-${item.grn_item_id ?? item.gr_no}`}>
+                  {translate('dispatch.items.goodsOf', { owner })}
+                </Text>
+              ) : null}
+              {parts.length > 0 ? <HighlightedText style={table.secondary} text={parts.join(' · ')} words={words} /> : null}
             </View>
           );
         }}
