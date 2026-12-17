@@ -127,6 +127,16 @@ const RecentDispatchesSection: React.FC<RecentDispatchesSectionProps> = ({
       return next;
     });
   }, []);
+  // The lines whose mark and rack are open, kept here with the cards.
+  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
+  const handleToggleLine = useCallback((lineKey: string) => {
+    setOpenLines(previous => {
+      const next = new Set(previous);
+      if (next.has(lineKey)) next.delete(lineKey);
+      else next.add(lineKey);
+      return next;
+    });
+  }, []);
 
   // Fetch dispatches for customer
   const fetchDispatches = useCallback(async () => {
@@ -263,6 +273,8 @@ const RecentDispatchesSection: React.FC<RecentDispatchesSectionProps> = ({
               onPress={handleDispatchPress}
               expanded={openIds.has(dispatch.dispatch_id)}
               onToggle={handleToggleOpen}
+              openLines={openLines}
+              onToggleLine={handleToggleLine}
               onViewGRN={handleViewGRN}
             />
           ))}

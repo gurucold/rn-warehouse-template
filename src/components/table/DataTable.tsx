@@ -57,6 +57,8 @@ export interface DataTableProps<TData extends RowData> {
   rowAsText?: (row: AppRow<TData>) => boolean;
   /** TalkBack actions of the row as one element (the row itself does nothing when pressed). */
   rowActions?: (row: AppRow<TData>) => AccessibilityActionInfo[] | undefined;
+  /** Nested table: something drawn under a row, inside the row's own element, before the next row's divider (a line's sub-section). */
+  rowFooter?: (row: AppRow<TData>) => ReactNode;
   onRowAction?: (row: AppRow<TData>, actionName: string) => void;
   /** Extra style of every row (a compact row). */
   rowStyle?: StyleProp<ViewStyle>;
@@ -164,6 +166,7 @@ export function DataTable<TData extends RowData>({
   rowPressable,
   rowAsText,
   rowActions,
+  rowFooter,
   onRowAction,
   rowStyle,
   rowLabel,
@@ -255,6 +258,7 @@ export function DataTable<TData extends RowData>({
             testID={rowTestID?.(row)}
           >
             <View style={rowStyles}>{cells(row)}</View>
+            {rowFooter?.(row)}
           </View>
         );
       }

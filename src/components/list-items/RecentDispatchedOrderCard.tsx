@@ -191,6 +191,16 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
   const t = useTokens();
   const reduceMotion = useReducedMotion();
   const [isExpanded, setIsExpanded] = useState(false);
+  // The lines whose mark and rack are open: kept here, so they stay as they were when the card is closed and opened again.
+  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
+  const handleToggleLine = useCallback((lineKey: string) => {
+    setOpenLines(previous => {
+      const next = new Set(previous);
+      if (next.has(lineKey)) next.delete(lineKey);
+      else next.add(lineKey);
+      return next;
+    });
+  }, []);
 
   const hasItems = dispatch.items && dispatch.items.length > 0;
   const itemCount = dispatch.item_count || dispatch.items?.length || 0;
@@ -294,6 +304,8 @@ const RecentDispatchedOrderCardContent: React.FC<RecentDispatchedOrderCardProps>
             rowKey={String(dispatch.dispatch_id)}
             testID={`recent-dispatch-lines-${dispatch.dispatch_id}`}
             onViewGRN={onViewGRN}
+            openLines={openLines}
+            onToggleLine={handleToggleLine}
           />
         </View>
       )}

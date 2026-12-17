@@ -10,11 +10,11 @@
  * @module list-items/MemoizedDispatchItem
  */
 
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
@@ -42,7 +42,6 @@ import { createAppColumnHelper, useAppTable } from '@/components/table/appTable'
 import { DataTable } from '@/components/table/DataTable';
 import { markerText, UnsentFootnote, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import {
-  CUT_LINE,
   crowded,
   type FirstColumnRule,
   lastColumnAlone,
@@ -84,6 +83,13 @@ export interface MemoizedDispatchItemProps {
   onViewGRN?: (grnId: string) => void;
   /** Whether to show the dispatch date on the card; omit under a matching day section heading (still spoken). */
   showDate?: boolean;
+  /**
+   * The lines whose mark and rack are open (keys of `DispatchLinesTable`: the dispatch id and the line). The list owns this,
+   * as it owns `expanded`: a recycled list cell must not carry it to another line.
+   */
+  openLines?: ReadonlySet<string>;
+  /** A line's item cell was pressed; the owner flips that key. */
+  onToggleLine?: (lineKey: string) => void;
 }
 
 // ============================================================================
@@ -244,6 +250,24 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   stackedGrn: {
     marginTop: space.xxs,
+  },
+  // The item's name and its chevron: the name takes the width and wraps, the chevron sits at the end of the first line.
+  nameLine: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.xs,
+  },
+  nameText: {
+    flexShrink: 1,
+  },
+  // Name and "Goods of": a 44 dp target (touchTarget) with the row's own padding counted in through the hit slop.
+  itemTarget: {
+    minHeight: touchTarget - 2 * space.sm,
+  },
+  // Mark and rack under a row: from the Item column to the row's end, no divider between it and its row.
+  subSection: {
+    paddingBottom: space.sm,
+    paddingRight: space.sm,
   },
   matchedText: {
     ...typography.footnote,
@@ -426,6 +450,9 @@ export function dispatchLinesLayout(
   return { stacked, qtyUnder: stacked && lastColumnAlone(row, qtyWidth, screen.scale, DISPATCH_LINES_FIRST_COLUMN) };
 }
 
+/** Whether a line has a mark or a rack to show in its sub-section. */
+const hasSubSection = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack);
+
 export const DispatchLinesTable = React.memo<{
   items: DispatchLine[];
   words: string[];
@@ -434,11 +461,39 @@ export const DispatchLinesTable = React.memo<{
   onViewGRN?: (grnId: string) => void;
   /** The dispatch's customer: a line from another customer's GRN says whose goods it holds (WH-537). */
   customerId?: string | null;
+  /** The lines that show their mark and rack, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
+  openLines?: ReadonlySet<string>;
+  onToggleLine?: (lineKey: string) => void;
 }>(
-  ({ items, words, rowKey, testID, onViewGRN, customerId }) => {
+  ({ items, words, rowKey, testID, onViewGRN, customerId, openLines, onToggleLine }) => {
     const table = useThemedStyles(makeTableStyles);
     const styles = useThemedStyles(makeStyles);
+    const t = useTokens();
     const screen = useTableLayout();
+    const [ownOpen, setOwnOpen] = useState<ReadonlySet<string>>(() => new Set());
+    const shownOpen = openLines ?? ownOpen;
+    const toggleLine = useCallback(
+      (lineKey: string) => {
+        if (onToggleLine) {
+          onToggleLine(lineKey);
+          return;
+        }
+        setOwnOpen(previous => {
+          const next = new Set(previous);
+          if (next.has(lineKey)) next.delete(lineKey);
+          else next.add(lineKey);
+          return next;
+        });
+      },
+      [onToggleLine]
+    );
+    // A search that matches a line's mark or rack opens that line (a tap closes it); other lines open and close by tap.
+    const isLineOpen = useCallback(
+      (item: DispatchLine, lineKey: string) =>
+        hasSubSection(item) &&
+        (words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) !== shownOpen.has(lineKey),
+      [words, shownOpen]
+    );
     const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
     // The columns are drawn `space.xs` wider than the estimate, so an estimate a little short never cuts a figure
     // (it is never shrunk either), and the layout counts that margin, as the GRN table does.
@@ -450,6 +505,17 @@ export const DispatchLinesTable = React.memo<{
     const columns = useMemo(
       () =>
         lineHelper.columns([
+          // GRN / Received first, as a text column; under the item when the columns crowd it.
+          ...(stacked
+            ? []
+            : [
+                lineHelper.display({
+                  id: 'grn',
+                  header: translate('lists.card.colGrnReceived'),
+                  meta: { width: grnWidth + space.xs },
+                  cell: ({ row }) => <GrnLineCell plain={table.primary} item={row.original} words={words} onViewGRN={onViewGRN} />,
+                }),
+              ]),
           lineHelper.display({
             id: 'item',
             header: translate('common.item'),
@@ -457,22 +523,45 @@ export const DispatchLinesTable = React.memo<{
             cell: ({ row }) => {
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
-              const mark = item.package_mark ?? null;
               const owner = otherGoodsOwner(customerId, item.grn_customer_id, item.grn_customer_name);
+              const sub = hasSubSection(item);
+              const open = isLineOpen(item, row.id);
+              const name = (
+                <View style={styles.nameLine}>
+                  <HighlightedText style={[table.primary, styles.nameText]} text={item.item_name ?? ''} words={words} />
+                  {sub ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} /> : null}
+                </View>
+              );
+              const goodsOf = owner ? (
+                <Text style={table.secondary} testID={`dispatch-items-goods-of-${item.grn_item_id ?? item.gr_no}`}>
+                  {translate('dispatch.items.goodsOf', { owner })}
+                </Text>
+              ) : null;
               return (
                 <>
-                  <HighlightedText style={table.primary} numberOfLines={2} ellipsizeMode="tail" text={item.item_name ?? ''} words={words} />
-                  {/* Only the mark was searched: the weight under it stays plain (§14.6). A long mark is cut at the normal size (§13.7). The mark comes first, then the rack. */}
-                  {mark ? <HighlightedText style={table.secondary} {...CUT_LINE} text={nb(mark)} words={words} /> : null}
-                  {item.rack ? <Text style={table.secondary}>({item.rack})</Text> : null}
+                  {sub ? (
+                    <Pressable
+                      onPress={() => toggleLine(row.id)}
+                      // The row says its mark and rack in its own label; a screen reader opens and closes the line from the row's actions.
+                      hitSlop={{ top: space.sm, bottom: space.sm }}
+                      style={styles.itemTarget}
+                      accessibilityRole="button"
+                      accessibilityLabel={translate(open ? 'common.showLess' : 'common.showMore')}
+                      accessibilityState={{ expanded: open }}
+                      testID={`dispatch-line-toggle-${row.id}`}
+                    >
+                      {name}
+                      {goodsOf}
+                    </Pressable>
+                  ) : (
+                    <>
+                      {name}
+                      {goodsOf}
+                    </>
+                  )}
                   {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
-                  {owner ? (
-                    <Text style={table.secondary} testID={`dispatch-items-goods-of-${item.grn_item_id ?? item.gr_no}`}>
-                      {translate('dispatch.items.goodsOf', { owner })}
-                    </Text>
-                  ) : null}
                   {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} wrap onViewGRN={onViewGRN} /> : null}
-                  {qtyUnder ? <Text style={table.numberStrong} numberOfLines={1}>{formatNumber(item.disp_qty)}</Text> : null}
+                  {qtyUnder ? <Text style={table.number} numberOfLines={1}>{formatNumber(item.disp_qty)}</Text> : null}
                 </>
               );
             },
@@ -486,26 +575,22 @@ export const DispatchLinesTable = React.memo<{
                   meta: { width: kgWidth + space.xs, numeric: true },
                   cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{kgText(row.original)}</Text>,
                 }),
-                // Text, so left-aligned like the same figure on Dispatch -> Items (§13.7).
-                lineHelper.display({
-                  id: 'grn',
-                  header: translate('lists.card.colGrnReceived'),
-                  meta: { width: grnWidth + space.xs },
-                  cell: ({ row }) => <GrnLineCell plain={table.primary} item={row.original} words={words} onViewGRN={onViewGRN} />,
-                }),
               ]),
           lineHelper.display({
             id: 'qty',
-            header: translate('lists.card.colQty'),
+            // The packing word of these lines, as the GRN card's column ("Bags", "Boxes", or the mixed word).
+            header: packNounCapital(sharedPackaging(items.map((item) => item.packaging))),
             // Under the item the quantity has no column of its own, only its heading over the end of the row.
             meta: { width: qtyUnder ? 'auto' : qtyWidth + space.xs, numeric: true, headerOnly: qtyUnder },
-            cell: ({ row }) => <Text style={table.numberStrong} numberOfLines={1}>{formatNumber(row.original.disp_qty)}</Text>,
+            cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.disp_qty)}</Text>,
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, qtyWidth, table, styles, words, onViewGRN, customerId]
+      [stacked, qtyUnder, kgWidth, grnWidth, qtyWidth, table, styles, t, words, onViewGRN, customerId, items, isLineOpen, toggleLine]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
+    // The sub-section starts at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
+    const subIndent = space.sm + (stacked ? 0 : grnWidth + space.xs + space.sm);
 
     return (
       <DataTable
@@ -514,13 +599,32 @@ export const DispatchLinesTable = React.memo<{
         headerOneLine={false}
         rowStyle={styles.lineCompact}
         rowLabel={(row) => lineLabel(row.original, otherGoodsOwner(customerId, row.original.grn_customer_id, row.original.grn_customer_name))}
-        rowActions={(row) =>
-          row.original.grn_id && row.original.can_open_grn !== false && onViewGRN
-            ? [{ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) }]
-            : undefined
-        }
+        rowActions={(row) => {
+          const actions: { name: string; label: string }[] = [];
+          if (row.original.grn_id && row.original.can_open_grn !== false && onViewGRN) {
+            actions.push({ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) });
+          }
+          if (hasSubSection(row.original)) {
+            actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
+          }
+          return actions.length > 0 ? actions : undefined;
+        }}
         onRowAction={(row, actionName) => {
           if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
+          if (actionName === 'toggleLine' && hasSubSection(row.original)) toggleLine(row.id);
+        }}
+        rowFooter={(row) => {
+          const item = row.original;
+          if (!isLineOpen(item, row.id)) return null;
+          const parts = [
+            item.package_mark ? translate('grn.item.markWithValue', { mark: item.package_mark }) : null,
+            item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
+          ].filter((part): part is string => part !== null);
+          return (
+            <View style={[styles.subSection, { paddingLeft: subIndent }]} testID={`dispatch-line-sub-${row.id}`}>
+              <HighlightedText style={table.secondary} text={parts.join(' · ')} words={words} />
+            </View>
+          );
         }}
         rowTestID={(row) => row.id}
         testID={testID}
@@ -545,6 +649,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   words = NO_WORDS,
   onViewGRN,
   showDate = true,
+  openLines,
+  onToggleLine,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -693,7 +799,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
         // No `entering` animation here: `animateExpand` already fades the section in, and a second opacity animation
         // on a recycled list cell left the first expand blank (device re-test 2026-11-01).
         <View style={styles.expandedSection}>
-          <DispatchLinesTable items={lines} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} customerId={dispatch.customer_id} />
+          <DispatchLinesTable items={lines} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} customerId={dispatch.customer_id} openLines={openLines} onToggleLine={onToggleLine} />
         </View>
       )}
 
@@ -773,7 +879,9 @@ const areEqual = (
     prevProps.onToggle === nextProps.onToggle &&
     prevProps.words === nextProps.words &&
     prevProps.onViewGRN === nextProps.onViewGRN &&
-    prevProps.showDate === nextProps.showDate
+    prevProps.showDate === nextProps.showDate &&
+    // The open lines matter only while the card shows its lines, so one line opening does not draw every card again.
+    (!nextProps.expanded || (prevProps.openLines === nextProps.openLines && prevProps.onToggleLine === nextProps.onToggleLine))
   );
 };
 

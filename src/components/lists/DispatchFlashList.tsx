@@ -194,6 +194,16 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
 
   // Open cards are kept here, not in the cards: FlashList reuses a cell for another dispatch.
   const [open, setOpen] = useState<OpenState>({ all: false, flipped: new Set() });
+  // The same for the lines whose mark and rack are open (keys of the lines table: the dispatch and the line).
+  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
+  const handleToggleLine = useCallback((lineKey: string) => {
+    setOpenLines(previous => {
+      const next = new Set(previous);
+      if (next.has(lineKey)) next.delete(lineKey);
+      else next.add(lineKey);
+      return next;
+    });
+  }, []);
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -480,12 +490,14 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         onPrint={handlePrint}
         expanded={isOpen(open, item.key)}
         onToggle={handleCardToggle}
+        openLines={openLines}
+        onToggleLine={handleToggleLine}
         words={words}
         onViewGRN={handleViewGRN}
         showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, handleViewGRN, canPrint, handlePrint, open, handleCardToggle, words, offlineUpdatedAt, sortedByNumber]);
+  }, [handleDispatchPress, handleViewGRN, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {
@@ -587,7 +599,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           renderItem={renderItem}
           keyExtractor={keyExtractor}
           getItemType={getItemType}
-          extraData={{ canPrint, handlePrint, handleDispatchPress, open, words, offlineUpdatedAt, sortedByNumber }}
+          extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber }}
           // While the header lies over the cards they start that much lower inside, so none moves.
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           onScroll={scrollAway.onScroll}
