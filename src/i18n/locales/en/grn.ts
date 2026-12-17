@@ -659,8 +659,11 @@ export const grn = {
     received: 'Received',
     inStock: 'In stock',
     dispatched: 'Dispatched',
-    // Each share comes written: "40%", or "less than 1 percent".
-    splitLabel: '{{stock}} in stock, {{dispatched}} dispatched',
+    heroInStock: 'in stock',
+    heroOfReceived: '(of {{received}} received)',
+    // One stop for the header's summary line, bar and legend; the share is written "40%" or "less than 1 percent".
+    heroSpoken: '{{stock}} in stock of {{received}} received, {{dispatched}} dispatched, {{share}} in stock',
+    heroSpokenNoShare: '{{stock}} in stock of {{received}} received, {{dispatched}} dispatched',
     shareUnderOne: '<1%',
     shareUnderOneSpoken: 'less than 1 percent',
     receivedCount: '{{quantity}} received',
