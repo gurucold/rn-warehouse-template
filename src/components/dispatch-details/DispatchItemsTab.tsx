@@ -8,7 +8,7 @@
  * - One row per dispatch line, in the server's order: two lots of the same item are two rows. Under the name: "Goods of ..." when the
  *   goods are another customer's. The GRN number opens the GRN only when the line has a GRN id this account may open.
  * - Item and Dispatched sort from their headings (not sorted, ascending, descending); the total stays the sum of every line.
- * - A dispatch that mixes packagings shows every quantity and the total with its unit (formatPackages).
+ * - The Dispatched cells and the total are plain numbers, mixed packagings too (Rework 8); the spoken labels keep the unit (formatPackages).
  * - A row is one element for a screen reader with all its facts in its label; opening the GRN is a row action.
  * - Virtualized (FlatList); loading, empty and pull-to-refresh states as before.
  */
@@ -19,7 +19,7 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { MIXED_PACKAGING, formatPackages } from '@/utils/packagingWord';
+import { formatPackages } from '@/utils/packagingWord';
 import { formatDate, formatNumber, formatWeightEach, formatWeightNumber, shownWeight, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { itemTotals, type DispatchItem } from './dispatchDetailsModel';
@@ -164,10 +164,6 @@ function sourceSpoken(item: Pick<DispatchItem, 'grn_no' | 'original_quantity' | 
     .join(', ');
 }
 
-/** A quantity: a plain number, or with its unit when the dispatch mixes packagings. */
-const quantityText = (qty: number, packaging: string | null | undefined, mixed: boolean) =>
-  mixed ? bags(qty, packaging) : formatNumber(qty);
-
 const present = (text: string | null | undefined): string | null => {
   const trimmed = (text ?? '').trim();
   return trimmed === '' ? null : trimmed;
@@ -195,12 +191,11 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   // Real widths of the invisible measuring texts, by column, kind and text, in whole dp.
   const { sizes, onSize } = useSizes();
   const totals = useMemo(() => itemTotals(items), [items]);
-  const mixed = totals.packaging === MIXED_PACKAGING;
 
   const lineCount = tr('dispatch.details.table.lineCount', { count: totals.lines });
   const grnCount = tr('dispatch.details.table.grnCount', { count: totals.grns });
-  const totalText = quantityText(totals.bags, totals.packaging, mixed);
-  const dispatchedOf = (item: DispatchItem) => quantityText(item.dispatch_quantity, item.packaging, mixed);
+  const totalText = formatNumber(totals.bags);
+  const dispatchedOf = (item: DispatchItem) => formatNumber(item.dispatch_quantity);
 
   const headings: Record<ColumnId, string> = {
     item: tr('dispatch.details.table.item'),
