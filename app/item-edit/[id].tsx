@@ -258,7 +258,7 @@ const ItemEditScreen: React.FC = () => {
     if (switchingToFlat) {
       setSaving(true);
       try {
-        const rows = await listItemRates(id!);
+        const rows = await listItemRates(id);
         if (needsSwitchToFlatWarning(rows, todayDay())) {
           setSaving(false);
           const unit = packageUnit(formData.packaging);
