@@ -17,7 +17,7 @@ import React, { useMemo } from 'react';
 import { View, Text, ActivityIndicator, Pressable, FlatList } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, space, typography } from '@/theme/tokens';
+import { iconSize, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { MIXED_PACKAGING, formatPackages } from '@/utils/packagingWord';
 import { formatDate, formatNumber, formatWeightEach, formatWeightNumber, shownWeight, toDate } from '@/utils/formatters';
@@ -298,7 +298,6 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   const heading = (id: ColumnId) => {
     const column = grid.getColumn(id);
     const right = RIGHT_ALIGNED.includes(id);
-    const wraps = SCROLLING.includes(id);
     // The heading is an icon; its word is the spoken name (the icon itself is hidden from screen readers).
     const label = (
       <Icon
@@ -323,7 +322,6 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         onToggle={() => column.toggleSorting()}
         right={right}
         stretch={id === 'item'}
-        bottom={wraps}
         testID={`dispatch-items-table-sort-${id}`}
       >
         {label}
@@ -354,17 +352,17 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         scroll={scroll}
         content={content}
         fill={t.table.headerFill}
-        rowStyle={grid_.tableHeader}
+        rowStyle={[grid_.tableHeader, { minHeight: touchTarget, paddingVertical: 0, alignItems: 'center' }]}
         pinned={
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
-            <View style={[sheet.headLine, { minHeight: lineH }]}>
+            <View style={sheet.headLine}>
               <View style={sheet.grow}>{heading('item')}</View>
             </View>
           </View>
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id), minHeight: lineH, justifyContent: 'flex-end', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
             {heading(id)}
           </View>
         ))}
