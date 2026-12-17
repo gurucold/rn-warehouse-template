@@ -41,12 +41,10 @@ import {
 import { useInlineError } from '@/hooks/useInlineError';
 import { formatMobile } from '@/utils/formatters';
 import { localizeDigits, normalizeDigits, t as tr } from '@/i18n';
-import { createLogger } from '@/utils/logger';
 import type { ScrollViewRef, TextInputRef } from '@/types/nativeRefs';
 import { RateLimitStrip, formatWaitCompact } from '@/components/auth/RateLimitStrip';
 
 export const CODE_LENGTH = 6;
-const otpLog = createLogger('CodeEntryForm');
 
 // Format timer display (a number: ૦-૯ in Gujarati)
 function formatTimer(seconds: number): string {
@@ -253,15 +251,9 @@ export function CodeEntryForm({
   }, [refusal]);
 
   useEffect(() => {
-    if (__DEV__) {
-      otpLog.info('[WH-596 OTP] mount', { platform: Platform.OS, resetKey: timerResetKey });
-    }
     if (Platform.OS === 'ios') {
       const delay = timerResetKey === 0 ? 200 : 50;
       const timer = setTimeout(() => {
-        if (__DEV__) {
-          otpLog.info('[WH-596 OTP] delayedFocus', { resetKey: timerResetKey });
-        }
         inputRef.current?.focus();
       }, delay);
       return () => clearTimeout(timer);
@@ -315,13 +307,6 @@ export function CodeEntryForm({
         digits.length === CODE_LENGTH + 1 &&
         digits.startsWith(prevCode)
       ) {
-        if (__DEV__) {
-          otpLog.info('[WH-596 OTP] onChangeText', {
-            rawLen: value.length,
-            digitCount: digits.length,
-            nextLen: prevCode.length,
-          });
-        }
         return;
       }
       numericValue = digits.slice(-CODE_LENGTH);
@@ -329,13 +314,6 @@ export function CodeEntryForm({
       numericValue = digits;
     }
 
-    if (__DEV__) {
-      otpLog.info('[WH-596 OTP] onChangeText', {
-        rawLen: value.length,
-        digitCount: digits.length,
-        nextLen: numericValue.length,
-      });
-    }
 
     otpCodeRef.current = numericValue;
     clearShortCode();
@@ -361,12 +339,6 @@ export function CodeEntryForm({
   const handleKeyPress: NonNullable<TextInputProps['onKeyPress']> = (event) => {
     const raw = event.nativeEvent.key ?? '';
     const digits = normalizeDigits(raw).replace(/[^0-9]/g, '');
-    if (__DEV__) {
-      otpLog.info('[WH-596 OTP] onKeyPress', {
-        rawLen: raw.length,
-        digitCount: digits.length,
-      });
-    }
     if (digits.length >= CODE_LENGTH) {
       if (keyPressFallbackTimerRef.current) {
         clearTimeout(keyPressFallbackTimerRef.current);
@@ -374,11 +346,6 @@ export function CodeEntryForm({
       const candidate = digits.slice(-CODE_LENGTH);
       keyPressFallbackTimerRef.current = setTimeout(() => {
         keyPressFallbackTimerRef.current = null;
-        if (__DEV__) {
-          otpLog.info('[WH-596 OTP] keyPressFallback', {
-            digitCount: candidate.length,
-          });
-        }
         handleOtpChangeRef.current(candidate);
       }, 50);
     }
@@ -476,15 +443,9 @@ export function CodeEntryForm({
                 onKeyPress={handleKeyPress}
                 onFocus={() => {
                   setIsFocused(true);
-                  if (__DEV__) {
-                    otpLog.info('[WH-596 OTP] onFocus');
-                  }
                 }}
                 onBlur={() => {
                   setIsFocused(false);
-                  if (__DEV__) {
-                    otpLog.info('[WH-596 OTP] onBlur');
-                  }
                 }}
                 accessibilityLabel={tr('auth.otp.codeLabel')}
                 accessibilityHint={tr('auth.otp.codeHint', { phone: displayPhone })}
