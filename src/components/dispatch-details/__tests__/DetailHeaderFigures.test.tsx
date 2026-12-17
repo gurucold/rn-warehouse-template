@@ -47,11 +47,16 @@ describe('header figures never split', () => {
     }
   });
 
-  it('GRN figures are one line', async () => {
+  it('GRN figures are never cut or shrunk: the summary line wraps as words (WH-620)', async () => {
     await render(<GRNHeroHeader gr_no="G1" total_qty={823662} total_stock={5} total_dispatched={1} />);
-    const [n] = screen.getAllByText(/662/);
-    expect(n).toHaveProp('numberOfLines', 1);
-    expect(n).toHaveProp('adjustsFontSizeToFit', true);
+    // The received figure ("(of 8,23,662 bags received)") is in the summary line, which has no line limit and no shrinking.
+    const summary = screen.getByText(/^5 in stock \(of 8,23,662 received\)$/);
+    expect(summary.props.numberOfLines).toBeUndefined();
+    expect(summary.props.adjustsFontSizeToFit).toBeUndefined();
+    for (const part of screen.getAllByText(/662|^5$/)) {
+      expect(part.props.numberOfLines).toBeUndefined();
+      expect(part.props.adjustsFontSizeToFit).toBeUndefined();
+    }
   });
 
   it('dispatch figures are one line', async () => {
@@ -97,7 +102,7 @@ describe('header at large text (from font scale 1.5)', () => {
 
   it.each([
     ['invoice', () => invoice(), '₹12,345.00'],
-    ['GRN', () => <GRNHeroHeader gr_no="GRN77" total_qty={5} total_stock={5} total_dispatched={0} />, 'Received'],
+    ['GRN', () => <GRNHeroHeader gr_no="GRN77" total_qty={5} total_stock={5} total_dispatched={0} />, '5'],
     ['dispatch', () => <DispatchHeroHeader total_items={2} total_quantity={9} />, '9'],
   ])('%s: the summary keeps its figures at 1.3 and 2, texts capped', async (_n, make, figure) => {
     mockFontScale = 1.3;
@@ -131,10 +136,10 @@ describe('header at large text (from font scale 1.5)', () => {
     const grn = <GRNHeroHeader gr_no="G1" total_qty={10} total_stock={6} total_dispatched={4} />;
     // The bar is the one part of the split hidden from the screen reader.
     const bars = () =>
-      screen.getByLabelText('60% in stock, 40% dispatched').queryAll(n => n.props.accessibilityElementsHidden === true);
+      screen.getByLabelText('6 in stock of 10 received, 4 dispatched, 60% in stock').queryAll(n => n.props.accessibilityElementsHidden === true);
     mockFontScale = 1.3;
     const normal = await render(grn);
-    expect(screen.getByLabelText('60% in stock, 40% dispatched')).toHaveProp('accessible', true);
+    expect(screen.getByLabelText('6 in stock of 10 received, 4 dispatched, 60% in stock')).toHaveProp('accessible', true);
     expect(bars()).toHaveLength(1);
     expect(bars()[0]).toHaveProp('importantForAccessibility', 'no-hide-descendants');
     expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
