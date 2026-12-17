@@ -495,6 +495,7 @@ export const dispatch = {
     table: {
       item: 'Item',
       grnNumbered: 'GRN {{number}}',
+      sourceGrnReceived: 'GRN/Received',
       bagsDispatched: '{{things}} dispatched',
       /** The GRN cell under the item, when the table is stacked (a narrow place). */
       mark: 'Mark',

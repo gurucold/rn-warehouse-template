@@ -495,6 +495,7 @@ export const dispatch: Translation<typeof source> = {
     table: {
       item: 'આઇટમ',
       grnNumbered: 'આવક પાવતી {{number}}',
+      sourceGrnReceived: 'આવક પાવતી/આવક',
       bagsDispatched: 'જાવકના {{things}}',
       mark: 'માર્કો',
       lineCount: { one: '{{count}} જથ્થો', other: '{{count}} જથ્થા' },
