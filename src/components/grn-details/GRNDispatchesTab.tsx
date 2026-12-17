@@ -22,7 +22,7 @@ import type { DispatchRecord } from '@/services/grn-detail-service';
 import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { formatPackages, packNoun, sharedPackaging } from '@/utils/packagingWord';
-import { ONE_LINE, DotLine, TABLE_OUTLINE, makeTableStyles, nb } from '@/components/common/DetailTable';
+import { ONE_LINE, DotLine, TABLE_OUTLINE, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
@@ -139,6 +139,9 @@ const makeStyles = (t: ThemeTokens) => ({
     columnGap: space.sm,
     rowGap: space.xxs,
   },
+  dateText: {
+    fontVariant: ['tabular-nums' as const],
+  },
   chevron: {
     height: typography.subhead.lineHeight,
     justifyContent: 'center' as const,
@@ -204,13 +207,14 @@ interface DispatchRowProps {
   dispatch: DispatchRecord;
   packaging?: string | null;
   closed: boolean;
+  dateWidth: number;
   folded: boolean;
   onToggle: (id: string) => void;
   onViewDispatch: (dispatch_id: string) => void;
 }
 
-/** One dispatch under an item: fold button slot, number, date, quantity; the details fold open under it. */
-const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, folded, onToggle, onViewDispatch }) => {
+/** One dispatch under an item: fold button slot, date, number, quantity; the details fold open under it. */
+const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, dateWidth, folded, onToggle, onViewDispatch }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -231,8 +235,8 @@ const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, 
   const content = (
     <>
       <View style={own.rowParts}>
+        <Text style={[styles.primary, own.dateText, { width: dateWidth }]}>{dateText(dispatch.disp_date)}</Text>
         <Text style={closed ? styles.primary : styles.link}>{number}</Text>
-        <Text style={styles.secondary}>{dateText(dispatch.disp_date)}</Text>
       </View>
       <Text style={styles.number} {...ONE_LINE}>{bags(dispatch.disp_quantity, packaging)}</Text>
       {closed ? null : (
@@ -326,6 +330,17 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   // One word for the footer when every line is counted in the same thing, else bags.
   const packaging = sharedPackaging(items.map((item) => item.packaging));
   const totalBags = groups.reduce((sum, group) => sum + group.bags, 0);
+  // The widest formatted date, so the dispatch numbers line up down the list.
+  const table = useTableLayout();
+  const dateWidth = useMemo(
+    () =>
+      numberColumnWidth(
+        table,
+        0,
+        groups.flatMap((group) => group.dispatches.map((d) => dateText(d.disp_date)))
+      ),
+    [table, groups]
+  );
   const firstWithDispatches = groups.find((group) => group.dispatches.length > 0)?.item.id;
 
   if (loading) {
@@ -428,6 +443,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
                 dispatch={dispatch}
                 packaging={item.packaging}
                 closed={isClosed(dispatch)}
+                dateWidth={dateWidth}
                 folded={openRows.has(dispatch.id)}
                 onToggle={toggleRow}
                 onViewDispatch={onViewDispatch}
