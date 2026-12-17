@@ -659,9 +659,7 @@ function DispatchDetailScreenOnline() {
         }
         summary={
           <DispatchHeroHeader
-            total_items={statistics.total_items}
             total_quantity={statistics.total_dispatched_qty}
-            packaging={itemTotals(items).packaging}
             imported={dispatch.imported === true}
           />
         }

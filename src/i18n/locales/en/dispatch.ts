@@ -12,7 +12,6 @@ export const dispatch = {
   // Words after a count that the formatters do not know
   count: {
     lots: { one: '{{count}} lot', other: '{{count}} lots' },
-    itemsLabel: { one: 'Item', other: 'Items' },
     bagsUnit: { one: 'bag', other: 'bags' },
     invoicesLabel: { one: 'Invoice', other: 'Invoices' },
   },
@@ -483,7 +482,6 @@ export const dispatch = {
     printFailed: "Couldn't send the print job. Try again.",
     printUnconfirmed: 'The printer did not confirm the job. Check the printer before printing again.',
     printTitle: 'Print dispatches',
-    bagsDispatched: '{{bags}} dispatched',
     grnLabelWithDate: 'GRN {{number}}, {{date}}',
     opensGrn: 'Opens the GRN',
     received: 'Received {{bags}}',

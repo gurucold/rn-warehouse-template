@@ -15,7 +15,6 @@ export const dispatch: Translation<typeof source> = {
   // Words after a count that the formatters do not know
   count: {
     lots: { one: '{{count}} જથ્થા', other: '{{count}} જથ્થા' },
-    itemsLabel: { one: 'આઇટમ', other: 'આઇટમ' },
     bagsUnit: { one: 'નંગ', other: 'નંગ' },
     invoicesLabel: { one: 'ઇન્વૉઇસ', other: 'ઇન્વૉઇસ' },
   },
@@ -483,7 +482,6 @@ export const dispatch: Translation<typeof source> = {
     printFailed: 'પ્રિન્ટ જૉબ મોકલી શકાઈ નથી. ફરી પ્રયાસ કરો.',
     printUnconfirmed: 'પ્રિન્ટરે જૉબની પુષ્ટિ કરી નથી. ફરી પ્રિન્ટ કરતાં પહેલાં પ્રિન્ટર તપાસો.',
     printTitle: 'જાવક પ્રિન્ટ કરો',
-    bagsDispatched: '{{bags}} જાવક થઈ',
     grnLabelWithDate: 'આવક પાવતી {{number}}, {{date}}',
     opensGrn: 'આવક પાવતી ખોલે છે',
     received: 'આવક {{bags}}',
