@@ -35,7 +35,6 @@ import {
   DASH,
   GRID_GAP,
   PINNED_EDGE,
-  PINNED_SHARE,
   SORT_ROOM,
   SizerHost,
   SortHeading,
@@ -129,6 +128,9 @@ export function sourceText(item: Pick<DispatchItem, 'grn_no' | 'original_quantit
 /** Average glyph widths, in em, of the GRN cell (semibold subhead) and of the heading (footnote). */
 const SOURCE_EM = 0.62;
 const HEADING_EM = 0.6;
+
+/** The pinned Item column is held to 30 % of the table here; SheetGrid's PINNED_SHARE (40 %) stays for GRN Items and invoices. */
+const ITEM_PINNED_SHARE = 0.3;
 
 /**
  * The width of the GRN/Received column: wide enough for its longest "GRN/received", footer and
@@ -235,7 +237,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     weight: measured('weight') ?? fit('weight', items.map((item) => or(weightOf(item)))),
   };
 
-  // The pinned part: Item alone, held between the heading's width and PINNED_SHARE of the table (as WH-611).
+  // The pinned part: Item alone, held between the heading's width and ITEM_PINNED_SHARE of the table.
   const est = (text: string, extra: number) => numberColumnWidth(screen, 0, [], [text]) + extra;
   const pinnedWidth = (() => {
     const widest = Math.max(
@@ -243,7 +245,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
       est(tr('grn.detailsTable.total'), 0),
       ...items.map((item) => est(item.item_name, 0))
     );
-    return Math.min(Math.floor(PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
+    return Math.min(Math.floor(ITEM_PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
   })();
 
   // The last column keeps space.md after it, inside the scroll.
