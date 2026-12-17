@@ -457,7 +457,8 @@ describe('WH-381: GRN details asks the server for lot dispatches only with a con
     expect(await screen.findByTestId('grn-details-section-needs-connection-dispatches')).toBeOnTheScreen();
     expect(lotCalls()).toEqual([]);
     await connection(false);
-    expect(await screen.findByText('D-9001')).toBeOnTheScreen();
+    // Every lot shows its dispatches (WH-619: no lot is folded away), and both lots answer with this dispatch.
+    expect(await screen.findAllByText('D-9001')).toHaveLength(2);
     expect(screen.queryByTestId('grn-details-section-needs-connection-dispatches')).not.toBeOnTheScreen();
     // GRN A2 has two lots (the Items tab count): one read each, no repeat.
     expect(lotCalls()).toHaveLength(2);

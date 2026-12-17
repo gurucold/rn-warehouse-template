@@ -360,16 +360,16 @@ describe('GRN Dispatches table', () => {
 
     expect(textOf(byTestId('grn-dispatches-table'))).not.toMatch(/Dispatches\||Units dispatched|Dispatch\|Date/);
     expect(textOf(byTestId('grn-dispatch-row-p'))).toBe(
-      'Potatoes|PM · 50 kg each|Received 100 · Dispatched 20 · In stock 80|11/10/26|DD0042|8 Jute bag|09/10/26|DD0041|12 Jute bag'
+      'Potatoes|PM · 50 kg each|11/10/26|DD0042|8|09/10/26|DD0041|12|Received 100 /|20|In stock|80'
     );
   });
 
-  it('shows every item in the server order with its summary and its dispatches, none folded away', async () => {
+  it('shows every item in the server order with its dispatches and its ledger, none folded away', async () => {
     await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} />);
 
-    expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|Received 60 · Dispatched 0 · In stock 5|Not dispatched yet');
-    expect(textOf(byTestId('grn-dispatch-row-p'))).toContain('Received 100 · Dispatched 20 · In stock 80|11/10/26|DD0042');
-    expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|Received 10 · Dispatched 10 · In stock 0|11/10/26|DD0042|10 Jute bag');
+    expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|Not dispatched yet|Received 60 /|0|In stock|5');
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toContain('PM · 50 kg each|11/10/26|DD0042|8|09/10/26|DD0041|12|Received 100 /|20|In stock|80');
+    expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|11/10/26|DD0042|10|Received 10 /|10|In stock|0');
     expect(rowIds('grn-dispatch-row-')).toEqual(['o', 'p', 'g']);
   });
 
@@ -388,10 +388,75 @@ describe('GRN Dispatches table', () => {
   it('shows the lot line as mark and weight each only, never the rack or the packaging (WH-611 regression guard)', async () => {
     await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
 
-    // Potatoes has rack B-14 and packaging Jute bag: the heading is the item, the mark and weight, the summary.
-    expect(textOf(byTestId('grn-dispatch-row-p'))).toMatch(/^Potatoes\|PM · 50 kg each\|Received 100 · Dispatched 20 · In stock 80\|/);
+    // Potatoes has rack B-14 and packaging Jute bag: the heading is the item and the mark and weight; the ledger follows the dispatches.
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toMatch(/^Potatoes\|PM · 50 kg each\|11\/10\/26\|/);
     expect(textOf(byTestId('grn-dispatch-row-p'))).not.toMatch(/B-14/);
     expect(screen.getByRole('header', { name: /^Potatoes, PM · 50 kg each, / })).not.toHaveAccessibleName(/B-14/);
+  });
+
+  describe('the ledger under each item (WH-619 rework 6)', () => {
+    const ledger = (id: string) => byTestId(`grn-dispatch-footer-${id}`);
+
+    it('has two lines: "Received N /" with the total dispatched in the number column, then In stock', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(ledger('p'))).toBe('Received 100 /|20|In stock|80');
+      expect(textOf(ledger('p'))).not.toMatch(/Total dispatched/);
+      expect(textOf(byTestId('grn-dispatch-row-p')).endsWith('09/10/26|DD0041|12|Received 100 /|20|In stock|80')).toBe(true);
+    });
+
+    it('draws no In stock pill beside the item name: the heading is the name and the lot line only', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(screen.getByRole('header'))).toBe('Potatoes|PM · 50 kg each');
+      expect(screen.getAllByText('80')).toHaveLength(1);
+    });
+
+    it('shows "/ 0" for an item with no dispatches, and its stock', async () => {
+      await render(<GRNDispatchesTab items={[onions, potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(ledger('o'))).toBe('Received 60 /|0|In stock|5');
+      expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|Not dispatched yet|Received 60 /|0|In stock|5');
+    });
+
+    it('is one accessible element: spoken total dispatched, received and in stock (or received and in stock when none)', async () => {
+      await render(<GRNDispatchesTab items={[onions, potatoes]} dispatchesByItem={byItem} />);
+
+      expect(ledger('p')).toHaveAccessibleName('Total dispatched 20, received 100, in stock 80');
+      expect(ledger('p')).toHaveProp('accessible', true);
+      expect(ledger('o')).toHaveAccessibleName('Received 60, in stock 5');
+      expect(ledger('o')).toHaveProp('accessible', true);
+    });
+
+    it('is not tappable', async () => {
+      const onViewDispatch = jest.fn();
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} onViewDispatch={onViewDispatch} />);
+
+      expect(ledger('p')).not.toHaveProp('accessibilityRole', 'button');
+      expect(ledger('p').props.onPress).toBeUndefined();
+      expect(ledger('p').props.onClick).toBeUndefined();
+      expect(within(ledger('p')).queryByRole('button')).not.toBeOnTheScreen();
+      await userEvent.press(ledger('p'));
+      await userEvent.press(within(ledger('p')).getByText('In stock'));
+      expect(onViewDispatch).not.toHaveBeenCalled();
+    });
+
+    it('writes its text and numbers in Gujarati with Gujarati digits', async () => {
+      setLanguage('gu');
+      await render(<GRNDispatchesTab items={[onions, potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(ledger('p'))).toBe('આવક ૧૦૦ /|૨૦|સ્ટોકમાં|૮૦');
+      expect(ledger('p')).toHaveAccessibleName('કુલ જાવક ૨૦, આવક ૧૦૦, સ્ટોકમાં ૮૦');
+      expect(textOf(ledger('o'))).toBe('આવક ૬૦ /|૦|સ્ટોકમાં|૫');
+      expect(ledger('o')).toHaveAccessibleName('આવક ૬૦, સ્ટોકમાં ૫');
+    });
+
+    it('keeps the unit out of the dispatch rows and in their spoken labels', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(byTestId('grn-dispatch-lines-p'))).toBe('11/10/26|DD0042|8|09/10/26|DD0041|12');
+      expect(byTestId('grn-dispatch-line-r1')).toHaveAccessibleName(/, 12 Jute bag$/);
+    });
   });
 
   it('says in one spoken header what was received, dispatched and left', async () => {
@@ -630,7 +695,7 @@ describe('GRN Dispatches table', () => {
       await userEvent.press(screen.getByText('DD0041'));
       expect(onViewDispatch).toHaveBeenCalledTimes(1);
       expect(onViewDispatch).toHaveBeenLastCalledWith('d1');
-      await userEvent.press(screen.getByText('12 Jute bag'));
+      await userEvent.press(within(byTestId('grn-dispatch-line-r1')).getByText('12'));
       expect(onViewDispatch).toHaveBeenCalledTimes(2);
     });
 
@@ -676,12 +741,12 @@ describe('GRN Dispatches table', () => {
     expect(byTestId('grn-dispatches-total')).toHaveAccessibleName('Total: 2 dispatches, 30 Jute bag dispatched');
   });
 
-  it('keeps the summary and the dispatch row text at large text', async () => {
+  it('keeps the dispatch rows and the ledger text at large text', async () => {
     mockFontScale = 2;
     await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
 
     expect(textOf(byTestId('grn-dispatch-row-p'))).toBe(
-      'Potatoes|PM · 50 kg each|Received 100 · Dispatched 20 · In stock 80|11/10/26|DD0042|8 Jute bag|09/10/26|DD0041|12 Jute bag'
+      'Potatoes|PM · 50 kg each|11/10/26|DD0042|8|09/10/26|DD0041|12|Received 100 /|20|In stock|80'
     );
   });
 
@@ -689,7 +754,7 @@ describe('GRN Dispatches table', () => {
     const boxes = lot({ id: 'p', packaging: 'Box' });
     await render(<GRNDispatchesTab items={[boxes]} dispatchesByItem={{ p: byItem.p }} />);
 
-    expect(textOf(byTestId('grn-dispatch-lines-p'))).toContain('12 boxes');
+    expect(textOf(byTestId('grn-dispatch-lines-p'))).not.toMatch(/box|bag/i);
     expect(byTestId('grn-dispatches-total')).toHaveAccessibleName('Total: 2 dispatches, 20 boxes dispatched');
     expect(byTestId('grn-dispatch-line-r1')).toHaveAccessibleName(/, 12 boxes$/);
     expect(screen.getByRole('header')).toHaveAccessibleName('Potatoes, PM · 50 kg each, 100 boxes received, 20 dispatched, 80 in stock');
@@ -705,7 +770,8 @@ describe('GRN Dispatches table', () => {
     setLanguage('gu');
     await render(<GRNDispatchesTab items={[lot({ id: 'p', packaging: 'Crate' })]} dispatchesByItem={{ p: byItem.p }} />);
 
-    expect(textOf(byTestId('grn-dispatch-lines-p'))).toContain('ક્રેટ');
+    expect(textOf(byTestId('grn-dispatch-lines-p'))).not.toContain('ક્રેટ');
+    expect(byTestId('grn-dispatch-line-r1')).toHaveAccessibleName(/ક્રેટ$/);
     expect(byTestId('grn-dispatches-total')).toHaveAccessibleName('કુલ: ૨ જાવક, ૨૦ ક્રેટ જાવક થઈ');
   });
 
@@ -713,8 +779,10 @@ describe('GRN Dispatches table', () => {
     setLanguage('gu');
     await render(<GRNDispatchesTab items={[potatoes, onions]} dispatchesByItem={{ p: [shah(), record('r1', 'd1', 'DD0041', '2026-10-09', 12)] }} />);
 
-    expect(screen.getByText('આવક ૧૦૦ · જાવક ૧૭ · સ્ટોકમાં ૮૦')).toBeOnTheScreen();
-    expect(screen.getByText('આવક ૬૦ · જાવક ૦ · સ્ટોકમાં ૫')).toBeOnTheScreen();
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toContain('આવક ૧૦૦ /|૧૭|સ્ટોકમાં|૮૦');
+    expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|હજુ જાવક થઈ નથી|આવક ૬૦ /|૦|સ્ટોકમાં|૫');
+    expect(byTestId('grn-dispatch-footer-p')).toHaveAccessibleName('કુલ જાવક ૧૭, આવક ૧૦૦, સ્ટોકમાં ૮૦');
+    expect(byTestId('grn-dispatch-footer-o')).toHaveAccessibleName('આવક ૬૦, સ્ટોકમાં ૫');
     expect(screen.getByText('હજુ જાવક થઈ નથી')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'જાવક DD0050ની વિગત' })).toBeOnTheScreen();
     // Identifiers stay 0-9 while the quantities are in Gujarati digits.
