@@ -1,9 +1,9 @@
 /**
  * DispatchItemsTab - the dispatch's lines as a read-only spreadsheet that scrolls sideways (WH-621 rework 1; the layout of GRNItemsTab, WH-611)
  *
- * | Item (pinned)  GRN/Received | Dispatched | Mark | Weight each |
- * | Basmati Rice      0161/100  |         25 | PM   | 50 kg       |
- * | Total               2 GRNs  |         65 >|
+ * | Item (pinned) | GRN/Received | Dispatched | Mark | Weight each |
+ * | Basmati Rice  |    0161/100  |         25 | PM   |          50 |
+ * | Total         |      2 GRNs  |         65 >|
  *
  * - One row per dispatch line, in the server's order: two lots of the same item are two rows. Under the name: "Goods of ..." when the
  *   goods are another customer's. The GRN number opens the GRN only when the line has a GRN id this account may open.
@@ -63,8 +63,8 @@ interface DispatchItemsTabProps {
 }
 
 type ColumnId = 'item' | 'dispatched' | 'grn' | 'mark' | 'weight';
-/** The scrolling columns, left to right (Item with GRN/Received is the pinned one). */
-const SCROLLING: readonly ColumnId[] = ['dispatched', 'mark', 'weight'];
+/** The scrolling columns, left to right (Item alone is the pinned one). */
+const SCROLLING: readonly ColumnId[] = ['grn', 'dispatched', 'mark', 'weight'];
 /** Columns whose values and heading sit on the right (figures); the others sit on the left. */
 const RIGHT_ALIGNED: readonly ColumnId[] = ['dispatched', 'weight'];
 
@@ -220,12 +220,12 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   // What each sideways column must hold: its distinct values and the bold total - measured, not estimated. A heading is an icon (Rework 3): it needs iconSize.md, and Dispatched also its sort arrow.
   const candidates: Record<ColumnId, SizerText[]> = {
     item: [],
-    grn: [],
+    grn: [...distinct('value', items.map(sourceText)), ...distinct('strong', [grnCount])],
     dispatched: [...distinct('value', items.map(dispatchedOf)), ...distinct('strong', [totalText])],
     mark: [...distinct('value', items.map((item) => or(markOf(item))))],
     weight: [...distinct('value', items.map((item) => or(weightOf(item))))],
   };
-  const headRoom = (id: ColumnId) => iconSize.md + (id === 'dispatched' ? SORT_ROOM : 0);
+  const headRoom = (id: ColumnId) => iconSize.lg + (id === 'dispatched' ? SORT_ROOM : 0);
   const measured = (id: ColumnId): number | null => {
     const got = measuredWidth(id, candidates[id], sizes, 0, id === 'dispatched' ? SORT_ROOM : 0);
     return got === null ? null : Math.max(got, headRoom(id));
@@ -234,26 +234,22 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     Math.max(numberColumnWidth(screen, 0, values, strong), headRoom(id));
   const widths: Record<ColumnId, number> = {
     item: 0,
-    grn: 0,
+    grn: measured('grn') ?? fit('grn', items.map(sourceText), [grnCount]),
     dispatched: measured('dispatched') ?? fit('dispatched', items.map(dispatchedOf), [totalText]),
     mark: measured('mark') ?? fit('mark', items.map((item) => or(markOf(item)))),
     weight: measured('weight') ?? fit('weight', items.map((item) => or(weightOf(item)))),
   };
 
-  // The pinned part: Item and GRN/Received, held between the headings' width and 40 % of the table.
+  // The pinned part: Item alone, held between the heading's width and PINNED_SHARE of the table (as WH-611).
   const est = (text: string, extra: number) => numberColumnWidth(screen, 0, [], [text]) + extra;
-  // The widest GRN/Received text (a line's or the Total row's count), which sits right of the name.
-  const sourceFigure = Math.max(est(grnCount, 0), ...items.map((item) => est(sourceText(item), 0)));
   const pinnedWidth = (() => {
     const widest = Math.max(
-      iconSize.md + SORT_ROOM + space.sm + iconSize.md,
-      est(tr('grn.detailsTable.total'), 0) + space.sm + sourceFigure,
-      ...items.map((item) => est(item.item_name, space.sm + sourceFigure))
+      iconSize.lg + SORT_ROOM,
+      est(tr('grn.detailsTable.total'), 0),
+      ...items.map((item) => est(item.item_name, 0))
     );
     return Math.min(Math.floor(PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
   })();
-  // When the GRN text would leave the name less than half the pinned cell, it goes under the name (as a long mark does in WH-611).
-  const stacked = sourceFigure > (pinnedWidth - PINNED_EDGE - space.sm) / 2;
 
   // The last column keeps space.md after it, inside the scroll.
   const endPad = (id: ColumnId) => (id === 'weight' ? space.md : 0);
@@ -307,7 +303,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     const label = (
       <Icon
         name={HEADING_ICONS[id]}
-        size={iconSize.md}
+        size={iconSize.lg}
         color={t.icon.secondary}
         importantForAccessibility="no"
         accessibilityElementsHidden
@@ -343,7 +339,14 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
           candidates[id].map((c) => ({
             key: sizerKey(id, c),
             text: c.text,
-            style: id === 'dispatched' ? [c.kind === 'strong' ? styles.numberStrong : styles.number] : c.kind === 'strong' ? [styles.primaryStrong] : [styles.primary],
+            style:
+              id === 'dispatched'
+                ? [c.kind === 'strong' ? styles.numberStrong : styles.number]
+                : id === 'grn'
+                  ? [c.kind === 'strong' ? styles.primaryStrong : styles.link]
+                  : c.kind === 'strong'
+                    ? [styles.primaryStrong]
+                    : [styles.primary],
           }))
         )}
       />
@@ -356,7 +359,6 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
             <View style={[sheet.headLine, { minHeight: lineH }]}>
               <View style={sheet.grow}>{heading('item')}</View>
-              {heading('grn')}
             </View>
           </View>
         }
@@ -392,17 +394,6 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
       source: sourceSpoken(item),
       bags: bags(item.dispatch_quantity, item.packaging),
     });
-    const cells = (
-      <>
-        <View key="dispatched" style={[grid_.columnBox, sheet.cell, { width: columnBox('dispatched'), paddingLeft: GRID_GAP }]}>
-          <View style={[sheet.lineBox, { minHeight: lineH }]}>
-            <Text style={[styles.number, sheet.rightText]} {...ONE_LINE}>{dispatchedOf(item)}</Text>
-          </View>
-        </View>
-        {textCell('mark', markOf(item))}
-        {textCell('weight', weight, true)}
-      </>
-    );
     const source = (
       <Pressable
         onPress={() => {
@@ -418,15 +409,25 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         <Text style={canOpenGrn ? styles.link : styles.secondary} {...ONE_LINE}>{sourceText(item)}</Text>
       </Pressable>
     );
+    const cells = (
+      <>
+        <View key="grn" style={[grid_.columnBox, sheet.cell, { width: columnBox('grn'), paddingLeft: GRID_GAP }]}>
+          <View style={[sheet.lineBox, { minHeight: lineH }]}>{source}</View>
+        </View>
+        <View key="dispatched" style={[grid_.columnBox, sheet.cell, { width: columnBox('dispatched'), paddingLeft: GRID_GAP }]}>
+          <View style={[sheet.lineBox, { minHeight: lineH }]}>
+            <Text style={[styles.number, sheet.rightText]} {...ONE_LINE}>{dispatchedOf(item)}</Text>
+          </View>
+        </View>
+        {textCell('mark', markOf(item))}
+        {textCell('weight', weight, true)}
+      </>
+    );
     const pinned = (
       <View style={[grid_.pinnedBox, sheet.pinned, { width: pinnedWidth }]}>
-        <View style={sheet.itemLine}>
-          <View style={[sheet.itemName, sheet.lineCell, { minHeight: lineH }]}>
-            <Text style={styles.primaryStrong}>{item.item_name}</Text>
-          </View>
-          {stacked ? null : <View style={[sheet.receivedBox, { minHeight: lineH }]}>{source}</View>}
+        <View style={[sheet.lineCell, { minHeight: lineH }]}>
+          <Text style={styles.primaryStrong}>{item.item_name}</Text>
         </View>
-        {stacked ? <View style={sheet.receivedLine}>{source}</View> : null}
         {item.goods_of ? (
           <Text style={[styles.secondary, sheet.receivedLine]} testID={`dispatch-details-goods-of-${item.id}`}>
             {tr('dispatch.items.goodsOf', { owner: item.goods_of })}
@@ -466,25 +467,23 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
           fill={t.surface.card}
           rowStyle={sheet.totalRow}
           arrows={false}
-          endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} firstEnd={columnBox('dispatched')} /> : undefined}
+          endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} firstEnd={columnBox('grn')} /> : undefined}
           pinned={
             <View style={[grid_.pinnedBox, sheet.pinned, { width: pinnedWidth }]}>
-              <View style={sheet.itemLine}>
-                <View style={[sheet.itemName, sheet.lineCell, { minHeight: lineH }]}>
-                  <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
-                </View>
-                {stacked ? null : (
-                  <View style={[sheet.receivedBox, { minHeight: lineH }]}>
-                    <Text style={styles.primaryStrong} {...ONE_LINE}>{grnCount}</Text>
-                  </View>
-                )}
+              <View style={[sheet.lineCell, { minHeight: lineH }]}>
+                <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
               </View>
-              {stacked ? <Text style={[styles.primaryStrong, sheet.receivedLine]} {...ONE_LINE}>{grnCount}</Text> : null}
             </View>
           }
         >
           {SCROLLING.map((id) =>
-            id === 'dispatched' ? (
+            id === 'grn' ? (
+              <View key={id} style={[grid_.columnBox, sheet.cell, { width: columnBox(id), paddingLeft: GRID_GAP }]}>
+                <View style={[sheet.lineBox, { minHeight: lineH }]}>
+                  <Text style={styles.primaryStrong} {...ONE_LINE}>{grnCount}</Text>
+                </View>
+              </View>
+            ) : id === 'dispatched' ? (
               <View key={id} style={[grid_.columnBox, sheet.cell, { width: columnBox(id), paddingLeft: GRID_GAP }]}>
                 <View style={[sheet.lineBox, { minHeight: lineH }]}>
                   <Text style={[styles.numberStrong, sheet.rightText]} {...ONE_LINE}>{totalText}</Text>
