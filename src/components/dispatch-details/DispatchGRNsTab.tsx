@@ -1,48 +1,35 @@
 /**
- * DispatchGRNsTab - the dispatch's source GRNs as an expandable table (docs/STYLE_GUIDE.md §13.7)
+ * DispatchGRNsTab - the dispatch's source GRNs, each with its lines, as plain rows (WH-623; the look of GRNDispatchesTab, WH-619)
  *
- * | Source GRN | Item lines | Bags dispatched |
- * | › 0161     |          2 |              65 |
- * |   15 Oct   |            |                 |
+ * GRN 0161 · 15 Oct                              ›
+ * Goods of Shah Traders
+ *      Basmati Rice                             25
+ *      PM · 50 kg each
+ *      ---------------------------------------------
+ *                                               65
+ * -------------------------------------------------
+ * 2 GRNs · 3 item lines                         95
  *
- * - Groups are keyed by GRN id (dispatchDetailsModel.groupBySourceGrn); a line without one
- *   is its own group and cannot be opened.
- * - Tapping a row shows its lines (Item / Mark / Bags dispatched, the weight of one bag
- *   under the item) and a separate "View GRN" action. A single GRN starts expanded.
- * - Item lines count dispatch lines, so two lots of one item count two. Every quantity
- *   is this dispatch's. Footer: totals. Virtualized (FlatList).
- * - Built on the app's table setup (components/table): useAppTable, drawn by DataTable; the lines under a GRN are a
- *   nested table of their own.
+ * - Groups are keyed by GRN id (dispatchDetailsModel.groupBySourceGrn); a line without one is its own group and cannot be opened.
+ * - Nothing opens or closes: every GRN shows its lines. The GRN heading opens the GRN (chevron) when this account may.
+ * - Item lines count dispatch lines, so two lots of one item count two. Every quantity is this dispatch's. A GRN's subtotal
+ *   shows only when the dispatch has two or more GRNs. Quantities are plain numbers, with their unit when the dispatch mixes packagings.
+ * - Virtualized (FlatList).
  */
 
 import React, { useMemo } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, FlatList } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { fontWeight, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { iconSize, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
-import { formatPackages } from '@/utils/packagingWord';
+import { MIXED_PACKAGING, formatPackages } from '@/utils/packagingWord';
 import { formatNumber, formatSpokenDate, formatWeightEach, shownWeight, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { groupBySourceGrn, itemTotals, type DispatchItem, type GrnGroup } from './dispatchDetailsModel';
 import { grnDateText } from './DispatchItemsTab';
-import { dispatchedHeading } from './dispatchedHeading';
-import {
-  ONE_LINE,
-  RowChevron,
-  DotLine,
-  crowded,
-  makeTableStyles,
-  nb,
-  nestedRowWidth,
-  numberColumnWidth,
-  rowWidth,
-  useStackedWhen,
-  useTableLayout,
-} from '@/components/common/DetailTable';
-import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
-import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
-import { PullableState } from '@/components/common/documentRefresh';
+import { ONE_LINE, DotLine, TABLE_OUTLINE, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
+import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
 
 export type { GrnGroup } from './dispatchDetailsModel';
 
@@ -51,42 +38,62 @@ interface DispatchGRNsTabProps {
   onViewGRN?: (grn_id: string) => void;
 }
 
-/** Column widths at font scale 1. */
-const LINES_WIDTH = 56;
+/** Quantity column width at font scale 1: room for "12,500". */
 const BAGS_WIDTH = 76;
-const MARK_WIDTH = 88;
-/** Average glyph width of a mark, in em (subhead). */
-const MARK_EM = 0.58;
+/** Space right of the quantity column: the heading's chevron and its gap, kept empty so every number lines up. */
+const QTY_INSET = iconSize.md + space.sm;
 
 const makeStyles = (t: ThemeTokens) => ({
-  /** Read-only lines: the compact row height, a one-line row in its middle. */
-  lineCompact: {
-    minHeight: 36,
-    paddingVertical: space.sm,
+  block: {
+    paddingBottom: space.sm,
   },
-  /** The mark: muted (the column is set off from the item name by its meta.marginLeft). */
-  markText: {
-    ...typography.subhead,
-    color: t.text.secondary,
-  },
-  viewGrn: {
-    alignSelf: 'flex-start' as const,
+  headingRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
-    gap: space.xs,
+    columnGap: space.sm,
     minHeight: touchTarget,
-    paddingHorizontal: space.sm,
-    marginLeft: -space.sm,
-    borderRadius: radius.button,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
   },
-  viewGrnPressed: {
-    backgroundColor: t.brand.subtle,
+  headingPressed: {
+    backgroundColor: t.surface.cardPressed,
   },
-  viewGrnText: {
-    flexShrink: 1,
-    ...typography.subhead,
-    fontWeight: fontWeight.semibold,
-    color: t.brand.tint,
+  headingText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  lineRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    columnGap: space.sm,
+    paddingLeft: touchTarget,
+    paddingRight: space.md + QTY_INSET,
+    paddingVertical: space.xs,
+  },
+  lineText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  subtotalDivider: {
+    height: 1,
+    backgroundColor: t.table.divider,
+    marginLeft: touchTarget,
+    marginRight: space.md,
+    marginTop: space.xs,
+  },
+  bottomLine: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    columnGap: space.sm,
+    paddingLeft: space.md,
+    paddingRight: space.md + QTY_INSET,
+    paddingVertical: space.sm,
+    borderTopWidth: TABLE_OUTLINE,
+    borderTopColor: t.table.divider,
+  },
+  groupDivider: {
+    borderTopWidth: TABLE_OUTLINE,
+    borderTopColor: t.table.divider,
   },
   emptyContainer: {
     flex: 1,
@@ -113,6 +120,10 @@ const makeStyles = (t: ThemeTokens) => ({
 
 const bags = (qty: number, packaging?: string | null) => formatPackages(qty, packaging);
 
+/** A quantity: a plain number, or with its unit when the dispatch mixes packagings. */
+const quantityText = (qty: number, packaging: string | null | undefined, mixed: boolean) =>
+  mixed ? bags(qty, packaging) : formatNumber(qty);
+
 /** A line's mark, null when it has none (an empty one too). */
 const markOf = (line: Pick<DispatchItem, 'package_mark'>): string | null =>
   line.package_mark === '' ? null : (line.package_mark ?? null);
@@ -124,112 +135,115 @@ function grnSpoken(group: Pick<GrnGroup, 'grn_no' | 'grn_date' | 'goods_of'>): s
   return group.goods_of ? `${source}, ${tr('dispatch.items.goodsOfSpoken', { owner: group.goods_of })}` : source;
 }
 
-/** Column widths for the whole table, so every row lines up; `nestedStacked` for the lines under a GRN. */
-interface Widths {
-  lines: number;
-  bags: number;
-  mark: number;
-  lineBags: number;
-  nestedStacked: boolean;
+interface LineRowProps {
+  line: DispatchItem;
+  numberWidth: number;
+  mixed: boolean;
 }
 
-const groupHelper = createAppColumnHelper<GrnGroup>();
-const lineHelper = createAppColumnHelper<DispatchItem>();
+/** One dispatch line under its GRN: name and quantity, then the mark and the weight of one bag. One element for a screen reader. */
+const LineRow: React.FC<LineRowProps> = ({ line, numberWidth, mixed }) => {
+  const styles = useThemedStyles(makeTableStyles);
+  const own = useThemedStyles(makeStyles);
+  const weight = formatWeightEach(shownWeight(line.weight, line.track_weight));
+  const mark = markOf(line);
+  const parts = [mark, weight].filter((part): part is string => Boolean(part));
+  return (
+    <View
+      style={own.lineRow}
+      accessible
+      accessibilityLabel={tr('dispatch.details.table.lineRowLabel', {
+        item: line.item_name,
+        details: parts.map((part) => `, ${part}`).join(''),
+        bags: bags(line.dispatch_quantity, line.packaging),
+      })}
+      testID={`dispatch-grn-line-${line.id}`}
+    >
+      <View style={own.lineText}>
+        <Text style={styles.primary}>{line.item_name}</Text>
+        {parts.length > 0 ? <DotLine style={styles.secondary} text={parts.join(' · ')} /> : null}
+      </View>
+      <Text style={[styles.number, { width: numberWidth }]} {...(mixed ? {} : ONE_LINE)}>
+        {quantityText(line.dispatch_quantity, line.packaging, mixed)}
+      </Text>
+    </View>
+  );
+};
 
-interface GrnLinesProps {
+interface GrnBlockProps {
   group: GrnGroup;
-  widths: Widths;
+  first: boolean;
+  numberWidth: number;
+  mixed: boolean;
+  showSubtotal: boolean;
   onViewGRN?: (grn_id: string) => void;
 }
 
-/** The lines under an open GRN (Item | Mark | Bags dispatched) and its View GRN action. */
-const GrnLines: React.FC<GrnLinesProps> = ({ group, widths, onViewGRN }) => {
+/** A source GRN: its heading (opens the GRN when allowed), its lines and, with several GRNs, its subtotal. */
+const GrnBlock: React.FC<GrnBlockProps> = ({ group, first, numberWidth, mixed, showSubtotal, onViewGRN }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
-  const { mark: markWidth, lineBags: lineBagsWidth, nestedStacked } = widths;
   const grnId = group.grn_id;
   const canOpen = Boolean(grnId && group.can_open_grn !== false && onViewGRN);
-
-  const columns = useMemo(
-    () =>
-      lineHelper.columns([
-        lineHelper.accessor('item_name', {
-          id: 'item',
-          header: tr('dispatch.details.table.item'),
-          meta: { width: 'grow' },
-          cell: (info) => {
-            const line = info.row.original;
-            const weight = formatWeightEach(shownWeight(line.weight, line.track_weight));
-            const mark = markOf(line);
-            // Stacked, the mark joins the weight under the item.
-            const under = nestedStacked ? [mark, weight].filter(Boolean).join(' · ') : weight;
-            return (
-              <>
-                <Text style={styles.primary}>{line.item_name}</Text>
-                {under ? <DotLine style={styles.secondary} text={under} /> : null}
-              </>
-            );
-          },
-        }),
-        ...(nestedStacked
-          ? []
-          : [
-              lineHelper.accessor('package_mark', {
-                id: 'mark',
-                header: tr('dispatch.details.table.mark'),
-                meta: { width: markWidth, marginLeft: space.xs },
-                cell: (info) => <Text style={own.markText}>{markOf(info.row.original) ?? '—'}</Text>,
-              }),
-            ]),
-        lineHelper.accessor('dispatch_quantity', {
-          id: 'bags',
-          header: dispatchedHeading(group.packaging),
-          meta: { width: lineBagsWidth, numeric: true },
-          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.dispatch_quantity)}</Text>,
-        }),
-      ]),
-    [nestedStacked, markWidth, lineBagsWidth, styles, own, group.packaging]
+  const label = tr('dispatch.details.table.grnRowLabel', {
+    source: grnSpoken(group),
+    lines: tr('dispatch.details.table.lineCount', { count: group.lines.length }),
+    bags: bags(group.bags, group.packaging),
+  });
+  const headingText = (
+    <View style={own.headingText}>
+      <Text>
+        <Text style={styles.primaryStrong}>
+          {group.grn_no ? tr('dispatch.details.table.grnNumbered', { number: formatIdentifier(group.grn_no) }) : tr('dispatch.details.table.grnUnavailable')}
+        </Text>
+        <Text style={styles.secondary}>{` · ${grnDateText(group.grn_date)}`}</Text>
+      </Text>
+      {group.goods_of ? (
+        <Text style={styles.secondary} testID={`dispatch-grn-goods-of-${group.key}`}>
+          {tr('dispatch.items.goodsOf', { owner: group.goods_of })}
+        </Text>
+      ) : null}
+    </View>
   );
-  const grid = useAppTable({ data: group.lines, columns, getRowId: (line) => line.id });
-
   return (
-    <>
-      <DataTable
-        table={grid}
-        variant="nested"
-        headerOneLine={false}
-        rowStyle={own.lineCompact}
-        rowLabel={(row) => {
-          const line = row.original;
-          const weight = formatWeightEach(shownWeight(line.weight, line.track_weight));
-          const mark = markOf(line);
-          return tr('dispatch.details.table.lineRowLabel', {
-            item: line.item_name,
-            details: [mark, weight].filter(Boolean).map((part) => `, ${part}`).join(''),
-            bags: bags(line.dispatch_quantity, line.packaging),
-          });
-        }}
-        rowTestID={(row) => `dispatch-grn-line-${row.original.id}`}
-      />
+    <View style={[own.block, !first && own.groupDivider]} testID={`dispatch-grn-row-${group.key}`}>
       {canOpen ? (
         <Pressable
           onPress={() => {
             if (grnId) onViewGRN?.(grnId);
           }}
-          style={({ pressed }) => [own.viewGrn, pressed && own.viewGrnPressed]}
+          style={({ pressed }) => [own.headingRow, pressed && own.headingPressed]}
           accessibilityRole="button"
-          accessibilityLabel={tr('dispatch.grnSheet.viewGrnNumbered', { number: formatIdentifier(group.grn_no) })}
+          accessibilityLabel={label}
           accessibilityHint={tr('dispatch.details.opensGrn')}
           testID={`dispatch-grn-view-${group.key}`}
         >
-          <Text style={own.viewGrnText}>
-            {group.grn_no ? tr('dispatch.grnSheet.viewGrnNumbered', { number: formatIdentifier(group.grn_no) }) : tr('dispatch.grnSheet.viewGrn')}
-          </Text>
-          <Icon name="chevron-right" size={iconSize.md} color={t.brand.tint} />
+          {headingText}
+          <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />
         </Pressable>
+      ) : (
+        <View style={own.headingRow} accessible accessibilityLabel={label}>
+          {headingText}
+        </View>
+      )}
+      <View testID={`dispatch-grn-lines-${group.key}`}>
+        {group.lines.map((line) => (
+          <LineRow key={line.id} line={line} numberWidth={numberWidth} mixed={mixed} />
+        ))}
+      </View>
+      {showSubtotal ? (
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden testID={`dispatch-grn-subtotal-${group.key}`}>
+          <View style={own.subtotalDivider} />
+          <View style={own.lineRow}>
+            <View style={own.lineText} />
+            <Text style={[styles.numberStrong, { width: numberWidth }]} {...(mixed ? {} : ONE_LINE)}>
+              {quantityText(group.bags, group.packaging, mixed)}
+            </Text>
+          </View>
+        </View>
       ) : null}
-    </>
+    </View>
   );
 };
 
@@ -241,72 +255,21 @@ export const DispatchGRNsTab: React.FC<DispatchGRNsTabProps> = ({
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
   const screen = useTableLayout();
+  const refreshControl = useDocumentRefreshControl();
   const groups = useMemo(() => groupBySourceGrn(items), [items]);
   const totals = useMemo(() => itemTotals(items), [items]);
-  // Every column as wide as its widest value; big numbers move the middle column under the first.
-  const linesWidth = numberColumnWidth(screen, LINES_WIDTH, groups.map((group) => formatNumber(group.lines.length)), [formatNumber(totals.lines)]);
-  const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, groups.map((group) => formatNumber(group.bags)), [formatNumber(totals.bags)]);
-  const table = useStackedWhen(screen, crowded(rowWidth(screen), [linesWidth, bagsWidth], undefined, screen.scale));
-  const stacked = table.stacked;
-  const lineBagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map((line) => formatNumber(line.dispatch_quantity)));
-  // The mark column grows with its longest mark, up to a third of the lines' row; longer marks wrap.
-  const nestedRow = nestedRowWidth(screen);
-  const longestMark = items.reduce((max, line) => Math.max(max, (line.package_mark ?? '').length), 0);
-  const markWidth = Math.min(
-    Math.max(screen.numberWidth(MARK_WIDTH), Math.ceil(longestMark * (typography.subhead.fontSize ?? 15) * MARK_EM * screen.scale)),
-    Math.floor(nestedRow / 3)
+  const mixed = totals.packaging === MIXED_PACKAGING;
+  const showSubtotal = groups.length >= 2;
+  // One width for every number in the tab: the widest line quantity, subtotal or total.
+  const numberWidth = numberColumnWidth(
+    screen,
+    BAGS_WIDTH,
+    items.map((line) => quantityText(line.dispatch_quantity, line.packaging, mixed)),
+    [
+      quantityText(totals.bags, totals.packaging, mixed),
+      ...(showSubtotal ? groups.map((group) => quantityText(group.bags, group.packaging, mixed)) : []),
+    ]
   );
-  const nestedStacked = table.stacked || crowded(nestedRow, [markWidth, lineBagsWidth], 0, screen.scale);
-  const widths = useMemo(
-    () => ({ lines: linesWidth, bags: bagsWidth, mark: markWidth, lineBags: lineBagsWidth, nestedStacked }),
-    [linesWidth, bagsWidth, markWidth, lineBagsWidth, nestedStacked]
-  );
-  // One GRN starts open; several start closed. A key that is open stays open on refresh.
-  const open = useDefaultOpen(groups.length === 1 ? [groups[0].key] : []);
-
-  const columns = useMemo(
-    () =>
-      groupHelper.columns([
-        groupHelper.accessor((group) => group.grn_no ?? '—', {
-          id: 'grn',
-          header: tr('dispatch.details.table.sourceGrn'),
-          meta: { width: 'grow' },
-          cell: (info) => {
-            const group = info.row.original;
-            return (
-              <>
-                <Text style={styles.primaryStrong}>{group.grn_no ?? '—'}</Text>
-                <Text style={styles.secondary}>{grnDateText(group.grn_date)}</Text>
-                {group.goods_of ? (
-                  <Text style={styles.secondary} testID={`dispatch-grn-goods-of-${group.key}`}>
-                    {tr('dispatch.items.goodsOf', { owner: group.goods_of })}
-                  </Text>
-                ) : null}
-                {stacked ? <Text style={styles.secondary}>{nb(tr('dispatch.details.table.lineCount', { count: group.lines.length }))}</Text> : null}
-              </>
-            );
-          },
-        }),
-        ...(stacked
-          ? []
-          : [
-              groupHelper.accessor((group) => group.lines.length, {
-                id: 'lines',
-                header: tr('dispatch.details.table.itemLines'),
-                meta: { width: linesWidth, numeric: true },
-                cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.lines.length)}</Text>,
-              }),
-            ]),
-        groupHelper.accessor('bags', {
-          id: 'bags',
-          header: dispatchedHeading(totals.packaging),
-          meta: { width: bagsWidth, numeric: true },
-          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.bags)}</Text>,
-        }),
-      ]),
-    [stacked, linesWidth, bagsWidth, styles, totals.packaging]
-  );
-  const grid = useAppTable({ data: groups, columns, getRowId: (group) => group.key, getRowCanExpand: () => true, ...open });
 
   if (groups.length === 0) {
     return (
@@ -325,39 +288,32 @@ export const DispatchGRNsTab: React.FC<DispatchGRNsTabProps> = ({
 
   const footer = (
     <View
-        style={styles.footerRow}
-        accessible
-        accessibilityLabel={tr('dispatch.details.table.grnsTotalLabel', { grns: grnCount, lines: lineCount, bags: bags(totals.bags, totals.packaging) })}
-        testID="dispatch-grns-total"
-      >
-        <RowChevron expandable={false} expanded={false} />
-        <View style={styles.grow}>
-          <Text style={styles.primaryStrong}>{tr('dispatch.details.table.total')}</Text>
-          <DotLine style={styles.secondary} text={table.stacked ? `${grnCount} · ${lineCount}` : grnCount} />
-        </View>
-        {!table.stacked ? (
-          <Text style={[styles.numberStrong, { width: linesWidth }]} {...ONE_LINE}>{formatNumber(totals.lines)}</Text>
-        ) : null}
-        <Text style={[styles.numberStrong, { width: bagsWidth }]} {...ONE_LINE}>{formatNumber(totals.bags)}</Text>
+      style={own.bottomLine}
+      accessible
+      accessibilityLabel={tr('dispatch.details.table.grnsTotalLabel', { grns: grnCount, lines: lineCount, bags: bags(totals.bags, totals.packaging) })}
+      testID="dispatch-grns-total"
+    >
+      <View style={styles.grow}>
+        <DotLine style={styles.secondary} text={`${grnCount} · ${lineCount}`} />
+      </View>
+      <Text style={[styles.numberStrong, { width: numberWidth }]} {...(mixed ? {} : ONE_LINE)}>
+        {quantityText(totals.bags, totals.packaging, mixed)}
+      </Text>
     </View>
   );
 
   return (
-    <DataTable
-      table={grid}
-      list="flat"
-      renderDetail={(row) => <GrnLines group={row.original} widths={widths} onViewGRN={onViewGRN} />}
-      rowLabel={(row) =>
-        tr('dispatch.details.table.grnRowLabel', {
-          source: grnSpoken(row.original),
-          lines: tr('dispatch.details.table.lineCount', { count: row.original.lines.length }),
-          bags: bags(row.original.bags, row.original.packaging),
-        })
-      }
-      rowHint={() => tr('dispatch.details.table.showLines')}
-      rowTestID={(row) => `dispatch-grn-row-${row.original.key}`}
-      detailTestID={(row) => `dispatch-grn-lines-${row.original.key}`}
-      footer={footer}
+    <FlatList
+      style={styles.list}
+      contentContainerStyle={styles.content}
+      data={groups}
+      keyExtractor={(group) => group.key}
+      renderItem={({ item: group, index }) => (
+        <GrnBlock group={group} first={index === 0} numberWidth={numberWidth} mixed={mixed} showSubtotal={showSubtotal} onViewGRN={onViewGRN} />
+      )}
+      ListFooterComponent={footer}
+      showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
       testID="dispatch-grns-table"
     />
   );

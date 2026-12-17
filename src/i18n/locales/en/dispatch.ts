@@ -494,14 +494,10 @@ export const dispatch = {
     // The Items, GRNs and Invoices tables. Every quantity is this dispatch's.
     table: {
       item: 'Item',
-      sourceGrn: 'Source GRN',
       grnNumbered: 'GRN {{number}}',
-      /** The GRN cell under the item, when the table is stacked (a narrow place). */
-      // {{things}}: "Bags", "Boxes" or "Crates", by what the lines are counted in.
       bagsDispatched: '{{things}} dispatched',
-      itemLines: 'Item lines',
+      /** The GRN cell under the item, when the table is stacked (a narrow place). */
       mark: 'Mark',
-      total: 'Total',
       lineCount: { one: '{{count}} item line', other: '{{count}} item lines' },
       grnCount: { one: '{{count}} GRN', other: '{{count}} GRNs' },
       grnUnavailable: 'GRN not available',
@@ -510,7 +506,6 @@ export const dispatch = {
       lineRowLabel: '{{item}}{{details}}, {{bags}} dispatched',
       grnRowLabel: '{{source}}, {{lines}}, {{bags}} dispatched',
       openGrnAction: 'Open GRN {{number}}',
-      showLines: 'Shows the item lines from this GRN',
       itemsTotalLabel: 'Total: {{lines}} from {{grns}}, {{bags}} dispatched',
       grnsTotalLabel: 'Total: {{grns}}, {{lines}}, {{bags}} dispatched',
       invoicesEmpty: 'No invoices linked to this dispatch.',

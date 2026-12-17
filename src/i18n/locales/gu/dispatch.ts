@@ -494,12 +494,9 @@ export const dispatch: Translation<typeof source> = {
     // The Items, GRNs and Invoices tables. Every quantity is this dispatch's.
     table: {
       item: 'આઇટમ',
-      sourceGrn: 'આવક પાવતી',
       grnNumbered: 'આવક પાવતી {{number}}',
       bagsDispatched: 'જાવકના {{things}}',
-      itemLines: 'જથ્થા',
       mark: 'માર્કો',
-      total: 'કુલ',
       lineCount: { one: '{{count}} જથ્થો', other: '{{count}} જથ્થા' },
       grnCount: { one: '{{count}} આવક પાવતી', other: '{{count}} આવક પાવતી' },
       grnUnavailable: 'આવક પાવતી ઉપલબ્ધ નથી',
@@ -508,7 +505,6 @@ export const dispatch: Translation<typeof source> = {
       lineRowLabel: '{{item}}{{details}}, {{bags}} જાવક થઈ',
       grnRowLabel: '{{source}}, {{lines}}, {{bags}} જાવક થઈ',
       openGrnAction: 'આવક પાવતી {{number}} ખોલો',
-      showLines: 'આ આવક પાવતીના જથ્થા બતાવે છે',
       itemsTotalLabel: 'કુલ: {{grns}}માંથી {{lines}}, {{bags}} જાવક થઈ',
       grnsTotalLabel: 'કુલ: {{grns}}, {{lines}}, {{bags}} જાવક થઈ',
       invoicesEmpty: 'આ જાવક સાથે કોઈ ઇન્વૉઇસ જોડાયેલું નથી.',
