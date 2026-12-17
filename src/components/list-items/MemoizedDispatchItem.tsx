@@ -11,13 +11,13 @@
  */
 
 import React, { useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
-import { formatDate, formatSpokenDate, formatCount, formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
-import { t as translate, formatIdentifier } from '@/i18n';
+import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
+import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
 import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
@@ -27,6 +27,7 @@ import { HighlightedText, matchesAnyWord } from '@/features/filters/components/H
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import {
+  fontWeight,
   iconSize,
   layout,
   radius,
@@ -117,14 +118,17 @@ const makeStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
   },
+  // The card's box icon, as on the GRN list: 40 dp, neutral because a dispatch has no stock level.
   iconContainer: {
-    width: layout.avatar.md,
-    height: layout.avatar.md,
-    borderRadius: radius.pill,
+    width: 40,
+    height: 40,
+    borderRadius: radius.card,
+    borderWidth: 1,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     marginRight: space.md,
-    backgroundColor: t.brand.subtle,
+    backgroundColor: t.status.neutral.background,
+    borderColor: t.status.neutral.border,
   },
   mainContent: {
     flex: 1,
@@ -153,33 +157,65 @@ const makeStyles = (t: ThemeTokens) => ({
     gap: space.xs,
     flexShrink: 0,
   },
-  // Vehicle + " · " + items: keeps " · " flush between them without double gap.
-  footerVehicle: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    flexWrap: 'wrap' as const,
+  footerDot: {
+    width: 3,
+    height: 3,
+    borderRadius: radius.pill,
+    backgroundColor: t.icon.secondary,
+    marginHorizontal: space.xs,
   },
   footerText: {
     ...typography.footnote,
     color: t.text.secondary,
   },
+  // Number pill, total kg. It never grows past 45% of the card, so a long customer name cannot push it off.
   attributeStack: {
     alignItems: 'flex-end' as const,
-    minWidth: 70,
-    gap: space.xxs,
+    gap: space.xs,
+    minWidth: 72,
+    maxWidth: '45%' as const,
+    flexShrink: 0,
   },
-  quantityValue: {
+  // Under the main text at large sizes: from the start, across the main text's width.
+  attributeStackBelow: {
+    alignItems: 'flex-start' as const,
+    maxWidth: '100%' as const,
+    marginTop: space.xs,
+  },
+  // The total dispatched in a neutral pill, as the GRN list's stock pill (colours set where drawn).
+  stockPill: {
+    alignSelf: 'flex-end' as const,
+    alignItems: 'stretch' as const,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  stockPillBelow: {
+    alignSelf: 'flex-start' as const,
+  },
+  stockPillText: {
     ...typography.headline,
-    color: t.text.primary,
+    fontWeight: fontWeight.semibold,
     fontVariant: ['tabular-nums' as const],
+    textAlign: 'right' as const,
+  },
+  // Sets the pill's width without showing: same text style, no height.
+  stockPillSizer: {
+    height: 0,
+    opacity: 0,
+    overflow: 'hidden' as const,
+  },
+  weightText: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    fontVariant: ['tabular-nums' as const],
+    textAlign: 'right' as const,
   },
   attributeTags: {
-    alignItems: 'flex-end' as const,
-    gap: space.xxs,
-  },
-  statusTag: {
-    alignSelf: 'flex-end' as const,
+    alignItems: 'flex-start' as const,
     marginTop: space.xs,
+    gap: space.xs,
   },
   // The nested table's panel: the padding `nestedRowWidth` allows for (as on the GRN list).
   expandedSection: {
@@ -224,7 +260,35 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.brand.tint,
     flexShrink: 1,
   },
+  // Count badge and chevron sit together at the right edge; the label is alone on the left.
+  expandTrailingGroup: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    flexShrink: 0,
+  },
+  // Same look as the plain count badge in ui/SectionHeader.
+  itemCountBadge: {
+    flexShrink: 0,
+    backgroundColor: t.brand.fill,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    minWidth: 24,
+    alignItems: 'center' as const,
+  },
+  itemCountBadgeText: {
+    ...typography.caption1,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.onFill,
+    fontVariant: ['tabular-nums' as const],
+  },
 });
+
+/** From this font scale a card's number pill moves under its main text (same rule as the GRN list, WH-495). */
+const STACK_FONT_SCALE = 1.5;
+/** The widest number a pill is sized for: all pills are as wide as this needs (as the GRN list, WH-608). */
+const PILL_SIZING_NUMBER = 9999;
 
 const NO_WORDS: string[] = [];
 
@@ -491,8 +555,9 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   const dispatchId = dispatch.dispatch_id || dispatch.id;
   const statusConfig = getDispatchStatus(dispatch);
 
-  // Calculate totals (using snake_case properties). No total weight: a lot stores
-  // the weight of one bag, and total weights are not shown (style guide 12.3).
+  const stackedPill = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
+
+  // Calculate totals (using snake_case properties).
   const totalQty = dispatch.total_qty ?? 0;
   // A total of 0 or none is counted from the lines.
   const totalItems = Number(dispatch.total_items) || (dispatch.items?.length ?? 0);
@@ -500,7 +565,10 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   const hasItems = lines.length > 0;
   const itemsLabel = formatCount(totalItems, 'item');
   const bagsLabel = formatPackages(totalQty, sharedPackaging((dispatch.items ?? []).map((item) => item.packaging)));
-  const dateLabel = formatDate(dispatch.disp_date);
+  const dateLabel = formatCardDate(dispatch.disp_date);
+  // Total kg of the card: each line's bags times the weight of one bag (unrounded, as the GRN list); none when no line has a weight.
+  const totalWeight = lines.reduce((sum, item) => sum + item.disp_qty * (shownWeight(item.weight, item.track_weight) ?? 0), 0);
+  const weightText = totalWeight > 0 ? formatWeight(Math.round(totalWeight), 0) : null;
   const matched = hiddenMatches(dispatch, words);
 
   const handleToggleExpand = useCallback(() => {
@@ -519,6 +587,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
     dispatch.customer_name,
     itemsLabel,
     bagsLabel,
+    weightText,
     dispatch.registration ? translate('lists.card.vehicle', { number: formatIdentifier(dispatch.registration) }) : null,
     formatSpokenDate(dispatch.disp_date),
     dispatch.imported ? translate('common.importedTag') : null,
@@ -532,6 +601,33 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   const needsConnection = useNeedsConnection();
   const printTitle = translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) });
   const printLabel = translate('lists.dispatch.printLabel', { title: printTitle });
+
+  // The total dispatched in a neutral pill, then total kg. The card's own label says both, so neither adds a stop for a screen reader.
+  const pillColumn = (
+    <View style={[styles.attributeStack, stackedPill && styles.attributeStackBelow]}>
+      <View
+        style={[styles.stockPill, stackedPill && styles.stockPillBelow, { backgroundColor: t.status.neutral.background, borderColor: t.status.neutral.border }]}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
+        <Text style={[styles.stockPillText, { color: t.status.neutral.text }]} {...singleLineText()}>
+          {formatNumber(totalQty)}
+        </Text>
+        {/* Invisible sizing text: every pill is as wide as 9,999 needs at this font scale; a larger number widens only its own pill. */}
+        <Text
+          style={[styles.stockPillText, styles.stockPillSizer]}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          aria-hidden
+        >
+          {formatNumber(PILL_SIZING_NUMBER)}
+        </Text>
+      </View>
+      {weightText ? (
+        <Text style={styles.weightText} {...singleLineText()} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>{weightText}</Text>
+      ) : null}
+    </View>
+  );
 
   const card = (
     <View style={styles.card} testID={`dispatch-card-${dispatchId}`}>
@@ -548,8 +644,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
       >
         <View style={styles.objectCellRow}>
           {/* Object icon (left) */}
-          <View style={styles.iconContainer}>
-            <Icon name="truck-delivery-outline" size={iconSize.md} color={t.brand.tint} />
+          <View style={styles.iconContainer} accessible={false} importantForAccessibility="no-hide-descendants">
+            <Icon name="truck-delivery-outline" size={iconSize.lg} color={t.status.neutral.element} />
           </View>
 
           {/* Main content */}
@@ -557,48 +653,44 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
             <HighlightedText style={styles.titleText} numberOfLines={2} text={translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) })} words={words} />
             <HighlightedText style={styles.subtitleText} numberOfLines={2} text={dispatch.customer_name ?? ''} words={words} />
 
-            {/* Footnote: date (when not under a day heading), vehicle, item count */}
-            <View style={styles.footerRow}>
-              {showDate ? (
-                <View style={styles.footerItem}>
-                  <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
-                  <Text style={styles.footerText} {...singleLineText()}>{dateLabel}</Text>
-                </View>
-              ) : null}
-              {dispatch.registration ? (
-                <View style={styles.footerVehicle}>
+            {/* Footnote: date (when not under a day heading) and vehicle; the item count is the badge in the toggle */}
+            {showDate || dispatch.registration ? (
+              <View style={styles.footerRow}>
+                {showDate ? (
+                  <View style={styles.footerItem}>
+                    <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
+                    <Text style={styles.footerText} {...singleLineText()}>{dateLabel}</Text>
+                  </View>
+                ) : null}
+                {showDate && dispatch.registration ? <View style={styles.footerDot} /> : null}
+                {dispatch.registration ? (
                   <View style={styles.footerItem}>
                     <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
                     <HighlightedText style={styles.footerText} text={dispatch.registration} words={words} />
                   </View>
-                  <Text style={styles.footerText} accessible={false}>{' · '}</Text>
-                  <Text style={styles.footerText} {...singleLineText()}>{itemsLabel}</Text>
-                </View>
-              ) : (
-                <Text style={styles.footerText} {...singleLineText()}>{itemsLabel}</Text>
-              )}
-            </View>
+                ) : null}
+              </View>
+            ) : null}
 
             {/* Why this dispatch matched, when the match is inside the collapsed items */}
             {matched.length > 0 && !isExpanded ? (
               <HighlightedText style={styles.matchedText} numberOfLines={2} text={matched.join(' · ')} words={words} />
             ) : null}
-          </View>
-
-          {/* Attribute stack (right): main value, non-complete/imported tags */}
-          <View style={styles.attributeStack}>
-            <Text style={styles.quantityValue}>{bagsLabel}</Text>
             {/* The card's own label says every tag, so the tags add no stops for a screen reader. */}
             {dispatch.imported || showStatusTag ? (
               <View style={styles.attributeTags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                {dispatch.imported ? <ImportedTag style={{ alignSelf: 'flex-end' }} /> : null}
+                {dispatch.imported ? <ImportedTag /> : null}
                 {/* Complete is the normal state and is not said; every other state keeps its tag (WH-488). */}
                 {showStatusTag ? (
-                  <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} style={styles.statusTag} />
+                  <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} />
                 ) : null}
               </View>
             ) : null}
+            {stackedPill ? pillColumn : null}
           </View>
+
+          {/* Right of the main text; from large text it is the end of the main text instead */}
+          {stackedPill ? null : pillColumn}
         </View>
       </Pressable>
 
@@ -626,11 +718,22 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
           <Text style={styles.expandButtonText}>
             {isExpanded ? translate('lists.order.hideItems') : translate('lists.order.showItems')}
           </Text>
-          <Icon
-            name={isExpanded ? 'chevron-up' : 'chevron-down'}
-            size={iconSize.md}
-            color={t.brand.tint}
-          />
+          <View style={styles.expandTrailingGroup}>
+            <View
+              style={styles.itemCountBadge}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+            >
+              <Text style={styles.itemCountBadgeText} maxFontSizeMultiplier={1.6}>
+                {localizeDigits(String(totalItems))}
+              </Text>
+            </View>
+            <Icon
+              name={isExpanded ? 'chevron-up' : 'chevron-down'}
+              size={iconSize.md}
+              color={t.brand.tint}
+            />
+          </View>
         </Pressable>
       )}
     </View>
