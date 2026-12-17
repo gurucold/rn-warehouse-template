@@ -71,7 +71,11 @@ describe.each([
     expect(line.props.numberOfLines).toBeUndefined();
     const column = line.parent!;
     expect(typeof column.type).toBe('string');
-    expect(StyleSheet.flatten(column.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
+    // WH-619: the line is in the item heading, a block of its own (not a flex column beside other cells): it grows with the text.
+    expect(column).toHaveAccessibleName(/^Example Potatoes, M1 · 1,250 kg each, /);
+    const style = StyleSheet.flatten(column.props.style) ?? {};
+    expect(style).not.toHaveProperty('height');
+    expect(style).not.toHaveProperty('maxHeight');
   });
 
   it.each([[0], [null], [undefined]])('renders nothing for a weight of %p, not a bare 0', async (weight) => {
