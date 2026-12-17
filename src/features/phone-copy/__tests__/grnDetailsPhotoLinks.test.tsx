@@ -24,6 +24,7 @@ import { saveOperatorServer } from '@/config/operatorServer';
 import { resetFacilityCapabilities, setFacilityCapabilities } from '@/config/facilityCapabilities';
 import authReducer from '@/store/slices/authSlice';
 import themeReducer from '@/store/slices/themeSlice';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
 jest.mock('expo-secure-store', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.secureStore());
@@ -195,7 +196,7 @@ const sourcesIn = (node: Rendered | Rendered[] | string | null): string[] => {
 const shownUrls = () => JSON.stringify(sourcesIn(screen.toJSON() as Rendered | Rendered[] | null));
 async function openGrn(id = 'g-A2') {
   mockParams = { id };
-  await render(<GRNDetailScreen />);
+  await render(<GRNDetailScreen />, withGestures);
   await screen.findByRole('tab', { name: /overview/i });
 }
 /** Rejects when the read has not answered in two seconds: a deadlock or a wait on a link fails the test and does not hang it. */

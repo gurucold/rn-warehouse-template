@@ -32,6 +32,7 @@ import { saveOperatorServer } from '@/config/operatorServer';
 import { resetFacilityCapabilities, setFacilityCapabilities } from '@/config/facilityCapabilities';
 import authReducer from '@/store/slices/authSlice';
 import themeReducer from '@/store/slices/themeSlice';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
 jest.mock('expo-secure-store', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.secureStore());
@@ -176,12 +177,12 @@ async function sync(changes: unknown[]) {
 const upsert = (e: string, id: string, row: unknown) => ({ e, id, op: 'upsert', v: 'b000000000000001', row });
 async function openGrn() {
   mockParams = { id: 'g-A2' };
-  await render(<GRNDetailScreen />);
+  await render(<GRNDetailScreen />, withGestures);
   await screen.findByRole('tab', { name: /overview/i });
 }
 async function openDispatch() {
   mockParams = { id: 'd-D2' };
-  await render(<DispatchDetailScreen />);
+  await render(<DispatchDetailScreen />, withGestures);
   await screen.findByRole('tab', { name: /overview/i });
 }
 const tab = (name: RegExp) => userEvent.press(screen.getByRole('tab', { name }));

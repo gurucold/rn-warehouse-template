@@ -12,6 +12,7 @@ import GRNDetailScreen from '../../../app/grn-details/[id]';
 import DispatchDetailScreen from '../../../app/dispatch-details/[id]';
 import InvoiceDetailScreen from '../../../app/invoice-details/[id]';
 import { touchTarget } from '@/theme/tokens';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 const mockRpc = jest.fn();
 
@@ -158,6 +159,12 @@ const scrollTo = (y: number, content = 2400, viewport = 600) =>
   });
 
 const folded = () => screen.queryByTestId('document-fold-band') !== null;
+/** The summary's own "Received" labels: the Items table (WH-611) has a "Received" column heading of its own. */
+const summaryReceived = (options?: { includeHiddenElements: boolean }) =>
+  screen.queryAllByText('Received', options).filter((node) => {
+    for (let up: typeof node | null = node; up; up = up.parent) if (up.props.testID === 'grn-items-table') return false;
+    return true;
+  });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -173,9 +180,10 @@ afterEach(() => {
 describe('document details summary fold (WH-478)', () => {
   it('GRN details: folds past touchTarget, hides summary figures from screen readers, and opens at top or tab switch', async () => {
     replies = { get_grn_details: grnReply };
-    await render(<GRNDetailScreen />);
-    const receivedLabel = await screen.findByText('Received');
-    await measureSummaryFrom(receivedLabel);
+    await render(<GRNDetailScreen />, withGestures);
+    await screen.findByTestId('grn-items-table');
+    const [receivedLabel] = summaryReceived();
+    await measureSummaryFrom(receivedLabel!);
 
     expect(folded()).toBe(false);
     await scrollTo(touchTarget);
@@ -183,11 +191,11 @@ describe('document details summary fold (WH-478)', () => {
 
     await scrollTo(touchTarget + 20);
     expect(folded()).toBe(true);
-    expect(screen.queryByText('Received', { includeHiddenElements: false })).not.toBeOnTheScreen();
+    expect(summaryReceived({ includeHiddenElements: false })).toHaveLength(0);
 
     await scrollTo(0);
     expect(folded()).toBe(false);
-    expect(screen.getByText('Received', { includeHiddenElements: false })).toBeOnTheScreen();
+    expect(summaryReceived({ includeHiddenElements: false })).toHaveLength(1);
 
     // Fold again, then switch to Overview: summary opens.
     await scrollTo(touchTarget + 20);
@@ -198,7 +206,7 @@ describe('document details summary fold (WH-478)', () => {
 
   it('Dispatch details: folds past touchTarget, keeps non-complete status tag in the band (read aloud), and opens at top', async () => {
     replies = { get_dispatch_details: pendingDispatchReply };
-    await render(<DispatchDetailScreen />);
+    await render(<DispatchDetailScreen />, withGestures);
     const tag = await screen.findByTestId('dispatch-status-tag');
     await measureSummaryFrom(tag);
     expect(screen.getByLabelText('1 item', { includeHiddenElements: false })).toBeOnTheScreen();
