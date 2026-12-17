@@ -38,7 +38,7 @@ const flagged = (flag: Flag) => (flag === undefined ? {} : { track_weight: flag 
 
 const hidden = { includeHiddenElements: true };
 const texts = (): string[] =>
-  screen.queryAllByText(/[\s\S]*/, hidden).map((node) => [node.props.children].flat().join('').replace(/ /g, ' '));
+  screen.queryAllByText(/[\s\S]*/, hidden).map((node) => [node.props.children].flat().join('').replace(/\u00a0/g, ' '));
 const weightWords = () => texts().filter((text) => /\bkg\b/.test(text));
 
 const GRN_LINE = (flag: Flag) =>
