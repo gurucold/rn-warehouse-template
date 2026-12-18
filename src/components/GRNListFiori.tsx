@@ -95,7 +95,7 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
-import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packagingWord, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
@@ -179,8 +179,6 @@ function hiddenMatches(group: GRNGroupData, words: string[]): string[] {
 const lineHelper = createAppColumnHelper<GRNItem>();
 /** Number columns at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
 const BAGS_WIDTH = 48;
-/** 72: room for the Gujarati heading "દરેકના kg" on one line (2026-10-14, e8d3fe9). */
-const KG_WIDTH = 72;
 const STOCK_WIDTH = 52;
 
 /** The widest stock a pill is sized for (WH-608): all pills are as wide as this number needs. */
@@ -211,7 +209,8 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
   // The columns are drawn `space.xs` wider than the estimate, and the layout counts that margin, so an
   // estimate a little short never cuts a figure (it is never shrunk either).
   const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
-  const kgWidth = numberColumnWidth(screen, KG_WIDTH, items.map(kgText));
+  // Kg each has no floor of its own: its figures or its heading icon, which does not grow with the text.
+  const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
   const stockWidth = numberColumnWidth(screen, STOCK_WIDTH, items.map(item => formatNumber(item.stock || 0)));
   // At large text, or when the figures would crowd the item, "Kg each" moves under the item.
   const { kgUnder, bagsUnder, stockUnder } = grnLinesLayout(screen, bagsWidth + space.xs, kgWidth + space.xs, stockWidth + space.xs);
@@ -222,18 +221,29 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
         lineHelper.display({
           id: 'item',
           header: translate('common.item'),
-          meta: { width: 'grow' },
+          meta: { width: 'grow', headerIcon: 'package-variant-closed' },
           cell: ({ row }) => {
             const item = row.original;
             const status = stockStatusFor(item.stock, item.qty);
             const weight = kgUnder ? formatWeightEach(kgEachOf(item)) : null;
             // An empty mark is no mark: it draws nothing.
             const mark = item.package_mark ?? null;
+            // The packing is named here unless it is the ordinary bag, or the count under the item already says it.
+            const packing = bagsUnder || packagingWord(item.packaging) === 'bag' ? null : packNounCapital(item.packaging);
             return (
               <>
                 <Text style={table.primary}>{item.item_name}</Text>
                 {/* A long mark is cut at the normal size, never wrapped by letters (§13.7); the full mark is in the row's label. */}
-                {mark ? <Text style={table.secondary} {...CUT_LINE}>{nb(mark)}</Text> : null}
+                {mark && packing ? (
+                  <View style={styles.lineMarkRow}>
+                    <Text style={[table.secondary, styles.lineMark]} {...CUT_LINE}>{nb(mark)}</Text>
+                    <Text style={[table.secondary, styles.linePacking]}>{nb(` · ${packing}`)}</Text>
+                  </View>
+                ) : mark ? (
+                  <Text style={table.secondary} {...CUT_LINE}>{nb(mark)}</Text>
+                ) : packing ? (
+                  <Text style={table.secondary}>{packing}</Text>
+                ) : null}
                 {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
                 {bagsUnder ? <Text style={table.secondary} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
                 {/* The line's status only when it is not In stock: a word under the item, never a cut figure. */}
@@ -254,7 +264,7 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
               lineHelper.display({
                 id: 'bags',
                 header: packNounCapital(sharedPackaging(items.map((item) => item.packaging))),
-                meta: { width: bagsWidth + space.xs, numeric: true },
+                meta: { width: bagsWidth + space.xs, numeric: true, headerIcon: 'package-down' },
                 cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.qty || 0)}</Text>,
               }),
             ]),
@@ -264,7 +274,7 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
               lineHelper.display({
                 id: 'kgEach',
                 header: translate('lists.card.colKgEach'),
-                meta: { width: kgWidth + space.xs, numeric: true },
+                meta: { width: kgWidth + space.xs, numeric: true, headerIcon: 'weight-kilogram' },
                 cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{kgText(row.original)}</Text>,
               }),
             ]),
@@ -272,11 +282,11 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
           id: 'stock',
           header: translate('common.stock'),
           // Under the item the stock has no column of its own, only its heading over the end of the row.
-          meta: { width: stockUnder ? 'auto' : stockWidth + space.xs, numeric: true, headerOnly: stockUnder },
+          meta: { width: stockUnder ? 'auto' : stockWidth + space.xs, numeric: true, headerOnly: stockUnder, headerIcon: 'warehouse' },
           cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.stock || 0)}</Text>,
         }),
       ]),
-    // kgText reads only its argument; the bags heading names the packing of these lines.
+    // kgText reads only its argument; the bags heading's spoken name is the packing of these lines.
     [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
@@ -286,7 +296,6 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
     <DataTable
       table={grid}
       variant="nested"
-      headerOneLine={false}
       rowStyle={styles.lineCompact}
       rowLabel={(row) => {
         const item = row.original;
