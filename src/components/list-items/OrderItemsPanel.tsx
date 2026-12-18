@@ -54,10 +54,6 @@ const logger = createLogger('OrderGroupCard');
 
 /** The table shows this many lines; the rest is "+N more items". */
 const MAX_LINES = 5;
-/** Number columns at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
-const STOCK_WIDTH = 52;
-const QTY_WIDTH = 36;
-
 // ============================================================================
 // THE ITEMS TABLE (nested DataTable, style guide 13.7)
 // ============================================================================
@@ -75,8 +71,18 @@ const OrderItemsTable = React.memo<{ items: OrderItem[]; testID?: string }>(({ i
   const screen = useTableLayout();
   // The columns are drawn `space.xs` wider than the estimate, and the layout counts that margin, so an estimate a
   // little short never cuts a figure.
-  const stockWidth = numberColumnWidth(screen, STOCK_WIDTH, items.map(item => formatNumber(stockOf(item))));
-  const qtyWidth = numberColumnWidth(screen, QTY_WIDTH, items.map(item => formatNumber(qtyOf(item))));
+  // A column is as wide as its widest value or its heading icon. A low stock is bold, with the warning icon beside it.
+  const lowIconRoom = Math.ceil(iconSize.sm * screen.scale) + space.xxs;
+  const stockWidth = Math.max(
+    iconSize.lg,
+    ...items.map(item => {
+      const text = [formatNumber(stockOf(item))];
+      return hasEnoughStock(item)
+        ? numberColumnWidth(screen, 0, text)
+        : numberColumnWidth(screen, 0, [], text) + lowIconRoom;
+    })
+  );
+  const qtyWidth = Math.max(iconSize.lg, numberColumnWidth(screen, 0, [], items.map(item => formatNumber(qtyOf(item)))));
   const row = nestedRowWidth(screen);
   // At large text, or when the figures would crowd the item, the stock moves under it; a quantity that would still
   // crowd it goes under as well.
@@ -101,7 +107,7 @@ const OrderItemsTable = React.memo<{ items: OrderItem[]; testID?: string }>(({ i
         lineHelper.display({
           id: 'item',
           header: translate('common.item'),
-          meta: { width: 'grow' },
+          meta: { width: 'grow', headerIcon: 'package-variant-closed' },
           cell: ({ row: r }) => {
             const item = r.original;
             const mark = item.grn_item?.package_mark ?? null;
@@ -121,7 +127,7 @@ const OrderItemsTable = React.memo<{ items: OrderItem[]; testID?: string }>(({ i
               lineHelper.display({
                 id: 'stock',
                 header: translate('common.stock'),
-                meta: { width: stockWidth + space.xs, numeric: true },
+                meta: { width: stockWidth + space.xs, numeric: true, headerIcon: 'warehouse' },
                 cell: ({ row: r }) => stockCell(r.original),
               }),
             ]),
@@ -129,7 +135,7 @@ const OrderItemsTable = React.memo<{ items: OrderItem[]; testID?: string }>(({ i
           id: 'qty',
           header: translate('lists.card.colQty'),
           // Under the item the quantity has no column of its own, only its heading over the end of the row.
-          meta: { width: qtyUnder ? 'auto' : qtyWidth + space.xs, numeric: true, headerOnly: qtyUnder },
+          meta: { width: qtyUnder ? 'auto' : qtyWidth + space.xs, numeric: true, headerOnly: qtyUnder, headerIcon: 'clipboard-list-outline' },
           cell: ({ row: r }) => <Text style={table.numberStrong} numberOfLines={1}>{formatNumber(qtyOf(r.original))}</Text>,
         }),
       ]),
@@ -141,7 +147,6 @@ const OrderItemsTable = React.memo<{ items: OrderItem[]; testID?: string }>(({ i
     <DataTable
       table={grid}
       variant="nested"
-      headerOneLine={false}
       rowStyle={styles.lineCompact}
       rowLabel={(r) => {
         const item = r.original;

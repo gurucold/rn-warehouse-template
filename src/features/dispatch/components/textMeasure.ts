@@ -6,7 +6,7 @@
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
 /** Which text style a string is drawn in; the screen maps each to its real style. */
-export type MeasureStyle = 'head' | 'item' | 'rack' | 'number';
+export type MeasureStyle = 'item' | 'rack' | 'number';
 
 export interface MeasureJob {
   key: string;

@@ -599,20 +599,9 @@ const lotLabel = (lot: GRNDetailItem, added: boolean): string =>
     .filter(Boolean)
     .join(', ');
 
-interface LotHeads {
-  item: string;
-  mark: string;
-  rack: string;
-  recd: string;
-  left: string;
-}
-const lotHeads = (): LotHeads => ({
-  item: tr('common.item'),
-  mark: tr('dispatch.details.table.mark'),
-  rack: tr('common.rack'),
-  recd: tr('dispatch.items.lotsReceived'),
-  left: tr('dispatch.items.lotsLeft'),
-});
+/** The least a column takes for its heading: one icon, or the two of Mark · Rack side by side. */
+const HEAD_ICON = iconSize.lg;
+const MARK_HEAD_ICONS = 2 * iconSize.lg + space.xs;
 
 interface LotText {
   style: MeasureStyle;
@@ -621,8 +610,7 @@ interface LotText {
 
 /** Every string the lots table of one GRN draws, with the style it is drawn in. */
 const lotTexts = (lots: GRNDetailItem[]): LotText[] => {
-  const heads = lotHeads();
-  const out: LotText[] = [heads.item, heads.mark, heads.rack, heads.recd, heads.left].map((text) => ({ style: 'head', text }));
+  const out: LotText[] = [];
   for (const lot of lots) {
     wordsOf(lot.item_name).forEach((text) => out.push({ style: 'item', text }));
     const weight = weightLine(lot);
@@ -659,7 +647,7 @@ interface LotSizes {
   markWord: number;
   /**
    * The Rack column: the widest of each rack's best two-line split after a "/" (the split whose longer line is
-   * shortest, by measured widths), or of the whole rack when it has no "/", and the heading.
+   * shortest, by measured widths), or of the whole rack when it has no "/".
    */
   rackNarrow: number;
   left: number;
@@ -683,17 +671,16 @@ const lotSizes = (
   };
   const widest = (style: MeasureStyle, texts: string[], least: number): number =>
     texts.reduce((max, text) => Math.max(max, widthOf(style, text)), least);
-  const heads = lotHeads();
   const marks = lots.map((lot) => markOf(lot) ?? NONE);
   const racks = lots.map((lot) => rackOf(lot) ?? NONE);
-  const markWord = widest('item', marks.flatMap(wordsOf), widthOf('head', heads.mark));
+  const markWord = widest('item', marks.flatMap(wordsOf), MARK_HEAD_ICONS);
   const sizes: LotSizes = {
     pending: false,
-    // The longest name word or weight line ("50 kg" never breaks), or the heading.
+    // The longest name word or weight line ("50 kg" never breaks), or the heading icon.
     itemWord: widest(
       'rack',
       lots.flatMap((lot) => weightLine(lot) ?? []),
-      widest('item', lots.flatMap((lot) => wordsOf(lot.item_name)), widthOf('head', heads.item))
+      widest('item', lots.flatMap((lot) => wordsOf(lot.item_name)), HEAD_ICON)
     ),
     markWord,
     rackNarrow: racks.reduce((max, rack) => {
@@ -703,9 +690,9 @@ const lotSizes = (
         widthOf('rack', rack)
       );
       return Math.max(max, best);
-    }, widthOf('head', heads.rack)),
-    left: widest('number', lots.map(leftNumber), widthOf('head', heads.left)),
-    recd: widest('number', lots.map((lot) => formatNumber(lot.quantity)), widthOf('head', heads.recd)),
+    }, 0),
+    left: widest('number', lots.map(leftNumber), HEAD_ICON),
+    recd: widest('number', lots.map((lot) => formatNumber(lot.quantity)), HEAD_ICON),
   };
   sizes.pending = pending;
   return sizes;
@@ -725,7 +712,6 @@ function LotMeasurer({ jobs, onDone }: LotMeasurerProps) {
   const table = useThemedStyles(makeTableStyles);
   const styles = useThemedStyles(makeStyles);
   const styleOf: Record<MeasureStyle, StyleProp<TextStyle>> = {
-    head: table.headerCell,
     item: table.primary,
     rack: styles.rack,
     number: table.number,
@@ -819,7 +805,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
         lotHelper.display({
           id: 'item',
           header: tr('common.item'),
-          meta: { width: 'grow' },
+          meta: { width: 'grow', headerIcon: 'package-variant-closed' },
           cell: ({ row: r }) => {
             const one = r.original;
             const mark = markOf(one);
@@ -844,7 +830,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
               lotHelper.display({
                 id: 'mark',
                 header: `${tr('dispatch.details.table.mark')} · ${tr('common.rack')}`,
-                meta: { width: markWidth },
+                meta: { width: markWidth, headerIcon: ['tag-text-outline', 'view-grid-outline'] },
                 cell: ({ row: r }) => {
                   const mark = markOf(r.original);
                   const rack = rackOf(r.original);
@@ -869,7 +855,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
               lotHelper.display({
                 id: 'recd',
                 header: tr('dispatch.items.lotsReceived'),
-                meta: { width: recdWidth, numeric: true },
+                meta: { width: recdWidth, numeric: true, headerIcon: 'package-down' },
                 cell: ({ row: r }) => (
                   <Text style={table.number} numberOfLines={1}>{formatNumber(r.original.quantity)}</Text>
                 ),
@@ -878,7 +864,7 @@ function LotTable({ measured, part, lot, grn, all, needle, added = false, chosen
         lotHelper.display({
           id: 'left',
           header: tr('dispatch.items.lotsLeft'),
-          meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder },
+          meta: { width: leftUnder ? 'auto' : leftWidth, numeric: true, headerOnly: leftUnder, headerIcon: 'warehouse' },
           cell: ({ row: r }) => {
             return <Text style={table.number} numberOfLines={1}>{leftNumber(r.original)}</Text>;
           },

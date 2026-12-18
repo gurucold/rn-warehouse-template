@@ -105,7 +105,8 @@ const makeStyles = (th: ThemeTokens) => ({
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
   sortableNumeric: { justifyContent: 'flex-end' as const },
   sortIcon: { color: th.brand.tint },
-  iconNumeric: { alignItems: 'flex-end' as const },
+  iconHeading: { flexDirection: 'row' as const, gap: space.xs },
+  iconNumeric: { justifyContent: 'flex-end' as const },
 });
 
 const widthStyle = (meta: AppColumnMeta | undefined, grow: object) => {
@@ -214,9 +215,12 @@ export function DataTable<TData extends RowData>({
         const meta = h.column.columnDef.meta;
         const text = typeof h.column.columnDef.header === 'string' ? h.column.columnDef.header : meta?.label ?? h.column.id;
         const headingStyle = h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow);
-        const cell = meta?.headerIcon ? (
-          <View accessible accessibilityLabel={text} style={[headingStyle, meta.numeric && own.iconNumeric]} testID={`${testID ?? 'table'}-heading-${h.column.id}`}>
-            <Icon name={meta.headerIcon} size={iconSize.lg} color={th.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
+        const icons = typeof meta?.headerIcon === 'string' ? [meta.headerIcon] : meta?.headerIcon;
+      const cell = icons ? (
+          <View accessible accessibilityLabel={text} style={[headingStyle, own.iconHeading, meta?.numeric && own.iconNumeric]} testID={`${testID ?? 'table'}-heading-${h.column.id}`}>
+            {icons.map(name => (
+            <Icon key={name} name={name} size={iconSize.lg} color={th.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
+          ))}
           </View>
         ) : (
           <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={headingStyle}>{text}</HeaderCell>
