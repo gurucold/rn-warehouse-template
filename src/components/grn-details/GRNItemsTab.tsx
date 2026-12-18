@@ -362,6 +362,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         name={HEADING_ICONS[id]}
         size={iconSize.lg}
         color={t.icon.secondary}
+        allowFontScaling={false}
         importantForAccessibility="no"
         accessibilityElementsHidden
       />
@@ -412,7 +413,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
               {heading('received')}
             </View>
             <View style={{ alignSelf: 'flex-start' }} accessible accessibilityLabel={markHeading} testID="grn-items-table-heading-mark">
-              <Icon name="tag-text-outline" size={iconSize.sm} color={t.icon.secondary} importantForAccessibility="no" accessibilityElementsHidden />
+              <Icon name="tag-text-outline" size={iconSize.sm} color={t.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
             </View>
           </View>
         }

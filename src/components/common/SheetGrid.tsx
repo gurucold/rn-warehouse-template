@@ -149,7 +149,7 @@ export function SortHeading({ children, name, sorted, onToggle, testID, right, s
       testID={testID}
     >
       {children}
-      <Icon name={sorted === 'asc' ? 'arrow-up' : sorted === 'desc' ? 'arrow-down' : 'swap-vertical'} size={iconSize.xs} color={sorted ? t.brand.tint : t.icon.secondary} />
+      <Icon name={sorted === 'asc' ? 'arrow-up' : sorted === 'desc' ? 'arrow-down' : 'swap-vertical'} size={iconSize.xs} color={sorted ? t.brand.tint : t.icon.secondary} allowFontScaling={false} />
     </Pressable>
   );
 }

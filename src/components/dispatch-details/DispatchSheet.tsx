@@ -147,6 +147,7 @@ export function DispatchSheet<Row>({ testID, rows, extraData, sortColumn, pinned
         name={icon}
         size={iconSize.lg}
         color={t.icon.secondary}
+        allowFontScaling={false}
         importantForAccessibility="no"
         accessibilityElementsHidden
       />
