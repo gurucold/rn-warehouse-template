@@ -273,31 +273,13 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'flex-start' as const,
     gap: space.xs,
   },
-  // Name and packing: the column less the chevron's place, the packing right after the name; the name wraps within it.
-  nameBlock: {
-    flex: 1,
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    gap: space.xs,
-  },
   // Kept empty on a line without a chevron, so every line's text has the same width.
   chevronPlace: {
     width: iconSize.sm,
   },
+  // The column less the chevron's place.
   nameText: {
-    flexShrink: 1,
-  },
-  // The packing after the name (13.7): the name's size in secondary colour. On a closed line with not enough room it
-  // is cut first, down to a floor (`packingFloor`), and only then the name.
-  packingText: {
-    color: t.text.secondary,
-  },
-  packingBeside: {
-    flexShrink: 0,
-  },
-  // Takes all of the shortfall beside the name's share of 1, until its floor stops it and the name takes the rest.
-  packingGivesWay: {
-    flexShrink: 1000000,
+    flex: 1,
   },
   // Name and "Goods of": a 44 dp target (touchTarget) with the row's own padding counted in through the hit slop.
   itemTarget: {
@@ -315,7 +297,7 @@ const makeStyles = (t: ThemeTokens) => ({
   openLineTarget: {
     minHeight: 0,
   },
-  // A cut packing, the mark and the rack under a row, from the item name's left edge to the row's end; a pair that does not fit goes whole to the next line.
+  // The packing, the mark and the rack under a row, from the item name's left edge to the row's end; a pair that does not fit goes whole to the next line.
   subSection: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
@@ -548,11 +530,10 @@ function visibleStart(screen: TableLayout, text: string, width: number): string 
 const linePacking = (item: DispatchLine) => (packagingWord(item.packaging) === 'bag' ? null : packLabel(1, item.packaging));
 
 const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
-/** The least a cut packing keeps: room for a letter and "…" (2 em, or its own width when shorter). */
-const packingFloorOf = (screen: TableLayout, packingWidth: number) => Math.min(packingWidth, 2 * (typography.subhead.fontSize ?? 15) * screen.scale);
 
-/** The details of an open line, only the ones present. `packing` is the one that was cut on the closed line; else it stays after the item name. */
-function lineDetails(item: DispatchLine, packing: string | null) {
+/** The details of an open line, only the ones present. */
+function lineDetails(item: DispatchLine) {
+  const packing = linePacking(item);
   const mark = item.package_mark;
   return [
     packing ? { id: 'packing', icon: 'package-variant' as const, text: packing } : null,
@@ -561,12 +542,14 @@ function lineDetails(item: DispatchLine, packing: string | null) {
   ].filter(detail => detail !== null);
 }
 
-/** Whether a line has a mark or a rack to show in its sub-section. */
-const hasSubSection = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack);
+/** Whether a line has a mark or a rack: a screen reader's row action opens those (the row's label already says the packing). */
+const hasMarkOrRack = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack);
+/** A line opens only when that shows something: a packing other than the ordinary bag, a mark or a rack. */
+const hasDetails = (item: DispatchLine) => linePacking(item) !== null || hasMarkOrRack(item);
 
 /**
- * The column widths of a card's lines table and what each line's name column cuts, estimated from the text. The table
- * draws by it, and the card asks it which searched names no line can show.
+ * The column widths of a card's lines table, estimated from the text. The table draws by them, and the card asks which
+ * searched names are cut off on their line.
  */
 function useLineFit(items: DispatchLine[], words: string[]) {
   const screen = useTableLayout();
@@ -587,47 +570,20 @@ function useLineFit(items: DispatchLine[], words: string[]) {
   // What is left for the item name when the other three columns are drawn, each with its gap.
   const itemWidth = nestedRowWidth(screen) - kgWidth - grnWidth - (qtyWidth + space.xs) - 3 * space.sm;
 
-  // The card keeps the chevron's place on every line when any line has a chevron: one with a mark or a rack, or a
-  // closed one that cuts its packing.
-  const chevron = iconSize.sm + space.xs;
-  const reservesChevron = items.some(item => {
-    if (hasSubSection(item)) return true;
-    const packing = linePacking(item);
-    if (stacked || packing === null) return false;
-    const packingWidth = numberColumnWidth(screen, 0, [packing]);
-    return packingWidth > packingFloorOf(screen, packingWidth) && numberColumnWidth(screen, 0, [item.item_name ?? '']) + packingWidth + space.xs > itemWidth;
-  });
-  const chevronRoom = reservesChevron ? chevron : 0;
-  // What a closed line cuts (estimated on the wide side, so a doubtful line gets the chevron). The packing is cut
-  // first, down to its floor; `packingFloor` is set when it may give way. `hiddenMatch`: a searched word is cut off
-  // on the closed line and the open one, without that packing, shows it. `unseen`: neither shows it.
-  // Under the item both wrap in full.
-  const lineCut = useCallback(
+  // The card keeps the chevron's place on every line when any line has a chevron.
+  const reservesChevron = items.some(hasDetails);
+  const nameRoom = itemWidth - (reservesChevron ? iconSize.sm + space.xs : 0);
+  // Whether a searched word is in the part of the name its line cuts off. Under the item the name wraps in full.
+  const cutsMatch = useCallback(
     (item: DispatchLine) => {
-      const whole = { hiddenMatch: false, unseen: false, packingFloor: null };
-      if (stacked) return whole;
       const name = item.item_name ?? '';
-      const packing = linePacking(item);
-      const packingWidth = packing === null ? 0 : numberColumnWidth(screen, 0, [packing]);
-      const nameWidth = numberColumnWidth(screen, 0, [name]);
-      const beside = packing === null ? 0 : packingWidth + space.xs;
-      if (nameWidth + beside <= itemWidth - chevronRoom) return whole;
-      const floor = packingFloorOf(screen, packingWidth);
-      const packingFloor = packingWidth > floor ? floor : null;
-      const startIn = (room: number) => (nameWidth > room ? visibleStart(screen, name, room) : name);
-      const closedRoom = itemWidth - chevronRoom - (packing === null ? 0 : floor + space.xs);
-      const closed = startIn(closedRoom);
-      const open = startIn(packingFloor === null ? closedRoom : itemWidth - chevronRoom);
-      const missing = words.filter(word => matchesAnyWord(name, [word]) && !matchesAnyWord(closed, [word]));
-      return {
-        hiddenMatch: missing.some(word => matchesAnyWord(open, [word])),
-        unseen: missing.some(word => !matchesAnyWord(open, [word])),
-        packingFloor,
-      };
+      if (stacked || numberColumnWidth(screen, 0, [name]) <= nameRoom) return false;
+      const shown = visibleStart(screen, name, nameRoom);
+      return words.some(word => matchesAnyWord(name, [word]) && !matchesAnyWord(shown, [word]));
     },
-    [stacked, itemWidth, chevronRoom, screen, words]
+    [stacked, nameRoom, screen, words]
   );
-  return { kgWidth, prefixWidth, receivedWidth, dashWidth, grnWidth, qtyWidth, stacked, qtyUnder, reservesChevron, lineCut };
+  return { kgWidth, prefixWidth, receivedWidth, dashWidth, grnWidth, qtyWidth, stacked, qtyUnder, reservesChevron, cutsMatch };
 }
 
 export const DispatchLinesTable = React.memo<{
@@ -638,7 +594,7 @@ export const DispatchLinesTable = React.memo<{
   onViewGRN?: (grnId: string) => void;
   /** The dispatch's customer: a line from another customer's GRN says whose goods it holds, in its spoken label (WH-537). */
   customerId?: string | null;
-  /** The lines that show their mark and rack, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
+  /** The lines that show their details, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
   openLines?: ReadonlySet<string>;
   onToggleLine?: (lineKey: string) => void;
 }>(
@@ -668,18 +624,13 @@ export const DispatchLinesTable = React.memo<{
       },
       [onToggleLine]
     );
-    const { kgWidth, prefixWidth, receivedWidth, dashWidth, grnWidth, qtyWidth, stacked, qtyUnder, reservesChevron, lineCut } = useLineFit(items, words);
-    // The packing the closed line cuts: an open line shows it in its details and not beside the name.
-    const cutPacking = useCallback((item: DispatchLine) => (lineCut(item).packingFloor === null ? null : linePacking(item)), [lineCut]);
-    // A line opens only when that shows something: a mark, a rack or the packing the closed line cuts.
-    const canOpen = useCallback((item: DispatchLine) => hasSubSection(item) || cutPacking(item) !== null, [cutPacking]);
-    // A search that matches a line's mark or rack, or a part of its name that only the open line shows, opens that line (a tap closes it); others open and close by tap.
+    const { kgWidth, prefixWidth, receivedWidth, dashWidth, grnWidth, qtyWidth, stacked, qtyUnder, reservesChevron } = useLineFit(items, words);
+    // A search that matches a line's mark or rack opens that line (a tap closes it); others open and close by tap.
     const isLineOpen = useCallback(
       (item: DispatchLine, lineKey: string) =>
-        canOpen(item) &&
-        ((words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) || lineCut(item).hiddenMatch) !==
-          shownOpen.has(lineKey),
-      [words, shownOpen, canOpen, lineCut]
+        hasDetails(item) &&
+        (words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) !== shownOpen.has(lineKey),
+      [words, shownOpen]
     );
 
     // The chevron sits centred on the first line of the name, which grows with the font scale.
@@ -715,37 +666,12 @@ export const DispatchLinesTable = React.memo<{
             cell: ({ row }) => {
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
-              const sub = canOpen(item);
+              const sub = hasDetails(item);
               const open = isLineOpen(item, row.id);
-              // Beside or after the name, unless the line is open and the closed line cuts it: then it is in the details.
-              const packing = open && cutPacking(item) !== null ? null : linePacking(item);
-              // Under the item: the packing follows the name's last word and wraps with it. In its column, open or
-              // closed: one line, the packing beside the name, cut before it.
-              const { packingFloor } = lineCut(item);
-              const itemName = item.item_name ?? '';
+              // In its column the name is one line, open or closed; under the item it wraps in full.
               const name = (
                 <View style={styles.nameLine}>
-                  <View style={styles.nameBlock}>
-                    {packing !== null && stacked ? (
-                      <Text style={[table.primary, styles.nameText]}>
-                        <HighlightedText text={itemName} words={words} />
-                        {' '}
-                        <Text style={styles.packingText}>{packing}</Text>
-                      </Text>
-                    ) : (
-                      <>
-                        <HighlightedText style={[table.primary, styles.nameText]} text={itemName} words={words} numberOfLines={stacked ? undefined : 1} />
-                        {packing !== null ? (
-                          <Text
-                            style={[table.primary, styles.packingText, styles.packingBeside, packingFloor !== null && [styles.packingGivesWay, { minWidth: packingFloor }]]}
-                            numberOfLines={1}
-                          >
-                            {packing}
-                          </Text>
-                        ) : null}
-                      </>
-                    )}
-                  </View>
+                  <HighlightedText style={[table.primary, styles.nameText]} text={item.item_name ?? ''} words={words} numberOfLines={stacked ? undefined : 1} />
                   {reservesChevron ? (
                     <View style={[styles.firstLineIcon, styles.chevronPlace, { height: nameLineHeight }]}>
                       {sub ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} /> : null}
@@ -758,7 +684,7 @@ export const DispatchLinesTable = React.memo<{
                   {sub ? (
                     <Pressable
                       onPress={() => toggleLine(row.id)}
-                      // The row says its mark and rack in its own label; a screen reader opens and closes the line from the row's actions.
+                      // The row says its packing, mark and rack in its own label; a screen reader opens and closes the line from the row's actions.
                       hitSlop={{ top: space.sm, bottom: open ? Math.max(0, touchTarget - (table.primary.lineHeight ?? 0) - space.sm) : space.sm }}
                       style={open ? styles.openLineTarget : styles.itemTarget}
                       accessibilityRole="button"
@@ -797,7 +723,7 @@ export const DispatchLinesTable = React.memo<{
             cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.disp_qty)}</Text>,
           }),
         ]),
-      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, lineCut, cutPacking, items, isLineOpen, toggleLine, nameLineHeight, reservesChevron]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, items, isLineOpen, toggleLine, nameLineHeight, reservesChevron]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
     // The details start at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
@@ -814,14 +740,14 @@ export const DispatchLinesTable = React.memo<{
           if (row.original.grn_id && row.original.can_open_grn !== false && onViewGRN) {
             actions.push({ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) });
           }
-          if (hasSubSection(row.original)) {
+          if (hasMarkOrRack(row.original)) {
             actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
           }
           return actions.length > 0 ? actions : undefined;
         }}
         onRowAction={(row, actionName) => {
           if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
-          if (actionName === 'toggleLine' && hasSubSection(row.original)) toggleLine(row.id);
+          if (actionName === 'toggleLine' && hasMarkOrRack(row.original)) toggleLine(row.id);
         }}
         footedRowStyle={styles.openLine}
         rowFooter={(row) => {
@@ -830,7 +756,7 @@ export const DispatchLinesTable = React.memo<{
           return (
             // Not a control: touches pass through to the hit slop of the row above.
             <View style={[styles.subSection, { paddingLeft: subIndent }]} pointerEvents="none" testID={`dispatch-line-sub-${row.id}`}>
-              {lineDetails(item, cutPacking(item)).map(detail => (
+              {lineDetails(item).map(detail => (
                 <DetailPair
                   key={detail.id}
                   icon={detail.icon}
@@ -891,10 +817,10 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   const totalWeight = lines.reduce((sum, item) => sum + item.disp_qty * (shownWeight(item.weight, item.track_weight) ?? 0), 0);
   const weightText = totalWeight > 0 ? formatWeight(Math.round(totalWeight), 0) : null;
   const matched = hiddenMatches(dispatch, words);
-  // On an open card the lines show their own matches; only a name cut off that no line can show is named above them.
-  const { lineCut } = useLineFit(isExpanded && words.length > 0 ? lines : [], words);
+  // On an open card the lines show their own matches; only a name whose match is cut off is named above them.
+  const { cutsMatch } = useLineFit(isExpanded && words.length > 0 ? lines : [], words);
   const shownMatches = isExpanded
-    ? [...new Set(lines.filter((item) => lineCut(item).unseen).map((item) => item.item_name ?? ''))].slice(0, 3)
+    ? [...new Set(lines.filter(cutsMatch).map((item) => item.item_name ?? ''))].slice(0, 3)
     : matched;
 
   const handleToggleExpand = useCallback(() => {
@@ -1000,7 +926,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
               </View>
             ) : null}
 
-            {/* Why this dispatch matched, when the match is inside the collapsed items or in a name its open line cuts off */}
+            {/* Why this dispatch matched, when the match is inside the collapsed items or in the cut part of a line's name */}
             {shownMatches.length > 0 ? (
               <HighlightedText style={styles.matchedText} numberOfLines={2} text={shownMatches.join(' · ')} words={words} />
             ) : null}
