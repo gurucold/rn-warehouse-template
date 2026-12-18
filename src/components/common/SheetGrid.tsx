@@ -1,7 +1,7 @@
 /**
  * SheetGrid - the pieces the GRN Items and the dispatch Items tabs share (WH-611 spreadsheet, WH-621 rework 1)
  *
- * A pinned first column and sideways-scrolling columns of measured widths, wrapping bottom-aligned headings that sort,
+ * A pinned first column and sideways-scrolling columns of measured widths, headings that sort,
  * and the arrow in the Total row that nudges sideways. The tabs keep their own columns, cells and totals; this holds the
  * measures, the styles and the two small components (SortHeading, SwipeArrow) so both tabs look and behave the same.
  */
@@ -112,9 +112,6 @@ export const makeSheetStyles = (t: ThemeTokens) => ({
   headLine: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: space.sm },
   grow: { flex: 1, minWidth: 0 },
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
-  headWrap: { flexShrink: 1 },
-  // Sideways headings sit on the heading row's lower line, the arrow level with the block's bottom line (Rework 14 ruling), the 44 dp target filling the cell.
-  sortableBottom: { alignSelf: 'stretch' as const, alignItems: 'flex-end' as const, minHeight: touchTarget, marginVertical: 0 },
   sortableNumeric: { justifyContent: 'flex-end' as const },
 });
 
@@ -136,17 +133,15 @@ interface SortHeadingProps {
   right?: boolean;
   /** The pinned Item heading fills its cell. */
   stretch?: boolean;
-  /** A sideways column's heading sits on the heading row's lower line. */
-  bottom?: boolean;
 }
 
 /** A heading that sorts: a 44 dp button with the sort arrow (TalkBack says the column and its state). */
-export function SortHeading({ children, name, sorted, onToggle, testID, right, stretch, bottom }: SortHeadingProps) {
+export function SortHeading({ children, name, sorted, onToggle, testID, right, stretch }: SortHeadingProps) {
   const t = useTokens();
   const sheet = useThemedStyles(makeSheetStyles);
   return (
     <Pressable
-      style={[sheet.sortable, right && sheet.sortableNumeric, stretch && sheet.stretch, bottom && sheet.sortableBottom]}
+      style={[sheet.sortable, right && sheet.sortableNumeric, stretch && sheet.stretch]}
       onPress={onToggle}
       accessibilityRole="button"
       accessibilityLabel={tr('common.table.sortBy', { column: name, state: sortStateLabel(sorted) })}

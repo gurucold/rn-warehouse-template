@@ -7,7 +7,7 @@
  * | PM                     |
  *
  * - One row per GRN line (lot), in the server's order (line ids are time-based: the order of entry). Every fact of the lot
- *   is its own column; none is "–" when missing (a per-unit item has no weight). Under the name: the unsent
+ *   is its own column, headed by an icon whose spoken name is the word (WH-624); none is "–" when missing (a per-unit item has no weight). Under the name: the unsent
  *   and held notes (Low stock is only in the row's spoken label). In stock is the number in the level-coloured pill of the GRN list.
  * - Item stays where it is; the other columns, the heading row and the Total row move together (one shared offset, the
  *   invoice line table's `SidewaysViewport`). The columns never stack, whatever the text size or width.
@@ -23,7 +23,7 @@ import React, { useMemo } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, radius, space, typography } from '@/theme/tokens';
+import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
 import { getGRNStockStatus } from '@/features/grn/utils/grnStockStatus';
@@ -85,9 +85,23 @@ const PILL_SIZING_NUMBER = 9999;
 type ColumnId = 'item' | 'received' | 'rack' | 'packaging' | 'weight' | 'stock';
 /** The scrolling columns, left to right (Item is the pinned one). */
 const SCROLLING: readonly ColumnId[] = ['stock', 'rack', 'weight', 'packaging'];
-const NUMERIC: readonly ColumnId[] = ['received', 'stock'];
 /** Columns whose values and heading sit on the right (figures); the others sit on the left (Rework 11). */
 const RIGHT_ALIGNED: readonly ColumnId[] = ['weight'];
+/** Columns whose heading sorts and lies in the scrolling part: their width holds the sort arrow too. */
+const SCROLLING_SORTED: readonly ColumnId[] = ['stock', 'rack'];
+
+const HEADING_ICONS: Record<ColumnId, React.ComponentProps<typeof Icon>['name']> = {
+  item: 'package-variant-closed',
+  received: 'package-down',
+  rack: 'view-grid-outline',
+  packaging: 'package-variant',
+  weight: 'weight-kilogram',
+  stock: 'warehouse',
+};
+/** The width of a sorting icon heading: the icon and its arrow. */
+const SORTED_HEAD = iconSize.lg + SORT_ROOM;
+/** The height of the heading row's first line: a sorting heading's 44 dp target less the row's padding it reaches into. */
+const HEAD_LINE = touchTarget - 2 * space.sm;
 
 const makeStyles = (t: ThemeTokens) => ({
   // The number in a pill in the level's colours, as in the GRN list (WH-608); fill, border and number colour are set per row.
@@ -216,53 +230,45 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   const packagingOf = (item: GRNItem) => present(item.packaging);
   const weightOf = (item: GRNItem) => formatWeightPlain(Number(shownWeight(item.weight, item.track_weight)));
 
-  // Each column as wide as its widest value or heading (with its sort arrow), at the current text size, so none splits or cuts.
-  // A heading wraps at word breaks (two lines), so it needs only its widest word, in bold, in the shown language (Rework 14).
-  const headingWord = (id: ColumnId) =>
-    Math.max(0, ...headings[id].split(/\s+/).filter(Boolean).map((word) => numberColumnWidth(screen, 0, [], [word])));
+  // Each column as wide as its widest value or its heading icon (with the sort arrow), at the current text size, so none splits or cuts.
+  const headRoom = (id: ColumnId) => (SCROLLING_SORTED.includes(id) ? SORTED_HEAD : iconSize.lg);
   const or = (text: string | null) => text ?? DASH;
-  const words = (id: ColumnId): SizerText[] => headings[id].split(/\s+/).filter(Boolean).map((text) => ({ kind: 'head', text }));
   const distinct = (kind: SizerKind, texts: readonly string[]): SizerText[] => Array.from(new Set(texts)).map((text) => ({ kind, text }));
-  // What each sideways column must hold: its distinct values, the bold total, and each heading word (bold) - measured, not estimated.
+  // What each sideways column must hold: its distinct values and the bold total - measured, not estimated.
   const candidates: Record<ColumnId, SizerText[]> = {
     item: [],
     received: [],
-    rack: [...distinct('value', items.map((item) => or(rackOf(item)))), ...words('rack')],
-    packaging: [...distinct('value', items.map((item) => or(packagingOf(item)))), ...words('packaging')],
-    weight: [...distinct('value', items.map((item) => or(weightOf(item)))), ...words('weight')],
-    stock: [...distinct('value', [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))]), ...distinct('strong', [formatNumber(totals.stock)]), ...words('stock')],
+    rack: distinct('value', items.map((item) => or(rackOf(item)))),
+    packaging: distinct('value', items.map((item) => or(packagingOf(item)))),
+    weight: distinct('value', items.map((item) => or(weightOf(item)))),
+    stock: [...distinct('value', [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))]), ...distinct('strong', [formatNumber(totals.stock)])],
   };
   // The measured width of a column, or null until every one of its texts has been measured (then the estimate stands).
-  const measured = (id: ColumnId, side: number, room: number): number | null => measuredWidth(id, candidates[id], sizes, side, room);
-  const widths = (() => {
-    // The larger of the widest value (or bold total) and the bold heading, plus the arrow only where the column sorts (Rework 12).
-    const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
-      Math.max(
-        numberColumnWidth(screen, 0, values, strong),
-        headingWord(id) + (id === 'rack' ? SORT_ROOM : 0)
-      );
-    const result: Record<ColumnId, number> = {
-      item: 0,
-      received: 0,
-      rack: measured('rack', 0, SORT_ROOM) ?? fit('rack', items.map((item) => or(rackOf(item)))),
-      packaging: measured('packaging', 0, 0) ?? fit('packaging', items.map((item) => or(packagingOf(item)))),
-      weight: measured('weight', 0, 0) ?? fit('weight', items.map((item) => or(weightOf(item)))),
-      // Only as wide as the pill (9,999 or the widest figure or total, plus its sides) or the heading and its arrow (Rework 10).
-      stock: measured('stock', PILL_SIDES, SORT_ROOM) ?? Math.max(
-        PILL_SIDES + numberColumnWidth(screen, 0, [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))], [formatNumber(totals.stock)]),
-        headingWord('stock') + SORT_ROOM
-      ),
-    };
-    return result;
-  })();
+  const measured = (id: ColumnId, side: number): number | null => {
+    const got = measuredWidth(id, candidates[id], sizes, side, 0);
+    return got === null ? null : Math.max(got, headRoom(id));
+  };
+  const fit = (id: ColumnId, values: readonly string[]) => Math.max(numberColumnWidth(screen, 0, values), headRoom(id));
+  const widths: Record<ColumnId, number> = {
+    item: 0,
+    received: 0,
+    rack: measured('rack', 0) ?? fit('rack', items.map((item) => or(rackOf(item)))),
+    packaging: measured('packaging', 0) ?? fit('packaging', items.map((item) => or(packagingOf(item)))),
+    weight: measured('weight', 0) ?? fit('weight', items.map((item) => or(weightOf(item)))),
+    // Only as wide as the pill (9,999 or the widest figure or total, plus its sides) or the icon and its arrow (Rework 10).
+    stock: measured('stock', PILL_SIDES) ?? Math.max(
+      PILL_SIDES + numberColumnWidth(screen, 0, [formatNumber(PILL_SIZING_NUMBER), ...items.map((item) => formatNumber(item.stock))], [formatNumber(totals.stock)]),
+      headRoom('stock')
+    ),
+  };
 
-  // The pinned Item column: its widest name (one line), held between the heading's width and 40 % of the table.
+  // The pinned Item column: its widest name (one line), held between its two heading icons' width and 40 % of the table.
   const pinnedWidth = (() => {
     const est = (text: string, extra: number) => numberColumnWidth(screen, 0, [], [text]) + extra;
     // The widest received figure (a lot's or the total), which sits right of the name.
     const figure = Math.max(est(formatNumber(totals.received), 0), ...items.map((item) => est(formatNumber(item.qty), 0)));
     const widest = Math.max(
-      est(headings.item, SORT_ROOM) + space.sm + est(headings.received, SORT_ROOM),
+      SORTED_HEAD + space.sm + SORTED_HEAD,
       est(tr('grn.detailsTable.total'), 0) + space.sm + figure,
       ...items.map((item) => est(item.item_name, space.sm + figure))
     );
@@ -350,23 +356,30 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
   // The heading of a column: a button that sorts where the column sorts (TalkBack says the column and its state).
   const heading = (id: ColumnId) => {
     const column = grid.getColumn(id);
-    const numeric = NUMERIC.includes(id);
-    const right = RIGHT_ALIGNED.includes(id);
-    const wraps = SCROLLING.includes(id);
+    // The heading is an icon; its word is the spoken name (the icon itself is hidden from screen readers).
     const label = (
-      <Text style={[grid_.headerText, right && grid_.headerNumber, wraps && sheet.headWrap]} numberOfLines={id === 'item' || wraps ? 2 : 1} {...(numeric && !wraps ? ONE_LINE : {})}>
-        {headings[id]}
-      </Text>
+      <Icon
+        name={HEADING_ICONS[id]}
+        size={iconSize.lg}
+        color={t.icon.secondary}
+        importantForAccessibility="no"
+        accessibilityElementsHidden
+      />
     );
-    if (!column?.getCanSort()) return label;
+    if (!column?.getCanSort()) {
+      return (
+        <View accessible accessibilityLabel={headings[id]} testID={`grn-items-table-heading-${id}`}>
+          {label}
+        </View>
+      );
+    }
     return (
       <SortHeading
         name={headings[id]}
         sorted={column.getIsSorted()}
         onToggle={() => column.toggleSorting()}
-        right={right}
+        right={RIGHT_ALIGNED.includes(id)}
         stretch={id === 'item'}
-        bottom={SCROLLING.includes(id)}
         testID={`grn-items-table-sort-${id}`}
       >
         {label}
@@ -382,7 +395,7 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
           candidates[id].map((c) => ({
             key: sizerKey(id, c),
             text: c.text,
-            style: c.kind === 'head' ? [grid_.headerText] : c.kind === 'strong' ? [styles.numberStrong] : id === 'stock' ? [styles.number] : [styles.primary],
+            style: c.kind === 'strong' ? [styles.numberStrong] : id === 'stock' ? [styles.number] : [styles.primary],
           }))
         )}
       />
@@ -390,20 +403,25 @@ export const GRNItemsTab: React.FC<GRNItemsTabProps> = ({
         scroll={scroll}
         content={content}
         fill={t.table.headerFill}
-        rowStyle={grid_.tableHeader}
+        // Both parts start at the top, so the sideways icons sit level with the Item icon, not with the mark's.
+        rowStyle={[grid_.tableHeader, { alignItems: 'stretch' }]}
         pinned={
           <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
-            <View style={[sheet.headLine, { minHeight: lineH }]}>
+            <View style={[sheet.headLine, { minHeight: HEAD_LINE }]}>
               <View style={sheet.grow}>{heading('item')}</View>
               {heading('received')}
             </View>
-            <Text style={[grid_.headerText, { color: t.text.secondary }]} {...ONE_LINE}>{markHeading}</Text>
+            <View style={{ alignSelf: 'flex-start' }} accessible accessibilityLabel={markHeading} testID="grn-items-table-heading-mark">
+              <Icon name="tag-text-outline" size={iconSize.sm} color={t.icon.secondary} importantForAccessibility="no" accessibilityElementsHidden />
+            </View>
           </View>
         }
       >
         {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id), minHeight: lineH, justifyContent: 'flex-end', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
-            {heading(id)}
+          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id) }]}>
+            <View style={{ minHeight: HEAD_LINE, justifyContent: 'center', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }}>
+              {heading(id)}
+            </View>
           </View>
         ))}
       </SidewaysViewport>
