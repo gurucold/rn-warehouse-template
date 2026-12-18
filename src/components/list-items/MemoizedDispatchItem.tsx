@@ -252,10 +252,11 @@ const makeStyles = (t: ThemeTokens) => ({
   stackedGrn: {
     marginTop: space.xxs,
   },
-  // GRN/Received in its own column: "GRN/" from the left, then the received number from the right, so the numbers line up.
+  // GRN/Received in its own column: the GRN number from the left, then "/received" from the right, so the numbers line up.
   grnParts: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
+    columnGap: space.xs,
   },
   grnPart: {
     fontVariant: ['tabular-nums' as const],
@@ -364,18 +365,15 @@ export interface DispatchLine {
   can_open_grn?: boolean;
 }
 const lineHelper = createAppColumnHelper<DispatchLine>();
-/** Number columns at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
-/** The Kg each column is as wide as its figures (a floor of 40): the heading wraps onto two lines when it is wider. */
-export const KG_WIDTH = 40;
+/** Column floors at font scale 1, grown with the text (`numberColumnWidth`). Kg each has none. */
 const GRN_WIDTH = 56;
 const QTY_WIDTH = 36;
 
 /** Whole kilograms of one bag, as the column shows them. */
 const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
 const hasReceived = (item: DispatchLine) => item.grn_qty !== null && item.grn_qty !== undefined;
-/** "RV15001/": the GRN number with its slash; just the number when the backend sent no received quantity. */
-const grnPrefix = (item: DispatchLine) => (hasReceived(item) ? `${item.gr_no ?? ''}/` : (item.gr_no ?? ''));
-const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
+/** "/5": the slash and what was received; nothing when the backend sent no received quantity. */
+const receivedText = (item: DispatchLine) => (hasReceived(item) ? `/${formatNumber(item.grn_qty)}` : '');
 
 /** The widths of the two parts of a card's GRN/Received column. */
 interface GrnParts {
@@ -384,24 +382,23 @@ interface GrnParts {
 }
 
 /**
- * The GRN text. In its own column (`parts`) it is two parts on one line, "GRN/" and the received number right-aligned;
+ * The GRN text. In its own column (`parts`) it is two parts on one line, the GRN number and "/received" right-aligned;
  * under the item it is one text allowed to wrap, because that column is not sized for it and "WMWM8881/9,999" would
  * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
 const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.ComponentProps<typeof Text>['style']; parts?: GrnParts }> = ({ item, words, style, parts }) => {
   const styles = useThemedStyles(makeStyles);
-  const slash = hasReceived(item) ? '/' : '';
   const number = matchesAnyWord(item.gr_no, words) ? <HighlightedText text={item.gr_no ?? ''} words={words} /> : null;
   if (!parts) {
     return (
       <Text style={style}>
-        {number ? <>{number}{slash}{receivedText(item)}</> : `${grnPrefix(item)}${receivedText(item)}`}
+        {number ? <>{number}{receivedText(item)}</> : `${item.gr_no ?? ''}${receivedText(item)}`}
       </Text>
     );
   }
   return (
     <View style={styles.grnParts}>
       <Text style={[style, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
-        {number ? <>{number}{slash}</> : grnPrefix(item)}
+        {number ?? item.gr_no ?? ''}
       </Text>
       {hasReceived(item) ? (
         <Text style={[style, styles.grnPart, styles.grnReceived, { minWidth: parts.received }]} numberOfLines={1}>
@@ -463,12 +460,13 @@ function lineLabel(item: DispatchLine, owner: string | null): string {
 
 /**
  * This table keeps less for the item than the shared rule (a fifth of the row, 3 em): with the shared 25 % or
- * 5 em it stacked at font scale 1.3 on a 390 or 411 dp phone. It shows four columns at 1.3 there and stacks from 1.5.
+ * 5 em it stacked at font scale 1.3 on a 390 or 411 dp phone. Ordinary figures keep four columns at 1.3 there (long
+ * GRN numbers or quantities can still stack them); every table stacks from 1.5.
  */
 export const DISPATCH_LINES_FIRST_COLUMN: FirstColumnRule = { share: 0.2, em: 3 };
 
 /**
- * The columns of an open card's lines table (§13.7): Item | Kg each | GRN | Qty; when they would crowd the
+ * The columns of an open card's lines table (§13.7): GRN/Received | Item | Kg each | Qty; when they would crowd the
  * item (or from font scale 1.5) "Kg each" and the GRN text move under it, leaving Item | Qty; and a Qty that
  * would still crowd it, or take too much of the row, goes under the item as well, right-aligned.
  */
@@ -481,6 +479,14 @@ export function dispatchLinesLayout(
   const row = nestedRowWidth(screen);
   const stacked = screen.stacked || crowded(row, [kgWidth, grnWidth, qtyWidth], 0, screen.scale, DISPATCH_LINES_FIRST_COLUMN);
   return { stacked, qtyUnder: stacked && lastColumnAlone(row, qtyWidth, screen.scale, DISPATCH_LINES_FIRST_COLUMN) };
+}
+
+/** The longest run of characters from the start of `text` that fits `width`, leaving room for the "…". */
+function visibleStart(screen: TableLayout, text: string, width: number): string {
+  const chars = Array.from(text);
+  let length = chars.length;
+  while (length > 0 && numberColumnWidth(screen, 0, [`${chars.slice(0, length).join('')}…`]) > width) length -= 1;
+  return chars.slice(0, length).join('');
 }
 
 /** Whether a line has another owner, a mark or a rack to show in its sub-section. */
@@ -524,26 +530,48 @@ export const DispatchLinesTable = React.memo<{
       },
       [onToggleLine]
     );
-    // A search that matches a line's mark or rack opens that line (a tap closes it); other lines open and close by tap.
-    const isLineOpen = useCallback(
-      (item: DispatchLine, lineKey: string) =>
-        hasSubSection(item, ownerOf(item)) &&
-        (words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) !== shownOpen.has(lineKey),
-      [words, shownOpen, ownerOf]
-    );
     const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
-    // The columns are drawn `space.xs` wider than the estimate, so an estimate a little short never cuts a figure
-    // (it is never shrunk either), and the layout counts that margin, as the GRN table does.
-    const kgWidth = numberColumnWidth(screen, KG_WIDTH, items.map(kgText));
-    // The two parts are measured without a floor, in the link's heavier weight, so nothing is cut.
-    const prefixWidth = numberColumnWidth(screen, 0, [], items.filter(hasReceived).map(grnPrefix));
+    // Each column is as wide as its own text, so the item gets the rest of the row. Kg each: its figures or the
+    // longest word of its heading, which may take two lines.
+    const kgWidth = Math.max(
+      numberColumnWidth(screen, 0, items.map(kgText)),
+      numberColumnWidth(screen, 0, [], translate('lists.card.colKgEach').split(/\s+/), typography.footnote.fontSize)
+    );
+    // GRN/Received: the widest GRN number, one gap, the widest "/received"; measured in the link's heavier weight.
+    const prefixWidth = numberColumnWidth(screen, 0, [], items.map(item => item.gr_no ?? ''));
     const receivedWidth = numberColumnWidth(screen, 0, [], items.map(receivedText));
     const grnWidth = Math.max(
-      numberColumnWidth(screen, GRN_WIDTH, [], items.filter(item => !hasReceived(item)).map(grnPrefix)),
-      prefixWidth + receivedWidth
+      numberColumnWidth(screen, GRN_WIDTH, []),
+      prefixWidth + (items.some(hasReceived) ? space.xs + receivedWidth : 0)
     );
+    // The quantity column is drawn `space.xs` wider than the estimate, so a figure is never cut.
     const qtyWidth = numberColumnWidth(screen, QTY_WIDTH, items.map(item => formatNumber(item.disp_qty)));
-    const { stacked, qtyUnder } = dispatchLinesLayout(screen, kgWidth + space.xs, grnWidth + space.xs, qtyWidth + space.xs);
+    const { stacked, qtyUnder } = dispatchLinesLayout(screen, kgWidth, grnWidth, qtyWidth + space.xs);
+    // What is left for the item name when the other three columns are drawn, each with its gap.
+    const itemWidth = nestedRowWidth(screen) - kgWidth - grnWidth - (qtyWidth + space.xs) - 3 * space.sm;
+
+    // Whether a closed line cuts the item name (estimated on the wide side, so a doubtful name gets the chevron),
+    // and whether a searched word is in the part that is cut off. Under the item the name wraps in full.
+    const nameCut = useCallback(
+      (item: DispatchLine) => {
+        const name = item.item_name ?? '';
+        const room = itemWidth - (hasSubSection(item, ownerOf(item)) ? iconSize.sm + space.xs : 0);
+        const cut = !stacked && numberColumnWidth(screen, 0, [name]) > room;
+        if (!cut) return { cut, hiddenMatch: false };
+        const shown = visibleStart(screen, name, itemWidth - iconSize.sm - space.xs);
+        return { cut, hiddenMatch: words.some(word => matchesAnyWord(name, [word]) && !matchesAnyWord(shown, [word])) };
+      },
+      [stacked, itemWidth, screen, words, ownerOf]
+    );
+    const canOpen = useCallback((item: DispatchLine) => hasSubSection(item, ownerOf(item)) || nameCut(item).cut, [ownerOf, nameCut]);
+    // A search that matches a line's mark, rack or cut-off name opens that line (a tap closes it); others open and close by tap.
+    const isLineOpen = useCallback(
+      (item: DispatchLine, lineKey: string) =>
+        canOpen(item) &&
+        ((words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) || nameCut(item).hiddenMatch) !==
+          shownOpen.has(lineKey),
+      [words, shownOpen, canOpen, nameCut]
+    );
 
     const columns = useMemo(
       () =>
@@ -555,7 +583,7 @@ export const DispatchLinesTable = React.memo<{
                 lineHelper.display({
                   id: 'grn',
                   header: translate('lists.card.colGrnReceived'),
-                  meta: { width: grnWidth + space.xs },
+                  meta: { width: grnWidth },
                   cell: ({ row }) => (
                     <GrnLineCell plain={table.primary} item={row.original} words={words} parts={{ prefix: prefixWidth, received: receivedWidth }} onViewGRN={onViewGRN} />
                   ),
@@ -568,11 +596,11 @@ export const DispatchLinesTable = React.memo<{
             cell: ({ row }) => {
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
-              const sub = hasSubSection(item, ownerOf(item));
+              const sub = canOpen(item);
               const open = isLineOpen(item, row.id);
               const name = (
                 <View style={styles.nameLine}>
-                  <HighlightedText style={[table.primary, styles.nameText]} text={item.item_name ?? ''} words={words} />
+                  <HighlightedText style={[table.primary, styles.nameText]} text={item.item_name ?? ''} words={words} numberOfLines={stacked || open ? undefined : 1} />
                   {sub ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} /> : null}
                 </View>
               );
@@ -607,7 +635,7 @@ export const DispatchLinesTable = React.memo<{
                 lineHelper.display({
                   id: 'kgEach',
                   header: translate('lists.card.colKgEach'),
-                  meta: { width: kgWidth + space.xs, numeric: true },
+                  meta: { width: kgWidth, numeric: true },
                   cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{kgText(row.original)}</Text>,
                 }),
               ]),
@@ -621,11 +649,11 @@ export const DispatchLinesTable = React.memo<{
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, ownerOf, items, isLineOpen, toggleLine]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, items, isLineOpen, toggleLine]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
     // The sub-section starts at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
-    const subIndent = space.sm + (stacked ? 0 : grnWidth + space.xs + space.sm);
+    const subIndent = space.sm + (stacked ? 0 : grnWidth + space.sm);
 
     return (
       <DataTable
@@ -650,7 +678,8 @@ export const DispatchLinesTable = React.memo<{
         }}
         rowFooter={(row) => {
           const item = row.original;
-          if (!isLineOpen(item, row.id)) return null;
+          // A line opened only to show its name in full has nothing under it.
+          if (!isLineOpen(item, row.id) || !hasSubSection(item, ownerOf(item))) return null;
           const owner = ownerOf(item);
           const parts = [
             item.package_mark ? translate('grn.item.markWithValue', { mark: item.package_mark }) : null,
