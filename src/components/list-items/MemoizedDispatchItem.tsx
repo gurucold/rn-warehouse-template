@@ -15,7 +15,7 @@ import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-na
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
-import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packagingWord, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
@@ -511,8 +511,11 @@ function labelledValue(key: 'grn.item.markWithValue' | 'grn.item.rackWithValue',
   );
 }
 
-/** Whether a line has another owner, a mark or a rack to show in its sub-section. */
-const hasSubSection = (item: DispatchLine, owner: string | null) => Boolean(owner) || Boolean(item.package_mark) || Boolean(item.rack);
+/** The line's packing word when it is not the ordinary bag (a blank packing is a bag): the word for one piece, "Katta", "Box". */
+const linePacking = (item: DispatchLine) => (packagingWord(item.packaging) === 'bag' ? null : packLabel(1, item.packaging));
+
+/** Whether a line has a mark, a rack or such a packing word to show in its sub-section. */
+const hasSubSection = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack) || linePacking(item) !== null;
 
 export const DispatchLinesTable = React.memo<{
   items: DispatchLine[];
@@ -520,7 +523,7 @@ export const DispatchLinesTable = React.memo<{
   rowKey: string;
   testID?: string;
   onViewGRN?: (grnId: string) => void;
-  /** The dispatch's customer: a line from another customer's GRN says whose goods it holds (WH-537). */
+  /** The dispatch's customer: a line from another customer's GRN says whose goods it holds, in its spoken label (WH-537). */
   customerId?: string | null;
   /** The lines that show their mark and rack, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
   openLines?: ReadonlySet<string>;
@@ -574,15 +577,15 @@ export const DispatchLinesTable = React.memo<{
     const nameCut = useCallback(
       (item: DispatchLine) => {
         const name = item.item_name ?? '';
-        const room = itemWidth - (hasSubSection(item, ownerOf(item)) ? iconSize.sm + space.xs : 0);
+        const room = itemWidth - (hasSubSection(item) ? iconSize.sm + space.xs : 0);
         const cut = !stacked && numberColumnWidth(screen, 0, [name]) > room;
         if (!cut) return { cut, hiddenMatch: false };
         const shown = visibleStart(screen, name, itemWidth - iconSize.sm - space.xs);
         return { cut, hiddenMatch: words.some(word => matchesAnyWord(name, [word]) && !matchesAnyWord(shown, [word])) };
       },
-      [stacked, itemWidth, screen, words, ownerOf]
+      [stacked, itemWidth, screen, words]
     );
-    const canOpen = useCallback((item: DispatchLine) => hasSubSection(item, ownerOf(item)) || nameCut(item).cut, [ownerOf, nameCut]);
+    const canOpen = useCallback((item: DispatchLine) => hasSubSection(item) || nameCut(item).cut, [nameCut]);
     // A search that matches a line's mark, rack or cut-off name opens that line (a tap closes it); others open and close by tap.
     const isLineOpen = useCallback(
       (item: DispatchLine, lineKey: string) =>
@@ -685,37 +688,34 @@ export const DispatchLinesTable = React.memo<{
           if (row.original.grn_id && row.original.can_open_grn !== false && onViewGRN) {
             actions.push({ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) });
           }
-          if (hasSubSection(row.original, ownerOf(row.original))) {
+          if (hasSubSection(row.original)) {
             actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
           }
           return actions.length > 0 ? actions : undefined;
         }}
         onRowAction={(row, actionName) => {
           if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
-          if (actionName === 'toggleLine' && hasSubSection(row.original, ownerOf(row.original))) toggleLine(row.id);
+          if (actionName === 'toggleLine' && hasSubSection(row.original)) toggleLine(row.id);
         }}
         rowFooter={(row) => {
           const item = row.original;
           // A line opened only to show its name in full has nothing under it.
-          if (!isLineOpen(item, row.id) || !hasSubSection(item, ownerOf(item))) return null;
-          const owner = ownerOf(item);
+          if (!isLineOpen(item, row.id) || !hasSubSection(item)) return null;
           const parts = [
             item.package_mark ? labelledValue('grn.item.markWithValue', 'mark', item.package_mark, words) : null,
             item.rack ? labelledValue('grn.item.rackWithValue', 'rack', item.rack, words) : null,
+            linePacking(item),
           ].filter((part) => part !== null);
           return (
             <View style={[styles.subSection, { paddingLeft: subIndent }]} testID={`dispatch-line-sub-${row.id}`}>
-              {owner ? (
-                <Text style={table.secondary} testID={`dispatch-items-goods-of-${item.grn_item_id ?? item.gr_no}`}>
-                  {translate('dispatch.items.goodsOf', { owner })}
-                </Text>
-              ) : null}
-              {parts.length > 0 ? (
-                <Text style={table.secondary}>
-                  {parts[0]}
-                  {parts.length > 1 ? <> · {parts[1]}</> : null}
-                </Text>
-              ) : null}
+              <Text style={table.secondary}>
+                {parts.map((part, index) => (
+                  <React.Fragment key={index}>
+                    {index > 0 ? ' · ' : null}
+                    {part}
+                  </React.Fragment>
+                ))}
+              </Text>
             </View>
           );
         }}
