@@ -205,7 +205,8 @@ describe('document details summary fold (WH-478)', () => {
     await render(<DispatchDetailScreen />, withGestures);
     const tag = await screen.findByTestId('dispatch-status-tag');
     await measureSummaryFrom(tag);
-    expect(screen.getByLabelText('1 item', { includeHiddenElements: false })).toBeOnTheScreen();
+    // WH-622: the header of this screen says no count.
+    expect(screen.queryByLabelText('1 item', { includeHiddenElements: true })).not.toBeOnTheScreen();
 
     expect(folded()).toBe(false);
     await scrollTo(touchTarget + 20);
@@ -213,12 +214,13 @@ describe('document details summary fold (WH-478)', () => {
 
     const band = screen.getByTestId('document-fold-band');
     expect(within(band).getByTestId('dispatch-status-tag')).toBeOnTheScreen();
-    expect(screen.getByTestId('dispatch-status-tag', { includeHiddenElements: false })).toBeOnTheScreen();
-    expect(screen.queryByLabelText('1 item', { includeHiddenElements: false })).not.toBeOnTheScreen();
+    // The folded summary still holds its own tag; only the band's is read aloud.
+    expect(screen.getAllByTestId('dispatch-status-tag', { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.getAllByTestId('dispatch-status-tag', { includeHiddenElements: false })).toHaveLength(1);
 
     await scrollTo(0);
     expect(folded()).toBe(false);
-    expect(screen.getByLabelText('1 item', { includeHiddenElements: false })).toBeOnTheScreen();
+    expect(screen.getAllByTestId('dispatch-status-tag', { includeHiddenElements: false })).toHaveLength(1);
   });
 
   it('Invoice details: folds past touchTarget, keeps Cancelled tag in the band (read aloud), and opens at top', async () => {

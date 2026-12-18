@@ -74,13 +74,12 @@ afterEach(() => {
 describe.each(THEMES)('%s %s', (brand, mode) => {
   const t = getTokens(brand, mode);
 
-  it('renders DispatchHeroHeader on the dispatch card colour with its key figures', async () => {
-    await renderIn(brand, mode, <DispatchHeroHeader total_items={2} total_quantity={7} />);
+  it('renders DispatchHeroHeader on the dispatch card colour, with no figures (WH-622)', async () => {
+    await renderIn(brand, mode, <DispatchHeroHeader total_quantity={7} />);
     const bgs = backgrounds();
     expect(bgs).toContain(t.documentTint.dispatch.background);
     expect(bgs).not.toContain(t.brand.fill);
-    expect(screen.getByLabelText('2 items')).toHaveTextContent(/2/);
-    expect(screen.getByText('7')).toHaveStyle({ color: t.documentTint.dispatch.text });
+    expect(screen.queryByText('7', { includeHiddenElements: true })).not.toBeOnTheScreen();
     // The number is the heading on the page's card top, not here (WH-471).
     expect(screen.queryByRole('header')).not.toBeOnTheScreen();
   });

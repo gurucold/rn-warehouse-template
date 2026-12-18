@@ -84,7 +84,7 @@ describe('the Imported tag', () => {
 
   it.each([
     ['GRN', (imported: boolean) => <GRNHeroHeader gr_no="FXG001" total_qty={10} total_stock={5} total_dispatched={5} imported={imported} />, 'grn-imported-tag'],
-    ['dispatch', (imported: boolean) => <DispatchHeroHeader total_items={2} total_quantity={7} imported={imported} />, 'dispatch-imported-tag'],
+    ['dispatch', (imported: boolean) => <DispatchHeroHeader total_quantity={7} imported={imported} />, 'dispatch-imported-tag'],
     ['invoice', (imported: boolean) => <InvoiceHeroHeader total_items={1} total_amount={1000} tax_amount={50} imported={imported} />, 'invoice-imported-tag'],
   ])('is in the %s header of an imported document only', async (_name, header, testID) => {
     const first = await render(header(true));
