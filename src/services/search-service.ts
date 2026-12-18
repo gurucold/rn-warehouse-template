@@ -1,4 +1,5 @@
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
+import { customerDetail } from '@/utils/customerDetail';
 import { invoiceStateLabel, parseInvoiceState } from '@/features/charging/invoiceState';
 import { forCustomerAccounts, readVia } from '@/features/phone-copy/readRoute';
 import { readCustomerSearch, readItemSearch } from '@/features/phone-copy/reads/pickers';
@@ -85,13 +86,7 @@ class SearchService {
       }
       const results = customerData.map((customer: RpcCustomerResult) => {
         // Prioritize address (first line) for distinguishing customers with same name
-        let detail: string | undefined;
-        if (customer.address) {
-          // Get first line of address (split by comma or newline)
-          detail = customer.address.split(/[,\n]/)[0].trim();
-        } else if (customer.city) {
-          detail = customer.city;
-        }
+        const detail = customerDetail(customer.address, customer.city);
         return {
           label: customer.name,
           value: customer.id,

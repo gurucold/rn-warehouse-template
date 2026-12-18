@@ -16,7 +16,7 @@
  * customer page (edit) or replaces the form with the new customer's page
  * (add), so the Customers list is never on the stack twice (G-16).
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,6 +49,8 @@ import {
   type CustomerFormFields,
 } from '@/features/customer/schemas/customerValidation';
 import { useCustomerEditor } from '@/features/customer/useCustomerEditor';
+import { handBackCustomer, startFieldsFor, takeCustomerAdd, waitingCustomerAdd } from '@/features/customer/addCustomerHandoff';
+import { customerDetail } from '@/utils/customerDetail';
 import { CustomerStatePicker, type CustomerStatePickerHandle } from '@/features/gst/CustomerStatePicker';
 import { backendHasFeature } from '@/config/backendFeatures';
 
@@ -75,7 +77,12 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const insets = useSafeAreaInsets();
-  const editor = useCustomerEditor(customerId);
+  // Add opened from a picker (WH-642): it starts with the searched text and goes back there after the save.
+  const [addRequest] = useState(() => (customerId ? null : waitingCustomerAdd()));
+  useEffect(() => {
+    if (addRequest) takeCustomerAdd(addRequest);
+  }, [addRequest]);
+  const editor = useCustomerEditor(customerId, addRequest ? startFieldsFor(addRequest.search) : undefined);
   const { fields, setField, isCreate, retry } = editor;
   const [errors, setErrors] = useState<CustomerValidationErrors>({});
   const [saving, setSaving] = useState(false);
@@ -247,8 +254,17 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
         } else {
           showToast(tr('customers.save.addedToast', { name: trimmed.name }));
           const newId = result.data?.id;
+          if (addRequest && newId) {
+            handBackCustomer(addRequest, {
+              value: newId,
+              label: trimmed.name,
+              detail: customerDetail(trimmed.address, trimmed.city),
+              city: trimmed.city || undefined,
+              mobile: formatMobile(trimmed.mobile),
+            });
+          }
           leaveWithoutAsking(() => {
-            if (newId) router.replace({ pathname: '/customer/[id]', params: { id: newId } });
+            if (newId && !addRequest) router.replace({ pathname: '/customer/[id]', params: { id: newId } });
             else router.back();
           });
         }
@@ -260,7 +276,7 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
         setSaving(false);
       }
     },
-    [fields, customerId, editor.base, editor.customer, leaveWithoutAsking, showRefusal]
+    [fields, customerId, editor.base, editor.customer, leaveWithoutAsking, showRefusal, addRequest]
   );
 
   /**

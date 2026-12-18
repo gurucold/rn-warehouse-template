@@ -12,7 +12,8 @@ import {
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { FIELD_BLOCK_ID, useRevealScrollRef } from '@/hooks/useRevealFocusedField';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { offerCustomerAdd, type CustomerAddRequest } from '@/features/customer/addCustomerHandoff';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, iconSize, radius, space, touchTarget, typography, trackedText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -40,6 +41,10 @@ import type { TextInputRef } from '@/types/nativeRefs';
 
 import { StatusTag } from '@/components/ui';
 import { normalizeDigits, t as tr } from '@/i18n';
+// Some component tests mock expo-router without useFocusEffect; fall back to a stable no-op at module load.
+const useScreenFocusEffect: typeof useFocusEffect =
+  typeof useFocusEffect === 'function' ? useFocusEffect : () => undefined;
+
 interface GrnHeaderStepProps {
   mode: 'create' | 'edit';
 }
@@ -242,6 +247,23 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     });
   };
 
+  // "Add new customer" from Select sender (WH-642): the form opens over this step. Back here, the saved customer is
+  // chosen as a pick from the list; with none (left without saving, or no id) the sheet opens at the same search.
+  const addRequestRef = useRef<CustomerAddRequest | null>(null);
+  const handleAddSender = (search: string) => {
+    addRequestRef.current = offerCustomerAdd(search);
+    router.push('/customer-form');
+  };
+  useScreenFocusEffect(
+    useCallback(() => {
+      const request = addRequestRef.current;
+      if (!request) return;
+      addRequestRef.current = null;
+      if (request.added) senderBottomSheetRef.current?.pick(request.added);
+      else senderBottomSheetRef.current?.open(request.search);
+    }, [])
+  );
+
   // Navigation - simplified with hook
   const handleNext = async () => {
     // Keep the keyboard up while advancing to Step 2 so Item takes focus immediately;
@@ -371,6 +393,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             onSelect={handleSenderSelect}
             title={tr('grn.pickers.senderTitle')}
             keepKeyboardOnSelect
+            onAddNew={handleAddSender}
           />
 
           <CustomerSearchBottomSheet

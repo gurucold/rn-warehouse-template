@@ -6,7 +6,8 @@
  * empty and fills from B's own answer. An answer for any other id than the
  * current one is ignored. The form is drawn only when `status` is 'ready'.
  *
- * Without an id (Add customer) the form is ready at once with empty fields.
+ * Without an id (Add customer) the form is ready at once with empty fields, or with `start`: those count as what it
+ * opened with, so leaving them untouched asks nothing.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { customerService } from '@/services/customer-service';
@@ -74,8 +75,12 @@ function fieldsOf(customer: Customer): CustomerFormFields {
   };
 }
 
-export function useCustomerEditor(id?: string) {
-  const [state, setState] = useState<EditorState>(() => empty(id, id ? 'loading' : 'ready'));
+export function useCustomerEditor(id?: string, start?: Partial<CustomerFormFields>) {
+  const [state, setState] = useState<EditorState>(() => {
+    if (id) return empty(id, 'loading');
+    const fields = { ...EMPTY_CUSTOMER_FIELDS, ...start };
+    return { ...empty(undefined, 'ready'), fields, base: fields };
+  });
   const [attempt, setAttempt] = useState(0);
   const currentId = useRef(id);
   currentId.current = id;
