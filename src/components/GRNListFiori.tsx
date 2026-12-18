@@ -95,7 +95,7 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
-import { formatPackages, packagingWord, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packagingWord, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
@@ -229,7 +229,7 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
             // An empty mark is no mark: it draws nothing.
             const mark = item.package_mark ?? null;
             // The packing is named here unless it is the ordinary bag, or the count under the item already says it.
-            const packing = bagsUnder || packagingWord(item.packaging) === 'bag' ? null : packNounCapital(item.packaging);
+            const packing = bagsUnder || packagingWord(item.packaging) === 'bag' ? null : packLabel(1, item.packaging);
             return (
               <>
                 <Text style={table.primary}>{item.item_name}</Text>
