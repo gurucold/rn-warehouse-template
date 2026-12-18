@@ -55,9 +55,11 @@ describe('the open list card for a line without a received quantity (WH-539)', (
     expect(screen.queryByText(/\/\s*0/, { includeHiddenElements: true })).not.toBeOnTheScreen();
   });
 
-  it('still reads "number/received" when the quantity is sent', async () => {
+  it('reads the GRN number, a dash and the received number when the quantity is sent', async () => {
     await render(<MemoizedDispatchItem expanded onPress={jest.fn()} dispatch={dispatchWith({ grn_qty: 200 })} />);
 
-    expect(screen.getByText(/\/\s*200/, { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('A0244', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('-', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('200', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 });

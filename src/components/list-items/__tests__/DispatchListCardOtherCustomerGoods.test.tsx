@@ -1,11 +1,11 @@
 /**
- * WH-537: the open lines of a dispatch card on the Dispatch list say "Goods of <owner>" under a line whose GRN belongs to a
- * customer other than the dispatch's. The list answer (`get_dispatch_list_with_items`) carries `grn_customer_id` and
- * `grn_customer_name` per line; ids are compared, never names, and a line from an older server (no id) shows no mark.
- * The real card and lines table run. A closed card shows no mark.
+ * WH-537, WH-609 (Rework 12): a line of a dispatch card on the Dispatch list whose GRN belongs to a customer other than the
+ * dispatch's says "goods of <owner>" in its spoken label only; neither the open card nor the opened line shows "Goods of …".
+ * The list answer (`get_dispatch_list_with_items`) carries `grn_customer_id` and `grn_customer_name` per line; ids are
+ * compared, never names. The real card and lines table run.
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, userEvent } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { MemoizedDispatchItem } from '@/components/list-items/MemoizedDispatchItem';
 import type { Dispatch } from '@/services/dispatch-service';
@@ -50,13 +50,21 @@ const dispatch = (items: unknown[]) =>
 
 const marks = () => screen.queryAllByTestId(/^dispatch-items-goods-of-/);
 
+/** Opens a line's details (where "Goods of …" used to show) and checks that they are open. */
+const openLine = async (id: string) => {
+  await userEvent.press(screen.getByTestId(`dispatch-line-toggle-d1-item-${id}`));
+  expect(screen.getByTestId(`dispatch-line-sub-d1-item-${id}`)).toBeOnTheScreen();
+};
+const noGoodsOfText = (text: RegExp = /Goods of/) =>
+  expect(screen.queryByText(text, { includeHiddenElements: true })).not.toBeOnTheScreen();
+
 beforeEach(() => {
   mockRole = 'staff';
   setLanguage('en');
 });
 afterEach(() => setLanguage('en'));
 
-it("marks only the line whose GRN customer is not the dispatch's, with the owner's name", async () => {
+it("says the owner only for the line whose GRN customer is not the dispatch's, and shows no \"Goods of\" line", async () => {
   await render(
     <MemoizedDispatchItem
       expanded
@@ -67,9 +75,12 @@ it("marks only the line whose GRN customer is not the dispatch's, with the owner
       ])}
     />
   );
+  await openLine('a-0');
+  await openLine('b-1');
 
-  expect(marks()).toHaveLength(1);
-  expect(marks()[0]).toHaveTextContent('Goods of Fictional Stores');
+  expect(screen.getAllByLabelText(/goods of/)).toHaveLength(1);
+  expect(screen.getByLabelText(/Item a, goods of Fictional Stores/)).toBeOnTheScreen();
+  noGoodsOfText();
 });
 
 it('compares ids, not names', async () => {
@@ -80,9 +91,10 @@ it('compares ids, not names', async () => {
       dispatch={dispatch([line('a', { grn_customer_id: OWNER, grn_customer_name: 'Example Traders' })])}
     />
   );
+  await openLine('a-0');
 
-  expect(marks()).toHaveLength(1);
-  expect(marks()[0]).toHaveTextContent('Goods of Example Traders');
+  expect(screen.getByLabelText(/Item a, goods of Example Traders/)).toBeOnTheScreen();
+  noGoodsOfText();
 });
 
 it('marks no line when an older server sends no GRN customer', async () => {
@@ -101,8 +113,10 @@ it('is in Gujarati', async () => {
       dispatch={dispatch([line('a', { grn_customer_id: OWNER, grn_customer_name: 'Fictional Stores' })])}
     />
   );
+  await openLine('a-0');
 
-  expect(marks()[0]).toHaveTextContent('Fictional Storesનો માલ');
+  expect(screen.getByLabelText(/Fictional Storesનો માલ/)).toBeOnTheScreen();
+  noGoodsOfText(/નો માલ/);
 });
 
 it('shows no mark on a closed card', async () => {
@@ -119,7 +133,7 @@ it('shows no mark on a closed card', async () => {
   expect(screen.queryByText(/Goods of/)).not.toBeOnTheScreen();
 });
 
-it("shows the mark on a customer's own account too, when the line carries the owner's id and name", async () => {
+it("says the owner on a customer's own account too, with no \"Goods of\" line", async () => {
   mockRole = 'customer';
   await render(
     <MemoizedDispatchItem
@@ -128,7 +142,8 @@ it("shows the mark on a customer's own account too, when the line carries the ow
       dispatch={dispatch([line('a', { grn_customer_id: OWNER, grn_customer_name: 'Fictional Stores' })])}
     />
   );
+  await openLine('a-0');
 
-  expect(marks()).toHaveLength(1);
-  expect(marks()[0]).toHaveTextContent('Goods of Fictional Stores');
+  expect(screen.getByLabelText(/Item a, goods of Fictional Stores/)).toBeOnTheScreen();
+  noGoodsOfText();
 });
