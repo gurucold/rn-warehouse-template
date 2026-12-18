@@ -6,7 +6,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { CUT_LINE, makeTableStyles, useTableLayout } from '@/components/common/DetailTable';
+import { makeTableStyles, useTableLayout } from '@/components/common/DetailTable';
 import { HighlightedText } from '@/features/filters/components/HighlightedText';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, space } from '@/theme/tokens';
@@ -32,12 +32,10 @@ interface DetailPairProps {
   text: string;
   /** Lower-cased search words to show in bold. */
   words?: string[];
-  /** A long value is cut with "…" and not wrapped. */
-  oneLine?: boolean;
   testID?: string;
 }
 
-export const DetailPair: React.FC<DetailPairProps> = ({ icon, text, words, oneLine, testID }) => {
+export const DetailPair: React.FC<DetailPairProps> = ({ icon, text, words, testID }) => {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const t = useTokens();
@@ -49,7 +47,7 @@ export const DetailPair: React.FC<DetailPairProps> = ({ icon, text, words, oneLi
       <View style={[styles.icon, { height: lineHeight }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <Icon name={icon} size={iconSize.sm} color={t.icon.secondary} />
       </View>
-      <HighlightedText style={[table.secondary, styles.text]} text={text} words={words} {...(oneLine ? CUT_LINE : null)} />
+      <HighlightedText style={[table.secondary, styles.text]} text={text} words={words} />
     </View>
   );
 };

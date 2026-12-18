@@ -62,7 +62,9 @@ import { ListSkeleton } from '@/components/skeletons';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
-import { DetailPair } from '@/components/table/DetailPair';
+import { ItemNameCell } from '@/components/table/ItemNameCell';
+import { hasDetails, isDetailsOpen, LineDetails, openLineRow } from '@/components/table/LineDetails';
+import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
   lastColumnAlone,
@@ -95,7 +97,7 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
-import { formatPackages, packingUnlessMarked, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
@@ -160,6 +162,8 @@ interface OpenState {
   flipped: ReadonlySet<string>;
 }
 const isOpen = (open: OpenState, grnId: string) => open.all !== open.flipped.has(grnId);
+/** What a closed card is given for its open lines, so a line opening draws only the open cards again. */
+const NO_LINES: ReadonlySet<string> = new Set();
 
 /** Where a search matched inside a collapsed card: item, package or rack names. */
 function hiddenMatches(group: GRNGroupData, words: string[]): string[] {
@@ -202,10 +206,14 @@ export function grnLinesLayout(
   return { kgUnder, bagsUnder, stockUnder };
 }
 
-const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: string }>(({ items, styles, testID }) => {
-  const table = useThemedStyles(makeTableStyles);
+const kgText = (item: GRNItem) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
+
+/**
+ * The column widths of a card's lines table, estimated from the text. The table draws by them, and the card asks which
+ * searched names are cut off on their line.
+ */
+function useLineFit(items: GRNItem[], words: string[]) {
   const screen = useTableLayout();
-  const kgText = (item: GRNItem) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
   // The columns are drawn `space.xs` wider than the estimate, and the layout counts that margin, so an
   // estimate a little short never cuts a figure (it is never shrunk either).
   const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
@@ -214,6 +222,30 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
   const stockWidth = numberColumnWidth(screen, STOCK_WIDTH, items.map(item => formatNumber(item.stock || 0)));
   // At large text, or when the figures would crowd the item, "Kg each" moves under the item.
   const { kgUnder, bagsUnder, stockUnder } = grnLinesLayout(screen, bagsWidth + space.xs, kgWidth + space.xs, stockWidth + space.xs);
+  // What is left for the item name when the other three columns are drawn, each with its gap.
+  const itemWidth = nestedRowWidth(screen) - (bagsWidth + space.xs) - (kgWidth + space.xs) - (stockWidth + space.xs) - 3 * space.sm;
+  // The card keeps the chevron's place on every line when any line has a chevron.
+  const reservesChevron = items.some(hasDetails);
+  const cutsMatch = useCutNameMatch(screen, kgUnder, itemWidth - (reservesChevron ? iconSize.sm + space.xs : 0), words);
+  return { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron, cutsMatch };
+}
+
+const GRNLinesTable = memo<{
+  items: GRNItem[];
+  /** Lower-cased search words to show in bold. */
+  words: string[];
+  styles: GRNListStyles;
+  /** The lines that show their details, by row id; the list keeps these. */
+  openLines: ReadonlySet<string>;
+  onToggleLine: (lineKey: string) => void;
+  testID?: string;
+}>(({ items, words, styles, openLines, onToggleLine, testID }) => {
+  const table = useThemedStyles(makeTableStyles);
+  const { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron } = useLineFit(items, words);
+  const isLineOpen = useCallback(
+    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey)),
+    [words, openLines]
+  );
 
   const columns = useMemo(
     () =>
@@ -226,20 +258,18 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
             const item = row.original;
             const status = stockStatusFor(item.stock, item.qty);
             const weight = kgUnder ? formatWeightEach(kgEachOf(item)) : null;
-            // An empty mark is no mark: it draws nothing.
-            const mark = item.package_mark ?? null;
-            // The packing is named here unless it is the ordinary bag, or the mark or the count under the item already says it.
-            const packing = bagsUnder ? null : packingUnlessMarked(item.packaging, mark);
             return (
               <>
-                <Text style={table.primary}>{item.item_name}</Text>
-                {/* A long mark is cut, never wrapped by letters (§13.7); the full mark is in the row's label. */}
-                {mark || packing ? (
-                  <View style={styles.lineDetails}>
-                    {mark ? <DetailPair icon="tag-text-outline" text={nb(mark)} oneLine testID={`grn-detail-mark-${row.id}`} /> : null}
-                    {packing ? <DetailPair icon="package-variant" text={packing} testID={`grn-detail-packing-${row.id}`} /> : null}
-                  </View>
-                ) : null}
+                <ItemNameCell
+                  name={item.item_name ?? ''}
+                  words={words}
+                  stacked={kgUnder}
+                  reservesChevron={reservesChevron}
+                  hasDetails={hasDetails(item)}
+                  open={isLineOpen(item, row.id)}
+                  onToggle={() => onToggleLine(row.id)}
+                  testID={`grn-detail-toggle-${row.id}`}
+                />
                 {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
                 {bagsUnder ? <Text style={table.secondary} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
                 {/* The line's status only when it is not In stock: a word under the item, never a cut figure. */}
@@ -282,8 +312,8 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
           cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.stock || 0)}</Text>,
         }),
       ]),
-    // kgText reads only its argument; the bags heading's spoken name is the packing of these lines.
-    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items]
+    // The bags heading's spoken name is the packing of these lines.
+    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, onToggleLine]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
   const grid = useAppTable({ data: items, columns, getRowId: (item, index) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`) });
@@ -299,11 +329,27 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
         return [
           item.item_name,
           item.package_mark,
+          item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
           formatPackages(item.qty || 0, item.packaging),
           formatWeightEach(kgEachOf(item)),
           translate('lists.grn.itemStock', { stock: formatNumber(item.stock || 0), status: status.label }),
         ].filter(Boolean).join(', ');
       }}
+      rowActions={(row) =>
+        hasDetails(row.original)
+          ? [{ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') }]
+          : undefined
+      }
+      onRowAction={(row, actionName) => {
+        if (actionName === 'toggleLine' && hasDetails(row.original)) onToggleLine(row.id);
+      }}
+      footedRowStyle={openLineRow}
+      // The details start at the Item column's left edge, after the row's padding.
+      rowFooter={(row) =>
+        isLineOpen(row.original, row.id) ? (
+          <LineDetails line={row.original} words={words} indent={space.sm} rowId={row.id} testIDPrefix="grn-detail" />
+        ) : null
+      }
       rowTestID={(row) => `grn-line-${row.id}`}
       testID={testID}
     />
@@ -329,6 +375,9 @@ interface GRNCardProps {
   words: string[];
   /** A line-level filter is on: the card shows only the matching items of the GRN (R1-02). */
   linesHidden: boolean;
+  /** The lines whose details are open; the list owns this, as a recycled list cell must not carry it to another line. */
+  openLines: ReadonlySet<string>;
+  onToggleLine: (lineKey: string) => void;
 }
 
 const GRNCardFiori = memo<GRNCardProps>(({
@@ -341,11 +390,18 @@ const GRNCardFiori = memo<GRNCardProps>(({
   styles,
   words,
   linesHidden,
+  openLines,
+  onToggleLine,
 }) => {
   const t = useTokens();
   const reduceMotion = useReducedMotion();
   const stackedStock = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   const matched = hiddenMatches(group, words);
+  // On an open card the lines show their own matches; only a name whose match is cut off is named above them.
+  const { cutsMatch } = useLineFit(expanded && words.length > 0 ? group.items : [], words);
+  const shownMatches = expanded
+    ? [...new Set(group.items.map(item => item.item_name ?? '').filter(cutsMatch))].slice(0, 3)
+    : matched;
   const swipeableRef = useRef<SwipeableMethods>(null);
   // Edit and Print need the server: with no connection they are disabled and say why (WH-299, Design 2.5).
   // For an unsent new GRN: Print still waits until sent, while Edit works offline until sending starts (WH-161, Design 10.3 & 10.6 DQ4).
@@ -550,12 +606,12 @@ const GRNCardFiori = memo<GRNCardProps>(({
             {filteredNote ? (
               <Text style={styles.filteredNote} testID={`grn-card-filtered-note-${group.grnId}`}>{filteredNote}</Text>
             ) : null}
-            {/* Why this GRN matched, when the match is inside the collapsed items */}
-            {matched.length > 0 && !expanded ? (
+            {/* Why this GRN matched, when the match is inside the collapsed items or in the cut part of a line's name */}
+            {shownMatches.length > 0 ? (
               <HighlightedText
                 style={styles.footerText}
-                numberOfLines={1}
-                text={matched.join(' · ')}
+                numberOfLines={expanded ? 2 : 1}
+                text={shownMatches.join(' · ')}
                 words={words}
               />
             ) : null}
@@ -571,7 +627,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
         {expanded && group.items.length > 0 && (
           // No `entering` animation here: `animateExpand` already handles the transition (and skips it under Reduce Motion).
           <View style={styles.expandedSection}>
-            <GRNLinesTable items={group.items} styles={styles} testID={`grn-lines-${group.grnId}`} />
+            <GRNLinesTable items={group.items} words={words} styles={styles} openLines={openLines} onToggleLine={onToggleLine} testID={`grn-lines-${group.grnId}`} />
           </View>
         )}
 
@@ -692,6 +748,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
   // Open cells
   const [open, setOpen] = useState<OpenState>({ all: false, flipped: new Set() });
+  // The same for the lines whose details are open (row ids of the lines table).
+  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
 
   // Print state
   const [showPrintDialog, setShowPrintDialog] = useState(false);
@@ -1043,6 +1101,15 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     });
   }, []);
 
+  const handleToggleLine = useCallback((lineKey: string) => {
+    setOpenLines(previous => {
+      const next = new Set(previous);
+      if (next.has(lineKey)) next.delete(lineKey);
+      else next.add(lineKey);
+      return next;
+    });
+  }, []);
+
   // Open or close every card, also those loaded later. Not animated: it changes the whole list (§9).
   const handleToggleAll = useCallback(() => {
     setOpen(previous => ({ all: !previous.all, flipped: new Set() }));
@@ -1137,10 +1204,13 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       );
     }
 
+    const expanded = isOpen(open, item.data.grnId);
     return (
       <GRNCardFiori
         group={item.data}
-        expanded={isOpen(open, item.data.grnId)}
+        expanded={expanded}
+        openLines={expanded ? openLines : NO_LINES}
+        onToggleLine={handleToggleLine}
         onToggle={handleToggle}
         onPress={handleGRNPress}
         onEdit={canEdit && !item.data.imported ? handleEdit : undefined}
@@ -1150,7 +1220,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         linesHidden={linesHidden}
       />
     );
-  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, words, hasMore, linesHidden]);
+  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden]);
 
   const renderFooter = useCallback(() => {
     if (loadMoreFailed && !loadingMore) {
@@ -1262,7 +1332,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           renderItem={renderItem}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
           getItemType={getItemType}
-          extraData={{ open, words, hasMore, canEdit, canPrint, linesHidden }}
+          extraData={{ open, openLines, words, hasMore, canEdit, canPrint, linesHidden }}
           ListHeaderComponent={renderListHeader}
           ListFooterComponent={renderFooter}
           refreshControl={

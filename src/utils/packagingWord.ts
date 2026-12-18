@@ -94,17 +94,6 @@ export const packLabel = (count: number | null | undefined, packaging: string | 
 };
 
 /**
- * The packing word to show beside a line's mark, for one piece ("Katta", "Box"): null for the ordinary bag (a blank
- * word is a bag) and when the mark already says the word, as shown or as entered (in Gujarati the two can differ).
- */
-export const packingUnlessMarked = (packaging: string | null | undefined, mark: string | null | undefined): string | null => {
-  if (packagingWord(packaging) === 'bag') return null;
-  const shown = packLabel(1, packaging);
-  const marked = (mark ?? '').toLowerCase();
-  return [shown, cleanPackaging(packaging)].some(word => marked.includes(word.toLowerCase())) ? null : shown;
-};
-
-/**
  * The packaging a total can be counted in: the one word all the lines share ("bag" and a blank line are the same word; the
  * spelling of a word of the item's own is the smallest one), MIXED_PACKAGING ("units") when the lines are counted in
  * different things, and undefined (counted as bags) when there are no lines.

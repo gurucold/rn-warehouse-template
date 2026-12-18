@@ -202,14 +202,6 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     paddingVertical: space.sm,
   },
 
-  /** The mark and the packing under the item; a pair that does not fit beside the other goes whole to the next line. */
-  lineDetails: {
-    flexDirection: 'row' as const,
-    flexWrap: 'wrap' as const,
-    columnGap: space.md,
-    marginTop: space.xxs,
-  },
-
   /** A line's stock status under its item, when it is not In stock. */
   lineTag: {
     marginTop: space.xxs,
