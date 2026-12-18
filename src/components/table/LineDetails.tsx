@@ -43,14 +43,15 @@ function detailsOf(line: DetailedLine) {
   ].filter(detail => detail !== null);
 }
 
-// Inside the framed box of an open line, from the item name's left edge to the row's end: even space above and below,
-// and the box's own side padding. A pair that does not fit goes whole to the next line.
+// Inside the framed box of an open line, the whole width of the box: even space above and below, and the box's own side
+// padding, so the details start in line with the row's first column. A pair that does not fit goes whole to the next line.
 const makeStyles = () => ({
   block: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
     columnGap: space.md,
     rowGap: space.xs,
+    paddingLeft: BOXED_SIDE,
     paddingRight: BOXED_SIDE,
     paddingTop: space.sm,
     paddingBottom: space.sm,
@@ -84,8 +85,6 @@ interface LineDetailsProps {
   line: DetailedLine;
   /** Lower-cased search words to show in bold. */
   words: string[];
-  /** The Item column's left edge, inside the box of the open line (DataTable `rowOpenBox`). */
-  indent: number;
   rowId: string;
   /** The start of the test ids, "dispatch-line" gives "dispatch-line-sub-<row>". */
   testIDPrefix: string;
@@ -93,7 +92,7 @@ interface LineDetailsProps {
   action?: React.ReactNode;
 }
 
-export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, indent, rowId, testIDPrefix, action }) => {
+export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, testIDPrefix, action }) => {
   const styles = useThemedStyles(makeStyles);
   const details = detailsOf(line);
   const pairOf = (detail: (typeof details)[number]) => (
@@ -109,7 +108,7 @@ export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, indent, r
   const mark = details.find(detail => detail.id === 'mark');
   return (
     // The details are not controls: touches pass through to the hit slop of the row above.
-    <View style={[styles.block, { paddingLeft: indent }]} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
+    <View style={styles.block} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
       {details.filter(detail => detail !== mark).map(detail =>
         action ? <View key={detail.id} pointerEvents="none">{pairOf(detail)}</View> : pairOf(detail)
       )}

@@ -68,7 +68,6 @@ import { LineViewButton } from '@/components/table/LineViewButton';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
-  BOXED_SIDE,
   lastColumnAlone,
   makeTableStyles,
   nb,
@@ -382,7 +381,6 @@ const GRNLinesTable = memo<{
           <LineDetails
             line={row.original}
             words={words}
-            indent={BOXED_SIDE}
             rowId={row.id}
             testIDPrefix="grn-detail"
             action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-line-dispatches-${row.id}`} /> : undefined}

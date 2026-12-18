@@ -47,7 +47,6 @@ import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import { DataTable } from '@/components/table/DataTable';
 import { markerText, UnsentFootnote, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import {
-  BOXED_SIDE,
   crowded,
   type FirstColumnRule,
   lastColumnAlone,
@@ -610,8 +609,6 @@ export const DispatchLinesTable = React.memo<{
       [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, words, items, isLineOpen, isOneLine, toggleLine, reservesChevron, linked]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
-    // The details start at the Item column's left edge: after the row's padding inside the box, and the GRN column and its gap when that column is drawn.
-    const subIndent = BOXED_SIDE + (stacked ? 0 : grnWidth + space.sm);
 
     return (
       <DataTable
@@ -641,7 +638,6 @@ export const DispatchLinesTable = React.memo<{
             <LineDetails
               line={row.original}
               words={words}
-              indent={subIndent}
               rowId={row.id}
               testIDPrefix="dispatch-line"
               action={openGrn ? <LineViewButton icon="package-down" onPress={openGrn} testID={`dispatch-line-view-${row.id}`} /> : undefined}
