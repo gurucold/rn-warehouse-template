@@ -54,8 +54,10 @@ const makeStyles = () => ({
     paddingTop: space.xs,
     paddingBottom: space.sm,
   },
-  // Inside the framed box of an open line: even space above and below, and the box's own side padding.
+  // Inside the framed box of an open line: even space above and below, more between the lines, and the box's own side
+  // padding.
   boxed: {
+    rowGap: space.xs,
     paddingTop: space.sm,
     paddingRight: BOXED_SIDE,
   },

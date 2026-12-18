@@ -36,6 +36,13 @@ const makeStyles = () => ({
   openTarget: {
     minHeight: 0,
   },
+  // In a row whose text is centred: a touchTarget tall target that takes no more height than one line, the row's own
+  // space.md above and below counted in.
+  centredTarget: {
+    minHeight: touchTarget,
+    marginVertical: -space.md,
+    justifyContent: 'center' as const,
+  },
 });
 
 interface ItemNameCellProps {
@@ -51,11 +58,13 @@ interface ItemNameCellProps {
   open: boolean;
   /** The open line is drawn as a framed box (DataTable `rowOpenBox`): its chevron is in the accent colour. */
   accentWhenOpen?: boolean;
+  /** The row's cells are one line each, centred in it (DataTable `rowCentred`). */
+  centred?: boolean;
   onToggle: () => void;
   testID: string;
 }
 
-export const ItemNameCell: React.FC<ItemNameCellProps> = ({ name, words, stacked, reservesChevron, hasDetails, open, accentWhenOpen = false, onToggle, testID }) => {
+export const ItemNameCell: React.FC<ItemNameCellProps> = ({ name, words, stacked, reservesChevron, hasDetails, open, accentWhenOpen = false, centred = false, onToggle, testID }) => {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const t = useTokens();
@@ -76,8 +85,8 @@ export const ItemNameCell: React.FC<ItemNameCellProps> = ({ name, words, stacked
   return (
     <Pressable
       onPress={onToggle}
-      hitSlop={{ top: space.sm, bottom: open ? Math.max(0, touchTarget - lineHeight - space.sm) : space.sm }}
-      style={open ? styles.openTarget : styles.target}
+      hitSlop={centred ? undefined : { top: space.sm, bottom: open ? Math.max(0, touchTarget - lineHeight - space.sm) : space.sm }}
+      style={centred ? styles.centredTarget : open ? styles.openTarget : styles.target}
       accessibilityRole="button"
       accessibilityLabel={translate(open ? 'common.showLess' : 'common.showMore')}
       accessibilityState={{ expanded: open }}

@@ -34,10 +34,11 @@ export const TABLE_WIDE_WIDTH = 600;
 export const TABLE_OUTLINE = 1;
 export const OPEN_ACCENT = 3;
 /**
- * The side padding inside the framed box of an open nested line (DataTable `rowOpenBox`): the row's own space.sm less
- * the box's margin and border, so names, figures and chevrons stay in line with the closed rows and the headings.
+ * The side padding inside the framed box of an open nested line (DataTable `rowOpenBox`, on a `roomy` table): the
+ * row's own space.md less the box's margin and border, so names, figures and chevrons stay in line with the closed rows
+ * and the headings.
  */
-export const BOXED_SIDE = space.sm - space.xs - TABLE_OUTLINE;
+export const BOXED_SIDE = space.md - space.xs - TABLE_OUTLINE;
 
 export interface TableLayout {
   stacked: boolean;

@@ -62,6 +62,10 @@ export interface DataTableProps<TData extends RowData> {
   rowFooter?: (row: AppRow<TData>) => ReactNode;
   /** Extra style of a row that has a footer under it (less space below, so the two sit together). */
   footedRowStyle?: StyleProp<ViewStyle>;
+  /** Nested table: space.md at the sides of the heading row and every row, not space.sm. A table with `rowOpenBox` asks for it. */
+  roomy?: boolean;
+  /** Nested table: true for a row whose cells are one line each, centred in the row's height. Default: top-aligned. */
+  rowCentred?: (row: AppRow<TData>) => boolean;
   /**
    * Nested table, rows that are read as text: true for an open row, which with its footer is one framed box with the
    * row highlighted and no divider touching it (style guide §13.7). Default: no box.
@@ -113,6 +117,8 @@ const makeStyles = (th: ThemeTokens) => ({
   sortIcon: { color: th.brand.tint },
   iconHeading: { flexDirection: 'row' as const, gap: space.xs },
   iconNumeric: { justifyContent: 'flex-end' as const },
+  roomySides: { paddingHorizontal: space.md },
+  centred: { alignItems: 'center' as const },
   // No `overflow: hidden`: it would cut the hit slop of the row's own targets. The corners are rounded on each part.
   openBox: {
     margin: space.xs,
@@ -192,6 +198,8 @@ export function DataTable<TData extends RowData>({
   rowActions,
   rowFooter,
   footedRowStyle,
+  roomy = false,
+  rowCentred,
   rowOpenBox,
   onRowAction,
   rowStyle,
@@ -230,7 +238,7 @@ export function DataTable<TData extends RowData>({
   const showChevron = !nested && (chevronColumn ?? rows.some(r => r.getCanExpand()));
 
   const header = hideHeader ? null : table.getHeaderGroups().map(group => (
-    <View key={group.id} style={nested ? styles.nestedHeader : styles.headerRow}>
+    <View key={group.id} style={nested ? [styles.nestedHeader, roomy && own.roomySides] : styles.headerRow}>
       {showChevron ? <RowChevron expandable={false} expanded={false} /> : null}
       {group.headers.map(h => {
         const meta = h.column.columnDef.meta;
@@ -285,7 +293,7 @@ export function DataTable<TData extends RowData>({
       const boxed = rowOpenBox?.(row) ?? false;
       // No divider touches a box: none on the boxed row, and none on the row after it.
       const divided = index > 0 && !boxed && !(previous && rowOpenBox?.(previous));
-      const rowStyles = [styles.nestedRow, rowStyle, divided && styles.nestedDivider];
+      const rowStyles = [styles.nestedRow, rowStyle, roomy && own.roomySides, rowCentred?.(row) && own.centred, divided && styles.nestedDivider];
       if (!onRowPress || rowAsText?.(row)) {
         const nestedActions = rowActions?.(row);
         const under = rowFooter?.(row);

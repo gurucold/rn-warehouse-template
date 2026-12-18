@@ -230,7 +230,8 @@ function useLineFit(items: GRNItem[], words: string[], linked: boolean) {
   const stockWidth = numberColumnWidth(screen, STOCK_WIDTH, items.map(item => formatNumber(item.stock || 0)));
   // At large text, or when the figures would crowd the item, "Kg each" moves under the item.
   const { kgUnder, bagsUnder, stockUnder } = grnLinesLayout(screen, bagsWidth + space.xs, kgWidth + space.xs, stockWidth + space.xs);
-  // What is left for the item name when the other three columns are drawn, each with its gap.
+  // What is left for the item name when the other three columns are drawn, each with its gap. `nestedRowWidth` holds
+  // for this table too: its space.sm round the table and space.md at the row sides add up to the same.
   const itemWidth = nestedRowWidth(screen) - (bagsWidth + space.xs) - (kgWidth + space.xs) - (stockWidth + space.xs) - 3 * space.sm;
   // The card keeps the chevron's place on every line when any line has a chevron.
   const reservesChevron = items.some(hasDetails);
@@ -247,9 +248,11 @@ const ReceivedLink: React.FC<{
   style: React.ComponentProps<typeof Text>['style'];
   /** In a line with its details open: no spare height below the text, the tap target kept by the hit slop. */
   tight: boolean;
+  /** In a closed one-line row: the style that centres the figure in it. */
+  centredStyle?: React.ComponentProps<typeof View>['style'];
   onPress: () => void;
   testID: string;
-}> = ({ text, style, tight, onPress, testID }) => {
+}> = ({ text, style, tight, centredStyle, onPress, testID }) => {
   const table = useThemedStyles(makeTableStyles);
   return (
     <Pressable
@@ -257,7 +260,7 @@ const ReceivedLink: React.FC<{
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
       hitSlop={tight ? { bottom: Math.max(0, touchTarget - (table.link.lineHeight ?? 0) - 2 * space.sm) } : undefined}
-      style={({ pressed }) => [table.linkTarget, tight && { minHeight: 0 }, pressed && table.linkPressed]}
+      style={({ pressed }) => [table.linkTarget, centredStyle, tight && { minHeight: 0 }, pressed && table.linkPressed]}
       testID={testID}
     >
       <Text style={style} numberOfLines={1}>{text}</Text>
@@ -294,6 +297,11 @@ const GRNLinesTable = memo<{
     (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey)),
     [words, openLines]
   );
+  /** A closed line with nothing under its name: its text is centred in the row. */
+  const isOneLine = useCallback(
+    (item: GRNItem, lineKey: string) => !kgUnder && !isLineOpen(item, lineKey) && stockStatusFor(item.stock, item.qty).status === 'positive',
+    [kgUnder, isLineOpen]
+  );
 
   const columns = useMemo(
     () =>
@@ -319,6 +327,7 @@ const GRNLinesTable = memo<{
                   hasDetails={hasDetails(item)}
                   open={open}
                   accentWhenOpen
+                  centred={isOneLine(item, row.id)}
                   onToggle={() => onToggleLine(row.id)}
                   testID={`grn-detail-toggle-${row.id}`}
                 />
@@ -351,7 +360,14 @@ const GRNLinesTable = memo<{
                   const openDispatches = dispatchesLink(row.original);
                   return openDispatches ? (
                     // The number style keeps the figure right-aligned and tabular; the link style gives it colour and weight.
-                    <ReceivedLink text={text} style={[table.number, table.link]} tight={isLineOpen(row.original, row.id)} onPress={openDispatches} testID={`grn-line-dispatches-${row.id}`} />
+                    <ReceivedLink
+                      text={text}
+                      style={[table.number, table.link]}
+                      tight={isLineOpen(row.original, row.id)}
+                      centredStyle={isOneLine(row.original, row.id) ? styles.lineCentredLink : undefined}
+                      onPress={openDispatches}
+                      testID={`grn-line-dispatches-${row.id}`}
+                    />
                   ) : (
                     <Text style={table.number} numberOfLines={1}>{text}</Text>
                   );
@@ -377,7 +393,7 @@ const GRNLinesTable = memo<{
         }),
       ]),
     // The bags heading's spoken name is the packing of these lines.
-    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, onToggleLine, dispatchesLink]
+    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, dispatchesLink]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
   const grid = useAppTable({ data: items, columns, getRowId: (item, index) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`) });
@@ -386,7 +402,10 @@ const GRNLinesTable = memo<{
     <DataTable
       table={grid}
       variant="nested"
-      rowStyle={styles.lineCompact}
+      roomy
+      rowCentred={(row) => isOneLine(row.original, row.id)}
+      // Only an open line has a footer: its main row is the compact one.
+      footedRowStyle={styles.lineCompact}
       rowLabel={(row) => {
         const item = row.original;
         const status = stockStatusFor(item.stock, item.qty);
