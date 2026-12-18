@@ -252,6 +252,17 @@ const makeStyles = (t: ThemeTokens) => ({
   stackedGrn: {
     marginTop: space.xxs,
   },
+  // GRN/Received in its own column: "GRN/" from the left, then the received number from the right, so the numbers line up.
+  grnParts: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+  },
+  grnPart: {
+    fontVariant: ['tabular-nums' as const],
+  },
+  grnReceived: {
+    textAlign: 'right' as const,
+  },
   // The item's name and its chevron: the name takes the width and wraps, the chevron sits at the end of the first line.
   nameLine: {
     flexDirection: 'row' as const,
@@ -361,25 +372,45 @@ const QTY_WIDTH = 36;
 
 /** Whole kilograms of one bag, as the column shows them. */
 const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
-/** "RV15001/5": the GRN number and what was received; just the number when the backend sent no received quantity. */
-const grnText = (item: DispatchLine) =>
-  item.grn_qty === null || item.grn_qty === undefined ? (item.gr_no ?? '') : `${item.gr_no ?? ''}/${formatNumber(item.grn_qty)}`;
+const hasReceived = (item: DispatchLine) => item.grn_qty !== null && item.grn_qty !== undefined;
+/** "RV15001/": the GRN number with its slash; just the number when the backend sent no received quantity. */
+const grnPrefix = (item: DispatchLine) => (hasReceived(item) ? `${item.gr_no ?? ''}/` : (item.gr_no ?? ''));
+const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
+
+/** The widths of the two parts of a card's GRN/Received column. */
+interface GrnParts {
+  prefix: number;
+  received: number;
+}
 
 /**
- * The GRN text: on one line in its own column (sized for it), and under the item allowed to wrap, because that
- * column is not sized for it and "WMWM8881/9,999" would otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
-const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.ComponentProps<typeof Text>['style']; wrap?: boolean }> = ({ item, words, style, wrap }) => (
-  <Text style={style} numberOfLines={wrap ? undefined : 1}>
-    {matchesAnyWord(item.gr_no, words) ? (
-      <>
-        <HighlightedText text={item.gr_no ?? ''} words={words} />
-        {item.grn_qty === null || item.grn_qty === undefined ? '' : `/${formatNumber(item.grn_qty)}`}
-      </>
-    ) : (
-      grnText(item)
-    )}
-  </Text>
-);
+ * The GRN text. In its own column (`parts`) it is two parts on one line, "GRN/" and the received number right-aligned;
+ * under the item it is one text allowed to wrap, because that column is not sized for it and "WMWM8881/9,999" would
+ * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
+const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.ComponentProps<typeof Text>['style']; parts?: GrnParts }> = ({ item, words, style, parts }) => {
+  const styles = useThemedStyles(makeStyles);
+  const slash = hasReceived(item) ? '/' : '';
+  const number = matchesAnyWord(item.gr_no, words) ? <HighlightedText text={item.gr_no ?? ''} words={words} /> : null;
+  if (!parts) {
+    return (
+      <Text style={style}>
+        {number ? <>{number}{slash}{receivedText(item)}</> : `${grnPrefix(item)}${receivedText(item)}`}
+      </Text>
+    );
+  }
+  return (
+    <View style={styles.grnParts}>
+      <Text style={[style, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
+        {number ? <>{number}{slash}</> : grnPrefix(item)}
+      </Text>
+      {hasReceived(item) ? (
+        <Text style={[style, styles.grnPart, styles.grnReceived, { minWidth: parts.received }]} numberOfLines={1}>
+          {receivedText(item)}
+        </Text>
+      ) : null}
+    </View>
+  );
+};
 
 /**
  * The GRN cell of a line. A line that knows its GRN opens it with a tap (a link, as on Dispatch -> Items); the row offers the
@@ -389,12 +420,13 @@ const GrnLineCell: React.FC<{
   item: DispatchLine;
   words: string[];
   plain: React.ComponentProps<typeof Text>['style'];
-  wrap?: boolean;
+  /** Set in the GRN column; absent under the item. */
+  parts?: GrnParts;
   onViewGRN?: (grnId: string) => void;
-}> = ({ item, words, plain, wrap, onViewGRN }) => {
+}> = ({ item, words, plain, parts, onViewGRN }) => {
   const table = useThemedStyles(makeTableStyles);
   const grnId = item.grn_id;
-  if (!grnId || item.can_open_grn === false || !onViewGRN) return <GrnLineText style={plain} item={item} words={words} wrap={wrap} />;
+  if (!grnId || item.can_open_grn === false || !onViewGRN) return <GrnLineText style={plain} item={item} words={words} parts={parts} />;
   return (
     <Pressable
       onPress={() => onViewGRN(grnId)}
@@ -403,7 +435,7 @@ const GrnLineCell: React.FC<{
       style={({ pressed }) => [table.linkTarget, pressed && table.linkPressed]}
       testID={`dispatch-line-grn-${grnId}`}
     >
-      <GrnLineText style={[table.link, wrap ? { marginTop: space.xxs } : null]} item={item} words={words} wrap={wrap} />
+      <GrnLineText style={[table.link, parts ? null : { marginTop: space.xxs }]} item={item} words={words} parts={parts} />
     </Pressable>
   );
 };
@@ -503,7 +535,13 @@ export const DispatchLinesTable = React.memo<{
     // The columns are drawn `space.xs` wider than the estimate, so an estimate a little short never cuts a figure
     // (it is never shrunk either), and the layout counts that margin, as the GRN table does.
     const kgWidth = numberColumnWidth(screen, KG_WIDTH, items.map(kgText));
-    const grnWidth = numberColumnWidth(screen, GRN_WIDTH, items.map(grnText));
+    // The two parts are measured without a floor, in the link's heavier weight, so nothing is cut.
+    const prefixWidth = numberColumnWidth(screen, 0, [], items.filter(hasReceived).map(grnPrefix));
+    const receivedWidth = numberColumnWidth(screen, 0, [], items.map(receivedText));
+    const grnWidth = Math.max(
+      numberColumnWidth(screen, GRN_WIDTH, [], items.filter(item => !hasReceived(item)).map(grnPrefix)),
+      prefixWidth + receivedWidth
+    );
     const qtyWidth = numberColumnWidth(screen, QTY_WIDTH, items.map(item => formatNumber(item.disp_qty)));
     const { stacked, qtyUnder } = dispatchLinesLayout(screen, kgWidth + space.xs, grnWidth + space.xs, qtyWidth + space.xs);
 
@@ -518,7 +556,9 @@ export const DispatchLinesTable = React.memo<{
                   id: 'grn',
                   header: translate('lists.card.colGrnReceived'),
                   meta: { width: grnWidth + space.xs },
-                  cell: ({ row }) => <GrnLineCell plain={table.primary} item={row.original} words={words} onViewGRN={onViewGRN} />,
+                  cell: ({ row }) => (
+                    <GrnLineCell plain={table.primary} item={row.original} words={words} parts={{ prefix: prefixWidth, received: receivedWidth }} onViewGRN={onViewGRN} />
+                  ),
                 }),
               ]),
           lineHelper.display({
@@ -555,7 +595,7 @@ export const DispatchLinesTable = React.memo<{
                     name
                   )}
                   {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
-                  {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} wrap onViewGRN={onViewGRN} /> : null}
+                  {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} onViewGRN={onViewGRN} /> : null}
                   {qtyUnder ? <Text style={table.number} numberOfLines={1}>{formatNumber(item.disp_qty)}</Text> : null}
                 </>
               );
@@ -581,7 +621,7 @@ export const DispatchLinesTable = React.memo<{
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, qtyWidth, table, styles, t, words, onViewGRN, ownerOf, items, isLineOpen, toggleLine]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, ownerOf, items, isLineOpen, toggleLine]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
     // The sub-section starts at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
