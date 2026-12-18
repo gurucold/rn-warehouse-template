@@ -253,7 +253,7 @@ const ViewDispatchesButton: React.FC<{
       testID={testID}
     >
       <Icon name="truck-fast-outline" size={iconSize.sm} color={t.brand.tint} />
-      <Text style={styles.viewDispatchesText}>{translate('grn.detailsTable.viewDispatches')}</Text>
+      <Text style={styles.viewDispatchesText}>{translate('common.view')}</Text>
     </Pressable>
   );
 };
@@ -393,14 +393,14 @@ const GRNLinesTable = memo<{
       rowActions={(row) => {
         const actions: { name: string; label: string }[] = [];
         if (dispatchesLink(row.original)) actions.push({ name: 'viewDispatches', label: translate('grn.detailsTable.viewDispatches') });
-        if (hasDetails(row.original)) {
+        if (lineOpens(row.original, linked)) {
           actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
         }
         return actions.length > 0 ? actions : undefined;
       }}
       onRowAction={(row, actionName) => {
         if (actionName === 'viewDispatches') dispatchesLink(row.original)?.();
-        if (actionName === 'toggleLine' && hasDetails(row.original)) onToggleLine(row.id);
+        if (actionName === 'toggleLine' && lineOpens(row.original, linked)) onToggleLine(row.id);
       }}
       rowOpenBox={(row) => isLineOpen(row.original, row.id)}
       // The details start at the Item column's left edge, after the row's padding inside the box.
