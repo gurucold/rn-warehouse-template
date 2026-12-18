@@ -1,18 +1,17 @@
 /**
- * The dispatch page's Items, GRNs and Invoices tables: rows, links only with an id,
- * expansion, totals, the invoice fallback, narrow and wide screens and large text.
+ * The dispatch page's Items and Invoices tables: rows, links only with an id,
+ * the Customer column, totals, the invoice fallback, narrow and wide screens and large text.
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { configure, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { BRANDS, getTokens, iconSize, space, touchTarget, type Mode } from '@/theme/tokens';
-import { OPEN_ACCENT, TABLE_OUTLINE, rowWidth } from '@/components/common/DetailTable';
+import { TABLE_OUTLINE, rowWidth } from '@/components/common/DetailTable';
 import { GRID_GAP, SORT_ROOM } from '@/components/common/SheetGrid';
 import { GRNItemsTab } from '@/components/grn-details/GRNItemsTab';
 import { withGestures } from '../../../tests/helpers/gestureRoot';
 import { DispatchItemsTab } from '../DispatchItemsTab';
-import { DispatchGRNsTab } from '../DispatchGRNsTab';
 import { DispatchInvoicesTab } from '../DispatchInvoicesTab';
 import type { DispatchItem, InvoiceTable } from '../dispatchDetailsModel';
 
@@ -117,7 +116,7 @@ describe('Items table', () => {
     expect(row('r2')).toBe('Basmati Rice|0161/60|5|B2|50');
     // No mark and no weight show a dash; no received quantity: the GRN number alone.
     expect(row('w')).toBe('Wheat|0161|40|–|–');
-    // The GRN date is on the GRNs tab, not here, and no line is joined with a "·" that could wrap.
+    // The GRN date is not shown here, and no line is joined with a "·" that could wrap.
     expect(textOf(byTestId('dispatch-items-table'))).not.toMatch(/15 Oct|·/);
   });
 
@@ -189,13 +188,6 @@ describe('Items table', () => {
     expect(byTestId('dispatch-item-row-g1').props.accessibilityLabel).toContain('4 bags dispatched');
     expect(byTestId('dispatch-items-total').props.accessibilityLabel).toContain('5 units dispatched');
     expect(textOf(byTestId('dispatch-items-table'))).not.toMatch(/box|bag|unit/i);
-  });
-
-  it('counts a GRN row of Box lots in boxes on the GRNs tab', async () => {
-    await render(<DispatchGRNsTab items={[item({ id: 'b1', packaging: 'Box', dispatch_quantity: 3 })]} />);
-    expect(byTestId('dispatch-grns-total').props.accessibilityLabel).toContain('3 boxes dispatched');
-    expect(byTestId('dispatch-grn-row-grn-161').props.accessibilityLabel).toContain('3 boxes dispatched');
-    expect(textOf(byTestId('dispatch-grns-table'))).toMatch(/Boxes dispatched/);
   });
 
   it('totals the bags, item lines and distinct source GRNs in the footer', async () => {
@@ -386,150 +378,82 @@ describe('Items table', () => {
   });
 });
 
-describe('GRNs table', () => {
-  it('summarises each source GRN in the order its lines came, collapsed when there are several', async () => {
-    await render(<DispatchGRNsTab items={[rice, older, wheat]} />);
-    const rows = screen.queryAllByTestId(/^dispatch-grn-row-/);
-    expect([...new Set(rows.map((n) => n.props.testID))]).toEqual(['dispatch-grn-row-grn-161', 'dispatch-grn-row-grn-159']);
+describe.each(BRANDS.flatMap((brand) => (['light', 'dark'] as Mode[]).map((mode) => [brand, mode] as const)))('Items table card, %s %s', (brand, mode) => {
+  it('draws the card outlined in parts, the list content having padding only', async () => {
+    mockTheme = { preference: mode, brand };
+    const t = getTokens(brand, mode);
+    await render(<DispatchItemsTab items={[older, rice]} />, withGestures);
 
-    expect(textOf(byTestId('dispatch-grn-row-grn-161'))).toBe('0161|15/10/26|2|65');
-    expect(textOf(byTestId('dispatch-grn-row-grn-159'))).toBe('0159|14/10/26|1|50');
-    expect(has('dispatch-grn-lines-grn-161')).toBe(false);
-    expect(has('dispatch-grn-lines-grn-159')).toBe(false);
-    expect(textOf(byTestId('dispatch-grns-total'))).toBe('Total|2 GRNs|3|115');
+    // The card is drawn in parts, so its end scrolls into view: the list content has padding only
+    // (Android leaves a content container's margins out of the scroll range).
+    const list = allHosts().find((n) => n.props.contentContainerStyle !== undefined)!;
+    const content = StyleSheet.flatten(list.props.contentContainerStyle as never) as Record<string, unknown>;
+    expect(content).toMatchObject({ paddingTop: expect.any(Number), paddingBottom: expect.any(Number) });
+    expect(content.marginTop ?? content.marginBottom ?? content.borderWidth).toBeUndefined();
+    const outlined = (n: Json) => styleOf(n).borderColor === t.table.outline;
+    const top = allHosts().find((n) => outlined(n) && styleOf(n).borderTopLeftRadius !== undefined)!;
+    expect(styleOf(top)).toMatchObject({ borderWidth: TABLE_OUTLINE, borderBottomWidth: 0 });
+    const bottom = allHosts().find((n) => outlined(n) && styleOf(n).borderBottomLeftRadius !== undefined)!;
+    expect(styleOf(bottom)).toMatchObject({ borderWidth: TABLE_OUTLINE, borderTopWidth: 0 });
+  });
+});
+
+// WH-623: whose goods each line holds, only on a dispatch with another customer's goods.
+describe('Items table, the Customer column', () => {
+  const own = item({ id: 'own', grn_customer_name: 'Example Traders' });
+  const other = item({ id: 'other', item_name: 'Wheat', grn_customer_name: 'Fictional Cold Stores and Sons', goods_of: 'Fictional Cold Stores and Sons' });
+  const unknown = item({ id: 'unknown', item_name: 'Sugar' });
+  const show = (items: DispatchItem[]) => render(<DispatchItemsTab items={items} />, withGestures);
+  const row = (id: string) => textOf(byTestId(`dispatch-item-row-${id}`)).replace(/\|◂\|▸$/, '');
+  const cell = (id: string, text: string) => within(byTestId(`dispatch-item-row-${id}`)).getByText(text);
+  const HEADING = 'dispatch-items-table-heading-customer';
+
+  it('is last, after Weight each: the customer on every row, on one line, a dash only when unknown', async () => {
+    await show([own, other, unknown]);
+
+    expect(row('own')).toBe('Basmati Rice|0161/100|25|PM|50|Example Traders');
+    expect(row('other')).toBe('Wheat|0161/100|25|PM|50|Fictional Cold Stores and Sons');
+    expect(row('unknown')).toBe('Sugar|0161/100|25|PM|50|–');
+    expect(cell('other', 'Fictional Cold Stores and Sons').props.numberOfLines).toBe(1);
+    // Nothing returns under the item name, and no "Goods of" words are drawn.
+    expect(textOf(byTestId('dispatch-items-table'))).not.toMatch(/goods of/i);
   });
 
-  it('starts expanded when there is one source GRN, with Item / Mark / Bags dispatched lines', async () => {
-    await render(<DispatchGRNsTab items={[rice, wheat]} />);
+  it('has an icon heading spoken "Goods of", with no sorting', async () => {
+    await show([own, other]);
 
-    const lines = byTestId('dispatch-grn-lines-grn-161');
-    expect(textOf(lines)).toBe('Item|Mark|Bags dispatched|Basmati Rice|50 kg each|PM|25|Wheat|—|40');
-    expect(byTestId('dispatch-grn-row-grn-161')).toBeExpanded();
+    expect(iconsIn(hostById(HEADING)).map((i) => i.name)).toEqual(['account-outline']);
+    expect(byTestId(HEADING)).toHaveProp('accessibilityLabel', 'Goods of');
+    expect(has('dispatch-items-table-sort-customer')).toBe(false);
   });
 
-  describe.each(BRANDS.flatMap((brand) => (['light', 'dark'] as Mode[]).map((mode) => [brand, mode] as const)))('%s %s', (brand, mode) => {
-    it('draws the card outlined and an open row with its lines as one panel with an accent bar', async () => {
-      mockTheme = { preference: mode, brand };
-      const t = getTokens(brand, mode);
-      await render(<DispatchGRNsTab items={[older, rice]} />);
-      // The nearest drawn view around a row: the panel when the row is open.
-      const panelOf = (id: string) => (StyleSheet.flatten(byTestId(id).parent?.props.style) ?? {}) as Record<string, unknown>;
-      const chevronOf = (id: string) => iconsIn(hostById(id))[0];
-      const flat = styleOf;
+  it('is empty in the Total row', async () => {
+    await show([own, other]);
 
-      // The card is drawn in parts, so its end scrolls into view: the list content has padding only
-      // (Android leaves a content container's margins out of the scroll range).
-      const list = allHosts().find((n) => n.props.contentContainerStyle !== undefined)!;
-      const content = StyleSheet.flatten(list.props.contentContainerStyle as never) as Record<string, unknown>;
-      expect(content).toMatchObject({ paddingTop: expect.any(Number), paddingBottom: expect.any(Number) });
-      expect(content.marginTop ?? content.marginBottom ?? content.borderWidth).toBeUndefined();
-      const outlined = (n: Json) => flat(n).borderColor === t.table.outline;
-      const top = allHosts().find((n) => outlined(n) && flat(n).borderTopLeftRadius !== undefined)!;
-      expect(flat(top)).toMatchObject({ borderWidth: TABLE_OUTLINE, borderBottomWidth: 0 });
-      const bottom = allHosts().find((n) => outlined(n) && flat(n).borderBottomLeftRadius !== undefined)!;
-      expect(flat(bottom)).toMatchObject({ borderWidth: TABLE_OUTLINE, borderTopWidth: 0 });
-      // A closed row carries the card's sides and no panel.
-      expect(panelOf('dispatch-grn-row-grn-159')).toMatchObject({ borderLeftWidth: TABLE_OUTLINE, borderRightWidth: TABLE_OUTLINE, borderColor: t.table.outline });
-      expect(panelOf('dispatch-grn-row-grn-159').backgroundColor).toBeUndefined();
-      expect(chevronOf('dispatch-grn-row-grn-159')).toMatchObject({ name: 'chevron-right', color: t.icon.secondary });
-
-      await press('dispatch-grn-row-grn-159');
-      expect(panelOf('dispatch-grn-row-grn-159')).toMatchObject({
-        backgroundColor: t.table.insetFill,
-        borderLeftWidth: TABLE_OUTLINE,
-        borderBottomColor: t.table.separator,
-      });
-      // The bar is its own view laid over the panel's start (as a 3 dp border it drew as two lines).
-      const bar = allHosts().filter((n) => n.props.testID === 'table-open-bar');
-      expect(bar).toHaveLength(1);
-      expect(flat(bar[0])).toMatchObject({ position: 'absolute', left: 0, top: 0, bottom: 0, width: OPEN_ACCENT, backgroundColor: t.table.accent });
-      expect(chevronOf('dispatch-grn-row-grn-159')).toMatchObject({ name: 'chevron-down', color: t.table.accent });
-      // The lines are a small table of their own: rows on the card colour, a heading on the heading fill.
-      const lines = hostById('dispatch-grn-lines-grn-159');
-      const nested = hostsIn(lines).find((n) => flat(n).borderColor === t.table.outline)!;
-      expect(flat(nested)).toMatchObject({ backgroundColor: t.surface.card, borderWidth: TABLE_OUTLINE });
-      expect(hostsIn(nested).filter((n) => flat(n).backgroundColor === t.table.headerFill).length).toBeGreaterThan(0);
-      expect(panelOf('dispatch-grn-row-grn-161').backgroundColor).toBeUndefined();
-    });
+    expect(textOf(byTestId('dispatch-items-total'))).toBe('Total|1 GRN|50');
   });
 
-  it('expands and collapses a row on tap and opens the GRN only from View GRN', async () => {
-    const onViewGRN = jest.fn();
-    await render(<DispatchGRNsTab items={[older, rice]} onViewGRN={onViewGRN} />);
+  it('is as wide as its widest name and takes the space at the end from Weight each', async () => {
+    await show([own, other]);
+    const widths: Record<string, number> = { 'Example Traders': 110, 'Fictional Cold Stores and Sons': 230, '50': 29 };
+    for (const [text, width] of Object.entries(widths)) {
+      for (const node of within(byTestId('dispatch-items-table-heading')).queryAllByText(text)) {
+        await fireEvent(node.parent!, 'layout', { nativeEvent: { layout: { width } } });
+      }
+    }
 
-    await press('dispatch-grn-row-grn-159');
-    expect(onViewGRN).not.toHaveBeenCalled();
-    expect(has('dispatch-grn-lines-grn-159')).toBe(true);
-    await press('dispatch-grn-view-grn-159');
-    expect(onViewGRN).toHaveBeenCalledWith('grn-159');
-    await press('dispatch-grn-row-grn-159');
-    expect(has('dispatch-grn-lines-grn-159')).toBe(false);
+    expect(columnWidth(cell('own', 'Example Traders'))).toBe(230 + GRID_GAP + space.md);
+    expect(columnWidth(cell('own', '50'))).toBe(29 + GRID_GAP);
   });
 
-  it('names the GRN on its View button: "View GRN 0159", and in Gujarati', async () => {
-    await render(<DispatchGRNsTab items={[older, rice]} onViewGRN={jest.fn()} />);
-    await press('dispatch-grn-row-grn-159');
-    expect(within(byTestId('dispatch-grn-view-grn-159')).getByText('View GRN 0159')).toBeOnTheScreen();
-    await screen.unmount();
+  it('is not there when no line holds another customer\'s goods, the rows and labels as without it', async () => {
+    await show([own, item({ id: 'second', grn_customer_name: 'Example Traders' })]);
 
-    setLanguage('gu');
-    await render(<DispatchGRNsTab items={[older, rice]} onViewGRN={jest.fn()} />);
-    await press('dispatch-grn-row-grn-159');
-    expect(within(byTestId('dispatch-grn-view-grn-159')).getByText('આવક પાવતી 0159 જુઓ')).toBeOnTheScreen();
-  });
-
-  it('keeps lines without a GRN id apart and offers no View GRN for them', async () => {
-    const a = item({ id: 'a', grn_id: null, grn_no: '0161', grn_date: null });
-    const b = item({ id: 'b', grn_id: null, grn_no: '0161', grn_date: null });
-    await render(<DispatchGRNsTab items={[a, b]} onViewGRN={jest.fn()} />);
-
-    expect(has('dispatch-grn-row-line:a')).toBe(true);
-    expect(has('dispatch-grn-row-line:b')).toBe(true);
-    await press('dispatch-grn-row-line:a');
-    expect(has('dispatch-grn-view-line:a')).toBe(false);
-    expect(textOf(byTestId('dispatch-grn-row-line:a'))).toBe('0161|—|1|25');
-  });
-
-  it('omits View GRN when can_open_grn is false, while keeping it for true and omitted (WH-551)', async () => {
-    const onViewGRN = jest.fn();
-    const closed = item({ id: 'c1', grn_id: 'grn-closed', grn_no: '0160', can_open_grn: false });
-    const openTrue = item({ id: 'o1', grn_id: 'grn-open', grn_no: '0161', can_open_grn: true });
-    const legacy = item({ id: 'l1', grn_id: 'grn-legacy', grn_no: '0162' });
-    await render(<DispatchGRNsTab items={[closed, openTrue, legacy]} onViewGRN={onViewGRN} />);
-
-    await press('dispatch-grn-row-grn-closed');
-    expect(has('dispatch-grn-lines-grn-closed')).toBe(true);
-    expect(has('dispatch-grn-view-grn-closed')).toBe(false);
-    expect(screen.queryByRole('button', { name: 'View GRN 0160' })).not.toBeOnTheScreen();
-
-    await press('dispatch-grn-row-grn-open');
-    expect(has('dispatch-grn-view-grn-open')).toBe(true);
-    await press('dispatch-grn-view-grn-open');
-    expect(onViewGRN).toHaveBeenLastCalledWith('grn-open');
-
-    await press('dispatch-grn-row-grn-legacy');
-    expect(has('dispatch-grn-view-grn-legacy')).toBe(true);
-    await press('dispatch-grn-view-grn-legacy');
-    expect(onViewGRN).toHaveBeenLastCalledWith('grn-legacy');
-  });
-
-  it('counts two lots of one item as two item lines', async () => {
-    await render(<DispatchGRNsTab items={[rice, item({ id: 'r2', package_mark: 'B2', dispatch_quantity: 5 })]} />);
-    expect(textOf(byTestId('dispatch-grn-row-grn-161'))).toBe('0161|15/10/26|2|30');
-    expect(byTestId('dispatch-grn-row-grn-161').props.accessibilityLabel).toBe('GRN 0161, 15 Oct 2026, 2 item lines, 30 bags dispatched');
-  });
-
-  it('puts the line count and the mark under the first column at large text', async () => {
-    mockFontScale = 2;
-    await render(<DispatchGRNsTab items={[rice]} />);
-
-    expect(textOf(byTestId('dispatch-grn-row-grn-161'))).toBe('0161|15/10/26|1 item line|25');
-    expect(textOf(byTestId('dispatch-grn-lines-grn-161'))).toBe('Item|Bags dispatched|Basmati Rice|PM · 50 kg each|25');
-  });
-
-  it('keeps the empty state', async () => {
-    await render(<DispatchGRNsTab items={[]} />);
-    expect(textOf()).toBe('No GRNs for this dispatch|GRNs whose items are in this dispatch appear here.');
+    expect(has(HEADING)).toBe(false);
+    expect(row('own')).toBe('Basmati Rice|0161/100|25|PM|50');
+    expect(byTestId('dispatch-item-row-own').props.accessibilityLabel).toBe(
+      'Basmati Rice, 50 kg each, from GRN 0161, Received 100 bags, Mark PM, 25 bags dispatched'
+    );
   });
 });
 
@@ -722,41 +646,5 @@ describe('Invoices table, sorting', () => {
     expect(has('dispatch-invoices-table-sort-total')).toBe(false);
     await press('dispatch-invoices-table-sort-invoice');
     expect(rowIds('dispatch-invoice-row-')).toEqual(['number:97:1', 'number:241:0']);
-  });
-});
-
-// WH-485: an open source GRN stays open when the dispatch's lines are read again.
-describe('GRNs table keeps its open rows when the lines are read again (WH-485)', () => {
-  const again = (items: DispatchItem[]) => screen.rerender(<DispatchGRNsTab items={items.map((i) => ({ ...i }))} />);
-
-  it('the one source GRN stays open', async () => {
-    await render(<DispatchGRNsTab items={[rice, wheat]} />);
-    await again([rice, wheat]);
-    expect(has('dispatch-grn-lines-grn-161')).toBe(true);
-  });
-
-  it('a GRN the person opened among several stays open, and the others stay shut', async () => {
-    await render(<DispatchGRNsTab items={[rice, older]} />);
-    await press('dispatch-grn-row-grn-159');
-    await again([rice, older, wheat]);
-    expect(has('dispatch-grn-lines-grn-159')).toBe(true);
-    expect(has('dispatch-grn-lines-grn-161')).toBe(false);
-  });
-
-  it('a GRN the person shut stays shut, also when a second GRN comes and goes', async () => {
-    await render(<DispatchGRNsTab items={[rice]} />);
-    await press('dispatch-grn-row-grn-161');
-    await again([rice]);
-    expect(has('dispatch-grn-lines-grn-161')).toBe(false);
-    await again([rice, older]);
-    await again([rice]);
-    expect(has('dispatch-grn-lines-grn-161')).toBe(false);
-  });
-
-  it('when one GRN becomes two, the first stays open and the new one is shut', async () => {
-    await render(<DispatchGRNsTab items={[rice]} />);
-    await again([rice, older]);
-    expect(has('dispatch-grn-lines-grn-161')).toBe(true);
-    expect(has('dispatch-grn-lines-grn-159')).toBe(false);
   });
 });

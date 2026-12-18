@@ -1,11 +1,10 @@
 /**
- * The rows behind the dispatch page's Items, GRNs and Invoices tables (dispatchDetailsModel).
+ * The rows behind the dispatch page's Items and Invoices tables (dispatchDetailsModel).
  * The lines have the shape get_dispatch_details sends (checked against the live function).
  */
 import { MIXED_PACKAGING } from '@/utils/packagingWord';
 import {
   buildInvoiceTable,
-  groupBySourceGrn,
   itemTotals,
   mapDispatchItems,
 } from '../dispatchDetailsModel';
@@ -118,73 +117,50 @@ describe('mapDispatchItems', () => {
   });
 });
 
-describe('groupBySourceGrn', () => {
-  const items = mapDispatchItems(
-    [
-      line({ id: 'w', qty: 40, itemName: 'Wheat' }),
-      line({ id: 'old', qty: 50, grn: { id: 'grn-159', gr_no: '0159', date: '2026-10-14' } }),
-      line({ id: 'r', qty: 25 }),
-    ],
-    'Unknown Item'
-  );
+describe('mapDispatchItems, whose goods a line holds (WH-623)', () => {
+  const DISPATCH = 'cust-dispatch';
+  const held = (id: string, customer: { customer_id?: string; customer_name?: string }) =>
+    line({ id, grn: { id: `g-${id}`, gr_no: '0161', date: '2026-10-15', ...customer } as Over['grn'] });
+  const map = (lines: RpcDispatchItemDetails[]) => mapDispatchItems(lines, 'Unknown Item', DISPATCH, 'Example Traders');
 
-  it('groups by GRN id in the order the lines came, with item lines and bags of this dispatch', () => {
-    const groups = groupBySourceGrn(items);
-
-    expect(groups.map((g) => [g.key, g.grn_no, g.lines.length, g.bags])).toEqual([
-      ['grn-161', '0161', 2, 65],
-      ['grn-159', '0159', 1, 50],
+  it('names the GRN\'s customer on every line, goods_of only on another customer\'s', () => {
+    const [own, other] = map([
+      held('own', { customer_id: DISPATCH, customer_name: 'Example Traders' }),
+      held('other', { customer_id: 'cust-other', customer_name: 'Fictional Stores' }),
     ]);
-    // Lines keep their ids (the rendering keys) and their order within a GRN.
-    expect(groups[0].lines.map((l) => l.id)).toEqual(['w', 'r']);
+
+    expect(own.grn_customer_name).toBe('Example Traders');
+    expect('goods_of' in own).toBe(false);
+    expect(other).toMatchObject({ grn_customer_name: 'Fictional Stores', goods_of: 'Fictional Stores' });
   });
 
-  it('never merges two GRNs that share a number but not an id', () => {
-    const groups = groupBySourceGrn(
-      mapDispatchItems(
-        [line({ id: 'a', grn: { id: 'g-1', gr_no: '0161', date: '2026-10-15' } }), line({ id: 'b', grn: { id: 'g-2', gr_no: '0161', date: '2026-10-15' } })],
-        'Unknown Item'
-      )
-    );
-    expect(groups.map((g) => g.key).sort()).toEqual(['g-1', 'g-2']);
-  });
-
-  it('puts each line without a GRN id in a group of its own, never with another', () => {
-    const groups = groupBySourceGrn(
-      mapDispatchItems(
-        [line({ id: 'a', grn: { id: null, gr_no: '0161', date: null }, topGrnId: null }), line({ id: 'b', grn: { id: null, gr_no: '0161', date: null }, topGrnId: null })],
-        'Unknown Item'
-      )
-    );
-    expect(groups.map((g) => [g.key, g.grn_id, g.lines.length])).toEqual([
-      ['line:a', null, 1],
-      ['line:b', null, 1],
+  it('takes the dispatch customer\'s name only for a line whose GRN is that customer\'s and sends no name', () => {
+    const [own, other, unknown] = map([
+      held('own', { customer_id: DISPATCH }),
+      held('other', { customer_id: 'cust-other' }),
+      held('unknown', {}),
     ]);
-  });
 
-  it('preserves can_open_grn (false overrides true/omitted, true stays true, omitted stays undefined)', () => {
-    const groups = groupBySourceGrn(
-      mapDispatchItems(
-        [
-          line({ id: 'a1', grn: { id: 'g-closed', gr_no: '0001', date: '2026-10-15', can_open: true } }),
-          line({ id: 'a2', grn: { id: 'g-closed', gr_no: '0001', date: '2026-10-15', can_open: false } }),
-          line({ id: 'b1', grn: { id: 'g-open', gr_no: '0002', date: '2026-10-15', can_open: true } }),
-          line({ id: 'b2', grn: { id: 'g-open', gr_no: '0002', date: '2026-10-15' } }),
-          line({ id: 'c1', grn: { id: 'g-legacy', gr_no: '0003', date: '2026-10-15' } }),
-        ],
-        'Unknown Item'
-      )
-    );
-    expect(groups.map((g) => [g.key, g.can_open_grn])).toEqual([
-      ['g-closed', false],
-      ['g-open', true],
-      ['g-legacy', undefined],
-    ]);
-    expect('can_open_grn' in groups[2]).toBe(false);
+    expect(own.grn_customer_name).toBe('Example Traders');
+    expect('grn_customer_name' in other).toBe(false);
+    expect('grn_customer_name' in unknown).toBe(false);
   });
 });
 
 describe('itemTotals', () => {
+  it('counts two GRNs that share a number but not an id, and each line without an id', () => {
+    const items = mapDispatchItems(
+      [
+        line({ id: 'a', grn: { id: 'g-1', gr_no: '0161', date: '2026-10-15' } }),
+        line({ id: 'b', grn: { id: 'g-2', gr_no: '0161', date: '2026-10-15' } }),
+        line({ id: 'c', grn: { id: null, gr_no: '0161', date: null }, topGrnId: null }),
+        line({ id: 'd', grn: { id: null, gr_no: '0161', date: null }, topGrnId: null }),
+      ],
+      'Unknown Item'
+    );
+    expect(itemTotals(items).grns).toBe(4);
+  });
+
   it('adds the bags and counts lines and distinct source GRNs (a line without an id on its own)', () => {
     const items = mapDispatchItems(
       [

@@ -104,7 +104,7 @@ const documents = {
 const askName = { grn: 'get_grn_details', dispatch: 'get_dispatch_details', invoice: 'get_invoice_data' } as const;
 const tabNames = {
   grn: ['Overview', 'Items', 'Dispatches', 'Images', 'Invoices'],
-  dispatch: ['Overview', 'Items', 'GRNs', 'Images', 'Invoices'],
+  dispatch: ['Overview', 'Items', 'Images', 'Invoices'],
   invoice: ['Overview', 'Line items', 'Breakdown', 'Payments'],
 } as const;
 const Screens = { grn: GRNDetailScreen, dispatch: DispatchDetailScreen, invoice: InvoiceDetailScreen } as const;

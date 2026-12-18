@@ -8,7 +8,6 @@ import { render, screen, within } from '@testing-library/react-native';
 import { withGestures } from '../../tests/helpers/gestureRoot';
 import { BRANDS, getTokens, type Mode } from '@/theme/tokens';
 import { DispatchHeroHeader } from '@/components/dispatch-details/DispatchHeroHeader';
-import { DispatchGRNsTab } from '@/components/dispatch-details/DispatchGRNsTab';
 import { DispatchItemsTab } from '@/components/dispatch-details/DispatchItemsTab';
 import { DispatchInvoicesTab } from '@/components/dispatch-details/DispatchInvoicesTab';
 
@@ -85,17 +84,13 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     expect(screen.queryByRole('header')).not.toBeOnTheScreen();
   });
 
-  it('renders the three tables as token cards on background.base, with the link in brand.tint', async () => {
+  it('renders the two tables as token cards on background.base, with the link in brand.tint', async () => {
     await renderIn(brand, mode, <DispatchItemsTab items={[item]} onViewGRN={jest.fn()} />);
     expect(backgrounds()).toEqual(expect.arrayContaining([t.background.base, t.surface.card]));
     expect(backgrounds()).not.toContain(t.brand.fill);
     // The row's own GRN number: the column's measuring text holds the same words.
     const grn = within(screen.getByTestId('dispatch-item-grn-i1', { includeHiddenElements: true })).getByText('311/10', { includeHiddenElements: true });
     expect(StyleSheet.flatten(grn.props.style).color).toBe(t.brand.tint);
-
-    await renderIn(brand, mode, <DispatchGRNsTab items={[item]} onViewGRN={jest.fn()} />);
-    expect(backgrounds()).toEqual(expect.arrayContaining([t.background.base, t.surface.card]));
-    expect(backgrounds()).not.toContain(t.brand.fill);
 
     await renderIn(
       brand,
@@ -107,7 +102,7 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     expect(backgrounds()).toEqual(expect.arrayContaining([t.background.base, t.surface.card]));
     expect(backgrounds()).not.toContain(t.brand.fill);
 
-    await renderIn(brand, mode, <DispatchGRNsTab items={[]} />);
-    expect(screen.getByText('No GRNs for this dispatch')).toBeOnTheScreen();
+    await renderIn(brand, mode, <DispatchItemsTab items={[]} />);
+    expect(screen.getByText('No items in this dispatch')).toBeOnTheScreen();
   });
 });

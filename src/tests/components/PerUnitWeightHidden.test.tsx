@@ -8,7 +8,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { render, screen, userEvent } from '@testing-library/react-native';
 import { GRNItemsTab, type GRNItem } from '@/components/grn-details/GRNItemsTab';
 import { DispatchItemsTab } from '@/components/dispatch-details/DispatchItemsTab';
-import { DispatchGRNsTab } from '@/components/dispatch-details/DispatchGRNsTab';
 import { mapDispatchItems } from '@/components/dispatch-details/dispatchDetailsModel';
 import { InvoiceLineItemsTab, type InvoiceLineItem } from '@/components/invoice-details/InvoiceLineItemsTab';
 import { distinctWeights } from '@/features/invoice/utils/groupInvoiceItems';
@@ -68,7 +67,6 @@ const screens: [string, (flag: Flag) => React.ReactElement, RegExp][] = [
   ['GRN details Items tab', (flag) => <GestureHandlerRootView><GRNItemsTab items={[GRN_LINE(flag)]} /></GestureHandlerRootView>, /^1 kg$/],
   // WH-621: a sideways spreadsheet; the Weight each column holds the number alone, at least two digits.
   ['dispatch details Items tab', (flag) => <GestureHandlerRootView><DispatchItemsTab items={[DISPATCH_LINE(flag)]} /></GestureHandlerRootView>, /^01$/],
-  ['dispatch details GRNs tab', (flag) => <DispatchGRNsTab items={[DISPATCH_LINE(flag)]} />, /^1 kg each$/],
   ['invoice line items', (flag) => <GestureHandlerRootView><InvoiceLineItemsTab items={INVOICE_LINE(flag)} /></GestureHandlerRootView>, /^PT · 1 kg each$/],
   ['dispatch lines table', (flag) => <LinesTable flag={flag} />, /^ · 1 kg$/],
   ['order line', (flag) => <OrderItemCard item={ORDER_LINE(flag)} onQuantityChange={jest.fn()} onRemove={jest.fn()} />, /^1 kg each$/],

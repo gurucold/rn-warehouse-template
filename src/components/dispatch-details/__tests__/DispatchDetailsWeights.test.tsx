@@ -1,17 +1,15 @@
 /**
  * Weights on the page of a saved dispatch (phone review 2026-10-14, UX-06).
  *
- * The Items and GRNs tables show the weight a lot stores, the weight of one bag.
- * "50 kg" beside "4 bags" read like the weight of the line; the GRNs table writes
- * "50 kg each" under the item. The Items table (WH-621) has a Weight each column
- * with the number alone and says "50 kg each" aloud. A lot without a weight shows
- * no weight (it used to read "0 kg").
+ * The Items table shows the weight a lot stores, the weight of one bag. "50 kg"
+ * beside "4 bags" read like the weight of the line, so the table (WH-621) has a
+ * Weight each column with the number alone and says "50 kg each" aloud. A lot
+ * without a weight shows no weight (it used to read "0 kg").
  */
 import React from 'react';
 import { render, screen, within } from '@testing-library/react-native';
 import { setLanguage } from '@/i18n';
 import { DispatchItemsTab } from '@/components/dispatch-details/DispatchItemsTab';
-import { DispatchGRNsTab } from '@/components/dispatch-details/DispatchGRNsTab';
 import { withGestures } from '../../../tests/helpers/gestureRoot';
 
 jest.mock('@/store/hooks', () => ({
@@ -99,41 +97,6 @@ describe('Items table', () => {
 
     // The line's own Mark and Weight each cells.
     expect(within(screen.getByTestId('dispatch-item-row-line-1')).getAllByText('–')).toHaveLength(2);
-    expect(texts().some((text) => /kg/i.test(text))).toBe(false);
-    expect(texts()).not.toContain('');
-    expect(looseText()).toEqual([]);
-  });
-});
-
-describe.each([
-  // One source GRN starts expanded.
-  ['GRNs table', (weight: Weight, over?: Parameters<typeof item>[1]) => render(<DispatchGRNsTab items={[item(weight, over)]} />)],
-])('%s', (_name, show) => {
-  it('writes the weight of one bag as "50 kg each" under the item', async () => {
-    await show(50);
-
-    expect(texts()).toContain('50 kg each');
-    expect(texts()).not.toContain('50 kg');
-  });
-
-  it('writes it as દરેક ૫૦ કિલો in Gujarati', async () => {
-    setLanguage('gu');
-    await show(50);
-
-    expect(texts().some((text) => text.includes('દરેક ૫૦ કિલો'))).toBe(true);
-  });
-
-  it.each([[0], [null], [undefined]])('shows no weight for a lot without a weight (%s); the mark stays', async (weight) => {
-    await show(weight);
-
-    expect(texts().some((text) => /kg/i.test(text))).toBe(false);
-    expect(texts()).toContain('PM');
-    expect(looseText()).toEqual([]);
-  });
-
-  it.each([[0], [null]])('draws no empty line under the item when a weight of %s was the only detail', async (weight) => {
-    await show(weight, { package_mark: '' });
-
     expect(texts().some((text) => /kg/i.test(text))).toBe(false);
     expect(texts()).not.toContain('');
     expect(looseText()).toEqual([]);
