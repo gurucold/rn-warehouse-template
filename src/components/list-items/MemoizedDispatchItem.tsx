@@ -15,7 +15,7 @@ import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-na
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
-import { formatPackages, packagingWord, packingUnlessMarked, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packagingWord, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
@@ -253,16 +253,16 @@ const makeStyles = (t: ThemeTokens) => ({
   stackedGrn: {
     marginTop: space.xxs,
   },
-  // GRN/Received in its own column: the GRN number from the left, the received number from the right, so the numbers line up.
+  // GRN/Received in its own column: the GRN number from the left, a dash, the received number from the right, so the numbers line up.
   grnParts: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
-    columnGap: space.sm,
+    columnGap: space.xs,
   },
   grnPart: {
     fontVariant: ['tabular-nums' as const],
   },
-  // Secondary colour and regular weight tell the received number from the GRN number; no slash.
+  // Secondary colour and regular weight tell the dash and the received number from the GRN number.
   grnReceived: {
     color: t.text.secondary,
     textAlign: 'right' as const,
@@ -275,6 +275,15 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   nameText: {
     flexShrink: 1,
+  },
+  // The packing after the name (13.7): the name's size in secondary colour. On a closed line it stays whole up to half
+  // of the Item column, and the name is cut first.
+  packingText: {
+    color: t.text.secondary,
+  },
+  packingBeside: {
+    flexShrink: 0,
+    maxWidth: '50%' as const,
   },
   // Name and "Goods of": a 44 dp target (touchTarget) with the row's own padding counted in through the hit slop.
   itemTarget: {
@@ -292,7 +301,7 @@ const makeStyles = (t: ThemeTokens) => ({
   openLineTarget: {
     minHeight: 0,
   },
-  // Mark, rack and packing under a row, from the item name's left edge to the row's end; a pair that does not fit goes whole to the next line.
+  // Mark and rack under a row, from the item name's left edge to the row's end; a pair that does not fit goes whole to the next line.
   subSection: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
@@ -394,17 +403,18 @@ const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weig
 const hasReceived = (item: DispatchLine) => item.grn_qty !== null && item.grn_qty !== undefined;
 /** What was received, as the column shows it; nothing when the backend sent no received quantity. */
 const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
-/** "/5": under the item there is no heading to say which number is which, so the slash stays there. */
-const slashReceivedText = (item: DispatchLine) => (hasReceived(item) ? `/${receivedText(item)}` : '');
+/** " - 5" under the item, as the column reads; the number and its dash do not break apart. */
+const dashReceivedText = (item: DispatchLine) => (hasReceived(item) ? `\u00a0- ${receivedText(item)}` : '');
 
-/** The widths of the two parts of a card's GRN/Received column. */
+/** The widths of the three parts of a card's GRN/Received column: the GRN number, the dash, the received number. */
 interface GrnParts {
   prefix: number;
+  dash: number;
   received: number;
 }
 
 /**
- * The GRN text. In its own column (`parts`) it is two parts on one line, the GRN number and the received number right-aligned;
+ * The GRN text. In its own column (`parts`) it is three parts on one line, the GRN number, a dash and the received number right-aligned;
  * under the item it is one text allowed to wrap, because that column is not sized for it and "WMWM8881/9,999" would
  * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
 const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.ComponentProps<typeof Text>['style']; parts?: GrnParts }> = ({ item, words, style, parts }) => {
@@ -414,7 +424,7 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.
   if (!parts) {
     return (
       <Text style={style}>
-        {number ? <>{number}{slashReceivedText(item)}</> : `${item.gr_no ?? ''}${slashReceivedText(item)}`}
+        {number ? <>{number}{dashReceivedText(item)}</> : `${item.gr_no ?? ''}${dashReceivedText(item)}`}
       </Text>
     );
   }
@@ -424,9 +434,13 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.
         {number ?? item.gr_no ?? ''}
       </Text>
       {hasReceived(item) ? (
-        <Text style={[table.primary, styles.grnPart, styles.grnReceived, { minWidth: parts.received }]} numberOfLines={1}>
-          {receivedText(item)}
-        </Text>
+        <>
+          {/* After the card's widest GRN number, so the dashes line up and never read as a minus sign. */}
+          <Text style={[table.primary, styles.grnReceived, { minWidth: parts.dash }]} numberOfLines={1}>-</Text>
+          <Text style={[table.primary, styles.grnPart, styles.grnReceived, { minWidth: parts.received }]} numberOfLines={1}>
+            {receivedText(item)}
+          </Text>
+        </>
       ) : null}
     </View>
   );
@@ -467,7 +481,7 @@ const GrnLineCell: React.FC<{
 /** What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one. */
 function lineLabel(item: DispatchLine, owner: string | null): string {
   const goodsOf = owner ? translate('dispatch.items.goodsOfSpoken', { owner }) : null;
-  const itemWithMark = [item.item_name, goodsOf, item.package_mark].filter(Boolean).join(', ');
+  const itemWithMark = [item.item_name, linePacking(item), goodsOf, item.package_mark].filter(Boolean).join(', ');
   const weightEach = formatWeightEach(kgEachOf(item));
   return weightEach === null
     ? translate(item.rack ? 'dispatch.listRow.noWeightRack' : 'dispatch.listRow.noWeight', {
@@ -519,19 +533,17 @@ function visibleStart(screen: TableLayout, text: string, width: number): string 
 /** The line's packing word when it is not the ordinary bag (a blank packing is a bag): the word for one piece, "Katta", "Box". */
 const linePacking = (item: DispatchLine) => (packagingWord(item.packaging) === 'bag' ? null : packLabel(1, item.packaging));
 
-/** The details of an open line, only the ones present. The packing is left out when the mark already says it. */
+/** The details of an open line, only the ones present; the packing stands after the item name, not here. */
 function lineDetails(item: DispatchLine) {
   const mark = item.package_mark;
-  const packing = packingUnlessMarked(item.packaging, mark);
   return [
-    mark ? { id: 'mark', icon: 'tag-text-outline' as const, text: mark, searched: true } : null,
-    item.rack ? { id: 'rack', icon: 'view-grid-outline' as const, text: item.rack, searched: true } : null,
-    packing !== null ? { id: 'packing', icon: 'package-variant' as const, text: packing, searched: false } : null,
+    mark ? { id: 'mark', icon: 'tag-text-outline' as const, text: mark } : null,
+    item.rack ? { id: 'rack', icon: 'view-grid-outline' as const, text: item.rack } : null,
   ].filter(detail => detail !== null);
 }
 
-/** Whether a line has a mark, a rack or such a packing word to show in its sub-section. */
-const hasSubSection = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack) || linePacking(item) !== null;
+/** Whether a line has a mark or a rack to show in its sub-section. */
+const hasSubSection = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack);
 
 export const DispatchLinesTable = React.memo<{
   items: DispatchLine[];
@@ -575,12 +587,13 @@ export const DispatchLinesTable = React.memo<{
     // Each column is as wide as its own text, so the item gets the rest of the row. Kg each: its figures or its
     // heading icon, which does not grow with the text.
     const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
-    // GRN/Received: the widest GRN number (measured in the link's heavier weight), one gap, the widest received number.
+    // GRN/Received: the widest GRN number (measured in the link's heavier weight), the dash with a gap on each side, the widest received number.
     const prefixWidth = numberColumnWidth(screen, 0, [], items.map(item => item.gr_no ?? ''));
     const receivedWidth = numberColumnWidth(screen, 0, items.map(receivedText));
+    const dashWidth = numberColumnWidth(screen, 0, ['-']);
     const grnWidth = Math.max(
       numberColumnWidth(screen, GRN_WIDTH, []),
-      prefixWidth + (items.some(hasReceived) ? space.sm + receivedWidth : 0)
+      prefixWidth + (items.some(hasReceived) ? space.xs + dashWidth + space.xs + receivedWidth : 0)
     );
     // The quantity column is drawn `space.xs` wider than the estimate, so a figure is never cut.
     const qtyWidth = numberColumnWidth(screen, QTY_WIDTH, items.map(item => formatNumber(item.disp_qty)));
@@ -588,27 +601,33 @@ export const DispatchLinesTable = React.memo<{
     // What is left for the item name when the other three columns are drawn, each with its gap.
     const itemWidth = nestedRowWidth(screen) - kgWidth - grnWidth - (qtyWidth + space.xs) - 3 * space.sm;
 
-    // Whether a closed line cuts the item name (estimated on the wide side, so a doubtful name gets the chevron),
-    // and whether a searched word is in the part that is cut off. Under the item the name wraps in full.
-    const nameCut = useCallback(
+    // Whether a closed line cuts the item name or the packing (estimated on the wide side, so a doubtful line gets the
+    // chevron), and whether a searched word is in the part of the name that is cut off. The packing takes its width
+    // from the name, up to half of the column. Under the item both wrap in full.
+    const lineCut = useCallback(
       (item: DispatchLine) => {
+        if (stacked) return { cut: false, hiddenMatch: false };
         const name = item.item_name ?? '';
-        const room = itemWidth - (hasSubSection(item) ? iconSize.sm + space.xs : 0);
-        const cut = !stacked && numberColumnWidth(screen, 0, [name]) > room;
-        if (!cut) return { cut, hiddenMatch: false };
-        const shown = visibleStart(screen, name, itemWidth - iconSize.sm - space.xs);
-        return { cut, hiddenMatch: words.some(word => matchesAnyWord(name, [word]) && !matchesAnyWord(shown, [word])) };
+        const packing = linePacking(item);
+        const packingWidth = packing === null ? 0 : numberColumnWidth(screen, 0, [packing]);
+        const packingCut = packingWidth > itemWidth / 2;
+        const nameRoom = itemWidth - (packing === null ? 0 : Math.min(packingWidth, itemWidth / 2) + space.xs);
+        const chevron = iconSize.sm + space.xs;
+        const nameCut = numberColumnWidth(screen, 0, [name]) > nameRoom - (hasSubSection(item) || packingCut ? chevron : 0);
+        if (!nameCut) return { cut: packingCut, hiddenMatch: false };
+        const shown = visibleStart(screen, name, nameRoom - chevron);
+        return { cut: true, hiddenMatch: words.some(word => matchesAnyWord(name, [word]) && !matchesAnyWord(shown, [word])) };
       },
       [stacked, itemWidth, screen, words]
     );
-    const canOpen = useCallback((item: DispatchLine) => hasSubSection(item) || nameCut(item).cut, [nameCut]);
+    const canOpen = useCallback((item: DispatchLine) => hasSubSection(item) || lineCut(item).cut, [lineCut]);
     // A search that matches a line's mark, rack or cut-off name opens that line (a tap closes it); others open and close by tap.
     const isLineOpen = useCallback(
       (item: DispatchLine, lineKey: string) =>
         canOpen(item) &&
-        ((words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) || nameCut(item).hiddenMatch) !==
+        ((words.length > 0 && (matchesAnyWord(item.package_mark, words) || matchesAnyWord(item.rack, words))) || lineCut(item).hiddenMatch) !==
           shownOpen.has(lineKey),
-      [words, shownOpen, canOpen, nameCut]
+      [words, shownOpen, canOpen, lineCut]
     );
 
     // The chevron sits centred on the first line of the name, which grows with the font scale.
@@ -630,7 +649,7 @@ export const DispatchLinesTable = React.memo<{
                       plain={table.primary}
                       item={row.original}
                       words={words}
-                      parts={{ prefix: prefixWidth, received: receivedWidth }}
+                      parts={{ prefix: prefixWidth, dash: dashWidth, received: receivedWidth }}
                       tight={hasSubSection(row.original) && isLineOpen(row.original, row.id)}
                       onViewGRN={onViewGRN}
                     />
@@ -647,9 +666,27 @@ export const DispatchLinesTable = React.memo<{
               const sub = canOpen(item);
               const open = isLineOpen(item, row.id);
               const tight = open && hasSubSection(item);
+              const packing = linePacking(item);
+              // Open, or under the item: the packing follows the name's last word and wraps with it. Closed: beside the
+              // name, which is cut first.
+              const inFull = stacked || open;
+              const itemName = item.item_name ?? '';
               const name = (
                 <View style={styles.nameLine}>
-                  <HighlightedText style={[table.primary, styles.nameText]} text={item.item_name ?? ''} words={words} numberOfLines={stacked || open ? undefined : 1} />
+                  {packing !== null && inFull ? (
+                    <Text style={[table.primary, styles.nameText]}>
+                      <HighlightedText text={itemName} words={words} />
+                      {' '}
+                      <Text style={styles.packingText}>{packing}</Text>
+                    </Text>
+                  ) : (
+                    <>
+                      <HighlightedText style={[table.primary, styles.nameText]} text={itemName} words={words} numberOfLines={inFull ? undefined : 1} />
+                      {packing !== null ? (
+                        <Text style={[table.primary, styles.packingText, styles.packingBeside]} numberOfLines={1}>{packing}</Text>
+                      ) : null}
+                    </>
+                  )}
                   {sub ? (
                     <View style={[styles.firstLineIcon, { height: nameLineHeight }]}>
                       <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} />
@@ -702,7 +739,7 @@ export const DispatchLinesTable = React.memo<{
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, items, isLineOpen, toggleLine, nameLineHeight]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, items, isLineOpen, toggleLine, nameLineHeight]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
     // The details start at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
@@ -741,7 +778,7 @@ export const DispatchLinesTable = React.memo<{
                   key={detail.id}
                   icon={detail.icon}
                   text={detail.text}
-                  words={detail.searched ? words : NO_WORDS}
+                  words={words}
                   testID={`dispatch-line-${detail.id}-${row.id}`}
                 />
               ))}
