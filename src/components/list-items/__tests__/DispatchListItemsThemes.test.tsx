@@ -296,8 +296,7 @@ describe('weights on the dispatch cards', () => {
   });
 
   it('the recent card opens the GRN of a line that has a GRN id, and shows plain text for one that has none', async () => {
-    // WH-626: by the View button of the open line. Its other arguments (Rework 3) are not accepted yet: check them all
-    // here when they are.
+    // WH-626: by the View button of the open line, with the GRN, the line's id (the recent orders send none) and the dispatch.
     const onViewGRN = jest.fn();
     const withId = { ...recentFiveBags(), items: [{ ...recentFiveBags().items[0], grn_id: 'grn-9', grn_qty: 200 }] } as RecentDispatchedOrder;
     await draw(<RecentDispatchedOrderCard dispatch={withId} onPress={jest.fn()} onViewGRN={onViewGRN} />);
@@ -307,7 +306,7 @@ describe('weights on the dispatch cards', () => {
     // The button is hidden from a screen reader on purpose (the row offers the action): it is found by test id.
     await userEvent.press(screen.getByTestId(/^dispatch-line-view-d2-/, { includeHiddenElements: true }));
     expect(onViewGRN).toHaveBeenCalledTimes(1);
-    expect(onViewGRN.mock.calls[0][0]).toBe('grn-9');
+    expect(onViewGRN.mock.calls[0]).toEqual(['grn-9', undefined, 'd2']);
     await screen.unmount();
 
     await draw(<RecentDispatchedOrderCard dispatch={recentFiveBags()} onPress={jest.fn()} onViewGRN={onViewGRN} />);

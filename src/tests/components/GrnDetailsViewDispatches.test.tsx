@@ -98,9 +98,14 @@ jest.mock('@/components/grn-details', () => ({
       </View>
     );
   },
-  GRNDispatchesTab: (props: { openLotId?: string }) => {
-    const { Text } = require('react-native');
-    return <Text>{`Dispatches tab, open lot: ${props.openLotId ?? 'none'}`}</Text>;
+  GRNDispatchesTab: (props: { openLotId?: string; openDispatchId?: string }) => {
+    const { Text, View } = require('react-native');
+    return (
+      <View>
+        <Text>{`Dispatches tab, open lot: ${props.openLotId ?? 'none'}`}</Text>
+        <Text>{`Asked dispatch: ${props.openDispatchId ?? 'none'}`}</Text>
+      </View>
+    );
   },
   GRNInvoicesTab: () => null,
   GRNImagesTab: () => null,
@@ -133,6 +138,38 @@ describe('a link to Dispatches at one item (WH-624)', () => {
     await render(<GRNDetailScreen />);
 
     expect(await screen.findByText('Dispatches tab, open lot: lot-b')).toBeOnTheScreen();
+  });
+});
+
+// WH-626: a dispatch card's View opens this page with `tab=dispatches&lot=<line>&dispatch=<dispatch>`.
+describe('a link to Dispatches at one dispatch (WH-626)', () => {
+  const open = async (params: Record<string, string | string[]>) => {
+    mockParams = { id: 'grn-1', tab: 'dispatches', ...params };
+    mockGetGRNDetails.mockResolvedValue(grn([lot('lot-a', 'Potatoes', 'Bag'), lot('lot-b', 'Onions', 'Bag')]));
+    await render(<GRNDetailScreen />);
+  };
+
+  it.each<[string | string[]]>([['disp-7'], [['disp-7', 'disp-8']]])('hands the tab the dispatch asked for (%j)', async asked => {
+    await open({ lot: 'lot-b', dispatch: asked });
+
+    expect(await screen.findByText('Asked dispatch: disp-7')).toBeOnTheScreen();
+    expect(screen.getByText('Dispatches tab, open lot: lot-b')).toBeOnTheScreen();
+  });
+
+  it('asks for no dispatch when the link sends none, as the GRN list card\'s View does', async () => {
+    await open({ lot: 'lot-b' });
+
+    expect(await screen.findByText('Asked dispatch: none')).toBeOnTheScreen();
+  });
+
+  it('forgets the dispatch when a tab is chosen on the tab row', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await screen.findByText('Asked dispatch: disp-7');
+
+    await user().press(screen.getByRole('button', { name: 'items tab' }));
+    await user().press(screen.getByRole('button', { name: 'dispatches tab' }));
+
+    expect(await screen.findByText('Asked dispatch: none')).toBeOnTheScreen();
   });
 });
 

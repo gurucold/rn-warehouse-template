@@ -543,10 +543,6 @@ describe('Dispatch list lines: the View button of an open line (WH-626)', () => 
     mockWidth = 411;
     await render(<MemoizedDispatchItem dispatch={dispatchOf(5, extra)} onPress={jest.fn()} expanded onViewGRN={onViewGRN} />);
   };
-  // Where View goes, its other arguments and the highlight there (WH-626 Rework 3) are not accepted yet. When they are,
-  // replace `grnOf` with a check of all the arguments: (grnId, lotId, dispatchId).
-  const grnOf = (mock: jest.Mock) => mock.mock.calls[mock.mock.calls.length - 1]?.[0];
-
   it('gives a plain bag line a chevron, and opens it to a View button that opens its GRN', async () => {
     const onViewGRN = jest.fn();
     await open({ grn_id: 'grn-77' }, onViewGRN);
@@ -560,7 +556,7 @@ describe('Dispatch list lines: the View button of an open line (WH-626)', () => 
     expect(onViewGRN).not.toHaveBeenCalled();
     await userEvent.press(view()!);
     expect(onViewGRN).toHaveBeenCalledTimes(1);
-    expect(grnOf(onViewGRN)).toBe('grn-77');
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-77', 'g1', 'd1');
   });
 
   it('offers "Open GRN" and then "Show more" to a screen reader, closed or open, and hides the drawn button from it', async () => {
@@ -570,7 +566,7 @@ describe('Dispatch list lines: the View button of an open line (WH-626)', () => 
     expect(actions()).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }, { name: 'toggleLine', label: 'Show more' }]);
     await fireEvent(row(), 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
     expect(onViewGRN).toHaveBeenCalledTimes(1);
-    expect(grnOf(onViewGRN)).toBe('grn-77');
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-77', 'g1', 'd1');
 
     await userEvent.press(toggle()!);
 
@@ -604,7 +600,7 @@ describe('Dispatch list lines: the View button of an open line (WH-626)', () => 
     await open({ grn_id: 'grn-78', can_open_grn: true }, onViewGRN);
     await userEvent.press(toggle()!);
     await userEvent.press(view()!);
-    expect(grnOf(onViewGRN)).toBe('grn-78');
+    expect(onViewGRN).toHaveBeenLastCalledWith('grn-78', 'g1', 'd1');
   });
 
   it("puts the button at the right on the mark's line, the packing and rack above", async () => {
