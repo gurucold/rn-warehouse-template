@@ -1,6 +1,6 @@
 /**
  * WH-642: GRN "Select sender" offers "Add new customer" when nothing matches, and comes back with the new customer
- * chosen. The real expo-router stack, GRN step 1, customer sheet, Add customer form, form hook, GRN store and the
+ * chosen. WH-644: the same from "Select customer", and each sheet gets its own result back. The real expo-router stack, GRN step 1, customer sheet, Add customer form, form hook, GRN store and the
  * search and customer services run. Faked: the server's answers, the native bottom sheet (drawn only while open) and
  * the phone's keyboard events.
  */
@@ -109,8 +109,9 @@ const rpc = jest.fn(async (name: string, args: Record<string, any>) => {
   if (name === 'create_customer') {
     const answer = createAnswers.shift() ?? 'saved';
     if (answer === 'timeout') return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
-    customers.push({ id: 'new-1', name: args.p_name, mobile: args.p_mobile, city: args.p_city, address: args.p_address, active: true });
-    return { data: { success: true, message: '', data: answer === 'no-id' ? {} : { customer_id: 'new-1' } }, error: null };
+    const id = `new-${customers.filter((c) => c.id.startsWith('new-')).length + 1}`;
+    customers.push({ id, name: args.p_name, mobile: args.p_mobile, city: args.p_city, address: args.p_address, active: true });
+    return { data: { success: true, message: '', data: answer === 'no-id' ? {} : { customer_id: id } }, error: null };
   }
   return { data: null, error: null };
 });
@@ -544,5 +545,106 @@ describe('when the customer exists already', () => {
     await user.press(screen.getByRole('button', { name: 'Zeta Traders, Surat' }));
     await settle();
     expect(header()).toMatchObject({ sender_id: 'c9', customer_id: 'c9' });
+  });
+});
+
+describe('from Select customer (WH-644)', () => {
+  const sheetTitled = (title: 'Select sender' | 'Select customer') => screen.queryByRole('header', { name: title });
+  const toFormFromCustomer = async (search: string) => {
+    await openPicker('Customer');
+    await searchFor(search);
+    await tapAdd();
+  };
+  const closeTheSheet = async () => {
+    await user.press(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+  };
+
+  it.each(['/grn-form/step1', '/grn-edit/g1/step1'])(
+    'Save on %s chooses the new customer as a pick there does: the cursor goes nowhere and the keyboard closes',
+    async (path) => {
+      await mount(path);
+      const before = header();
+      await toFormFromCustomer('Zeta Traders');
+      expect(nameInput()).toHaveDisplayValue('Zeta Traders');
+      await fill(mobileInput, '9000000099');
+      const focus = jest.spyOn(TextInput.prototype, 'focus');
+      const dismiss = jest.spyOn(Keyboard, 'dismiss');
+      await save();
+
+      expect(pathname()).toBe(path);
+      expect(header()).toEqual({ ...before, sender_id: 'new-1', sender_name: 'Zeta Traders', customer_id: 'new-1', customer_name: 'Zeta Traders' });
+      expect(screen.getByRole('button', { name: 'Customer, Zeta Traders' })).toBeOnTheScreen();
+      expect(sheetIsOpen()).toBe(false);
+      expect(focus.mock.contexts.map((input) => (input as unknown as { props: { accessibilityLabel?: string } }).props.accessibilityLabel))
+        .not.toContain('Vehicle registration');
+      expect(dismiss).toHaveBeenCalled();
+    },
+  );
+
+  it('left without saving reopens Select customer, not Select sender, at the same search', async () => {
+    await mount();
+    await toFormFromCustomer('Zeta Traders');
+    await goBack();
+
+    expect(pathname()).toBe('/grn-form/step1');
+    expect(sheetTitled('Select customer')).toBeOnTheScreen();
+    expect(sheetTitled('Select sender')).not.toBeOnTheScreen();
+    expect(searchBox()).toHaveDisplayValue('Zeta Traders');
+    expect(header().customer_id).toBe('');
+  });
+
+  it('with no id in the answer, reopens Select customer and chooses nothing', async () => {
+    createAnswers = ['no-id'];
+    await mount();
+    await toFormFromCustomer('Zeta Traders');
+    await fill(mobileInput, '9000000099');
+    await save();
+
+    expect(sheetTitled('Select customer')).toBeOnTheScreen();
+    expect(sheetTitled('Select sender')).not.toBeOnTheScreen();
+    expect(searchBox()).toHaveDisplayValue('Zeta Traders');
+    expect(header().customer_id).toBe('');
+  });
+
+  it('one after the other in the same GRN, each request goes back to the sheet it came from', async () => {
+    await mount();
+    await toForm('Yankee Stores');
+    await goBack();
+    expect(sheetTitled('Select sender')).toBeOnTheScreen();
+    await closeTheSheet();
+
+    await toFormFromCustomer('Zeta Traders');
+    await goBack();
+    expect(sheetTitled('Select customer')).toBeOnTheScreen();
+    expect(sheetTitled('Select sender')).not.toBeOnTheScreen();
+    await closeTheSheet();
+
+    await toForm('Yankee Stores');
+    await goBack();
+    expect(sheetTitled('Select sender')).toBeOnTheScreen();
+    expect(sheetTitled('Select customer')).not.toBeOnTheScreen();
+    await closeTheSheet();
+
+    await toFormFromCustomer('Zeta Traders');
+    await fill(mobileInput, '9000000099');
+    await save();
+    expect(header()).toMatchObject({ sender_id: 'new-1', customer_id: 'new-1' });
+    expect(sheetIsOpen()).toBe(false);
+
+    await toForm('Yankee Stores');
+    await fill(mobileInput, '9000000098');
+    await save();
+    expect(header()).toMatchObject({ sender_id: 'new-2', sender_name: 'Yankee Stores', customer_id: 'new-2' });
+    expect(sheetIsOpen()).toBe(false);
+  });
+
+  it('offline: says new customers need a connection, in place of the button', async () => {
+    await mount();
+    await openPicker('Customer');
+    await searchFor('Zeta');
+    await act(async () => { setCopyOffline(true); });
+    expect(screen.getByText('New customers need a connection.')).toBeOnTheScreen();
+    expect(addButton()).not.toBeOnTheScreen();
   });
 });

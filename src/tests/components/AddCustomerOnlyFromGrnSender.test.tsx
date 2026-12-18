@@ -1,5 +1,5 @@
 /**
- * WH-642: "Add new customer" is for the GRN's Select sender. The Dispatch and Orders customer searches, on their real
+ * WH-642, WH-644: "Add new customer" is for the GRN's Select sender and Select customer. The Dispatch and Orders customer searches, on their real
  * screens with the real sheet, keep the no-match message alone, for an administrator too.
  */
 import React from 'react';
