@@ -1,9 +1,34 @@
 import fs from 'fs';
 import path from 'path';
 import { decideRoute, isPublicRoute, PUBLIC_ROUTES } from '../routeAccess';
+import { resetFacilityRelease, setFacilityRelease } from '@/config/backendFeatures';
+
+const mockServer = { origin: 'https://warehouse.example.test', instanceId: 'instance-0001', displayName: 'One', companyName: 'Example' };
+jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => mockServer }));
 
 const signedOut = { isSignedIn: false };
 const as = (role: string) => ({ isSignedIn: true, role });
+
+afterEach(() => resetFacilityRelease());
+
+describe('staff where the server lets them add a customer (WH-643)', () => {
+  beforeEach(() => setFacilityRelease(mockServer, { schemaHead: '00000000000280_staff_add_customer.sql' }));
+
+  it('opens Add customer', () => {
+    expect(decideRoute('customer-form', as('staff'))).toBe('allow');
+  });
+
+  it.each(['customers', 'customer/[id]', 'customer-edit/[id]', 'items', 'item/[id]', 'item-form', 'item-edit/[id]'])(
+    'still sends %s home',
+    (route) => {
+      expect(decideRoute(route, as('staff'))).toBe('home');
+    }
+  );
+
+  it('does not open Add customer to a customer account', () => {
+    expect(decideRoute('customer-form', as('customer'))).toBe('home');
+  });
+});
 
 /** The first path part of every route file under app/ (layouts are not routes). */
 function topLevelRoutes(): string[] {

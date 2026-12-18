@@ -22,6 +22,7 @@ import { resetSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { showAlert } from '@/utils/alert';
 import { showToast } from '@/utils/toast';
 import { setLanguage } from '@/i18n';
+import { resetFacilityRelease, setFacilityRelease } from '@/config/backendFeatures';
 import GRNFormStep1 from '../../../app/grn-form/step1';
 import GRNEditStep1 from '../../../app/grn-edit/[id]/step1';
 import CustomerFormRoute from '../../../app/customer-form';
@@ -41,6 +42,11 @@ jest.mock('react-redux', () => {
 const mockStoreNow = () => store;
 jest.mock('@/config/supabaseConfig',() => ({ getAuthenticatedClient: jest.fn(), getSessionIdentity: jest.fn() }));
 jest.mock('@/store', () => ({ store: { dispatch: jest.fn() } }));
+const mockServer = { origin: 'https://warehouse.example.test', instanceId: 'instance-0001', displayName: 'One', companyName: 'Example' };
+jest.mock('@/config/operatorServer', () => ({
+  ...jest.requireActual('@/config/operatorServer'),
+  getActiveOperatorServer: () => mockServer,
+}));
 jest.mock('@/store/slices/authSlice', () => ({ forceLogoutOnInvalidToken: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -245,6 +251,7 @@ afterEach(() => {
   backKey.restore();
   setCopyOffline(false);
   resetSyncSnapshot();
+  resetFacilityRelease();
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -646,5 +653,175 @@ describe('from Select customer (WH-644)', () => {
     await act(async () => { setCopyOffline(true); });
     expect(screen.getByText('New customers need a connection.')).toBeOnTheScreen();
     expect(addButton()).not.toBeOnTheScreen();
+  });
+});
+
+describe('staff (WH-643)', () => {
+  const serverAt = (schemaHead: string) => setFacilityRelease(mockServer, { schemaHead });
+  beforeEach(() => {
+    role = 'staff';
+    serverAt('00000000000280_staff_add_customer.sql');
+  });
+
+  it.each(['Sender', 'Customer'] as const)('is offered the button by Select %s', async (field) => {
+    await mount();
+    await openPicker(field);
+    await searchFor('Zeta');
+    expect(screen.getByText('No customers match "Zeta"')).toBeOnTheScreen();
+    expect(addButton()).toBeOnTheScreen();
+  });
+
+  it.each(['Sender', 'Customer'] as const)('is not offered it by Select %s on a server at migration 279', async (field) => {
+    serverAt('00000000000279_x');
+    await mount();
+    await openPicker(field);
+    await searchFor('Zeta');
+    expect(screen.getByText('No customers match "Zeta"')).toBeOnTheScreen();
+    expect(addButton()).not.toBeOnTheScreen();
+  });
+
+  it.each(['Sender', 'Customer'] as const)('saves from Select %s and is back on the GRN with the new customer chosen', async (field) => {
+    await mount();
+    await openPicker(field);
+    await searchFor('Zeta Traders');
+    await tapAdd();
+    await fill(mobileInput, '9000000099');
+    await save();
+
+    expect(called('create_customer')).toHaveLength(1);
+    expect(pathname()).toBe('/grn-form/step1');
+    expect(header()).toMatchObject({ sender_id: 'new-1', sender_name: 'Zeta Traders', customer_id: 'new-1', customer_name: 'Zeta Traders' });
+  });
+
+  it('with no id in the answer, is back at the sheet, not on a customer page', async () => {
+    createAnswers = ['no-id'];
+    await mount();
+    await toForm('Zeta Traders');
+    await fill(mobileInput, '9000000099');
+    await save();
+
+    expect(pathname()).toBe('/grn-form/step1');
+    expect(searchBox()).toHaveDisplayValue('Zeta Traders');
+    expect(header().sender_id).toBe('');
+  });
+
+  it('a save on a form no sheet asked for goes back, not to the new customer page', async () => {
+    await mount();
+    await act(async () => { router.push('/customer-form'); });
+    await settle();
+    await fill(nameInput, 'Other Stores');
+    await fill(mobileInput, '9000000099');
+    await save();
+
+    expect(called('create_customer')).toHaveLength(1);
+    expect(pathname()).toBe('/grn-form/step1');
+    expect(screen.queryByText('Customer page')).not.toBeOnTheScreen();
+    expect(header().sender_id).toBe('');
+  });
+
+  /** The three ways the form finds that the customer exists. */
+  const found = {
+    'an active customer with the name': {
+      existing: { id: 'c1', name: 'Acme Foods', mobile: '9999900308', active: true },
+      name: 'Acme Foods',
+      mobile: '9000000099',
+    },
+    'a deactivated customer with the name': {
+      existing: { id: 'c9', name: 'Zeta Traders', mobile: '9999900999', active: false },
+      name: 'Zeta Traders',
+      mobile: '9000000099',
+    },
+    'a deactivated customer with the mobile number': {
+      existing: { id: 'c9', name: 'Old Depot', mobile: '9999900999', active: false },
+      name: 'Zeta Traders',
+      mobile: '9999900999',
+    },
+  };
+  type Case = keyof typeof found;
+  const saveOver = async (which: Case, language: 'en' | 'gu' = 'en') => {
+    const { existing, name, mobile } = found[which];
+    customers = [existing];
+    await mount();
+    await toForm('Zeta Traders');
+    await fill(nameInput, name);
+    await fill(mobileInput, mobile);
+    const button = screen.getByRole('button', { name: 'Add customer' });
+    await act(async () => { setLanguage(language); });
+    await user.press(button);
+    await settle();
+  };
+  const dialog = () => {
+    const { title, message, buttons } = lastAlert();
+    return { title, message, buttons: buttons.map((button) => button.text) };
+  };
+
+  it.each<[Case, 'en' | 'gu', string, string, string[]]>([
+    [
+      'an active customer with the name', 'en', 'Acme Foods already exists',
+      'It has the mobile number +91 99999 00308. Go back and search for it, or change the name.',
+      ['Cancel'],
+    ],
+    [
+      'a deactivated customer with the name', 'en', 'Zeta Traders is deactivated',
+      'Ask an administrator or a supervisor to activate it again, or use a different name for a new customer.',
+      ['Cancel', 'Use a different name'],
+    ],
+    [
+      'a deactivated customer with the mobile number', 'en', 'Old Depot is deactivated',
+      'Ask an administrator or a supervisor to activate it again, or add a new customer?',
+      ['Cancel', 'Add new customer'],
+    ],
+    [
+      'an active customer with the name', 'gu', 'Acme Foods પહેલેથી છે',
+      'તેમનો મોબાઇલ નંબર +91 99999 00308 છે. પાછા જઈને તેમને શોધો, અથવા નામ બદલો.',
+      ['રદ કરો'],
+    ],
+    [
+      'a deactivated customer with the name', 'gu', 'Zeta Traders નિષ્ક્રિય છે',
+      'તેમને ફરી સક્રિય કરવા એડમિન અથવા સુપરવાઇઝરને કહો, અથવા નવા વેપારી માટે અલગ નામ વાપરો.',
+      ['રદ કરો', 'અલગ નામ વાપરો'],
+    ],
+    [
+      'a deactivated customer with the mobile number', 'gu', 'Old Depot નિષ્ક્રિય છે',
+      'તેમને ફરી સક્રિય કરવા એડમિન અથવા સુપરવાઇઝરને કહો, કે નવા વેપારી ઉમેરવા છે?',
+      ['રદ કરો', 'નવા વેપારી ઉમેરો'],
+    ],
+  ])('is told of %s in %s, with no way to open it', async (which, language, title, message, buttons) => {
+    await saveOver(which, language);
+
+    expect(dialog()).toEqual({ title, message, buttons });
+    expect(called('create_customer')).toHaveLength(0);
+    expect(pathname()).toBe('/customer-form');
+  });
+
+  it('can still add a new customer beside a deactivated one with the same mobile number', async () => {
+    await saveOver('a deactivated customer with the mobile number');
+    await answer('Add new customer');
+
+    expect(pathname()).toBe('/grn-form/step1');
+    expect(header()).toMatchObject({ sender_id: 'new-1', sender_name: 'Zeta Traders' });
+  });
+
+  it.each<[Case, string, string[]]>([
+    [
+      'an active customer with the name',
+      'It has the mobile number +91 99999 00308. The name must be different. Open it, or change the name.',
+      ['Cancel', 'Open customer'],
+    ],
+    [
+      'a deactivated customer with the name',
+      'Open it to activate it again, or use a different name for a new customer.',
+      ['Cancel', 'Open customer', 'Use a different name'],
+    ],
+    [
+      'a deactivated customer with the mobile number',
+      'Open it to activate it again, or add a new customer?',
+      ['Cancel', 'Open customer', 'Add new customer'],
+    ],
+  ])('a supervisor is still offered to open %s', async (which, message, buttons) => {
+    role = 'supervisor';
+    await saveOver(which);
+
+    expect(dialog()).toMatchObject({ message, buttons });
   });
 });

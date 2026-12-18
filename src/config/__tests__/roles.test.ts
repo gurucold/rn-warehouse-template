@@ -13,6 +13,33 @@ import {
   userManagementActions,
   type RoleGatedScreen,
 } from '../roles';
+import { resetFacilityRelease, setFacilityRelease } from '../backendFeatures';
+
+const mockServer = { origin: 'https://warehouse.example.test', instanceId: 'instance-0001', displayName: 'One', companyName: 'Example' };
+jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => mockServer }));
+
+afterEach(() => resetFacilityRelease());
+
+describe('adding a customer (WH-643)', () => {
+  const ROLES = ['admin', 'supervisor', 'staff', 'Staff', 'customer', null];
+
+  it.each([
+    // server, admin, supervisor, staff, Staff, customer, no role
+    ['has not said its release', null, [true, true, false, false, false, false]],
+    ['is at migration 279', '00000000000279_x', [true, true, false, false, false, false]],
+    ['is at migration 280', '00000000000280_staff_add_customer.sql', [true, true, true, true, false, false]],
+    ['is newer than 280', '00000000000281_x', [true, true, true, true, false, false]],
+  ])('a server that %s', (_server, schemaHead, expected) => {
+    setFacilityRelease(mockServer, { schemaHead });
+    expect(ROLES.map((role) => canOpenScreen(role, 'customerAdd'))).toEqual(expected);
+  });
+
+  it('gives staff no Customers or Items, in Settings or as master data', () => {
+    setFacilityRelease(mockServer, { schemaHead: '00000000000280_staff_add_customer.sql' });
+    expect(canOpenScreen('staff', 'masterData')).toBe(false);
+    expect(settingsFeatureRows('staff')).toEqual(['sensors']);
+  });
+});
 
 describe('role groups', () => {
   it.each([
