@@ -14,6 +14,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { StatusTag } from '@/components/ui/StatusTag';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
@@ -686,6 +687,8 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
 
   // One combined label for the row (guide §11.3): tags shown on the card are spoken here (WH-518); the status is spoken too, as its colour is not read (WH-609).
   const statusColors = getStatusColors(statusConfig.kind, t);
+  // Only a dispatch that is not Complete shows its status tag (WH-609).
+  const showStatusTag = statusConfig.kind !== 'positive';
   const accessibilityDescription = [
     translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) }),
     dispatch.customer_name,
@@ -781,9 +784,12 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
               <HighlightedText style={styles.matchedText} numberOfLines={2} text={matched.join(' · ')} words={words} />
             ) : null}
             {/* The card's own label says every tag, so the tags add no stops for a screen reader. */}
-            {dispatch.imported ? (
+            {dispatch.imported || showStatusTag ? (
               <View style={styles.attributeTags} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <ImportedTag />
+                {dispatch.imported ? <ImportedTag /> : null}
+                {showStatusTag ? (
+                  <StatusTag status={statusConfig.kind} icon={statusConfig.icon} label={statusConfig.label} />
+                ) : null}
               </View>
             ) : null}
             {stackedPill ? pillColumn : null}
