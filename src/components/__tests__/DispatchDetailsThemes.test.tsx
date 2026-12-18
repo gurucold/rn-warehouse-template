@@ -80,6 +80,7 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     expect(bgs).toContain(t.documentTint.dispatch.background);
     expect(bgs).not.toContain(t.brand.fill);
     expect(screen.queryByText('7', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/item|bag/i, { includeHiddenElements: true })).not.toBeOnTheScreen();
     // The number is the heading on the page's card top, not here (WH-471).
     expect(screen.queryByRole('header')).not.toBeOnTheScreen();
   });
