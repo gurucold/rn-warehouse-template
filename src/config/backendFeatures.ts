@@ -91,6 +91,8 @@ export const INTRODUCED_BY_MIGRATION = {
   syncAfterReload: 252,
   /** `items.track_weight`, `p_track_weight` on `create_item`/`update_item`, and `track_weight` in item/rate RPCs (WH-605; topic "migration: item track weight"). */
   itemTrackWeight: 278,
+  /** Staff may call `create_customer`: "Add new customer" on the GRN's customer sheets and the Add customer form for a staff account (WH-643; topic "staff add customer"). */
+  staffAddCustomer: 280,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

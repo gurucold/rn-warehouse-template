@@ -290,7 +290,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         const [keyboardHeight, setKeyboardHeight] = useState(0);
         // Only for those who may add a customer.
         const role = useAppSelector((state) => state.auth.userProfile?.role);
-        const offersAdd = Boolean(onAddNew) && canOpenScreen(role, 'masterData');
+        const offersAdd = Boolean(onAddNew) && canOpenScreen(role, 'customerAdd');
         useEffect(() => {
             if (!offersAdd) return;
             const shown = Keyboard.addListener('keyboardDidShow', event => setKeyboardHeight(event.endCoordinates.height));

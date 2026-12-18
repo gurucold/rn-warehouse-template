@@ -29,7 +29,7 @@ export const PUBLIC_ROUTES: readonly string[] = [
 export const ROLE_GATED_ROUTES: Readonly<Record<string, RoleGatedScreen>> = {
   customers: 'masterData',
   customer: 'masterData',
-  'customer-form': 'masterData',
+  'customer-form': 'customerAdd',
   'customer-edit': 'masterData',
   items: 'masterData',
   item: 'masterData',

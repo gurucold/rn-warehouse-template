@@ -11,6 +11,7 @@
  *   isCustomerAccount customer                   reads its assigned customers only
  */
 
+import { backendHasFeature } from './backendFeatures';
 import type { FacilityCapabilities } from './facilityCapabilities';
 
 export type RoleName = 'admin' | 'supervisor' | 'staff' | 'customer';
@@ -81,6 +82,7 @@ export type RoleGatedScreen =
   | 'connectionHistory'
   | 'rackPresets'
   | 'masterData'
+  | 'customerAdd'
   | 'customerDues'
   | 'customerStatement'
   | 'customerStatementCard'
@@ -115,6 +117,9 @@ export function canOpenScreen(
       // refuses staff from migration 90. The price history and the standard rate were
       // manager-only before (get_item_price_history, migration 48; set_standard_rate, 85).
       return isManager(role);
+    case 'customerAdd':
+      // Adding a customer: administrators and supervisors; staff too where the server lets them (WH-643).
+      return isManager(role) || (normalizeRole(role) === 'staff' && backendHasFeature('staffAddCustomer'));
     case 'holdingList':
       // The Holding list of refused items (WH-304): administrators and supervisors, where the facility keeps a phone copy (`sync`).
       return isManager(role) && (capabilities === undefined || capabilities.sync);
