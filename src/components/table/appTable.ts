@@ -25,6 +25,7 @@ import {
   type Row,
   type RowData,
 } from '@tanstack/react-table';
+import type Icon from '@expo/vector-icons/MaterialCommunityIcons';
 
 /** How DataTable lays a column out. */
 export interface AppColumnMeta {
@@ -43,6 +44,8 @@ export interface AppColumnMeta {
   numeric?: boolean;
   /** The column's name for TalkBack when its header is not plain text, e.g. in the sort label. */
   label?: string;
+  /** Draws the heading as this icon; the string heading stays as its spoken name. */
+  headerIcon?: React.ComponentProps<typeof Icon>['name'];
 }
 
 export const appFeatures = tableFeatures({

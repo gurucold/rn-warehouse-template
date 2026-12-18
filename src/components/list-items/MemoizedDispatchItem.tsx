@@ -553,12 +553,9 @@ export const DispatchLinesTable = React.memo<{
       [onToggleLine]
     );
     const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
-    // Each column is as wide as its own text, so the item gets the rest of the row. Kg each: its figures or the
-    // longest word of its heading, which may take two lines.
-    const kgWidth = Math.max(
-      numberColumnWidth(screen, 0, items.map(kgText)),
-      numberColumnWidth(screen, 0, [], translate('lists.card.colKgEach').split(/\s+/), typography.footnote.fontSize)
-    );
+    // Each column is as wide as its own text, so the item gets the rest of the row. Kg each: its figures or its
+    // heading icon, which does not grow with the text.
+    const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
     // GRN/Received: the widest GRN number (measured in the link's heavier weight), one gap, the widest received number.
     const prefixWidth = numberColumnWidth(screen, 0, [], items.map(item => item.gr_no ?? ''));
     const receivedWidth = numberColumnWidth(screen, 0, items.map(receivedText));
@@ -605,7 +602,7 @@ export const DispatchLinesTable = React.memo<{
                 lineHelper.display({
                   id: 'grn',
                   header: translate('lists.card.colGrnReceived'),
-                  meta: { width: grnWidth },
+                  meta: { width: grnWidth, headerIcon: 'package-down' },
                   cell: ({ row }) => (
                     <GrnLineCell plain={table.primary} item={row.original} words={words} parts={{ prefix: prefixWidth, received: receivedWidth }} onViewGRN={onViewGRN} />
                   ),
@@ -614,7 +611,7 @@ export const DispatchLinesTable = React.memo<{
           lineHelper.display({
             id: 'item',
             header: translate('common.item'),
-            meta: { width: 'grow' },
+            meta: { width: 'grow', headerIcon: 'package-variant-closed' },
             cell: ({ row }) => {
               const item = row.original;
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
@@ -657,7 +654,7 @@ export const DispatchLinesTable = React.memo<{
                 lineHelper.display({
                   id: 'kgEach',
                   header: translate('lists.card.colKgEach'),
-                  meta: { width: kgWidth, numeric: true },
+                  meta: { width: kgWidth, numeric: true, headerIcon: 'weight-kilogram' },
                   cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{kgText(row.original)}</Text>,
                 }),
               ]),
@@ -666,7 +663,7 @@ export const DispatchLinesTable = React.memo<{
             // The packing word of these lines, as the GRN card's column ("Bags", "Boxes", or the mixed word).
             header: packNounCapital(sharedPackaging(items.map((item) => item.packaging))),
             // Under the item the quantity has no column of its own, only its heading over the end of the row.
-            meta: { width: qtyUnder ? 'auto' : qtyWidth + space.xs, numeric: true, headerOnly: qtyUnder },
+            meta: { width: qtyUnder ? 'auto' : qtyWidth + space.xs, numeric: true, headerOnly: qtyUnder, headerIcon: 'truck-fast-outline' },
             cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.disp_qty)}</Text>,
           }),
         ]),
@@ -681,7 +678,6 @@ export const DispatchLinesTable = React.memo<{
       <DataTable
         table={grid}
         variant="nested"
-        headerOneLine={false}
         rowStyle={styles.lineCompact}
         rowLabel={(row) => lineLabel(row.original, ownerOf(row.original))}
         rowActions={(row) => {

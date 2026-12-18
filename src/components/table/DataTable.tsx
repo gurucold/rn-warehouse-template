@@ -103,6 +103,7 @@ const makeStyles = (th: ThemeTokens) => ({
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
   sortableNumeric: { justifyContent: 'flex-end' as const },
   sortIcon: { color: th.brand.tint },
+  iconNumeric: { alignItems: 'flex-end' as const },
 });
 
 const widthStyle = (meta: AppColumnMeta | undefined, grow: object) => {
@@ -209,7 +210,14 @@ export function DataTable<TData extends RowData>({
       {group.headers.map(h => {
         const meta = h.column.columnDef.meta;
         const text = typeof h.column.columnDef.header === 'string' ? h.column.columnDef.header : meta?.label ?? h.column.id;
-        const cell = <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow)}>{text}</HeaderCell>;
+        const headingStyle = h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow);
+        const cell = meta?.headerIcon ? (
+          <View accessible accessibilityLabel={text} style={[headingStyle, meta.numeric && own.iconNumeric]} testID={`${testID ?? 'table'}-heading-${h.column.id}`}>
+            <Icon name={meta.headerIcon} size={iconSize.lg} color={th.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
+          </View>
+        ) : (
+          <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={headingStyle}>{text}</HeaderCell>
+        );
         if (!h.column.getCanSort()) return <React.Fragment key={h.id}>{cell}</React.Fragment>;
         const sorted = h.column.getIsSorted();
         const state = sorted === 'asc' ? t('common.table.sortedAsc') : sorted === 'desc' ? t('common.table.sortedDesc') : t('common.table.notSorted');
