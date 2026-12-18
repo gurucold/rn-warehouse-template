@@ -252,16 +252,18 @@ const makeStyles = (t: ThemeTokens) => ({
   stackedGrn: {
     marginTop: space.xxs,
   },
-  // GRN/Received in its own column: the GRN number from the left, then "/received" from the right, so the numbers line up.
+  // GRN/Received in its own column: the GRN number from the left, the received number from the right, so the numbers line up.
   grnParts: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
-    columnGap: space.xs,
+    columnGap: space.sm,
   },
   grnPart: {
     fontVariant: ['tabular-nums' as const],
   },
+  // Secondary colour and regular weight tell the received number from the GRN number; no slash.
   grnReceived: {
+    color: t.text.secondary,
     textAlign: 'right' as const,
   },
   // The item's name and its chevron: the name takes the width and wraps, the chevron sits at the end of the first line.
@@ -372,8 +374,10 @@ const QTY_WIDTH = 36;
 /** Whole kilograms of one bag, as the column shows them. */
 const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
 const hasReceived = (item: DispatchLine) => item.grn_qty !== null && item.grn_qty !== undefined;
-/** "/5": the slash and what was received; nothing when the backend sent no received quantity. */
-const receivedText = (item: DispatchLine) => (hasReceived(item) ? `/${formatNumber(item.grn_qty)}` : '');
+/** What was received, as the column shows it; nothing when the backend sent no received quantity. */
+const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
+/** "/5": under the item there is no heading to say which number is which, so the slash stays there. */
+const slashReceivedText = (item: DispatchLine) => (hasReceived(item) ? `/${receivedText(item)}` : '');
 
 /** The widths of the two parts of a card's GRN/Received column. */
 interface GrnParts {
@@ -382,16 +386,17 @@ interface GrnParts {
 }
 
 /**
- * The GRN text. In its own column (`parts`) it is two parts on one line, the GRN number and "/received" right-aligned;
+ * The GRN text. In its own column (`parts`) it is two parts on one line, the GRN number and the received number right-aligned;
  * under the item it is one text allowed to wrap, because that column is not sized for it and "WMWM8881/9,999" would
  * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
 const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.ComponentProps<typeof Text>['style']; parts?: GrnParts }> = ({ item, words, style, parts }) => {
   const styles = useThemedStyles(makeStyles);
+  const table = useThemedStyles(makeTableStyles);
   const number = matchesAnyWord(item.gr_no, words) ? <HighlightedText text={item.gr_no ?? ''} words={words} /> : null;
   if (!parts) {
     return (
       <Text style={style}>
-        {number ? <>{number}{receivedText(item)}</> : `${item.gr_no ?? ''}${receivedText(item)}`}
+        {number ? <>{number}{slashReceivedText(item)}</> : `${item.gr_no ?? ''}${slashReceivedText(item)}`}
       </Text>
     );
   }
@@ -401,7 +406,7 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.
         {number ?? item.gr_no ?? ''}
       </Text>
       {hasReceived(item) ? (
-        <Text style={[style, styles.grnPart, styles.grnReceived, { minWidth: parts.received }]} numberOfLines={1}>
+        <Text style={[table.primary, styles.grnPart, styles.grnReceived, { minWidth: parts.received }]} numberOfLines={1}>
           {receivedText(item)}
         </Text>
       ) : null}
@@ -489,6 +494,23 @@ function visibleStart(screen: TableLayout, text: string, width: number): string 
   return chars.slice(0, length).join('');
 }
 
+/**
+ * A labelled value of the sub-section ("Mark RK"), with a search match bold in the value only, never in the label.
+ * The shown text is the translation as it is.
+ */
+function labelledValue(key: 'grn.item.markWithValue' | 'grn.item.rackWithValue', name: 'mark' | 'rack', value: string, words: string[]): React.ReactNode {
+  const text = translate(key, { [name]: value });
+  if (!matchesAnyWord(value, words)) return text;
+  const [before = '', after = ''] = translate(key).split(`{{${name}}}`);
+  return (
+    <>
+      {before}
+      <HighlightedText text={text.slice(before.length, text.length - after.length)} words={words} />
+      {after}
+    </>
+  );
+}
+
 /** Whether a line has another owner, a mark or a rack to show in its sub-section. */
 const hasSubSection = (item: DispatchLine, owner: string | null) => Boolean(owner) || Boolean(item.package_mark) || Boolean(item.rack);
 
@@ -537,12 +559,12 @@ export const DispatchLinesTable = React.memo<{
       numberColumnWidth(screen, 0, items.map(kgText)),
       numberColumnWidth(screen, 0, [], translate('lists.card.colKgEach').split(/\s+/), typography.footnote.fontSize)
     );
-    // GRN/Received: the widest GRN number, one gap, the widest "/received"; measured in the link's heavier weight.
+    // GRN/Received: the widest GRN number (measured in the link's heavier weight), one gap, the widest received number.
     const prefixWidth = numberColumnWidth(screen, 0, [], items.map(item => item.gr_no ?? ''));
-    const receivedWidth = numberColumnWidth(screen, 0, [], items.map(receivedText));
+    const receivedWidth = numberColumnWidth(screen, 0, items.map(receivedText));
     const grnWidth = Math.max(
       numberColumnWidth(screen, GRN_WIDTH, []),
-      prefixWidth + (items.some(hasReceived) ? space.xs + receivedWidth : 0)
+      prefixWidth + (items.some(hasReceived) ? space.sm + receivedWidth : 0)
     );
     // The quantity column is drawn `space.xs` wider than the estimate, so a figure is never cut.
     const qtyWidth = numberColumnWidth(screen, QTY_WIDTH, items.map(item => formatNumber(item.disp_qty)));
@@ -682,9 +704,9 @@ export const DispatchLinesTable = React.memo<{
           if (!isLineOpen(item, row.id) || !hasSubSection(item, ownerOf(item))) return null;
           const owner = ownerOf(item);
           const parts = [
-            item.package_mark ? translate('grn.item.markWithValue', { mark: item.package_mark }) : null,
-            item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
-          ].filter((part): part is string => part !== null);
+            item.package_mark ? labelledValue('grn.item.markWithValue', 'mark', item.package_mark, words) : null,
+            item.rack ? labelledValue('grn.item.rackWithValue', 'rack', item.rack, words) : null,
+          ].filter((part) => part !== null);
           return (
             <View style={[styles.subSection, { paddingLeft: subIndent }]} testID={`dispatch-line-sub-${row.id}`}>
               {owner ? (
@@ -692,7 +714,12 @@ export const DispatchLinesTable = React.memo<{
                   {translate('dispatch.items.goodsOf', { owner })}
                 </Text>
               ) : null}
-              {parts.length > 0 ? <HighlightedText style={table.secondary} text={parts.join(' · ')} words={words} /> : null}
+              {parts.length > 0 ? (
+                <Text style={table.secondary}>
+                  {parts[0]}
+                  {parts.length > 1 ? <> · {parts[1]}</> : null}
+                </Text>
+              ) : null}
             </View>
           );
         }}
