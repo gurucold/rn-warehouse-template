@@ -15,44 +15,20 @@
  */
 
 import React, { useMemo } from 'react';
-import { View, Text, ActivityIndicator, Pressable, FlatList } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, space, touchTarget, typography } from '@/theme/tokens';
+import { iconSize, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatPackages } from '@/utils/packagingWord';
 import { formatDate, formatNumber, formatWeightEach, formatWeightNumber, shownWeight, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { itemTotals, type DispatchItem } from './dispatchDetailsModel';
-import {
-  makeTableStyles,
-  numberColumnWidth,
-  rowWidth,
-  useTableLayout,
-  type TableLayout,
-  ONE_LINE,
-} from '@/components/common/DetailTable';
-import {
-  DASH,
-  GRID_GAP,
-  PINNED_EDGE,
-  SORT_ROOM,
-  SizerHost,
-  SortHeading,
-  SwipeArrow,
-  makeSheetStyles,
-  measuredWidth,
-  sheetLineHeight,
-  sizerKey,
-  useSizes,
-  type SizerKind,
-  type SizerText,
-} from '@/components/common/SheetGrid';
+import { DispatchSheet, SheetGrnLink, SheetText, type SheetColumn } from './DispatchSheet';
+import { makeTableStyles, ONE_LINE, type TableLayout } from '@/components/common/DetailTable';
+import { DASH, makeSheetStyles } from '@/components/common/SheetGrid';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
-import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
-import { useDocumentScroll } from '@/components/common/documentFold';
-import { makeItemsStyles } from '@/features/invoice/components/items/itemsStyles';
-import { makeTableScroll, SidewaysViewport } from '@/features/invoice/components/items/SidewaysViewport';
+import { PullableState } from '@/components/common/documentRefresh';
 
 export type { DispatchItem } from './dispatchDetailsModel';
 
@@ -61,20 +37,6 @@ interface DispatchItemsTabProps {
   loading?: boolean;
   onViewGRN?: (grn_id: string) => void;
 }
-
-type ColumnId = 'item' | 'dispatched' | 'grn' | 'mark' | 'weight';
-/** The scrolling columns, left to right (Item alone is the pinned one). */
-const SCROLLING: readonly ColumnId[] = ['grn', 'dispatched', 'mark', 'weight'];
-/** Columns whose values and heading sit on the right (figures); the others sit on the left. */
-const RIGHT_ALIGNED: readonly ColumnId[] = ['dispatched', 'weight'];
-
-const HEADING_ICONS: Record<ColumnId, React.ComponentProps<typeof Icon>['name']> = {
-  item: 'package-variant-closed',
-  grn: 'package-down',
-  dispatched: 'truck-fast-outline',
-  mark: 'tag-text-outline',
-  weight: 'weight-kilogram',
-};
 
 const makeStyles = (t: ThemeTokens) => ({
   emptyContainer: {
@@ -130,13 +92,10 @@ export function sourceText(item: Pick<DispatchItem, 'grn_no' | 'original_quantit
 const SOURCE_EM = 0.62;
 const HEADING_EM = 0.6;
 
-/** The pinned Item column is held to 30 % of the table here; SheetGrid's PINNED_SHARE (40 %) stays for GRN Items and invoices. */
-const ITEM_PINNED_SHARE = 0.3;
-
 /**
  * The width of the GRN/Received column: wide enough for its longest "GRN/received", footer and
  * heading at this text size, so none wraps (owner, 2026-10-16). A mark longer than that is cut
- * with "…" (owner, 2026-10-16); the GRNs tab shows it in full. When this column and the bags
+ * with "…" (owner, 2026-10-16). When this column and the bags
  * column would crowd the item column, the GRN cell moves under the item instead.
  */
 export function sourceColumnWidth(
@@ -180,19 +139,9 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   onViewGRN,
 }) => {
   const styles = useThemedStyles(makeTableStyles);
-  const grid_ = useThemedStyles(makeItemsStyles);
   const sheet = useThemedStyles(makeSheetStyles);
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
-  const screen = useTableLayout();
-  // The first line of every cell is as tall as in the GRN Items tab, so the two tables share a row height.
-  const lineH = sheetLineHeight(typography.subhead.lineHeight ?? 20, screen.scale);
-  const refreshControl = useDocumentRefreshControl();
-  const foldScroll = useDocumentScroll();
-  // The one sideways position of the heading, the rows and the Total row.
-  const scroll = useMemo(() => makeTableScroll(), []);
-  // Real widths of the invisible measuring texts, by column, kind and text, in whole dp.
-  const { sizes, onSize } = useSizes();
   const totals = useMemo(() => itemTotals(items), [items]);
 
   const lineCount = tr('dispatch.details.table.lineCount', { count: totals.lines });
@@ -200,62 +149,12 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
   const totalText = formatNumber(totals.bags);
   const dispatchedOf = (item: DispatchItem) => formatNumber(item.dispatch_quantity);
 
-  const headings: Record<ColumnId, string> = {
-    item: tr('dispatch.details.table.item'),
-    dispatched: tr('grn.stock.dispatched'),
-    grn: tr('dispatch.details.table.sourceGrnReceived'),
-    mark: tr('grn.item.mark'),
-    weight: tr('common.weightEach'),
-  };
   const or = (text: string | null) => text ?? DASH;
   const markOf = (item: DispatchItem) => present(item.package_mark);
   const shownOf = (item: DispatchItem) => shownWeight(item.weight, item.track_weight);
   // The cell shows the number only (the heading says kg); the spoken row label keeps "kg each".
   const weightOf = (item: DispatchItem) => formatWeightNumber(shownOf(item));
   const weightSpoken = (item: DispatchItem) => formatWeightEach(shownOf(item));
-
-  const distinct = (kind: SizerKind, texts: readonly string[]): SizerText[] => Array.from(new Set(texts)).map((text) => ({ kind, text }));
-  // What each sideways column must hold: its distinct values and the bold total - measured, not estimated. A heading is an icon (Rework 3): it needs iconSize.md, and Dispatched also its sort arrow.
-  const candidates: Record<ColumnId, SizerText[]> = {
-    item: [],
-    grn: [...distinct('value', items.map(sourceText)), ...distinct('strong', [grnCount])],
-    dispatched: [...distinct('value', items.map(dispatchedOf)), ...distinct('strong', [totalText])],
-    mark: [...distinct('value', items.map((item) => or(markOf(item))))],
-    weight: [...distinct('value', items.map((item) => or(weightOf(item))))],
-  };
-  const headRoom = (id: ColumnId) => iconSize.lg + (id === 'dispatched' ? SORT_ROOM : 0);
-  const measured = (id: ColumnId): number | null => {
-    const got = measuredWidth(id, candidates[id], sizes, 0, id === 'dispatched' ? SORT_ROOM : 0);
-    return got === null ? null : Math.max(got, headRoom(id));
-  };
-  const fit = (id: ColumnId, values: readonly string[], strong: readonly string[] = []) =>
-    Math.max(numberColumnWidth(screen, 0, values, strong), headRoom(id));
-  const widths: Record<ColumnId, number> = {
-    item: 0,
-    grn: measured('grn') ?? fit('grn', items.map(sourceText), [grnCount]),
-    dispatched: measured('dispatched') ?? fit('dispatched', items.map(dispatchedOf), [totalText]),
-    mark: measured('mark') ?? fit('mark', items.map((item) => or(markOf(item)))),
-    weight: measured('weight') ?? fit('weight', items.map((item) => or(weightOf(item)))),
-  };
-
-  // The pinned part: Item alone, held between the heading's width and ITEM_PINNED_SHARE of the table.
-  const est = (text: string, extra: number) => numberColumnWidth(screen, 0, [], [text]) + extra;
-  const pinnedWidth = (() => {
-    const widest = Math.max(
-      iconSize.lg + SORT_ROOM,
-      est(tr('grn.detailsTable.total'), 0),
-      ...items.map((item) => est(item.item_name, 0))
-    );
-    return Math.min(Math.floor(ITEM_PINNED_SHARE * rowWidth(screen)), widest + PINNED_EDGE);
-  })();
-
-  // The last column keeps space.md after it, inside the scroll.
-  const endPad = (id: ColumnId) => (id === 'weight' ? space.md : 0);
-  const columnBox = (id: ColumnId) => widths[id] + GRID_GAP + endPad(id);
-  const content = SCROLLING.reduce((sum, id) => sum + columnBox(id), 0);
-  // The visible part of the scrolling columns: the card less the row's start padding and the pinned cell.
-  const viewport = rowWidth(screen) + space.md - pinnedWidth;
-  const sideways = content > viewport;
 
   // The columns only say how each one sorts; the headings and cells are drawn below, so they follow the language.
   const columns = useMemo(
@@ -292,224 +191,90 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     );
   }
 
-  // The heading of a column: a button that sorts where the column sorts (TalkBack says the column and its state).
-  const heading = (id: ColumnId) => {
-    const column = grid.getColumn(id);
-    const right = RIGHT_ALIGNED.includes(id);
-    // The heading is an icon; its word is the spoken name (the icon itself is hidden from screen readers).
-    const label = (
-      <Icon
-        name={HEADING_ICONS[id]}
-        size={iconSize.lg}
-        color={t.icon.secondary}
-        importantForAccessibility="no"
-        accessibilityElementsHidden
-      />
-    );
-    if (!column?.getCanSort()) {
-      return (
-        <View accessible accessibilityLabel={headings[id]} testID={`dispatch-items-table-heading-${id}`}>
-          {label}
-        </View>
-      );
-    }
-    return (
-      <SortHeading
-        name={headings[id]}
-        sorted={column.getIsSorted()}
-        onToggle={() => column.toggleSorting()}
-        right={right}
-        stretch={id === 'item'}
-        testID={`dispatch-items-table-sort-${id}`}
-      >
-        {label}
-      </SortHeading>
-    );
-  };
-
-  const header = (
-    <View style={styles.cardTop} testID="dispatch-items-table-heading">
-      <SizerHost
-        onSize={onSize}
-        entries={SCROLLING.flatMap((id) =>
-          candidates[id].map((c) => ({
-            key: sizerKey(id, c),
-            text: c.text,
-            style:
-              id === 'dispatched'
-                ? [c.kind === 'strong' ? styles.numberStrong : styles.number]
-                : id === 'grn'
-                  ? [c.kind === 'strong' ? styles.primaryStrong : styles.link]
-                  : c.kind === 'strong'
-                    ? [styles.primaryStrong]
-                    : [styles.primary],
-          }))
-        )}
-      />
-      <SidewaysViewport
-        scroll={scroll}
-        content={content}
-        fill={t.table.headerFill}
-        rowStyle={[grid_.tableHeader, { minHeight: touchTarget, paddingVertical: 0, alignItems: 'center' }]}
-        pinned={
-          <View style={[grid_.pinnedHead, { width: pinnedWidth }]}>
-            <View style={sheet.headLine}>
-              <View style={sheet.grow}>{heading('item')}</View>
-            </View>
-          </View>
-        }
-      >
-        {SCROLLING.map((id) => (
-          <View key={id} style={[grid_.headCell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id), minHeight: lineH, justifyContent: 'center', alignItems: RIGHT_ALIGNED.includes(id) ? 'flex-end' : 'flex-start' }]}>
-            {heading(id)}
-          </View>
-        ))}
-      </SidewaysViewport>
-    </View>
-  );
-
-  const textCell = (id: ColumnId, text: string | null, right = false) => (
-    <View key={id} style={[grid_.columnBox, sheet.cell, { width: columnBox(id), paddingLeft: GRID_GAP, paddingRight: endPad(id) }]}>
-      <View style={[sheet.lineBox, { minHeight: lineH }]}>
-        <Text style={[text ? styles.primary : styles.secondary, grid_.figureText, right && sheet.rightText]} numberOfLines={1}>{text ?? DASH}</Text>
-      </View>
-    </View>
-  );
-
-  const renderRow = (item: DispatchItem) => {
+  const openOf = (item: DispatchItem): (() => void) | undefined => {
     const grnId = item.grn_id;
-    const canOpenGrn = Boolean(grnId && item.can_open_grn !== false && onViewGRN);
-    const weight = weightOf(item);
-    const spokenWeight = weightSpoken(item);
-    const actions = canOpenGrn
-      ? [{ name: 'openGrn', label: tr('dispatch.details.table.openGrnAction', { number: formatIdentifier(item.grn_no) }) }]
-      : undefined;
-    const label = tr('dispatch.details.table.itemRowLabel', {
-      item: item.goods_of ? `${item.item_name}, ${tr('dispatch.items.goodsOfSpoken', { owner: item.goods_of })}` : item.item_name,
-      details: spokenWeight ? `, ${spokenWeight}` : '',
-      source: sourceSpoken(item),
-      bags: bags(item.dispatch_quantity, item.packaging),
-    });
-    const source = (
-      <Pressable
-        onPress={() => {
-          if (canOpenGrn && grnId) onViewGRN?.(grnId);
-        }}
-        disabled={!canOpenGrn}
-        // The row is one element for a screen reader; it offers this as an action instead.
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        style={({ pressed }) => [styles.linkTarget, pressed && canOpenGrn && styles.linkPressed]}
-        testID={`dispatch-item-grn-${item.id}`}
-      >
-        <Text style={canOpenGrn ? styles.link : styles.secondary} {...ONE_LINE}>{sourceText(item)}</Text>
-      </Pressable>
-    );
-    const cells = (
-      <>
-        <View key="grn" style={[grid_.columnBox, sheet.cell, { width: columnBox('grn'), paddingLeft: GRID_GAP }]}>
-          <View style={[sheet.lineBox, { minHeight: lineH }]}>{source}</View>
-        </View>
-        <View key="dispatched" style={[grid_.columnBox, sheet.cell, { width: columnBox('dispatched'), paddingLeft: GRID_GAP }]}>
-          <View style={[sheet.lineBox, { minHeight: lineH }]}>
-            <Text style={[styles.number, sheet.rightText]} {...ONE_LINE}>{dispatchedOf(item)}</Text>
-          </View>
-        </View>
-        {textCell('mark', markOf(item))}
-        {textCell('weight', weight, true)}
-      </>
-    );
-    const pinned = (
-      <View style={[grid_.pinnedBox, sheet.pinned, { width: pinnedWidth }]}>
-        <View style={[sheet.lineCell, { minHeight: lineH }]}>
-          <Text style={styles.primaryStrong}>{item.item_name}</Text>
-        </View>
-      </View>
-    );
-    return (
-      <View style={styles.cardSides}>
-        <View
-          accessible
-          accessibilityLabel={label}
-          accessibilityActions={actions}
-          onAccessibilityAction={(e: { nativeEvent: { actionName: string } }) => {
-            if (e.nativeEvent.actionName === 'openGrn' && canOpenGrn && grnId) onViewGRN?.(grnId);
-          }}
-          testID={`dispatch-item-row-${item.id}`}
-        >
-          <SidewaysViewport scroll={scroll} content={content} fill={t.surface.card} rowStyle={sheet.row} pinned={pinned}>
-            {cells}
-          </SidewaysViewport>
-        </View>
-      </View>
-    );
+    if (!grnId || item.can_open_grn === false || !onViewGRN) return undefined;
+    return () => onViewGRN(grnId);
   };
 
-  const footer = (
-    <>
-      <View
-        accessible
-        accessibilityLabel={tr('dispatch.details.table.itemsTotalLabel', { lines: lineCount, grns: grnCount, bags: bags(totals.bags, totals.packaging) })}
-        testID="dispatch-items-total"
-      >
-        <SidewaysViewport
-          scroll={scroll}
-          content={content}
-          fill={t.surface.card}
-          rowStyle={sheet.totalRow}
-          arrows={false}
-          endOverlay={sideways ? <SwipeArrow scroll={scroll} content={content} firstEnd={columnBox('grn')} /> : undefined}
-          pinned={
-            <View style={[grid_.pinnedBox, sheet.pinned, { width: pinnedWidth }]}>
-              <View style={[sheet.lineCell, { minHeight: lineH }]}>
-                <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
-              </View>
-            </View>
-          }
-        >
-          {SCROLLING.map((id) =>
-            id === 'grn' ? (
-              <View key={id} style={[grid_.columnBox, sheet.cell, { width: columnBox(id), paddingLeft: GRID_GAP }]}>
-                <View style={[sheet.lineBox, { minHeight: lineH }]}>
-                  <Text style={styles.primaryStrong} {...ONE_LINE}>{grnCount}</Text>
-                </View>
-              </View>
-            ) : id === 'dispatched' ? (
-              <View key={id} style={[grid_.columnBox, sheet.cell, { width: columnBox(id), paddingLeft: GRID_GAP }]}>
-                <View style={[sheet.lineBox, { minHeight: lineH }]}>
-                  <Text style={[styles.numberStrong, sheet.rightText]} {...ONE_LINE}>{totalText}</Text>
-                </View>
-              </View>
-            ) : (
-              <View key={id} style={{ width: columnBox(id) }} />
-            )
-          )}
-        </SidewaysViewport>
-      </View>
-      {loading ? (
-        <View style={own.loadingFooter}>
-          <ActivityIndicator size="small" color={t.brand.tint} />
-          <Text style={own.loadingText}>{tr('dispatch.details.loadingItems')}</Text>
-        </View>
-      ) : null}
-    </>
-  );
+  const scrolling: SheetColumn<DispatchItem>[] = [
+    {
+      id: 'grn',
+      icon: 'package-down',
+      name: tr('dispatch.details.table.sourceGrnReceived'),
+      values: items.map(sourceText),
+      valueStyle: styles.link,
+      total: grnCount,
+      totalStyle: styles.primaryStrong,
+      cell: (item) => <SheetGrnLink text={sourceText(item)} onPress={openOf(item)} testID={`dispatch-item-grn-${item.id}`} />,
+    },
+    {
+      id: 'dispatched',
+      icon: 'truck-fast-outline',
+      name: tr('grn.stock.dispatched'),
+      right: true,
+      values: items.map(dispatchedOf),
+      valueStyle: styles.number,
+      total: totalText,
+      totalStyle: styles.numberStrong,
+      cell: (item) => <Text style={[styles.number, sheet.rightText]} {...ONE_LINE}>{dispatchedOf(item)}</Text>,
+    },
+    {
+      id: 'mark',
+      icon: 'tag-text-outline',
+      name: tr('grn.item.mark'),
+      values: items.map((item) => or(markOf(item))),
+      valueStyle: styles.primary,
+      cell: (item) => <SheetText text={markOf(item)} />,
+    },
+    {
+      id: 'weight',
+      icon: 'weight-kilogram',
+      name: tr('common.weightEach'),
+      right: true,
+      values: items.map((item) => or(weightOf(item))),
+      valueStyle: styles.primary,
+      cell: (item) => <SheetText text={weightOf(item)} right />,
+    },
+  ];
 
   return (
-    <FlatList
-      style={styles.list}
-      contentContainerStyle={styles.content}
-      data={grid.getRowModel().rows}
-      keyExtractor={(row) => row.id}
-      // A sort redraws the rows that changed.
-      extraData={grid.state}
-      renderItem={({ item }) => renderRow(item.original)}
-      ListHeaderComponent={header}
-      ListFooterComponent={<View style={styles.cardBottom}>{footer}</View>}
-      showsVerticalScrollIndicator={false}
-      refreshControl={refreshControl}
+    <DispatchSheet
       testID="dispatch-items-table"
-      {...foldScroll}
+      rows={grid.getRowModel().rows}
+      extraData={grid.state}
+      sortColumn={(id) => grid.getColumn(id)}
+      pinned={{
+        id: 'item',
+        icon: 'package-variant-closed',
+        name: tr('dispatch.details.table.item'),
+        values: items.map((item) => item.item_name),
+        cell: (item) => <Text style={styles.primaryStrong}>{item.item_name}</Text>,
+      }}
+      columns={scrolling}
+      row={(item) => {
+        const spokenWeight = weightSpoken(item);
+        const run = openOf(item);
+        return {
+          testID: `dispatch-item-row-${item.id}`,
+          label: tr('dispatch.details.table.itemRowLabel', {
+            item: item.goods_of ? `${item.item_name}, ${tr('dispatch.items.goodsOfSpoken', { owner: item.goods_of })}` : item.item_name,
+            details: spokenWeight ? `, ${spokenWeight}` : '',
+            source: sourceSpoken(item),
+            bags: bags(item.dispatch_quantity, item.packaging),
+          }),
+          open: run ? { label: tr('dispatch.details.table.openGrnAction', { number: formatIdentifier(item.grn_no) }), run } : undefined,
+        };
+      }}
+      total={{ testID: 'dispatch-items-total', label: tr('dispatch.details.table.itemsTotalLabel', { lines: lineCount, grns: grnCount, bags: bags(totals.bags, totals.packaging) }) }}
+      after={
+        loading ? (
+          <View style={own.loadingFooter}>
+            <ActivityIndicator size="small" color={t.brand.tint} />
+            <Text style={own.loadingText}>{tr('dispatch.details.loadingItems')}</Text>
+          </View>
+        ) : null
+      }
     />
   );
 };
