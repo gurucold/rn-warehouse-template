@@ -202,17 +202,12 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     paddingVertical: space.sm,
   },
 
-  /** A mark and the packing word on one line: a long mark is cut, the word is not. */
-  lineMarkRow: {
+  /** The mark and the packing under the item; a pair that does not fit beside the other goes whole to the next line. */
+  lineDetails: {
     flexDirection: 'row' as const,
-  },
-
-  lineMark: {
-    flexShrink: 1,
-  },
-
-  linePacking: {
-    flexShrink: 0,
+    flexWrap: 'wrap' as const,
+    columnGap: space.md,
+    marginTop: space.xxs,
   },
 
   /** A line's stock status under its item, when it is not In stock. */

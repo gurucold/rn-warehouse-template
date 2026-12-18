@@ -62,8 +62,8 @@ import { ListSkeleton } from '@/components/skeletons';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
+import { DetailPair } from '@/components/table/DetailPair';
 import {
-  CUT_LINE,
   crowded,
   lastColumnAlone,
   makeTableStyles,
@@ -95,7 +95,7 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
-import { formatPackages, packagingWord, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packingUnlessMarked, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { Fab } from '@/components/ui/Fab';
@@ -228,21 +228,17 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
             const weight = kgUnder ? formatWeightEach(kgEachOf(item)) : null;
             // An empty mark is no mark: it draws nothing.
             const mark = item.package_mark ?? null;
-            // The packing is named here unless it is the ordinary bag, or the count under the item already says it.
-            const packing = bagsUnder || packagingWord(item.packaging) === 'bag' ? null : packLabel(1, item.packaging);
+            // The packing is named here unless it is the ordinary bag, or the mark or the count under the item already says it.
+            const packing = bagsUnder ? null : packingUnlessMarked(item.packaging, mark);
             return (
               <>
                 <Text style={table.primary}>{item.item_name}</Text>
-                {/* A long mark is cut at the normal size, never wrapped by letters (§13.7); the full mark is in the row's label. */}
-                {mark && packing ? (
-                  <View style={styles.lineMarkRow}>
-                    <Text style={[table.secondary, styles.lineMark]} {...CUT_LINE}>{nb(mark)}</Text>
-                    <Text style={[table.secondary, styles.linePacking]}>{nb(` · ${packing}`)}</Text>
+                {/* A long mark is cut, never wrapped by letters (§13.7); the full mark is in the row's label. */}
+                {mark || packing ? (
+                  <View style={styles.lineDetails}>
+                    {mark ? <DetailPair icon="tag-text-outline" text={nb(mark)} oneLine testID={`grn-detail-mark-${row.id}`} /> : null}
+                    {packing ? <DetailPair icon="package-variant" text={packing} testID={`grn-detail-packing-${row.id}`} /> : null}
                   </View>
-                ) : mark ? (
-                  <Text style={table.secondary} {...CUT_LINE}>{nb(mark)}</Text>
-                ) : packing ? (
-                  <Text style={table.secondary}>{packing}</Text>
                 ) : null}
                 {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
                 {bagsUnder ? <Text style={table.secondary} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}

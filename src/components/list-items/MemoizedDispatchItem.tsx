@@ -15,7 +15,7 @@ import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-na
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
-import { cleanPackaging, formatPackages, packagingWord, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packagingWord, packingUnlessMarked, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
@@ -40,6 +40,7 @@ import {
 import type { ThemeTokens } from '@/theme/tokens';
 import { animateExpand } from '@/utils/layoutMotion';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
+import { DetailPair } from '@/components/table/DetailPair';
 import { DataTable } from '@/components/table/DataTable';
 import { markerText, UnsentFootnote, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import {
@@ -300,15 +301,6 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingTop: space.xs,
     paddingBottom: space.sm,
   },
-  detailPair: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    gap: space.xs,
-    maxWidth: '100%' as const,
-  },
-  detailText: {
-    flexShrink: 1,
-  },
   matchedText: {
     ...typography.footnote,
     color: t.text.secondary,
@@ -529,14 +521,11 @@ const linePacking = (item: DispatchLine) => (packagingWord(item.packaging) === '
 /** The details of an open line, only the ones present. The packing is left out when the mark already says it. */
 function lineDetails(item: DispatchLine) {
   const mark = item.package_mark;
-  const packing = linePacking(item);
-  const marked = (mark ?? '').toLowerCase();
-  // The word as shown or as entered (in Gujarati the two can differ).
-  const packingSaid = packing !== null && [packing, cleanPackaging(item.packaging)].some(word => marked.includes(word.toLowerCase()));
+  const packing = packingUnlessMarked(item.packaging, mark);
   return [
     mark ? { id: 'mark', icon: 'tag-text-outline' as const, text: mark, searched: true } : null,
     item.rack ? { id: 'rack', icon: 'view-grid-outline' as const, text: item.rack, searched: true } : null,
-    packing !== null && !packingSaid ? { id: 'packing', icon: 'package-variant' as const, text: packing, searched: false } : null,
+    packing !== null ? { id: 'packing', icon: 'package-variant' as const, text: packing, searched: false } : null,
   ].filter(detail => detail !== null);
 }
 
@@ -621,9 +610,8 @@ export const DispatchLinesTable = React.memo<{
       [words, shownOpen, canOpen, nameCut]
     );
 
-    // Icons sit centred on the first line of their text, which grows with the font scale.
+    // The chevron sits centred on the first line of the name, which grows with the font scale.
     const nameLineHeight = (table.primary.lineHeight ?? 0) * screen.scale;
-    const detailLineHeight = (table.secondary.lineHeight ?? 0) * screen.scale;
 
     const columns = useMemo(
       () =>
@@ -746,12 +734,13 @@ export const DispatchLinesTable = React.memo<{
             // Not a control: touches pass through to the hit slop of the row above.
             <View style={styles.subSection} pointerEvents="none" testID={`dispatch-line-sub-${row.id}`}>
               {lineDetails(item).map(detail => (
-                <View key={detail.id} style={styles.detailPair} testID={`dispatch-line-${detail.id}-${row.id}`}>
-                  <View style={[styles.firstLineIcon, { height: detailLineHeight }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                    <Icon name={detail.icon} size={iconSize.sm} color={t.icon.secondary} />
-                  </View>
-                  <HighlightedText style={[table.secondary, styles.detailText]} text={detail.text} words={detail.searched ? words : NO_WORDS} />
-                </View>
+                <DetailPair
+                  key={detail.id}
+                  icon={detail.icon}
+                  text={detail.text}
+                  words={detail.searched ? words : NO_WORDS}
+                  testID={`dispatch-line-${detail.id}-${row.id}`}
+                />
               ))}
             </View>
           );
