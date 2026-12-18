@@ -7,7 +7,8 @@
  *   list or `list="map"` inside a parent ScrollView.
  * - `variant="nested"`: a table inside another table's open row, or inside a form.
  * - Expanding: a row that `getCanExpand()` is a button with a chevron; open, its `renderDetail` panel shows under it
- *   in one shaded group with the accent bar (OpenBar), as before.
+ *   in one shaded group with the accent bar (OpenBar), as before. A nested table's rows can ask for the same look
+ *   for a row and its `rowFooter` (`rowOpenPanel`).
  * - Sorting: a column with `enableSorting: true` has a pressable header with an arrow; TalkBack says the column and
  *   whether it is sorted. The cycle is not sorted → ascending → descending. Footers stay totals of every row.
  * - A table with rows that open something (`renderDetail` or `onRowPress`) draws a row that cannot (no dispatches yet,
@@ -61,6 +62,11 @@ export interface DataTableProps<TData extends RowData> {
   rowFooter?: (row: AppRow<TData>) => ReactNode;
   /** Extra style of a row that has a footer under it (less space below, so the two sit together). */
   footedRowStyle?: StyleProp<ViewStyle>;
+  /**
+   * Nested table, rows that are read as text: true for an open row, which with its footer is one panel on
+   * `table.insetFill` with the accent bar, as the Open row of style guide §13.7. Default: no panel.
+   */
+  rowOpenPanel?: (row: AppRow<TData>) => boolean;
   onRowAction?: (row: AppRow<TData>, actionName: string) => void;
   /** Extra style of every row (a compact row). */
   rowStyle?: StyleProp<ViewStyle>;
@@ -107,6 +113,9 @@ const makeStyles = (th: ThemeTokens) => ({
   sortIcon: { color: th.brand.tint },
   iconHeading: { flexDirection: 'row' as const, gap: space.xs },
   iconNumeric: { justifyContent: 'flex-end' as const },
+  openPanel: { backgroundColor: th.table.insetFill },
+  // The divider under an open panel, drawn by the next row, so nothing moves.
+  afterOpenPanel: { borderTopColor: th.table.separator },
 });
 
 const widthStyle = (meta: AppColumnMeta | undefined, grow: object) => {
@@ -172,6 +181,7 @@ export function DataTable<TData extends RowData>({
   rowActions,
   rowFooter,
   footedRowStyle,
+  rowOpenPanel,
   onRowAction,
   rowStyle,
   rowLabel,
@@ -260,10 +270,12 @@ export function DataTable<TData extends RowData>({
     const open = expandable && row.getIsExpanded();
     const pressable = !expandable && !!onRowPress && (rowPressable?.(row) ?? true);
     if (nested) {
-      const rowStyles = [styles.nestedRow, rowStyle, index > 0 && styles.nestedDivider];
+      const previous = rows[index - 1];
+      const rowStyles = [styles.nestedRow, rowStyle, index > 0 && styles.nestedDivider, previous && rowOpenPanel?.(previous) && own.afterOpenPanel];
       if (!onRowPress || rowAsText?.(row)) {
         const nestedActions = rowActions?.(row);
         const under = rowFooter?.(row);
+        const panel = rowOpenPanel?.(row) ?? false;
         return (
           <View
             key={row.id}
@@ -272,9 +284,11 @@ export function DataTable<TData extends RowData>({
             accessibilityActions={nestedActions}
             onAccessibilityAction={nestedActions && onRowAction ? (e: { nativeEvent: { actionName: string } }) => onRowAction(row, e.nativeEvent.actionName) : undefined}
             testID={rowTestID?.(row)}
+            style={panel && own.openPanel}
           >
             <View style={under ? [...rowStyles, footedRowStyle] : rowStyles}>{cells(row)}</View>
             {under}
+            {panel ? <OpenBar /> : null}
           </View>
         );
       }

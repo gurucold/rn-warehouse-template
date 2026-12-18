@@ -49,11 +49,13 @@ interface ItemNameCellProps {
   /** This line has details to show. */
   hasDetails: boolean;
   open: boolean;
+  /** The open line is drawn as a panel (DataTable `rowOpenPanel`): its chevron is in the accent colour. */
+  accentWhenOpen?: boolean;
   onToggle: () => void;
   testID: string;
 }
 
-export const ItemNameCell: React.FC<ItemNameCellProps> = ({ name, words, stacked, reservesChevron, hasDetails, open, onToggle, testID }) => {
+export const ItemNameCell: React.FC<ItemNameCellProps> = ({ name, words, stacked, reservesChevron, hasDetails, open, accentWhenOpen = false, onToggle, testID }) => {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const t = useTokens();
@@ -65,7 +67,7 @@ export const ItemNameCell: React.FC<ItemNameCellProps> = ({ name, words, stacked
       <HighlightedText style={[table.primary, styles.nameText]} text={name} words={words} numberOfLines={stacked ? undefined : 1} />
       {reservesChevron ? (
         <View style={[styles.chevronPlace, { height: lineHeight * scale }]}>
-          {hasDetails ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} /> : null}
+          {hasDetails ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={open && accentWhenOpen ? t.table.accent : t.icon.secondary} /> : null}
         </View>
       ) : null}
     </View>

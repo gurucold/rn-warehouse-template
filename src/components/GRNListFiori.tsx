@@ -317,6 +317,7 @@ const GRNLinesTable = memo<{
                   reservesChevron={reservesChevron}
                   hasDetails={hasDetails(item)}
                   open={open}
+                  accentWhenOpen
                   onToggle={() => onToggleLine(row.id)}
                   testID={`grn-detail-toggle-${row.id}`}
                 />
@@ -410,6 +411,7 @@ const GRNLinesTable = memo<{
         if (actionName === 'toggleLine' && hasDetails(row.original)) onToggleLine(row.id);
       }}
       footedRowStyle={openLineRow}
+      rowOpenPanel={(row) => isLineOpen(row.original, row.id)}
       // The details start at the Item column's left edge, after the row's padding.
       rowFooter={(row) =>
         isLineOpen(row.original, row.id) ? (
