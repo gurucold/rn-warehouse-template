@@ -114,7 +114,7 @@ export interface CustomerSearchBottomSheetProps {
     /** Keep the keyboard open when a row is selected because the caller immediately transfers focus to the next input. */
     keepKeyboardOnSelect?: boolean;
     /**
-     * Offer "Add new customer" when nothing matches (the GRN's Select sender only). The sheet closes first; `search` is
+     * Offer "Add new customer" when nothing matches (the GRN's Select sender and Select customer only). The sheet closes first; `search` is
      * the text searched for.
      */
     onAddNew?: (search: string) => void;

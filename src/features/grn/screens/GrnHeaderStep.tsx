@@ -247,20 +247,23 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     });
   };
 
-  // "Add new customer" from Select sender (WH-642): the form opens over this step. Back here, the saved customer is
-  // chosen as a pick from the list; with none (left without saving, or no id) the sheet opens at the same search.
-  const addRequestRef = useRef<CustomerAddRequest | null>(null);
-  const handleAddSender = (search: string) => {
-    addRequestRef.current = offerCustomerAdd(search);
+  // "Add new customer" from Select sender (WH-642) or Select customer (WH-644): the form opens over this step. Back
+  // here, the saved customer is chosen in the sheet it was asked from, as a pick from its list; with none (left without
+  // saving, or no id) that sheet opens at the same search.
+  const addRequestRef = useRef<{ request: CustomerAddRequest; from: 'sender' | 'customer' } | null>(null);
+  const handleAddNew = (from: 'sender' | 'customer', search: string) => {
+    addRequestRef.current = { request: offerCustomerAdd(search), from };
     router.push('/customer-form');
   };
   useScreenFocusEffect(
     useCallback(() => {
-      const request = addRequestRef.current;
-      if (!request) return;
+      const waiting = addRequestRef.current;
+      if (!waiting) return;
       addRequestRef.current = null;
-      if (request.added) senderBottomSheetRef.current?.pick(request.added);
-      else senderBottomSheetRef.current?.open(request.search);
+      const { request, from } = waiting;
+      const sheet = from === 'sender' ? senderBottomSheetRef.current : customerBottomSheetRef.current;
+      if (request.added) sheet?.pick(request.added);
+      else sheet?.open(request.search);
     }, [])
   );
 
@@ -393,13 +396,14 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             onSelect={handleSenderSelect}
             title={tr('grn.pickers.senderTitle')}
             keepKeyboardOnSelect
-            onAddNew={handleAddSender}
+            onAddNew={(search) => handleAddNew('sender', search)}
           />
 
           <CustomerSearchBottomSheet
             ref={customerBottomSheetRef}
             onSelect={handleCustomerSelect}
             title={tr('grn.pickers.customerTitle')}
+            onAddNew={(search) => handleAddNew('customer', search)}
           />
 
           <SupervisorBottomSheet
