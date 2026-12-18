@@ -200,11 +200,32 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     paddingVertical: space.sm,
   },
 
-  /** The received link of a closed one-line row: the same target, its figure centred in the row (space.md above and below). */
-  lineCentredLink: {
-    marginVertical: -space.md,
-    paddingVertical: 0,
-    justifyContent: 'center' as const,
+  /** The received figure under its item: a number, starting where the name does. */
+  lineReceivedUnder: {
+    textAlign: 'left' as const,
+  },
+
+  /** "View dispatches" of an open line: a small outlined button, its touch target made up by the hit slop. */
+  viewDispatches: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+    minHeight: space.xxxl,
+    paddingHorizontal: space.sm,
+    borderWidth: 1,
+    borderColor: t.border.button,
+    borderRadius: radius.button,
+  },
+
+  viewDispatchesPressed: {
+    backgroundColor: t.brand.subtle,
+  },
+
+  viewDispatchesText: {
+    ...typography.footnote,
+    fontWeight: fontWeight.semibold,
+    color: t.brand.tint,
+    flexShrink: 1,
   },
 
   /** A line's stock status under its item, when it is not In stock. */

@@ -217,14 +217,7 @@ function useLineFit(items: GRNItem[], words: string[], linked: boolean) {
   const screen = useTableLayout();
   // The columns are drawn `space.xs` wider than the estimate, and the layout counts that margin, so an
   // estimate a little short never cuts a figure (it is never shrunk either).
-  // A received figure that is a link is semibold, so it is measured so.
-  const linkedLines = linked ? items.filter(item => item.grn_item_id) : [];
-  const bagsWidth = numberColumnWidth(
-    screen,
-    BAGS_WIDTH,
-    items.map(item => formatNumber(item.qty || 0)),
-    linkedLines.map(item => formatNumber(item.qty || 0))
-  );
+  const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
   // Kg each has no floor of its own: its figures or its heading icon, which does not grow with the text.
   const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
   const stockWidth = numberColumnWidth(screen, STOCK_WIDTH, items.map(item => formatNumber(item.stock || 0)));
@@ -234,39 +227,39 @@ function useLineFit(items: GRNItem[], words: string[], linked: boolean) {
   // for this table too: its space.sm round the table and space.md at the row sides add up to the same.
   const itemWidth = nestedRowWidth(screen) - (bagsWidth + space.xs) - (kgWidth + space.xs) - (stockWidth + space.xs) - 3 * space.sm;
   // The card keeps the chevron's place on every line when any line has a chevron.
-  const reservesChevron = items.some(hasDetails);
+  const reservesChevron = items.some(item => lineOpens(item, linked));
   const cutsMatch = useCutNameMatch(screen, kgUnder, itemWidth - (reservesChevron ? iconSize.sm + space.xs : 0), words);
   return { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron, cutsMatch };
 }
 
 /**
- * The received figure of a line: a link to GRN details -> Dispatches at that item, built as the GRN number on the open
- * Dispatch card. The row offers the same as an action, so the link itself is hidden from a screen reader.
+ * The button of an open line: GRN details -> Dispatches at that item. The row offers the same as an action, open or
+ * closed, so the drawn button is hidden from a screen reader.
  */
-const ReceivedLink: React.FC<{
-  text: string;
-  style: React.ComponentProps<typeof Text>['style'];
-  /** In a line with its details open: no spare height below the text, the tap target kept by the hit slop. */
-  tight: boolean;
-  /** In a closed one-line row: the style that centres the figure in it. */
-  centredStyle?: React.ComponentProps<typeof View>['style'];
+const ViewDispatchesButton: React.FC<{
+  styles: GRNListStyles;
   onPress: () => void;
   testID: string;
-}> = ({ text, style, tight, centredStyle, onPress, testID }) => {
-  const table = useThemedStyles(makeTableStyles);
+}> = ({ styles, onPress, testID }) => {
+  const t = useTokens();
+  const slop = (touchTarget - space.xxxl) / 2;
   return (
     <Pressable
       onPress={onPress}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
-      hitSlop={tight ? { bottom: Math.max(0, touchTarget - (table.link.lineHeight ?? 0) - 2 * space.sm) } : undefined}
-      style={({ pressed }) => [table.linkTarget, centredStyle, tight && { minHeight: 0 }, pressed && table.linkPressed]}
+      hitSlop={{ top: slop, bottom: slop }}
+      style={({ pressed }) => [styles.viewDispatches, pressed && styles.viewDispatchesPressed]}
       testID={testID}
     >
-      <Text style={style} numberOfLines={1}>{text}</Text>
+      <Icon name="truck-fast-outline" size={iconSize.sm} color={t.brand.tint} />
+      <Text style={styles.viewDispatchesText}>{translate('grn.detailsTable.viewDispatches')}</Text>
     </Pressable>
   );
 };
+
+/** A line opens to show its details, or the button to its dispatches: every line with an id of a GRN that was sent. */
+const lineOpens = (item: GRNItem, linked: boolean) => hasDetails(item) || (linked && Boolean(item.grn_item_id));
 
 const openDispatchesOfLine = (grnId: string, lineId: string) =>
   router.push(`/grn-details/${grnId}?tab=dispatches&lot=${encodeURIComponent(lineId)}`);
@@ -279,13 +272,14 @@ const GRNLinesTable = memo<{
   /** The lines that show their details, by row id; the list keeps these. */
   openLines: ReadonlySet<string>;
   onToggleLine: (lineKey: string) => void;
-  /** The GRN whose Dispatches tab the received figures open; absent for one not sent yet (plain figures). */
+  /** The GRN whose Dispatches tab the open lines' buttons open; absent for one not sent yet (no button). */
   linkGrnId?: string;
   testID?: string;
 }>(({ items, words, styles, openLines, onToggleLine, linkGrnId, testID }) => {
   const table = useThemedStyles(makeTableStyles);
-  const { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron } = useLineFit(items, words, linkGrnId !== undefined);
-  /** Opens the line's dispatches; absent for a line that is not a link. */
+  const linked = linkGrnId !== undefined;
+  const { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron } = useLineFit(items, words, linked);
+  /** Opens the line's dispatches; absent for a line that has no button. */
   const dispatchesLink = useCallback(
     (item: GRNItem) => {
       const lineId = item.grn_item_id;
@@ -294,8 +288,8 @@ const GRNLinesTable = memo<{
     [linkGrnId]
   );
   const isLineOpen = useCallback(
-    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey)),
-    [words, openLines]
+    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey), lineOpens(item, linked)),
+    [words, openLines, linked]
   );
   /** A closed line with nothing under its name: its text is centred in the row. */
   const isOneLine = useCallback(
@@ -314,9 +308,6 @@ const GRNLinesTable = memo<{
             const item = row.original;
             const status = stockStatusFor(item.stock, item.qty);
             const weight = kgUnder ? formatWeightEach(kgEachOf(item)) : null;
-            const open = isLineOpen(item, row.id);
-            const received = bagsUnder ? nb(formatPackages(item.qty || 0, item.packaging)) : '';
-            const openDispatches = dispatchesLink(item);
             return (
               <>
                 <ItemNameCell
@@ -324,18 +315,15 @@ const GRNLinesTable = memo<{
                   words={words}
                   stacked={kgUnder}
                   reservesChevron={reservesChevron}
-                  hasDetails={hasDetails(item)}
-                  open={open}
+                  hasDetails={lineOpens(item, linked)}
+                  open={isLineOpen(item, row.id)}
                   accentWhenOpen
                   centred={isOneLine(item, row.id)}
                   onToggle={() => onToggleLine(row.id)}
                   testID={`grn-detail-toggle-${row.id}`}
                 />
                 {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
-                {bagsUnder && openDispatches ? (
-                  <ReceivedLink text={received} style={[table.link, { marginTop: space.xxs }]} tight={open} onPress={openDispatches} testID={`grn-line-dispatches-${row.id}`} />
-                ) : null}
-                {bagsUnder && !openDispatches ? <Text style={table.secondary} numberOfLines={1}>{received}</Text> : null}
+                {bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
                 {/* The line's status only when it is not In stock: a word under the item, never a cut figure. */}
                 {status.status !== 'positive' ? (
                   // The row's own label says the status, so the tag adds no stop for a screen reader.
@@ -355,23 +343,7 @@ const GRNLinesTable = memo<{
                 id: 'bags',
                 header: packNounCapital(sharedPackaging(items.map((item) => item.packaging))),
                 meta: { width: bagsWidth + space.xs, numeric: true, headerIcon: 'package-down' },
-                cell: ({ row }) => {
-                  const text = formatNumber(row.original.qty || 0);
-                  const openDispatches = dispatchesLink(row.original);
-                  return openDispatches ? (
-                    // The number style keeps the figure right-aligned and tabular; the link style gives it colour and weight.
-                    <ReceivedLink
-                      text={text}
-                      style={[table.number, table.link]}
-                      tight={isLineOpen(row.original, row.id)}
-                      centredStyle={isOneLine(row.original, row.id) ? styles.lineCentredLink : undefined}
-                      onPress={openDispatches}
-                      testID={`grn-line-dispatches-${row.id}`}
-                    />
-                  ) : (
-                    <Text style={table.number} numberOfLines={1}>{text}</Text>
-                  );
-                },
+                cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.qty || 0)}</Text>,
               }),
             ]),
         ...(kgUnder
@@ -393,7 +365,7 @@ const GRNLinesTable = memo<{
         }),
       ]),
     // The bags heading's spoken name is the packing of these lines.
-    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, dispatchesLink]
+    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, linked]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
   const grid = useAppTable({ data: items, columns, getRowId: (item, index) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`) });
@@ -432,11 +404,21 @@ const GRNLinesTable = memo<{
       }}
       rowOpenBox={(row) => isLineOpen(row.original, row.id)}
       // The details start at the Item column's left edge, after the row's padding inside the box.
-      rowFooter={(row) =>
-        isLineOpen(row.original, row.id) ? (
-          <LineDetails line={row.original} words={words} indent={BOXED_SIDE} rowId={row.id} testIDPrefix="grn-detail" boxed />
-        ) : null
-      }
+      rowFooter={(row) => {
+        if (!isLineOpen(row.original, row.id)) return null;
+        const openDispatches = dispatchesLink(row.original);
+        return (
+          <LineDetails
+            line={row.original}
+            words={words}
+            indent={BOXED_SIDE}
+            rowId={row.id}
+            testIDPrefix="grn-detail"
+            boxed
+            action={openDispatches ? <ViewDispatchesButton styles={styles} onPress={openDispatches} testID={`grn-line-dispatches-${row.id}`} /> : undefined}
+          />
+        );
+      }}
       rowTestID={(row) => `grn-line-${row.id}`}
       testID={testID}
     />
@@ -484,7 +466,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   const reduceMotion = useReducedMotion();
   const stackedStock = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   const matched = hiddenMatches(group, words);
-  // A GRN not sent yet has no dispatches to open: its received figures are plain.
+  // A GRN not sent yet has no dispatches to open: its lines have no button.
   const newDocument = useNewDocumentActions('grn', group.grnId);
   const linkGrnId = newDocument.isNew ? undefined : group.grnId;
   // On an open card the lines show their own matches; only a name whose match is cut off is named above them.

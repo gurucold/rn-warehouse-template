@@ -25,9 +25,12 @@ export const linePacking = (line: DetailedLine) => (packagingWord(line.packaging
 /** A line opens only when that shows something: a packing other than the ordinary bag, a mark or a rack. */
 export const hasDetails = (line: DetailedLine) => linePacking(line) !== null || Boolean(line.package_mark) || Boolean(line.rack);
 
-/** A search that matches a line's mark or rack opens that line (a tap closes it); others open and close by tap. */
-export const isDetailsOpen = (line: DetailedLine, words: string[], toggled: boolean) =>
-  hasDetails(line) && (words.length > 0 && (matchesAnyWord(line.package_mark, words) || matchesAnyWord(line.rack, words))) !== toggled;
+/**
+ * A search that matches a line's mark or rack opens that line (a tap closes it); others open and close by tap.
+ * `opens`: whether the line opens at all, for a table whose lines also open to show an action.
+ */
+export const isDetailsOpen = (line: DetailedLine, words: string[], toggled: boolean, opens = hasDetails(line)) =>
+  opens && (words.length > 0 && (matchesAnyWord(line.package_mark, words) || matchesAnyWord(line.rack, words))) !== toggled;
 
 /** The row of an open line gives up the space below its text, so the details sit close under it. */
 export const openLineRow = { minHeight: 0, paddingBottom: 0 } as const;
@@ -65,6 +68,25 @@ const makeStyles = () => ({
   ownLine: {
     width: '100%' as const,
   },
+  // The last line when there is an action: the mark, if any, and the action at the right; an action that does not fit
+  // beside the mark goes whole to the next line.
+  actionLine: {
+    width: '100%' as const,
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
+    columnGap: space.md,
+    rowGap: space.xs,
+  },
+  // Only a mark wider than the whole line shrinks, and its text then wraps.
+  actionMark: {
+    flexShrink: 1,
+    maxWidth: '100%' as const,
+  },
+  action: {
+    marginLeft: 'auto' as const,
+    maxWidth: '100%' as const,
+  },
 });
 
 interface LineDetailsProps {
@@ -78,26 +100,38 @@ interface LineDetailsProps {
   testIDPrefix: string;
   /** The line is drawn as a framed box (DataTable `rowOpenBox`); `indent` is then the padding inside the box. */
   boxed?: boolean;
+  /** A control at the bottom right, on the mark's line. Only it takes touches. */
+  action?: React.ReactNode;
 }
 
-export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, indent, rowId, testIDPrefix, boxed = false }) => {
+export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, indent, rowId, testIDPrefix, boxed = false, action }) => {
   const styles = useThemedStyles(makeStyles);
+  const details = detailsOf(line);
+  const pairOf = (detail: (typeof details)[number]) => (
+    <DetailPair
+      key={detail.id}
+      icon={detail.icon}
+      text={detail.text}
+      // A search does not look at the packing.
+      words={detail.id === 'packing' ? undefined : words}
+      testID={`${testIDPrefix}-${detail.id}-${rowId}`}
+    />
+  );
+  const mark = details.find(detail => detail.id === 'mark');
   return (
-    // Not a control: touches pass through to the hit slop of the row above.
-    <View style={[styles.block, boxed && styles.boxed, { paddingLeft: indent }]} pointerEvents="none" testID={`${testIDPrefix}-sub-${rowId}`}>
-      {detailsOf(line).map(detail => {
-        const pair = (
-          <DetailPair
-            key={detail.id}
-            icon={detail.icon}
-            text={detail.text}
-            // A search does not look at the packing.
-            words={detail.id === 'packing' ? undefined : words}
-            testID={`${testIDPrefix}-${detail.id}-${rowId}`}
-          />
-        );
-        return detail.id === 'mark' ? <View key={detail.id} style={styles.ownLine}>{pair}</View> : pair;
-      })}
+    // The details are not controls: touches pass through to the hit slop of the row above.
+    <View style={[styles.block, boxed && styles.boxed, { paddingLeft: indent }]} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
+      {details.filter(detail => detail !== mark).map(detail =>
+        action ? <View key={detail.id} pointerEvents="none">{pairOf(detail)}</View> : pairOf(detail)
+      )}
+      {action ? (
+        <View style={styles.actionLine} pointerEvents="box-none">
+          {mark ? <View style={styles.actionMark} pointerEvents="none">{pairOf(mark)}</View> : null}
+          <View style={styles.action} pointerEvents="box-none">{action}</View>
+        </View>
+      ) : mark ? (
+        <View style={styles.ownLine}>{pairOf(mark)}</View>
+      ) : null}
     </View>
   );
 };
