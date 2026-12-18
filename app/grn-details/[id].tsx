@@ -184,7 +184,7 @@ function repeatedItemNames(items: readonly { item_name?: string | null }[]): Rea
 }
 
 function GRNDetailScreen() {
-  const { id, tab, lot } = useLocalSearchParams<{ id: string; tab?: string | string[]; lot?: string | string[] }>();
+  const { id, tab, lot, dispatch } = useLocalSearchParams<{ id: string; tab?: string | string[]; lot?: string | string[]; dispatch?: string | string[] }>();
   const { user, session, userProfile } = useAppSelector((state) => state.auth);
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
@@ -195,6 +195,8 @@ function GRNDetailScreen() {
   // The lot "View dispatches" was pressed on, here or on the GRN list (`lot`): the Dispatches tab opens at it.
   // A lot that is not in this GRN is ignored by the tab.
   const [dispatchLot, setDispatchLot] = useState<string | undefined>(() => (Array.isArray(lot) ? lot[0] : lot));
+  // The dispatch a dispatch card's View came for (`dispatch`): its row is highlighted. An unknown one is ignored by the tab.
+  const [openDispatchId, setOpenDispatchId] = useState<string | undefined>(() => (Array.isArray(dispatch) ? dispatch[0] : dispatch));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GRNDetailsResponse['data'] | null>(null);
@@ -865,12 +867,14 @@ function GRNDetailScreen() {
   // "View dispatches" on a lot: the Dispatches tab with that lot open.
   const handleViewItemDispatches = (item: GRNItem) => {
     setDispatchLot(item.id);
+    setOpenDispatchId(undefined);
     setActiveTab('dispatches');
   };
 
   // A tab chosen on the tab row starts as it always does: the lot asked for is forgotten.
   const handleTabChange = (next: TabKey) => {
     setDispatchLot(undefined);
+    setOpenDispatchId(undefined);
     setActiveTab(next);
   };
 
@@ -1341,6 +1345,7 @@ function GRNDetailScreen() {
             <GRNDispatchesTab
               items={items}
               openLotId={dispatchLot}
+              openDispatchId={openDispatchId}
               dispatchesByItem={dispatchesByItem}
               loading={loadingDispatches}
               error={dispatchError}

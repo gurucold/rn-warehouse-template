@@ -52,6 +52,7 @@ import {
 
 // Components
 import { MemoizedDispatchItem } from '@/components/list-items';
+import { openGrnAtDispatch } from '@/navigation/openGrnAtDispatch';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from './ListLoadErrors';
@@ -381,11 +382,6 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     router.push(`/dispatch-details/${dispatch.dispatch_id}`);
   }, []);
 
-  // A GRN cell of a line opens that GRN's details.
-  const handleViewGRN = useCallback((grnId: string) => {
-    router.push(`/grn-details/${grnId}`);
-  }, []);
-
   // Resets the form first (a new dispatch never carries what an earlier form left) and ignores a second tap.
   const handleCreateDispatch = useOpenNewDispatchForm();
 
@@ -493,11 +489,11 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         openLines={openLines}
         onToggleLine={handleToggleLine}
         words={words}
-        onViewGRN={handleViewGRN}
+        onViewGRN={openGrnAtDispatch}
         showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, handleViewGRN, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber]);
+  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {

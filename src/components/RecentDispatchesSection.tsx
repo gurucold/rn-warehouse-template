@@ -11,7 +11,7 @@
  * @module components/RecentDispatchesSection
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import {
   View,
   Text,
@@ -24,9 +24,11 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   getCustomerDispatchList,
   getDispatchListWithItems,
-  Dispatch,
+  type Dispatch,
 } from '@/services/dispatch-service';
 import { MemoizedDispatchItem } from './list-items/MemoizedDispatchItem';
+import { openGrnAtDispatch } from '@/navigation/openGrnAtDispatch';
+import { createLogger, loggableError } from '@/utils/logger';
 import { useAppSelector } from '@/store/hooks';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -41,6 +43,8 @@ import {
   typography,
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
+
+const logger = createLogger('RecentDispatchesSection');
 
 interface RecentDispatchesSectionProps {
   /** Customer UUID to fetch dispatches for */
@@ -147,7 +151,7 @@ const RecentDispatchesSection: React.FC<RecentDispatchesSectionProps> = ({
 
     try {
       if (__DEV__) {
-        console.log('[RecentDispatchesSection] Fetching dispatches for customer:', customerId);
+        logger.debug('Fetching dispatches for customer:', customerId);
       }
 
       const result = isCustomerAccount
@@ -166,7 +170,7 @@ const RecentDispatchesSection: React.FC<RecentDispatchesSectionProps> = ({
           });
 
       if (__DEV__) {
-        console.log('[RecentDispatchesSection] Fetch result:', {
+        logger.debug('Fetch result:', {
           success: result.success,
           dispatchCount: result.data?.dispatches?.length || 0,
           message: result.message,
@@ -179,16 +183,21 @@ const RecentDispatchesSection: React.FC<RecentDispatchesSectionProps> = ({
         setError(loadError());
       }
     } catch (err) {
-      console.error('[RecentDispatchesSection] Error fetching dispatches:', err);
+      logger.error('Error fetching dispatches', loggableError(err));
       setError(loadError());
     } finally {
       setLoading(false);
     }
   }, [customerId, isCustomerAccount]);
 
+  const fetchDispatchesRef = useRef(fetchDispatches);
+  useLayoutEffect(() => {
+    fetchDispatchesRef.current = fetchDispatches;
+  });
+
   // Initial fetch and refresh on trigger change
   useEffect(() => {
-    fetchDispatches();
+    void fetchDispatchesRef.current();
   }, [fetchDispatches, refreshTrigger]);
 
   // Toggle expand/collapse with animation
@@ -197,15 +206,10 @@ const RecentDispatchesSection: React.FC<RecentDispatchesSectionProps> = ({
     setIsExpanded(prev => !prev);
   }, []);
 
-  // A GRN cell of a line opens that GRN's details
-  const handleViewGRN = useCallback((grnId: string) => {
-    router.push(`/grn-details/${grnId}`);
-  }, []);
-
   // Navigate to dispatch details on card press
   const handleDispatchPress = useCallback((dispatch: Dispatch) => {
     if (__DEV__) {
-      console.log('[RecentDispatchesSection] Navigating to dispatch:', dispatch.dispatch_id);
+      logger.debug('Navigating to dispatch:', dispatch.dispatch_id);
     }
     router.push(`/dispatch-details/${dispatch.dispatch_id}`);
   }, []);
@@ -275,7 +279,7 @@ const RecentDispatchesSection: React.FC<RecentDispatchesSectionProps> = ({
               onToggle={handleToggleOpen}
               openLines={openLines}
               onToggleLine={handleToggleLine}
-              onViewGRN={handleViewGRN}
+              onViewGRN={openGrnAtDispatch}
             />
           ))}
         </View>

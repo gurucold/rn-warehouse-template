@@ -9,15 +9,18 @@
  *   "Other customer" tag; its customer, vehicle and note fold under a button, closed by default.
  * - Footer: the number of distinct dispatches (one dispatch can take several lots) and the bags dispatched.
  * - `openLotId` ("View dispatches" on a lot) scrolls that line's heading to the top on first render.
+ * - `openDispatchId` (a dispatch card's View, WH-626) highlights that dispatch's row under the line, and scrolls on until
+ *   the row is whole on the screen. A screen reader's focus goes to it.
  * - Loading, failure (with Retry) and empty states as before.
  */
 
-import React, { useMemo, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, Pressable, FlatList } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, ActivityIndicator, Pressable, FlatList, AccessibilityInfo } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { iconSize, motion, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import type { DispatchRecord } from '@/services/grn-detail-service';
 import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/formatters';
@@ -45,6 +48,8 @@ interface GRNDispatchesTabProps {
   onViewDispatch?: (dispatch_id: string) => void;
   /** The line the tab was opened for ("View dispatches" on a lot): its heading is scrolled to the top on first render. */
   openLotId?: string;
+  /** The dispatch the tab was opened for: its row under that line (without a line, under the first that has it) is highlighted. */
+  openDispatchId?: string;
   /** A customer's own login. Read only when the server sends no `can_open`: another customer's dispatch then does not open. */
   customerAccount?: boolean;
 }
@@ -136,6 +141,10 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'flex-start' as const,
     borderTopWidth: 1,
     borderTopColor: t.table.divider,
+  },
+  // The row the tab was opened for, from edge to edge of its block.
+  askedRow: {
+    backgroundColor: t.brand.subtle,
   },
   foldSlot: {
     width: touchTarget,
@@ -248,10 +257,14 @@ interface DispatchRowProps {
   folded: boolean;
   onToggle: (id: string) => void;
   onViewDispatch: (dispatch_id: string) => void;
+  highlighted: boolean;
+  /** Set on the first highlighted row only: where it is, and the element a screen reader is sent to. */
+  onRowLayout?: (event: LayoutChangeEvent) => void;
+  rowRef?: React.Ref<React.ComponentRef<typeof View>>;
 }
 
 /** One dispatch under an item: fold button slot, date, number, quantity; the details fold open under it. */
-const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, dateWidth, folded, onToggle, onViewDispatch }) => {
+const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, dateWidth, folded, onToggle, onViewDispatch, highlighted, onRowLayout, rowRef }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -280,7 +293,7 @@ const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, 
   );
 
   return (
-    <View testID={`grn-dispatch-line-${dispatch.id}`}>
+    <View style={highlighted ? own.askedRow : undefined} onLayout={onRowLayout} testID={`grn-dispatch-line-${dispatch.id}`}>
       <View style={own.dispatchRow}>
         <View style={own.foldSlot}>
           {hasDetails ? (
@@ -305,11 +318,12 @@ const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, 
             {dateText(dispatch.disp_date)}
           </Text>
           {closed ? (
-            <View style={[own.rowPress, own.rowPressWrap]} accessible accessibilityLabel={label}>
+            <View ref={rowRef} style={[own.rowPress, own.rowPressWrap]} accessible accessibilityLabel={label}>
               {content}
             </View>
           ) : (
             <Pressable
+              ref={rowRef}
               onPress={() => onViewDispatch(dispatch.dispatch_id)}
               accessibilityRole="button"
               accessibilityLabel={label}
@@ -340,6 +354,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   onRetry,
   onViewDispatch = openDispatch,
   openLotId,
+  openDispatchId,
   customerAccount = false,
 }) => {
   const styles = useThemedStyles(makeTableStyles);
@@ -348,7 +363,21 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   const refreshControl = useDocumentRefreshControl();
   const foldScroll = useDocumentScroll();
   const listRef = useRef<FlatList<ItemGroup>>(null);
-  const scrolled = useRef(false);
+  // The scroll to what was asked for happens once: first the line's heading, then on to the row if it is not whole.
+  const listSized = useRef(false);
+  const headingPlaced = useRef(false);
+  const rowPlaced = useRef(false);
+  const viewport = useRef(0);
+  const linesTop = useRef<number | null>(null);
+  const rowFrame = useRef<{ y: number; height: number } | null>(null);
+  const askedRowRef = useRef<React.ComponentRef<typeof View>>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (focusTimer.current) clearTimeout(focusTimer.current);
+    },
+    []
+  );
   // Which dispatch rows are folded open; kept while the tab is open, not saved.
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(() => new Set());
   const toggleRow = (id: string) =>
@@ -457,8 +486,73 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
     </View>
   );
 
+  // The line and the rows asked for. A line that is not in this GRN is ignored, and so is a dispatch that is not under the line.
+  const hasAskedRow = (group: ItemGroup) => group.dispatches.some((d) => d.dispatch_id === openDispatchId);
+  const lotIndex = openLotId ? groups.findIndex((group) => group.item.id === openLotId) : -1;
+  const askedIndex = lotIndex >= 0 || !openDispatchId ? lotIndex : groups.findIndex(hasAskedRow);
+  const askedGroup = groups[askedIndex];
+  const askedRowId = askedGroup?.dispatches.find((d) => d.dispatch_id === openDispatchId)?.id;
+
+  /** How far past the line's heading to scroll: 0 unless the asked row would not be whole; then it sits a third down. */
+  const pastHeading = () => {
+    const row = rowFrame.current;
+    if (askedRowId === undefined || row === null || linesTop.current === null || viewport.current === 0) return 0;
+    const top = linesTop.current + row.y;
+    return top + row.height > viewport.current ? top - viewport.current / 3 : 0;
+  };
+
+  const scrollToLine = (index: number) => {
+    const past = index === askedIndex ? pastHeading() : 0;
+    listRef.current?.scrollToIndex({ index, viewPosition: 0, animated: false, ...(past > 0 ? { viewOffset: -past } : {}) });
+  };
+
+  const focusAskedRow = () => {
+    focusTimer.current = setTimeout(() => {
+      Promise.resolve(AccessibilityInfo.isScreenReaderEnabled?.())
+        .then((on) => {
+          if (on && askedRowRef.current) AccessibilityInfo.sendAccessibilityEvent(askedRowRef.current, 'focus');
+        })
+        .catch(() => {
+          // No answer about the screen reader: the focus stays where it is.
+        });
+    }, motion.slow);
+  };
+
+  // Called as the list and the asked row get their sizes. Nothing opens.
+  const scrollToAsked = () => {
+    if (!listSized.current) return;
+    if (askedIndex < 0) {
+      // Asked for a dispatch that is not here: a later refresh does not move the list.
+      if (openDispatchId) rowPlaced.current = headingPlaced.current = true;
+      return;
+    }
+    const rowKnown = askedRowId !== undefined && rowFrame.current !== null && linesTop.current !== null && viewport.current > 0;
+    if (!headingPlaced.current) {
+      headingPlaced.current = true;
+      if (askedRowId === undefined) rowPlaced.current = true;
+      scrollToLine(askedIndex);
+    } else if (!rowPlaced.current && rowKnown && pastHeading() > 0) {
+      scrollToLine(askedIndex);
+    }
+    if (!rowPlaced.current && rowKnown) {
+      rowPlaced.current = true;
+      focusAskedRow();
+    }
+  };
+
+  const onAskedLinesLayout = (event: LayoutChangeEvent) => {
+    linesTop.current = event.nativeEvent.layout.y;
+    scrollToAsked();
+  };
+  const onAskedRowLayout = (event: LayoutChangeEvent) => {
+    const { y, height } = event.nativeEvent.layout;
+    rowFrame.current = { y, height };
+    scrollToAsked();
+  };
+
   const renderGroup = ({ item: group }: { item: ItemGroup }) => {
     const { item, dispatches } = group;
+    const asked = item.id === askedGroup?.item.id;
     const details = lotLine(item);
     const summary = {
       received: formatNumber(item.qty),
@@ -486,7 +580,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
             <Text style={styles.secondary}>{tr('grn.dispatches.notDispatched')}</Text>
           </View>
         ) : (
-          <View testID={`grn-dispatch-lines-${item.id}`}>
+          <View onLayout={asked ? onAskedLinesLayout : undefined} testID={`grn-dispatch-lines-${item.id}`}>
             {dispatches.map((dispatch) => (
               <DispatchRow
                 key={dispatch.id}
@@ -497,6 +591,9 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
                 folded={openRows.has(dispatch.id)}
                 onToggle={toggleRow}
                 onViewDispatch={onViewDispatch}
+                highlighted={asked && dispatch.dispatch_id === openDispatchId}
+                onRowLayout={asked && dispatch.id === askedRowId ? onAskedRowLayout : undefined}
+                rowRef={asked && dispatch.id === askedRowId ? askedRowRef : undefined}
               />
             ))}
           </View>
@@ -527,15 +624,6 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
     );
   };
 
-  // Once, when the list has its size: the line the tab was opened for goes to the top. Nothing opens.
-  const scrollToAsked = () => {
-    if (scrolled.current || !openLotId) return;
-    const index = groups.findIndex((group) => group.item.id === openLotId);
-    if (index < 0) return;
-    scrolled.current = true;
-    listRef.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
-  };
-
   return (
     <FlatList
       ref={listRef}
@@ -548,13 +636,23 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
       ListFooterComponent={footer}
       showsVerticalScrollIndicator={false}
       refreshControl={refreshControl}
-      onContentSizeChange={scrollToAsked}
       onScrollToIndexFailed={(info) => {
         listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-        setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0, animated: false }), 100);
+        setTimeout(() => scrollToLine(info.index), 100);
       }}
       testID="grn-dispatches-table"
       {...foldScroll}
+      // After the fold's own handlers, which these two call: spread later, the fold's would replace them.
+      onLayout={(event) => {
+        foldScroll.onLayout?.(event);
+        viewport.current = event.nativeEvent.layout.height;
+        scrollToAsked();
+      }}
+      onContentSizeChange={(width, height) => {
+        foldScroll.onContentSizeChange?.(width, height);
+        listSized.current = true;
+        scrollToAsked();
+      }}
     />
   );
 };

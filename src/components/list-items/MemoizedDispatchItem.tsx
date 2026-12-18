@@ -62,6 +62,9 @@ import {
 // TYPES
 // ============================================================================
 
+/** What the View button of an open line asks for: the GRN, the line's lot (an older server sends none) and the dispatch. */
+export type ViewLineGrn = (grnId: string, lotId: string | undefined, dispatchId: string) => void;
+
 export interface MemoizedDispatchItemProps {
   /** Dispatch data to render */
   dispatch: Dispatch;
@@ -84,8 +87,8 @@ export interface MemoizedDispatchItemProps {
   onToggle?: (dispatchId: string) => void;
   /** Lower-cased search words to show in bold (see `searchWords`). */
   words?: string[];
-  /** Open a GRN (its id) from the View button of an open line; without it, or for a line without a GRN id, there is no button. */
-  onViewGRN?: (grnId: string) => void;
+  /** Open a line's GRN at this dispatch from its View button; without it, or for a line without a GRN id, there is no button. */
+  onViewGRN?: ViewLineGrn;
   /** Whether to show the dispatch date on the card; omit under a matching day section heading (still spoken). */
   showDate?: boolean;
   /**
@@ -491,9 +494,10 @@ function useLineFit(items: DispatchLine[], words: string[], linked: boolean) {
 export const DispatchLinesTable = React.memo<{
   items: DispatchLine[];
   words: string[];
+  /** The dispatch's id: it starts each row's key, and View opens the GRN at this dispatch. */
   rowKey: string;
   testID?: string;
-  onViewGRN?: (grnId: string) => void;
+  onViewGRN?: ViewLineGrn;
   /** The dispatch's customer: a line from another customer's GRN says whose goods it holds, in its spoken label (WH-537). */
   customerId?: string | null;
   /** The lines that show their details, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
@@ -529,9 +533,9 @@ export const DispatchLinesTable = React.memo<{
     const grnLink = useCallback(
       (item: DispatchLine) => {
         const grnId = grnToOpen(item);
-        return onViewGRN && grnId ? () => onViewGRN(grnId) : undefined;
+        return onViewGRN && grnId ? () => onViewGRN(grnId, item.grn_item_id, rowKey) : undefined;
       },
-      [onViewGRN]
+      [onViewGRN, rowKey]
     );
     const isLineOpen = useCallback(
       (item: DispatchLine, lineKey: string) => isDetailsOpen(item, words, shownOpen.has(lineKey), lineOpens(item, linked)),

@@ -40,7 +40,7 @@ import {
 } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { StatusTag } from '@/components/ui/StatusTag';
-import { DispatchLinesTable } from './MemoizedDispatchItem';
+import { DispatchLinesTable, type ViewLineGrn } from './MemoizedDispatchItem';
 
 const NO_WORDS: string[] = [];
 
@@ -54,7 +54,7 @@ export interface RecentDispatchedOrderCardProps {
   /** Callback when card is pressed (navigates to dispatch details) */
   onPress: (dispatch: RecentDispatchedOrder) => void;
   /** Open a GRN (its id) from the View button of an open line; without it, or for a line without a GRN id, there is no button. */
-  onViewGRN?: (grnId: string) => void;
+  onViewGRN?: ViewLineGrn;
 }
 
 // ============================================================================

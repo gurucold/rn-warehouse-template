@@ -31,6 +31,7 @@ import { createLogger } from '@/utils/logger';
 import { getRecentDispatchedOrders } from '@/services/dispatch-service';
 import { Button } from '@/components/ui/Button';
 import { RecentDispatchedOrderCard } from './list-items/RecentDispatchedOrderCard';
+import { openGrnAtDispatch } from '@/navigation/openGrnAtDispatch';
 import type { RecentDispatchedOrder } from '@/types/dispatch.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -217,11 +218,6 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
     setIsExpanded(prev => !prev);
   }, [reduceMotion]);
 
-  // A GRN cell of a line opens that GRN's details
-  const handleViewGRN = useCallback((grnId: string) => {
-    router.push(`/grn-details/${grnId}`);
-  }, []);
-
   // Navigate to dispatch details on card press
   const handleDispatchPress = useCallback((dispatch: RecentDispatchedOrder) => {
     if (__DEV__) {
@@ -302,7 +298,7 @@ const RecentDispatchedOrdersSection: React.FC<RecentDispatchedOrdersSectionProps
               key={dispatch.dispatch_id}
               dispatch={dispatch}
               onPress={handleDispatchPress}
-              onViewGRN={handleViewGRN}
+              onViewGRN={openGrnAtDispatch}
             />
           ))}
           {/* More dispatches than the newest `limit` listed: the full list is one tap away */}
