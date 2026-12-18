@@ -7,7 +7,7 @@
  *
  * - One row per dispatch line, in the server's order: two lots of the same item are two rows.
  *   The pinned cell is the item name alone (Rework 11). The Customer column is there only when a line holds another customer's
- *   goods (WH-623): the name on one line, never cut, a dash on the dispatch's own lines. The GRN number opens the GRN only when the line has a GRN id this account may open.
+ *   goods (WH-623): the customer on every row, on one line, never cut, a dash only when unknown. The GRN number opens the GRN only when the line has a GRN id this account may open.
  * - Item and Dispatched sort from their headings (not sorted, ascending, descending); the total stays the sum of every line.
  * - The Dispatched cells and the total are plain numbers, mixed packagings too (Rework 8); the spoken labels keep the unit (formatPackages).
  * - A row is one element for a screen reader with all its facts in its label; opening the GRN is a row action.
@@ -162,7 +162,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         helper.accessor((item) => item.grn_no ?? '', { id: 'grn', header: 'grn' }),
         helper.accessor((item) => item.package_mark ?? '', { id: 'mark', header: 'mark' }),
         helper.accessor((item) => Number(item.weight) || 0, { id: 'weight', header: 'weight' }),
-        helper.accessor((item) => item.goods_of ?? '', { id: 'customer', header: 'customer' }),
+        helper.accessor((item) => item.grn_customer_name ?? '', { id: 'customer', header: 'customer' }),
       ]),
     []
   );
@@ -195,16 +195,17 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     return () => onViewGRN(grnId);
   };
 
-  // Whose goods: only when a line holds another customer's.
-  const customer: SheetColumn<DispatchItem>[] = items.some((item) => item.goods_of)
+  // Whose goods, on every row: the column is there only when a line holds another customer's.
+  const showCustomer = items.some((item) => item.goods_of);
+  const customer: SheetColumn<DispatchItem>[] = showCustomer
     ? [
         {
           id: 'customer',
           icon: 'account-outline',
           name: tr('dispatch.details.table.goodsOfHeading'),
-          values: items.map((item) => or(item.goods_of ?? null)),
+          values: items.map((item) => or(item.grn_customer_name ?? null)),
           valueStyle: styles.primary,
-          cell: (item) => <SheetText text={item.goods_of ?? null} />,
+          cell: (item) => <SheetText text={item.grn_customer_name ?? null} />,
         },
       ]
     : [];
@@ -268,10 +269,11 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
       row={(item) => {
         const spokenWeight = weightSpoken(item);
         const run = openOf(item);
+        const owner = showCustomer ? item.grn_customer_name : undefined;
         return {
           testID: `dispatch-item-row-${item.id}`,
           label: tr('dispatch.details.table.itemRowLabel', {
-            item: item.goods_of ? `${item.item_name}, ${tr('dispatch.items.goodsOfSpoken', { owner: item.goods_of })}` : item.item_name,
+            item: owner ? `${item.item_name}, ${tr('dispatch.items.goodsOfSpoken', { owner })}` : item.item_name,
             details: spokenWeight ? `, ${spokenWeight}` : '',
             source: sourceSpoken(item),
             bags: bags(item.dispatch_quantity, item.packaging),

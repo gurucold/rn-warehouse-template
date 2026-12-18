@@ -39,6 +39,8 @@ export interface DispatchItem {
   packaging?: string | null;
   /** The GRN's customer, only when it is not the dispatch's (WH-537). */
   goods_of?: string;
+  /** The name of the customer whose goods the line holds, the dispatch's own too; absent when unknown (WH-623). */
+  grn_customer_name?: string;
   /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
   can_open_grn?: boolean;
 }
@@ -66,10 +68,14 @@ const optionalNumber = (value: unknown): number | undefined => {
 export function mapDispatchItems(
   lines: readonly RpcDispatchItemDetails[] | null | undefined,
   unknownItem: string,
-  dispatchCustomerId?: string | null
+  dispatchCustomerId?: string | null,
+  dispatchCustomerName?: string | null
 ): DispatchItem[] {
   return (lines ?? []).map((line, index) => {
     const owner = otherGoodsOwner(dispatchCustomerId, line.grn_details?.customer_id, line.grn_details?.customer_name);
+    // The dispatch's name stands in only for a line whose GRN is known to be the dispatch customer's.
+    const ownGoods = !!dispatchCustomerId && line.grn_details?.customer_id === dispatchCustomerId;
+    const customerName = text(line.grn_details?.customer_name) ?? (ownGoods ? text(dispatchCustomerName) : null);
     return {
       id: text(line.id) ?? `line-${index}`,
       item_name: text(line.item_details?.name) ?? text(line.grn_item_details?.item_name) ?? unknownItem,
@@ -83,6 +89,7 @@ export function mapDispatchItems(
       package_mark: text(line.grn_item_details?.package_mark),
       packaging: text(line.grn_item_details?.packaging) ?? text(line.item_details?.packaging),
       ...(owner ? { goods_of: owner } : {}),
+      ...(customerName ? { grn_customer_name: customerName } : {}),
       ...(typeof line.grn_details?.can_open === 'boolean' ? { can_open_grn: line.grn_details.can_open } : {}),
     };
   });

@@ -506,7 +506,7 @@ function DispatchDetailScreenOnline() {
   const { dispatch } = data;
 
   // One row per dispatch line, from the fields get_dispatch_details sends (dispatchDetailsModel).
-  const items = mapDispatchItems(dispatch.items, tr('dispatch.details.unknownItem'), dispatch.customer_details?.id);
+  const items = mapDispatchItems(dispatch.items, tr('dispatch.details.unknownItem'), dispatch.customer_details?.id, dispatch.customer_details?.name);
 
   // Statistics (snake_case from backend)
   const statistics = dispatch.statistics || {
