@@ -297,7 +297,7 @@ const makeStyles = (t: ThemeTokens) => ({
   openLineTarget: {
     minHeight: 0,
   },
-  // The packing, the mark and the rack under a row, from the item name's left edge to the row's end; a pair that does not fit goes whole to the next line.
+  // The packing and the rack under a row, the mark beneath them, from the item name's left edge to the row's end; a pair that does not fit goes whole to the next line.
   subSection: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
@@ -306,6 +306,10 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingRight: space.sm,
     paddingTop: space.xs,
     paddingBottom: space.sm,
+  },
+  // Takes the whole width, so the pair in it is always on a line of its own.
+  ownLine: {
+    width: '100%' as const,
   },
   matchedText: {
     ...typography.footnote,
@@ -531,21 +535,19 @@ const linePacking = (item: DispatchLine) => (packagingWord(item.packaging) === '
 
 const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
 
-/** The details of an open line, only the ones present. */
+/** The details of an open line, only the ones present, in the order drawn: the mark is last, on a line of its own. */
 function lineDetails(item: DispatchLine) {
   const packing = linePacking(item);
   const mark = item.package_mark;
   return [
     packing ? { id: 'packing', icon: 'package-variant' as const, text: packing } : null,
-    mark ? { id: 'mark', icon: 'tag-text-outline' as const, text: mark } : null,
     item.rack ? { id: 'rack', icon: 'view-grid-outline' as const, text: item.rack } : null,
+    mark ? { id: 'mark', icon: 'tag-text-outline' as const, text: mark } : null,
   ].filter(detail => detail !== null);
 }
 
-/** Whether a line has a mark or a rack: a screen reader's row action opens those (the row's label already says the packing). */
-const hasMarkOrRack = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack);
 /** A line opens only when that shows something: a packing other than the ordinary bag, a mark or a rack. */
-const hasDetails = (item: DispatchLine) => linePacking(item) !== null || hasMarkOrRack(item);
+const hasDetails = (item: DispatchLine) => linePacking(item) !== null || Boolean(item.package_mark) || Boolean(item.rack);
 
 /**
  * The column widths of a card's lines table, estimated from the text. The table draws by them, and the card asks which
@@ -740,14 +742,14 @@ export const DispatchLinesTable = React.memo<{
           if (row.original.grn_id && row.original.can_open_grn !== false && onViewGRN) {
             actions.push({ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) });
           }
-          if (hasMarkOrRack(row.original)) {
+          if (hasDetails(row.original)) {
             actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
           }
           return actions.length > 0 ? actions : undefined;
         }}
         onRowAction={(row, actionName) => {
           if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
-          if (actionName === 'toggleLine' && hasMarkOrRack(row.original)) toggleLine(row.id);
+          if (actionName === 'toggleLine' && hasDetails(row.original)) toggleLine(row.id);
         }}
         footedRowStyle={styles.openLine}
         rowFooter={(row) => {
@@ -756,16 +758,19 @@ export const DispatchLinesTable = React.memo<{
           return (
             // Not a control: touches pass through to the hit slop of the row above.
             <View style={[styles.subSection, { paddingLeft: subIndent }]} pointerEvents="none" testID={`dispatch-line-sub-${row.id}`}>
-              {lineDetails(item).map(detail => (
-                <DetailPair
-                  key={detail.id}
-                  icon={detail.icon}
-                  text={detail.text}
-                  // A search does not look at the packing.
-                  words={detail.id === 'packing' ? undefined : words}
-                  testID={`dispatch-line-${detail.id}-${row.id}`}
-                />
-              ))}
+              {lineDetails(item).map(detail => {
+                const pair = (
+                  <DetailPair
+                    key={detail.id}
+                    icon={detail.icon}
+                    text={detail.text}
+                    // A search does not look at the packing.
+                    words={detail.id === 'packing' ? undefined : words}
+                    testID={`dispatch-line-${detail.id}-${row.id}`}
+                  />
+                );
+                return detail.id === 'mark' ? <View key={detail.id} style={styles.ownLine}>{pair}</View> : pair;
+              })}
             </View>
           );
         }}
