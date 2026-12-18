@@ -5,11 +5,11 @@
  * Also verifies deactivated customer tag and accessibility label on the unified warehouse card.
  */
 import React from 'react';
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { act, render, screen, userEvent, within } from '@testing-library/react-native';
 import { MemoizedOrderItem } from '@/components/list-items/MemoizedOrderItem';
 import { OrderItemsPanel } from '@/components/list-items/OrderItemsPanel';
 import { OrderService } from '@/services/order-service';
-import { t } from '@/i18n';
+import { setLanguage, t } from '@/i18n';
 import type { Order } from '@/types/order.types';
 
 jest.mock('@/store/hooks', () => ({
@@ -20,6 +20,12 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: jest.fn() }));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true }) }));
 jest.mock('@/services/order-service', () => ({ OrderService: { getOrderWithItems: jest.fn() } }));
+
+let mockWindow: { width: number; height: number; scale: number; fontScale: number } | null = null;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow ?? require('react-native').Dimensions.get('window'),
+}));
 
 const getOrderWithItems = OrderService.getOrderWithItems as jest.Mock;
 
@@ -58,7 +64,11 @@ beforeEach(() => {
   warned = jest.spyOn(console, 'warn').mockImplementation(() => {});
   errored = jest.spyOn(console, 'error').mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  setLanguage('en');
+  mockWindow = null;
+});
 
 it('asks once when the server refuses, and shows the reason with a retry', async () => {
   getOrderWithItems.mockResolvedValue({ success: false, message: 'Order not found' });
@@ -68,6 +78,30 @@ it('asks once when the server refuses, and shows the reason with a retry', async
   expect(screen.getByText('Order not found')).toBeOnTheScreen();
   expect(texts()).not.toContain(t('lists.orderGroup.noItems'));
   expect(screen.getAllByLabelText(t('lists.orderGroup.retryLabel')).length).toBeGreaterThan(0);
+});
+
+// WH-625: the open card's lines are headed by icons, the words as their spoken names.
+it.each([
+  ['en', ['Item', 'Stock', 'Qty']],
+  ['gu', ['આઇટમ', t('common.stock', undefined, 'gu'), t('lists.card.colQty', undefined, 'gu')]],
+] as const)('heads Item, Stock and Qty with icons and no words (%s)', async (language, names) => {
+  setLanguage(language);
+  // A phone at the ordinary text size, where Stock has its own column (the test environment's text is large).
+  mockWindow = { width: 392, height: 780, scale: 3, fontScale: 1 };
+  getOrderWithItems.mockResolvedValue({ success: true, data: { ...order, order_items: lines, items: lines } });
+  await draw();
+
+  const headings = screen.queryAllByTestId(/^order-lines-order-1-heading-/, { includeHiddenElements: true });
+  expect(headings.map(h => h.props.accessibilityLabel)).toEqual([...names]);
+  expect(headings.map(h => h.queryAll(n => typeof n.props.name === 'string').map(n => n.props.name))).toEqual([
+    ['package-variant-closed'],
+    ['warehouse'],
+    ['clipboard-list-outline'],
+  ]);
+  expect(screen.getByText('Example Potatoes')).toBeOnTheScreen();
+  // Within the table: the card above it writes "નંગ" as its quantity unit.
+  const lineTable = within(screen.getByTestId('order-lines-order-1', { includeHiddenElements: true }));
+  for (const word of names) expect(lineTable.queryByText(word, { includeHiddenElements: true })).not.toBeOnTheScreen();
 });
 
 it('asks once when the request throws', async () => {

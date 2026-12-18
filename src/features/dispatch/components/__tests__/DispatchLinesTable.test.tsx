@@ -11,6 +11,7 @@ import { render, screen, userEvent, within } from '@testing-library/react-native
 import { router } from 'expo-router';
 import { useDispatchLinesTable } from '@/features/dispatch/components/DispatchLinesTable';
 import { setLanguage } from '@/i18n';
+import { iconSize } from '@/theme/tokens';
 import type { DispatchItemData, OrderLotAsk } from '@/types/dispatch.types';
 import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
 
@@ -67,7 +68,12 @@ const textsIn = (element: El): string[] => within(element).queryAllByText(/./, h
 const byId = (id: string) => screen.getByTestId(id, hidden);
 const table = () => byId('dispatch-items-table');
 const row = (id: string) => byId(`dispatch-items-line-${id}`);
-const headings = () => {
+// WH-625: each heading is an icon whose spoken name is the word.
+const headingHosts = () => within(table()).queryAllByTestId(/^dispatch-items-table-heading-/, hidden);
+const headings = () => headingHosts().map((h) => h.props.accessibilityLabel as string);
+const headingIcons = () => headingHosts().map((h) => h.queryAll((n) => typeof n.props.name === 'string').map((n) => n.props.name as string));
+/** What the table writes before its first row: a heading word, if one were drawn. */
+const headingWords = () => {
   const all = textsIn(table());
   const firstRowText = all.find((text) => text.startsWith('A'));
   return firstRowText ? all.slice(0, all.indexOf(firstRowText)) : all;
@@ -93,6 +99,8 @@ describe('two-column layout and total footer', () => {
     await show(ordinary());
 
     expect(headings()).toEqual(['Item', 'Qty']);
+    expect(headingIcons()).toEqual([['package-variant-closed'], ['truck-fast-outline']]);
+    expect(headingWords()).toEqual([]);
     // Newest first: u2 before u1
     expect(textsIn(row('u1'))).toEqual(['A101/100', ' · Fictional item 1', ' · 50 kg', 'M1', 'R1', '5']);
     expect(textsIn(row('u2'))).toEqual(['A102/80', ' · Fictional item 2', ' · 50 kg', 'M2', 'R2', '7']);
@@ -109,7 +117,9 @@ describe('two-column layout and total footer', () => {
     // Qty column width is shared across header, rows, and total
     const rowQtyWidth = columnWidth(textNode(row('u1'), '5'));
     const totalQtyWidth = columnWidth(textNode(byId('dispatch-items-total'), '12'));
-    expect(rowQtyWidth).toBeGreaterThanOrEqual(64);
+    // WH-625: as wide as its figures or its heading icon; the old 64 dp floor is gone.
+    expect(rowQtyWidth).toBeGreaterThanOrEqual(iconSize.lg);
+    expect(rowQtyWidth).toBeLessThan(64);
     expect(totalQtyWidth).toBe(rowQtyWidth);
   });
 
