@@ -482,7 +482,6 @@ export const dispatch: Translation<typeof source> = {
     printFailed: 'પ્રિન્ટ જૉબ મોકલી શકાઈ નથી. ફરી પ્રયાસ કરો.',
     printUnconfirmed: 'પ્રિન્ટરે જૉબની પુષ્ટિ કરી નથી. ફરી પ્રિન્ટ કરતાં પહેલાં પ્રિન્ટર તપાસો.',
     printTitle: 'જાવક પ્રિન્ટ કરો',
-    grnLabelWithDate: 'આવક પાવતી {{number}}, {{date}}',
     received: 'આવક {{bags}}',
     itemsEmptyTitle: 'આ જાવકમાં કોઈ આઇટમ નથી',
     itemsEmptyMessage: 'આ જાવકમાં ઉમેરેલી આઇટમ અહીં દેખાશે.',
@@ -490,7 +489,7 @@ export const dispatch: Translation<typeof source> = {
     loadingItemsLabel: 'આઇટમ લોડ થઈ રહી છે',
     participants: 'સંપર્ક',
     additionalInfo: 'વધારાની માહિતી',
-    // The Items, GRNs and Invoices tables. Every quantity is this dispatch's.
+    // The Items and Invoices tables. Every quantity is this dispatch's.
     table: {
       item: 'આઇટમ',
       grnNumbered: 'આવક પાવતી {{number}}',
@@ -501,13 +500,10 @@ export const dispatch: Translation<typeof source> = {
       grnCount: { one: '{{count}} આવક પાવતી', other: '{{count}} આવક પાવતી' },
       goodsOfHeading: 'માલનો વેપારી',
       grnUnavailable: 'આવક પાવતી ઉપલબ્ધ નથી',
-      dateUnavailable: 'તારીખ ઉપલબ્ધ નથી',
       itemRowLabel: '{{item}}{{details}}, {{source}}માંથી, {{bags}} જાવક થઈ',
       lineRowLabel: '{{item}}{{details}}, {{bags}} જાવક થઈ',
-      grnRowLabel: '{{source}}, {{lines}}, {{bags}} જાવક થઈ',
       openGrnAction: 'આવક પાવતી {{number}} ખોલો',
       itemsTotalLabel: 'કુલ: {{grns}}માંથી {{lines}}, {{bags}} જાવક થઈ',
-      grnsTotalLabel: 'કુલ: {{grns}}, {{lines}}, {{bags}} જાવક થઈ',
       invoicesEmpty: 'આ જાવક સાથે કોઈ ઇન્વૉઇસ જોડાયેલું નથી.',
       invoiceTotalsNote: 'દરેક રકમ આખા ઇન્વૉઇસની છે. એક ઇન્વૉઇસ એક આવક પાવતીનું હોય છે અને તેમાં બીજી જાવકના જથ્થા પણ હોઈ શકે.',
     },
@@ -516,7 +512,6 @@ export const dispatch: Translation<typeof source> = {
   tabs: {
     overview: 'સારાંશ',
     items: 'આઇટમ',
-    grns: 'આવક પાવતી',
     images: 'ફોટો',
     invoices: 'ઇન્વૉઇસ',
   },

@@ -752,10 +752,4 @@ export const grn = {
     invoicesEmpty: 'No invoices for this GRN.',
     loadingInvoices: 'Loading invoices…',
   },
-
-  // GRNs of a dispatch (dispatch details)
-  sourceGrns: {
-    emptyTitle: 'No GRNs for this dispatch',
-    emptySubtitle: 'GRNs whose items are in this dispatch appear here.',
-  },
 };

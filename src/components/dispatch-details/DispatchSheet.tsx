@@ -1,9 +1,9 @@
 /**
- * DispatchSheet - the read-only spreadsheet of the dispatch's Items and GRNs tabs (WH-621, WH-623), built on SheetGrid's pieces.
+ * DispatchSheet - the read-only spreadsheet of the dispatch's Items tab (WH-621, WH-623), built on SheetGrid's pieces.
  *
  * A pinned first column (at most 30 % of the table), sideways columns of measured widths under icon headings that sort
- * where their table column sorts, one row per record and a Total row with the sideways arrow. The tabs keep their own
- * columns, cells, spoken labels and totals; loading and empty states are theirs too.
+ * where their table column sorts, one row per record and a Total row with the sideways arrow. The tab keeps its own
+ * columns, cells, spoken labels and totals; loading and empty states are its too.
  */
 
 import React, { useMemo } from 'react';
@@ -60,10 +60,7 @@ export interface SheetColumn<Row> {
   /** The bold figure of the Total row; absent: the Total row is empty here. */
   total?: string;
   totalStyle?: StyleProp<TextStyle>;
-  /** The column is held to this share of the table; its cell then wraps. */
-  maxShare?: number;
-  /** The cell's content; `lineH` is the height of the first line of every cell. */
-  cell: (row: Row, lineH: number) => React.ReactNode;
+  cell: (row: Row) => React.ReactNode;
 }
 
 export interface SheetRow {
@@ -122,8 +119,7 @@ export function DispatchSheet<Row>({ testID, rows, extraData, sortColumn, pinned
     const got =
       measuredWidth(column.id, candidates(column), sizes, 0, room) ??
       numberColumnWidth(screen, 0, column.values, column.total === undefined ? [] : [column.total]);
-    const wide = Math.max(got, headRoom);
-    return column.maxShare === undefined ? wide : Math.max(headRoom, Math.min(wide, Math.floor(column.maxShare * tableWidth) - GRID_GAP));
+    return Math.max(got, headRoom);
   });
 
   // The pinned part, held between the heading's width and PINNED_COLUMN_SHARE of the table.
@@ -132,9 +128,6 @@ export function DispatchSheet<Row>({ testID, rows, extraData, sortColumn, pinned
     Math.floor(PINNED_COLUMN_SHARE * tableWidth),
     Math.max(iconSize.lg + SORT_ROOM, est(tr('grn.detailsTable.total')), ...pinned.values.map(est)) + PINNED_EDGE
   );
-  // With a wrapping column a row can be taller than the pinned value, which then stays on the first line.
-  const pinnedTop = columns.some((column) => column.maxShare !== undefined) ? ({ justifyContent: 'flex-start' } as const) : null;
-
   // The last column keeps space.md after it, inside the scroll.
   const endPad = (index: number) => (index === columns.length - 1 ? space.md : 0);
   const boxes = widths.map((width, index) => width + GRID_GAP + endPad(index));
@@ -220,7 +213,7 @@ export function DispatchSheet<Row>({ testID, rows, extraData, sortColumn, pinned
   );
 
   const pinnedBox = (children: React.ReactNode) => (
-    <View style={[grid_.pinnedBox, sheet.pinned, pinnedTop, { width: pinnedWidth }]}>
+    <View style={[grid_.pinnedBox, sheet.pinned, { width: pinnedWidth }]}>
       <View style={[sheet.lineCell, { minHeight: lineH }]}>{children}</View>
     </View>
   );
@@ -239,7 +232,7 @@ export function DispatchSheet<Row>({ testID, rows, extraData, sortColumn, pinned
           testID={rowTestID}
         >
           <SidewaysViewport scroll={scroll} content={content} fill={t.surface.card} rowStyle={sheet.row} pinned={pinnedBox(pinned.cell(record))}>
-            {columns.map((column, index) => cellBox(index, column.id, column.cell(record, lineH)))}
+            {columns.map((column, index) => cellBox(index, column.id, column.cell(record)))}
           </SidewaysViewport>
         </View>
       </View>

@@ -482,7 +482,6 @@ export const dispatch = {
     printFailed: "Couldn't send the print job. Try again.",
     printUnconfirmed: 'The printer did not confirm the job. Check the printer before printing again.',
     printTitle: 'Print dispatches',
-    grnLabelWithDate: 'GRN {{number}}, {{date}}',
     received: 'Received {{bags}}',
     itemsEmptyTitle: 'No items in this dispatch',
     itemsEmptyMessage: 'Items added to this dispatch appear here.',
@@ -490,7 +489,7 @@ export const dispatch = {
     loadingItemsLabel: 'Loading items',
     participants: 'Participants',
     additionalInfo: 'Additional information',
-    // The Items, GRNs and Invoices tables. Every quantity is this dispatch's.
+    // The Items and Invoices tables. Every quantity is this dispatch's.
     table: {
       item: 'Item',
       grnNumbered: 'GRN {{number}}',
@@ -502,13 +501,10 @@ export const dispatch = {
       grnCount: { one: '{{count}} GRN', other: '{{count}} GRNs' },
       goodsOfHeading: 'Goods of',
       grnUnavailable: 'GRN not available',
-      dateUnavailable: 'date not available',
       itemRowLabel: '{{item}}{{details}}, from {{source}}, {{bags}} dispatched',
       lineRowLabel: '{{item}}{{details}}, {{bags}} dispatched',
-      grnRowLabel: '{{source}}, {{lines}}, {{bags}} dispatched',
       openGrnAction: 'Open GRN {{number}}',
       itemsTotalLabel: 'Total: {{lines}} from {{grns}}, {{bags}} dispatched',
-      grnsTotalLabel: 'Total: {{grns}}, {{lines}}, {{bags}} dispatched',
       invoicesEmpty: 'No invoices linked to this dispatch.',
       invoiceTotalsNote: 'Each amount is the whole invoice. An invoice bills one GRN and can include lines of other dispatches.',
     },
@@ -517,7 +513,6 @@ export const dispatch = {
   tabs: {
     overview: 'Overview',
     items: 'Items',
-    grns: 'GRNs',
     images: 'Images',
     invoices: 'Invoices',
   },

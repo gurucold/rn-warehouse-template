@@ -740,9 +740,4 @@ export const grn: Translation<typeof source> = {
     invoicesEmpty: 'આ આવક પાવતીનું કોઈ ઇન્વૉઇસ નથી.',
     loadingInvoices: 'ઇન્વૉઇસ લોડ થઈ રહ્યાં છે…',
   },
-
-  sourceGrns: {
-    emptyTitle: 'આ જાવક માટે કોઈ આવક પાવતી નથી',
-    emptySubtitle: 'જે આવક પાવતીની આઇટમ આ જાવકમાં છે તે અહીં દેખાશે.',
-  },
 };

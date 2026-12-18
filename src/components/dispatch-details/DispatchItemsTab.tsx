@@ -1,13 +1,13 @@
 /**
  * DispatchItemsTab - the dispatch's lines as a read-only spreadsheet that scrolls sideways (WH-621 rework 1; the layout of GRNItemsTab, WH-611)
  *
- * | Item (pinned) | GRN/Received | Dispatched | Mark | Weight each |
- * | Basmati Rice  |    0161/100  |         25 | PM   |          50 |
+ * | Item (pinned) | GRN/Received | Dispatched | Mark | Weight each | Customer (when any) |
+ * | Basmati Rice  |    0161/100  |         25 | PM   |          50 | Shah Traders        |
  * | Total         |      2 GRNs  |         65 >|
  *
  * - One row per dispatch line, in the server's order: two lots of the same item are two rows.
- *   The pinned cell is the item name alone; whose goods a line holds (another customer's) is in the row's spoken label only
- *   (Rework 11). The GRN number opens the GRN only when the line has a GRN id this account may open.
+ *   The pinned cell is the item name alone (Rework 11). The Customer column is there only when a line holds another customer's
+ *   goods (WH-623): the name on one line, never cut, a dash on the dispatch's own lines. The GRN number opens the GRN only when the line has a GRN id this account may open.
  * - Item and Dispatched sort from their headings (not sorted, ascending, descending); the total stays the sum of every line.
  * - The Dispatched cells and the total are plain numbers, mixed packagings too (Rework 8); the spoken labels keep the unit (formatPackages).
  * - A row is one element for a screen reader with all its facts in its label; opening the GRN is a row action.
@@ -21,7 +21,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { formatPackages } from '@/utils/packagingWord';
-import { formatDate, formatNumber, formatWeightEach, formatWeightNumber, shownWeight, toDate } from '@/utils/formatters';
+import { formatNumber, formatWeightEach, formatWeightNumber, shownWeight } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
 import { itemTotals, type DispatchItem } from './dispatchDetailsModel';
 import { DispatchSheet, SheetGrnLink, SheetText, type SheetColumn } from './DispatchSheet';
@@ -110,9 +110,6 @@ export function sourceColumnWidth(
   return Math.ceil(Math.max(source, title) * table.scale) + space.xs;
 }
 
-/** The GRN date for display, "—" when the GRN has none (never today). */
-export const grnDateText = (date: string | null): string => (toDate(date) ? formatDate(date) : '—');
-
 /** "GRN 0161, Received 100 bags, Mark PM" for a screen reader. */
 function sourceSpoken(item: Pick<DispatchItem, 'grn_no' | 'original_quantity' | 'package_mark' | 'packaging'>): string {
   return [
@@ -165,6 +162,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         helper.accessor((item) => item.grn_no ?? '', { id: 'grn', header: 'grn' }),
         helper.accessor((item) => item.package_mark ?? '', { id: 'mark', header: 'mark' }),
         helper.accessor((item) => Number(item.weight) || 0, { id: 'weight', header: 'weight' }),
+        helper.accessor((item) => item.goods_of ?? '', { id: 'customer', header: 'customer' }),
       ]),
     []
   );
@@ -196,6 +194,20 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
     if (!grnId || item.can_open_grn === false || !onViewGRN) return undefined;
     return () => onViewGRN(grnId);
   };
+
+  // Whose goods: only when a line holds another customer's.
+  const customer: SheetColumn<DispatchItem>[] = items.some((item) => item.goods_of)
+    ? [
+        {
+          id: 'customer',
+          icon: 'account-outline',
+          name: tr('dispatch.details.table.goodsOfHeading'),
+          values: items.map((item) => or(item.goods_of ?? null)),
+          valueStyle: styles.primary,
+          cell: (item) => <SheetText text={item.goods_of ?? null} />,
+        },
+      ]
+    : [];
 
   const scrolling: SheetColumn<DispatchItem>[] = [
     {
@@ -236,6 +248,7 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
       valueStyle: styles.primary,
       cell: (item) => <SheetText text={weightOf(item)} right />,
     },
+    ...customer,
   ];
 
   return (
