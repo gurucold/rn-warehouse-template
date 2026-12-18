@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { View } from 'react-native';
+import { BOXED_SIDE } from '@/components/common/DetailTable';
 import { matchesAnyWord } from '@/features/filters/components/HighlightedText';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { space } from '@/theme/tokens';
@@ -53,6 +54,11 @@ const makeStyles = () => ({
     paddingTop: space.xs,
     paddingBottom: space.sm,
   },
+  // Inside the framed box of an open line: even space above and below, and the box's own side padding.
+  boxed: {
+    paddingTop: space.sm,
+    paddingRight: BOXED_SIDE,
+  },
   // Takes the whole width, so the pair in it is always on a line of its own.
   ownLine: {
     width: '100%' as const,
@@ -68,13 +74,15 @@ interface LineDetailsProps {
   rowId: string;
   /** The start of the test ids, "dispatch-line" gives "dispatch-line-sub-<row>". */
   testIDPrefix: string;
+  /** The line is drawn as a framed box (DataTable `rowOpenBox`); `indent` is then the padding inside the box. */
+  boxed?: boolean;
 }
 
-export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, indent, rowId, testIDPrefix }) => {
+export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, indent, rowId, testIDPrefix, boxed = false }) => {
   const styles = useThemedStyles(makeStyles);
   return (
     // Not a control: touches pass through to the hit slop of the row above.
-    <View style={[styles.block, { paddingLeft: indent }]} pointerEvents="none" testID={`${testIDPrefix}-sub-${rowId}`}>
+    <View style={[styles.block, boxed && styles.boxed, { paddingLeft: indent }]} pointerEvents="none" testID={`${testIDPrefix}-sub-${rowId}`}>
       {detailsOf(line).map(detail => {
         const pair = (
           <DetailPair

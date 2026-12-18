@@ -7,8 +7,8 @@
  *   list or `list="map"` inside a parent ScrollView.
  * - `variant="nested"`: a table inside another table's open row, or inside a form.
  * - Expanding: a row that `getCanExpand()` is a button with a chevron; open, its `renderDetail` panel shows under it
- *   in one shaded group with the accent bar (OpenBar), as before. A nested table's rows can ask for the same look
- *   for a row and its `rowFooter` (`rowOpenPanel`).
+ *   in one shaded group with the accent bar (OpenBar), as before. A nested table's rows can ask for a framed box
+ *   round a row and its `rowFooter`, the row highlighted as its heading (`rowOpenBox`).
  * - Sorting: a column with `enableSorting: true` has a pressable header with an arrow; TalkBack says the column and
  *   whether it is sorted. The cycle is not sorted → ascending → descending. Footers stay totals of every row.
  * - A table with rows that open something (`renderDetail` or `onRowPress`) draws a row that cannot (no dispatches yet,
@@ -31,13 +31,13 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { HeaderCell, OpenBar, RowChevron, makeTableStyles } from '@/components/common/DetailTable';
+import { BOXED_SIDE, HeaderCell, OpenBar, RowChevron, TABLE_OUTLINE, makeTableStyles } from '@/components/common/DetailTable';
 import { useInDocumentContent } from '@/components/common/DocumentContent';
 import { useDocumentScroll } from '@/components/common/documentFold';
 import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t } from '@/i18n';
-import { iconSize, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
+import { iconSize, radius, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
 import { functionalUpdate, type ExpandedState, type RowData, type Updater } from '@tanstack/react-table';
 import type { AppColumnMeta, AppRow, AppTable } from './appTable';
 
@@ -63,10 +63,10 @@ export interface DataTableProps<TData extends RowData> {
   /** Extra style of a row that has a footer under it (less space below, so the two sit together). */
   footedRowStyle?: StyleProp<ViewStyle>;
   /**
-   * Nested table, rows that are read as text: true for an open row, which with its footer is one panel on
-   * `table.insetFill` with the accent bar, as the Open row of style guide §13.7. Default: no panel.
+   * Nested table, rows that are read as text: true for an open row, which with its footer is one framed box with the
+   * row highlighted and no divider touching it (style guide §13.7). Default: no box.
    */
-  rowOpenPanel?: (row: AppRow<TData>) => boolean;
+  rowOpenBox?: (row: AppRow<TData>) => boolean;
   onRowAction?: (row: AppRow<TData>, actionName: string) => void;
   /** Extra style of every row (a compact row). */
   rowStyle?: StyleProp<ViewStyle>;
@@ -113,9 +113,20 @@ const makeStyles = (th: ThemeTokens) => ({
   sortIcon: { color: th.brand.tint },
   iconHeading: { flexDirection: 'row' as const, gap: space.xs },
   iconNumeric: { justifyContent: 'flex-end' as const },
-  openPanel: { backgroundColor: th.table.insetFill },
-  // The divider under an open panel, drawn by the next row, so nothing moves.
-  afterOpenPanel: { borderTopColor: th.table.separator },
+  // No `overflow: hidden`: it would cut the hit slop of the row's own targets. The corners are rounded on each part.
+  openBox: {
+    margin: space.xs,
+    borderWidth: TABLE_OUTLINE,
+    borderColor: th.table.separator,
+    borderRadius: radius.field,
+    backgroundColor: th.background.base,
+  },
+  openBoxRow: {
+    paddingHorizontal: BOXED_SIDE,
+    backgroundColor: th.brand.subtle,
+    borderTopLeftRadius: radius.field - TABLE_OUTLINE,
+    borderTopRightRadius: radius.field - TABLE_OUTLINE,
+  },
 });
 
 const widthStyle = (meta: AppColumnMeta | undefined, grow: object) => {
@@ -181,7 +192,7 @@ export function DataTable<TData extends RowData>({
   rowActions,
   rowFooter,
   footedRowStyle,
-  rowOpenPanel,
+  rowOpenBox,
   onRowAction,
   rowStyle,
   rowLabel,
@@ -271,11 +282,13 @@ export function DataTable<TData extends RowData>({
     const pressable = !expandable && !!onRowPress && (rowPressable?.(row) ?? true);
     if (nested) {
       const previous = rows[index - 1];
-      const rowStyles = [styles.nestedRow, rowStyle, index > 0 && styles.nestedDivider, previous && rowOpenPanel?.(previous) && own.afterOpenPanel];
+      const boxed = rowOpenBox?.(row) ?? false;
+      // No divider touches a box: none on the boxed row, and none on the row after it.
+      const divided = index > 0 && !boxed && !(previous && rowOpenBox?.(previous));
+      const rowStyles = [styles.nestedRow, rowStyle, divided && styles.nestedDivider];
       if (!onRowPress || rowAsText?.(row)) {
         const nestedActions = rowActions?.(row);
         const under = rowFooter?.(row);
-        const panel = rowOpenPanel?.(row) ?? false;
         return (
           <View
             key={row.id}
@@ -284,11 +297,10 @@ export function DataTable<TData extends RowData>({
             accessibilityActions={nestedActions}
             onAccessibilityAction={nestedActions && onRowAction ? (e: { nativeEvent: { actionName: string } }) => onRowAction(row, e.nativeEvent.actionName) : undefined}
             testID={rowTestID?.(row)}
-            style={panel && own.openPanel}
+            style={boxed && own.openBox}
           >
-            <View style={under ? [...rowStyles, footedRowStyle] : rowStyles}>{cells(row)}</View>
+            <View style={[...rowStyles, under ? footedRowStyle : undefined, boxed && own.openBoxRow]}>{cells(row)}</View>
             {under}
-            {panel ? <OpenBar /> : null}
           </View>
         );
       }

@@ -49,7 +49,7 @@ interface ItemNameCellProps {
   /** This line has details to show. */
   hasDetails: boolean;
   open: boolean;
-  /** The open line is drawn as a panel (DataTable `rowOpenPanel`): its chevron is in the accent colour. */
+  /** The open line is drawn as a framed box (DataTable `rowOpenBox`): its chevron is in the accent colour. */
   accentWhenOpen?: boolean;
   onToggle: () => void;
   testID: string;

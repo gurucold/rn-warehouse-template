@@ -63,10 +63,11 @@ import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/componen
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
-import { hasDetails, isDetailsOpen, LineDetails, openLineRow } from '@/components/table/LineDetails';
+import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
+  BOXED_SIDE,
   lastColumnAlone,
   makeTableStyles,
   nb,
@@ -410,12 +411,11 @@ const GRNLinesTable = memo<{
         if (actionName === 'viewDispatches') dispatchesLink(row.original)?.();
         if (actionName === 'toggleLine' && hasDetails(row.original)) onToggleLine(row.id);
       }}
-      footedRowStyle={openLineRow}
-      rowOpenPanel={(row) => isLineOpen(row.original, row.id)}
-      // The details start at the Item column's left edge, after the row's padding.
+      rowOpenBox={(row) => isLineOpen(row.original, row.id)}
+      // The details start at the Item column's left edge, after the row's padding inside the box.
       rowFooter={(row) =>
         isLineOpen(row.original, row.id) ? (
-          <LineDetails line={row.original} words={words} indent={space.sm} rowId={row.id} testIDPrefix="grn-detail" />
+          <LineDetails line={row.original} words={words} indent={BOXED_SIDE} rowId={row.id} testIDPrefix="grn-detail" boxed />
         ) : null
       }
       rowTestID={(row) => `grn-line-${row.id}`}
