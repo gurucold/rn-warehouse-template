@@ -292,12 +292,13 @@ const makeStyles = (t: ThemeTokens) => ({
   openLineTarget: {
     minHeight: 0,
   },
-  // Mark, rack and packing under a row, from its left edge; a pair that does not fit goes whole to the next line.
+  // Mark, rack and packing under a row, from the item name's left edge to the row's end; a pair that does not fit goes whole to the next line.
   subSection: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
     columnGap: space.md,
-    paddingHorizontal: space.sm,
+    rowGap: space.xxs,
+    paddingRight: space.sm,
     paddingTop: space.xs,
     paddingBottom: space.sm,
   },
@@ -704,6 +705,8 @@ export const DispatchLinesTable = React.memo<{
       [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, items, isLineOpen, toggleLine, nameLineHeight]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
+    // The details start at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
+    const subIndent = space.sm + (stacked ? 0 : grnWidth + space.sm);
 
     return (
       <DataTable
@@ -732,7 +735,7 @@ export const DispatchLinesTable = React.memo<{
           if (!isLineOpen(item, row.id) || !hasSubSection(item)) return null;
           return (
             // Not a control: touches pass through to the hit slop of the row above.
-            <View style={styles.subSection} pointerEvents="none" testID={`dispatch-line-sub-${row.id}`}>
+            <View style={[styles.subSection, { paddingLeft: subIndent }]} pointerEvents="none" testID={`dispatch-line-sub-${row.id}`}>
               {lineDetails(item).map(detail => (
                 <DetailPair
                   key={detail.id}
