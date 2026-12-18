@@ -64,6 +64,7 @@ import { createAppColumnHelper, useAppTable } from '@/components/table/appTable'
 import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
 import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
+import { LineViewButton } from '@/components/table/LineViewButton';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
@@ -81,7 +82,7 @@ import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
 import { animateExpand } from '@/utils/layoutMotion';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, singleLineText, space, touchTarget } from '@/theme/tokens';
+import { iconSize, singleLineText, space } from '@/theme/tokens';
 
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
@@ -232,32 +233,6 @@ function useLineFit(items: GRNItem[], words: string[], linked: boolean) {
   return { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron, cutsMatch };
 }
 
-/**
- * The button of an open line: GRN details -> Dispatches at that item. The row offers the same as an action, open or
- * closed, so the drawn button is hidden from a screen reader.
- */
-const ViewDispatchesButton: React.FC<{
-  styles: GRNListStyles;
-  onPress: () => void;
-  testID: string;
-}> = ({ styles, onPress, testID }) => {
-  const t = useTokens();
-  const slop = (touchTarget - space.xxxl) / 2;
-  return (
-    <Pressable
-      onPress={onPress}
-      importantForAccessibility="no-hide-descendants"
-      accessibilityElementsHidden
-      hitSlop={{ top: slop, bottom: slop }}
-      style={({ pressed }) => [styles.viewDispatches, pressed && styles.viewDispatchesPressed]}
-      testID={testID}
-    >
-      <Icon name="truck-fast-outline" size={iconSize.sm} color={t.brand.tint} />
-      <Text style={styles.viewDispatchesText}>{translate('common.view')}</Text>
-    </Pressable>
-  );
-};
-
 /** A line opens to show its details, or the button to its dispatches: every line with an id of a GRN that was sent. */
 const lineOpens = (item: GRNItem, linked: boolean) => hasDetails(item) || (linked && Boolean(item.grn_item_id));
 
@@ -317,7 +292,6 @@ const GRNLinesTable = memo<{
                   reservesChevron={reservesChevron}
                   hasDetails={lineOpens(item, linked)}
                   open={isLineOpen(item, row.id)}
-                  accentWhenOpen
                   centred={isOneLine(item, row.id)}
                   onToggle={() => onToggleLine(row.id)}
                   testID={`grn-detail-toggle-${row.id}`}
@@ -374,10 +348,7 @@ const GRNLinesTable = memo<{
     <DataTable
       table={grid}
       variant="nested"
-      roomy
       rowCentred={(row) => isOneLine(row.original, row.id)}
-      // Only an open line has a footer: its main row is the compact one.
-      footedRowStyle={styles.lineCompact}
       rowLabel={(row) => {
         const item = row.original;
         const status = stockStatusFor(item.stock, item.qty);
@@ -414,8 +385,7 @@ const GRNLinesTable = memo<{
             indent={BOXED_SIDE}
             rowId={row.id}
             testIDPrefix="grn-detail"
-            boxed
-            action={openDispatches ? <ViewDispatchesButton styles={styles} onPress={openDispatches} testID={`grn-line-dispatches-${row.id}`} /> : undefined}
+            action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-line-dispatches-${row.id}`} /> : undefined}
           />
         );
       }}

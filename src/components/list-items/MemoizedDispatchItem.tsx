@@ -41,11 +41,13 @@ import type { ThemeTokens } from '@/theme/tokens';
 import { animateExpand } from '@/utils/layoutMotion';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
-import { hasDetails, isDetailsOpen, LineDetails, linePacking, openLineRow } from '@/components/table/LineDetails';
+import { hasDetails, isDetailsOpen, LineDetails, linePacking } from '@/components/table/LineDetails';
+import { LineViewButton } from '@/components/table/LineViewButton';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import { DataTable } from '@/components/table/DataTable';
 import { markerText, UnsentFootnote, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import {
+  BOXED_SIDE,
   crowded,
   type FirstColumnRule,
   lastColumnAlone,
@@ -83,7 +85,7 @@ export interface MemoizedDispatchItemProps {
   onToggle?: (dispatchId: string) => void;
   /** Lower-cased search words to show in bold (see `searchWords`). */
   words?: string[];
-  /** Open a GRN (its id) from the GRN cell of a line; without it, or for a line without a GRN id, the cell is plain text. */
+  /** Open a GRN (its id) from the View button of an open line; without it, or for a line without a GRN id, there is no button. */
   onViewGRN?: (grnId: string) => void;
   /** Whether to show the dispatch date on the card; omit under a matching day section heading (still spoken). */
   showDate?: boolean;
@@ -225,18 +227,11 @@ const makeStyles = (t: ThemeTokens) => ({
     marginTop: space.xs,
     gap: space.xs,
   },
-  // The nested table's panel: the padding `nestedRowWidth` allows for (as on the GRN list).
+  // The nested table's panel: with the table's row sides, the padding `nestedRowWidth` allows for (as on the GRN list).
   expandedSection: {
-    paddingHorizontal: space.md,
-    paddingTop: space.xs,
-    paddingBottom: space.md,
+    padding: space.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: t.border.divider,
-  },
-  // The compact read-only row of the lines table (§13.7).
-  lineCompact: {
-    minHeight: 36,
-    paddingVertical: space.sm,
   },
   // The card's own footer: tinted, with the text at the start, so it reads as
   // part of this card and not as a control for the whole list.
@@ -267,10 +262,9 @@ const makeStyles = (t: ThemeTokens) => ({
   // Secondary colour and regular weight tell the dash and the received number from the GRN number.
   grnReceived: {
     color: t.text.secondary,
-    textAlign: 'right' as const,
   },
-  openLineTarget: {
-    minHeight: 0,
+  grnRight: {
+    textAlign: 'right' as const,
   },
   matchedText: {
     ...typography.footnote,
@@ -375,30 +369,31 @@ interface GrnParts {
 }
 
 /**
- * The GRN text. In its own column (`parts`) it is three parts on one line, the GRN number, a dash and the received number right-aligned;
+ * The GRN text, plain. In its own column (`parts`) it is three parts on one line, the GRN number, a dash and the received number right-aligned;
  * under the item it is one text allowed to wrap, because that column is not sized for it and "WMWM8881/9,999" would
  * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
-const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.ComponentProps<typeof Text>['style']; parts?: GrnParts }> = ({ item, words, style, parts }) => {
+const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnParts }> = ({ item, words, parts }) => {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const number = matchesAnyWord(item.gr_no, words) ? <HighlightedText text={item.gr_no ?? ''} words={words} /> : null;
   if (!parts) {
     return (
-      <Text style={style}>
-        {number ? <>{number}{dashReceivedText(item)}</> : `${item.gr_no ?? ''}${dashReceivedText(item)}`}
+      <Text style={[table.primary, styles.stackedGrn]}>
+        {number ?? item.gr_no ?? ''}
+        <Text style={styles.grnReceived}>{dashReceivedText(item)}</Text>
       </Text>
     );
   }
   return (
     <View style={styles.grnParts}>
-      <Text style={[style, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
+      <Text style={[table.primary, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
         {number ?? item.gr_no ?? ''}
       </Text>
       {hasReceived(item) ? (
         <>
           {/* After the card's widest GRN number, so the dashes line up and never read as a minus sign. */}
-          <Text style={[table.primary, styles.grnReceived, { minWidth: parts.dash }]} numberOfLines={1}>-</Text>
-          <Text style={[table.primary, styles.grnPart, styles.grnReceived, { minWidth: parts.received }]} numberOfLines={1}>
+          <Text style={[table.primary, styles.grnReceived, styles.grnRight, { minWidth: parts.dash }]} numberOfLines={1}>-</Text>
+          <Text style={[table.primary, styles.grnPart, styles.grnReceived, styles.grnRight, { minWidth: parts.received }]} numberOfLines={1}>
             {receivedText(item)}
           </Text>
         </>
@@ -407,37 +402,10 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; style: React.
   );
 };
 
-/**
- * The GRN cell of a line. A line that knows its GRN opens it with a tap (a link, as on Dispatch -> Items); the row offers the
- * same as an "Open GRN" action, so the cell itself is hidden from a screen reader. Without a GRN id or a way to open it, plain text.
- */
-const GrnLineCell: React.FC<{
-  item: DispatchLine;
-  words: string[];
-  plain: React.ComponentProps<typeof Text>['style'];
-  /** Set in the GRN column; absent under the item. */
-  parts?: GrnParts;
-  /** In a line with its details open: no spare height below the text, the tap target kept by the hit slop. */
-  tight?: boolean;
-  onViewGRN?: (grnId: string) => void;
-}> = ({ item, words, plain, parts, tight, onViewGRN }) => {
-  const styles = useThemedStyles(makeStyles);
-  const table = useThemedStyles(makeTableStyles);
-  const grnId = item.grn_id;
-  if (!grnId || item.can_open_grn === false || !onViewGRN) return <GrnLineText style={plain} item={item} words={words} parts={parts} />;
-  return (
-    <Pressable
-      onPress={() => onViewGRN(grnId)}
-      importantForAccessibility="no-hide-descendants"
-      accessibilityElementsHidden
-      hitSlop={tight ? { bottom: Math.max(0, touchTarget - (table.link.lineHeight ?? 0) - 2 * space.sm) } : undefined}
-      style={({ pressed }) => [table.linkTarget, tight && styles.openLineTarget, pressed && table.linkPressed]}
-      testID={`dispatch-line-grn-${grnId}`}
-    >
-      <GrnLineText style={[table.link, parts ? null : { marginTop: space.xxs }]} item={item} words={words} parts={parts} />
-    </Pressable>
-  );
-};
+/** The GRN a line's View button opens: none for a line without a GRN id, or one the caller may not open. */
+const grnToOpen = (item: DispatchLine) => (item.can_open_grn === false ? null : item.grn_id ?? null);
+/** A line opens to show its details, or the button to its GRN (`linked`: the screen can open a GRN). */
+const lineOpens = (item: DispatchLine, linked: boolean) => hasDetails(item) || (linked && Boolean(grnToOpen(item)));
 
 /** What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one. */
 function lineLabel(item: DispatchLine, owner: string | null): string {
@@ -489,13 +457,19 @@ const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEach
  * The column widths of a card's lines table, estimated from the text. The table draws by them, and the card asks which
  * searched names are cut off on their line.
  */
-function useLineFit(items: DispatchLine[], words: string[]) {
+function useLineFit(items: DispatchLine[], words: string[], linked: boolean) {
   const screen = useTableLayout();
   // Each column is as wide as its own text, so the item gets the rest of the row. Kg each: its figures or its
   // heading icon, which does not grow with the text.
   const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
-  // GRN/Received: the widest GRN number (measured in the link's heavier weight), the dash with a gap on each side, the widest received number.
-  const prefixWidth = numberColumnWidth(screen, 0, [], items.map(item => item.gr_no ?? ''));
+  // GRN/Received: the widest GRN number (a searched one is bold), the dash with a gap on each side, the widest received number.
+  const searched = (item: DispatchLine) => matchesAnyWord(item.gr_no, words);
+  const prefixWidth = numberColumnWidth(
+    screen,
+    0,
+    items.filter(item => !searched(item)).map(item => item.gr_no ?? ''),
+    items.filter(searched).map(item => item.gr_no ?? '')
+  );
   const receivedWidth = numberColumnWidth(screen, 0, items.map(receivedText));
   const dashWidth = numberColumnWidth(screen, 0, ['-']);
   const grnWidth = Math.max(
@@ -509,7 +483,7 @@ function useLineFit(items: DispatchLine[], words: string[]) {
   const itemWidth = nestedRowWidth(screen) - kgWidth - grnWidth - (qtyWidth + space.xs) - 3 * space.sm;
 
   // The card keeps the chevron's place on every line when any line has a chevron.
-  const reservesChevron = items.some(hasDetails);
+  const reservesChevron = items.some(item => lineOpens(item, linked));
   const nameRoom = itemWidth - (reservesChevron ? iconSize.sm + space.xs : 0);
   const cutsMatch = useCutNameMatch(screen, stacked, nameRoom, words);
   return { kgWidth, prefixWidth, receivedWidth, dashWidth, grnWidth, qtyWidth, stacked, qtyUnder, reservesChevron, cutsMatch };
@@ -529,7 +503,6 @@ export const DispatchLinesTable = React.memo<{
 }>(
   ({ items, words, rowKey, testID, onViewGRN, customerId, openLines, onToggleLine }) => {
     const table = useThemedStyles(makeTableStyles);
-    const styles = useThemedStyles(makeStyles);
     const ownerOf = useCallback(
       (item: DispatchLine) => otherGoodsOwner(customerId, item.grn_customer_id, item.grn_customer_name),
       [customerId]
@@ -551,10 +524,24 @@ export const DispatchLinesTable = React.memo<{
       },
       [onToggleLine]
     );
-    const { kgWidth, prefixWidth, receivedWidth, dashWidth, grnWidth, qtyWidth, stacked, qtyUnder, reservesChevron } = useLineFit(items, words);
+    const linked = onViewGRN !== undefined;
+    const { kgWidth, prefixWidth, receivedWidth, dashWidth, grnWidth, qtyWidth, stacked, qtyUnder, reservesChevron } = useLineFit(items, words, linked);
+    /** Opens the line's GRN; absent for a line that has no button. */
+    const grnLink = useCallback(
+      (item: DispatchLine) => {
+        const grnId = grnToOpen(item);
+        return onViewGRN && grnId ? () => onViewGRN(grnId) : undefined;
+      },
+      [onViewGRN]
+    );
     const isLineOpen = useCallback(
-      (item: DispatchLine, lineKey: string) => isDetailsOpen(item, words, shownOpen.has(lineKey)),
-      [words, shownOpen]
+      (item: DispatchLine, lineKey: string) => isDetailsOpen(item, words, shownOpen.has(lineKey), lineOpens(item, linked)),
+      [words, shownOpen, linked]
+    );
+    /** A closed line with nothing under its name: its text is centred in the row. */
+    const isOneLine = useCallback(
+      (item: DispatchLine, lineKey: string) => !stacked && !isLineOpen(item, lineKey),
+      [stacked, isLineOpen]
     );
 
     const columns = useMemo(
@@ -569,14 +556,7 @@ export const DispatchLinesTable = React.memo<{
                   header: translate('lists.card.colGrnReceived'),
                   meta: { width: grnWidth, headerIcon: 'package-down' },
                   cell: ({ row }) => (
-                    <GrnLineCell
-                      plain={table.primary}
-                      item={row.original}
-                      words={words}
-                      parts={{ prefix: prefixWidth, dash: dashWidth, received: receivedWidth }}
-                      tight={isLineOpen(row.original, row.id)}
-                      onViewGRN={onViewGRN}
-                    />
+                    <GrnLineText item={row.original} words={words} parts={{ prefix: prefixWidth, dash: dashWidth, received: receivedWidth }} />
                   ),
                 }),
               ]),
@@ -595,13 +575,14 @@ export const DispatchLinesTable = React.memo<{
                     words={words}
                     stacked={stacked}
                     reservesChevron={reservesChevron}
-                    hasDetails={hasDetails(item)}
+                    hasDetails={lineOpens(item, linked)}
                     open={open}
+                    centred={isOneLine(item, row.id)}
                     onToggle={() => toggleLine(row.id)}
                     testID={`dispatch-line-toggle-${row.id}`}
                   />
                   {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
-                  {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} tight={open} onViewGRN={onViewGRN} /> : null}
+                  {stacked ? <GrnLineText item={item} words={words} /> : null}
                   {qtyUnder ? <Text style={table.number} numberOfLines={1}>{formatNumber(item.disp_qty)}</Text> : null}
                 </>
               );
@@ -626,37 +607,46 @@ export const DispatchLinesTable = React.memo<{
             cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.disp_qty)}</Text>,
           }),
         ]),
-      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, words, onViewGRN, items, isLineOpen, toggleLine, reservesChevron]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, words, items, isLineOpen, isOneLine, toggleLine, reservesChevron, linked]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
-    // The details start at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
-    const subIndent = space.sm + (stacked ? 0 : grnWidth + space.sm);
+    // The details start at the Item column's left edge: after the row's padding inside the box, and the GRN column and its gap when that column is drawn.
+    const subIndent = BOXED_SIDE + (stacked ? 0 : grnWidth + space.sm);
 
     return (
       <DataTable
         table={grid}
         variant="nested"
-        rowStyle={styles.lineCompact}
+        rowCentred={(row) => isOneLine(row.original, row.id)}
         rowLabel={(row) => lineLabel(row.original, ownerOf(row.original))}
         rowActions={(row) => {
           const actions: { name: string; label: string }[] = [];
-          if (row.original.grn_id && row.original.can_open_grn !== false && onViewGRN) {
+          if (grnLink(row.original)) {
             actions.push({ name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(row.original.gr_no ?? '') }) });
           }
-          if (hasDetails(row.original)) {
+          if (lineOpens(row.original, linked)) {
             actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
           }
           return actions.length > 0 ? actions : undefined;
         }}
         onRowAction={(row, actionName) => {
-          if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
-          if (actionName === 'toggleLine' && hasDetails(row.original)) toggleLine(row.id);
+          if (actionName === 'openGrn') grnLink(row.original)?.();
+          if (actionName === 'toggleLine' && lineOpens(row.original, linked)) toggleLine(row.id);
         }}
-        footedRowStyle={openLineRow}
+        rowOpenBox={(row) => isLineOpen(row.original, row.id)}
         rowFooter={(row) => {
-          const item = row.original;
-          if (!isLineOpen(item, row.id)) return null;
-          return <LineDetails line={item} words={words} indent={subIndent} rowId={row.id} testIDPrefix="dispatch-line" />;
+          if (!isLineOpen(row.original, row.id)) return null;
+          const openGrn = grnLink(row.original);
+          return (
+            <LineDetails
+              line={row.original}
+              words={words}
+              indent={subIndent}
+              rowId={row.id}
+              testIDPrefix="dispatch-line"
+              action={openGrn ? <LineViewButton icon="package-down" onPress={openGrn} testID={`dispatch-line-view-${row.id}`} /> : undefined}
+            />
+          );
         }}
         rowTestID={(row) => row.id}
         testID={testID}
@@ -707,7 +697,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   const weightText = totalWeight > 0 ? formatWeight(Math.round(totalWeight), 0) : null;
   const matched = hiddenMatches(dispatch, words);
   // On an open card the lines show their own matches; only a name whose match is cut off is named above them.
-  const { cutsMatch } = useLineFit(isExpanded && words.length > 0 ? lines : [], words);
+  const { cutsMatch } = useLineFit(isExpanded && words.length > 0 ? lines : [], words, onViewGRN !== undefined);
   const shownMatches = isExpanded
     ? [...new Set(lines.map((item) => item.item_name ?? '').filter(cutsMatch))].slice(0, 3)
     : matched;

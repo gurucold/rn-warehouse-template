@@ -53,7 +53,7 @@ export interface RecentDispatchedOrderCardProps {
   dispatch: RecentDispatchedOrder;
   /** Callback when card is pressed (navigates to dispatch details) */
   onPress: (dispatch: RecentDispatchedOrder) => void;
-  /** Open a GRN (its id) from the GRN cell of a line; without it, or for a line without a GRN id, the cell is plain text. */
+  /** Open a GRN (its id) from the View button of an open line; without it, or for a line without a GRN id, there is no button. */
   onViewGRN?: (grnId: string) => void;
 }
 
@@ -150,11 +150,9 @@ const makeStyles = (t: ThemeTokens) => ({
   statusTag: {
     marginTop: space.xs,
   },
-  // The nested lines table (guide §13.7): the padding `nestedRowWidth` allows for, as on the dispatch list.
+  // The nested lines table (guide §13.7): with its row sides, the padding `nestedRowWidth` allows for, as on the dispatch list.
   expandedSection: {
-    paddingHorizontal: space.md,
-    paddingTop: space.xs,
-    paddingBottom: space.md,
+    padding: space.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: t.border.divider,
   },

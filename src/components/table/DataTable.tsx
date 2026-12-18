@@ -60,15 +60,12 @@ export interface DataTableProps<TData extends RowData> {
   rowActions?: (row: AppRow<TData>) => AccessibilityActionInfo[] | undefined;
   /** Nested table: something drawn under a row, inside the row's own element, before the next row's divider (a line's sub-section). */
   rowFooter?: (row: AppRow<TData>) => ReactNode;
-  /** Extra style of a row that has a footer under it (less space below, so the two sit together). */
-  footedRowStyle?: StyleProp<ViewStyle>;
-  /** Nested table: space.md at the sides of the heading row and every row, not space.sm. A table with `rowOpenBox` asks for it. */
-  roomy?: boolean;
   /** Nested table: true for a row whose cells are one line each, centred in the row's height. Default: top-aligned. */
   rowCentred?: (row: AppRow<TData>) => boolean;
   /**
    * Nested table, rows that are read as text: true for an open row, which with its footer is one framed box with the
-   * row highlighted and no divider touching it (style guide §13.7). Default: no box.
+   * row highlighted and compact and no divider touching it (style guide §13.7). Such a table has space.md, not space.sm,
+   * at the sides of the heading row and every row. Default: no box.
    */
   rowOpenBox?: (row: AppRow<TData>) => boolean;
   onRowAction?: (row: AppRow<TData>, actionName: string) => void;
@@ -127,7 +124,10 @@ const makeStyles = (th: ThemeTokens) => ({
     borderRadius: radius.field,
     backgroundColor: th.background.base,
   },
+  // The compact row height (§5.2): the details sit close under it.
   openBoxRow: {
+    minHeight: 36,
+    paddingVertical: space.sm,
     paddingHorizontal: BOXED_SIDE,
     backgroundColor: th.brand.subtle,
     borderTopLeftRadius: radius.field - TABLE_OUTLINE,
@@ -197,8 +197,6 @@ export function DataTable<TData extends RowData>({
   rowAsText,
   rowActions,
   rowFooter,
-  footedRowStyle,
-  roomy = false,
   rowCentred,
   rowOpenBox,
   onRowAction,
@@ -232,6 +230,8 @@ export function DataTable<TData extends RowData>({
   const th = useTokens();
   const rows = table.getRowModel().rows;
   const nested = variant === 'nested';
+  // A table that boxes its open rows keeps more room at the sides of every row.
+  const roomy = !!rowOpenBox;
   const map = !nested && list === 'map';
   // A table with rows that open something draws the rows that cannot as disabled buttons.
   const interactive = !!renderDetail || !!onRowPress;
@@ -307,7 +307,7 @@ export function DataTable<TData extends RowData>({
             testID={rowTestID?.(row)}
             style={boxed && own.openBox}
           >
-            <View style={[...rowStyles, under ? footedRowStyle : undefined, boxed && own.openBoxRow]}>{cells(row)}</View>
+            <View style={[...rowStyles, boxed && own.openBoxRow]}>{cells(row)}</View>
             {under}
           </View>
         );
