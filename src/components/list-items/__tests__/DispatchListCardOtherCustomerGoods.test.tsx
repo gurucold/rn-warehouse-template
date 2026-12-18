@@ -48,8 +48,6 @@ const dispatch = (items: unknown[]) =>
     items,
   }) as unknown as Dispatch;
 
-const marks = () => screen.queryAllByTestId(/^dispatch-items-goods-of-/);
-
 /** Opens a line's details (where "Goods of …" used to show) and checks that they are open. */
 const openLine = async (id: string) => {
   await userEvent.press(screen.getByTestId(`dispatch-line-toggle-d1-item-${id}`));
@@ -100,8 +98,11 @@ it('compares ids, not names', async () => {
 it('marks no line when an older server sends no GRN customer', async () => {
   await render(<MemoizedDispatchItem expanded onPress={jest.fn()} dispatch={dispatch([line('a', {})])} />);
 
+  await openLine('a-0');
+
   expect(screen.getByText('Item a')).toBeOnTheScreen();
-  expect(marks()).toEqual([]);
+  expect(screen.queryByLabelText(/goods of/)).not.toBeOnTheScreen();
+  noGoodsOfText();
 });
 
 it('is in Gujarati', async () => {
@@ -129,8 +130,10 @@ it('shows no mark on a closed card', async () => {
     />
   );
 
-  expect(marks()).toEqual([]);
-  expect(screen.queryByText(/Goods of/)).not.toBeOnTheScreen();
+  // The card is drawn, and neither what it shows nor what it says names another owner.
+  expect(screen.getByText('Example Traders')).toBeOnTheScreen();
+  expect(screen.queryByLabelText(/goods of/)).not.toBeOnTheScreen();
+  noGoodsOfText(/[Gg]oods of/);
 });
 
 it("says the owner on a customer's own account too, with no \"Goods of\" line", async () => {
