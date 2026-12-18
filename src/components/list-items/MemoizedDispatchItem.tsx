@@ -267,11 +267,22 @@ const makeStyles = (t: ThemeTokens) => ({
     color: t.text.secondary,
     textAlign: 'right' as const,
   },
-  // The item's name and its chevron: the name takes the width and wraps, the chevron sits at the end of the first line.
+  // The item's name block and the chevron: the chevron sits at the column's right edge, on the first line.
   nameLine: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,
     gap: space.xs,
+  },
+  // Name and packing: the column less the chevron's place, the packing right after the name; the name wraps within it.
+  nameBlock: {
+    flex: 1,
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.xs,
+  },
+  // Kept empty on a line without a chevron, so every line's text has the same width.
+  chevronPlace: {
+    width: iconSize.sm,
   },
   nameText: {
     flexShrink: 1,
@@ -604,6 +615,16 @@ export const DispatchLinesTable = React.memo<{
     // What is left for the item name when the other three columns are drawn, each with its gap.
     const itemWidth = nestedRowWidth(screen) - kgWidth - grnWidth - (qtyWidth + space.xs) - 3 * space.sm;
 
+    // The card keeps the chevron's place on every line when any line has a chevron: one with a mark or a rack, or a
+    // closed one whose name and packing overflow the whole column.
+    const chevron = iconSize.sm + space.xs;
+    const reservesChevron = items.some(item => {
+      if (hasSubSection(item)) return true;
+      if (stacked) return false;
+      const packing = linePacking(item);
+      const beside = packing === null ? 0 : numberColumnWidth(screen, 0, [packing]) + space.xs;
+      return numberColumnWidth(screen, 0, [item.item_name ?? '']) + beside > itemWidth;
+    });
     // Whether a closed line cuts the item name or the packing (estimated on the wide side, so a doubtful line gets the
     // chevron), and whether a searched word is in the part of the name that is cut off. The packing is cut first, down
     // to room for a letter and "…" (2 em, or its own width when shorter); `packingFloor` is set when it may give way.
@@ -616,9 +637,8 @@ export const DispatchLinesTable = React.memo<{
         const packing = linePacking(item);
         const packingWidth = packing === null ? 0 : numberColumnWidth(screen, 0, [packing]);
         const nameWidth = numberColumnWidth(screen, 0, [name]);
-        const chevron = iconSize.sm + space.xs;
         const beside = packing === null ? 0 : packingWidth + space.xs;
-        if (nameWidth + beside <= itemWidth - (hasSubSection(item) ? chevron : 0)) return whole;
+        if (nameWidth + beside <= itemWidth - (reservesChevron ? chevron : 0)) return whole;
         const floor = Math.min(packingWidth, 2 * (typography.subhead.fontSize ?? 15) * screen.scale);
         const nameRoom = itemWidth - chevron - (packing === null ? 0 : floor + space.xs);
         const shown = nameWidth > nameRoom ? visibleStart(screen, name, nameRoom) : name;
@@ -628,7 +648,7 @@ export const DispatchLinesTable = React.memo<{
           packingFloor: packingWidth > floor ? floor : null,
         };
       },
-      [stacked, itemWidth, screen, words]
+      [stacked, itemWidth, reservesChevron, chevron, screen, words]
     );
     const canOpen = useCallback((item: DispatchLine) => hasSubSection(item) || lineCut(item).cut, [lineCut]);
     // A search that matches a line's mark, rack or cut-off name opens that line (a tap closes it); others open and close by tap.
@@ -684,28 +704,30 @@ export const DispatchLinesTable = React.memo<{
               const itemName = item.item_name ?? '';
               const name = (
                 <View style={styles.nameLine}>
-                  {packing !== null && inFull ? (
-                    <Text style={[table.primary, styles.nameText]}>
-                      <HighlightedText text={itemName} words={words} />
-                      {' '}
-                      <Text style={styles.packingText}>{packing}</Text>
-                    </Text>
-                  ) : (
-                    <>
-                      <HighlightedText style={[table.primary, styles.nameText]} text={itemName} words={words} numberOfLines={inFull ? undefined : 1} />
-                      {packing !== null ? (
-                        <Text
-                          style={[table.primary, styles.packingText, styles.packingBeside, packingFloor !== null && [styles.packingGivesWay, { minWidth: packingFloor }]]}
-                          numberOfLines={1}
-                        >
-                          {packing}
-                        </Text>
-                      ) : null}
-                    </>
-                  )}
-                  {sub ? (
-                    <View style={[styles.firstLineIcon, { height: nameLineHeight }]}>
-                      <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} />
+                  <View style={styles.nameBlock}>
+                    {packing !== null && inFull ? (
+                      <Text style={[table.primary, styles.nameText]}>
+                        <HighlightedText text={itemName} words={words} />
+                        {' '}
+                        <Text style={styles.packingText}>{packing}</Text>
+                      </Text>
+                    ) : (
+                      <>
+                        <HighlightedText style={[table.primary, styles.nameText]} text={itemName} words={words} numberOfLines={inFull ? undefined : 1} />
+                        {packing !== null ? (
+                          <Text
+                            style={[table.primary, styles.packingText, styles.packingBeside, packingFloor !== null && [styles.packingGivesWay, { minWidth: packingFloor }]]}
+                            numberOfLines={1}
+                          >
+                            {packing}
+                          </Text>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+                  {reservesChevron ? (
+                    <View style={[styles.firstLineIcon, styles.chevronPlace, { height: nameLineHeight }]}>
+                      {sub ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} /> : null}
                     </View>
                   ) : null}
                 </View>
@@ -755,7 +777,7 @@ export const DispatchLinesTable = React.memo<{
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, lineCut, items, isLineOpen, toggleLine, nameLineHeight]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, lineCut, items, isLineOpen, toggleLine, nameLineHeight, reservesChevron]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
     // The details start at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
