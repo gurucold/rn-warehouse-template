@@ -17,3 +17,20 @@ export function useGRNDetailTab(id: string | string[] | undefined, requestedTab?
   }
   return [activeTab, setActiveTab] as const;
 }
+
+const first = (value?: string | string[]) => (Array.isArray(value) ? value[0] : value);
+
+/** The lot and the dispatch a link asked for. A new route starts at its own; either can be forgotten on the page. */
+export function useGRNAskedDispatch(id?: string | string[], lot?: string | string[], dispatch?: string | string[]) {
+  const route = { grnId: first(id), lot: first(lot), dispatch: first(dispatch) };
+  const [lotId, setLotId] = useState(route.lot);
+  const [dispatchId, setDispatchId] = useState(route.dispatch);
+  // Set while rendering, as the tab above is, so no frame shows the old target.
+  const [seen, setSeen] = useState(route);
+  if (seen.grnId !== route.grnId || seen.lot !== route.lot || seen.dispatch !== route.dispatch) {
+    setSeen(route);
+    setLotId(route.lot);
+    setDispatchId(route.dispatch);
+  }
+  return [lotId, setLotId, dispatchId, setDispatchId] as const;
+}

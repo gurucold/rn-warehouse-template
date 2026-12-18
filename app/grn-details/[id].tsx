@@ -49,7 +49,7 @@ import { useCanPrint } from '@/hooks/useCanPrint';
 import { useBackHandler } from '@/hooks/useBackHandler';
 import { LostAnswerNotice } from '@/features/grn/components/LostAnswerNotice';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
-import { useGRNDetailTab } from '@/hooks/useGRNDetailTab';
+import { useGRNAskedDispatch, useGRNDetailTab } from '@/hooks/useGRNDetailTab';
 import { useGrnServerSummaries, type GrnSummariesAnswer } from '@/hooks/useGrnServerSummaries';
 import { getGRNServerSummaries, serverSummariesOf } from '@/services/grn-server-summaries';
 import { usePageRefresh } from '@/components/common/documentRefresh';
@@ -193,10 +193,9 @@ function GRNDetailScreen() {
   // State
   const [activeTab, setActiveTab] = useGRNDetailTab(id, tab);
   // The lot "View dispatches" was pressed on, here or on the GRN list (`lot`): the Dispatches tab opens at it.
-  // A lot that is not in this GRN is ignored by the tab.
-  const [dispatchLot, setDispatchLot] = useState<string | undefined>(() => (Array.isArray(lot) ? lot[0] : lot));
-  // The dispatch a dispatch card's View came for (`dispatch`): its row is highlighted. An unknown one is ignored by the tab.
-  const [openDispatchId, setOpenDispatchId] = useState<string | undefined>(() => (Array.isArray(dispatch) ? dispatch[0] : dispatch));
+  // The dispatch a dispatch card's View came for (`dispatch`): its row is highlighted.
+  // The tab ignores a lot that is not in this GRN, and an unknown dispatch.
+  const [dispatchLot, setDispatchLot, openDispatchId, setOpenDispatchId] = useGRNAskedDispatch(id, lot, dispatch);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GRNDetailsResponse['data'] | null>(null);
@@ -1343,6 +1342,7 @@ function GRNDetailScreen() {
 
           {activeTab === 'dispatches' && (
             <GRNDispatchesTab
+              key={String(grn.id)}
               items={items}
               openLotId={dispatchLot}
               openDispatchId={openDispatchId}

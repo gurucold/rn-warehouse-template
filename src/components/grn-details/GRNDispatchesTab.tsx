@@ -14,7 +14,7 @@
  * - Loading, failure (with Retry) and empty states as before.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, Pressable, FlatList, AccessibilityInfo } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -346,6 +346,16 @@ const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, 
   );
 };
 
+/** How many times a scroll to a line that is not drawn yet is tried again, for one target. */
+const SCROLL_RETRIES = 5;
+
+/** The line asked for: the lot, else the first line with the dispatch; -1 when neither is here. */
+function askedLineIndex(groups: readonly ItemGroup[], lotId?: string, dispatchId?: string): number {
+  const lotIndex = lotId ? groups.findIndex((group) => group.item.id === lotId) : -1;
+  if (lotIndex >= 0 || !dispatchId) return lotIndex;
+  return groups.findIndex((group) => group.dispatches.some((d) => d.dispatch_id === dispatchId));
+}
+
 const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   items,
   dispatchesByItem,
@@ -363,7 +373,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   const refreshControl = useDocumentRefreshControl();
   const foldScroll = useDocumentScroll();
   const listRef = useRef<FlatList<ItemGroup>>(null);
-  // The scroll to what was asked for happens once: first the line's heading, then on to the row if it is not whole.
+  // The scroll to each thing asked for happens once: first the line's heading, then on to the row if it is not whole.
   const listSized = useRef(false);
   const headingPlaced = useRef(false);
   const rowPlaced = useRef(false);
@@ -372,9 +382,12 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   const rowFrame = useRef<{ y: number; height: number } | null>(null);
   const askedRowRef = useRef<React.ComponentRef<typeof View>>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retries = useRef(0);
   useEffect(
     () => () => {
       if (focusTimer.current) clearTimeout(focusTimer.current);
+      if (retryTimer.current) clearTimeout(retryTimer.current);
     },
     []
   );
@@ -421,6 +434,24 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
       ),
     [table, groups]
   );
+  // What the scroll was last placed for. A new target on a mounted tab is scrolled to again.
+  const target = `${openLotId ?? ''}/${openDispatchId ?? ''}`;
+  const placedFor = useRef(target);
+  useLayoutEffect(() => {
+    if (placedFor.current === target) return;
+    placedFor.current = target;
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retries.current = 0;
+    headingPlaced.current = rowPlaced.current = false;
+    linesTop.current = rowFrame.current = null;
+    // The heading now: a line with no dispatches has no rows whose layout would ask for it.
+    const index = askedLineIndex(groups, openLotId, openDispatchId);
+    if (index < 0 || !listSized.current || listRef.current === null) return;
+    headingPlaced.current = true;
+    listRef.current.scrollToIndex({ index, viewPosition: 0, animated: false });
+  }, [target, groups, openLotId, openDispatchId]);
+  const extraData = useMemo(() => ({ openRows, target }), [openRows, target]);
   const firstWithDispatches = groups.find((group) => group.dispatches.length > 0)?.item.id;
 
   if (loading) {
@@ -487,9 +518,7 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   );
 
   // The line and the rows asked for. A line that is not in this GRN is ignored, and so is a dispatch that is not under the line.
-  const hasAskedRow = (group: ItemGroup) => group.dispatches.some((d) => d.dispatch_id === openDispatchId);
-  const lotIndex = openLotId ? groups.findIndex((group) => group.item.id === openLotId) : -1;
-  const askedIndex = lotIndex >= 0 || !openDispatchId ? lotIndex : groups.findIndex(hasAskedRow);
+  const askedIndex = askedLineIndex(groups, openLotId, openDispatchId);
   const askedGroup = groups[askedIndex];
   const askedRowId = askedGroup?.dispatches.find((d) => d.dispatch_id === openDispatchId)?.id;
 
@@ -580,7 +609,8 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
             <Text style={styles.secondary}>{tr('grn.dispatches.notDispatched')}</Text>
           </View>
         ) : (
-          <View onLayout={asked ? onAskedLinesLayout : undefined} testID={`grn-dispatch-lines-${item.id}`}>
+          // Drawn anew for a new target, so the line and the row report their layout again.
+          <View key={asked ? target : 'lines'} onLayout={asked ? onAskedLinesLayout : undefined} testID={`grn-dispatch-lines-${item.id}`}>
             {dispatches.map((dispatch) => (
               <DispatchRow
                 key={dispatch.id}
@@ -631,14 +661,17 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
       contentContainerStyle={styles.content}
       data={groups}
       keyExtractor={(group) => group.item.id}
-      extraData={openRows}
+      extraData={extraData}
       renderItem={renderGroup}
       ListFooterComponent={footer}
       showsVerticalScrollIndicator={false}
       refreshControl={refreshControl}
       onScrollToIndexFailed={(info) => {
         listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-        setTimeout(() => scrollToLine(info.index), 100);
+        if (retryTimer.current) clearTimeout(retryTimer.current);
+        if (retries.current >= SCROLL_RETRIES) return;
+        retries.current += 1;
+        retryTimer.current = setTimeout(() => scrollToLine(info.index), 100);
       }}
       testID="grn-dispatches-table"
       {...foldScroll}
