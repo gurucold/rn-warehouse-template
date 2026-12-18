@@ -224,3 +224,124 @@ describe('the scroll to what was asked for, inside the details screen\'s fold', 
     expect(focus).not.toHaveBeenCalled();
   });
 });
+
+describe('a new target on a tab that is already open', () => {
+  /** A dispatch card's View, first opening: the heading of Garlic, its row whole on screen. */
+  const openAtGarlic = async () => {
+    await render(tab({ openLotId: 'g', openDispatchId: 'd2' }));
+    await viewport(600);
+    await linesAt('g', 60);
+    await rowAt('r3', 0);
+    await sized();
+    expect(highlighted()).toEqual(['r3']);
+    expect(scroll.mock.calls).toEqual([[heading(2)]]);
+    scroll.mockClear();
+  };
+
+  it('moves the highlight and scrolls to the new item, then on to its row once it is measured', async () => {
+    await openAtGarlic();
+    const before = table().props.extraData;
+
+    await screen.rerender(tab({ openLotId: 'p', openDispatchId: 'd2' }));
+    expect(highlighted()).toEqual(['r2']);
+    expect(scroll.mock.calls).toEqual([[heading(1)]]);
+    // The list is told to draw its rows again.
+    expect(table().props.extraData).not.toBe(before);
+
+    await linesAt('p', 60);
+    await rowAt('r2', 900);
+    expect(scroll.mock.calls).toEqual([[heading(1)], [{ ...heading(1), viewOffset: -760 }]]);
+  });
+
+  it('draws the asked lines anew, so that the phone reports their place again for another dispatch of the same item', async () => {
+    await render(tab({ openLotId: 'p', openDispatchId: 'd1' }));
+    const before = screen.getByTestId('grn-dispatch-lines-p');
+
+    await screen.rerender(tab({ openLotId: 'p', openDispatchId: 'd2' }));
+
+    expect(highlighted()).toEqual(['r2']);
+    expect(screen.getByTestId('grn-dispatch-lines-p')).not.toBe(before);
+  });
+
+  it('scrolls to an item with no dispatches, which has no rows to report a layout', async () => {
+    const noOnions = { ...byItem, o: [] };
+    await render(tab({ openLotId: 'g', dispatchesByItem: noOnions }));
+    await viewport(600);
+    await sized();
+    scroll.mockClear();
+
+    await screen.rerender(tab({ openLotId: 'o', dispatchesByItem: noOnions }));
+
+    expect(scroll.mock.calls).toEqual([[heading(0)]]);
+  });
+});
+
+describe('the retry of a scroll to a line that is not drawn yet', () => {
+  let offset: jest.SpyInstance;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    offset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => undefined);
+  });
+  const fail = (index: number) => fireEvent(table(), 'scrollToIndexFailed', { index, averageItemLength: 100, highestMeasuredFrameIndex: 0 });
+  const wait = () => act(async () => { await jest.advanceTimersByTimeAsync(100); });
+  const open = async () => {
+    await render(tab({ openLotId: 'g' }));
+    await viewport(600);
+    await sized();
+    scroll.mockClear();
+  };
+
+  it('goes near the line, then tries it again, at most 5 times for one target', async () => {
+    await open();
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await fail(2);
+      await wait();
+    }
+
+    expect(offset).toHaveBeenLastCalledWith({ offset: 200, animated: false });
+    expect(scroll.mock.calls).toEqual(Array.from({ length: 5 }, () => [heading(2)]));
+  });
+
+  it('keeps one retry waiting when the list fails twice before it runs', async () => {
+    await open();
+    await fail(2);
+    await fail(2);
+    await wait();
+
+    expect(scroll.mock.calls).toEqual([[heading(2)]]);
+  });
+
+  it('drops the waiting retry for a new target, which has its own 5 tries', async () => {
+    await open();
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await fail(2);
+      await wait();
+    }
+    await screen.rerender(tab({ openLotId: 'p' }));
+    scroll.mockClear();
+    await fail(1);
+    await wait();
+    expect(scroll.mock.calls).toEqual([[heading(1)]]);
+
+    await fail(1);
+    await screen.rerender(tab({ openLotId: 'o' }));
+    scroll.mockClear();
+    await wait();
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it('leaves no retry waiting once the tab is closed', async () => {
+    await open();
+    // After unmount the list's ref is gone and a late retry would draw nothing: watch the 100 ms timer itself run.
+    const ran = jest.fn();
+    const later = global.setTimeout;
+    const timers = jest.spyOn(global, 'setTimeout').mockImplementation(((run: () => void, ms?: number) =>
+      later(ms === 100 ? () => { ran(); run(); } : run, ms)) as typeof setTimeout);
+    await fail(2);
+    timers.mockRestore();
+
+    await screen.unmount();
+    await wait();
+
+    expect(ran).not.toHaveBeenCalled();
+  });});

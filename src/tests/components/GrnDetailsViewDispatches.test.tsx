@@ -162,6 +162,63 @@ describe('a link to Dispatches at one dispatch (WH-626)', () => {
     expect(await screen.findByText('Asked dispatch: none')).toBeOnTheScreen();
   });
 
+  // The page stays mounted when a second link arrives: only its route params change.
+  const link = async (params: Record<string, string>, grnId = 'grn-1') => {
+    mockParams = { id: grnId, tab: 'dispatches', ...params };
+    await screen.rerender(<GRNDetailScreen />);
+  };
+  const asks = async (lotId: string, dispatchId: string) => {
+    expect(await screen.findByText(`Dispatches tab, open lot: ${lotId}`)).toBeOnTheScreen();
+    expect(screen.getByText(`Asked dispatch: ${dispatchId}`)).toBeOnTheScreen();
+  };
+  const forget = async () => {
+    await user().press(screen.getByRole('button', { name: 'items tab' }));
+    await user().press(screen.getByRole('button', { name: 'dispatches tab' }));
+    await asks('none', 'none');
+  };
+
+  it('moves to a new link\'s lot and dispatch on a page that is already open', async () => {
+    // The first opening, from a dispatch card's View.
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+
+    await link({ lot: 'lot-a', dispatch: 'disp-9' });
+    await asks('lot-a', 'disp-9');
+    // Another dispatch of the same lot.
+    await link({ lot: 'lot-a', dispatch: 'disp-10' });
+    await asks('lot-a', 'disp-10');
+    // Another lot alone, as the GRN list card's View sends: the old dispatch goes.
+    await link({ lot: 'lot-b' });
+    await asks('lot-b', 'none');
+  });
+
+  it('takes a new link\'s dispatch also when it is the only thing that changed after a tab press', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+    await forget();
+
+    await link({ lot: 'lot-b', dispatch: 'disp-8' });
+    await asks('lot-b', 'disp-8');
+  });
+
+  it('keeps a forgotten highlight gone while the link stays the same', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+    await forget();
+
+    await link({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('none', 'none');
+  });
+
+  it('asks again when the link is for another GRN with the same lot and dispatch values', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+    await forget();
+
+    await link({ lot: 'lot-b', dispatch: 'disp-7' }, 'grn-2');
+    await asks('lot-b', 'disp-7');
+  });
+
   it('forgets the dispatch when a tab is chosen on the tab row', async () => {
     await open({ lot: 'lot-b', dispatch: 'disp-7' });
     await screen.findByText('Asked dispatch: disp-7');
