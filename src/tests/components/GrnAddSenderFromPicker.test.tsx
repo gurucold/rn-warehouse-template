@@ -304,13 +304,12 @@ describe('where the button is offered', () => {
     expect(addButton()).not.toBeOnTheScreen();
   });
 
-  // WH-644 adds the button to Select customer: this one test is the place to change.
-  it('is not offered by GRN Select customer', async () => {
+  it('is offered by GRN Select customer too', async () => {
     await mount();
     await openPicker('Customer');
     await searchFor('Zeta');
     expect(screen.getByText('No customers match "Zeta"')).toBeOnTheScreen();
-    expect(addButton()).not.toBeOnTheScreen();
+    expect(addButton()).toBeOnTheScreen();
   });
 
   it('offline: says new customers need a connection, in place of the button', async () => {
