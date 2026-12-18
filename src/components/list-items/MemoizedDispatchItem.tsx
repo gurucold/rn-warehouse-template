@@ -15,7 +15,7 @@ import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-na
 import { useReducedMotion } from 'react-native-reanimated';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag } from '@/components/ui/StatusTag';
-import { formatPackages, packagingWord, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { cleanPackaging, formatPackages, packagingWord, packLabel, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatCardDate, formatSpokenDate, formatCount, formatNumber, formatWeight, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { ImportedTag } from '@/components/ui/ImportedTag';
@@ -279,10 +279,35 @@ const makeStyles = (t: ThemeTokens) => ({
   itemTarget: {
     minHeight: touchTarget - 2 * space.sm,
   },
-  // Mark and rack under a row: from the Item column to the row's end, no divider between it and its row.
+  // An icon centred on the first line of its text; the height is that line's.
+  firstLineIcon: {
+    justifyContent: 'center' as const,
+  },
+  // An open line with details gives up the space below its text, so the details sit close under it.
+  openLine: {
+    minHeight: 0,
+    paddingBottom: 0,
+  },
+  openLineTarget: {
+    minHeight: 0,
+  },
+  // Mark, rack and packing under a row, from its left edge; a pair that does not fit goes whole to the next line.
   subSection: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    columnGap: space.md,
+    paddingHorizontal: space.sm,
+    paddingTop: space.xs,
     paddingBottom: space.sm,
-    paddingRight: space.sm,
+  },
+  detailPair: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.xs,
+    maxWidth: '100%' as const,
+  },
+  detailText: {
+    flexShrink: 1,
   },
   matchedText: {
     ...typography.footnote,
@@ -424,8 +449,11 @@ const GrnLineCell: React.FC<{
   plain: React.ComponentProps<typeof Text>['style'];
   /** Set in the GRN column; absent under the item. */
   parts?: GrnParts;
+  /** In a line with its details open: no spare height below the text, the tap target kept by the hit slop. */
+  tight?: boolean;
   onViewGRN?: (grnId: string) => void;
-}> = ({ item, words, plain, parts, onViewGRN }) => {
+}> = ({ item, words, plain, parts, tight, onViewGRN }) => {
+  const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const grnId = item.grn_id;
   if (!grnId || item.can_open_grn === false || !onViewGRN) return <GrnLineText style={plain} item={item} words={words} parts={parts} />;
@@ -434,7 +462,8 @@ const GrnLineCell: React.FC<{
       onPress={() => onViewGRN(grnId)}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
-      style={({ pressed }) => [table.linkTarget, pressed && table.linkPressed]}
+      hitSlop={tight ? { bottom: Math.max(0, touchTarget - (table.link.lineHeight ?? 0) - 2 * space.sm) } : undefined}
+      style={({ pressed }) => [table.linkTarget, tight && styles.openLineTarget, pressed && table.linkPressed]}
       testID={`dispatch-line-grn-${grnId}`}
     >
       <GrnLineText style={[table.link, parts ? null : { marginTop: space.xxs }]} item={item} words={words} parts={parts} />
@@ -494,25 +523,22 @@ function visibleStart(screen: TableLayout, text: string, width: number): string 
   return chars.slice(0, length).join('');
 }
 
-/**
- * A labelled value of the sub-section ("Mark RK"), with a search match bold in the value only, never in the label.
- * The shown text is the translation as it is.
- */
-function labelledValue(key: 'grn.item.markWithValue' | 'grn.item.rackWithValue', name: 'mark' | 'rack', value: string, words: string[]): React.ReactNode {
-  const text = translate(key, { [name]: value });
-  if (!matchesAnyWord(value, words)) return text;
-  const [before = '', after = ''] = translate(key).split(`{{${name}}}`);
-  return (
-    <>
-      {before}
-      <HighlightedText text={text.slice(before.length, text.length - after.length)} words={words} />
-      {after}
-    </>
-  );
-}
-
 /** The line's packing word when it is not the ordinary bag (a blank packing is a bag): the word for one piece, "Katta", "Box". */
 const linePacking = (item: DispatchLine) => (packagingWord(item.packaging) === 'bag' ? null : packLabel(1, item.packaging));
+
+/** The details of an open line, only the ones present. The packing is left out when the mark already says it. */
+function lineDetails(item: DispatchLine) {
+  const mark = item.package_mark;
+  const packing = linePacking(item);
+  const marked = (mark ?? '').toLowerCase();
+  // The word as shown or as entered (in Gujarati the two can differ).
+  const packingSaid = packing !== null && [packing, cleanPackaging(item.packaging)].some(word => marked.includes(word.toLowerCase()));
+  return [
+    mark ? { id: 'mark', icon: 'tag-text-outline' as const, text: mark, searched: true } : null,
+    item.rack ? { id: 'rack', icon: 'view-grid-outline' as const, text: item.rack, searched: true } : null,
+    packing !== null && !packingSaid ? { id: 'packing', icon: 'package-variant' as const, text: packing, searched: false } : null,
+  ].filter(detail => detail !== null);
+}
 
 /** Whether a line has a mark, a rack or such a packing word to show in its sub-section. */
 const hasSubSection = (item: DispatchLine) => Boolean(item.package_mark) || Boolean(item.rack) || linePacking(item) !== null;
@@ -595,6 +621,10 @@ export const DispatchLinesTable = React.memo<{
       [words, shownOpen, canOpen, nameCut]
     );
 
+    // Icons sit centred on the first line of their text, which grows with the font scale.
+    const nameLineHeight = (table.primary.lineHeight ?? 0) * screen.scale;
+    const detailLineHeight = (table.secondary.lineHeight ?? 0) * screen.scale;
+
     const columns = useMemo(
       () =>
         lineHelper.columns([
@@ -607,7 +637,14 @@ export const DispatchLinesTable = React.memo<{
                   header: translate('lists.card.colGrnReceived'),
                   meta: { width: grnWidth, headerIcon: 'package-down' },
                   cell: ({ row }) => (
-                    <GrnLineCell plain={table.primary} item={row.original} words={words} parts={{ prefix: prefixWidth, received: receivedWidth }} onViewGRN={onViewGRN} />
+                    <GrnLineCell
+                      plain={table.primary}
+                      item={row.original}
+                      words={words}
+                      parts={{ prefix: prefixWidth, received: receivedWidth }}
+                      tight={hasSubSection(row.original) && isLineOpen(row.original, row.id)}
+                      onViewGRN={onViewGRN}
+                    />
                   ),
                 }),
               ]),
@@ -620,10 +657,15 @@ export const DispatchLinesTable = React.memo<{
               const weight = stacked ? formatWeightEach(kgEachOf(item)) : null;
               const sub = canOpen(item);
               const open = isLineOpen(item, row.id);
+              const tight = open && hasSubSection(item);
               const name = (
                 <View style={styles.nameLine}>
                   <HighlightedText style={[table.primary, styles.nameText]} text={item.item_name ?? ''} words={words} numberOfLines={stacked || open ? undefined : 1} />
-                  {sub ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} /> : null}
+                  {sub ? (
+                    <View style={[styles.firstLineIcon, { height: nameLineHeight }]}>
+                      <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={t.icon.secondary} />
+                    </View>
+                  ) : null}
                 </View>
               );
               return (
@@ -632,8 +674,8 @@ export const DispatchLinesTable = React.memo<{
                     <Pressable
                       onPress={() => toggleLine(row.id)}
                       // The row says its mark and rack in its own label; a screen reader opens and closes the line from the row's actions.
-                      hitSlop={{ top: space.sm, bottom: space.sm }}
-                      style={styles.itemTarget}
+                      hitSlop={{ top: space.sm, bottom: tight ? Math.max(0, touchTarget - (table.primary.lineHeight ?? 0) - space.sm) : space.sm }}
+                      style={tight ? styles.openLineTarget : styles.itemTarget}
                       accessibilityRole="button"
                       accessibilityLabel={translate(open ? 'common.showLess' : 'common.showMore')}
                       accessibilityState={{ expanded: open }}
@@ -645,7 +687,7 @@ export const DispatchLinesTable = React.memo<{
                     name
                   )}
                   {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
-                  {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} onViewGRN={onViewGRN} /> : null}
+                  {stacked ? <GrnLineCell plain={[table.secondary, styles.stackedGrn]} item={item} words={words} tight={tight} onViewGRN={onViewGRN} /> : null}
                   {qtyUnder ? <Text style={table.number} numberOfLines={1}>{formatNumber(item.disp_qty)}</Text> : null}
                 </>
               );
@@ -671,11 +713,9 @@ export const DispatchLinesTable = React.memo<{
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, items, isLineOpen, toggleLine]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, items, isLineOpen, toggleLine, nameLineHeight]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
-    // The sub-section starts at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
-    const subIndent = space.sm + (stacked ? 0 : grnWidth + space.sm);
 
     return (
       <DataTable
@@ -697,25 +737,22 @@ export const DispatchLinesTable = React.memo<{
           if (actionName === 'openGrn' && row.original.grn_id && row.original.can_open_grn !== false) onViewGRN?.(row.original.grn_id);
           if (actionName === 'toggleLine' && hasSubSection(row.original)) toggleLine(row.id);
         }}
+        footedRowStyle={styles.openLine}
         rowFooter={(row) => {
           const item = row.original;
           // A line opened only to show its name in full has nothing under it.
           if (!isLineOpen(item, row.id) || !hasSubSection(item)) return null;
-          const parts = [
-            item.package_mark ? labelledValue('grn.item.markWithValue', 'mark', item.package_mark, words) : null,
-            item.rack ? labelledValue('grn.item.rackWithValue', 'rack', item.rack, words) : null,
-            linePacking(item),
-          ].filter((part) => part !== null);
           return (
-            <View style={[styles.subSection, { paddingLeft: subIndent }]} testID={`dispatch-line-sub-${row.id}`}>
-              <Text style={table.secondary}>
-                {parts.map((part, index) => (
-                  <React.Fragment key={index}>
-                    {index > 0 ? ' · ' : null}
-                    {part}
-                  </React.Fragment>
-                ))}
-              </Text>
+            // Not a control: touches pass through to the hit slop of the row above.
+            <View style={styles.subSection} pointerEvents="none" testID={`dispatch-line-sub-${row.id}`}>
+              {lineDetails(item).map(detail => (
+                <View key={detail.id} style={styles.detailPair} testID={`dispatch-line-${detail.id}-${row.id}`}>
+                  <View style={[styles.firstLineIcon, { height: detailLineHeight }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                    <Icon name={detail.icon} size={iconSize.sm} color={t.icon.secondary} />
+                  </View>
+                  <HighlightedText style={[table.secondary, styles.detailText]} text={detail.text} words={detail.searched ? words : NO_WORDS} />
+                </View>
+              ))}
             </View>
           );
         }}

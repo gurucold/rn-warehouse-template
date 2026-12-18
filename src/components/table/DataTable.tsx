@@ -59,6 +59,8 @@ export interface DataTableProps<TData extends RowData> {
   rowActions?: (row: AppRow<TData>) => AccessibilityActionInfo[] | undefined;
   /** Nested table: something drawn under a row, inside the row's own element, before the next row's divider (a line's sub-section). */
   rowFooter?: (row: AppRow<TData>) => ReactNode;
+  /** Extra style of a row that has a footer under it (less space below, so the two sit together). */
+  footedRowStyle?: StyleProp<ViewStyle>;
   onRowAction?: (row: AppRow<TData>, actionName: string) => void;
   /** Extra style of every row (a compact row). */
   rowStyle?: StyleProp<ViewStyle>;
@@ -168,6 +170,7 @@ export function DataTable<TData extends RowData>({
   rowAsText,
   rowActions,
   rowFooter,
+  footedRowStyle,
   onRowAction,
   rowStyle,
   rowLabel,
@@ -256,6 +259,7 @@ export function DataTable<TData extends RowData>({
       const rowStyles = [styles.nestedRow, rowStyle, index > 0 && styles.nestedDivider];
       if (!onRowPress || rowAsText?.(row)) {
         const nestedActions = rowActions?.(row);
+        const under = rowFooter?.(row);
         return (
           <View
             key={row.id}
@@ -265,8 +269,8 @@ export function DataTable<TData extends RowData>({
             onAccessibilityAction={nestedActions && onRowAction ? (e: { nativeEvent: { actionName: string } }) => onRowAction(row, e.nativeEvent.actionName) : undefined}
             testID={rowTestID?.(row)}
           >
-            <View style={rowStyles}>{cells(row)}</View>
-            {rowFooter?.(row)}
+            <View style={under ? [...rowStyles, footedRowStyle] : rowStyles}>{cells(row)}</View>
+            {under}
           </View>
         );
       }
