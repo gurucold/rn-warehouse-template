@@ -8,9 +8,9 @@ import React from 'react';
 import { fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { MemoizedDispatchItem } from '@/components/list-items/MemoizedDispatchItem';
 import { StyleSheet } from 'react-native';
-import { crowded, lastColumnAlone, nb, nestedRowWidth, numberColumnWidth } from '@/components/common/DetailTable';
+import { BOXED_SIDE, TABLE_OUTLINE, crowded, lastColumnAlone, nb, nestedRowWidth, numberColumnWidth } from '@/components/common/DetailTable';
 import { DISPATCH_LINES_FIRST_COLUMN } from '@/components/list-items/MemoizedDispatchItem';
-import { getTokens, iconSize, space, typography } from '@/theme/tokens';
+import { getTokens, iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
 import { setLanguage } from '@/i18n';
 import type { Dispatch } from '@/services/dispatch-service';
 
@@ -45,7 +45,11 @@ const textOf = (node: Host) =>
   [node.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('');
 /** The Text elements inside a container, in order. A text with a highlighted part holds a nested Text, which no text query returns beside it, so the rendered tree is walked. */
 const textsIn = (container: Host) => container.queryAll((node) => (node.type as unknown) === 'Text') as Host[];
-const withText = (container: Host, text: string) => textsIn(container).filter((node) => textOf(node) === text);
+/** A Text's whole text, its nested Texts included: under the item " - received" is a Text of its own, in secondary colour. */
+const fullTextOf = (node: Host): string => node.children.map((child) => (typeof child === 'string' ? child : fullTextOf(child as Host))).join('');
+/** The Texts that are not part of another Text. */
+const outerTextsIn = (container: Host) => textsIn(container).filter((node) => (node.parent?.type as unknown) !== 'Text');
+const withText = (container: Host, text: string) => outerTextsIn(container).filter((node) => fullTextOf(node) === text);
 const boldIn = (container: Host) => textsIn(container).filter((node) => StyleSheet.flatten(node.props.style)?.fontWeight === '700');
 const styleOf = (node: Host) => StyleSheet.flatten(node.props.style) ?? {};
 /** The column headings in order: icons, found by their test ids. */
@@ -65,7 +69,7 @@ async function openCard(qty: number, extra: Record<string, unknown> = {}, words?
   return {
     grid,
     header: headingsOf(grid),
-    cells: textsIn(row).map(textOf),
+    cells: outerTextsIn(row).map(fullTextOf),
     row,
   };
 }
@@ -90,10 +94,17 @@ describe('Dispatch list table at large text', () => {
     const { header, cells } = await openCard(5);
     expect(header).toEqual(TWO);
     expect(cells).toEqual(['Potato', nb('50 kg each'), under('RV15001', '5'), '5']);
+    // Under the item as in the column: the number in the primary colour, " - received" in the secondary.
+    const colours = getTokens('orange', 'light').text;
+    const [grn] = withText(screen.getByTestId('dispatch-lines-d1'), under('RV15001', '5'));
+    const received = textsIn(grn).find((node) => fullTextOf(node) === '\u00a0- 5')!;
+    expect(styleOf(grn).color).toBe(colours.primary);
+    expect(styleOf(received).color).toBe(colours.secondary);
   });
 
   it('keeps 9,999 bags whole on one line at font scale 1.3, with "Kg each" and the GRN text under the item', async () => {
     mockFontScale = 1.3;
+    mockWidth = 360;
     const { grid, header, cells } = await openCard(9999);
     expect(header).toEqual(TWO);
     expect(cells).toEqual(['Potato', nb('50 kg each'), under('RV15001', '9,999'), '9,999']);
@@ -207,8 +218,8 @@ describe('Dispatch list table: the item column keeps its room', () => {
             const figure = language === 'gu' ? (qty === 9999 ? '૯,૯૯૯' : '૫') : qty === 9999 ? '9,999' : '5';
             const size = { scale, numberWidth: (b: number) => Math.ceil(b * scale) };
             const kgW = Math.max(numberColumnWidth(size, 0, [language === 'gu' ? '૫૦' : '50']), iconSize.lg);
-            // GRN/Received: the number, the dash with a gap on each side, the received figure; a floor of 56.
-            const parts = numberColumnWidth(size, 0, [], ['RV15001']) + space.xs + numberColumnWidth(size, 0, ['-']) + space.xs + numberColumnWidth(size, 0, [figure]);
+            // GRN/Received: the number (plain text, so sized in the regular weight), the dash with a gap on each side, the received figure; a floor of 56.
+            const parts = numberColumnWidth(size, 0, ['RV15001']) + space.xs + numberColumnWidth(size, 0, ['-']) + space.xs + numberColumnWidth(size, 0, [figure]);
             const grnW = Math.max(numberColumnWidth(size, 56, []), parts);
             const qtyW = numberColumnWidth(size, 36, [figure]) + space.xs;
             const nested = nestedRowWidth({ width });
@@ -265,11 +276,15 @@ describe('Dispatch list table: four columns on an ordinary phone (390 dp)', () =
     });
   }
 
-  it('keeps four columns at font scale 1.3 on 411 dp too, and stacks 9,999 bags there', async () => {
+  it('keeps four columns at font scale 1.3 on 411 dp too, for 9,999 bags as well, and stacks them at 360 dp', async () => {
     mockWidth = 411;
     mockFontScale = 1.3;
     expect((await openCard(5)).header).toEqual(FOUR);
     await screen.unmount();
+    // The plain GRN number (WH-626) is narrower than the old link, so 9,999 bags fit beside it here.
+    expect((await openCard(9999)).header).toEqual(FOUR);
+    await screen.unmount();
+    mockWidth = 360;
     expect((await openCard(9999)).header).toEqual(TWO);
   });
 
@@ -392,16 +407,18 @@ describe('Dispatch list lines: the details of an open line (WH-609)', () => {
     expect(pairs('b', 1)).toEqual([['view-grid-outline', 'B-7']]);
   });
 
-  it('starts the details under the item name, after the GRN column', async () => {
-    await openLinesCard(marked);
-    await userEvent.press(toggleOf('a', 0)!);
-    const { widths } = drawn(rowOf('a', 0), 411);
-    expect(styleOf(subOf('a', 0)!).paddingLeft).toBe(space.sm + widths[0] + space.sm);
-    await screen.unmount();
-    mockFontScale = 2;
-    await openLinesCard(marked);
-    await userEvent.press(toggleOf('a', 0)!);
-    expect(styleOf(subOf('a', 0)!).paddingLeft).toBe(space.sm);
+  it('starts the details at the left edge of the box, in line with the GRN number', async () => {
+    for (const scale of [1, 2]) {
+      mockFontScale = scale;
+      await openLinesCard(marked);
+      await userEvent.press(toggleOf('a', 0)!);
+      // The open row and its details have the same side padding, so both start at the same edge.
+      const row = rowOf('a', 0).children[0] as Host;
+      expect(styleOf(row).paddingHorizontal).toBe(BOXED_SIDE);
+      expect(styleOf(subOf('a', 0)!).paddingLeft).toBe(BOXED_SIDE);
+      expect(styleOf(subOf('a', 0)!).paddingRight).toBe(BOXED_SIDE);
+      await screen.unmount();
+    }
   });
 
   it('opens and closes each line on its own, with "Show more" / "Show less" and the expanded state', async () => {
@@ -497,17 +514,15 @@ describe('Dispatch list lines: GRN, dash and received number (WH-609)', () => {
     expect(styleOf(dashes[0].parent!).columnGap).toBe(space.xs);
   });
 
-  it('opens the GRN from the number, the dash or the received number, and does not speak the dash', async () => {
+  it('does nothing on a tap of the number, the dash or the received number, and does not speak the dash', async () => {
     const onViewGRN = jest.fn();
-    await openLinesCard([lines[0]], { onViewGRN });
-    for (const part of ['0161', '-']) {
-      await userEvent.press(screen.getByText(part, { includeHiddenElements: true }));
-      expect(onViewGRN).toHaveBeenLastCalledWith('grn-a');
+    const grid = await openLinesCard([lines[0]], { onViewGRN });
+    // The number, the dash and the received number; "5" is also the bags, drawn after it.
+    for (const part of [withText(grid, '0161')[0], withText(grid, '-')[0], withText(grid, '5')[0]]) {
+      await userEvent.press(part);
     }
-    // "5" is also the bags and the card's pill: the received number is the one inside the link.
-    const link = screen.getByTestId('dispatch-line-grn-grn-a', { includeHiddenElements: true });
-    await userEvent.press(within(link).getByText('5', { includeHiddenElements: true }));
-    expect(onViewGRN).toHaveBeenCalledTimes(3);
+    expect(onViewGRN).not.toHaveBeenCalled();
+    expect(subOf('a', 0)).not.toBeOnTheScreen();
     expect(rowOf('a', 0).props.accessibilityLabel).not.toContain('-');
   });
 
@@ -518,58 +533,157 @@ describe('Dispatch list lines: GRN, dash and received number (WH-609)', () => {
   });
 });
 
-describe('Dispatch list table: the GRN cell opens the GRN', () => {
+describe('Dispatch list lines: the View button of an open line (WH-626)', () => {
+  const HIDDEN = { includeHiddenElements: true };
+  const view = () => screen.queryByTestId('dispatch-line-view-d1-item-g1-0', HIDDEN);
+  const toggle = () => screen.queryByTestId('dispatch-line-toggle-d1-item-g1-0');
+  const row = () => screen.getByTestId('d1-item-g1-0');
+  const sub = () => screen.getByTestId('dispatch-line-sub-d1-item-g1-0');
   const open = async (extra: Record<string, unknown>, onViewGRN?: (id: string) => void) => {
     mockWidth = 411;
     await render(<MemoizedDispatchItem dispatch={dispatchOf(5, extra)} onPress={jest.fn()} expanded onViewGRN={onViewGRN} />);
   };
-  // The link is hidden from screen readers on purpose (they get the row's "Open GRN" action), so it is found with hidden elements.
-  const link = () => screen.queryAllByTestId(/^dispatch-line-grn-/, { includeHiddenElements: true });
+  // Where View goes, its other arguments and the highlight there (WH-626 Rework 3) are not accepted yet. When they are,
+  // replace `grnOf` with a check of all the arguments: (grnId, lotId, dispatchId).
+  const grnOf = (mock: jest.Mock) => mock.mock.calls[mock.mock.calls.length - 1]?.[0];
 
-  it('is a tap that opens the GRN by its id, and offers "Open GRN" to a screen reader', async () => {
+  it('gives a plain bag line a chevron, and opens it to a View button that opens its GRN', async () => {
     const onViewGRN = jest.fn();
     await open({ grn_id: 'grn-77' }, onViewGRN);
-    expect(link()).toHaveLength(1);
-    await userEvent.press(link()[0]);
-    expect(onViewGRN).toHaveBeenCalledWith('grn-77');
-    const row = screen.getByTestId('d1-item-g1-0');
-    expect(row.props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }]);
-    await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
-    expect(onViewGRN).toHaveBeenCalledTimes(2);
-  });
+    expect(iconNames(row())).toEqual(['chevron-down']);
+    expect(view()).not.toBeOnTheScreen();
 
-  it('is plain text for a line without a GRN id (an older backend) or without a way to open it', async () => {
-    await open({ grn_id: undefined }, jest.fn());
-    expect(link()).toHaveLength(0);
-    await screen.unmount();
-    await open({ grn_id: 'grn-77' }, undefined);
-    expect(link()).toHaveLength(0);
-  });
+    await userEvent.press(toggle()!);
 
-  it('renders plain text with no Open GRN action when can_open_grn is false, and stays tappable for true and omitted (WH-551)', async () => {
-    const onViewGRN = jest.fn();
-    await open({ grn_id: 'grn-77', can_open_grn: false }, onViewGRN);
-    expect(link()).toHaveLength(0);
-    const closedRow = screen.getByTestId('d1-item-g1-0');
-    expect(closedRow.props.accessibilityActions).toBeUndefined();
-    const grnText = screen.getByText('RV15001', { includeHiddenElements: true });
-    await userEvent.press(grnText);
-    await fireEvent(closedRow, 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
+    expect(textsIn(sub()).map(textOf)).toEqual(['View']);
+    expect(iconNames(sub())).toEqual(['package-down']);
     expect(onViewGRN).not.toHaveBeenCalled();
+    await userEvent.press(view()!);
+    expect(onViewGRN).toHaveBeenCalledTimes(1);
+    expect(grnOf(onViewGRN)).toBe('grn-77');
+  });
 
-    await screen.unmount();
+  it('offers "Open GRN" and then "Show more" to a screen reader, closed or open, and hides the drawn button from it', async () => {
+    const onViewGRN = jest.fn();
+    await open({ grn_id: 'grn-77' }, onViewGRN);
+    const actions = () => row().props.accessibilityActions;
+    expect(actions()).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }, { name: 'toggleLine', label: 'Show more' }]);
+    await fireEvent(row(), 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
+    expect(onViewGRN).toHaveBeenCalledTimes(1);
+    expect(grnOf(onViewGRN)).toBe('grn-77');
+
+    await userEvent.press(toggle()!);
+
+    expect(actions()).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }, { name: 'toggleLine', label: 'Show less' }]);
+    expect(view()!.props).toMatchObject({ importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true });
+    expect((styleOf(view()!).minHeight as number) + view()!.props.hitSlop.top + view()!.props.hitSlop.bottom).toBe(touchTarget);
+  });
+
+  it.each([
+    ['without a GRN id (an older backend)', { grn_id: undefined }, true],
+    ['without a way to open it', { grn_id: 'grn-77' }, false],
+    ['that may not be opened (WH-551)', { grn_id: 'grn-77', can_open_grn: false }, true],
+  ])('has no button, chevron or "Open GRN" for a plain line %s', async (_case, extra, canOpen) => {
+    await open(extra, canOpen ? jest.fn() : undefined);
+    expect(toggle()).not.toBeOnTheScreen();
+    expect(iconNames(row())).toEqual([]);
+    expect(view()).not.toBeOnTheScreen();
+    expect(row().props.accessibilityActions).toBeUndefined();
+  });
+
+  it('opens a marked line that may not be opened to its details alone, with no button', async () => {
+    await open({ grn_id: 'grn-77', can_open_grn: false, package_mark: 'PM' }, jest.fn());
+    await userEvent.press(toggle()!);
+    expect(textsIn(sub()).map(textOf)).toEqual(['PM']);
+    expect(view()).not.toBeOnTheScreen();
+    expect(row().props.accessibilityActions).toEqual([{ name: 'toggleLine', label: 'Show less' }]);
+  });
+
+  it('has the button for a line the caller may open', async () => {
+    const onViewGRN = jest.fn();
     await open({ grn_id: 'grn-78', can_open_grn: true }, onViewGRN);
-    expect(link()).toHaveLength(1);
-    expect(screen.getByTestId('d1-item-g1-0').props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }]);
-    await userEvent.press(link()[0]);
-    expect(onViewGRN).toHaveBeenLastCalledWith('grn-78');
+    await userEvent.press(toggle()!);
+    await userEvent.press(view()!);
+    expect(grnOf(onViewGRN)).toBe('grn-78');
+  });
 
-    await screen.unmount();
-    await open({ grn_id: 'grn-79' }, onViewGRN);
-    expect(link()).toHaveLength(1);
-    expect(screen.getByTestId('d1-item-g1-0').props.accessibilityActions).toEqual([{ name: 'openGrn', label: 'Open GRN RV15001' }]);
-    await userEvent.press(link()[0]);
-    expect(onViewGRN).toHaveBeenLastCalledWith('grn-79');
+  it("puts the button at the right on the mark's line, the packing and rack above", async () => {
+    await open({ grn_id: 'grn-77', packaging: 'katta', rack: 'R-03', package_mark: 'PM' }, jest.fn());
+    await userEvent.press(toggle()!);
+    const part = (id: string) => screen.getByTestId(`dispatch-line-${id}-d1-item-g1-0`);
+    const lastLine = part('mark').parent!.parent!;
+    expect(styleOf(lastLine)).toMatchObject({ width: '100%', flexDirection: 'row', flexWrap: 'wrap' });
+    expect(within(lastLine).getByTestId('dispatch-line-view-d1-item-g1-0', HIDDEN)).toBeOnTheScreen();
+    expect(within(lastLine).queryByTestId('dispatch-line-rack-d1-item-g1-0')).not.toBeOnTheScreen();
+    expect(within(lastLine).queryByTestId('dispatch-line-packing-d1-item-g1-0')).not.toBeOnTheScreen();
+    // Pushed to the right, also when a long mark sends it to the next line; only the mark may shrink.
+    expect(styleOf(view()!.parent!).marginLeft).toBe('auto');
+    expect(styleOf(view()!.parent!).flexShrink).toBeUndefined();
+    expect(styleOf(part('mark').parent!).flexShrink).toBe(1);
+  });
+
+  it('says "જુઓ" on the button in Gujarati', async () => {
+    setLanguage('gu');
+    await open({ grn_id: 'grn-77' }, jest.fn());
+    await userEvent.press(toggle()!);
+    expect(textsIn(view()!).map(textOf)).toEqual(['જુઓ']);
+  });
+});
+
+describe('Dispatch list lines: the box round an open line (WH-626)', () => {
+  const lines = [lineOf('a'), lineOf('b', { rack: 'B-7' }), lineOf('c', { rack: 'C-1' }), lineOf('e')];
+  const rowNames = ['a', 'b', 'c', 'e'];
+  const main = (id: string) => rowOf(id, rowNames.indexOf(id)).children[0] as Host;
+  const chevron = (id: string) => rowOf(id, rowNames.indexOf(id)).queryAll((node) => String(node.props.name).startsWith('chevron-'))[0]!;
+
+  it.each(['light', 'dark'] as const)('frames the open line with its details, the row highlighted and the chevron in the accent colour (%s)', async (mode) => {
+    mockMode = mode;
+    const colours = getTokens('orange', mode);
+    await openLinesCard(lines);
+    expect(styleOf(rowOf('b', 1)).borderWidth).toBeUndefined();
+
+    await userEvent.press(toggleOf('b', 1)!);
+
+    expect(styleOf(rowOf('b', 1))).toMatchObject({
+      margin: space.xs,
+      borderWidth: TABLE_OUTLINE,
+      borderColor: colours.table.separator,
+      borderRadius: radius.field,
+      backgroundColor: colours.background.base,
+    });
+    expect(within(rowOf('b', 1)).getByTestId('dispatch-line-sub-d1-item-b-1')).toBeOnTheScreen();
+    expect(styleOf(main('b'))).toMatchObject({ backgroundColor: colours.brand.subtle, minHeight: 36, paddingVertical: space.sm });
+    expect(chevron('b').props.color).toBe(colours.table.accent);
+    expect(chevron('c').props.color).toBe(colours.icon.secondary);
+    expect(styleOf(rowOf('c', 2)).borderWidth).toBeUndefined();
+    expect(styleOf(main('c')).backgroundColor).toBeUndefined();
+  });
+
+  it('lets no divider touch a box, also between two open neighbours', async () => {
+    await openLinesCard(lines);
+    const divided = () => rowNames.map((id) => ((styleOf(main(id)).borderTopWidth as number | undefined) ?? 0) > 0);
+    expect(divided()).toEqual([false, true, true, true]);
+    await userEvent.press(toggleOf('b', 1)!);
+    expect(divided()).toEqual([false, false, false, true]);
+    await userEvent.press(toggleOf('c', 2)!);
+    expect(divided()).toEqual([false, false, false, false]);
+  });
+
+  it('keeps the table evenly inside the card, the same row sides open and closed, and centres only closed rows', async () => {
+    const grid = await openLinesCard(lines);
+    let panel = grid.parent!;
+    while (styleOf(panel).padding === undefined && styleOf(panel).paddingHorizontal === undefined) panel = panel.parent!;
+    expect(styleOf(panel).padding).toBe(space.sm);
+    expect(styleOf(headingNodes(grid)[0].parent!).paddingHorizontal).toBe(space.md);
+    expect(styleOf(main('b')).paddingHorizontal).toBe(space.md);
+    expect(styleOf(main('b')).alignItems).toBe('center');
+
+    await userEvent.press(toggleOf('b', 1)!);
+
+    // The box's margin and border make up the difference, so nothing shifts sideways.
+    expect(space.xs + TABLE_OUTLINE + (styleOf(main('b')).paddingHorizontal as number)).toBe(space.md);
+    expect(styleOf(main('b')).alignItems).not.toBe('center');
+    expect(styleOf(main('c')).alignItems).toBe('center');
   });
 });
 
@@ -578,11 +692,11 @@ describe('Dispatch card lines: figures and long marks (phone run GL, 2026-10-18)
 
   it('draws the figures without adjustsFontSizeToFit', async () => {
     const { grid } = await openCard(9999);
-    const figures = textsIn(grid).filter((node) => ['50', under('RV15001', '9,999'), '9,999'].includes(textOf(node)));
+    const figures = outerTextsIn(grid).filter((node) => ['50', under('RV15001', '9,999'), '9,999'].includes(fullTextOf(node)));
     expect(figures.length).toBeGreaterThanOrEqual(2);
     for (const figure of figures) {
       // The GRN text under the item may wrap (R6-1); every other figure is on one line.
-      if (!textOf(figure).startsWith('RV')) expect(figure.props.numberOfLines).toBe(1);
+      if (!fullTextOf(figure).startsWith('RV')) expect(figure.props.numberOfLines).toBe(1);
       expect(figure.props.adjustsFontSizeToFit).toBeUndefined();
     }
   });
@@ -616,8 +730,8 @@ describe('Dispatch card lines: figures and long marks (phone run GL, 2026-10-18)
     mockFontScale = 2;
     const stacked = await openCard(9999999);
     const values = [under('RV15001', '99,99,999'), '99,99,999'];
-    const texts = textsIn(stacked.grid).filter((node) => values.includes(textOf(node)));
-    expect(texts.map(textOf)).toEqual(values);
+    const texts = outerTextsIn(stacked.grid).filter((node) => values.includes(fullTextOf(node)));
+    expect(texts.map(fullTextOf)).toEqual(values);
     for (const text of texts) expect(text.props.adjustsFontSizeToFit).toBeUndefined();
     expect(texts[1].props.numberOfLines).toBe(1);
   });

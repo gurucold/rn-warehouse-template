@@ -296,18 +296,25 @@ describe('weights on the dispatch cards', () => {
   });
 
   it('the recent card opens the GRN of a line that has a GRN id, and shows plain text for one that has none', async () => {
+    // WH-626: by the View button of the open line. Its other arguments (Rework 3) are not accepted yet: check them all
+    // here when they are.
     const onViewGRN = jest.fn();
     const withId = { ...recentFiveBags(), items: [{ ...recentFiveBags().items[0], grn_id: 'grn-9', grn_qty: 200 }] } as RecentDispatchedOrder;
     await draw(<RecentDispatchedOrderCard dispatch={withId} onPress={jest.fn()} onViewGRN={onViewGRN} />);
     await openToggle();
-    // The link is hidden from a screen reader on purpose (the row offers the action): it is found by test id.
-    await userEvent.press(screen.getByTestId('dispatch-line-grn-grn-9', { includeHiddenElements: true }));
-    expect(onViewGRN).toHaveBeenCalledWith('grn-9');
     expect(texts()).toEqual(expect.arrayContaining(['311', '-', '200']));
+    await userEvent.press(screen.getByTestId(/^dispatch-line-toggle-/));
+    // The button is hidden from a screen reader on purpose (the row offers the action): it is found by test id.
+    await userEvent.press(screen.getByTestId(/^dispatch-line-view-d2-/, { includeHiddenElements: true }));
+    expect(onViewGRN).toHaveBeenCalledTimes(1);
+    expect(onViewGRN.mock.calls[0][0]).toBe('grn-9');
     await screen.unmount();
 
-    await openRecent(recentFiveBags());
-    expect(screen.queryAllByTestId(/^dispatch-line-grn-/, { includeHiddenElements: true })).toHaveLength(0);
+    await draw(<RecentDispatchedOrderCard dispatch={recentFiveBags()} onPress={jest.fn()} onViewGRN={onViewGRN} />);
+    await openToggle();
+    await userEvent.press(screen.getByTestId(/^dispatch-line-toggle-/));
+    expect(screen.getByTestId(/^dispatch-line-sub-/)).toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^dispatch-line-view-/, { includeHiddenElements: true })).toHaveLength(0);
   });
 
   it('the recent card draws the same lines table as the dispatch card', async () => {
