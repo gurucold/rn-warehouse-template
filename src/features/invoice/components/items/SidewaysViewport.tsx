@@ -11,7 +11,7 @@
  *   pan and scrolls the page as before) that sets the offset, held between 0 and `content - viewport`, and lets
  *   go with a decay (`withDecay`, clamped the same);
  * - edge cues, when more columns are off to the left or the right: a fade (one `LinearGradient` from the row's
- *   fill to clear) and a ◂ / ▸, shown by the offset alone (`useAnimatedStyle`), in theme tokens.
+ *   fill to clear) and a ◂ / ▸ (no ▸ with `rightGlyph` off), shown by the offset alone (`useAnimatedStyle`), in theme tokens.
  *
  * The viewport's width is measured by the view itself and written to the card's shared `viewport` value, which the
  * clamp and the cues read. `scrollToReveal` moves the offset (animated) so a column is fully visible.
@@ -75,10 +75,12 @@ interface CueProps {
   style: React.ComponentProps<typeof Animated.View>['style'];
   /** The ◂ / ▸ over the fade. */
   arrow: boolean;
+  /** A fade wider than the usual one. */
+  width?: number;
 }
 
 /** The fade and the ◂ / ▸ at one edge; its opacity (0 to 1) is the animated `style`. */
-function EdgeCue({ side, fill, glyphColor, style, arrow }: CueProps) {
+function EdgeCue({ side, fill, glyphColor, style, arrow, width }: CueProps) {
   const left = side === 'left';
   // Hex fills only (the theme's); the alpha is two more digits.
   const colors = (left ? [...FADE_ALPHAS] : [...FADE_ALPHAS].reverse()).map((alpha) => `${fill}${alpha}`) as [string, string, ...string[]];
@@ -87,7 +89,7 @@ function EdgeCue({ side, fill, glyphColor, style, arrow }: CueProps) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[cueStyles.cue, left ? cueStyles.left : cueStyles.right, style]}
+      style={[cueStyles.cue, left ? cueStyles.left : cueStyles.right, width !== undefined && { width }, style]}
     >
       <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
       {arrow ? (
@@ -113,14 +115,18 @@ interface Props {
   children: React.ReactNode;
   /** False: the edge cues are the fade alone, with no ◂ / ▸. */
   arrows?: boolean;
+  /** False: no ▸ at the right (the invoice's line tables, which show the sideways arrow instead); the ◂ stays. */
+  rightGlyph?: boolean;
+  /** The least width of the right fade, on a row that draws the sideways arrow over it. */
+  endFade?: number;
   /** Called when a swipe of this row ends. */
   onSwipe?: () => void;
-  /** Drawn over the right-edge fade, inside the viewport (the GRN Items heading's arrow); absent: nothing, as before. */
+  /** Drawn over the right-edge fade, inside the viewport (the sideways arrow); absent: nothing, as before. */
   endOverlay?: React.ReactNode;
 }
 
 // Not memoized: `pinned` and `children` are new elements on every render, so a memo would never skip.
-export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinned, children, arrows = true, onSwipe, endOverlay }: Props) {
+export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinned, children, arrows = true, rightGlyph = true, endFade, onSwipe, endOverlay }: Props) {
   const t = useTokens();
   const { offset, viewport } = scroll;
   const start = useSharedValue(0);
@@ -184,7 +190,7 @@ export function SidewaysViewport({ scroll, content, fill, rowStyle, testID, pinn
         <View style={styles.viewport} onLayout={onLayout} collapsable={false}>
           <Animated.View style={[styles.cells, { width: content }, slide]}>{children}</Animated.View>
           <EdgeCue side="left" fill={fill} glyphColor={t.text.secondary} style={leftCue} arrow={arrows} />
-          <EdgeCue side="right" fill={fill} glyphColor={t.text.secondary} style={rightCue} arrow={arrows} />
+          <EdgeCue side="right" fill={fill} glyphColor={t.text.secondary} style={rightCue} arrow={arrows && rightGlyph} width={endFade === undefined ? undefined : Math.max(endFade, CUE_WIDTH)} />
           {endOverlay}
         </View>
       </View>

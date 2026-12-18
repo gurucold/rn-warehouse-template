@@ -6,13 +6,14 @@
  * columns line up from lot to lot, `space.lg` before each column), alignment, heading row (`HeadingRow`), shared sideways
  * offset (`SidewaysViewport`, one `TableScroll` per lot), edge cues and the hint. Every figure is plain text; the pinned
  * Dispatch cell is a link that opens the dispatch. Here (WH-487) the hint stands above the heading row and goes once the
- * person has swiped, and the ◂ / ▸ are drawn over the rows only, at their middle.
+ * person has swiped, and the ◂ is drawn over the rows only, at their middle.
+ * When the table is wider than its space, the sideways arrow (`SwipeArrow`, WH-627) stands on the last line's row.
  *
  * Structure (lighter than one viewport per row; a lot of 300 lines is two viewports, not 300): the rows are not
  * virtualized (they are drawn inside a `DataTable` detail panel) and each has ONE fixed height, so the pinned column and
  * the scrolling cells line up exactly. The body is one `SidewaysViewport`: `pinned` is a column of all the Dispatch cells,
  * its child one column `content` wide holding every row's cells, with one fade per edge for the full height and one
- * glyph. The heading is the other viewport, on the same `TableScroll`.
+ * ◂. The heading is the other viewport, on the same `TableScroll`.
  *
  * Long lots are drawn in steps (`FIRST_ROWS`, then `ROWS_PER_STEP` a frame), the dividers are row borders.
  *
@@ -27,6 +28,7 @@ import { useScreenReader } from '@/hooks/useScreenReader';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, localizeDigits, t as tr } from '@/i18n';
 import { rowWidth, TABLE_OUTLINE, makeTableStyles, useTableLayout, type TableLayout } from '@/components/common/DetailTable';
+import { ARROW_ROOM, SwipeArrow } from '@/components/common/SheetGrid';
 import { useAppTable } from '@/components/table/appTable';
 import { space, touchTarget, typography } from '@/theme/tokens';
 import { formatCount, toDate } from '@/utils/formatters';
@@ -168,6 +170,8 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
   const shown = useMemo(() => (drawn >= total ? lines : lines.slice(0, drawn)), [lines, drawn, total]);
   // The last drawn row has no divider under it only when it is the last line.
   const lastIndex = total - 1;
+  // On the last line of the lot, not the last row drawn so far.
+  const arrow = sideways && shown.length === total;
   const rowBorder = (index: number) =>
     index < lastIndex ? { borderBottomWidth: 1, borderBottomColor: t.table.divider } : null;
 
@@ -240,6 +244,15 @@ export const ReadOnlyLineTable = React.memo(function ReadOnlyLineTable({ groupKe
           fill={t.surface.card}
           rowStyle={bodyRow}
           onSwipe={onSwipe}
+          rightGlyph={false}
+          endFade={arrow ? ARROW_ROOM : undefined}
+          endOverlay={
+            arrow ? (
+              <View pointerEvents="none" style={[overlay, { bottom: 0, height: rowHeight }]}>
+                <SwipeArrow scroll={scroll} content={table.content} />
+              </View>
+            ) : undefined
+          }
           pinned={
             <View style={[styles.pinnedBox, { width: pinnedWidth, paddingRight: 0 }]} {...hidden}>
               {shown.map((line, index) => {

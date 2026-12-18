@@ -33,7 +33,7 @@ interface HeadingRowProps {
   table: LineTable;
   scroll: TableScroll;
   styles: ItemsStyles;
-  /** False: the heading's edges fade without a ◂ / ▸ (the rows carry them). */
+  /** False: the heading's edges fade without a ◂ (the rows carry it). It never has a ▸. */
   arrows?: boolean;
   /** A swipe of the heading ended. */
   onSwipe?: () => void;
@@ -51,6 +51,7 @@ export const HeadingRow = React.memo(function HeadingRow({ groupKey, table, scro
       fill={t.table.headerFill}
       rowStyle={styles.tableHeader}
       arrows={arrows}
+      rightGlyph={false}
       onSwipe={onSwipe}
       pinned={
         <View style={[styles.pinnedHead, { width: table.pinned.width }]}>

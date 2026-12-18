@@ -2,7 +2,8 @@
  * SheetGrid - the pieces the GRN Items and the dispatch Items tabs share (WH-611 spreadsheet, WH-621 rework 1)
  *
  * A pinned first column and sideways-scrolling columns of measured widths, headings that sort,
- * and the arrow in the Total row that nudges sideways. The tabs keep their own columns, cells and totals; this holds the
+ * and the arrow in the Total row that nudges sideways
+ * (SwipeArrow, also on the last line row of the invoice's sideways line tables, which have no Total row). The tabs keep their own columns, cells and totals; this holds the
  * measures, the styles and the two small components (SortHeading, SwipeArrow) so both tabs look and behave the same.
  */
 
@@ -181,10 +182,13 @@ function stopNudging(nudge: SharedValue<number>): void {
   nudge.value = 0;
 }
 
-interface SwipeArrowProps { scroll: TableScroll; content: number; /** Where the first scrolling column's total ends, in the scrolling columns; the arrow hides while that figure would sit under it. */ firstEnd: number }
+interface SwipeArrowProps { scroll: TableScroll; content: number; /** Where the first scrolling column's total ends, in the scrolling columns; the arrow hides while that figure would sit under it. Left out where every row has figures all along. */ firstEnd?: number }
 
-/** A decorative chevron at the right of the Total row: nudges right, stops at the first pan, fades out at the right end. */
-export function SwipeArrow({ scroll, content, firstEnd }: SwipeArrowProps) {
+/** The arrow with its padding: a row that draws it fades at least this far. */
+export const ARROW_ROOM = space.sm + iconSize.md;
+
+/** A decorative chevron at the right of the Total row (or of the last line row): nudges right, stops at the first pan, fades out at the right end. */
+export function SwipeArrow({ scroll, content, firstEnd = 0 }: SwipeArrowProps) {
   const t = useTokens();
   const reduceMotion = useReducedMotion();
   const nudge = useSharedValue(0);
@@ -192,10 +196,11 @@ export function SwipeArrow({ scroll, content, firstEnd }: SwipeArrowProps) {
   const stopped = useSharedValue(false);
   const { offset, viewport } = scroll;
   useEffect(() => {
-    if (reduceMotion) return;
+    // An arrow drawn again on a table that has already been moved (a line row mounts again) does not nudge.
+    if (reduceMotion || offset.value > 0) return;
     startNudging(nudge);
     return () => cancelAnimation(nudge);
-  }, [reduceMotion, nudge]);
+  }, [reduceMotion, nudge, offset]);
   // The first sideways move (a pan) ends the nudging for good; the arrow stays where it rests.
   useAnimatedReaction(
     () => offset.value,
@@ -213,7 +218,7 @@ export function SwipeArrow({ scroll, content, firstEnd }: SwipeArrowProps) {
     }
   );
   const style = useAnimatedStyle(() => ({
-    opacity: withTiming(atEnd.value || viewport.value <= 0 || firstEnd - offset.value > viewport.value - space.sm - iconSize.md ? 0 : 1, { duration: ARROW_FADE_MS }),
+    opacity: withTiming(atEnd.value || viewport.value <= 0 || firstEnd - offset.value > viewport.value - ARROW_ROOM ? 0 : 1, { duration: ARROW_FADE_MS }),
     transform: [{ translateX: nudge.value }],
   }));
   return (

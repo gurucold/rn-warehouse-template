@@ -6,8 +6,9 @@
  * (`EditableNumberCell`); a typed Labour is that line's own. The Tax column is a plain figure (tax is set in the card's "All dispatches" row). A line has no + / − (those are the "All dispatches" row's, and the line cards').
  * The row is a part of the page's virtualized list, so only the rows on screen are drawn, however many lines the card has.
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Text, View } from 'react-native';
+import { ARROW_ROOM, SwipeArrow } from '@/components/common/SheetGrid';
 import { EditableNumberCell } from '@/components/table/EditableNumberCell';
 import { formatIdentifier, localizeDigits } from '@/i18n';
 import { useTokens } from '@/hooks/useTheme';
@@ -32,6 +33,8 @@ interface Props {
   oneTime: boolean;
   /** The last part of the group's card: it draws the card's bottom edge. */
   last: boolean;
+  /** The table is wider than its space and this is its last line: the sideways arrow stands on this row. */
+  swipeArrow: boolean;
   charge?: FieldState;
   labour?: FieldState;
   /** The last field of the page: its keyboard key is "done", every other one's is "next". */
@@ -40,9 +43,14 @@ interface Props {
   styles: ItemsStyles;
 }
 
-export const LineRow = React.memo(function LineRow({ item, groupKey, table, scroll, oneTime, last, charge, labour, lastKey, actions, styles }: Props) {
+export const LineRow = React.memo(function LineRow({ item, groupKey, table, scroll, oneTime, last, swipeArrow, charge, labour, lastKey, actions, styles }: Props) {
   const t = useTokens();
   const number = formatIdentifier(item.dispatch_no);
+  // The cell of this row that is being typed in (its key, so a recycled row does not take another line's).
+  const [focusedCell, setFocusedCell] = useState<string | null>(null);
+  const typing = focusedCell === cellKey(item.temp_id, 'charge') || focusedCell === cellKey(item.temp_id, 'labour_rate');
+  // Not drawn while typing, so nothing moves beside the figure.
+  const arrow = swipeArrow && !typing;
   const cell = (column: LineColumn, field: RateField, state: FieldState | undefined) => {
     const key = cellKey(item.temp_id, field);
     const shownError = state?.shown ? state.error ?? undefined : undefined;
@@ -59,8 +67,14 @@ export const LineRow = React.memo(function LineRow({ item, groupKey, table, scro
           onChangeText={(text) => actions.change(key, text)}
           onHold={(held) => actions.hold(key, held)}
           onStart={() => actions.start(key)}
-          onFocus={() => actions.focus(key)}
-          onBlur={() => actions.blur(key)}
+          onFocus={() => {
+            setFocusedCell(key);
+            actions.focus(key);
+          }}
+          onBlur={() => {
+            setFocusedCell((current) => (current === key ? null : current));
+            actions.blur(key);
+          }}
           onSubmitEditing={() => actions.submit(key)}
           label={cellLabel(field, number, oneTime, item.packaging)}
           error={shownError}
@@ -122,6 +136,9 @@ export const LineRow = React.memo(function LineRow({ item, groupKey, table, scro
         fill={t.surface.card}
         rowStyle={styles.tableRow}
         testID={`line-${item.temp_id}`}
+        rightGlyph={false}
+        endFade={arrow ? ARROW_ROOM : undefined}
+        endOverlay={arrow ? <SwipeArrow scroll={scroll} content={table.content} /> : undefined}
         pinned={
           <View style={[styles.pinnedBox, { width: table.pinned.width }]}>
             <Text style={styles.primaryStrong} numberOfLines={1}>{item.dispatch_no}</Text>
