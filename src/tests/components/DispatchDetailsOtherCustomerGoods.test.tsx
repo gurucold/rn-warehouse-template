@@ -1,13 +1,14 @@
 /**
- * WH-537: on the dispatch page, the Items tab says "Goods of <owner>" under a line whose GRN belongs to a customer other than
- * the dispatch's. The server sends the GRN's customer in `items[].grn_details.customer_id`; the app compares ids, never names,
+ * WH-537: on the dispatch page, a line whose GRN belongs to a customer other than the dispatch's is marked "Goods of <owner>":
+ * drawn on the GRNs tab, and on the Items tab spoken only (WH-621 rework 11). The server sends the GRN's customer in `items[].grn_details.customer_id`; the app compares ids, never names,
  * and an older server that sends none shows no mark. The real page, its tabs and the real line mapping run; only the
  * facility's answer to `get_dispatch_details` (the detail service) is a stand-in.
  */
 import React from 'react';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { render, screen, userEvent, within } from '@testing-library/react-native';
 import { setLanguage, t } from '@/i18n';
 import DispatchDetailScreen from '../../../app/dispatch-details/[id]';
+import { withGestures } from '../helpers/gestureRoot';
 
 const mockGetDispatchDetails = jest.fn();
 let mockCustomerAccount = false;
@@ -64,7 +65,7 @@ const open = async (items: unknown[]) => {
       },
     },
   });
-  await render(<DispatchDetailScreen />);
+  await render(<DispatchDetailScreen />, withGestures);
   await screen.findByRole('header');
 };
 const goodsOf = (id: string) => screen.queryByTestId(`dispatch-details-goods-of-${id}`);
@@ -80,48 +81,58 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it("shows \"Goods of <owner>\" on a line of another customer's GRN and on no other line", async () => {
+/** A line of the Items tab, as a screen reader says it. */
+const spoken = (id: string) => String(screen.getByTestId(`dispatch-item-row-${id}`).props.accessibilityLabel);
+/** Every text drawn in a line of the Items tab, without the sideways scroll cues. */
+const rowTexts = (id: string) =>
+  within(screen.getByTestId(`dispatch-item-row-${id}`))
+    .queryAllByText(/[\s\S]*/, { includeHiddenElements: true })
+    .map((node) => [node.props.children].flat().join(''))
+    .filter((text) => text !== '◂' && text !== '▸');
+
+it("keeps whose goods a line holds off the Items table: the item name alone, spoken as \"goods of <owner>\"", async () => {
   await open([line('a', { customer_id: OWNER }), line('b', { customer_id: DISPATCH_CUSTOMER, customer_name: 'Example Traders' })]);
 
-  expect(goodsOf('a')).toHaveTextContent('Goods of Fictional Stores');
+  expect(goodsOf('a')).not.toBeOnTheScreen();
   expect(goodsOf('b')).not.toBeOnTheScreen();
+  expect(screen.queryByText(/Goods of/, { includeHiddenElements: true })).not.toBeOnTheScreen();
+  // The line of another customer's goods draws what any other line draws, so it is no taller.
+  expect(rowTexts('a')).toEqual(rowTexts('b'));
+  expect(spoken('a')).toContain('Potatoes, goods of Fictional Stores, ');
+  expect(spoken('b')).not.toMatch(/goods of/);
 });
 
 it('compares ids, not names: another customer whose name is the same as the dispatch customer\'s is still another customer', async () => {
   await open([line('a', { customer_id: OWNER, customer_name: 'Example Traders' })]);
 
-  expect(goodsOf('a')).toHaveTextContent('Goods of Example Traders');
+  expect(spoken('a')).toContain('goods of Example Traders');
 });
 
-it('shows nothing on a line when an older server sends no customer_id for its GRN', async () => {
+it('says nothing about an owner when an older server sends no customer_id for the line\'s GRN', async () => {
   await open([line('a', {})]);
 
-  expect(screen.getByText('Potatoes')).toBeOnTheScreen();
+  expect(screen.getByTestId('dispatch-item-row-a')).toBeOnTheScreen();
+  expect(spoken('a')).not.toMatch(/goods of/);
   expect(goodsOf('a')).not.toBeOnTheScreen();
 });
 
 it('is in Gujarati', async () => {
   setLanguage('gu');
-  mockGetDispatchDetails.mockResolvedValue({
-    success: true,
-    data: {
-      dispatch: { id: 'dispatch-1', disp_no: 'D7', disp_date: '2026-12-05', customer_details: { id: DISPATCH_CUSTOMER, name: 'Example Traders' }, items: [line('a', { customer_id: OWNER })], processed_images: [] },
-    },
-  });
-  await render(<DispatchDetailScreen />);
-  await screen.findByRole('header');
+  await open([line('a', { customer_id: OWNER })]);
 
-  expect(goodsOf('a')).toHaveTextContent('Fictional Storesનો માલ');
+  expect(goodsOf('a')).not.toBeOnTheScreen();
+  expect(screen.queryByText(/નો માલ/, { includeHiddenElements: true })).not.toBeOnTheScreen();
+  expect(spoken('a')).toContain('Fictional Storesનો માલ');
 });
 
-it("shows the mark to the customer's own account too, when the answer carries the owner's id and name", async () => {
+it("speaks the owner to the customer's own account too, when the answer carries the owner's id and name", async () => {
   mockCustomerAccount = true;
 
   await open([line('a', { customer_id: OWNER }), line('b', { customer_id: DISPATCH_CUSTOMER, customer_name: 'Example Traders' })]);
 
-  expect(screen.getAllByText('Potatoes').length).toBeGreaterThan(0);
-  expect(goodsOf('a')).toHaveTextContent('Goods of Fictional Stores');
-  expect(goodsOf('b')).not.toBeOnTheScreen();
+  expect(spoken('a')).toContain('goods of Fictional Stores');
+  expect(spoken('b')).not.toMatch(/goods of/);
+  expect(goodsOf('a')).not.toBeOnTheScreen();
 });
 
 describe('the GRNs tab: "Goods of <owner>" under the GRN of another customer (WH-537)', () => {
@@ -167,7 +178,7 @@ describe('the GRNs tab: "Goods of <owner>" under the GRN of another customer (WH
         dispatch: { id: 'dispatch-1', disp_no: 'D7', disp_date: '2026-12-05', customer_details: { id: DISPATCH_CUSTOMER, name: 'Example Traders' }, items: [line('a', { customer_id: OWNER })], processed_images: [] },
       },
     });
-    await render(<DispatchDetailScreen />);
+    await render(<DispatchDetailScreen />, withGestures);
     await screen.findByRole('header');
     await openGrnsTab();
 

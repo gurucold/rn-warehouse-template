@@ -66,7 +66,8 @@ function LinesTable({ flag }: { flag: Flag }) {
 const screens: [string, (flag: Flag) => React.ReactElement, RegExp][] = [
   // WH-611 rework 2: the weight each is its own column of the sideways spreadsheet.
   ['GRN details Items tab', (flag) => <GestureHandlerRootView><GRNItemsTab items={[GRN_LINE(flag)]} /></GestureHandlerRootView>, /^1 kg$/],
-  ['dispatch details Items tab', (flag) => <DispatchItemsTab items={[DISPATCH_LINE(flag)]} />, /^1 kg each$/],
+  // WH-621: a sideways spreadsheet; the Weight each column holds the number alone, at least two digits.
+  ['dispatch details Items tab', (flag) => <GestureHandlerRootView><DispatchItemsTab items={[DISPATCH_LINE(flag)]} /></GestureHandlerRootView>, /^01$/],
   ['dispatch details GRNs tab', (flag) => <DispatchGRNsTab items={[DISPATCH_LINE(flag)]} />, /^1 kg each$/],
   ['invoice line items', (flag) => <GestureHandlerRootView><InvoiceLineItemsTab items={INVOICE_LINE(flag)} /></GestureHandlerRootView>, /^PT · 1 kg each$/],
   ['dispatch lines table', (flag) => <LinesTable flag={flag} />, /^ · 1 kg$/],
@@ -77,11 +78,25 @@ describe.each(screens)('%s, a line stored with weight 1 kg', (_name, draw, shown
   it('hides the weight of a per-unit item (track_weight false)', async () => {
     await render(draw(false));
     expect(weightWords()).toEqual([]);
+    // A weight written without its unit is hidden too.
+    expect(texts().filter((text) => shown.test(text))).toEqual([]);
   });
 
   it.each([['true', true], ['missing', undefined]])('still shows it when track_weight is %s', async (_label, flag) => {
     await render(draw(flag));
     expect(texts().filter((text) => shown.test(text))).not.toEqual([]);
+  });
+});
+
+describe('dispatch details Items tab, the spoken row (WH-621)', () => {
+  const spoken = () => String(screen.getByTestId('dispatch-item-row-line-1').props.accessibilityLabel);
+
+  it('says no weight for a per-unit item, and "1 kg each" for a weighed one', async () => {
+    const first = await render(<DispatchItemsTab items={[DISPATCH_LINE(false)]} />, withGestures);
+    expect(spoken()).not.toMatch(/kg/);
+    await first.unmount();
+    await render(<DispatchItemsTab items={[DISPATCH_LINE(true)]} />, withGestures);
+    expect(spoken()).toContain(', 1 kg each, ');
   });
 });
 
