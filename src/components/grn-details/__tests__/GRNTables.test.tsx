@@ -107,14 +107,28 @@ const slides = (node: ReturnType<typeof screen.getByText>): boolean => {
 describe('GRN Items table', () => {
   // WH-611 (final layout): Item is pinned with Received on its first line and the mark alone on its second; the sideways columns are
   // In stock, Rack, Weight each, Packaging. There is no Dispatched column, no Mark column and no chevron.
+  // WH-624: each heading is an icon whose spoken name is the word; a sortable one is a button that says its state.
   const HEADINGS = 'Item|Received|Mark|In stock|Rack|Weight each|Packaging';
-  /** The heading row's visible texts (the hidden measuring texts are not on screen). */
-  const headingOf = () => cellsOf('grn-items-table-heading');
+  const headingHosts = () => within(byTestId('grn-items-table-heading')).queryAllByTestId(/^grn-items-table-(sort|heading)-/);
+  /** The headings' spoken names, in order, a sort button's without "Sort by …, state". */
+  const headingOf = () => headingHosts().map((h) => String(h.props.accessibilityLabel).replace(/^Sort by (.*), not sorted$/, '$1')).join('|');
+  /** The heading icons, in order, the sort arrows left out. */
+  const headingIcons = (node: ReturnType<typeof byTestId>) => node.queryAll((n) => typeof n.props.name === 'string' && !/^(arrow-up|arrow-down|swap-vertical)$/.test(n.props.name)).map((n) => n.props.name as string);
+  /** The icon of one column's heading. */
+  const headingIcon = (id: string) => {
+    const [host] = headingHosts().filter((h) => h.props.testID.endsWith(`-${id}`));
+    return host!.queryAll((n) => typeof n.props.name === 'string')[0]!;
+  };
 
   it('heads Item over Received and Mark, then In stock, Rack, Weight each, Packaging, one row per lot, two lots of one item apart', async () => {
     await render(<GRNItemsTab items={[potatoes, potatoesLot2, onions, garlic]} />, withGestures);
 
     expect(headingOf()).toBe(HEADINGS);
+    expect(headingHosts().map((h) => headingIcons(h))).toEqual([
+      ['package-variant-closed'], ['package-down'], ['tag-text-outline'], ['warehouse'], ['view-grid-outline'], ['weight-kilogram'], ['package-variant'],
+    ]);
+    // No heading word is drawn.
+    expect(cellsOf('grn-items-table-heading')).toBe('');
     expect(textOf(byTestId('grn-items-table-heading'))).not.toMatch(/Dispatched/);
     expect(has('grn-items-table-sort-received')).toBe(true);
     expect(cellsOf('grn-item-row-p')).toBe('Potatoes|100|PM|80|B-14|50 kg|Jute bag');
@@ -135,16 +149,15 @@ describe('GRN Items table', () => {
   it('keeps Item, Received and the mark pinned: their texts sit outside the sliding cells, and every other column inside them', async () => {
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
 
-    const heading = within(byTestId('grn-items-table-heading'));
     expect(slides(screen.getByText('Potatoes'))).toBe(false);
     expect(slides(within(byTestId('grn-item-row-p')).getByText('100'))).toBe(false);
     expect(slides(within(byTestId('grn-item-row-p')).getByText('PM'))).toBe(false);
-    expect(slides(heading.getByText('Item'))).toBe(false);
-    expect(slides(heading.getByText('Received'))).toBe(false);
-    expect(slides(heading.getByText('Mark'))).toBe(false);
+    expect(slides(headingIcon('item'))).toBe(false);
+    expect(slides(headingIcon('received'))).toBe(false);
+    expect(slides(headingIcon('mark'))).toBe(false);
     expect(slides(screen.getByText('Total'))).toBe(false);
     for (const cell of ['80', 'B-14', 'Jute bag', '50 kg']) expect(slides(within(byTestId('grn-item-row-p')).getByText(cell.replace(' ', ' ')))).toBe(true);
-    for (const name of ['In stock', 'Rack', 'Weight each', 'Packaging']) expect(slides(heading.getByText(name))).toBe(true);
+    for (const id of ['stock', 'rack', 'weight', 'packaging']) expect(slides(headingIcon(id))).toBe(true);
     expect(slides(within(byTestId('grn-items-total')).getByText('80'))).toBe(true);
   });
 
@@ -238,7 +251,11 @@ describe('GRN Items table', () => {
     setLanguage('gu');
     await render(<GRNItemsTab items={[potatoes, onions]} />, withGestures);
 
-    expect(headingOf()).toBe('આઇટમ|આવક|માર્કો|સ્ટોકમાં|રેક|દરેકનું વજન|પેકિંગ');
+    // The sort buttons say their column in Gujarati too.
+    const names = headingHosts().map((h) => String(h.props.accessibilityLabel));
+    ['આઇટમ', 'આવક', 'માર્કો', 'સ્ટોકમાં', 'રેક', 'દરેકનું વજન', 'પેકિંગ'].forEach((name, i) => expect(names[i]).toContain(name));
+    expect(names).toHaveLength(7);
+    expect(cellsOf('grn-items-table-heading')).toBe('');
     expect(cellsOf('grn-item-row-p')).toBe('Potatoes|૧૦૦|PM|૮૦|B-14|૫૦ કિલો|Jute bag');
     expect(cellsOf('grn-items-total')).toBe('કુલ|૧૬૦|૮૫');
     expect(cellsOf('grn-item-row-o')).toBe('Onions|૬૦|૫|–|–|–');
@@ -850,7 +867,9 @@ describe('GRN Items table, sorting', () => {
   it('sorts by Received from the heading (rework 5 brought it back), ascending then descending, by number', async () => {
     await render(<GRNItemsTab items={lots} />, withGestures);
     expect(sortLabel('grn-items-table-sort-received')).toHaveAccessibleName('Sort by Received, not sorted');
-    await userEvent.press(within(byTestId('grn-items-table-heading')).getByText('Received'));
+    // A press on the heading's icon sorts.
+    const [icon] = byTestId('grn-items-table-sort-received').queryAll((n) => n.props.name === 'package-down');
+    await userEvent.press(icon!);
     expect(rowIds('grn-item-row-')).toEqual(['g', 'p2', 'o', 'p']);
     await press('grn-items-table-sort-received');
     expect(rowIds('grn-item-row-')).toEqual(['p', 'o', 'p2', 'g']);

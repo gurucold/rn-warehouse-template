@@ -11,8 +11,9 @@ import { MIXED_PACKAGING } from '@/utils/packagingWord';
 
 const mockGetGRNDetails = jest.fn();
 
+let mockParams: Record<string, string | string[]> = { id: 'grn-1' };
 jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({ id: 'grn-1' }),
+  useLocalSearchParams: () => mockParams,
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
   Stack: { Screen: () => null },
   useFocusEffect: jest.fn(),
@@ -121,6 +122,18 @@ const mount = async (items: ReturnType<typeof lot>[]) => {
 beforeEach(() => {
   jest.clearAllMocks();
   setLanguage('en');
+  mockParams = { id: 'grn-1' };
+});
+
+// WH-624: the received figure on the GRN list opens this page with `tab=dispatches&lot=<line>`.
+describe('a link to Dispatches at one item (WH-624)', () => {
+  it.each<[string | string[]]>([['lot-b'], [['lot-b', 'lot-a']]])('starts on the Dispatches tab at the lot asked for (%j)', async asked => {
+    mockParams = { id: 'grn-1', tab: 'dispatches', lot: asked };
+    mockGetGRNDetails.mockResolvedValue(grn([lot('lot-a', 'Potatoes', 'Bag'), lot('lot-b', 'Onions', 'Bag')]));
+    await render(<GRNDetailScreen />);
+
+    expect(await screen.findByText('Dispatches tab, open lot: lot-b')).toBeOnTheScreen();
+  });
 });
 
 describe('View dispatches on a lot (WH-489)', () => {

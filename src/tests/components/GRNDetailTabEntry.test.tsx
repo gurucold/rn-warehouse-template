@@ -20,6 +20,12 @@ it('opens the linked GRN Overview and preserves manual tab changes until a new r
   expect(screen.getByText('overview')).toBeOnTheScreen();
 });
 
+// WH-624: the GRN list's received figure links here.
+it.each<[string | string[]]>([['dispatches'], [['dispatches', 'items']]])('opens a Dispatches link on the Dispatches tab (%j)', async tab => {
+  await render(<Harness id="grn" tab={tab} />);
+  expect(screen.getByText('dispatches')).toBeOnTheScreen();
+});
+
 it.each<[string[]]>([[['overview']], [['overview', 'items']]])('unwraps a repeated tab parameter %j to its first value', async tab => {
   await render(<Harness id="grn" tab={tab} />);
   expect(screen.getByText('overview')).toBeOnTheScreen();

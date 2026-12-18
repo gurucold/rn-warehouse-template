@@ -43,8 +43,8 @@ function looseText() {
 // Hidden Texts count too when a check says that something is NOT drawn.
 const texts = (hidden = false) =>
   screen.queryAllByText(/^/, { includeHiddenElements: hidden }).map(node => [].concat(node.props.children).join('').replace(/\u00A0/g, ' '));
-/** What a screen reader says for the card or header (the sort headings above the rows say their own). */
-const spoken = () => screen.getAllByLabelText(/^(?!Sort by ).+/)[0].props.accessibilityLabel as string;
+/** What a screen reader says for the line's row (the headings above it say their own). */
+const spoken = () => screen.getByTestId('grn-item-row-line-1').props.accessibilityLabel as string;
 
 const dispatch = { id: 'r1', dispatch_id: 'd1', disp_no: '42', disp_date: '2026-10-09', disp_quantity: 3, customer_name: '', registration: '', supervisor_name: '' };
 
