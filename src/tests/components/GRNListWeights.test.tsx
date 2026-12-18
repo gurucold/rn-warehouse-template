@@ -134,7 +134,7 @@ const attributeStack = (hidden = true) => textNodes(host(`grn-card-stock-${GRN}`
 const isSizer = (node: Host) => StyleSheet.flatten(node.props.style)?.opacity === 0;
 const sizers = () => textNodes(host(`grn-card-stock-${GRN}`), true).filter(isSizer);
 /** The line hosts of the table, in order. */
-// The received figure's link has its own id ("grn-line-dispatches-..."), which is not a line.
+// An open line's View button has its own id ("grn-line-dispatches-..."), which is not a line.
 const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-(?!dispatches-)/, { includeHiddenElements: true });
 const headingHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(new RegExp(`^grn-lines-${GRN}-heading-`), { includeHiddenElements: true });
 /** The icons drawn in each heading, in column order. */
@@ -280,6 +280,8 @@ describe('GRN list table at large text', () => {
 const drawn = (width: number) => {
   const widths = below(lineHosts()[0])
     .filter((node) => typeof StyleSheet.flatten(node.props.style)?.width === 'number')
+    // The chevron's place is inside the item column (WH-624: every line of a sent GRN has a chevron).
+    .filter((node) => StyleSheet.flatten(node.props.style).width !== iconSize.sm)
     .map((node) => StyleSheet.flatten(node.props.style).width as number);
   return { widths, item: nestedRowWidth({ width }) - widths.reduce((sum, w) => sum + w, 0) - widths.length * space.sm };
 };
@@ -300,8 +302,7 @@ describe('GRN list table: the item column keeps its room', () => {
           // The same layout, worked out here from the sizing functions.
           const layout = { scale, numberWidth: (b: number) => Math.ceil(b * scale) };
           const figure = qty === 9999 ? '9,999' : String(qty);
-          // The received figure is a link, so it is measured semibold as well (WH-624).
-          const bagsW = numberColumnWidth(layout, 48, [figure], [figure]) + space.xs;
+          const bagsW = numberColumnWidth(layout, 48, [figure]) + space.xs;
           // "Kg each" has no floor: its figures or its heading icon.
           const kgW = Math.max(numberColumnWidth(layout, 0, ['50']), iconSize.lg) + space.xs;
           const stockW = numberColumnWidth(layout, 52, [figure]) + space.xs;
