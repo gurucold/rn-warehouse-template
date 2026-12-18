@@ -332,6 +332,23 @@ describe('GRN Items table', () => {
     }
   });
 
+  // WH-624: the heading row has a fixed height; an icon that grew with the phone's font size would overflow it.
+  it('keeps the heading icons, the mark tag and the sort arrows their size at a large font, sorted or not', async () => {
+    mockFontScale = 2;
+    await render(<GRNItemsTab items={[potatoes, onions]} />, withGestures);
+    const icons = () => byTestId('grn-items-table-heading').queryAll((n) => typeof n.props.name === 'string');
+    const scaling = () => icons().filter((n) => n.props.allowFontScaling !== false).map((n) => n.props.name as string);
+
+    // Seven column icons (Item, Received, its mark tag, In stock, Rack, Weight each, Packaging) and the sort arrows.
+    expect(icons().filter((n) => n.props.name !== 'swap-vertical')).toHaveLength(7);
+    expect(icons().filter((n) => n.props.name === 'swap-vertical').length).toBeGreaterThan(0);
+    expect(scaling()).toEqual([]);
+
+    await press('grn-items-table-sort-item');
+    expect(icons().filter((n) => n.props.name === 'arrow-up')).toHaveLength(1);
+    expect(scaling()).toEqual([]);
+  });
+
   it('hides the 9,999 pill sizer from screen readers and from the screen', async () => {
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
 

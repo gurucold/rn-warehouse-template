@@ -155,6 +155,21 @@ describe('Items table', () => {
     }
   });
 
+  // WH-624: the heading row has a fixed height; an icon that grew with the phone's font size would overflow it.
+  it('keeps the heading icons and sort arrows their size at a large font, sorted or not', async () => {
+    mockFontScale = 2;
+    await show([rice, wheat]);
+    const icons = () => iconsIn(hostById(HEAD)) as unknown as { name: string; allowFontScaling?: boolean }[];
+    const fixed = () => icons().map((icon) => [icon.name, icon.allowFontScaling]);
+
+    expect(fixed()).toEqual(expect.arrayContaining([['package-variant-closed', false], ['weight-kilogram', false], ['swap-vertical', false]]));
+    expect(icons().filter((icon) => icon.allowFontScaling !== false)).toEqual([]);
+
+    await press('dispatch-items-table-sort-item');
+    expect(fixed()).toEqual(expect.arrayContaining([['arrow-up', false]]));
+    expect(icons().filter((icon) => icon.allowFontScaling !== false)).toEqual([]);
+  });
+
   it('keeps the heading row as tall as its touch target, with the icons centred in it', async () => {
     await show([rice]);
     const fill = getTokens('orange', 'light').table.headerFill;
