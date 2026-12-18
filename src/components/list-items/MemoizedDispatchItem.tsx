@@ -276,14 +276,17 @@ const makeStyles = (t: ThemeTokens) => ({
   nameText: {
     flexShrink: 1,
   },
-  // The packing after the name (13.7): the name's size in secondary colour. On a closed line it stays whole up to half
-  // of the Item column, and the name is cut first.
+  // The packing after the name (13.7): the name's size in secondary colour. On a closed line with not enough room it
+  // is cut first, down to a floor (`packingFloor`), and only then the name.
   packingText: {
     color: t.text.secondary,
   },
   packingBeside: {
     flexShrink: 0,
-    maxWidth: '50%' as const,
+  },
+  // Takes all of the shortfall beside the name's share of 1, until its floor stops it and the name takes the rest.
+  packingGivesWay: {
+    flexShrink: 1000000,
   },
   // Name and "Goods of": a 44 dp target (touchTarget) with the row's own padding counted in through the hit slop.
   itemTarget: {
@@ -602,21 +605,28 @@ export const DispatchLinesTable = React.memo<{
     const itemWidth = nestedRowWidth(screen) - kgWidth - grnWidth - (qtyWidth + space.xs) - 3 * space.sm;
 
     // Whether a closed line cuts the item name or the packing (estimated on the wide side, so a doubtful line gets the
-    // chevron), and whether a searched word is in the part of the name that is cut off. The packing takes its width
-    // from the name, up to half of the column. Under the item both wrap in full.
+    // chevron), and whether a searched word is in the part of the name that is cut off. The packing is cut first, down
+    // to room for a letter and "…" (2 em, or its own width when shorter); `packingFloor` is set when it may give way.
+    // Under the item both wrap in full.
     const lineCut = useCallback(
       (item: DispatchLine) => {
-        if (stacked) return { cut: false, hiddenMatch: false };
+        const whole = { cut: false, hiddenMatch: false, packingFloor: null };
+        if (stacked) return whole;
         const name = item.item_name ?? '';
         const packing = linePacking(item);
         const packingWidth = packing === null ? 0 : numberColumnWidth(screen, 0, [packing]);
-        const packingCut = packingWidth > itemWidth / 2;
-        const nameRoom = itemWidth - (packing === null ? 0 : Math.min(packingWidth, itemWidth / 2) + space.xs);
+        const nameWidth = numberColumnWidth(screen, 0, [name]);
         const chevron = iconSize.sm + space.xs;
-        const nameCut = numberColumnWidth(screen, 0, [name]) > nameRoom - (hasSubSection(item) || packingCut ? chevron : 0);
-        if (!nameCut) return { cut: packingCut, hiddenMatch: false };
-        const shown = visibleStart(screen, name, nameRoom - chevron);
-        return { cut: true, hiddenMatch: words.some(word => matchesAnyWord(name, [word]) && !matchesAnyWord(shown, [word])) };
+        const beside = packing === null ? 0 : packingWidth + space.xs;
+        if (nameWidth + beside <= itemWidth - (hasSubSection(item) ? chevron : 0)) return whole;
+        const floor = Math.min(packingWidth, 2 * (typography.subhead.fontSize ?? 15) * screen.scale);
+        const nameRoom = itemWidth - chevron - (packing === null ? 0 : floor + space.xs);
+        const shown = nameWidth > nameRoom ? visibleStart(screen, name, nameRoom) : name;
+        return {
+          cut: true,
+          hiddenMatch: words.some(word => matchesAnyWord(name, [word]) && !matchesAnyWord(shown, [word])),
+          packingFloor: packingWidth > floor ? floor : null,
+        };
       },
       [stacked, itemWidth, screen, words]
     );
@@ -668,8 +678,9 @@ export const DispatchLinesTable = React.memo<{
               const tight = open && hasSubSection(item);
               const packing = linePacking(item);
               // Open, or under the item: the packing follows the name's last word and wraps with it. Closed: beside the
-              // name, which is cut first.
+              // name, and is cut before it.
               const inFull = stacked || open;
+              const { packingFloor } = lineCut(item);
               const itemName = item.item_name ?? '';
               const name = (
                 <View style={styles.nameLine}>
@@ -683,7 +694,12 @@ export const DispatchLinesTable = React.memo<{
                     <>
                       <HighlightedText style={[table.primary, styles.nameText]} text={itemName} words={words} numberOfLines={inFull ? undefined : 1} />
                       {packing !== null ? (
-                        <Text style={[table.primary, styles.packingText, styles.packingBeside]} numberOfLines={1}>{packing}</Text>
+                        <Text
+                          style={[table.primary, styles.packingText, styles.packingBeside, packingFloor !== null && [styles.packingGivesWay, { minWidth: packingFloor }]]}
+                          numberOfLines={1}
+                        >
+                          {packing}
+                        </Text>
                       ) : null}
                     </>
                   )}
@@ -739,7 +755,7 @@ export const DispatchLinesTable = React.memo<{
           }),
         ]),
       // kgText reads only its argument.
-      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, items, isLineOpen, toggleLine, nameLineHeight]
+      [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, styles, t, words, onViewGRN, canOpen, lineCut, items, isLineOpen, toggleLine, nameLineHeight]
     );
     const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
     // The details start at the Item column's left edge: after the row's padding, and the GRN column and its gap when that column is drawn.
