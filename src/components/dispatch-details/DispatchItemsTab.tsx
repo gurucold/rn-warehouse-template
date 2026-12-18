@@ -5,8 +5,9 @@
  * | Basmati Rice  |    0161/100  |         25 | PM   |          50 |
  * | Total         |      2 GRNs  |         65 >|
  *
- * - One row per dispatch line, in the server's order: two lots of the same item are two rows. Under the name: "Goods of ..." when the
- *   goods are another customer's. The GRN number opens the GRN only when the line has a GRN id this account may open.
+ * - One row per dispatch line, in the server's order: two lots of the same item are two rows.
+ *   The pinned cell is the item name alone; whose goods a line holds (another customer's) is in the row's spoken label only
+ *   (Rework 11). The GRN number opens the GRN only when the line has a GRN id this account may open.
  * - Item and Dispatched sort from their headings (not sorted, ascending, descending); the total stays the sum of every line.
  * - The Dispatched cells and the total are plain numbers, mixed packagings too (Rework 8); the spoken labels keep the unit (formatPackages).
  * - A row is one element for a screen reader with all its facts in its label; opening the GRN is a row action.
@@ -423,11 +424,6 @@ export const DispatchItemsTab: React.FC<DispatchItemsTabProps> = ({
         <View style={[sheet.lineCell, { minHeight: lineH }]}>
           <Text style={styles.primaryStrong}>{item.item_name}</Text>
         </View>
-        {item.goods_of ? (
-          <Text style={[styles.secondary, sheet.receivedLine]} testID={`dispatch-details-goods-of-${item.id}`}>
-            {tr('dispatch.items.goodsOf', { owner: item.goods_of })}
-          </Text>
-        ) : null}
       </View>
     );
     return (
