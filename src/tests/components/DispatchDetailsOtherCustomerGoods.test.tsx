@@ -138,7 +138,8 @@ it("speaks the owner to the customer's own account too, when the answer carries 
 describe('the GRNs tab: "Goods of <owner>" under the GRN of another customer (WH-537)', () => {
   const grnMark = (id: string) => screen.queryByTestId(`dispatch-grn-goods-of-grn-${id}`);
   const openGrnsTab = async () => {
-    await userEvent.setup({ delay: 0 }).press(await screen.findByLabelText(new RegExp(`^${t('dispatch.tabs.grns')}`)));
+    // By role: the Items tab's GRN/Received heading starts with the same word in Gujarati.
+    await userEvent.setup({ delay: 0 }).press(await screen.findByRole('tab', { name: new RegExp(`^${t('dispatch.tabs.grns')}`) }));
   };
   const withGrnsTab = async (items: unknown[]) => {
     await open(items);
