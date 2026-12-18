@@ -168,6 +168,7 @@ describe('a refetched dispatch whose lines changed is drawn again', () => {
     const words = undefined as never;
     const element = (value: Dispatch) => <MemoizedDispatchItem dispatch={value} onPress={onPress} expanded words={words} />;
     await draw(element(dispatch));
+    await userEvent.press(screen.getByRole('button', { name: 'Show more' }));
     expect(allText()).toContain('B-14');
 
     const edited = { ...dispatch, items: [{ ...(dispatch.items as any[])[0], rack: 'C-02' }] } as unknown as Dispatch;
@@ -202,6 +203,11 @@ const openRecent = async (value: RecentDispatchedOrder) => {
   await draw(<RecentDispatchedOrderCard dispatch={value} onPress={jest.fn()} />);
   await openToggle();
 };
+/** The spoken names of the lines table's icon headings, in column order. */
+const headings = () =>
+  screen.container
+    .queryAll(node => /-heading-/.test(String(node.props.testID ?? '')))
+    .map(node => node.props.accessibilityLabel as string);
 /** The one Text that draws exactly this value. */
 const textNode = (value: string) => {
   const found = textNodes().filter(node => shown(node) === value);
@@ -230,26 +236,32 @@ describe('weights on the dispatch cards', () => {
   it('dispatch card, open: the column is headed "Kg each" over 50, and the line is read "50 kg each"', async () => {
     await open(fiveBags());
 
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '50', '311/200', '5']));
-    expect(texts()).not.toContain('Kg');
-    expect(texts()).not.toContain('250 kg');
+    // The headings are icons; the words are their spoken names (Rework 11).
+    expect(headings()).toContain('Kg each');
+    expect(headings()).not.toContain('Kg');
+    expect(texts()).toEqual(expect.arrayContaining(['50', '311', '-', '200', '5']));
+    // "250 kg" is the card's total, above the table; the table itself shows one bag's weight.
+    expect(within(screen.getByTestId('dispatch-lines-d1')).queryByText('250 kg', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(labels()).toContain('Potatoes, PM, rack B-14, 50 kg each, GRN 311, 5 dispatched');
   });
 
   it('recent dispatch card, open: the same heading, number and reading', async () => {
     await openRecent(recentFiveBags());
 
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '50', '311', '5']));
-    expect(texts()).not.toContain('Kg');
+    expect(headings()).toContain('Kg each');
+    expect(headings()).not.toContain('Kg');
+    expect(texts()).toEqual(expect.arrayContaining(['50', '311', '5']));
     expect(labels()).toContain('Potatoes, PM, rack B-14, 50 kg each, GRN 311, 5 dispatched');
   });
 
   it.each([[0], [null]])('a line whose lot has no weight (%s) shows a dash, not 0, and is read without a weight', async (weight) => {
     await open(fiveBags({ weight }));
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '—']));
+    expect(headings()).toContain('Kg each');
+    expect(texts()).toContain('—');
     expect(texts()).not.toContain('0');
     expect(labels()).toContain('Potatoes, PM, rack B-14, GRN 311, 5 dispatched');
-    expect(labels().some(label => /kg/i.test(label))).toBe(false);
+    // Apart from the "Kg each" column heading, nothing said has a weight.
+    expect(labels().filter(label => label !== 'Kg each').some(label => /kg/i.test(label))).toBe(false);
     await screen.unmount();
 
     await open(fiveBags({ weight, rack: null }));
@@ -257,7 +269,8 @@ describe('weights on the dispatch cards', () => {
     await screen.unmount();
 
     await openRecent(recentFiveBags({ weight }));
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '—']));
+    expect(headings()).toContain('Kg each');
+    expect(texts()).toContain('—');
     expect(texts()).not.toContain('0');
     expect(labels()).toContain('Potatoes, PM, rack B-14, GRN 311, 5 dispatched');
     await screen.unmount();
@@ -269,7 +282,8 @@ describe('weights on the dispatch cards', () => {
   it('in Gujarati: "દરેકના kg" over ૫૦, read as દરેક ૫૦ કિલો, and without a weight read without one', async () => {
     setLanguage('gu');
     await open(fiveBags());
-    expect(texts()).toEqual(expect.arrayContaining(['દરેકના kg', '૫૦']));
+    expect(headings()).toContain('દરેકના kg');
+    expect(texts()).toContain('૫૦');
     expect(labels()).toContain('Potatoes, PM, રેક B-14, દરેક ૫૦ કિલો, આવક પાવતી 311, ૫ નંગ જાવક');
     await screen.unmount();
 
@@ -289,7 +303,7 @@ describe('weights on the dispatch cards', () => {
     // The link is hidden from a screen reader on purpose (the row offers the action): it is found by test id.
     await userEvent.press(screen.getByTestId('dispatch-line-grn-grn-9', { includeHiddenElements: true }));
     expect(onViewGRN).toHaveBeenCalledWith('grn-9');
-    expect(texts()).toContain('311/200');
+    expect(texts()).toEqual(expect.arrayContaining(['311', '-', '200']));
     await screen.unmount();
 
     await openRecent(recentFiveBags());
@@ -299,33 +313,29 @@ describe('weights on the dispatch cards', () => {
   it('the recent card draws the same lines table as the dispatch card', async () => {
     await openRecent(recentFiveBags());
     expect(screen.getByTestId('recent-dispatch-lines-d2')).toBeOnTheScreen();
-    expect(texts()).toEqual(expect.arrayContaining(['Item', 'Kg each', 'GRN/Received', 'Qty']));
+    // Without a received quantity the recent card's column is still headed the same (Rework 11).
+    expect(headings()).toEqual(['GRN/Received', 'Item', 'Kg each', 'Bags']);
   });
 
-  // Review 2026-10-14, finding 2. The 72 dp weight column leaves the name about 70 dp on a
-  // 360 dp phone (about 54 dp in Gujarati): on one line it was cut to a few letters.
-  it('dispatch card, open: the item name may take two lines, as on the GRN list, and the line is one element', async () => {
+  // WH-609 Rework 9: every line is one row, so a long name is cut; the row still says it in full.
+  it('dispatch card, open: the item name takes one line, and the line is one element that says it in full', async () => {
     const name = 'Fictional long-grain basmati rice';
     await open(fiveBags({ item_name: name }));
 
-    const nameText = textNode(name);
-    expect(nameText).toHaveProp('numberOfLines', 2);
-    expect(nameText).toHaveProp('ellipsizeMode', 'tail');
+    expect(textNode(name)).toHaveProp('numberOfLines', 1);
 
     const row = screen.getByLabelText(new RegExp(`^${name}`));
     expect(row).toHaveProp('accessible', true);
     expect(row).toHaveProp('testID', expect.stringMatching(/^d1-item-g1-0$/));
-    // The weight and the quantity stay on one line each.
+    // The weight and the quantity stay on one line each. Looked for in the row: the card's pill also draws "5".
     for (const value of ['50', '5']) {
-      expect(textNode(value)).toHaveProp('numberOfLines', 1);
+      expect(within(row).getByText(value)).toHaveProp('numberOfLines', 1);
     }
   });
 });
 
-// Phone review 2026-10-14, plan C step 13 (font scale 1.3): the rack sat beside the name
-// in a wrapping row, and the name was drawn as one letter over "..", while the GRN cell
-// "RV15001/100" was clipped to "RV15001/10". The owner's decision: the rack goes on its
-// own line under the name; the weight column stays as it is.
+// Phone review 2026-10-14, plan C step 13: the rack beside the name squeezed it. Since WH-609 the item cell
+// holds the name alone, and the rack and mark are icon and value pairs under the line, opened from the name.
 describe('the item cell of the dispatch cards', () => {
   const name = 'Fictional long-grain basmati rice';
   const cards = [
@@ -333,30 +343,24 @@ describe('the item cell of the dispatch cards', () => {
     ['recent dispatch card', (over: { rack?: string | null } = {}) => openRecent(recentFiveBags({ item_name: name, ...over }))],
   ] as const;
 
-  /** The item cell is the view that holds the name. */
-  const itemCell = () => textNode(name).parent!;
-  const cellTexts = () => within(itemCell()).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(shown);
+  const toggle = () => screen.getByTestId(/^dispatch-line-toggle-/);
+  const sub = () => screen.queryByTestId(/^dispatch-line-sub-/);
+  const textsOf = (node: ReturnType<typeof screen.getByTestId>) => within(node).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(shown);
 
-  it.each(cards)('%s: the rack is its own Text under the name, which may take two lines', async (_card, openCard) => {
+  it.each(cards)('%s: the item cell holds the name alone, and the rack and mark open under the line', async (_card, openCard) => {
     await openCard();
 
-    const nameText = textNode(name);
-    const rackText = textNode('(B-14)');
-    expect(rackText).not.toBe(nameText);
-    expect(nameText.queryAll(node => node === rackText)).toHaveLength(0);
-    // Name, mark and rack are stacked in one column, in that order.
-    expect(rackText.parent).toBe(itemCell());
-    expect(StyleSheet.flatten(itemCell().props.style)?.flexDirection ?? 'column').toBe('column');
-    expect(cellTexts()).toEqual([name, 'PM', '(B-14)']);
-    // The name keeps two lines and then a tail ellipsis; a long rack wraps, it is not cut.
-    expect(nameText).toHaveProp('numberOfLines', 2);
-    expect(nameText).toHaveProp('ellipsizeMode', 'tail');
-    expect(rackText.props.numberOfLines).toBeUndefined();
-    // A mark is cut with "…" on one line at the normal size (§13.7, phone run GL 2026-10-18); the whole mark is in the row's label.
-    expect(textNode('PM')).toHaveProp('numberOfLines', 1);
-    expect(textNode('PM')).toHaveProp('ellipsizeMode', 'tail');
-    // The table styles the rack as the shared secondary text (footnote, 13).
-    expect(rackText).toHaveStyle({ fontSize: 13 });
+    expect(textsOf(toggle())).toEqual([name]);
+    expect(sub()).not.toBeOnTheScreen();
+    expect(texts()).not.toContain('PM');
+    expect(texts()).not.toContain('B-14');
+    await userEvent.press(toggle());
+    expect(textsOf(sub()!)).toEqual(['B-14', 'PM']);
+    // Nothing in the details is cut, and they are the shared secondary text (footnote, 13).
+    for (const value of ['B-14', 'PM']) {
+      expect(textNode(value).props.numberOfLines).toBeUndefined();
+      expect(textNode(value)).toHaveStyle({ fontSize: 13 });
+    }
     // What the row says is unchanged.
     expect(labels()).toContain(`${name}, PM, rack B-14, 50 kg each, GRN 311, 5 dispatched`);
   });
@@ -364,8 +368,9 @@ describe('the item cell of the dispatch cards', () => {
   it.each(cards)('%s: a lot with no rack has no rack line', async (_card, openCard) => {
     for (const rack of [null, '']) {
       await openCard({ rack });
-      expect(cellTexts()).toEqual([name, 'PM']);
-      expect(texts().some(text => text.startsWith('('))).toBe(false);
+      await userEvent.press(toggle());
+      expect(textsOf(sub()!)).toEqual(['PM']);
+      expect(screen.queryByTestId(/^dispatch-line-rack-/)).not.toBeOnTheScreen();
       expect(labels()).toContain(`${name}, PM, 50 kg each, GRN 311, 5 dispatched`);
       if (rack === null) await screen.unmount();
     }
@@ -378,9 +383,10 @@ describe('the item cell of the dispatch cards', () => {
     expect(row).toHaveProp('accessible', true);
   });
 
-  it('dispatch card: "311/200" is one figure on one line, in a column sized to it', async () => {
+  it('dispatch card: the GRN number and the received number are each one figure on one line', async () => {
     await open(fiveBags());
-    expect(textNode('311/200')).toHaveProp('numberOfLines', 1);
+    expect(textNode('311')).toHaveProp('numberOfLines', 1);
+    expect(textNode('200')).toHaveProp('numberOfLines', 1);
   });
 });
 
