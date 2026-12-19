@@ -139,14 +139,20 @@ describe('FilterBar chips', () => {
     expect(bar.labels()).toContain('Clear all filters and the search');
   });
 
+  // On a list whose search reads dates (Dispatch); the GRN search does not (WH-652, below).
   it('shows a date read from the search as a chip that turns it back into text', async () => {
-    const filters = makeFilters({ search: 'garlic 7 oct 2021' });
-    const bar = await renderBar(filters);
-    const chip = bar.labels().find(label => label.startsWith('Date '));
-    expect(chip).toBe('Date 7 Oct 2021, read from your search. Search for these words as text instead');
-    await bar.press(chip!);
+    const dispatches = FILTER_CONFIGS['dispatch-list'];
+    const filters = { ...makeFilters({ search: 'garlic 7 oct 2021' }), fields: visibleFields(dispatches, staff), sort: currentSort(dispatches, undefined) };
+    await render(<FilterBar config={dispatches} filters={filters as unknown as Filters} />);
+    const chip = screen.getByRole('button', { name: 'Date 7 Oct 2021, read from your search. Search for these words as text instead' });
+    await user.press(chip);
     expect(filters.searchAsText).toHaveBeenCalledTimes(1);
     expect(filters.setField).not.toHaveBeenCalled();
+  });
+
+  it('takes a date typed in the GRN search as ordinary text: no chip', async () => {
+    const bar = await renderBar(makeFilters({ search: 'garlic 7 oct 2021' }));
+    expect(bar.labels().filter(label => label.startsWith('Date '))).toEqual([]);
   });
 
   it('shows a number range read from the search as a chip', async () => {

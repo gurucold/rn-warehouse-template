@@ -15,7 +15,7 @@ import type { useListFilters } from '@/features/filters/useListFilters';
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) =>
-    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', name: 'Asha Fictional', role: 'staff' } } }),
+    selector({ listFilters: { lists: {} }, theme:{ preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', name: 'Asha Fictional', role: 'staff' } } }),
 }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() } }));
 jest.mock('@/features/filters/components/FilterBar', () => ({ FilterBar: () => null }));

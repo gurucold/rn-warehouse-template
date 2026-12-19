@@ -341,12 +341,15 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
   const FOOTNOTE = 'The Invoicing filter works when you reconnect.';
   const OFF_LABEL = 'Invoicing, works when you reconnect';
   const NOT_INVOICED = ['g-5', 'g-A10', 'g-B1', 'g-GR-1', 'g-a3'];
+  // The pills, and the note under them, show only after the filter button (WH-653).
+  const showFilters = () => userEvent.press(screen.getByRole('button', { name: /^Show filters/ }));
 
   it('not set: the chip stays, disabled, says why, and cannot be opened; the footnote shows under the chips', async () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
     await screen.findByTestId('grn-card-g-B1');
+    await showFilters();
     const chip = screen.getByRole('button', { name: OFF_LABEL });
     expect(chip).toBeDisabled();
     expect(screen.getByTestId('grn-invoicing-filter-off')).toHaveTextContent(FOOTNOTE);
@@ -371,6 +374,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     expect(screen.queryByTestId('grn-card-g-B1')).not.toBeOnTheScreen();
     expect(cards()).toEqual([]);
     expect(screen.queryByText('No GRNs match your filters')).not.toBeOnTheScreen();
+    await showFilters();
     expect(screen.queryByTestId('grn-invoicing-filter-off')).not.toBeOnTheScreen();
     // The chip still shows its value and cannot be opened.
     await userEvent.press(screen.getByText('Not invoiced'));
@@ -389,6 +393,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     expect(cards().sort()).toEqual(['g-A2', 'g-B1', 'g-GR-1', 'g-X1']);
     expect(storedFilters()).toEqual({ [SEARCH_KEY]: 'peas' });
     expect(screen.queryByTestId('grn-invoicing-wait')).not.toBeOnTheScreen();
+    await showFilters();
     expect(screen.getByTestId('grn-invoicing-filter-off')).toBeOnTheScreen();
     expect(serverCalls).toEqual([]);
   });
@@ -424,6 +429,8 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await screen.findByTestId('grn-card-g-B1');
+    await showFilters();
     await screen.findByTestId('grn-invoicing-filter-off');
     serverRows = [serverGrn];
     await connection(false);
