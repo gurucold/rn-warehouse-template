@@ -1159,7 +1159,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const suggestions = useSearchSuggestionsChannel();
   /** The request the rows on screen (or the state in their place) answer, for the draw (WH-652, 2.3). */
   const [answeredRequest, setAnsweredRequest] = useState<string | null>(null);
-  /** The request that was answered when a name was last tapped: until the next answer, that is a search too. */
+  /** The request that was answered when a name was tapped: until the tap is answered or taken back, that is a search too. */
   const [tappedFrom, setTappedFrom] = useState<string | null>(null);
   // A tap on a name puts it in its filter, in place of what that filter held, and takes out the typed words it answered.
   const { take: takeSearchText } = suggestions.binding;
@@ -1813,6 +1813,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const [answeredWithText, setAnsweredWithText] = useState(false);
   // State that follows the answer, set while rendering.
   if (!outdated && answeredWithText !== hasSearchText) setAnsweredWithText(hasSearchText);
+  // A tapped name is over once the rows answer what is asked: answered, or taken back before the answer.
+  if (!outdated && tappedFrom !== null) setTappedFrom(null);
   const searchPending = outdated && answeredRequest !== null && (hasSearchText || answeredWithText || tappedFrom === answeredRequest);
   // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area.
   const reloading = loading && !refreshing && (data !== null || searchPending);
