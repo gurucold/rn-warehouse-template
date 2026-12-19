@@ -144,6 +144,17 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   mainContent: {
     flex: 1,
+  },
+  // From large text nothing is beside the main text, which keeps its right gap.
+  mainContentStacked: {
+    marginRight: space.md,
+  },
+  headRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+  },
+  headText: {
+    flex: 1,
     marginRight: space.md,
   },
   titleText: {
@@ -158,16 +169,26 @@ const makeStyles = (t: ThemeTokens) => ({
   footerRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
-    flexWrap: 'wrap' as const,
     columnGap: space.sm,
+  },
+  // From large text the date and vehicle may take two lines.
+  footerRowWraps: {
+    flexWrap: 'wrap' as const,
     rowGap: space.xxs,
   },
-  // One fact (icon and text): it never shrinks, so the row wraps between facts, never inside one.
+  // One fact (icon and text): it never shrinks, so a date never breaks inside itself.
   footerItem: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.xs,
     flexShrink: 0,
+  },
+  // The vehicle, below large text: cut with "…" only when the full width is too small (WH-648).
+  footerItemShrinks: {
+    flexShrink: 1,
+  },
+  footerTextShrinks: {
+    flexShrink: 1,
   },
   footerDot: {
     width: 3,
@@ -782,13 +803,20 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
           </View>
 
           {/* Main content */}
-          <View style={styles.mainContent}>
-            <HighlightedText style={styles.titleText} numberOfLines={2} text={translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) })} words={words} />
-            <HighlightedText style={styles.subtitleText} numberOfLines={2} text={dispatch.customer_name ?? ''} words={words} />
+          <View style={[styles.mainContent, stackedPill && styles.mainContentStacked]}>
+            {/* The title and customer beside the pill; what follows runs under the pill to the card's right edge (WH-648) */}
+            <View style={styles.headRow}>
+              <View style={styles.headText}>
+                <HighlightedText style={styles.titleText} numberOfLines={2} text={translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) })} words={words} />
+                <HighlightedText style={styles.subtitleText} numberOfLines={2} text={dispatch.customer_name ?? ''} words={words} />
+              </View>
+              {/* From large text the pill is the end of the main text instead */}
+              {stackedPill ? null : pillColumn}
+            </View>
 
             {/* Footnote: date (when not under a day heading) and vehicle; the item count is the badge in the toggle */}
             {showDate || dispatch.registration ? (
-              <View style={styles.footerRow}>
+              <View style={[styles.footerRow, stackedPill && styles.footerRowWraps]}>
                 {showDate ? (
                   <View style={styles.footerItem}>
                     <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
@@ -797,9 +825,9 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
                 ) : null}
                 {showDate && dispatch.registration ? <View style={styles.footerDot} /> : null}
                 {dispatch.registration ? (
-                  <View style={styles.footerItem}>
+                  <View style={[styles.footerItem, !stackedPill && styles.footerItemShrinks]}>
                     <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
-                    <HighlightedText style={styles.footerText} text={dispatch.registration} words={words} />
+                    <HighlightedText style={[styles.footerText, !stackedPill && styles.footerTextShrinks]} numberOfLines={stackedPill ? undefined : 1} text={dispatch.registration} words={words} />
                   </View>
                 ) : null}
               </View>
@@ -820,9 +848,6 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
             ) : null}
             {stackedPill ? pillColumn : null}
           </View>
-
-          {/* Right of the main text; from large text it is the end of the main text instead */}
-          {stackedPill ? null : pillColumn}
         </View>
       </Pressable>
 

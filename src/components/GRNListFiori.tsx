@@ -617,10 +617,17 @@ const GRNCardFiori = memo<GRNCardProps>(({
 
           {/* Main content */}
           <View style={styles.mainContent}>
-            <HighlightedText style={styles.titleText} numberOfLines={2} text={title} words={words} />
-            <HighlightedText style={styles.subtitleText} numberOfLines={2} text={group.customerName ?? ''} words={words} />
+            {/* The title and customer beside the pill; what follows runs under the pill to the card's right edge (WH-648) */}
+            <View style={styles.headRow}>
+              <View style={styles.headText}>
+                <HighlightedText style={styles.titleText} numberOfLines={2} text={title} words={words} />
+                <HighlightedText style={styles.subtitleText} numberOfLines={2} text={group.customerName ?? ''} words={words} />
+              </View>
+              {/* From large text the pill is the end of the main text instead */}
+              {stackedStock ? null : stockColumn}
+            </View>
 
-            <View style={styles.footerRow}>
+            <View style={[styles.footerRow, stackedStock && styles.footerRowWraps]}>
               <View style={styles.footerItem}>
                 <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
                 <Text style={styles.footerText} {...singleLineText()}>{displayDate}</Text>
@@ -628,9 +635,9 @@ const GRNCardFiori = memo<GRNCardProps>(({
               {group.registration && (
                 <>
                   <View style={styles.footerDot} />
-                  <View style={styles.footerItem}>
+                  <View style={[styles.footerItem, !stackedStock && styles.footerItemShrinks]}>
                     <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
-                    <HighlightedText style={styles.footerText} text={group.registration} words={words} />
+                    <HighlightedText style={[styles.footerText, !stackedStock && styles.footerTextShrinks]} numberOfLines={stackedStock ? undefined : 1} text={group.registration} words={words} />
                   </View>
                 </>
               )}
@@ -656,9 +663,6 @@ const GRNCardFiori = memo<GRNCardProps>(({
             ) : null}
             {stackedStock ? stockColumn : null}
           </View>
-
-          {/* Right of the main text; from large text it is the end of the main text instead */}
-          {stackedStock ? null : stockColumn}
         </Pressable>
         <UnsentFootnote saidByRow marker={unsentMarker} testID={`grn-card-unsent-${group.grnId}`} />
 

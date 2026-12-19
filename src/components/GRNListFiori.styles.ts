@@ -82,6 +82,17 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     gap: space.xxs,
   },
 
+  headRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.md,
+  },
+
+  headText: {
+    flex: 1,
+    gap: space.xxs,
+  },
+
   titleText: {
     ...typography.headline,
     color: t.text.primary,
@@ -96,16 +107,28 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     marginTop: space.xs,
-    flexWrap: 'wrap' as const,
     gap: space.xs,
   },
 
-  // One fact (icon and text): it never shrinks, so the row wraps between facts and a date never breaks inside itself.
+  // From large text the date and vehicle may take two lines.
+  footerRowWraps: {
+    flexWrap: 'wrap' as const,
+  },
+
+  // One fact (icon and text): it never shrinks, so a date never breaks inside itself.
   footerItem: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.xxs,
     flexShrink: 0,
+  },
+
+  // The vehicle, below large text: cut with "…" only when the full width is too small (WH-648).
+  footerItemShrinks: {
+    flexShrink: 1,
+  },
+  footerTextShrinks: {
+    flexShrink: 1,
   },
 
   footerText: {
