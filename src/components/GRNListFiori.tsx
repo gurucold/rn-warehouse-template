@@ -89,6 +89,7 @@ import { grnLinesHidden } from '@/features/filters/configs/grn';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { NEXT_EXPAND_STEP, type ListExpandStep } from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
@@ -155,14 +156,14 @@ interface GRNGroupData {
 }
 
 /**
- * Which cells are open: every cell, or none, apart from the ones the user flipped. Kept by the list, not
- * by each cell, because FlashList reuses a cell's component for another GRN as the list scrolls.
+ * Which cells are open: every cell, or none (the header button's step), apart from the ones the user flipped. Kept
+ * by the list, not by each cell, because FlashList reuses a cell's component for another GRN as the list scrolls.
  */
 interface OpenState {
-  all: boolean;
+  step: ListExpandStep;
   flipped: ReadonlySet<string>;
 }
-const isOpen = (open: OpenState, grnId: string) => open.all !== open.flipped.has(grnId);
+const isOpen = (open: OpenState, grnId: string) => (open.step !== 'closed') !== open.flipped.has(grnId);
 /** What a closed card is given for its open lines, so a line opening draws only the open cards again. */
 const NO_LINES: ReadonlySet<string> = new Set();
 
@@ -243,13 +244,15 @@ const GRNLinesTable = memo<{
   /** Lower-cased search words to show in bold. */
   words: string[];
   styles: GRNListStyles;
-  /** The lines that show their details, by row id; the list keeps these. */
+  /** The lines flipped by hand, by row id; the list keeps these. */
   openLines: ReadonlySet<string>;
+  /** Every line shows its details, unless flipped by hand (WH-649). */
+  allLinesOpen: boolean;
   onToggleLine: (lineKey: string) => void;
   /** The GRN whose Dispatches tab the open lines' buttons open; absent for one not sent yet (no button). */
   linkGrnId?: string;
   testID?: string;
-}>(({ items, words, styles, openLines, onToggleLine, linkGrnId, testID }) => {
+}>(({ items, words, styles, openLines, allLinesOpen, onToggleLine, linkGrnId, testID }) => {
   const table = useThemedStyles(makeTableStyles);
   const linked = linkGrnId !== undefined;
   const { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron } = useLineFit(items, words, linked);
@@ -262,8 +265,8 @@ const GRNLinesTable = memo<{
     [linkGrnId]
   );
   const isLineOpen = useCallback(
-    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey), lineOpens(item, linked)),
-    [words, openLines, linked]
+    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey), lineOpens(item, linked), allLinesOpen),
+    [words, openLines, linked, allLinesOpen]
   );
   /** A closed line with nothing under its name: its text is centred in the row. */
   const isOneLine = useCallback(
@@ -412,8 +415,10 @@ interface GRNCardProps {
   words: string[];
   /** A line-level filter is on: the card shows only the matching items of the GRN (R1-02). */
   linesHidden: boolean;
-  /** The lines whose details are open; the list owns this, as a recycled list cell must not carry it to another line. */
+  /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
   openLines: ReadonlySet<string>;
+  /** Every line shows its details, unless flipped by hand (WH-649). */
+  allLinesOpen: boolean;
   onToggleLine: (lineKey: string) => void;
 }
 
@@ -428,6 +433,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   words,
   linesHidden,
   openLines,
+  allLinesOpen,
   onToggleLine,
 }) => {
   const t = useTokens();
@@ -670,7 +676,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
         {expanded && group.items.length > 0 && (
           // No `entering` animation here: `animateExpand` already handles the transition (and skips it under Reduce Motion).
           <View style={styles.expandedSection}>
-            <GRNLinesTable items={group.items} words={words} styles={styles} openLines={openLines} onToggleLine={onToggleLine} linkGrnId={linkGrnId} testID={`grn-lines-${group.grnId}`} />
+            <GRNLinesTable items={group.items} words={words} styles={styles} openLines={openLines} allLinesOpen={allLinesOpen} onToggleLine={onToggleLine} linkGrnId={linkGrnId} testID={`grn-lines-${group.grnId}`} />
           </View>
         )}
 
@@ -790,8 +796,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const listRef = useRef<FlashListRef<FlattenedItem<GRNGroupData>>>(null);
 
   // Open cells
-  const [open, setOpen] = useState<OpenState>({ all: false, flipped: new Set() });
-  // The same for the lines whose details are open (row ids of the lines table).
+  const [open, setOpen] = useState<OpenState>({ step: 'closed', flipped: new Set() });
+  // The same for the lines whose details were opened or closed by hand (row ids of the lines table).
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
 
   // Print state
@@ -1140,7 +1146,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       const flipped = new Set(previous.flipped);
       if (flipped.has(grnId)) flipped.delete(grnId);
       else flipped.add(grnId);
-      return { all: previous.all, flipped };
+      return { step: previous.step, flipped };
     });
   }, []);
 
@@ -1153,9 +1159,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     });
   }, []);
 
-  // Open or close every card, also those loaded later. Not animated: it changes the whole list (§9).
+  // The next step for every card and item, also those loaded later; what was flipped by hand is cleared. Not
+  // animated: it changes the whole list (§9).
   const handleToggleAll = useCallback(() => {
-    setOpen(previous => ({ all: !previous.all, flipped: new Set() }));
+    setOpen(previous => ({ step: NEXT_EXPAND_STEP[previous.step], flipped: new Set() }));
+    setOpenLines(new Set());
   }, []);
 
   // Group items - by date when sorting by date, or flat list when sorting by GRN No
@@ -1253,6 +1261,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         group={item.data}
         expanded={expanded}
         openLines={expanded ? openLines : NO_LINES}
+        allLinesOpen={expanded && open.step === 'details'}
         onToggleLine={handleToggleLine}
         onToggle={handleToggle}
         onPress={handleGRNPress}
@@ -1323,7 +1332,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       loading={loading}
       onRefresh={onRefresh}
       busy={reloading}
-      expand={{ expanded: open.all, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
+      expand={{ expanded: open.step !== 'closed', detailsNext: open.step === 'items' ? 'grn' : undefined, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
       onSearchInUseChange={scrollAway.onSearchInUseChange}
     >
       {subHeader}

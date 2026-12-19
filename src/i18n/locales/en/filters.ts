@@ -112,6 +112,10 @@ export const filters = {
       invoice: 'Expand all invoices',
       order: 'Expand all orders',
     },
+    showItemDetails: {
+      grn: 'Show the item details of all GRNs',
+      dispatch: 'Show the item details of all dispatches',
+    },
     collapseAll: {
       grn: 'Collapse all GRNs',
       dispatch: 'Collapse all dispatches',

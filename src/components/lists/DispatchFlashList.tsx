@@ -80,6 +80,7 @@ import { DISPATCH_FILTERS } from '@/features/filters/configs';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { NEXT_EXPAND_STEP, type ListExpandStep } from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
@@ -115,12 +116,12 @@ interface SectionHeaderProps {
   updatedAt?: number;
 }
 
-/** Which cards show their items: all of them, except those flipped (so a page loaded later follows "Expand all"). */
+/** Which cards show their items: all or none (the header button's step, which a page loaded later follows), except those flipped. */
 interface OpenState {
-  all: boolean;
+  step: ListExpandStep;
   flipped: ReadonlySet<string>;
 }
-const isOpen = (open: OpenState, dispatchId: string) => open.all !== open.flipped.has(dispatchId);
+const isOpen = (open: OpenState, dispatchId: string) => (open.step !== 'closed') !== open.flipped.has(dispatchId);
 
 // Section header: footnote, capitals, text.secondary (style guide §13.6)
 const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, updatedAt }) => {
@@ -194,8 +195,8 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const shownRequest = useRef<string | null>(null);
 
   // Open cards are kept here, not in the cards: FlashList reuses a cell for another dispatch.
-  const [open, setOpen] = useState<OpenState>({ all: false, flipped: new Set() });
-  // The same for the lines whose mark and rack are open (keys of the lines table: the dispatch and the line).
+  const [open, setOpen] = useState<OpenState>({ step: 'closed', flipped: new Set() });
+  // The same for the lines whose mark and rack were opened or closed by hand (keys of the lines table: the dispatch and the line).
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
   const handleToggleLine = useCallback((lineKey: string) => {
     setOpenLines(previous => {
@@ -391,7 +392,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       const flipped = new Set(previous.flipped);
       if (flipped.has(dispatchId)) flipped.delete(dispatchId);
       else flipped.add(dispatchId);
-      return { all: previous.all, flipped };
+      return { step: previous.step, flipped };
     });
   }, []);
   const handleCardToggle = useCallback((dispatchId: string) => {
@@ -399,9 +400,11 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     handleToggle(dispatchId);
   }, [reduceMotion, handleToggle]);
 
-  // Open or close every card, also those loaded later. Not animated: it changes the whole list (§9).
+  // The next step for every card and item, also those loaded later; what was flipped by hand is cleared. Not
+  // animated: it changes the whole list (§9).
   const handleToggleAllExpanded = useCallback(() => {
-    setOpen(previous => ({ all: !previous.all, flipped: new Set() }));
+    setOpen(previous => ({ step: NEXT_EXPAND_STEP[previous.step], flipped: new Set() }));
+    setOpenLines(new Set());
   }, []);
 
   // ============================================================================
@@ -487,6 +490,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         expanded={isOpen(open, item.key)}
         onToggle={handleCardToggle}
         openLines={openLines}
+        allLinesOpen={open.step === 'details'}
         onToggleLine={handleToggleLine}
         words={words}
         onViewGRN={openGrnAtDispatch}
@@ -552,7 +556,8 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       loading={isLoading}
       onRefresh={handleRefresh}
       expand={{
-        expanded: open.all,
+        expanded: open.step !== 'closed',
+        detailsNext: open.step === 'items' ? 'dispatch' : undefined,
         onToggle: handleToggleAllExpanded,
         nounPlural: 'dispatches',
         disabled: dispatches.length === 0,

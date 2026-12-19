@@ -1268,6 +1268,8 @@ A list with no filter to offer has no chip row and no filter button: Orders has 
 
 A card that both opens its object and expands in place has two buttons: the card's body opens the object, and a full-width toggle row at the card's foot ("Show items" / "Hide items", a down or up chevron, `accessibilityState.expanded`) expands it. The GRN card and the Orders card use the same toggle. The expanded part of an order card holds a `DataTable variant="nested"` of at most five rows with "+N more items", then the card's actions in one row, the primary one last.
 
+The list header's expand button opens or closes every card. On the GRN and Dispatch lists the button has three steps: closed, items, items with their details (owner, 2026-12-19).
+
 Customers, Items and Users: the stack header carries the title only; `common/MasterListHeader` under it holds the search field, the count line and the refresh-failed strip.
 
 ### 14.2 Object page

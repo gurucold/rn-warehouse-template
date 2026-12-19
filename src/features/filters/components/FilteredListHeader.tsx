@@ -48,8 +48,11 @@ export interface FilteredListHeaderProps {
    * line over the filter bar's bottom edge says so. It takes no space, so nothing below moves (§14.5).
    */
   busy?: boolean;
-  /** Expand or collapse every card. Omit for lists whose rows do not expand. */
-  expand?: { expanded: boolean; onToggle: () => void; nounPlural: ListNounPlural; disabled?: boolean };
+  /**
+   * Expand or collapse every card. Omit for lists whose rows do not expand. `detailsNext`: the cards are open and
+   * the next tap opens every item's details (the middle one of three steps), named by the list it is on.
+   */
+  expand?: { expanded: boolean; onToggle: () => void; nounPlural: ListNounPlural; disabled?: boolean; detailsNext?: 'grn' | 'dispatch' };
   /** Extra buttons in the title row, before the profile. */
   actions?: React.ReactNode;
   /** The list's refresh: offered to screen readers as a "Refresh" action on the title, which every state shows (WH-220). */
@@ -94,11 +97,15 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
                 onPress={expand.onToggle}
                 disabled={expand.disabled}
                 accessibilityRole="button"
-                accessibilityLabel={translate(`filters.header.${expand.expanded ? 'collapseAll' : 'expandAll'}.${LIST_NOUNS[expand.nounPlural]}`)}
+                accessibilityLabel={
+                  expand.detailsNext
+                    ? translate(`filters.header.showItemDetails.${expand.detailsNext}`)
+                    : translate(`filters.header.${expand.expanded ? 'collapseAll' : 'expandAll'}.${LIST_NOUNS[expand.nounPlural]}`)
+                }
                 accessibilityState={{ disabled: Boolean(expand.disabled), expanded: expand.expanded }}
               >
                 <Icon
-                  name={expand.expanded ? 'unfold-less-horizontal' : 'unfold-more-horizontal'}
+                  name={expand.detailsNext ? 'chevron-double-down' : expand.expanded ? 'unfold-less-horizontal' : 'unfold-more-horizontal'}
                   size={iconSize.lg}
                   color={t.icon.primary}
                 />

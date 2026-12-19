@@ -98,6 +98,8 @@ export interface MemoizedDispatchItemProps {
   openLines?: ReadonlySet<string>;
   /** A line's item cell was pressed; the owner flips that key. */
   onToggleLine?: (lineKey: string) => void;
+  /** Every line shows its details, unless its key is in `openLines`, which then closes it (WH-649). */
+  allLinesOpen?: boolean;
 }
 
 // ============================================================================
@@ -521,11 +523,13 @@ export const DispatchLinesTable = React.memo<{
   onViewGRN?: ViewLineGrn;
   /** The dispatch's customer: a line from another customer's GRN says whose goods it holds, in its spoken label (WH-537). */
   customerId?: string | null;
-  /** The lines that show their details, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
+  /** The lines flipped by hand, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
   openLines?: ReadonlySet<string>;
   onToggleLine?: (lineKey: string) => void;
+  /** Every line shows its details, unless flipped by hand (WH-649). */
+  allLinesOpen?: boolean;
 }>(
-  ({ items, words, rowKey, testID, onViewGRN, customerId, openLines, onToggleLine }) => {
+  ({ items, words, rowKey, testID, onViewGRN, customerId, openLines, onToggleLine, allLinesOpen = false }) => {
     const table = useThemedStyles(makeTableStyles);
     const ownerOf = useCallback(
       (item: DispatchLine) => otherGoodsOwner(customerId, item.grn_customer_id, item.grn_customer_name),
@@ -559,8 +563,8 @@ export const DispatchLinesTable = React.memo<{
       [onViewGRN, rowKey]
     );
     const isLineOpen = useCallback(
-      (item: DispatchLine, lineKey: string) => isDetailsOpen(item, words, shownOpen.has(lineKey), lineOpens(item, linked)),
-      [words, shownOpen, linked]
+      (item: DispatchLine, lineKey: string) => isDetailsOpen(item, words, shownOpen.has(lineKey), lineOpens(item, linked), allLinesOpen),
+      [words, shownOpen, linked, allLinesOpen]
     );
     /** A closed line with nothing under its name: its text is centred in the row. */
     const isOneLine = useCallback(
@@ -694,6 +698,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   showDate = true,
   openLines,
   onToggleLine,
+  allLinesOpen,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -856,7 +861,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
         // No `entering` animation here: `animateExpand` already fades the section in, and a second opacity animation
         // on a recycled list cell left the first expand blank (device re-test 2026-11-01).
         <View style={styles.expandedSection}>
-          <DispatchLinesTable items={lines} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} customerId={dispatch.customer_id} openLines={openLines} onToggleLine={onToggleLine} />
+          <DispatchLinesTable items={lines} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} customerId={dispatch.customer_id} openLines={openLines} onToggleLine={onToggleLine} allLinesOpen={allLinesOpen} />
         </View>
       )}
 
@@ -938,7 +943,10 @@ const areEqual = (
     prevProps.onViewGRN === nextProps.onViewGRN &&
     prevProps.showDate === nextProps.showDate &&
     // The open lines matter only while the card shows its lines, so one line opening does not draw every card again.
-    (!nextProps.expanded || (prevProps.openLines === nextProps.openLines && prevProps.onToggleLine === nextProps.onToggleLine))
+    (!nextProps.expanded ||
+      (prevProps.openLines === nextProps.openLines &&
+        prevProps.onToggleLine === nextProps.onToggleLine &&
+        prevProps.allLinesOpen === nextProps.allLinesOpen))
   );
 };
 

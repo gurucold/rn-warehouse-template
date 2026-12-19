@@ -26,11 +26,11 @@ export const linePacking = (line: DetailedLine) => (packagingWord(line.packaging
 export const hasDetails = (line: DetailedLine) => linePacking(line) !== null || Boolean(line.package_mark) || Boolean(line.rack);
 
 /**
- * A search that matches a line's mark or rack opens that line (a tap closes it); others open and close by tap.
- * `opens`: whether the line opens at all, as a line also opens to show an action.
+ * A line is open when the list has every line open (`allOpen`, WH-649) or a search matches its mark or rack; a tap
+ * turns that round. `opens`: whether the line opens at all, as a line also opens to show an action.
  */
-export const isDetailsOpen = (line: DetailedLine, words: string[], toggled: boolean, opens: boolean) =>
-  opens && (words.length > 0 && (matchesAnyWord(line.package_mark, words) || matchesAnyWord(line.rack, words))) !== toggled;
+export const isDetailsOpen = (line: DetailedLine, words: string[], toggled: boolean, opens: boolean, allOpen = false) =>
+  opens && (allOpen || (words.length > 0 && (matchesAnyWord(line.package_mark, words) || matchesAnyWord(line.rack, words)))) !== toggled;
 
 /** Only the details present, in the order drawn: the mark is last, on a line of its own. */
 function detailsOf(line: DetailedLine) {

@@ -1,6 +1,6 @@
 /** Gujarati text: filters. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { filters as source } from '../en/filters';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const filters: Translation<typeof source> = {
   field: {
@@ -111,6 +111,10 @@ export const filters: Translation<typeof source> = {
       dispatch: 'બધી જાવકની વિગતો ખોલો',
       invoice: 'બધા ઇન્વૉઇસની વિગતો ખોલો',
       order: 'બધા ઑર્ડરની વિગતો ખોલો',
+    },
+    showItemDetails: {
+      grn: 'બધી આવક પાવતીની આઇટમની વિગતો ખોલો',
+      dispatch: 'બધી જાવકની આઇટમની વિગતો ખોલો',
     },
     collapseAll: {
       grn: 'બધી આવક પાવતીની વિગતો બંધ કરો',
