@@ -53,7 +53,17 @@ const makeStyles = (t: ThemeTokens) => ({
   name: { ...typography.body, color: t.text.primary },
   kind: { ...typography.footnote, color: t.text.secondary, marginTop: space.xxs },
   // 4.3: the look of RemoteAutocompleteInput's overlay list.
-  overlay: { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 },
+  // Above the scrolling-away header (zIndex 1), which would cover the dropdown's top; on Android the elevation keeps it
+  // above elevated siblings too. Sheets stand outside this layer and dialogs are Modals, so both stay above it.
+  overlay: {
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2,
+    elevation: t.shadow[3].elevation,
+  },
   backdrop: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
   dropdown: {
     position: 'absolute' as const,
