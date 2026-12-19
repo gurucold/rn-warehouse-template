@@ -17,7 +17,8 @@
  * ==================================
  */
 import React from 'react';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
+import { View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
 import GRNListFiori from '@/components/GRNListFiori';
@@ -482,6 +483,55 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
     expect(tag.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
     expect(tag.parent).toHaveProp('accessibilityElementsHidden', true);
     expect(screen.getByTestId('grn-card-g-A2').props.accessibilityLabel).toContain('Partly invoiced');
+  });
+});
+
+describe('WH-659: the names under the search field come from the phone copy', () => {
+  beforeEach(() => {
+    setFacilityRelease(SERVER, { schemaHead: '00000000000283_smart_search' });
+    // The test renderer measures nothing: give the field and the list's area a place, so the dropdown is drawn.
+    jest.spyOn(View.prototype as unknown as { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void }, 'measureInWindow')
+      .mockImplementation(callback => callback(0, 100, 360, 500));
+  });
+  const type = async (text: string) => {
+    const box = screen.getByPlaceholderText(t('filters.list.grn.search'));
+    await fireEvent(box, 'focus');
+    await fireEvent.changeText(box, text);
+    await wait(400);
+  };
+  const offered = () => {
+    const dropdown = screen.queryByTestId('search-suggestions');
+    return dropdown ? within(dropdown).queryAllByRole('button').map(button => String(button.props.accessibilityLabel).split(/,| · /)[0]) : [];
+  };
+  const lookups = () => serverCalls.filter(call => call.name === 'search_grn_names');
+
+  it.each([['online', false], ['offline', true]])('%s: offers them with no server call', async (_case, offline) => {
+    await loadCopy();
+    if (offline) await connection(true);
+    await openList();
+    await type('ra');
+    expect(offered()).toEqual(['asha Traders', 'Chirag Stores']);
+    expect(lookups()).toEqual([]);
+  });
+
+  it('leaves out the customer and the item already in their filters', async () => {
+    await loadCopy();
+    await openList();
+    await act(async () => { setFilters({ customers: [{ id: 'c3', label: 'Chirag Stores' }] }); });
+    await type('ra');
+    expect(offered()).toEqual(['asha Traders']);
+
+    await act(async () => { setFilters({ items: [{ id: 'i1', label: 'Peas' }] }); });
+    await type('ea');
+    expect(offered()).toEqual(['Beans']);
+    expect(lookups()).toEqual([]);
+  });
+
+  it('asks the server when the phone holds no such name', async () => {
+    await loadCopy();
+    await openList();
+    await type('potatos');
+    expect(lookups().map(call => call.args.p_search)).toEqual(['potatos']);
   });
 });
 
