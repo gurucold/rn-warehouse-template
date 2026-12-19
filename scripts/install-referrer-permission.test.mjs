@@ -6,7 +6,6 @@ const require = createRequire(import.meta.url);
 const configure = require('../app.config.js');
 const { AndroidConfig } = require('expo/config-plugins');
 const base = require('../app.json').expo;
-const { withoutVoiceLibraryPod } = require('../plugins/with-voice-trial.js');
 
 const PERMISSION = 'com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE';
 const TOOLS = 'http://schemas.android.com/tools';
@@ -50,11 +49,8 @@ test('applied twice, or over a manifest that already asks for it, there is exact
 });
 
 test('app.config.js runs the plugin after every plugin of app.json, with or without a test identity', () => {
-  // The voice typing trial (WH-645) changes the list; this is the default build, with it off.
-  delete process.env.EXPO_PUBLIC_VOICE_TRIAL;
   const plugins = configure({ config: base }).plugins;
-  assert.deepEqual(plugins.slice(0, -2), base.plugins);
-  assert.equal(plugins.at(-2), withoutVoiceLibraryPod);
+  assert.deepEqual(plugins.slice(0, -1), base.plugins);
   assert.equal(plugins.at(-1), configure.withoutInstallReferrerPermission);
   // As a config plugin it registers an Android manifest mod.
   const withMod = configure.withoutInstallReferrerPermission({ name: 'x', slug: 'x' });
