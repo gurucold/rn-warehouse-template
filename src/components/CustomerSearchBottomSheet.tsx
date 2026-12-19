@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Pressable,
   ActivityIndicator,
+  AccessibilityInfo,
   BackHandler,
   Keyboard,
 } from 'react-native';
@@ -55,6 +56,15 @@ import {
 } from '@/theme/tokens';
 
 const log = createLogger('customer-search');
+
+/** Similar names for a search that found no customer (WH-647); anything that goes wrong is "none", never an error. */
+async function similarOrNone(search: string, includeInactive: boolean): Promise<CustomerSearchResult[]> {
+    try {
+        return await searchService.searchSimilarCustomers(search, { includeInactive });
+    } catch {
+        return [];
+    }
+}
 
 /** Shows the part of `text` that matches `query` in bold (style guide §14.6). */
 function HighlightedText({ text, query, style, boldStyle }: {
@@ -137,6 +147,8 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
 
         const [searchQuery, setSearchQuery] = useState('');
         const [searchResults, setSearchResults] = useState<CustomerSearchResult[]>([]);
+        // Customers with similar names, asked of the server only when the exact search answered nothing (WH-647).
+        const [similarResults, setSimilarResults] = useState<CustomerSearchResult[]>([]);
         const [recentCustomers, setRecentCustomers] = useState<RecentCustomer[]>([]);
         // Recent picks that were deactivated since: tagged in every sheet; selectable only where deactivated customers can be picked.
         const [inactiveRecentIds, setInactiveRecentIds] = useState<Set<string>>(() => new Set());
@@ -186,6 +198,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             latestSearch.current += 1;
             setSearchQuery('');
             setSearchResults([]);
+            setSimilarResults([]);
             setSearchFailed(false);
             setIsSearching(false);
         }, []);
@@ -198,6 +211,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             } else {
                 latestSearch.current += 1;
                 setSearchResults([]);
+                setSimilarResults([]);
                 setSearchFailed(false);
                 setIsSearching(false);
             }
@@ -216,13 +230,25 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 void (async () => {
                     const search = ++latestSearch.current;
                     try {
-                        const results = await searchService.searchCustomersOrThrow(normalizeDigits(searchQuery), { includeInactive });
+                        const searched = normalizeDigits(searchQuery);
+                        const results = await searchService.searchCustomersOrThrow(searched, { includeInactive });
                         if (search !== latestSearch.current) return;
-                        setSearchResults(results || []);
+                        // Still "searching" until the similar names are in, so the no-match state never shows first.
+                        const similar = results.length === 0 ? await similarOrNone(searched, includeInactive) : [];
+                        if (search !== latestSearch.current) return;
+                        setSearchResults(results);
+                        setSimilarResults(similar);
+                        if (similar.length > 0) {
+                            AccessibilityInfo.announceForAccessibilityWithOptions(
+                                tr('customers.search.similarAnnounced', { search: searchQuery, count: similar.length }),
+                                { queue: true }
+                            );
+                        }
                     } catch (error) {
                         if (search !== latestSearch.current) return;
                         log.error('Search error', loggableError(error));
                         setSearchResults([]);
+                        setSimilarResults([]);
                         // The failure text below is a polite live region: it is announced once, there.
                         setSearchFailed(true);
                     } finally {
@@ -352,13 +378,14 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         );
 
         // Get display data - include detail for address/city display
+        const showSimilar = searchQuery.length >= 1 && !isSearching && !searchFailed && searchResults.length === 0 && similarResults.length > 0;
         const displayData = useMemo(() => {
             if (searchQuery.length >= 1) {
-                return searchResults;
+                return showSimilar ? similarResults : searchResults;
             }
             // Include detail from recent customers for address display
             return recentCustomers.map(c => ({ value: c.id, label: c.name, detail: c.detail, inactive: inactiveRecentIds.has(c.id) }));
-        }, [searchQuery, searchResults, recentCustomers, inactiveRecentIds]);
+        }, [searchQuery, searchResults, similarResults, showSimilar, recentCustomers, inactiveRecentIds]);
 
         const isSearchMode = searchQuery.length >= 1;
         const noMatchCanAdd = offersAdd && isSearchMode && !isSearching && !searchFailed && searchResults.length === 0;
@@ -429,8 +456,21 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                         ListHeaderComponent={
                             !isSearchMode && displayData.length > 0 ? (
                                 <Text style={styles.sectionHeader} accessibilityRole="header">{tr('customers.search.recentHeader')}</Text>
+                            ) : showSimilar ? (
+                                <View>
+                                    <Text style={styles.similarNoMatch}>{tr('customers.search.noMatchTitle', { search: searchQuery })}</Text>
+                                    <Text
+                                        style={styles.sectionHeader}
+                                        accessibilityRole="header"
+                                        accessibilityLabel={tr('customers.search.similar')}
+                                    >
+                                        {tr('customers.search.similarHeader')}
+                                    </Text>
+                                </View>
                             ) : undefined
                         }
+                        ListFooterComponent={showSimilar && noMatchCanAdd ? <AddNewCustomer onPress={handleAddNew} /> : undefined}
+                        ListFooterComponentStyle={styles.similarFooter}
                         renderItem={({ item }: { item: { value: string; label: string; detail?: string; inactive?: boolean } }) => (
                             <Pressable
                                 style={({ pressed }) => [
@@ -454,7 +494,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                                     <View style={styles.customerItemTextContainer}>
                                         <HighlightedText
                                             text={item.label}
-                                            query={isSearchMode ? searchQuery : ''}
+                                            query={isSearchMode && !showSimilar ? searchQuery : ''}
                                             style={styles.customerItemText}
                                             boldStyle={styles.customerItemMatch}
                                         />
@@ -568,6 +608,17 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   searchField: {
     marginVertical: space.md,
+  },
+  // Above "SIMILAR NAMES" (WH-647): the no-match line, left and wrapping.
+  similarNoMatch: {
+    ...typography.subhead,
+    color: t.text.secondary,
+    paddingVertical: space.sm,
+  },
+  // "Add new customer" under the similar names: space.lg above (this and the button's own margin), centred, as wide as its content.
+  similarFooter: {
+    alignItems: 'center' as const,
+    paddingTop: space.sm,
   },
   sectionHeader: {
     ...typography.footnote,

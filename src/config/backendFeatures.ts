@@ -93,6 +93,8 @@ export const INTRODUCED_BY_MIGRATION = {
   itemTrackWeight: 278,
   /** Staff may call `create_customer`: "Add new customer" on the GRN's customer sheets and the Add customer form for a staff account (WH-643; topic "staff add customer"). */
   staffAddCustomer: 280,
+  /** `search_similar_customers`: up to five customers with similar names when a customer picker finds no match (WH-647; topic "similar customer names"). */
+  similarCustomerNames: 281,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

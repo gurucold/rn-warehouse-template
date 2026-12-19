@@ -174,6 +174,8 @@ export interface PickerSource {
   initial: (ctx: FilterContext) => Promise<PickedOption[]>;
   /** Options for a search text of at least two characters. */
   search: (query: string, ctx: FilterContext) => Promise<PickedOption[]>;
+  /** Options with names like the search, asked only when `search` found none (customers, WH-647). Never throws; [] for none. */
+  similar?: (query: string, ctx: FilterContext) => Promise<PickedOption[]>;
 }
 export interface PickerField extends FieldBase {
   kind: 'picker';

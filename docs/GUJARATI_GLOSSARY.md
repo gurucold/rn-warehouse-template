@@ -104,6 +104,7 @@ in Gujarati script; **English** = left in English letters.
 | Fully dispatched | પૂરી જાવક થઈ | translate | Owner's choice (wording review) |
 | Partly dispatched | થોડી જાવક થઈ | translate | Follows from the row above |
 | Dispatched (order status) | જાવક થઈ | translate | Owner's choice (wording review) |
+| Similar names | મળતાં આવતાં નામ | translate | Draft |
 
 ## Bottom tabs
 

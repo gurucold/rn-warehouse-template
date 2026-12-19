@@ -53,6 +53,12 @@ export const customers = {
     noMatchTitle: 'No customers match "{{search}}"',
     noMatchMessage: 'Try fewer letters or another spelling.',
     noMatchTryFewer: 'No customers match "{{search}}". Try fewer letters.',
+    similarHeader: 'SIMILAR NAMES',
+    similar: 'Similar names',
+    similarAnnounced: {
+      one: 'No customers match "{{search}}". 1 similar name.',
+      other: 'No customers match "{{search}}". {{count}} similar names.',
+    },
     noRecentTitle: 'No recent customers',
     noRecentMessage: 'Type a name to search. Customers you pick appear here.',
   },

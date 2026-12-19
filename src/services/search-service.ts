@@ -1,9 +1,13 @@
+import NetInfo from '@react-native-community/netinfo';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
+import { backendHasFeature } from '@/config/backendFeatures';
+import { getLanStatus } from '@/config/lanTransport';
+import { isOfflineState } from '@/config/netOffline';
 import { customerDetail } from '@/utils/customerDetail';
 import { invoiceStateLabel, parseInvoiceState } from '@/features/charging/invoiceState';
 import { forCustomerAccounts, readVia } from '@/features/phone-copy/readRoute';
 import { readCustomerSearch, readItemSearch } from '@/features/phone-copy/reads/pickers';
-import { executeRPC, createErrorResponse } from '@/utils/serviceErrorHandler';
+import { executeRPC } from '@/utils/serviceErrorHandler';
 
 import { formatDate, toLocalISODate } from '@/utils/formatters';
 import { t } from '@/i18n';
@@ -26,6 +30,57 @@ export interface SearchResult {
 /** `includeInactive` also lists deactivated customers (the dispatch and order customer pickers; never the GRN pickers). */
 export interface CustomerSearchOptions {
   includeInactive?: boolean;
+}
+
+/** `search_customers` and `search_similar_customers` answer the same rows: id, name, mobile, city, email, address, active. */
+interface RpcCustomerResult {
+  id: string;
+  name: string;
+  mobile?: string;
+  city?: string;
+  email?: string;
+  address?: string;
+  active?: boolean;
+}
+
+function customerRows(data: unknown, options: CustomerSearchOptions): SearchResult[] {
+  // Handle wrapped response format: { data: [...], message, success }
+  const customerData = Array.isArray(data) ? data : ((data as { data?: unknown[] } | null)?.data ?? []);
+  return (customerData as RpcCustomerResult[]).map(customer => ({
+    label: customer.name,
+    value: customer.id,
+    // Prioritize address (first line) for distinguishing customers with same name
+    detail: customerDetail(customer.address, customer.city),
+    city: customer.city,
+    mobile: customer.mobile,
+    type: 'customer' as const,
+    // Only a search that asked for deactivated customers can return one.
+    ...(options.includeInactive && customer.active === false ? { inactive: true } : {}),
+  }));
+}
+
+/** At most this many similar names (design similar-customer-names.md, section 2). */
+const SIMILAR_LIMIT = 5;
+// A search with no letter (a mobile number, a GRN number) never gets similar names; the server says the same, this only
+// saves the call. The comparison of names itself is the server's alone.
+const HAS_LETTER = /\p{L}/u;
+
+/** Offline by the app's one rule (src/config/netOffline.ts), read now: no wait for a server that cannot answer. */
+async function phoneIsOffline(): Promise<boolean> {
+  try {
+    return isOfflineState(await NetInfo.fetch(), getLanStatus());
+  } catch {
+    return false;
+  }
+}
+
+/** The first of the values that is a non-empty text or a number, as text; '' when none is. */
+function firstText(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value !== '') return value;
+    if (typeof value === 'number') return String(value);
+  }
+  return '';
 }
 
 class SearchService {
@@ -67,37 +122,7 @@ class SearchService {
         data = answer.data;
       }
 
-      // Handle wrapped response format: { data: [...], message, success }
-      const customerData = Array.isArray(data) ? data : ((data as { data?: unknown[] } | null)?.data || []);
-
-      if (!customerData || customerData.length === 0) {
-        return [];
-      }
-
-      // search_customers returns array directly with fields: id, name, mobile, city, email, address
-      interface RpcCustomerResult {
-        id: string;
-        name: string;
-        mobile?: string;
-        city?: string;
-        email?: string;
-        address?: string;
-        active?: boolean;
-      }
-      const results = customerData.map((customer: RpcCustomerResult) => {
-        // Prioritize address (first line) for distinguishing customers with same name
-        const detail = customerDetail(customer.address, customer.city);
-        return {
-          label: customer.name,
-          value: customer.id,
-          detail,
-          city: customer.city,
-          mobile: customer.mobile,
-          type: 'customer' as const,
-          // Only a search that asked for deactivated customers can return one.
-          ...(options.includeInactive && customer.active === false ? { inactive: true } : {}),
-        };
-      });
+      const results = customerRows(data, options);
 
       log.debug('searchCustomers', { results: results.length });
 
@@ -105,6 +130,31 @@ class SearchService {
     } catch (error) {
       log.error('Exception in searchCustomers', loggableError(error));
       throw error;
+    }
+  }
+
+  /**
+   * Customers with names like the search, closest first (WH-647): asked only after the exact search answered nothing, and
+   * only of a server that has `search_similar_customers`. Never throws: offline, an older server, a failure or a refusal
+   * all answer [], and the picker shows its no-match state as before.
+   */
+  async searchSimilarCustomers(query: string, options: CustomerSearchOptions = {}): Promise<SearchResult[]> {
+    if (!backendHasFeature('similarCustomerNames') || !HAS_LETTER.test(query)) return [];
+    if (await phoneIsOffline()) return [];
+    try {
+      const authenticatedClient = await getAuthenticatedClient();
+      const answer = await authenticatedClient.rpc('search_similar_customers', {
+        p_search_query: query,
+        p_limit: SIMILAR_LIMIT,
+        ...(options.includeInactive ? { p_include_inactive: true } : {}),
+      });
+      if (answer.error) throw answer.error;
+      const results = customerRows(answer.data, options).slice(0, SIMILAR_LIMIT);
+      log.debug('searchSimilarCustomers', { results: results.length });
+      return results;
+    } catch (error) {
+      log.warn('searchSimilarCustomers failed', loggableError(error));
+      return [];
     }
   }
 
@@ -136,10 +186,10 @@ class SearchService {
           log.error('searchGRNItems error', loggableError(answer.error));
           return [];
         }
-        data = answer.data;
+        data = answer.data as { items?: RpcItemResult[] } | null;
       }
 
-      if (!data || !data.items) {
+      if (!data?.items) {
         return [];
       }
 
@@ -170,7 +220,7 @@ class SearchService {
     // Use get_dispatch_list_with_items RPC with disp_no filter (prefix matching)
     // This RPC supports: disp_no (string), disp_no_from, disp_no_to filters
     interface DispatchListResponse {
-      dispatches: Array<{
+      dispatches: {
         id: string;
         dispNo?: string;
         disp_no?: string;
@@ -179,7 +229,7 @@ class SearchService {
         dispDate?: string;
         disp_date?: string;
         dispatch_date?: string;
-      }>;
+      }[];
     }
 
     const result = await executeRPC<DispatchListResponse, SearchResult[]>(
@@ -200,13 +250,13 @@ class SearchService {
           const dispatches = Array.isArray(data?.dispatches) ? data.dispatches : [];
           return dispatches.map((dispatch: Record<string, unknown>) => {
             // Handle both camelCase and snake_case field names
-            const dispNo = dispatch.dispNo || dispatch.disp_no || '';
-            const customerName = dispatch.customerName || dispatch.customer_name || '';
-            const dispDate = dispatch.dispDate || dispatch.disp_date || dispatch.dispatch_date || '';
+            const dispNo = firstText(dispatch.dispNo, dispatch.disp_no);
+            const customerName = firstText(dispatch.customerName, dispatch.customer_name);
+            const dispDate = firstText(dispatch.dispDate, dispatch.disp_date, dispatch.dispatch_date);
             return {
               label: `#${dispNo}`,
               value: dispatch.id as string,
-              detail: `${customerName} • ${dispDate ? formatDate(dispDate as string) : ''}`,
+              detail: `${customerName} • ${dispDate ? formatDate(dispDate) : ''}`,
               type: 'dispatch' as const
             };
           });
@@ -234,13 +284,13 @@ class SearchService {
     oneYearAhead.setFullYear(oneYearAhead.getFullYear() + 1);
 
     interface GRNListResponse {
-      grns: Array<{
+      grns: {
         id: string;
         gr_no: string;
         customer_name: string;
         date: string;
         invoice_state?: unknown;
-      }>;
+      }[];
     }
 
     const result = await executeRPC<GRNListResponse, SearchResult[]>(

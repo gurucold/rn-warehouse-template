@@ -1342,6 +1342,7 @@ Every list with filters uses the parts in `src/features/filters` and one configu
 - A date or a number range typed in a list search ("7 Oct", "A0010-A0020", "FY 2026") becomes a filter chip with a search icon. Removing that chip searches for the same words as plain text.
 - When nothing matches, the empty state names the search text and offers "Clear search and filters".
 - When nothing matches, GRN's Select sender and Select customer offer "Add new customer" to those who may add one, staff included; the new customer is then chosen (owner, 2026-12-19).
+- When a customer picker finds no match, it lists up to five customers with similar names under "Similar names". None is chosen by itself, and a number search never gets them (owner, 2026-12-19).
 
 ### 14.7 Master–detail on tablets
 
