@@ -25,6 +25,7 @@ import type { FilterListDefinition } from '../types';
 import type { useListFilters } from '../useListFilters';
 import { FilterBar } from './FilterBar';
 import { ListSearchField } from './ListSearchField';
+import type { SearchSuggestionsBinding } from './SmartSearchNames';
 import { ListTitleRow } from './ListTitleRow';
 
 /**
@@ -70,6 +71,8 @@ export interface FilteredListHeaderProps {
   children?: React.ReactNode;
   /** Told whether the search field has the focus or text (ListSearchField `onInUseChange`); a header that scrolls away stays then (WH-441). */
   onSearchInUseChange?: (inUse: boolean) => void;
+  /** Names to choose under the search field while typing (WH-652): only the GRN list passes it. */
+  searchSuggestions?: SearchSuggestionsBinding;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -85,7 +88,7 @@ const makeStyles = (t: ThemeTokens) => ({
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
 
-export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, onSearchInUseChange }: FilteredListHeaderProps) {
+export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, onSearchInUseChange, searchSuggestions }: FilteredListHeaderProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const countable = FILTER_CONFIGS[config.listKey];
@@ -136,6 +139,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           placeholder={config.search.placeholder}
           loading={loading}
           onInUseChange={onSearchInUseChange}
+          suggestions={searchSuggestions}
         />
       ) : null}
       {countable && (config.fields.length > 0 || config.sort) ? (

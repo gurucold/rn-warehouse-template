@@ -314,7 +314,6 @@ export const getAllGRNItems = async (params: GRNListParams = {}): Promise<GRNLis
     // Generate deduplication key for this request (PO9 fix)
     const dedupKey = generateRequestKey('getAllGRNItems', { ...rpcParams });
 
-    console.log('[GRN Service] RPC params:', JSON.stringify(rpcParams, null, 2));
     console.time('⏱️ [GRN Service] RPC call duration');
     const { data, error } = await deduplicatedRequest(dedupKey, async () => {
       return authenticatedClient.rpc('get_all_grn_items', rpcParams);

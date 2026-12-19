@@ -65,6 +65,72 @@ const SIMILAR_LIMIT = 5;
 // saves the call. The comparison of names itself is the server's alone.
 const HAS_LETTER = /\p{L}/u;
 
+/** A digit in any script the server reads (0-9, ૦-૯, ०-९): such a text is a GRN number, a vehicle or a rack (WH-652). */
+const HAS_DIGIT = /\p{Nd}/u;
+
+/** A customer or an item named by `search_grn_names` (WH-652). `detail` is the customer's city or the item's packing word. */
+export interface GrnSearchName {
+  kind: 'customer' | 'item';
+  id: string;
+  name: string;
+  detail: string | null;
+  /** The typed words, as typed, that a tap on this name takes out of the search. */
+  replaces: string[];
+  /** Suggest mode only: how the name was found. `similar` names have no bold. */
+  tier?: 'all_words' | 'last_word' | 'similar';
+}
+
+/** What `correct` mode answers. `typed` is the corrected word or words only; `correctedSearch` is the whole search as sent. */
+export type GrnSearchCorrection =
+  | { outcome: 'none' }
+  | { outcome: 'one'; typed: string; correctedSearch: string; names: GrnSearchName[] }
+  | { outcome: 'several'; typed: string; names: GrnSearchName[] };
+
+const NO_CORRECTION: GrnSearchCorrection = { outcome: 'none' };
+
+/** `utils.success_response` wraps the answer in `{ success, data }`; an answer without the wrapper is read as it is. */
+function unwrapData(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  const inner = record.data;
+  return inner && typeof inner === 'object' && !Array.isArray(inner) ? (inner as Record<string, unknown>) : record;
+}
+
+const TIERS = new Set(['all_words', 'last_word', 'similar']);
+
+/** The names of an answer, at most five; a name the app cannot read is left out. */
+function grnNames(value: unknown): GrnSearchName[] {
+  if (!Array.isArray(value)) return [];
+  const names: GrnSearchName[] = [];
+  for (const entry of value as unknown[]) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    if ((row.kind !== 'customer' && row.kind !== 'item') || typeof row.id !== 'string' || typeof row.name !== 'string') continue;
+    const replaces = Array.isArray(row.replaces) ? (row.replaces as unknown[]).filter((word): word is string => typeof word === 'string') : [];
+    names.push({
+      kind: row.kind,
+      id: row.id,
+      name: row.name,
+      detail: typeof row.detail === 'string' && row.detail.trim() !== '' ? row.detail : null,
+      replaces,
+      ...(typeof row.tier === 'string' && TIERS.has(row.tier) ? { tier: row.tier as GrnSearchName['tier'] } : null),
+    });
+  }
+  return names.slice(0, SIMILAR_LIMIT);
+}
+
+function grnCorrection(data: Record<string, unknown> | null): GrnSearchCorrection {
+  if (!data) return NO_CORRECTION;
+  const names = grnNames(data.names);
+  const typed = typeof data.typed === 'string' ? data.typed : '';
+  if (names.length === 0 || typed === '') return NO_CORRECTION;
+  if (data.outcome === 'one' && typeof data.corrected_search === 'string' && data.corrected_search.trim() !== '') {
+    return { outcome: 'one', typed, correctedSearch: data.corrected_search, names };
+  }
+  if (data.outcome === 'several') return { outcome: 'several', typed, names };
+  return NO_CORRECTION;
+}
+
 /** Offline by the app's one rule (src/config/netOffline.ts), read now: no wait for a server that cannot answer. */
 async function phoneIsOffline(): Promise<boolean> {
   try {
@@ -154,6 +220,54 @@ class SearchService {
       return results;
     } catch (error) {
       log.warn('searchSimilarCustomers failed', loggableError(error));
+      return [];
+    }
+  }
+
+  /**
+   * Close names for a GRN list search that found nothing (WH-652, `search_grn_names` in `correct` mode). Asked only after
+   * the exact search answered with no GRNs, only online and of a server that has it. Never throws: offline, an older
+   * server, a failure or a refusal all answer `none`, and the list shows today's "no match".
+   */
+  async correctGrnSearch(search: string): Promise<GrnSearchCorrection> {
+    if (!backendHasFeature('smartSearch') || !HAS_LETTER.test(search)) return NO_CORRECTION;
+    if (await phoneIsOffline()) return NO_CORRECTION;
+    try {
+      const client = await getAuthenticatedClient();
+      const answer = await client.rpc('search_grn_names', { p_search: search, p_mode: 'correct', p_limit: SIMILAR_LIMIT });
+      if (answer.error) throw answer.error;
+      const correction = grnCorrection(unwrapData(answer.data));
+      log.debug('correctGrnSearch', { outcome: correction.outcome, names: correction.outcome === 'none' ? 0 : correction.names.length });
+      return correction;
+    } catch (error) {
+      log.warn('correctGrnSearch failed', loggableError(error));
+      return NO_CORRECTION;
+    }
+  }
+
+  /**
+   * Customers and items to offer under the GRN list's search field while typing (WH-652, `search_grn_names` in `suggest`
+   * mode). None for a text with a digit, offline or of an older server. Names already in a filter are left out. Never
+   * throws: a failure or a refusal answers [].
+   */
+  async suggestGrnNames(search: string, exclude: { customerIds: string[]; itemIds: string[] }): Promise<GrnSearchName[]> {
+    if (!backendHasFeature('smartSearch') || search.trim().length < 2 || HAS_DIGIT.test(search)) return [];
+    if (await phoneIsOffline()) return [];
+    try {
+      const client = await getAuthenticatedClient();
+      const answer = await client.rpc('search_grn_names', {
+        p_search: search,
+        p_mode: 'suggest',
+        p_limit: SIMILAR_LIMIT,
+        p_exclude_customer_ids: exclude.customerIds.length > 0 ? exclude.customerIds : null,
+        p_exclude_item_ids: exclude.itemIds.length > 0 ? exclude.itemIds : null,
+      });
+      if (answer.error) throw answer.error;
+      const names = grnNames(unwrapData(answer.data)?.names);
+      log.debug('suggestGrnNames', { results: names.length });
+      return names;
+    } catch (error) {
+      log.warn('suggestGrnNames failed', loggableError(error));
       return [];
     }
   }

@@ -21,7 +21,7 @@ export const filters: Translation<typeof source> = {
   },
   list: {
     // Draft for the owner's wording review (GRN list review 2026-10-18).
-    grn: { title: 'આવક પાવતી ફિલ્ટર કરો', search: 'આવક નં., વેપારી, આઇટમ કે તારીખ' },
+    grn: { title: 'આવક પાવતી ફિલ્ટર કરો', search: 'આવક નં., વેપારી કે આઇટમ' },
     grnActivity: { search: 'આવક નં., વેપારી કે આઇટમ' },
     dispatch: { title: 'જાવક ફિલ્ટર કરો', search: 'જાવક શોધો' },
     invoice: { title: 'ઇન્વૉઇસ ફિલ્ટર કરો', search: 'ઇન્વૉઇસ શોધો' },
@@ -131,6 +131,15 @@ export const filters: Translation<typeof source> = {
     searchAgain: '{{text}} ફરીથી શોધો',
     minLength: 'શોધવા ઓછામાં ઓછા બે અક્ષર લખો.',
     tooManyWords: 'ફક્ત પહેલા આઠ શબ્દો શોધાય છે.',
+    smart: {
+      showing: '"{{search}}" મળ્યું નથી. {{name}} બતાવીએ છીએ.',
+      customerIn: 'વેપારી · {{city}}',
+      customer: 'વેપારી',
+      item: 'આઇટમ',
+      similarAnnounced: '"{{search}}" સાથે કોઈ આવક પાવતી મળતી નથી. {{count}} મળતાં આવતાં નામ.',
+      namesToChoose: { one: 'પસંદ કરવા માટે ૧ નામ', other: 'પસંદ કરવા માટે {{count}} નામ' },
+      nameHint: 'આ નામની આવક પાવતી બતાવે છે',
+    },
   },
   sheet: {
     sortBy: 'આ મુજબ સૉર્ટ કરો',

@@ -16,6 +16,7 @@ import { SEARCH_MIN_LENGTH, recentSearches, rememberSearch } from '../recentSear
 import { hasTooManyWords } from '../searchMatch';
 import { listRefreshAccessibility } from '@/components/lists/listRefreshAccessibility';
 import type { TextInputRef } from '@/types/nativeRefs';
+import type { SearchSuggestionsBinding } from './SmartSearchNames';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 /** The server reads at most this much of a search (search_terms, backend migrations 35 and 36). */
@@ -50,6 +51,12 @@ export interface ListSearchFieldProps {
    * `onInUseChange`. Pass a stable function.
    */
   onBlankChange?: (blank: boolean) => void;
+  /**
+   * Names to choose while typing (WH-652): the field tells the dropdown what is typed, its focus, and when the Search
+   * key or the clear button closes it; the screen draws the dropdown (`SearchSuggestionsOverlay`). Off unless a list
+   * asks for it; only the GRN list does.
+   */
+  suggestions?: SearchSuggestionsBinding;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -143,7 +150,7 @@ export function RecentSearchChips({ entries, onPick, centred = false }: RecentSe
   );
 }
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onBlankChange }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onBlankChange, suggestions }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
@@ -205,14 +212,17 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.field}>
+      <View style={styles.field} ref={suggestions?.fieldRef}>
         <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
         <TextInput
           ref={inputRef}
           style={styles.input}
           testID={testID}
           value={text}
-          onChangeText={setText}
+          onChangeText={next => {
+            setText(next);
+            suggestions?.onTyped(next);
+          }}
           placeholder={placeholder}
           placeholderTextColor={t.text.placeholder}
           accessibilityLabel={accessibilityLabel}
@@ -222,12 +232,18 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
           autoCapitalize="none"
           maxLength={SEARCH_MAX_LENGTH}
           autoCorrect={false}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            suggestions?.onFocusChange(true);
+          }}
           onBlur={() => {
             setFocused(false);
+            suggestions?.onFocusChange(false);
             rememberSearch(listKey, committed.current);
           }}
           onSubmitEditing={() => {
+            // The Search key chooses no name: the dropdown closes and the list searches the text.
+            suggestions?.close();
             commit(text);
             rememberSearch(listKey, text);
           }}
@@ -241,6 +257,7 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
             style={styles.trailing}
             onPress={() => {
               setText('');
+              suggestions?.close();
               commit('');
               // Cleared means done with the field: put the keyboard away (the list is behind it).
               Keyboard.dismiss();

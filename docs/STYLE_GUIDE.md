@@ -1343,6 +1343,7 @@ Every list with filters uses the parts in `src/features/filters` and one configu
 - When nothing matches, the empty state names the search text and offers "Clear search and filters".
 - When nothing matches, GRN's Select sender and Select customer offer "Add new customer" to those who may add one, staff included; the new customer is then chosen (owner, 2026-12-19).
 - When a customer picker finds no match, it lists up to five customers with similar names under "Similar names". None is chosen by itself, and a number search never gets them (owner, 2026-12-19).
+- The GRN list searches GRN number, customer and item, not dates. When nothing matches, the server looks for close names: one clear match is shown with a line that says so; several are offered to tap. While typing, up to five customers and items show in a dropdown under the field; a tap puts one in the filter (owner, 2026-12-19).
 
 ### 14.7 Master–detail on tablets
 

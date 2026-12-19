@@ -2,6 +2,8 @@
 
 ## Unreleased — each item's own packaging word, as entered (needs backend migration 144)
 
+- **GRN list smart search (WH-652, needs backend migration 283 `smart_search`).** The GRN search reads "GRN no., customer or item"; a typed date is ordinary text (dates only through the Date filter). When the exact search finds nothing, the server looks for close customer and item names: one clear match shows its GRNs under "No match for \"...\". Showing ...", several are offered under "Similar names" to tap into the Customer or Item filter. While typing, up to five customers and items show in a dropdown under the field; a tap puts one in its filter. Online only; an older server shows today's search without dates. The search text is no longer written to the log. Gujarati is a draft.
+
 - **Staff can add a customer from a new GRN (WH-643, needs backend migration 280 for staff).** "Add new customer" in Select sender and Select customer shows for staff too. Staff still cannot open a customer's page, so a customer found to exist already has no "Open customer" button for them. An older server shows staff no button. Gujarati is a draft.
 
 - **Locally backport `css-what@8.1.0` security fixes into `css-what@6.2.2` (WH-586).** Repaired `GHSA-4x64-245j-54h4` (CSS delimiter rejection in `parse` and escaping in `stringify`), `GHSA-2xp8-p559-r942` (iterative stack in `parseSelector`), and `GHSA-9j36-46c5-8qff` (iterative stack in `stringify`) across both `lib/commonjs` and `lib/es` via `scripts/security-backports.json`, with `acceptedAdvisories` entries in `scripts/audit-dependencies.mjs` reviewed by `2027-02-13`. No app code changed.

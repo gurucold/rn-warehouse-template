@@ -20,7 +20,7 @@ export const filters = {
   // Page titles and search placeholders, per list
   list: {
     // Says what it finds; it must fit the field on one line (docs/I18N.md).
-    grn: { title: 'Filter GRNs', search: 'GRN no., customer, item or date' },
+    grn: { title: 'Filter GRNs', search: 'GRN no., customer or item' },
     grnActivity: { search: 'GRN no., customer or item' },
     dispatch: { title: 'Filter dispatches', search: 'Search dispatches' },
     invoice: { title: 'Filter invoices', search: 'Search invoices' },
@@ -132,6 +132,16 @@ export const filters = {
     searchAgain: 'Search again for {{text}}',
     minLength: 'Type at least two letters to search.',
     tooManyWords: 'Only the first eight words are searched.',
+    /** The GRN list's smart search (WH-652, design smart-search-grn-list.md). */
+    smart: {
+      showing: 'No match for "{{search}}". Showing {{name}}.',
+      customerIn: 'Customer · {{city}}',
+      customer: 'Customer',
+      item: 'Item',
+      similarAnnounced: 'No GRNs match "{{search}}". {{count}} similar names.',
+      namesToChoose: { one: '1 name to choose', other: '{{count}} names to choose from' },
+      nameHint: 'Shows the GRNs of this name',
+    },
   },
   sheet: {
     sortBy: 'Sort by',

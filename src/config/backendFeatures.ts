@@ -95,6 +95,8 @@ export const INTRODUCED_BY_MIGRATION = {
   staffAddCustomer: 280,
   /** `search_similar_customers`: up to five customers with similar names when a customer picker finds no match (WH-647; topic "similar customer names"). */
   similarCustomerNames: 281,
+  /** `search_grn_names`: close names when the GRN list's search finds nothing, and the names offered while typing (WH-652; topic "smart_search"). */
+  smartSearch: 283,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

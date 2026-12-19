@@ -6,6 +6,7 @@
  * field changes the request, so a field cannot be shown and then ignored.
  */
 import { getAllGRNItems, getAssignedCustomerGRNItems, withReceiptPages, type GRNFilters, type GRNListParams } from '@/services/grn-service';
+import { searchService } from '@/services/search-service';
 import { t } from '@/i18n';
 import { resolveDateRange } from '../datePresets';
 import { currentSort, readSearch } from '../filterModel';
@@ -39,13 +40,19 @@ export function grnLinesHidden(request: Pick<GrnListRequest, 'p_filters'>): bool
   );
 }
 
+/** The same request with the search the server corrected it to (WH-652): paging, refresh and the count use it. */
+export function withCorrectedSearch<T extends Pick<GRNListParams, 'p_filters'>>(request: T, correctedSearch: string): T {
+  return { ...request, p_filters: { ...request.p_filters, search: correctedSearch } };
+}
+
 export const GRN_FILTERS: FilterListConfig<GrnListRequest> = {
   listKey: 'grn-list',
   // Labels are getters so they follow the app's language (see FieldBase in ../types).
   get title() { return t('filters.list.grn.title'); },
   // Counted in receipts (backend migration 98): "Show 9 GRNs".
   noun: ['grn', 'grns'],
-  search: { get placeholder() { return t('filters.list.grn.search'); }, dates: true, range: 'document', dateField: 'date', rangeField: 'numberRange' },
+  // GRN number, customer and item; a typed date is ordinary text, dates only through the Date filter (WH-652).
+  search: { get placeholder() { return t('filters.list.grn.search'); }, dates: false, range: 'document', rangeField: 'numberRange' },
   sort: {
     options: [
       { field: 'gr_no', get label() { return t('common.grnNumber'); }, get chipLabel() { return t('filters.sort.grnNumberChip'); }, kind: 'number' },
@@ -144,7 +151,7 @@ export const GRN_FILTERS: FilterListConfig<GrnListRequest> = {
     if (search.text) filters.search = search.text;
 
     const dates = values.date ? resolveDateRange(values.date as DateRangeValue, today) : search.date ?? {};
-    const active = currentSort(GRN_FILTERS, sort) ?? GRN_FILTERS.sort!.default;
+    const active = currentSort(GRN_FILTERS, sort) ?? GRN_FILTERS.sort?.default ?? { field: 'gr_no', order: 'desc' as const };
     const request: GrnListRequest = {
       p_sort_by: active.field as GRNListParams['p_sort_by'],
       p_sort_order: active.order,
@@ -157,12 +164,20 @@ export const GRN_FILTERS: FilterListConfig<GrnListRequest> = {
 
   async fetchCount(request, ctx) {
     const params = withReceiptPages({ ...request, p_limit: 1, p_offset: 0 });
-    const response = ctx.isWarehouseRole
-      ? await getAllGRNItems(params)
-      : await getAssignedCustomerGRNItems(ctx.assignedCustomers.map(customer => customer.id), params);
-    if (!response.success) throw new Error(response.message || 'Count failed');
-    // A facility without migration 98 counts lines, not GRNs: no number then, and the button reads "Show results".
-    if (response.data.pagination.unit !== 'receipt') throw new Error('Count of GRNs not available');
-    return response.data.pagination.total_count;
+    const count = async (asked: GRNListParams): Promise<number> => {
+      const response = ctx.isWarehouseRole
+        ? await getAllGRNItems(asked)
+        : await getAssignedCustomerGRNItems(ctx.assignedCustomers.map(customer => customer.id), asked);
+      if (!response.success) throw new Error(response.message || 'Count failed');
+      // A facility without migration 98 counts lines, not GRNs: no number then, and the button reads "Show results".
+      if (response.data.pagination.unit !== 'receipt') throw new Error('Count of GRNs not available');
+      return response.data.pagination.total_count;
+    };
+    const exact = await count(params);
+    // Nothing found: the count is that of the one clear match, as the list shows it (WH-652).
+    const search = request.p_filters?.search;
+    if (exact > 0 || !search) return exact;
+    const correction = await searchService.correctGrnSearch(search);
+    return correction.outcome === 'one' ? count(withCorrectedSearch(params, correction.correctedSearch)) : exact;
   },
 };

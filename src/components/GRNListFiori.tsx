@@ -10,7 +10,7 @@
  */
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo } from 'react';
-import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
   type FlattenedItem,
@@ -90,7 +90,11 @@ import type { IconName } from '@/types/icon.types';
 
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
-import { grnLinesHidden } from '@/features/filters/configs/grn';
+import { grnLinesHidden, withCorrectedSearch, type GrnListRequest } from '@/features/filters/configs/grn';
+import { ids } from '@/features/filters/configs/shared';
+import { valuesWithName } from '@/features/filters/smartSearch';
+import { SearchSuggestionsOverlay, SimilarNamesBlock, useSearchSuggestions } from '@/features/filters/components/SmartSearchNames';
+import { searchService, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
@@ -1057,6 +1061,27 @@ const ITEM_LINES_SKELETON_ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 // ============================================================================
 // MAIN COMPONENT
 // ============================================================================
+/**
+ * What the smart search added to the rows on screen (WH-652): the one clear match the list shows in place of an empty
+ * exact answer, or the close names offered instead of "no match". Kept with the request it answered.
+ */
+interface SmartAnswer {
+  requestKey: string;
+  correction?: Extract<GrnSearchCorrection, { outcome: 'one' }>;
+  similar?: GrnSearchName[];
+}
+
+/** An exact answer with no GRNs from the server or the phone copy: the moment to look for close names (WH-652). */
+const exactAnswerEmpty = (result: GRNListResponse): boolean =>
+  result.success && !result.fromCache && !result.copyRestart && !result.invoiceFilterWaiting && (result.data?.items.length ?? 0) === 0;
+
+/** The request as the rows on screen answer it: with the corrected search when they are a one clear match. */
+function shownSearchOf(shown: SmartAnswer | null, asked: GrnListRequest): GrnListRequest {
+  return shown?.correction && shown.requestKey === JSON.stringify(asked)
+    ? withCorrectedSearch(asked, shown.correction.correctedSearch)
+    : asked;
+}
+
 /** Loads a page of the list (`fetchGRNItems` in GRNListFiori). */
 type FetchGRNItems = (offset?: number, append?: boolean, keepPlace?: boolean) => Promise<void>;
 
@@ -1103,7 +1128,38 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const { request, sort } = filters;
   const sortedByNumber = sort?.field === 'gr_no';
   const linesHidden = useMemo(() => grnLinesHidden(request), [request]);
-  const words = useMemo(() => searchWords(readSearch(GRN_FILTERS, filters.values).text), [filters.values]);
+  // The smart search's part in the rows on screen (WH-652); `shownSmart` is the same for loading more and re-reads.
+  const [smart, setSmart] = useState<SmartAnswer | null>(null);
+  const shownSmart = useRef<SmartAnswer | null>(null);
+  const correctedSearch = smart?.correction?.correctedSearch;
+
+  // A corrected search is bold as the server sent it ("hari Potatoes").
+  const words = useMemo(
+    () => searchWords(correctedSearch ?? readSearch(GRN_FILTERS, filters.values).text),
+    [filters.values, correctedSearch]
+  );
+  // A tap on a name puts it in its filter, in place of what that filter held, and takes out the typed words it answered.
+  const { values: filterValues, apply: applyListValues } = filters;
+  const pickName = useCallback(
+    (name: GrnSearchName, text: string) => applyListValues(valuesWithName(filterValues, text, name)),
+    [applyListValues, filterValues]
+  );
+  // Names while typing (design 2.1): from the server's lookup only, for every role; a name already in its filter is not offered.
+  const loadNames = useCallback(
+    (text: string) => searchService.suggestGrnNames(text, { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) }),
+    [filterValues]
+  );
+  const suggestions = useSearchSuggestions({ load: loadNames, onPick: pickName });
+  // One clear match: a line above the list says what was typed and what is shown; spoken once, politely.
+  const correctionLine = smart?.correction
+    ? translate('filters.search.smart.showing', {
+        search: smart.correction.typed,
+        name: smart.correction.names.map(name => name.name).join(', '),
+      })
+    : null;
+  useEffect(() => {
+    if (correctionLine) AccessibilityInfo.announceForAccessibilityWithOptions(correctionLine, { queue: true });
+  }, [correctionLine]);
   // Offline the phone holds no invoices (WH-381, Design 2.10a): a warehouse role's Invoicing filter waits for the connection.
   const invoiceFilterWaits = useNeedsConnection() && !isCustomerAccount && request.p_filters?.invoiced !== undefined;
   const listRef = useRef<FlashListRef<FlattenedItem<GRNGroupData>>>(null);
@@ -1172,6 +1228,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       setData(null);
       setCurrentOffset(0);
       shownRequest.current = null;
+      shownSmart.current = null;
+      setSmart(null);
       setLoadError(true);
     }
   }, []);
@@ -1206,7 +1264,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     if (noLinkedCustomer) return;
     const asked = latestRequest.current;
     const offset = loadedCount.current;
-    const params = withReceiptPages({ ...request, p_limit: Math.max(PAGE_SIZE, offset), p_offset: 0 });
+    const params = withReceiptPages({ ...shownSearchOf(shownSmart.current, request), p_limit: Math.max(PAGE_SIZE, offset), p_offset: 0 });
     // The same scope as the load it repeats: a customer account reads its own customers' GRNs, never the staff-only
     // all-GRNs read (WH-561).
     const result = await getGRNListPage(params, isCustomerAccount ? assignedCustomerIds : null);
@@ -1276,9 +1334,31 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       const limit = keepPlace
         ? Math.max(PAGE_SIZE, loadedCount.current)
         : offset === 0 || pageUnit.current === 'receipt' ? PAGE_SIZE : LINE_PAGE_SIZE;
-      const params = withReceiptPages({ ...request, p_limit: limit, p_offset: offset });
-      const result = await getGRNListPage(params, isCustomerAccount ? assignedCustomerIds : null);
+      // More rows of a corrected search come from the corrected search; a new first page asks the exact search first.
+      const params = withReceiptPages({ ...(append ? shownSearchOf(shownSmart.current, request) : request), p_limit: limit, p_offset: offset });
+      const scope = isCustomerAccount ? assignedCustomerIds : null;
+      let result = await getGRNListPage(params, scope);
       if (requestId !== latestRequest.current) return;
+
+      // The exact search found nothing: the server looks for close names (WH-652). One clear match shows its GRNs;
+      // several are offered to tap; none, a failure or no GRNs of the match is today's "no match". Loading stays on
+      // until this is known, so "no match" never flashes first.
+      let smartAnswer: SmartAnswer | null = null;
+      const searched = request.p_filters?.search;
+      if (!append && searched && exactAnswerEmpty(result)) {
+        const correction = await searchService.correctGrnSearch(searched);
+        if (requestId !== latestRequest.current) return;
+        if (correction.outcome === 'one') {
+          const corrected = await getGRNListPage(withCorrectedSearch(params, correction.correctedSearch), scope);
+          if (requestId !== latestRequest.current) return;
+          if (corrected.success && !corrected.fromCache && !corrected.copyRestart && !corrected.invoiceFilterWaiting && (corrected.data?.items.length ?? 0) > 0) {
+            result = corrected;
+            smartAnswer = { requestKey, correction };
+          }
+        } else if (correction.outcome === 'several') {
+          smartAnswer = { requestKey, similar: correction.names };
+        }
+      }
 
       // The next page would come from somewhere else than the first (phone copy or server): drop the pages and ask
       // for the first again, with no error (WH-299, one source per screen).
@@ -1324,6 +1404,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           setCurrentOffset(prev => prev + advance);
         } else {
           setData(result.data);
+          shownSmart.current = smartAnswer;
+          setSmart(smartAnswer);
           setAnsweredCustomers(request.p_filters?.customer_ids?.length ?? 0);
           setCurrentOffset(advance);
           setLoadError(false);
@@ -1664,6 +1746,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     () => (
       <>
         {offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="grn-last-updated" /> : null}
+        {/* One clear match of a misspelled search (WH-652): before "only matching items" when both show. */}
+        {correctionLine ? <Text style={styles.itemLinesNote} testID="grn-smart-search-line">{correctionLine}</Text> : null}
         {/* The one-line view says once, above its lines, that only the matching items show (WH-650). */}
         {linesShown && linesHidden ? (
           <Text style={styles.itemLinesNote} testID="grn-item-lines-filtered-note">{translate('lists.grn.filteredNote')}</Text>
@@ -1671,7 +1755,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         {linesShown ? <ItemLinesHeading fit={linesFit} styles={styles} /> : null}
       </>
     ),
-    [offlineUpdatedAt, linesShown, linesHidden, linesFit, styles]
+    [offlineUpdatedAt, correctionLine, linesShown, linesHidden, linesFit, styles]
   );
 
   // While the Invoicing filter waits there are no rows to show, whatever was loaded before.
@@ -1711,6 +1795,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       busy={reloading}
       expand={{ ...expandLook, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
       onSearchInUseChange={scrollAway.onSearchInUseChange}
+      searchSuggestions={suggestions.binding}
     >
       {subHeader}
     </FilteredListHeader>
@@ -1791,6 +1876,10 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         onRetry={handleRetry}
       />
     );
+  } else if (smart?.similar && smart.similar.length > 0 && smart.requestKey === requestKey && filters.search.trim()) {
+    // Several close names: offered to tap in place of the centred "no match" (WH-652).
+    const search = filters.search.trim();
+    content = <SimilarNamesBlock search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
   } else {
     content = (
       <ListEmptyState
@@ -1837,6 +1926,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       {canCreateGRN && (
         <Fab label={translate('lists.grn.create')} onPress={handleCreateGRN} />
       )}
+
+      {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
+      <SearchSuggestionsOverlay dropdown={suggestions.dropdown} onPick={suggestions.pick} onDismiss={suggestions.dismiss} />
 
       {/* Print dialog */}
       <PrintRangeDialog
