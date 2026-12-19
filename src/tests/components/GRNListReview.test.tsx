@@ -191,6 +191,17 @@ describe('actions by role', () => {
     jest.mocked(getAssignedCustomerGRNItems).mockResolvedValue(answer(receipt(1)) as never);
     await renderList();
 
+    // A customer account starts at one line per item (WH-650): nothing to swipe and no Print or Edit there either.
+    present('grn-item-lines-g1');
+    absent('grn-card-g1');
+    expect(swipeableCount()).toBe(0);
+    const lineActions = host('grn-item-line-g1-line-0').props.accessibilityActions as { name: string }[];
+    expect(lineActions.map((action) => action.name)).toEqual(['openGrn', 'viewDispatches', 'toggleLine']);
+    expect(allTexts()).not.toContain('Edit');
+    // The cards are the header button's third step.
+    await act(async () => header().props.expand.onToggle());
+    await act(async () => header().props.expand.onToggle());
+
     expect(swipeableOf(1)).toBeNull();
     expect(swipeableCount()).toBe(0);
     expect(card(1)?.props.accessibilityActions).toBeUndefined();
@@ -479,6 +490,14 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
     mockFilters = { ...mockFilters, request: { ...mockFilters.request, p_filters: { customer_ids: ['customer-fictional-1'], gr_no_from: 'RV1' } } };
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1, 3)) as never);
     await renderList();
+
+    // With a customer in the filter the list starts at one line per item (WH-650): every line, and no note.
+    expect([0, 1, 2].map((n) => screen.queryByTestId(`grn-item-line-g1-line-${n}`) !== null)).toEqual([true, true, true]);
+    absent('grn-item-lines-filtered-note');
+    // Its third step is the cards, open; closed by hand they read as before.
+    await act(async () => header().props.expand.onToggle());
+    await act(async () => header().props.expand.onToggle());
+    await press(toggle(1));
 
     expect(toggleParts(1)).toEqual(['Show items', '3']);
     expect(allTexts()).not.toContain('3 items');
