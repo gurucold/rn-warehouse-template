@@ -76,8 +76,6 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   dropdownHeading: { paddingHorizontal: space.lg },
   groupLine: { height: StyleSheet.hairlineWidth, backgroundColor: t.border.separator },
-  // Development builds, temporary (WH-652): the last lookup's timings, readable in a screenshot.
-  devTiming: { ...typography.caption1, color: t.text.secondary, paddingHorizontal: space.lg, paddingVertical: space.xs },
 });
 type Styles = ReturnType<typeof makeStyles>;
 
@@ -233,10 +231,6 @@ export interface SearchDropdown {
   /** Development builds only; null otherwise. */
   marks: LookupMarks | null;
 }
-
-/** Development builds, temporary (WH-652): durations in ms and counts, never a name or the text; not translated. */
-const devTimingLine = (timing: SuggestTiming): string =>
-  `pause ${timing.pauseMs} client ${timing.clientMs ?? '-'} call ${timing.callMs ?? '-'} place ${timing.placeMs} draw ${timing.drawMs} total ${timing.totalMs} ms | ${timing.names} names, ${timing.dropped} dropped`;
 
 /** The dropdown asks this long after the last letter (design 2.1); the list's own search waits longer. */
 export const SUGGEST_PAUSE_MS = 150;
@@ -398,7 +392,6 @@ function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggest
 
   // Development builds: each lookup's parts, once, when its names are on screen.
   const reported = useRef<LookupMarks | null>(null);
-  const [devTiming, setDevTiming] = useState<SuggestTiming | null>(null);
   const marks = dropdown && area ? dropdown.marks : null;
   useEffect(() => {
     if (!__DEV__ || !marks || !dropdown || reported.current === marks) return;
@@ -415,7 +408,6 @@ function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggest
       dropped: marks.dropped,
     };
     log.debug('suggest timing', timing);
-    setDevTiming(timing);
   }, [marks, dropdown]);
 
   const groups = useMemo(() => {
@@ -462,7 +454,6 @@ function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggest
                 <NameRow key={`w:${name.kind}:${name.id}`} name={name} words={groups.words} onPress={onPick} styles={styles} inDropdown />
               ))}
             </ScrollView>
-            {__DEV__ && devTiming ? <Text style={styles.devTiming} testID="search-suggestions-dev-timing">{devTimingLine(devTiming)}</Text> : null}
           </View>
         </>
       ) : null}
