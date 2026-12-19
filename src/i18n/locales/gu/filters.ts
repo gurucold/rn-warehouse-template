@@ -116,6 +116,8 @@ export const filters: Translation<typeof source> = {
       grn: 'બધી આવક પાવતીની આઇટમની વિગતો ખોલો',
       dispatch: 'બધી જાવકની આઇટમની વિગતો ખોલો',
     },
+    showGrnCards: 'આવક પાવતી કાર્ડમાં બતાવો',
+    showItemLines: 'દરેક આઇટમ એક લીટીમાં બતાવો',
     collapseAll: {
       grn: 'બધી આવક પાવતીની વિગતો બંધ કરો',
       dispatch: 'બધી જાવકની વિગતો બંધ કરો',

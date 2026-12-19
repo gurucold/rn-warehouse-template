@@ -68,20 +68,25 @@ import { LineViewButton } from '@/components/table/LineViewButton';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
+  LAST_COLUMN_SHARE,
   lastColumnAlone,
   makeTableStyles,
   nb,
   nestedRowWidth,
   numberColumnWidth,
+  rowWidth,
+  TABLE_OUTLINE,
   useTableLayout,
   type TableLayout,
 } from '@/components/common/DetailTable';
+import { SkeletonBox } from '@/components/skeletons/SkeletonBox';
 import { createLogger } from '@/utils/logger';
 import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
 import { animateExpand } from '@/utils/layoutMotion';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, singleLineText, space } from '@/theme/tokens';
+import { iconSize, singleLineText, space, typography } from '@/theme/tokens';
+import type { IconName } from '@/types/icon.types';
 
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
@@ -89,7 +94,13 @@ import { grnLinesHidden } from '@/features/filters/configs/grn';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
-import { NEXT_EXPAND_STEP, type ListExpandStep } from '@/features/filters/listExpandStep';
+import {
+  FIRST_ITEM_LINES_STEP,
+  ITEM_LINES_STEPS,
+  NEXT_EXPAND_STEP,
+  type ItemLinesStep,
+  type ListExpandStep,
+} from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
@@ -158,12 +169,22 @@ interface GRNGroupData {
 /**
  * Which cells are open: every cell, or none (the header button's step), apart from the ones the user flipped. Kept
  * by the list, not by each cell, because FlashList reuses a cell's component for another GRN as the list scrolls.
+ * `view`: the cards (WH-649's three steps), or one line per item for a customer account or while the Customer filter
+ * is set (WH-650), whose last step is the cards open with their items.
  */
-interface OpenState {
-  step: ListExpandStep;
-  flipped: ReadonlySet<string>;
-}
-const isOpen = (open: OpenState, grnId: string) => (open.step !== 'closed') !== open.flipped.has(grnId);
+type OpenState =
+  | { view: 'cards'; step: ListExpandStep; flipped: ReadonlySet<string> }
+  | { view: 'lines'; step: ItemLinesStep; flipped: ReadonlySet<string> };
+type ListView = OpenState['view'];
+/** Where a view starts: the cards closed, or one line per item. */
+const startOf = (view: ListView): OpenState =>
+  view === 'lines' ? { view, step: FIRST_ITEM_LINES_STEP, flipped: new Set() } : { view, step: 'closed', flipped: new Set() };
+const cardsOpen = (open: OpenState) => (open.view === 'lines' ? open.step === 'cards' : open.step !== 'closed');
+const isOpen = (open: OpenState, grnId: string) => cardsOpen(open) !== open.flipped.has(grnId);
+/** The one-line view in one of its line steps (not its card step). */
+const showsLines = (open: OpenState) => open.view === 'lines' && open.step !== 'cards';
+/** Every item shows its details, unless flipped by hand. */
+const allDetailsOpen = (open: OpenState) => (open.view === 'lines' ? open.step === 'lineDetails' : open.step === 'details');
 /** What a closed card is given for its open lines, so a line opening draws only the open cards again. */
 const NO_LINES: ReadonlySet<string> = new Set();
 
@@ -344,7 +365,7 @@ const GRNLinesTable = memo<{
     [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, linked]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
-  const grid = useAppTable({ data: items, columns, getRowId: (item, index) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`) });
+  const grid = useAppTable({ data: items, columns, getRowId: (item, index) => lineRowId(item, index) });
 
   return (
     <DataTable
@@ -742,6 +763,295 @@ const GRNCardFiori = memo<GRNCardProps>(({
 GRNCardFiori.displayName = 'GRNCardFiori';
 
 // ============================================================================
+// ONE LINE PER ITEM (WH-650): a customer account, or the Customer filter set
+// ============================================================================
+/** The widths and the stacking of the one-line view's columns: the same for every GRN in view, so they line up. */
+interface ItemLinesFit {
+  grnWidth: number;
+  bagsWidth: number;
+  kgWidth: number;
+  /** The stock pill's column: as wide as the widest pill in view (at least 9,999's). */
+  stockWidth: number;
+  /** From font scale 1.5 the GRN number has a line of its own above the item. */
+  grnAbove: boolean;
+  kgUnder: boolean;
+  bagsUnder: boolean;
+  stockUnder: boolean;
+  /** Some line has a chevron: every line keeps its place. */
+  reservesChevron: boolean;
+}
+
+/** The GRN column's text: the number, 0-9, or a dash for a receipt with none. */
+const grnNumberText = (grNo: string) => (grNo.trim() ? formatIdentifier(grNo) : '—');
+
+/**
+ * The columns of the one-line view, GRN | Item | Received | Kg each | Stock, sized as the open card's table sizes its
+ * own, over every GRN in view. When they would crowd the item (or from font scale 1.5) Kg each goes under it first,
+ * then Received, then Stock, as on the card.
+ */
+function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[]): ItemLinesFit {
+  const items = groups.flatMap(group => group.items);
+  const grnAbove = screen.stacked;
+  const grnWidth = Math.max(numberColumnWidth(screen, 0, [], groups.map(group => grnNumberText(group.grNo))), iconSize.lg);
+  const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
+  const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
+  // The pill's text (semibold, the card's size), its padding and its border on both sides.
+  const pillText = numberColumnWidth(
+    screen,
+    0,
+    [],
+    [formatNumber(STOCK_PILL_SIZING_NUMBER), ...items.map(item => formatNumber(item.stock || 0))],
+    typography.headline.fontSize
+  );
+  const stockWidth = Math.max(pillText + 2 * space.sm + 2 * TABLE_OUTLINE, iconSize.lg);
+  const row = rowWidth(screen);
+  const lead = grnAbove ? [] : [grnWidth + space.xs];
+  const kgUnder = screen.stacked || crowded(row, [...lead, bagsWidth + space.xs, kgWidth + space.xs, stockWidth], 0, screen.scale);
+  const bagsUnder = kgUnder && crowded(row, [...lead, bagsWidth + space.xs, stockWidth], 0, screen.scale);
+  const stockUnder = bagsUnder && (crowded(row, [...lead, stockWidth], 0, screen.scale) || stockWidth > row * LAST_COLUMN_SHARE);
+  const reservesChevron = items.some(item => hasDetails(item) || Boolean(item.grn_item_id));
+  return { grnWidth, bagsWidth, kgWidth, stockWidth, grnAbove, kgUnder, bagsUnder, stockUnder, reservesChevron };
+}
+
+/** A line's row id, as the open card's table names it, so a line opened by hand is the same line in both. */
+const lineRowId = (item: GRNItem, index: number) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`);
+
+/** The one heading row at the top of the one-line view: icons, each read by its column's name. */
+const ItemLinesHeading = memo<{ fit: ItemLinesFit; styles: GRNListStyles }>(({ fit, styles }) => {
+  const t = useTokens();
+  // 'grow': the item's column; 'auto': the stock's heading alone at the row's end when the pill goes under the item.
+  const heading = (id: string, icon: IconName, label: string, width: number | 'grow' | 'auto') => (
+    <View
+      key={id}
+      accessible
+      accessibilityLabel={label}
+      style={width === 'grow' ? styles.itemLineGrow : width === 'auto' ? styles.itemLinesHeadingNumber : [styles.itemLinesHeadingNumber, { width }]}
+      testID={`grn-item-lines-heading-${id}`}
+    >
+      <Icon name={icon} size={iconSize.lg} color={t.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
+    </View>
+  );
+  return (
+    <View style={styles.itemLinesHeading} testID="grn-item-lines-heading">
+      {fit.grnAbove ? null : (
+        <View key="grn" accessible accessibilityLabel={translate('common.grn')} style={{ width: fit.grnWidth + space.xs }} testID="grn-item-lines-heading-grn">
+          <Icon name="receipt-text-outline" size={iconSize.lg} color={t.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
+        </View>
+      )}
+      {heading('item', 'package-variant-closed', translate('common.item'), 'grow')}
+      {fit.bagsUnder ? null : heading('received', 'package-down', translate('grn.stock.received'), fit.bagsWidth + space.xs)}
+      {fit.kgUnder ? null : heading('kgEach', 'weight-kilogram', translate('lists.card.colKgEach'), fit.kgWidth + space.xs)}
+      {heading('stock', 'warehouse', translate('common.stock'), fit.stockUnder ? 'auto' : fit.stockWidth)}
+    </View>
+  );
+});
+
+ItemLinesHeading.displayName = 'ItemLinesHeading';
+
+/** A line's stock: the number in the level-coloured pill of the GRN card, every pill as wide as 9,999 needs. */
+const ItemStockPill: React.FC<{ item: GRNItem; styles: GRNListStyles }> = ({ item, styles }) => {
+  const t = useTokens();
+  const level = getStockValueLevel(item.stock || 0, item.qty || 0);
+  const colors = getStatusColors(level, t);
+  return (
+    // The line's own label says the stock and its level, so the pill adds no stop for a screen reader.
+    <View
+      style={[styles.stockPill, { backgroundColor: t.status[level].background, borderColor: colors.border }]}
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      <Text style={[styles.stockPillText, { color: t.status[level].text }]} {...singleLineText()}>
+        {formatNumber(item.stock || 0)}
+      </Text>
+      <Text style={[styles.stockPillText, styles.stockPillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
+        {formatNumber(STOCK_PILL_SIZING_NUMBER)}
+      </Text>
+    </View>
+  );
+};
+
+interface GRNItemLinesProps {
+  group: GRNGroupData;
+  fit: ItemLinesFit;
+  /** Lower-cased search words to show in bold. */
+  words: string[];
+  /** More than one customer in view: the customer's name above the GRN. */
+  showCustomer: boolean;
+  /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
+  openLines: ReadonlySet<string>;
+  /** Every line shows its details, unless flipped by hand. */
+  allLinesOpen: boolean;
+  onToggleLine: (lineKey: string) => void;
+  onOpen: (group: GRNGroupData) => void;
+  styles: GRNListStyles;
+}
+
+/**
+ * One GRN in the one-line view: a line per item, the GRN number on the first. The number opens the GRN; the rest of a
+ * line opens or closes the item's details (the open card's, with the button to the item's dispatches). Each line is
+ * one stop for a screen reader, with its GRN number, and offers Open GRN and View dispatches as actions.
+ */
+const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, openLines, allLinesOpen, onToggleLine, onOpen, styles }) => {
+  const t = useTokens();
+  const table = useThemedStyles(makeTableStyles);
+  // A GRN not sent yet has no dispatches to open: its lines have no button.
+  const newDocument = useNewDocumentActions('grn', group.grnId);
+  const linkGrnId = newDocument.isNew ? undefined : group.grnId;
+  const linked = linkGrnId !== undefined;
+  // A change of this receipt or of one of its lots that this phone has not sent: its note under the last line.
+  const overlay = useUnsentOverlay();
+  const unsentMarker = overlay.marker('grn', group.grnId) ?? group.items.map(item => overlay.marker('lot', String(item.grn_item_id))).find(marker => marker !== null) ?? null;
+  const number = grnNumberText(group.grNo);
+  const openLabel = translate('dispatch.details.table.openGrnAction', { number });
+  const title = grnTitle(group.grNo);
+  const lastIndex = group.items.length - 1;
+
+  const grnLink = (
+    <Pressable
+      onPress={() => onOpen(group)}
+      style={({ pressed }) => [styles.itemLineGrnLink, pressed && styles.itemLineGrnLinkPressed]}
+      accessibilityRole="button"
+      accessibilityLabel={openLabel}
+      testID={`grn-item-lines-open-${group.grnId}`}
+    >
+      <HighlightedText style={table.link} text={number} words={words} numberOfLines={1} />
+    </Pressable>
+  );
+
+  return (
+    <View style={styles.itemLinesGrn} testID={`grn-item-lines-${group.grnId}`}>
+      {showCustomer ? (
+        <HighlightedText style={styles.itemLinesCustomer} text={group.customerName ?? ''} words={words} testID={`grn-item-lines-customer-${group.grnId}`} />
+      ) : null}
+      {group.items.map((item, index) => {
+        const rowId = lineRowId(item, index);
+        const opens = lineOpens(item, linked);
+        const open = isDetailsOpen(item, words, openLines.has(rowId), opens, allLinesOpen);
+        const first = index === 0;
+        const lineId = item.grn_item_id;
+        const openDispatches = linkGrnId && lineId ? () => openDispatchesOfLine(linkGrnId, lineId) : undefined;
+        const toggle = () => onToggleLine(rowId);
+        const status = stockStatusFor(item.stock, item.qty);
+        const weight = fit.kgUnder ? formatWeightEach(kgEachOf(item)) : null;
+        const somethingUnder = fit.kgUnder || fit.bagsUnder || fit.stockUnder;
+        const actions = [
+          { name: 'openGrn', label: openLabel },
+          openDispatches ? { name: 'viewDispatches', label: translate('grn.detailsTable.viewDispatches') } : null,
+          opens ? { name: 'toggleLine', label: translate(open ? 'common.showLess' : 'common.showMore') } : null,
+        ].filter((action): action is { name: string; label: string } => action !== null);
+        const runAction = (name: string) => {
+          if (name === 'openGrn') onOpen(group);
+          else if (name === 'viewDispatches') openDispatches?.();
+          else if (name === 'toggleLine' && opens) toggle();
+        };
+        return (
+          <View
+            key={rowId}
+            accessible
+            accessibilityLabel={[
+              title,
+              item.item_name,
+              item.package_mark,
+              item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
+              translate('grn.stock.receivedCount', { quantity: formatPackages(item.qty || 0, item.packaging) }),
+              formatWeightEach(kgEachOf(item)),
+              translate('lists.grn.itemStock', { stock: formatNumber(item.stock || 0), status: status.label }),
+              index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null,
+            ].filter(Boolean).join(', ')}
+            accessibilityActions={actions}
+            onAccessibilityAction={event => runAction(event.nativeEvent.actionName)}
+            style={open ? styles.itemLineOpenBox : undefined}
+            testID={`grn-item-line-${rowId}`}
+          >
+            {fit.grnAbove && first ? <View style={[styles.itemLineGrnAbove, open && styles.itemLineGrnAboveBoxed]}>{grnLink}</View> : null}
+            <Pressable
+              onPress={opens ? toggle : undefined}
+              disabled={!opens}
+              style={({ pressed }) => [
+                styles.itemLine,
+                somethingUnder && styles.itemLineTop,
+                open && styles.itemLineOpenRow,
+                pressed && opens && styles.itemLinePressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={translate(open ? 'common.showLess' : 'common.showMore')}
+              accessibilityState={{ expanded: open, disabled: !opens }}
+              testID={`grn-item-line-toggle-${rowId}`}
+            >
+              {fit.grnAbove ? null : <View style={{ width: fit.grnWidth + space.xs }}>{first ? grnLink : null}</View>}
+              <View style={styles.itemLineGrow}>
+                <View style={styles.itemLineNameRow}>
+                  {/* One line, cut with "…", while closed; in full when open or when figures go under it. */}
+                  <HighlightedText
+                    style={[table.primary, styles.itemLineGrow]}
+                    text={item.item_name ?? ''}
+                    words={words}
+                    numberOfLines={open || fit.kgUnder ? undefined : 1}
+                  />
+                  {fit.reservesChevron ? (
+                    <View style={styles.itemLineChevron}>
+                      {opens ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={open ? t.table.accent : t.icon.secondary} /> : null}
+                    </View>
+                  ) : null}
+                </View>
+                {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
+                {fit.bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
+                {fit.stockUnder ? (
+                  <View style={styles.itemLineStockUnder}>
+                    <ItemStockPill item={item} styles={styles} />
+                  </View>
+                ) : null}
+              </View>
+              {fit.bagsUnder ? null : (
+                <Text style={[table.number, { width: fit.bagsWidth + space.xs }]} numberOfLines={1}>{formatNumber(item.qty || 0)}</Text>
+              )}
+              {fit.kgUnder ? null : (
+                <Text style={[table.number, { width: fit.kgWidth + space.xs }]} numberOfLines={1}>{kgText(item)}</Text>
+              )}
+              {fit.stockUnder ? null : (
+                <View style={[styles.itemLineStock, { width: fit.stockWidth }]}>
+                  <ItemStockPill item={item} styles={styles} />
+                </View>
+              )}
+            </Pressable>
+            {open ? (
+              <LineDetails
+                line={item}
+                words={words}
+                rowId={rowId}
+                testIDPrefix="grn-item-line"
+                action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-item-line-dispatches-${rowId}`} /> : undefined}
+              />
+            ) : null}
+          </View>
+        );
+      })}
+      <UnsentFootnote saidByRow marker={unsentMarker} testID={`grn-item-lines-unsent-${group.grnId}`} />
+    </View>
+  );
+});
+
+GRNItemLines.displayName = 'GRNItemLines';
+
+/** First load in the one-line view: placeholder lines as tall as a line. */
+const ItemLinesSkeleton: React.FC<{ styles: GRNListStyles }> = ({ styles }) => (
+  <View
+    style={styles.itemLinesSkeleton}
+    accessible
+    accessibilityLabel={translate('components.skeleton.loadingList')}
+    accessibilityState={{ busy: true }}
+    testID="grn-item-lines-skeleton"
+  >
+    {ITEM_LINES_SKELETON_ROWS.map(row => (
+      <View key={row} style={styles.itemLine}>
+        <SkeletonBox width="100%" height={typography.subhead.lineHeight} />
+      </View>
+    ))}
+  </View>
+);
+const ITEM_LINES_SKELETON_ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+// ============================================================================
 // MAIN COMPONENT
 // ============================================================================
 /** Loads a page of the list (`fetchGRNItems` in GRNListFiori). */
@@ -795,10 +1105,26 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const invoiceFilterWaits = useNeedsConnection() && !isCustomerAccount && request.p_filters?.invoiced !== undefined;
   const listRef = useRef<FlashListRef<FlattenedItem<GRNGroupData>>>(null);
 
+  // How many customers the Customer filter held in the request the rows on screen answer: the one-line view comes with
+  // the filter's answer, not before it, so the old rows do not change shape first (WH-650).
+  const [answeredCustomers, setAnsweredCustomers] = useState(0);
+  const view: ListView = isCustomerAccount || answeredCustomers > 0 ? 'lines' : 'cards';
+  // More than one customer in view (linked to the account, or chosen in the filter): their names above the GRNs.
+  const customersInView = answeredCustomers > 0 ? answeredCustomers : isCustomerAccount ? assignedCustomerIds.length : 0;
+  const showCustomerNames = customersInView > 1;
+
   // Open cells
-  const [open, setOpen] = useState<OpenState>({ step: 'closed', flipped: new Set() });
+  const [storedOpen, setOpen] = useState<OpenState>(() => startOf(view));
   // The same for the lines whose details were opened or closed by hand (row ids of the lines table).
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
+  // A customer chosen in the filter starts the one-line view at its first step; the last one taken out goes back to the
+  // cards, closed. State adjusted during render: React renders again at once, with nothing opened by hand.
+  if (storedOpen.view !== view) {
+    setOpen(startOf(view));
+    setOpenLines(new Set());
+  }
+  const open = storedOpen.view === view ? storedOpen : startOf(view);
+  const linesShown = showsLines(open);
 
   // Print state
   const [showPrintDialog, setShowPrintDialog] = useState(false);
@@ -995,6 +1321,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           setCurrentOffset(prev => prev + advance);
         } else {
           setData(result.data);
+          setAnsweredCustomers(request.p_filters?.customer_ids?.length ?? 0);
           setCurrentOffset(advance);
           setLoadError(false);
           setRefreshError(false);
@@ -1146,7 +1473,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       const flipped = new Set(previous.flipped);
       if (flipped.has(grnId)) flipped.delete(grnId);
       else flipped.add(grnId);
-      return { step: previous.step, flipped };
+      return { ...previous, flipped };
     });
   }, []);
 
@@ -1162,7 +1489,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // The next step for every card and item, also those loaded later; what was flipped by hand is cleared. Not
   // animated: it changes the whole list (§9).
   const handleToggleAll = useCallback(() => {
-    setOpen(previous => ({ step: NEXT_EXPAND_STEP[previous.step], flipped: new Set() }));
+    setOpen(previous =>
+      previous.view === 'lines'
+        ? { view: 'lines', step: ITEM_LINES_STEPS[previous.step].next, flipped: new Set() }
+        : { view: 'cards', step: NEXT_EXPAND_STEP[previous.step], flipped: new Set() }
+    );
     setOpenLines(new Set());
   }, []);
 
@@ -1240,6 +1571,19 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
   const hasMore = Boolean(data?.pagination.has_more);
 
+  // The one-line view's columns, sized over every GRN in view.
+  const tableScreen = useTableLayout();
+  const linesFit = useMemo(
+    () => itemLinesFit(tableScreen, flattenedData.flatMap(item => (item.type === 'card' ? [item.data] : []))),
+    [tableScreen, flattenedData]
+  );
+  const linesAllOpen = allDetailsOpen(open);
+  // Lines and cards never share a recycled cell.
+  const itemTypeOf = useCallback(
+    (item: FlattenedItem<GRNGroupData>) => (item.type === 'card' && linesShown ? 'itemLines' : getItemType(item)),
+    [linesShown]
+  );
+
   // Render functions
   const renderItem = useCallback(({ item }: { item: FlattenedItem<GRNGroupData> }) => {
     if (item.type === 'header') {
@@ -1255,13 +1599,29 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       );
     }
 
+    if (linesShown) {
+      return (
+        <GRNItemLines
+          group={item.data}
+          fit={linesFit}
+          words={words}
+          showCustomer={showCustomerNames}
+          openLines={openLines}
+          allLinesOpen={linesAllOpen}
+          onToggleLine={handleToggleLine}
+          onOpen={handleGRNPress}
+          styles={styles}
+        />
+      );
+    }
+
     const expanded = isOpen(open, item.data.grnId);
     return (
       <GRNCardFiori
         group={item.data}
         expanded={expanded}
         openLines={expanded ? openLines : NO_LINES}
-        allLinesOpen={expanded && open.step === 'details'}
+        allLinesOpen={expanded && linesAllOpen}
         onToggleLine={handleToggleLine}
         onToggle={handleToggle}
         onPress={handleGRNPress}
@@ -1272,7 +1632,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         linesHidden={linesHidden}
       />
     );
-  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden]);
+  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames]);
 
   const renderFooter = useCallback(() => {
     if (loadMoreFailed && !loadingMore) {
@@ -1301,9 +1661,14 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     () => (
       <>
         {offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="grn-last-updated" /> : null}
+        {/* The one-line view says once, above its lines, that only the matching items show (WH-650). */}
+        {linesShown && linesHidden ? (
+          <Text style={styles.itemLinesNote} testID="grn-item-lines-filtered-note">{translate('lists.grn.filteredNote')}</Text>
+        ) : null}
+        {linesShown ? <ItemLinesHeading fit={linesFit} styles={styles} /> : null}
       </>
     ),
-    [offlineUpdatedAt]
+    [offlineUpdatedAt, linesShown, linesHidden, linesFit, styles]
   );
 
   // While the Invoicing filter waits there are no rows to show, whatever was loaded before.
@@ -1322,6 +1687,15 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
+  // The expand button's step: in the one-line view, its icon and label are what the next tap shows (WH-650).
+  const expandLook =
+    open.view === 'lines'
+      ? {
+          expanded: ITEM_LINES_STEPS[open.step].expanded,
+          look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].label) },
+        }
+      : { expanded: open.step !== 'closed', detailsNext: open.step === 'items' ? ('grn' as const) : undefined };
+
   // The header, search field and filter bar are shown in every state, so a search
   // or filter can always be changed or cleared, also while loading or when nothing matches.
   const header = (
@@ -1332,7 +1706,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       loading={loading}
       onRefresh={onRefresh}
       busy={reloading}
-      expand={{ expanded: open.step !== 'closed', detailsNext: open.step === 'items' ? 'grn' : undefined, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
+      expand={{ ...expandLook, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
       onSearchInUseChange={scrollAway.onSearchInUseChange}
     >
       {subHeader}
@@ -1367,7 +1741,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
-    content = <ListSkeleton count={5} metricsCount={3} />;
+    content = linesShown ? <ItemLinesSkeleton styles={styles} /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
       // A touch on the list holds a quiet re-read, a press on a row included.
@@ -1383,8 +1757,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           onScroll={scrollAway.onScroll}
           renderItem={renderItem}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
-          getItemType={getItemType}
-          extraData={{ open, openLines, words, hasMore, canEdit, canPrint, linesHidden }}
+          getItemType={itemTypeOf}
+          extraData={{ open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames }}
           ListHeaderComponent={renderListHeader}
           ListFooterComponent={renderFooter}
           refreshControl={

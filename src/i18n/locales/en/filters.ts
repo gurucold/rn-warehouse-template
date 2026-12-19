@@ -116,6 +116,9 @@ export const filters = {
       grn: 'Show the item details of all GRNs',
       dispatch: 'Show the item details of all dispatches',
     },
+    // The GRN list's one-line view (WH-650): what the next tap of its button shows.
+    showGrnCards: 'Show GRNs as cards',
+    showItemLines: 'Show one line for each item',
     collapseAll: {
       grn: 'Collapse all GRNs',
       dispatch: 'Collapse all dispatches',

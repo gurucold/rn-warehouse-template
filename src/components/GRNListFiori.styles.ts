@@ -10,8 +10,10 @@
 
 import { StyleSheet } from 'react-native';
 import { FAB_CLEARANCE } from '@/components/ui/Fab';
+import { BOXED_SIDE, TABLE_OUTLINE } from '@/components/common/DetailTable';
 import {
   fontWeight,
+  iconSize,
   layout,
   radius,
   space,
@@ -350,6 +352,117 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   footerLoaderText: {
     ...typography.footnote,
     color: t.text.secondary,
+  },
+
+  // =========================================================================
+  // One line per item (WH-650): a customer account, or the Customer filter set
+  // =========================================================================
+  /** The one heading row at the top of the list, in the columns of the lines. */
+  itemLinesHeading: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-end' as const,
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    backgroundColor: t.table.headerFill,
+    borderBottomWidth: 1,
+    borderBottomColor: t.border.separator,
+  },
+  itemLinesHeadingNumber: {
+    flexDirection: 'row' as const,
+    justifyContent: 'flex-end' as const,
+  },
+  /** The lines of one GRN, the divider after them (none between its items). */
+  itemLinesGrn: {
+    backgroundColor: t.surface.card,
+    borderBottomWidth: 1,
+    borderBottomColor: t.border.separator,
+  },
+  /** Several customers in view: the GRN's customer above its lines. */
+  itemLinesCustomer: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+  },
+  itemLine: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    minHeight: touchTarget,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+  },
+  /** A line with figures under its name: the columns start at its top. */
+  itemLineTop: {
+    alignItems: 'flex-start' as const,
+  },
+  itemLinePressed: {
+    backgroundColor: t.surface.cardPressed,
+  },
+  /** An open line with its details: one framed box, the line highlighted as its heading (as the card's open line). */
+  itemLineOpenBox: {
+    margin: space.xs,
+    borderWidth: TABLE_OUTLINE,
+    borderColor: t.table.separator,
+    borderRadius: radius.field,
+    backgroundColor: t.background.base,
+  },
+  itemLineOpenRow: {
+    paddingHorizontal: BOXED_SIDE,
+    backgroundColor: t.brand.subtle,
+    borderTopLeftRadius: radius.field - TABLE_OUTLINE,
+    borderTopRightRadius: radius.field - TABLE_OUTLINE,
+  },
+  /** From font scale 1.5 the GRN number has a line of its own above the first item. */
+  itemLineGrnAbove: {
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+    alignItems: 'flex-start' as const,
+  },
+  itemLineGrnAboveBoxed: {
+    paddingHorizontal: BOXED_SIDE,
+  },
+  itemLineGrow: {
+    flex: 1,
+    minWidth: 0,
+  },
+  itemLineNameRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.xs,
+  },
+  itemLineChevron: {
+    width: iconSize.sm,
+    alignSelf: 'center' as const,
+  },
+  /** The GRN number: a link the height of the line. */
+  itemLineGrnLink: {
+    minHeight: touchTarget,
+    marginVertical: -space.sm,
+    justifyContent: 'center' as const,
+  },
+  itemLineGrnLinkPressed: {
+    opacity: 0.6,
+  },
+  itemLineStock: {
+    alignItems: 'flex-end' as const,
+  },
+  itemLineStockUnder: {
+    alignItems: 'flex-start' as const,
+    marginTop: space.xxs,
+  },
+  /** "Only the items that match the filters are shown", once above the lines. */
+  itemLinesNote: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: space.xs,
+    paddingBottom: space.xs,
+  },
+  itemLinesSkeleton: {
+    marginHorizontal: layout.marginCompact,
+    marginTop: space.sm,
+    backgroundColor: t.surface.card,
   },
 });
 
