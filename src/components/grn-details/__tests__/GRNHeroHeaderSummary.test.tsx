@@ -36,54 +36,114 @@ const legendDots = () => {
     .filter((style): style is Record<string, unknown> => !!style && style.width === space.sm && style.height === space.sm);
 };
 
-describe('GRN summary figures', () => {
-  it('writes each figure with the unit when the lots share one: "400 bags"', async () => {
-    await render(hero(400, 300, 100, 'bag'));
-    expect(screen.getByLabelText('Received, 400 bags')).toBeOnTheScreen();
-    expect(screen.getByLabelText('In stock, 300 bags')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Dispatched, 100 bags')).toBeOnTheScreen();
+/** The bar is hidden from screen readers; it is drawn only when something was received (and not at the compact text scale). */
+const barsDrawn = () => {
+  const tree = screen.toJSON() as unknown as Json | Json[];
+  return ([] as Json[]).concat(tree).flatMap(walk).filter(n => n.props.importantForAccessibility === 'no-hide-descendants').length;
+};
+const spoken = (stock: string, received: string, dispatched: string, share?: string) =>
+  `${stock} in stock of ${received} received, ${dispatched} dispatched${share ? `, ${share} in stock` : ''}`;
+
+describe('GRN summary line (WH-620)', () => {
+  it('writes the in-stock number with "(of N bags received)" when the lots share one unit', async () => {
+    await render(hero(359, 249, 110, 'bag'));
+    expect(screen.getByText('249 in stock (of 359 bags received)')).toBeOnTheScreen();
   });
 
   it('writes a word of the facility\'s own as typed, and a Box lot in boxes', async () => {
     await render(hero(400, 300, 100, 'Katta'));
-    expect(screen.getByLabelText('Received, 400 Katta')).toBeOnTheScreen();
+    expect(screen.getByText('300 in stock (of 400 Katta received)')).toBeOnTheScreen();
     await screen.unmount();
     await render(hero(40, 30, 10, 'box'));
-    expect(screen.getByLabelText('Received, 40 boxes')).toBeOnTheScreen();
+    expect(screen.getByText('30 in stock (of 40 boxes received)')).toBeOnTheScreen();
   });
 
-  it('writes the bare figures when the lots are counted in different things, or in none', async () => {
+  it('writes the bare received figure when the lots are counted in different things, or in none', async () => {
     await render(hero(400, 300, 100, MIXED_PACKAGING));
-    expect(screen.getByLabelText('Received: 400')).toBeOnTheScreen();
-    expect(screen.getByLabelText('In stock: 300')).toBeOnTheScreen();
+    expect(screen.getByText('300 in stock (of 400 received)')).toBeOnTheScreen();
     await screen.unmount();
     await render(hero(400, 300, 100));
-    expect(screen.getByLabelText('Dispatched: 100')).toBeOnTheScreen();
+    expect(screen.getByText('300 in stock (of 400 received)')).toBeOnTheScreen();
+  });
+
+  it('is in Gujarati, with Gujarati digits', async () => {
+    setLanguage('gu');
+    await render(hero(359, 249, 110, 'bag'));
+    expect(screen.getByText('૨૪૯ સ્ટોકમાં (આવક ૩૫૯ નંગ)')).toBeOnTheScreen();
   });
 });
 
-describe('GRN summary shares', () => {
-  it('writes 1% and 99% for 1 of 200 in stock, never 101%, with the counts exact', async () => {
+describe('GRN summary line under the bar (WH-620)', () => {
+  it('shows In stock with its percentage on the left and Dispatched with its number on the right, and keeps the bar', async () => {
+    await render(hero(359, 249, 110, 'bag'));
+    expect(screen.getByText('In stock 69%')).toBeOnTheScreen();
+    expect(screen.getByText('Dispatched 110')).toBeOnTheScreen();
+    expect(screen.queryByText(/Dispatched \d+%/)).not.toBeOnTheScreen();
+    expect(barsDrawn()).toBe(1);
+    // In stock first (left), Dispatched after it (right): the order they are drawn.
+    const order = screen.queryAllByText(/^(In stock|Dispatched) /).map(n => String(n.props.children[0]));
+    expect(order).toEqual(['In stock', 'Dispatched']);
+  });
+
+  it('writes 1% for 1 of 200 in stock, with the dispatched count exact', async () => {
     await render(hero(200, 1, 199, 'bag'));
     expect(screen.getByText('In stock 1%')).toBeOnTheScreen();
-    expect(screen.getByText('Dispatched 99%')).toBeOnTheScreen();
-    expect(screen.getByLabelText('1% in stock, 99% dispatched')).toBeOnTheScreen();
-    expect(screen.getByLabelText('In stock, 1 bag')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Dispatched, 199 bags')).toBeOnTheScreen();
+    expect(screen.getByText('Dispatched 199')).toBeOnTheScreen();
+    expect(screen.getByLabelText(spoken('1', '200 bags', '199', '1%'))).toBeOnTheScreen();
   });
 
-  it('writes "<1%" with 99% for a share that rounds to 0, and says "less than 1 percent" aloud', async () => {
+  it('writes "<1%" for a share that rounds to 0, and says "less than 1 percent" aloud', async () => {
     await render(hero(300, 1, 299, 'bag'));
     expect(screen.getByText('In stock <1%')).toBeOnTheScreen();
-    expect(screen.getByText('Dispatched 99%')).toBeOnTheScreen();
-    expect(screen.getByLabelText('less than 1 percent in stock, 99% dispatched')).toBeOnTheScreen();
+    expect(screen.getByText('Dispatched 299')).toBeOnTheScreen();
+    expect(screen.getByLabelText(spoken('1', '300 bags', '299', 'less than 1 percent'))).toBeOnTheScreen();
   });
 
-  it('writes the shares in Gujarati digits', async () => {
+  it('writes the percentage and the dispatched number in Gujarati digits', async () => {
     setLanguage('gu');
     await render(hero(300, 1, 299, 'bag'));
     expect(screen.getByText(/<૧%/)).toBeOnTheScreen();
-    expect(screen.getByText(/૯૯%/)).toBeOnTheScreen();
+    expect(screen.getByText('જાવક ૨૯૯')).toBeOnTheScreen();
+  });
+
+  it('draws no bar and no line under it when nothing was received', async () => {
+    await render(hero(0, 0, 0, 'bag'));
+    expect(barsDrawn()).toBe(0);
+    expect(legendDots()).toHaveLength(0);
+    expect(screen.queryByText(/^In stock/)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/^Dispatched/)).not.toBeOnTheScreen();
+    expect(screen.getByText('0 in stock (of 0 bags received)')).toBeOnTheScreen();
+  });
+});
+
+describe('GRN summary spoken label (WH-620)', () => {
+  it('is one element for the summary line, the bar and the line under it', async () => {
+    await render(hero(359, 249, 110, 'bag'));
+    const label = spoken('249', '359 bags', '110', '69%');
+    expect(screen.getByLabelText(label)).toHaveProp('accessible', true);
+    expect(screen.getAllByLabelText(/./)).toHaveLength(1);
+    // The old separate stops are gone.
+    expect(screen.queryByLabelText(/^Received/)).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/dispatched$/)).not.toBeOnTheScreen();
+  });
+
+  it('leaves out the share when nothing was received', async () => {
+    await render(hero(0, 0, 0, 'bag'));
+    expect(screen.getByLabelText('0 in stock of 0 bags received, 0 dispatched')).toBeOnTheScreen();
+  });
+
+  it('counts with the bare received figure when the lots share no unit', async () => {
+    await render(hero(400, 300, 100, MIXED_PACKAGING));
+    expect(screen.getByLabelText(spoken('300', '400', '100', '75%'))).toBeOnTheScreen();
+  });
+
+  it('is in Gujarati', async () => {
+    setLanguage('gu');
+    await render(hero(359, 249, 110, 'bag'));
+    expect(screen.getByLabelText('૨૪૯ સ્ટોકમાં, આવક ૩૫૯ નંગ, જાવક ૧૧૦, સ્ટોકમાં ૬૯%')).toBeOnTheScreen();
+    await screen.unmount();
+    await render(hero(0, 0, 0, 'bag'));
+    expect(screen.getByLabelText('૦ સ્ટોકમાં, આવક ૦ નંગ, જાવક ૦')).toBeOnTheScreen();
   });
 });
 

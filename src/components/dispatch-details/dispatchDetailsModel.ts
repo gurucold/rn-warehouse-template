@@ -1,10 +1,9 @@
 /**
- * The rows of the dispatch page's Items, GRNs and Invoices tables, built from the
+ * The rows of the dispatch page's Items and Invoices tables, built from the
  * get_dispatch_details answer (RpcDispatchItemDetails, checked against the live function).
  *
  * - One item row per dispatch line: two lots of the same item stay two rows.
- * - GRN groups are keyed by the GRN's id. A line without one becomes its own group, so
- *   records that cannot be told apart are never merged; it cannot be opened.
+ * - GRNs are counted by the GRN's id; a line without one counts on its own.
  * - Invoice rows come from the invoice each line carries (id, number, date, whole total).
  *   When those do not account for every invoice in the summary, the rows fall back to the
  *   summary's numbers with no date, amount or link, and only the summary total is shown.
@@ -40,22 +39,8 @@ export interface DispatchItem {
   packaging?: string | null;
   /** The GRN's customer, only when it is not the dispatch's (WH-537). */
   goods_of?: string;
-  /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
-  can_open_grn?: boolean;
-}
-
-export interface GrnGroup {
-  /** The GRN id, or `line:<line id>` for a line whose GRN has no id. */
-  key: string;
-  grn_id: string | null;
-  grn_no: string | null;
-  grn_date: string | null;
-  lines: DispatchItem[];
-  bags: number;
-  /** What every line of the GRN is counted in, undefined (bags) when they differ. */
-  packaging?: string;
-  /** The GRN's customer, only when it is not the dispatch's (WH-537). */
-  goods_of?: string;
+  /** The name of the customer whose goods the line holds, the dispatch's own too; absent when unknown (WH-623). */
+  grn_customer_name?: string;
   /** Whether the caller may open this GRN (WH-551); absent on an older server (treat as openable). */
   can_open_grn?: boolean;
 }
@@ -83,10 +68,14 @@ const optionalNumber = (value: unknown): number | undefined => {
 export function mapDispatchItems(
   lines: readonly RpcDispatchItemDetails[] | null | undefined,
   unknownItem: string,
-  dispatchCustomerId?: string | null
+  dispatchCustomerId?: string | null,
+  dispatchCustomerName?: string | null
 ): DispatchItem[] {
   return (lines ?? []).map((line, index) => {
     const owner = otherGoodsOwner(dispatchCustomerId, line.grn_details?.customer_id, line.grn_details?.customer_name);
+    // The dispatch's name stands in only for a line whose GRN is known to be the dispatch customer's.
+    const ownGoods = !!dispatchCustomerId && line.grn_details?.customer_id === dispatchCustomerId;
+    const customerName = text(line.grn_details?.customer_name) ?? (ownGoods ? text(dispatchCustomerName) : null);
     return {
       id: text(line.id) ?? `line-${index}`,
       item_name: text(line.item_details?.name) ?? text(line.grn_item_details?.item_name) ?? unknownItem,
@@ -100,42 +89,8 @@ export function mapDispatchItems(
       package_mark: text(line.grn_item_details?.package_mark),
       packaging: text(line.grn_item_details?.packaging) ?? text(line.item_details?.packaging),
       ...(owner ? { goods_of: owner } : {}),
+      ...(customerName ? { grn_customer_name: customerName } : {}),
       ...(typeof line.grn_details?.can_open === 'boolean' ? { can_open_grn: line.grn_details.can_open } : {}),
-    };
-  });
-}
-
-/**
- * The source GRNs of a dispatch, each with its lines, in the order the lines came. The server
- * sends lines by id, and line ids are time-based (uuid v1), so that is about the order of entry.
- */
-export function groupBySourceGrn(items: readonly DispatchItem[]): GrnGroup[] {
-  const groups = new Map<string, GrnGroup>();
-  for (const item of items) {
-    const key = item.grn_id ?? `line:${item.id}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        key,
-        grn_id: item.grn_id,
-        grn_no: item.grn_no,
-        grn_date: item.grn_date,
-        lines: [],
-        bags: 0,
-        ...(item.goods_of ? { goods_of: item.goods_of } : {}),
-      };
-      groups.set(key, group);
-    }
-    group.lines.push(item);
-    group.bags += item.dispatch_quantity;
-  }
-  return Array.from(groups.values()).map((group) => {
-    const hasFalse = group.lines.some((line) => line.can_open_grn === false);
-    const hasTrue = group.lines.some((line) => line.can_open_grn === true);
-    return {
-      ...group,
-      packaging: sharedPackaging(group.lines.map((line) => line.packaging)),
-      ...(hasFalse ? { can_open_grn: false } : hasTrue ? { can_open_grn: true } : {}),
     };
   });
 }

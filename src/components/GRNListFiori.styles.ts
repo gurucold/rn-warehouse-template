@@ -189,17 +189,14 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   // The open card's lines (a nested DataTable, guide 13.7)
   // =========================================================================
   expandedSection: {
-    paddingHorizontal: space.md,
-    paddingTop: space.xs,
-    paddingBottom: space.md,
+    padding: space.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: t.border.divider,
   },
 
-  /** Read-only lines: the compact row height (§5.2), a one-line row in its middle. */
-  lineCompact: {
-    minHeight: 36,
-    paddingVertical: space.sm,
+  /** The received figure under its item: a number, starting where the name does. */
+  lineReceivedUnder: {
+    textAlign: 'left' as const,
   },
 
   /** A line's stock status under its item, when it is not In stock. */

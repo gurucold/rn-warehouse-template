@@ -659,8 +659,11 @@ export const grn = {
     received: 'Received',
     inStock: 'In stock',
     dispatched: 'Dispatched',
-    // Each share comes written: "40%", or "less than 1 percent".
-    splitLabel: '{{stock}} in stock, {{dispatched}} dispatched',
+    heroInStock: 'in stock',
+    heroOfReceived: '(of {{received}} received)',
+    // One stop for the header's summary line, bar and legend; the share is written "40%" or "less than 1 percent".
+    heroSpoken: '{{stock}} in stock of {{received}} received, {{dispatched}} dispatched, {{share}} in stock',
+    heroSpokenNoShare: '{{stock}} in stock of {{received}} received, {{dispatched}} dispatched',
     shareUnderOne: '<1%',
     shareUnderOneSpoken: 'less than 1 percent',
     receivedCount: '{{quantity}} received',
@@ -696,12 +699,20 @@ export const grn = {
     emptyTitle: 'No dispatches yet',
     emptyMessage: 'Dispatches of items from this GRN appear here.',
     dispatchedOfTotal: '{{dispatched}} of {{total}}',
-    rowLabelDateFirst: 'Dispatch {{number}}, {{date}}, {{bags}}',
+    rowLabelDateFirst: '{{date}}, dispatch {{number}}, {{bags}}',
     forCustomer: 'Dispatched for {{customer}}',
-    rowLabelForCustomer: 'Dispatch {{number}}, {{date}}, {{bags}}, dispatched for {{customer}}',
+    rowLabelForCustomer: '{{date}}, dispatch {{number}}, {{bags}}, dispatched for {{customer}}',
     spokenVehicle: 'vehicle {{number}}',
     spokenNote: 'note: {{note}}',
     openHint: 'Opens the dispatch',
+    footerLabel: 'Total dispatched {{dispatched}}, received {{received}}, in stock {{stock}}',
+    footerLabelNone: 'Received {{received}}, in stock {{stock}}',
+    ledgerReceivedOf: 'Received {{received}} /',
+    ledgerInStock: 'In stock',
+    itemHeadingLabel: '{{item}}{{details}}, {{received}} {{things}} received, {{dispatched}} dispatched, {{stock}} in stock',
+    notDispatched: 'Not dispatched yet',
+    detailsButton: 'Details of dispatch {{number}}',
+    noteLine: 'Note: {{note}}',
   },
 
   // Images tab
@@ -736,17 +747,9 @@ export const grn = {
     viewDispatches: 'View dispatches',
     viewDispatchesHint: 'Shows the dispatches of this GRN',
     itemsTotalLabel: 'Total: {{lines}}, {{received}} received, {{stock}} in stock',
-    dispatchItemRowLabel: '{{item}}{{details}}, {{dispatches}}, {{dispatched}} of {{received}} {{things}} dispatched',
-    showDispatches: 'Shows the dispatches of this item',
     dispatchesTotalLabel: 'Total: {{dispatches}}, {{bags}} dispatched',
     invoicesNote: 'Each amount is the invoice total, with tax and less any discount.',
     invoicesEmpty: 'No invoices for this GRN.',
     loadingInvoices: 'Loading invoices…',
-  },
-
-  // GRNs of a dispatch (dispatch details)
-  sourceGrns: {
-    emptyTitle: 'No GRNs for this dispatch',
-    emptySubtitle: 'GRNs whose items are in this dispatch appear here.',
   },
 };

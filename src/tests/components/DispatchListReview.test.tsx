@@ -414,11 +414,11 @@ describe('date display under day headings (WH-499)', () => {
     await renderList();
 
     const cardNode = screen.getByTestId('dispatch-card-d1');
-    expect(within(cardNode).queryByText('01/10/26', { includeHiddenElements: true })).toBeNull();
+    expect(within(cardNode).queryByText('1 Oct 26', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByRole('button', { name: /Dispatch DD0001/ }).props.accessibilityLabel).toContain('1 Oct 2026');
 
     mockFilters = { ...mockFilters, request: { p_sort_field: 'disp_no', p_sort_direction: 'desc' }, sort: { field: 'disp_no', order: 'desc' } };
     await screen.rerender(<DispatchFlashList />);
-    expect(within(screen.getByTestId('dispatch-card-d1')).getByText('01/10/26')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('dispatch-card-d1')).getByText('1 Oct 26')).toBeOnTheScreen();
   });
 });

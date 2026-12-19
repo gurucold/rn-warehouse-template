@@ -104,7 +104,7 @@ describe('invoice Items table', () => {
     expect(textOf(byTestId('invoice-group-lines-lot-cumin'))).toBe(
       // The lines are the Items step's sideways table without editing: the headings and the swipe hint, the pinned
       // Dispatch column, then one row of Date | Months | Days | Qty | Charge | Labour | Tax | Amount per line.
-      'Swipe the table sideways to see more|Dispatch|Date|Months|Days|Qty|Charge (₹)|Labour (₹)|Tax (%)|Amount|BDG001|BDG002|10/05/26|1.5|35|10|9.00|3.00|5|₹173.25|01/06/26|2|57|20|9.00|3.00|5|₹441.00|◂|▸|Before tax ₹585.00 · Tax ₹29.25'
+      'Swipe the table sideways to see more|Dispatch|Date|Months|Days|Qty|Charge (₹)|Labour (₹)|Tax (%)|Amount|BDG001|BDG002|10/05/26|1.5|35|10|9.00|3.00|5|₹173.25|01/06/26|2|57|20|9.00|3.00|5|₹441.00|◂|Before tax ₹585.00 · Tax ₹29.25'
     );
     expect(byTestId('invoice-group-row-lot-cumin')).toBeExpanded();
   });

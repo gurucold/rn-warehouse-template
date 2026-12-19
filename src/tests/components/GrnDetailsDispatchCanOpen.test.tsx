@@ -6,7 +6,7 @@
  * the facility's answers are faked.
  */
 import React from 'react';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { render, screen, userEvent, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import { setLanguage, t } from '@/i18n';
@@ -95,7 +95,11 @@ const open = async (dispatches: unknown[]) => {
   await render(<GRNDetailScreen />, withGestures);
   await userEvent.setup({ delay: 0 }).press(await screen.findByLabelText(new RegExp(`^${t('grn.tabs.dispatches')}$`)));
 };
-const row = async (id: string) => screen.findByTestId(`grn-dispatch-line-${id}`);
+/** The row's one element that carries the spoken label (the button, or the plain text of a row that cannot open); the date leads the label (WH-619 rework 2). */
+const row = async (id: string) =>
+  within(await screen.findByTestId(`grn-dispatch-line-${id}`)).getByLabelText(new RegExp(`^[^,]+, (dispatch|જાવક) I${id},`));
+/** Opens the fold under the row (closed by default, WH-619). */
+const unfold = async (id: string) => userEvent.setup({ delay: 0 }).press(await screen.findByTestId(`grn-dispatch-fold-${id}`));
 const label = async (id: string) => String((await row(id)).props.accessibilityLabel);
 beforeEach(() => {
   jest.clearAllMocks();
@@ -139,10 +143,10 @@ describe('can_open false: the same words as plain text', () => {
     const found = await row('6885');
     expect(found.props.accessibilityRole).toBeUndefined();
     expect(found.props.accessibilityHint).toBeUndefined();
-    expect(screen.queryByRole('button', { name: /^Dispatch I6885/ })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^[^,]+, dispatch I6885,/ })).not.toBeOnTheScreen();
     await press('6885');
     expect(router.push).not.toHaveBeenCalled();
-    expect(await label('6885')).toMatch(/^Dispatch I6885, .+, dispatched for Sample Merchants, vehicle GJ01AB1234, note: Handle with care$/);
+    expect(await label('6885')).toMatch(/^[^,]+, dispatch I6885, [^,]+, dispatched for Sample Merchants, vehicle GJ01AB1234, note: Handle with care$/);
   });
 
   it('with a blank stored name (no name sent) it is plain text too, shows the vehicle and the note, and has no "Dispatched for" line', async () => {
@@ -152,10 +156,12 @@ describe('can_open false: the same words as plain text', () => {
     const found = await row('6885');
     expect(found.props.accessibilityRole).toBeUndefined();
     expect(found.props.accessibilityHint).toBeUndefined();
+    expect(screen.queryByText('Vehicle GJ01AB1234')).not.toBeOnTheScreen();
+    await unfold('6885');
     expect(screen.getByText('Vehicle GJ01AB1234')).toBeOnTheScreen();
-    expect(screen.getByText('Handle with care')).toBeOnTheScreen();
+    expect(screen.getByText('Note: Handle with care')).toBeOnTheScreen();
     expect(screen.queryByText(/^Dispatched for /)).not.toBeOnTheScreen();
-    expect(await label('6885')).toMatch(/^Dispatch I6885, [^,]+, [^,]+, vehicle GJ01AB1234, note: Handle with care$/);
+    expect(await label('6885')).toMatch(/^[^,]+, dispatch I6885, [^,]+, vehicle GJ01AB1234, note: Handle with care$/);
     await press('6885');
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -166,8 +172,9 @@ describe('can_open false: the same words as plain text', () => {
 
     const found = await row('6885');
     expect(found.props.accessibilityRole).toBeUndefined();
+    await unfold('6885');
     expect(screen.getByText('વાહન GJ01AB1234')).toBeOnTheScreen();
-    expect(await label('6885')).toMatch(/^જાવક I6885, .+, વાહન GJ01AB1234, નોંધ: Handle with care$/);
+    expect(await label('6885')).toMatch(/^[^,]+, જાવક I6885, [^,]+, વાહન GJ01AB1234, નોંધ: Handle with care$/);
   });
 });
 

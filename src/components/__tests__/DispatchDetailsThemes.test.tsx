@@ -4,10 +4,10 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
+import { withGestures } from '../../tests/helpers/gestureRoot';
 import { BRANDS, getTokens, type Mode } from '@/theme/tokens';
 import { DispatchHeroHeader } from '@/components/dispatch-details/DispatchHeroHeader';
-import { DispatchGRNsTab } from '@/components/dispatch-details/DispatchGRNsTab';
 import { DispatchItemsTab } from '@/components/dispatch-details/DispatchItemsTab';
 import { DispatchInvoicesTab } from '@/components/dispatch-details/DispatchInvoicesTab';
 
@@ -31,7 +31,8 @@ let current: { unmount: () => Promise<void> | void } | undefined;
 async function renderIn(brand: string, mode: Mode, element: React.ReactElement) {
   await current?.unmount();
   mockState = { theme: { preference: mode, brand } };
-  current = await render(element);
+  // The Items table scrolls sideways under a gesture detector, which needs the root the app has.
+  current = await render(element, withGestures);
 }
 
 type Json = { type: string; props: Record<string, unknown>; children: (Json | string)[] | null };
@@ -72,26 +73,24 @@ afterEach(() => {
 describe.each(THEMES)('%s %s', (brand, mode) => {
   const t = getTokens(brand, mode);
 
-  it('renders DispatchHeroHeader on the dispatch card colour with its key figures', async () => {
-    await renderIn(brand, mode, <DispatchHeroHeader total_items={2} total_quantity={7} />);
+  it('renders DispatchHeroHeader on the dispatch card colour, with no figures (WH-622)', async () => {
+    await renderIn(brand, mode, <DispatchHeroHeader total_quantity={7} />);
     const bgs = backgrounds();
     expect(bgs).toContain(t.documentTint.dispatch.background);
     expect(bgs).not.toContain(t.brand.fill);
-    expect(screen.getByLabelText('2 items')).toHaveTextContent(/2/);
-    expect(screen.getByText('7')).toHaveStyle({ color: t.documentTint.dispatch.text });
+    expect(screen.queryByText('7', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/item|bag/i, { includeHiddenElements: true })).not.toBeOnTheScreen();
     // The number is the heading on the page's card top, not here (WH-471).
     expect(screen.queryByRole('header')).not.toBeOnTheScreen();
   });
 
-  it('renders the three tables as token cards on background.base, with the link in brand.tint', async () => {
+  it('renders the two tables as token cards on background.base, with the link in brand.tint', async () => {
     await renderIn(brand, mode, <DispatchItemsTab items={[item]} onViewGRN={jest.fn()} />);
     expect(backgrounds()).toEqual(expect.arrayContaining([t.background.base, t.surface.card]));
     expect(backgrounds()).not.toContain(t.brand.fill);
-    expect(StyleSheet.flatten(screen.getByText('311/10', { includeHiddenElements: true }).props.style).color).toBe(t.brand.tint);
-
-    await renderIn(brand, mode, <DispatchGRNsTab items={[item]} onViewGRN={jest.fn()} />);
-    expect(backgrounds()).toEqual(expect.arrayContaining([t.background.base, t.surface.card]));
-    expect(backgrounds()).not.toContain(t.brand.fill);
+    // The row's own GRN number: the column's measuring text holds the same words.
+    const grn = within(screen.getByTestId('dispatch-item-grn-i1', { includeHiddenElements: true })).getByText('311/10', { includeHiddenElements: true });
+    expect(StyleSheet.flatten(grn.props.style).color).toBe(t.brand.tint);
 
     await renderIn(
       brand,
@@ -103,7 +102,7 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     expect(backgrounds()).toEqual(expect.arrayContaining([t.background.base, t.surface.card]));
     expect(backgrounds()).not.toContain(t.brand.fill);
 
-    await renderIn(brand, mode, <DispatchGRNsTab items={[]} />);
-    expect(screen.getByText('No GRNs for this dispatch')).toBeOnTheScreen();
+    await renderIn(brand, mode, <DispatchItemsTab items={[]} />);
+    expect(screen.getByText('No items in this dispatch')).toBeOnTheScreen();
   });
 });

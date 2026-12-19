@@ -107,7 +107,7 @@ const textOf = (node: Host) =>
   [node.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('');
 const allTexts = () => screen.queryAllByText(/^/, { includeHiddenElements: true }).map(textOf);
 const host = (testID: string) => screen.getByTestId(testID, { includeHiddenElements: true });
-const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-/, { includeHiddenElements: true });
+const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-(?!dispatches-)/, { includeHiddenElements: true });
 const rows = () => lineHosts().map((line) => within(line).queryAllByText(/^/, { includeHiddenElements: true }).map(textOf));
 const spoken = () => lineHosts().map((line) => line.props.accessibilityLabel as string);
 const expand = async () => {
@@ -123,7 +123,7 @@ describe('GRN list, a line stored with weight 1 kg', () => {
 
     expect(rows()).toEqual([['Potato', '100', '—', '100']]);
     expect(spoken()).toEqual(['Potato, 100 bags, 100 in stock, In stock']);
-    expect(allTexts().filter((text) => /\bkg\b|kilo/i.test(text) && text !== 'Kg each')).toEqual([]);
+    expect(allTexts().filter((text) => /\bkg\b|kilo/i.test(text))).toEqual([]);
   });
 
   it.each([['track_weight true', true], ['no flag', undefined]])('still shows the weight with %s', async (_name, flag) => {

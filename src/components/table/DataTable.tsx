@@ -7,7 +7,8 @@
  *   list or `list="map"` inside a parent ScrollView.
  * - `variant="nested"`: a table inside another table's open row, or inside a form.
  * - Expanding: a row that `getCanExpand()` is a button with a chevron; open, its `renderDetail` panel shows under it
- *   in one shaded group with the accent bar (OpenBar), as before.
+ *   in one shaded group with the accent bar (OpenBar), as before. A nested table's rows can ask for a framed box
+ *   round a row and its `rowFooter`, the row highlighted as its heading (`rowOpenBox`).
  * - Sorting: a column with `enableSorting: true` has a pressable header with an arrow; TalkBack says the column and
  *   whether it is sorted. The cycle is not sorted → ascending → descending. Footers stay totals of every row.
  * - A table with rows that open something (`renderDetail` or `onRowPress`) draws a row that cannot (no dispatches yet,
@@ -30,13 +31,13 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { HeaderCell, OpenBar, RowChevron, makeTableStyles } from '@/components/common/DetailTable';
+import { BOXED_SIDE, HeaderCell, OpenBar, RowChevron, TABLE_OUTLINE, makeTableStyles } from '@/components/common/DetailTable';
 import { useInDocumentContent } from '@/components/common/DocumentContent';
 import { useDocumentScroll } from '@/components/common/documentFold';
 import { useDocumentRefreshControl } from '@/components/common/documentRefresh';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t } from '@/i18n';
-import { iconSize, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
+import { iconSize, radius, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
 import { functionalUpdate, type ExpandedState, type RowData, type Updater } from '@tanstack/react-table';
 import type { AppColumnMeta, AppRow, AppTable } from './appTable';
 
@@ -57,6 +58,16 @@ export interface DataTableProps<TData extends RowData> {
   rowAsText?: (row: AppRow<TData>) => boolean;
   /** TalkBack actions of the row as one element (the row itself does nothing when pressed). */
   rowActions?: (row: AppRow<TData>) => AccessibilityActionInfo[] | undefined;
+  /** Nested table: something drawn under a row, inside the row's own element, before the next row's divider (a line's sub-section). */
+  rowFooter?: (row: AppRow<TData>) => ReactNode;
+  /** Nested table: true for a row whose cells are one line each, centred in the row's height. Default: top-aligned. */
+  rowCentred?: (row: AppRow<TData>) => boolean;
+  /**
+   * Nested table, rows that are read as text: true for an open row, which with its footer is one framed box with the
+   * row highlighted and compact and no divider touching it (style guide §13.7). Such a table has space.md, not space.sm,
+   * at the sides of the heading row and every row. Default: no box.
+   */
+  rowOpenBox?: (row: AppRow<TData>) => boolean;
   onRowAction?: (row: AppRow<TData>, actionName: string) => void;
   /** Extra style of every row (a compact row). */
   rowStyle?: StyleProp<ViewStyle>;
@@ -101,6 +112,27 @@ const makeStyles = (th: ThemeTokens) => ({
   sortable: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, minHeight: touchTarget, marginVertical: -space.sm },
   sortableNumeric: { justifyContent: 'flex-end' as const },
   sortIcon: { color: th.brand.tint },
+  iconHeading: { flexDirection: 'row' as const, gap: space.xs },
+  iconNumeric: { justifyContent: 'flex-end' as const },
+  roomySides: { paddingHorizontal: space.md },
+  centred: { alignItems: 'center' as const },
+  // No `overflow: hidden`: it would cut the hit slop of the row's own targets. The corners are rounded on each part.
+  openBox: {
+    margin: space.xs,
+    borderWidth: TABLE_OUTLINE,
+    borderColor: th.table.separator,
+    borderRadius: radius.field,
+    backgroundColor: th.background.base,
+  },
+  // The compact row height (§5.2): the details sit close under it.
+  openBoxRow: {
+    minHeight: 36,
+    paddingVertical: space.sm,
+    paddingHorizontal: BOXED_SIDE,
+    backgroundColor: th.brand.subtle,
+    borderTopLeftRadius: radius.field - TABLE_OUTLINE,
+    borderTopRightRadius: radius.field - TABLE_OUTLINE,
+  },
 });
 
 const widthStyle = (meta: AppColumnMeta | undefined, grow: object) => {
@@ -164,6 +196,9 @@ export function DataTable<TData extends RowData>({
   rowPressable,
   rowAsText,
   rowActions,
+  rowFooter,
+  rowCentred,
+  rowOpenBox,
   onRowAction,
   rowStyle,
   rowLabel,
@@ -195,18 +230,30 @@ export function DataTable<TData extends RowData>({
   const th = useTokens();
   const rows = table.getRowModel().rows;
   const nested = variant === 'nested';
+  // A table that boxes its open rows keeps more room at the sides of every row.
+  const roomy = !!rowOpenBox;
   const map = !nested && list === 'map';
   // A table with rows that open something draws the rows that cannot as disabled buttons.
   const interactive = !!renderDetail || !!onRowPress;
   const showChevron = !nested && (chevronColumn ?? rows.some(r => r.getCanExpand()));
 
   const header = hideHeader ? null : table.getHeaderGroups().map(group => (
-    <View key={group.id} style={nested ? styles.nestedHeader : styles.headerRow}>
+    <View key={group.id} style={nested ? [styles.nestedHeader, roomy && own.roomySides] : styles.headerRow}>
       {showChevron ? <RowChevron expandable={false} expanded={false} /> : null}
       {group.headers.map(h => {
         const meta = h.column.columnDef.meta;
         const text = typeof h.column.columnDef.header === 'string' ? h.column.columnDef.header : meta?.label ?? h.column.id;
-        const cell = <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow)}>{text}</HeaderCell>;
+        const headingStyle = h.column.getCanSort() ? undefined : widthStyle(meta, styles.grow);
+        const icons = typeof meta?.headerIcon === 'string' ? [meta.headerIcon] : meta?.headerIcon;
+      const cell = icons ? (
+          <View accessible accessibilityLabel={text} style={[headingStyle, own.iconHeading, meta?.numeric && own.iconNumeric]} testID={`${testID ?? 'table'}-heading-${h.column.id}`}>
+            {icons.map(name => (
+            <Icon key={name} name={name} size={iconSize.lg} color={th.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
+          ))}
+          </View>
+        ) : (
+          <HeaderCell numeric={meta?.numeric} oneLine={meta?.headerOneLine ?? headerOneLine ?? nested} style={headingStyle}>{text}</HeaderCell>
+        );
         if (!h.column.getCanSort()) return <React.Fragment key={h.id}>{cell}</React.Fragment>;
         const sorted = h.column.getIsSorted();
         const state = sorted === 'asc' ? t('common.table.sortedAsc') : sorted === 'desc' ? t('common.table.sortedDesc') : t('common.table.notSorted');
@@ -242,9 +289,14 @@ export function DataTable<TData extends RowData>({
     const open = expandable && row.getIsExpanded();
     const pressable = !expandable && !!onRowPress && (rowPressable?.(row) ?? true);
     if (nested) {
-      const rowStyles = [styles.nestedRow, rowStyle, index > 0 && styles.nestedDivider];
+      const previous = rows[index - 1];
+      const boxed = rowOpenBox?.(row) ?? false;
+      // No divider touches a box: none on the boxed row, and none on the row after it.
+      const divided = index > 0 && !boxed && !(previous && rowOpenBox?.(previous));
+      const rowStyles = [styles.nestedRow, rowStyle, roomy && own.roomySides, rowCentred?.(row) && own.centred, divided && styles.nestedDivider];
       if (!onRowPress || rowAsText?.(row)) {
         const nestedActions = rowActions?.(row);
+        const under = rowFooter?.(row);
         return (
           <View
             key={row.id}
@@ -253,8 +305,10 @@ export function DataTable<TData extends RowData>({
             accessibilityActions={nestedActions}
             onAccessibilityAction={nestedActions && onRowAction ? (e: { nativeEvent: { actionName: string } }) => onRowAction(row, e.nativeEvent.actionName) : undefined}
             testID={rowTestID?.(row)}
+            style={boxed && own.openBox}
           >
-            <View style={rowStyles}>{cells(row)}</View>
+            <View style={[...rowStyles, boxed && own.openBoxRow]}>{cells(row)}</View>
+            {under}
           </View>
         );
       }

@@ -47,13 +47,11 @@ import {
   DispatchTabNavigator,
   DispatchOverviewTab,
   DispatchItemsTab,
-  DispatchGRNsTab,
   DispatchImagesTab,
   DispatchInvoicesTab,
   type TabKey,
   type DispatchImageData,
   mapDispatchItems,
-  itemTotals,
   buildInvoiceTable,
 } from '@/components/dispatch-details';
 import { ImageOverlay, type ImageData } from '@/components/ImageOverlay';
@@ -477,7 +475,7 @@ function DispatchDetailScreenOnline() {
         <View style={styles.container}>
           <View style={styles.centerContainer}>
             {loading ? (
-              <DetailSkeleton tabCount={5} cardCount={3} />
+              <DetailSkeleton tabCount={4} cardCount={3} />
             ) : error ? (
               <ErrorStateView
                 title={tr('dispatch.details.loadFailedTitle')}
@@ -508,8 +506,7 @@ function DispatchDetailScreenOnline() {
   const { dispatch } = data;
 
   // One row per dispatch line, from the fields get_dispatch_details sends (dispatchDetailsModel).
-  const items = mapDispatchItems(dispatch.items, tr('dispatch.details.unknownItem'), dispatch.customer_details?.id);
-  const grnCount = itemTotals(items).grns;
+  const items = mapDispatchItems(dispatch.items, tr('dispatch.details.unknownItem'), dispatch.customer_details?.id, dispatch.customer_details?.name);
 
   // Statistics (snake_case from backend)
   const statistics = dispatch.statistics || {
@@ -659,9 +656,7 @@ function DispatchDetailScreenOnline() {
         }
         summary={
           <DispatchHeroHeader
-            total_items={statistics.total_items}
             total_quantity={statistics.total_dispatched_qty}
-            packaging={itemTotals(items).packaging}
             imported={dispatch.imported === true}
           />
         }
@@ -683,7 +678,6 @@ function DispatchDetailScreenOnline() {
           activeTab={activeTab}
           onTabChange={setActiveTab}
           item_count={items.length}
-          grn_count={grnCount}
           image_count={dispatchImages.length}
           invoice_count={invoiceTable.count}
         />
@@ -725,13 +719,6 @@ function DispatchDetailScreenOnline() {
             <DispatchItemsTab
               items={items}
               loading={loading}
-              onViewGRN={handleViewGRN}
-            />
-          )}
-
-          {activeTab === 'grns' && (
-            <DispatchGRNsTab
-              items={items}
               onViewGRN={handleViewGRN}
             />
           )}

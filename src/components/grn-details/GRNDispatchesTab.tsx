@@ -1,54 +1,36 @@
 /**
- * GRNDispatchesTab - dispatches of the GRN's lots as one expandable table
- * (docs/STYLE_GUIDE.md §13.7, common/DetailTable)
+ * GRNDispatchesTab - dispatches of the GRN's lots, every one shown under its item (WH-619)
  *
- * | Item               | Dispatches | Bags dispatched |
- * | › Potatoes         |          2 |              40 |
- * |   PM · 50 kg each  |            |                 |
- * |   100 received     |            |                 |
- *
- * - One summary row per GRN line, in the server's order. A row with dispatches opens to them
- *   (Dispatch | Date | Bags, oldest first); each opens the dispatch. A line not dispatched yet
- *   shows 0 and does not open. The first line with dispatches starts open, as before.
- * - A dispatch made for another customer also shows that customer, its vehicle and its note. A row opens when the
- *   server says this account may open that dispatch (`can_open`); an older server does not say, and then a customer
- *   account does not open another customer's dispatch.
- * - Footer: the bags dispatched and the number of distinct dispatches (one dispatch can take
- *   several lots, so it is not the sum of the column).
+ * - One block per GRN line, in the server's order: the item name and its lot line.
+ *   Nothing opens or closes. Under it the dispatches, newest first (plain quantities); a line not dispatched yet says so.
+ *   The block ends with a two-line ledger: "Received N /" with the total dispatched in the quantity column, then In stock.
+ * - A dispatch row opens the dispatch unless this account may not (`can_open`; an older server does not say, and then a
+ *   customer account does not open another customer's dispatch). A dispatch made for another customer carries an
+ *   "Other customer" tag; its customer, vehicle and note fold under a button, closed by default.
+ * - Footer: the number of distinct dispatches (one dispatch can take several lots) and the bags dispatched.
+ * - `openLotId` ("View dispatches" on a lot) scrolls that line's heading to the top on first render.
+ * - `openDispatchId` (a dispatch card's View, WH-626) highlights that dispatch's row under the line, and scrolls on until
+ *   the row is whole on the screen. A screen reader's focus goes to it.
  * - Loading, failure (with Retry) and empty states as before.
- * - Built on the app's table setup (components/table): useAppTable, drawn by DataTable; the lines under an item are a
- *   nested table of their own.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, ActivityIndicator, Pressable } from 'react-native';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, ActivityIndicator, Pressable, FlatList, AccessibilityInfo } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { iconSize, motion, radius, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import type { DispatchRecord } from '@/services/grn-detail-service';
 import { formatDate, formatNumber, formatSpokenDate, toDate } from '@/utils/formatters';
 import { t as tr, formatIdentifier } from '@/i18n';
-import { formatPackages, packNoun, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import {
-  ONE_LINE,
-  RowChevron,
-  DotLine,
-  crowded,
-  makeTableStyles,
-  nb,
-  nestedRowWidth,
-  numberColumnWidth,
-  rowWidth,
-  useStackedWhen,
-  useTableLayout,
-} from '@/components/common/DetailTable';
-import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
-import { DataTable, useDefaultOpen } from '@/components/table/DataTable';
+import { formatPackages, packNoun, sharedPackaging } from '@/utils/packagingWord';
+import { ONE_LINE, DotLine, TABLE_OUTLINE, makeTableStyles, nb, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
-import { PullableState } from '@/components/common/documentRefresh';
+import { PullableState, useDocumentRefreshControl } from '@/components/common/documentRefresh';
+import { useDocumentScroll } from '@/components/common/documentFold';
 import { lotLine, type GRNItem } from './GRNItemsTab';
 
 interface GRNDispatchesTabProps {
@@ -64,16 +46,17 @@ interface GRNDispatchesTabProps {
   onRetry?: () => void;
   /** Opens a dispatch; the dispatch page by default. */
   onViewDispatch?: (dispatch_id: string) => void;
-  /** The line the tab was opened for ("View dispatches" on a lot): it starts open in place of the first one. */
+  /** The line the tab was opened for ("View dispatches" on a lot): its heading is scrolled to the top on first render. */
   openLotId?: string;
+  /** The dispatch the tab was opened for: its row under that line (without a line, under the first that has it) is highlighted. */
+  openDispatchId?: string;
   /** A customer's own login. Read only when the server sends no `can_open`: another customer's dispatch then does not open. */
   customerAccount?: boolean;
 }
 
-/** Column widths at font scale 1. */
-const COUNT_WIDTH = 76;
-const BAGS_WIDTH = 76;
-const DATE_WIDTH = 72;
+
+/** Space right of the quantity column: the row's chevron and its gap, kept empty on rows that do not open. */
+const QTY_INSET = iconSize.md + space.sm;
 
 const makeStyles = (t: ThemeTokens) => ({
   centered: {
@@ -119,6 +102,120 @@ const makeStyles = (t: ThemeTokens) => ({
     ...typography.callout,
     color: t.brand.tint,
   },
+  block: {
+    backgroundColor: t.surface.card,
+    borderWidth: TABLE_OUTLINE,
+    borderColor: t.table.outline,
+    borderRadius: radius.card,
+    overflow: 'hidden' as const,
+    marginBottom: space.md,
+  },
+  heading: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+  },
+  ledger: {
+    paddingLeft: touchTarget,
+    paddingRight: space.md + QTY_INSET,
+    paddingBottom: space.sm,
+  },
+  ledgerLine: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    columnGap: space.md,
+    paddingTop: space.xs,
+  },
+  ledgerLabel: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'right' as const,
+  },
+  ledgerDivider: {
+    height: 1,
+    backgroundColor: t.table.divider,
+    marginLeft: touchTarget,
+    marginRight: space.md,
+  },
+  dispatchRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    borderTopWidth: 1,
+    borderTopColor: t.table.divider,
+  },
+  // The row the tab was opened for, from edge to edge of its block.
+  askedRow: {
+    backgroundColor: t.brand.subtle,
+  },
+  foldSlot: {
+    width: touchTarget,
+    height: touchTarget,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  rowPress: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.sm,
+    minHeight: touchTarget,
+    paddingRight: space.md,
+    paddingVertical: space.sm,
+  },
+  rowPressed: {
+    backgroundColor: t.surface.cardPressed,
+  },
+  dateAndPress: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    alignItems: 'flex-start' as const,
+    columnGap: space.sm,
+  },
+  dateText: {
+    fontVariant: ['tabular-nums' as const],
+    paddingVertical: space.sm,
+  },
+  numberText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowPressWrap: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: touchTarget * 3,
+  },
+  chevron: {
+    width: iconSize.md,
+    height: typography.subhead.lineHeight,
+    justifyContent: 'center' as const,
+  },
+  foldDetails: {
+    paddingLeft: touchTarget,
+    paddingRight: space.md,
+    paddingBottom: space.sm,
+  },
+  notDispatched: {
+    paddingLeft: touchTarget,
+    paddingRight: space.md,
+    paddingBottom: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: t.table.divider,
+    paddingTop: space.sm,
+  },
+  total: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.sm,
+    paddingLeft: space.md,
+    paddingRight: space.md + QTY_INSET,
+    paddingVertical: space.sm,
+    backgroundColor: t.surface.card,
+    borderWidth: TABLE_OUTLINE,
+    borderColor: t.table.outline,
+    borderRadius: radius.card,
+  },
 });
 
 const bags = (qty: number, packaging?: string | null) => formatPackages(qty, packaging);
@@ -147,110 +244,117 @@ interface ItemGroup {
   bags: number;
 }
 
-/**
- * Column widths for the whole table. `count`: the Dispatches column, shown only on a wide screen
- * (its heading is wider than its one-digit counts; on a phone the count goes under the item).
- * `nestedStacked`: the date goes under the dispatch number in the lines under an item.
- */
-interface Widths {
-  count: number | null;
-  bags: number;
-  date: number;
-  lineBags: number;
-  nestedStacked: boolean;
-}
+/** Newest first: date, then dispatch number, both descending. */
+const newestFirst = (a: DispatchRecord, b: DispatchRecord) =>
+  (toDate(b.disp_date)?.getTime() ?? 0) - (toDate(a.disp_date)?.getTime() ?? 0) ||
+  b.disp_no.localeCompare(a.disp_no, undefined, { numeric: true });
 
-const groupHelper = createAppColumnHelper<ItemGroup>();
-const lineHelper = createAppColumnHelper<DispatchRecord>();
-
-interface DispatchLinesProps {
-  dispatches: DispatchRecord[];
-  /** The GRN item's packaging: what the quantities are counted in. */
+interface DispatchRowProps {
+  dispatch: DispatchRecord;
   packaging?: string | null;
-  widths: Widths;
+  closed: boolean;
+  dateWidth: number;
+  folded: boolean;
+  onToggle: (id: string) => void;
   onViewDispatch: (dispatch_id: string) => void;
-  customerAccount: boolean;
+  highlighted: boolean;
+  /** Set on the first highlighted row only: where it is, and the element a screen reader is sent to. */
+  onRowLayout?: (event: LayoutChangeEvent) => void;
+  rowRef?: React.Ref<React.ComponentRef<typeof View>>;
 }
 
-/**
- * The lines under an open item: Dispatch | Date | Bags (the date under the number when stacked). Each opens the dispatch
- * unless this account may not open it.
- */
-const DispatchLines: React.FC<DispatchLinesProps> = ({ dispatches, packaging, widths, onViewDispatch, customerAccount }) => {
+/** One dispatch under an item: fold button slot, date, number, quantity; the details fold open under it. */
+const DispatchRow: React.FC<DispatchRowProps> = ({ dispatch, packaging, closed, dateWidth, folded, onToggle, onViewDispatch, highlighted, onRowLayout, rowRef }) => {
   const styles = useThemedStyles(makeTableStyles);
-  const { date: dateWidth, lineBags: lineBagsWidth, nestedStacked } = widths;
-  const closed = useCallback(
-    (dispatch: DispatchRecord) =>
-      typeof dispatch.can_open === 'boolean' ? !dispatch.can_open : customerAccount && otherCustomer(dispatch) !== '',
-    [customerAccount]
-  );
+  const own = useThemedStyles(makeStyles);
+  const t = useTokens();
+  const { customer, vehicle, note } = otherCustomerDetails(dispatch);
+  const hasDetails = customer !== '' || vehicle !== '' || note !== '';
+  const number = formatIdentifier(dispatch.disp_no);
+  const parts = {
+    number,
+    date: toDate(dispatch.disp_date) ? formatSpokenDate(dispatch.disp_date) : '—',
+    bags: bags(dispatch.disp_quantity, packaging),
+  };
+  const label = [
+    customer ? tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer }) : tr('grn.dispatches.rowLabelDateFirst', parts),
+    ...(vehicle ? [tr('grn.dispatches.spokenVehicle', { number: formatIdentifier(vehicle) })] : []),
+    ...(note ? [tr('grn.dispatches.spokenNote', { note })] : []),
+  ].join(', ');
 
-  const columns = useMemo(
-    () =>
-      lineHelper.columns([
-        lineHelper.accessor('disp_no', {
-          id: 'dispatch',
-          header: tr('grn.detailsTable.dispatch'),
-          meta: { width: 'grow' },
-          cell: (info) => {
-            const { customer, vehicle, note } = otherCustomerDetails(info.row.original);
-            return (
-              <>
-                <Text style={closed(info.row.original) ? styles.primary : styles.link}>{formatIdentifier(info.row.original.disp_no)}</Text>
-                {nestedStacked ? <Text style={styles.secondary}>{dateText(info.row.original.disp_date)}</Text> : null}
-                {customer ? <Text style={styles.secondary}>{tr('grn.dispatches.forCustomer', { customer })}</Text> : null}
-                {vehicle ? <Text style={styles.secondary}>{tr('lists.card.vehicle', { number: formatIdentifier(vehicle) })}</Text> : null}
-                {note ? <Text style={styles.secondary}>{note}</Text> : null}
-              </>
-            );
-          },
-        }),
-        ...(nestedStacked
-          ? []
-          : [
-              lineHelper.accessor('disp_date', {
-                id: 'date',
-                header: tr('grn.detailsTable.date'),
-                meta: { width: dateWidth },
-                cell: (info) => <Text style={styles.primary} {...ONE_LINE}>{dateText(info.row.original.disp_date)}</Text>,
-              }),
-            ]),
-        lineHelper.accessor('disp_quantity', {
-          id: 'bags',
-          header: packNounCapital(packaging),
-          meta: { width: lineBagsWidth, numeric: true },
-          cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.disp_quantity)}</Text>,
-        }),
-      ]),
-    [nestedStacked, dateWidth, lineBagsWidth, packaging, styles, closed]
+  const content = (
+    <>
+      <Text style={[closed ? styles.primary : styles.link, own.numberText]}>{number}</Text>
+      <Text style={styles.number}>{formatNumber(dispatch.disp_quantity)}</Text>
+      <View style={own.chevron}>
+        {closed ? null : <Icon name="chevron-right" size={iconSize.md} color={t.icon.secondary} />}
+      </View>
+    </>
   );
-  const grid = useAppTable({ data: dispatches, columns, getRowId: (dispatch) => dispatch.id });
 
   return (
-    <DataTable
-      table={grid}
-      variant="nested"
-      headerOneLine={false}
-      onRowPress={(row) => onViewDispatch(row.original.dispatch_id)}
-      rowAsText={(row) => closed(row.original)}
-      rowLabel={(row) => {
-        const { customer, vehicle, note } = otherCustomerDetails(row.original);
-        const parts = {
-          number: formatIdentifier(row.original.disp_no),
-          date: toDate(row.original.disp_date) ? formatSpokenDate(row.original.disp_date) : '—',
-          bags: bags(row.original.disp_quantity, packaging),
-        };
-        return [
-          customer ? tr('grn.dispatches.rowLabelForCustomer', { ...parts, customer }) : tr('grn.dispatches.rowLabelDateFirst', parts),
-          ...(vehicle ? [tr('grn.dispatches.spokenVehicle', { number: formatIdentifier(vehicle) })] : []),
-          ...(note ? [tr('grn.dispatches.spokenNote', { note })] : []),
-        ].join(', ');
-      }}
-      rowHint={() => tr('grn.dispatches.openHint')}
-      rowTestID={(row) => `grn-dispatch-line-${row.original.id}`}
-    />
+    <View style={highlighted ? own.askedRow : undefined} onLayout={onRowLayout} testID={`grn-dispatch-line-${dispatch.id}`}>
+      <View style={own.dispatchRow}>
+        <View style={own.foldSlot}>
+          {hasDetails ? (
+            <Pressable
+              onPress={() => onToggle(dispatch.id)}
+              accessibilityRole="button"
+              accessibilityLabel={tr('grn.dispatches.detailsButton', { number })}
+              accessibilityState={{ expanded: folded }}
+              style={own.foldSlot}
+              testID={`grn-dispatch-fold-${dispatch.id}`}
+            >
+              <Icon name={folded ? 'chevron-down' : 'chevron-right'} size={iconSize.sm} color={t.icon.secondary} />
+            </Pressable>
+          ) : null}
+        </View>
+        <View style={own.dateAndPress}>
+          <Text
+            style={[styles.primary, own.dateText, { width: dateWidth }]}
+            importantForAccessibility="no"
+            accessibilityElementsHidden
+          >
+            {dateText(dispatch.disp_date)}
+          </Text>
+          {closed ? (
+            <View ref={rowRef} style={[own.rowPress, own.rowPressWrap]} accessible accessibilityLabel={label}>
+              {content}
+            </View>
+          ) : (
+            <Pressable
+              ref={rowRef}
+              onPress={() => onViewDispatch(dispatch.dispatch_id)}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityHint={tr('grn.dispatches.openHint')}
+              style={({ pressed }) => [own.rowPress, own.rowPressWrap, pressed && own.rowPressed]}
+            >
+              {content}
+            </Pressable>
+          )}
+        </View>
+      </View>
+      {folded && hasDetails ? (
+        <View style={own.foldDetails} testID={`grn-dispatch-details-${dispatch.id}`}>
+          {customer ? <Text style={styles.secondary}>{tr('grn.dispatches.forCustomer', { customer })}</Text> : null}
+          {vehicle ? <Text style={styles.secondary}>{tr('lists.card.vehicle', { number: formatIdentifier(vehicle) })}</Text> : null}
+          {note ? <Text style={styles.secondary}>{tr('grn.dispatches.noteLine', { note })}</Text> : null}
+        </View>
+      ) : null}
+    </View>
   );
 };
+
+/** How many times a scroll to a line that is not drawn yet is tried again, for one target. */
+const SCROLL_RETRIES = 5;
+
+/** The line asked for: the lot, else the first line with the dispatch; -1 when neither is here. */
+function askedLineIndex(groups: readonly ItemGroup[], lotId?: string, dispatchId?: string): number {
+  const lotIndex = lotId ? groups.findIndex((group) => group.item.id === lotId) : -1;
+  if (lotIndex >= 0 || !dispatchId) return lotIndex;
+  return groups.findIndex((group) => group.dispatches.some((d) => d.dispatch_id === dispatchId));
+}
 
 const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   items,
@@ -260,92 +364,95 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
   onRetry,
   onViewDispatch = openDispatch,
   openLotId,
+  openDispatchId,
   customerAccount = false,
 }) => {
   const styles = useThemedStyles(makeTableStyles);
   const own = useThemedStyles(makeStyles);
   const t = useTokens();
-  const screen = useTableLayout();
+  const refreshControl = useDocumentRefreshControl();
+  const foldScroll = useDocumentScroll();
+  const listRef = useRef<FlatList<ItemGroup>>(null);
+  // The scroll to each thing asked for happens once: first the line's heading, then on to the row if it is not whole.
+  const listSized = useRef(false);
+  const headingPlaced = useRef(false);
+  const rowPlaced = useRef(false);
+  const viewport = useRef(0);
+  const linesTop = useRef<number | null>(null);
+  const rowFrame = useRef<{ y: number; height: number } | null>(null);
+  const askedRowRef = useRef<React.ComponentRef<typeof View>>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retries = useRef(0);
+  useEffect(
+    () => () => {
+      if (focusTimer.current) clearTimeout(focusTimer.current);
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    },
+    []
+  );
+  // Which dispatch rows are folded open; kept while the tab is open, not saved.
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRow = (id: string) =>
+    setOpenRows((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const isClosed = (dispatch: DispatchRecord) =>
+    typeof dispatch.can_open === 'boolean' ? !dispatch.can_open : customerAccount && otherCustomer(dispatch) !== '';
 
   const groups = useMemo<ItemGroup[]>(
     () =>
       items.map((item) => {
-        const dispatches = dispatchesByItem[item.id] || [];
+        const dispatches = [...(dispatchesByItem[item.id] || [])].sort(newestFirst);
         return { item, dispatches, bags: dispatches.reduce((sum, d) => sum + (Number(d.disp_quantity) || 0), 0) };
       }),
     [items, dispatchesByItem]
   );
-  // One word for the footer and the column heading when every line is counted in the same thing, else bags.
+  // One word for the footer when every line is counted in the same thing, else bags.
   const packaging = sharedPackaging(items.map((item) => item.packaging));
   const totalBags = groups.reduce((sum, group) => sum + group.bags, 0);
-  // Every column as wide as its widest value; big numbers move the middle column under the first.
-  const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, groups.map((group) => formatNumber(group.bags)), [formatNumber(totalBags)]);
-  const countWidth = screen.wide ? numberColumnWidth(screen, COUNT_WIDTH, groups.map((group) => formatNumber(group.dispatches.length))) : null;
-  const table = useStackedWhen(screen, crowded(rowWidth(screen), countWidth === null ? [bagsWidth] : [countWidth, bagsWidth], undefined, screen.scale));
-  const lineBagsWidth = numberColumnWidth(
-    screen,
-    BAGS_WIDTH,
-    groups.flatMap((group) => group.dispatches.map((d) => formatNumber(d.disp_quantity)))
+  // The widest formatted date, so the dispatch numbers line up down the list.
+  const table = useTableLayout();
+  const dateWidth = useMemo(
+    () =>
+      numberColumnWidth(
+        table,
+        0,
+        groups.flatMap((group) => group.dispatches.map((d) => dateText(d.disp_date)))
+      ),
+    [table, groups]
   );
-  const dateWidth = screen.numberWidth(DATE_WIDTH);
-  const nestedStacked = table.stacked || crowded(nestedRowWidth(screen), [dateWidth, lineBagsWidth], 0, screen.scale);
-  const shownCount = table.stacked ? null : countWidth;
-  // A plain object: DispatchLines takes its figures out of it, so a new object redraws nothing by itself.
-  const widths: Widths = { count: shownCount, bags: bagsWidth, date: dateWidth, lineBags: lineBagsWidth, nestedStacked };
+  // One width for the ledger numbers, so every label ends the same distance before its number.
+  const ledgerWidth = useMemo(
+    () =>
+      numberColumnWidth(
+        table,
+        0,
+        groups.flatMap((group) => [formatNumber(group.bags), formatNumber(group.item.stock)])
+      ),
+    [table, groups]
+  );
+  // What the scroll was last placed for. A new target on a mounted tab is scrolled to again.
+  const target = `${openLotId ?? ''}/${openDispatchId ?? ''}`;
+  const placedFor = useRef(target);
+  useLayoutEffect(() => {
+    if (placedFor.current === target) return;
+    placedFor.current = target;
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retries.current = 0;
+    headingPlaced.current = rowPlaced.current = false;
+    linesTop.current = rowFrame.current = null;
+    // The heading now: a line with no dispatches has no rows whose layout would ask for it.
+    const index = askedLineIndex(groups, openLotId, openDispatchId);
+    if (index < 0 || !listSized.current || listRef.current === null) return;
+    headingPlaced.current = true;
+    listRef.current.scrollToIndex({ index, viewPosition: 0, animated: false });
+  }, [target, groups, openLotId, openDispatchId]);
+  const extraData = useMemo(() => ({ openRows, target }), [openRows, target]);
   const firstWithDispatches = groups.find((group) => group.dispatches.length > 0)?.item.id;
-
-  // Built on each render: the React Compiler cannot keep a manual memo of these three columns.
-  const columns = groupHelper.columns([
-    groupHelper.accessor((group) => group.item.item_name, {
-      id: 'item',
-      header: tr('grn.detailsTable.item'),
-      meta: { width: 'grow' },
-      cell: (info) => {
-        const { item, dispatches } = info.row.original;
-        const details = lotLine(item);
-        const countText = tr('grn.detailsTable.dispatchCount', { count: dispatches.length });
-        const received = tr('grn.stock.receivedCount', { quantity: formatNumber(item.qty) });
-        return (
-          <>
-            <Text style={styles.primary}>{item.item_name}</Text>
-            {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
-            <DotLine style={styles.secondary} text={shownCount === null ? `${received} · ${countText}` : received} />
-          </>
-        );
-      },
-    }),
-    ...(shownCount === null
-      ? []
-      : [
-          groupHelper.accessor((group) => group.dispatches.length, {
-            id: 'dispatches',
-            header: tr('grn.detailsTable.dispatches'),
-            meta: { width: shownCount, numeric: true },
-            cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.dispatches.length)}</Text>,
-          }),
-        ]),
-    groupHelper.accessor('bags', {
-      id: 'bags',
-      header: tr('dispatch.details.table.bagsDispatched', { things: packNounCapital(packaging) }),
-      meta: { width: bagsWidth, numeric: true },
-      cell: (info) => <Text style={styles.number} {...ONE_LINE}>{formatNumber(info.row.original.bags)}</Text>,
-    }),
-  ]);
-  // The first line with dispatches starts open; a tap flips any line. A line with no dispatches does not open.
-  // Which line that is, is settled once: a refresh that puts dispatches on an earlier line does not open it (WH-485).
-  const [firstSeen, setFirstSeen] = useState<string>();
-  if (firstSeen === undefined && firstWithDispatches !== undefined) setFirstSeen(firstWithDispatches);
-  // A tab opened for one line starts with that line instead, also when its dispatches arrive after the tab.
-  const [askedLine] = useState(openLotId);
-  const startLine = askedLine ?? firstSeen ?? firstWithDispatches;
-  const open = useDefaultOpen(startLine === undefined ? [] : [startLine]);
-  const grid = useAppTable({
-    data: groups,
-    columns,
-    getRowId: (group) => group.item.id,
-    getRowCanExpand: (row) => row.original.dispatches.length > 0,
-    ...open,
-  });
 
   if (loading) {
     return (
@@ -397,43 +504,188 @@ const GRNDispatchesTabOnline: React.FC<GRNDispatchesTabProps> = ({
 
   const footer = (
     <View
-        style={styles.footerRow}
-        accessible
-        accessibilityLabel={tr('grn.detailsTable.dispatchesTotalLabel', { dispatches: dispatchCount, bags: bags(totalBags, packaging) })}
-        testID="grn-dispatches-total"
-      >
-        <RowChevron expandable={false} expanded={false} />
-        <View style={styles.grow}>
-          <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
-          <Text style={styles.secondary}>{nb(dispatchCount)}</Text>
-        </View>
-        {shownCount !== null ? <View style={{ width: shownCount }} /> : null}
-        <Text style={[styles.numberStrong, { width: bagsWidth }]} {...ONE_LINE}>{formatNumber(totalBags)}</Text>
+      style={own.total}
+      accessible
+      accessibilityLabel={tr('grn.detailsTable.dispatchesTotalLabel', { dispatches: dispatchCount, bags: bags(totalBags, packaging) })}
+      testID="grn-dispatches-total"
+    >
+      <View style={styles.grow}>
+        <Text style={styles.primaryStrong}>{tr('grn.detailsTable.total')}</Text>
+        <Text style={styles.secondary}>{nb(dispatchCount)}</Text>
+      </View>
+      <Text style={styles.numberStrong} {...ONE_LINE}>{formatNumber(totalBags)}</Text>
     </View>
   );
 
-  return (
-    <DataTable
-      table={grid}
-      list="flat"
-      renderDetail={(row) => <DispatchLines dispatches={row.original.dispatches} packaging={row.original.item.packaging} widths={widths} onViewDispatch={onViewDispatch} customerAccount={customerAccount} />}
-      rowLabel={(row) => {
-        const { item, dispatches } = row.original;
-        const details = lotLine(item);
-        return tr('grn.detailsTable.dispatchItemRowLabel', {
-          item: item.item_name,
-          details: details ? `, ${details}` : '',
-          dispatches: tr('grn.detailsTable.dispatchCount', { count: dispatches.length }),
-          dispatched: formatNumber(row.original.bags),
-          things: packNoun(item.packaging),
-          received: formatNumber(item.qty),
+  // The line and the rows asked for. A line that is not in this GRN is ignored, and so is a dispatch that is not under the line.
+  const askedIndex = askedLineIndex(groups, openLotId, openDispatchId);
+  const askedGroup = groups[askedIndex];
+  const askedRowId = askedGroup?.dispatches.find((d) => d.dispatch_id === openDispatchId)?.id;
+
+  /** How far past the line's heading to scroll: 0 unless the asked row would not be whole; then it sits a third down. */
+  const pastHeading = () => {
+    const row = rowFrame.current;
+    if (askedRowId === undefined || row === null || linesTop.current === null || viewport.current === 0) return 0;
+    const top = linesTop.current + row.y;
+    return top + row.height > viewport.current ? top - viewport.current / 3 : 0;
+  };
+
+  const scrollToLine = (index: number) => {
+    const past = index === askedIndex ? pastHeading() : 0;
+    listRef.current?.scrollToIndex({ index, viewPosition: 0, animated: false, ...(past > 0 ? { viewOffset: -past } : {}) });
+  };
+
+  const focusAskedRow = () => {
+    focusTimer.current = setTimeout(() => {
+      Promise.resolve(AccessibilityInfo.isScreenReaderEnabled?.())
+        .then((on) => {
+          if (on && askedRowRef.current) AccessibilityInfo.sendAccessibilityEvent(askedRowRef.current, 'focus');
+        })
+        .catch(() => {
+          // No answer about the screen reader: the focus stays where it is.
         });
+    }, motion.slow);
+  };
+
+  // Called as the list and the asked row get their sizes. Nothing opens.
+  const scrollToAsked = () => {
+    if (!listSized.current) return;
+    if (askedIndex < 0) {
+      // Asked for a dispatch that is not here: a later refresh does not move the list.
+      if (openDispatchId) rowPlaced.current = headingPlaced.current = true;
+      return;
+    }
+    const rowKnown = askedRowId !== undefined && rowFrame.current !== null && linesTop.current !== null && viewport.current > 0;
+    if (!headingPlaced.current) {
+      headingPlaced.current = true;
+      if (askedRowId === undefined) rowPlaced.current = true;
+      scrollToLine(askedIndex);
+    } else if (!rowPlaced.current && rowKnown && pastHeading() > 0) {
+      scrollToLine(askedIndex);
+    }
+    if (!rowPlaced.current && rowKnown) {
+      rowPlaced.current = true;
+      focusAskedRow();
+    }
+  };
+
+  const onAskedLinesLayout = (event: LayoutChangeEvent) => {
+    linesTop.current = event.nativeEvent.layout.y;
+    scrollToAsked();
+  };
+  const onAskedRowLayout = (event: LayoutChangeEvent) => {
+    const { y, height } = event.nativeEvent.layout;
+    rowFrame.current = { y, height };
+    scrollToAsked();
+  };
+
+  const renderGroup = ({ item: group }: { item: ItemGroup }) => {
+    const { item, dispatches } = group;
+    const asked = item.id === askedGroup?.item.id;
+    const details = lotLine(item);
+    const summary = {
+      received: formatNumber(item.qty),
+      dispatched: formatNumber(group.bags),
+      stock: formatNumber(item.stock),
+    };
+    return (
+      <View style={own.block} testID={`grn-dispatch-row-${item.id}`}>
+        <View
+          style={own.heading}
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={tr('grn.dispatches.itemHeadingLabel', {
+            item: item.item_name,
+            details: details ? `, ${details}` : '',
+            things: packNoun(item.packaging),
+            ...summary,
+          })}
+        >
+          <Text style={styles.primary}>{item.item_name}</Text>
+          {details !== null ? <DotLine style={styles.secondary} text={details} /> : null}
+        </View>
+        {dispatches.length === 0 ? (
+          <View style={own.notDispatched}>
+            <Text style={styles.secondary}>{tr('grn.dispatches.notDispatched')}</Text>
+          </View>
+        ) : (
+          // Drawn anew for a new target, so the line and the row report their layout again.
+          <View key={asked ? target : 'lines'} onLayout={asked ? onAskedLinesLayout : undefined} testID={`grn-dispatch-lines-${item.id}`}>
+            {dispatches.map((dispatch) => (
+              <DispatchRow
+                key={dispatch.id}
+                dispatch={dispatch}
+                packaging={item.packaging}
+                closed={isClosed(dispatch)}
+                dateWidth={dateWidth}
+                folded={openRows.has(dispatch.id)}
+                onToggle={toggleRow}
+                onViewDispatch={onViewDispatch}
+                highlighted={asked && dispatch.dispatch_id === openDispatchId}
+                onRowLayout={asked && dispatch.id === askedRowId ? onAskedRowLayout : undefined}
+                rowRef={asked && dispatch.id === askedRowId ? askedRowRef : undefined}
+              />
+            ))}
+          </View>
+        )}
+        <View style={own.ledgerDivider} />
+        <View
+          style={own.ledger}
+          accessible
+          accessibilityLabel={
+            dispatches.length > 0
+              ? tr('grn.dispatches.footerLabel', summary)
+              : tr('grn.dispatches.footerLabelNone', summary)
+          }
+          testID={`grn-dispatch-footer-${item.id}`}
+        >
+          <View style={own.ledgerLine}>
+            <Text style={[styles.secondary, own.ledgerLabel]}>
+              {tr('grn.dispatches.ledgerReceivedOf', { received: summary.received })}
+            </Text>
+            <Text style={[styles.number, { width: ledgerWidth }]} {...ONE_LINE}>{summary.dispatched}</Text>
+          </View>
+          <View style={own.ledgerLine}>
+            <Text style={[styles.primaryStrong, own.ledgerLabel]}>{tr('grn.dispatches.ledgerInStock')}</Text>
+            <Text style={[styles.numberStrong, { width: ledgerWidth }]} {...ONE_LINE}>{summary.stock}</Text>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <FlatList
+      ref={listRef}
+      style={styles.list}
+      contentContainerStyle={styles.content}
+      data={groups}
+      keyExtractor={(group) => group.item.id}
+      extraData={extraData}
+      renderItem={renderGroup}
+      ListFooterComponent={footer}
+      showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
+      onScrollToIndexFailed={(info) => {
+        listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+        if (retryTimer.current) clearTimeout(retryTimer.current);
+        if (retries.current >= SCROLL_RETRIES) return;
+        retries.current += 1;
+        retryTimer.current = setTimeout(() => scrollToLine(info.index), 100);
       }}
-      rowHint={() => tr('grn.detailsTable.showDispatches')}
-      rowTestID={(row) => `grn-dispatch-row-${row.original.item.id}`}
-      detailTestID={(row) => `grn-dispatch-lines-${row.original.item.id}`}
-      footer={footer}
       testID="grn-dispatches-table"
+      {...foldScroll}
+      // After the fold's own handlers, which these two call: spread later, the fold's would replace them.
+      onLayout={(event) => {
+        foldScroll.onLayout?.(event);
+        viewport.current = event.nativeEvent.layout.height;
+        scrollToAsked();
+      }}
+      onContentSizeChange={(width, height) => {
+        foldScroll.onContentSizeChange?.(width, height);
+        listSized.current = true;
+        scrollToAsked();
+      }}
     />
   );
 };

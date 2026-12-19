@@ -15,14 +15,13 @@ import { t } from '@/i18n';
 // TYPES
 // ============================================================================
 
-export type TabKey = 'overview' | 'items' | 'grns' | 'images' | 'invoices';
+export type TabKey = 'overview' | 'items' | 'images' | 'invoices';
 
 // Using snake_case to match backend patterns
 interface DispatchTabNavigatorProps {
   activeTab: TabKey;
   onTabChange: (tab: TabKey) => void;
   item_count?: number;
-  grn_count?: number;
   image_count?: number;
   invoice_count?: number;
   /** A strip is drawn between the dispatch's card and the tabs. */
@@ -37,7 +36,6 @@ export const DispatchTabNavigator: React.FC<DispatchTabNavigatorProps> = ({
   activeTab,
   onTabChange,
   item_count = 0,
-  grn_count = 0,
   image_count = 0,
   invoice_count = 0,
   belowStrip,
@@ -55,12 +53,6 @@ export const DispatchTabNavigator: React.FC<DispatchTabNavigatorProps> = ({
       badgeCount: item_count > 0 ? item_count : undefined,
     },
     {
-      key: 'grns',
-      label: t('dispatch.tabs.grns'),
-      icon: TAB_ICONS.grns,
-      badgeCount: grn_count > 0 ? grn_count : undefined,
-    },
-    {
       key: 'images',
       label: t('dispatch.tabs.images'),
       icon: TAB_ICONS.images,
@@ -72,7 +64,7 @@ export const DispatchTabNavigator: React.FC<DispatchTabNavigatorProps> = ({
       icon: TAB_ICONS.invoices,
       badgeCount: invoice_count > 0 ? invoice_count : undefined,
     },
-  ], [item_count, grn_count, image_count, invoice_count]);
+  ], [item_count, image_count, invoice_count]);
 
   return (
     <GenericDetailTabNavigator

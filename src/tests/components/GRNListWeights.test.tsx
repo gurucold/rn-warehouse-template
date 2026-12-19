@@ -4,13 +4,14 @@
  * bags and print the result under the stock tag ("5,000 kg"): that total is
  * gone. The open card's table (a nested DataTable since 2026-10-18) keeps the
  * weight of one package under "Kg each", and moves it under the item at large text.
+ * WH-624: the headings are icons with the words as their spoken names.
  */
 import React from 'react';
 import { render, screen, userEvent, within } from '@testing-library/react-native';
 import { grnListElement } from '../helpers/grnListElement';
 import { StyleSheet } from 'react-native';
 import { FIRST_COLUMN_EM, crowded, lastColumnAlone, nb, nestedRowWidth, numberColumnWidth } from '@/components/common/DetailTable';
-import { getTokens, space, typography } from '@/theme/tokens';
+import { iconSize, space, typography } from '@/theme/tokens';
 import { getAllGRNItems } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
 
@@ -133,16 +134,21 @@ const attributeStack = (hidden = true) => textNodes(host(`grn-card-stock-${GRN}`
 const isSizer = (node: Host) => StyleSheet.flatten(node.props.style)?.opacity === 0;
 const sizers = () => textNodes(host(`grn-card-stock-${GRN}`), true).filter(isSizer);
 /** The line hosts of the table, in order. */
-const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-/, { includeHiddenElements: true });
-/** The table's heading and its rows, cell by cell, with what each row says aloud. */
+// An open line's View button has its own id ("grn-line-dispatches-..."), which is not a line.
+const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-(?!dispatches-)/, { includeHiddenElements: true });
+const headingHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(new RegExp(`^grn-lines-${GRN}-heading-`), { includeHiddenElements: true });
+/** The icons drawn in each heading, in column order. */
+const headingIcons = () => headingHosts().map((heading) => heading.queryAll((n) => typeof n.props.name === 'string').map((n) => n.props.name as string));
+/** The table's headings (their spoken names) and its rows, cell by cell, with what each row says aloud. */
 const table = () => {
   const gridTexts = textNodes(host(`grn-lines-${GRN}`), true).map(textOf);
   const lines = lineHosts();
   const rows = lines.map((line) => textNodes(line, true).map(textOf));
-  // The heading comes first in the grid, the rows after it.
+  // Whatever the grid writes before its rows would be a heading word.
   const rowTextCount = rows.reduce((sum, cells) => sum + cells.length, 0);
   return {
-    header: gridTexts.slice(0, gridTexts.length - rowTextCount),
+    header: headingHosts().map((heading) => heading.props.accessibilityLabel as string),
+    headingWords: gridTexts.slice(0, gridTexts.length - rowTextCount),
     rows,
     spoken: lines.map((line) => line.props.accessibilityLabel as string),
   };
@@ -181,19 +187,21 @@ describe('GRN list card', () => {
     expect(host(`grn-card-${GRN}`).props.accessibilityLabel).not.toContain('9,999');
   });
 
-  it('heads the weight column "Kg each" over the weight of one package', async () => {
+  it('heads the columns with icons, the words as their spoken names, over the weight of one package (WH-624)', async () => {
     await renderList([row('line-1', 'Potato', 100, 50)]);
-    expect(allTexts()).not.toContain('Kg each');
+    expect(screen.queryByTestId(`grn-lines-${GRN}-heading-kgEach`, { includeHiddenElements: true })).not.toBeOnTheScreen();
 
     await expand();
 
-    const { header, rows, spoken } = table();
+    const { header, headingWords, rows, spoken } = table();
     expect(header).toEqual(['Item', 'Bags', 'Kg each', 'Stock']);
+    expect(headingIcons()).toEqual([['package-variant-closed'], ['package-down'], ['weight-kilogram'], ['warehouse']]);
+    expect(headingWords).toEqual([]);
     expect(rows).toEqual([['Potato', '100', '50', '100']]);
     expect(spoken).toEqual(['Potato, 100 bags, 50 kg each, 100 in stock, In stock']);
-    // With the table open the card keeps its total; the heading and the total are the texts that name kilograms.
+    // With the table open the card keeps its total, the only text that names kilograms.
     expect(attributeStack()).toEqual(['100', '5,000 kg']);
-    expect(allTexts().filter((text) => /kg|kilo/i.test(text))).toEqual(['5,000 kg', 'Kg each']);
+    expect(allTexts().filter((text) => /kg|kilo/i.test(text))).toEqual(['5,000 kg']);
   });
 
   it('shows a dash, and says no weight, for a lot saved without one', async () => {
@@ -246,7 +254,7 @@ describe('GRN list table at large text', () => {
   });
 
   it('keeps 9,999 bags whole on one line at font scale 1.3, and names a line that is not in stock', async () => {
-    // On a 392 dp phone the three figures would crowd the item at the design edge, so "Kg each" moves under it.
+    // "Kg each" has no 72 dp floor (WH-624), so on a 392 dp phone the three figures keep their columns.
     mockFontScale = 1.3;
     await renderList([row('line-1', 'Potato', 9999, 50, 0)]);
 
@@ -257,8 +265,8 @@ describe('GRN list table at large text', () => {
     expect(figures).toHaveLength(1);
     expect(figures[0].props.numberOfLines).toBe(1);
     // The status is a word under the item, never a figure cut with "…".
-    expect(table().header).toEqual(['Item', 'Bags', 'Stock']);
-    expect(table().rows[0]).toEqual(['Potato', nb('50 kg each'), 'Fully dispatched', '9,999', '0']);
+    expect(table().header).toEqual(['Item', 'Bags', 'Kg each', 'Stock']);
+    expect(table().rows[0]).toEqual(['Potato', 'Fully dispatched', '9,999', '50', '0']);
     // WH-518: the line's status tag is hidden from screen readers and spoken in the line row's label.
     expect(within(grid).queryByText('Fully dispatched')).not.toBeOnTheScreen();
     const statusText = within(grid).getByText('Fully dispatched', { includeHiddenElements: true });
@@ -272,6 +280,8 @@ describe('GRN list table at large text', () => {
 const drawn = (width: number) => {
   const widths = below(lineHosts()[0])
     .filter((node) => typeof StyleSheet.flatten(node.props.style)?.width === 'number')
+    // The chevron's place is inside the item column (WH-624: every line of a sent GRN has a chevron).
+    .filter((node) => StyleSheet.flatten(node.props.style).width !== iconSize.sm)
     .map((node) => StyleSheet.flatten(node.props.style).width as number);
   return { widths, item: nestedRowWidth({ width }) - widths.reduce((sum, w) => sum + w, 0) - widths.length * space.sm };
 };
@@ -293,7 +303,8 @@ describe('GRN list table: the item column keeps its room', () => {
           const layout = { scale, numberWidth: (b: number) => Math.ceil(b * scale) };
           const figure = qty === 9999 ? '9,999' : String(qty);
           const bagsW = numberColumnWidth(layout, 48, [figure]) + space.xs;
-          const kgW = numberColumnWidth(layout, 72, ['50']) + space.xs;
+          // "Kg each" has no floor: its figures or its heading icon.
+          const kgW = Math.max(numberColumnWidth(layout, 0, ['50']), iconSize.lg) + space.xs;
           const stockW = numberColumnWidth(layout, 52, [figure]) + space.xs;
           const nested = nestedRowWidth({ width });
           const kgUnder = scale >= 1.5 || crowded(nested, [bagsW, kgW, stockW], 0, scale);
@@ -324,12 +335,14 @@ describe('GRN list table: the item column keeps its room', () => {
     expect(rows).toEqual([['Potato', nb('50 kg each'), nb('99,99,999 bags'), '99,99,999']]);
   });
 
-  it('gives "Kg each" 72 dp at font scale 1, room for the Gujarati heading on one line (e8d3fe9)', async () => {
+  it('gives "Kg each" the wider of its figures and its icon, with no 72 dp floor, in Gujarati too (WH-624)', async () => {
     setLanguage('gu');
     await renderList([row('line-1', 'Potato', 100, 50)]);
     await expand();
     expect(table().header[2]).toBe('દરેકના kg');
-    expect(drawn(392).widths[1]).toBeGreaterThanOrEqual(72);
+    const layout = { scale: 1, numberWidth: (b: number) => Math.ceil(b) };
+    expect(drawn(392).widths[1]).toBe(Math.max(numberColumnWidth(layout, 0, ['૫૦']), iconSize.lg) + space.xs);
+    expect(drawn(392).widths[1]).toBeLessThan(72);
   });
 });
 
@@ -364,16 +377,19 @@ describe('GRN card figures, marks and stock text (phone run GL, 2026-10-18)', ()
     }
   });
 
-  it('cuts a 60-character mark on one line with the tail cut, and says it in full aloud', async () => {
+  // WH-624 rework 2: the mark is in the line's details, where nothing is cut.
+  it('keeps a 60-character mark off the closed line, shows it uncut when the line opens, and says it aloud', async () => {
     expect(MARK.length).toBeGreaterThanOrEqual(60);
     await renderList([withMark()]);
     await expand();
-    const grid = host(`grn-lines-${GRN}`);
-    const mark = textNodes(grid, true).filter((node) => textOf(node) === nb(MARK));
-    expect(mark).toHaveLength(1);
-    expect(mark[0].props.numberOfLines).toBe(1);
-    expect(mark[0].props.ellipsizeMode).toBe('tail');
+    expect(within(host(`grn-lines-${GRN}`)).queryByText(MARK, { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(table().spoken[0]).toContain(MARK);
+
+    await userEvent.press(screen.getByText('Saffron'));
+
+    const mark = within(host(`grn-lines-${GRN}`)).getByText(MARK, { includeHiddenElements: true });
+    expect(mark.props.numberOfLines).toBeUndefined();
+    expect(mark.props.ellipsizeMode).toBeUndefined();
   });
 
   it('keeps "9,999 bags" together in the spoken stock text: a wrap falls after "of", and the card shows the number left', async () => {

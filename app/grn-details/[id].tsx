@@ -49,7 +49,7 @@ import { useCanPrint } from '@/hooks/useCanPrint';
 import { useBackHandler } from '@/hooks/useBackHandler';
 import { LostAnswerNotice } from '@/features/grn/components/LostAnswerNotice';
 import type { RpcGrnRate } from '@/types/rpc-canonical.types';
-import { useGRNDetailTab } from '@/hooks/useGRNDetailTab';
+import { useGRNAskedDispatch, useGRNDetailTab } from '@/hooks/useGRNDetailTab';
 import { useGrnServerSummaries, type GrnSummariesAnswer } from '@/hooks/useGrnServerSummaries';
 import { getGRNServerSummaries, serverSummariesOf } from '@/services/grn-server-summaries';
 import { usePageRefresh } from '@/components/common/documentRefresh';
@@ -184,7 +184,7 @@ function repeatedItemNames(items: readonly { item_name?: string | null }[]): Rea
 }
 
 function GRNDetailScreen() {
-  const { id, tab } = useLocalSearchParams<{ id: string; tab?: string | string[] }>();
+  const { id, tab, lot, dispatch } = useLocalSearchParams<{ id: string; tab?: string | string[]; lot?: string | string[]; dispatch?: string | string[] }>();
   const { user, session, userProfile } = useAppSelector((state) => state.auth);
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(makeStyles);
@@ -192,8 +192,10 @@ function GRNDetailScreen() {
 
   // State
   const [activeTab, setActiveTab] = useGRNDetailTab(id, tab);
-  // The lot "View dispatches" was pressed on: the Dispatches tab opens it.
-  const [dispatchLot, setDispatchLot] = useState<string>();
+  // The lot "View dispatches" was pressed on, here or on the GRN list (`lot`): the Dispatches tab opens at it.
+  // The dispatch a dispatch card's View came for (`dispatch`): its row is highlighted.
+  // The tab ignores a lot that is not in this GRN, and an unknown dispatch.
+  const [dispatchLot, setDispatchLot, openDispatchId, setOpenDispatchId] = useGRNAskedDispatch(id, lot, dispatch);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GRNDetailsResponse['data'] | null>(null);
@@ -864,12 +866,14 @@ function GRNDetailScreen() {
   // "View dispatches" on a lot: the Dispatches tab with that lot open.
   const handleViewItemDispatches = (item: GRNItem) => {
     setDispatchLot(item.id);
+    setOpenDispatchId(undefined);
     setActiveTab('dispatches');
   };
 
   // A tab chosen on the tab row starts as it always does: the lot asked for is forgotten.
   const handleTabChange = (next: TabKey) => {
     setDispatchLot(undefined);
+    setOpenDispatchId(undefined);
     setActiveTab(next);
   };
 
@@ -1338,8 +1342,10 @@ function GRNDetailScreen() {
 
           {activeTab === 'dispatches' && (
             <GRNDispatchesTab
+              key={String(grn.id)}
               items={items}
               openLotId={dispatchLot}
+              openDispatchId={openDispatchId}
               dispatchesByItem={dispatchesByItem}
               loading={loadingDispatches}
               error={dispatchError}

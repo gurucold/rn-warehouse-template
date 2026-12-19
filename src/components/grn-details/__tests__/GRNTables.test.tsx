@@ -3,8 +3,8 @@
  * large text and the old loading, failure and empty states.
  */
 import React from 'react';
-import { StyleSheet } from 'react-native';
-import { render, screen, userEvent, within } from '@testing-library/react-native';
+import { FlatList, StyleSheet } from 'react-native';
+import { fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { GRNItemsTab, type GRNItem } from '../GRNItemsTab';
 import { GRNDispatchesTab } from '../GRNDispatchesTab';
 import { GRNInvoicesTab } from '../GRNInvoicesTab';
@@ -107,14 +107,28 @@ const slides = (node: ReturnType<typeof screen.getByText>): boolean => {
 describe('GRN Items table', () => {
   // WH-611 (final layout): Item is pinned with Received on its first line and the mark alone on its second; the sideways columns are
   // In stock, Rack, Weight each, Packaging. There is no Dispatched column, no Mark column and no chevron.
+  // WH-624: each heading is an icon whose spoken name is the word; a sortable one is a button that says its state.
   const HEADINGS = 'Item|Received|Mark|In stock|Rack|Weight each|Packaging';
-  /** The heading row's visible texts (the hidden measuring texts are not on screen). */
-  const headingOf = () => cellsOf('grn-items-table-heading');
+  const headingHosts = () => within(byTestId('grn-items-table-heading')).queryAllByTestId(/^grn-items-table-(sort|heading)-/);
+  /** The headings' spoken names, in order, a sort button's without "Sort by …, state". */
+  const headingOf = () => headingHosts().map((h) => String(h.props.accessibilityLabel).replace(/^Sort by (.*), not sorted$/, '$1')).join('|');
+  /** The heading icons, in order, the sort arrows left out. */
+  const headingIcons = (node: ReturnType<typeof byTestId>) => node.queryAll((n) => typeof n.props.name === 'string' && !/^(arrow-up|arrow-down|swap-vertical)$/.test(n.props.name)).map((n) => n.props.name as string);
+  /** The icon of one column's heading. */
+  const headingIcon = (id: string) => {
+    const [host] = headingHosts().filter((h) => h.props.testID.endsWith(`-${id}`));
+    return host!.queryAll((n) => typeof n.props.name === 'string')[0]!;
+  };
 
   it('heads Item over Received and Mark, then In stock, Rack, Weight each, Packaging, one row per lot, two lots of one item apart', async () => {
     await render(<GRNItemsTab items={[potatoes, potatoesLot2, onions, garlic]} />, withGestures);
 
     expect(headingOf()).toBe(HEADINGS);
+    expect(headingHosts().map((h) => headingIcons(h))).toEqual([
+      ['package-variant-closed'], ['package-down'], ['tag-text-outline'], ['warehouse'], ['view-grid-outline'], ['weight-kilogram'], ['package-variant'],
+    ]);
+    // No heading word is drawn.
+    expect(cellsOf('grn-items-table-heading')).toBe('');
     expect(textOf(byTestId('grn-items-table-heading'))).not.toMatch(/Dispatched/);
     expect(has('grn-items-table-sort-received')).toBe(true);
     expect(cellsOf('grn-item-row-p')).toBe('Potatoes|100|PM|80|B-14|50 kg|Jute bag');
@@ -135,16 +149,15 @@ describe('GRN Items table', () => {
   it('keeps Item, Received and the mark pinned: their texts sit outside the sliding cells, and every other column inside them', async () => {
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
 
-    const heading = within(byTestId('grn-items-table-heading'));
     expect(slides(screen.getByText('Potatoes'))).toBe(false);
     expect(slides(within(byTestId('grn-item-row-p')).getByText('100'))).toBe(false);
     expect(slides(within(byTestId('grn-item-row-p')).getByText('PM'))).toBe(false);
-    expect(slides(heading.getByText('Item'))).toBe(false);
-    expect(slides(heading.getByText('Received'))).toBe(false);
-    expect(slides(heading.getByText('Mark'))).toBe(false);
+    expect(slides(headingIcon('item'))).toBe(false);
+    expect(slides(headingIcon('received'))).toBe(false);
+    expect(slides(headingIcon('mark'))).toBe(false);
     expect(slides(screen.getByText('Total'))).toBe(false);
     for (const cell of ['80', 'B-14', 'Jute bag', '50 kg']) expect(slides(within(byTestId('grn-item-row-p')).getByText(cell.replace(' ', ' ')))).toBe(true);
-    for (const name of ['In stock', 'Rack', 'Weight each', 'Packaging']) expect(slides(heading.getByText(name))).toBe(true);
+    for (const id of ['stock', 'rack', 'weight', 'packaging']) expect(slides(headingIcon(id))).toBe(true);
     expect(slides(within(byTestId('grn-items-total')).getByText('80'))).toBe(true);
   });
 
@@ -238,7 +251,11 @@ describe('GRN Items table', () => {
     setLanguage('gu');
     await render(<GRNItemsTab items={[potatoes, onions]} />, withGestures);
 
-    expect(headingOf()).toBe('આઇટમ|આવક|માર્કો|સ્ટોકમાં|રેક|દરેકનું વજન|પેકિંગ');
+    // The sort buttons say their column in Gujarati too.
+    const names = headingHosts().map((h) => String(h.props.accessibilityLabel));
+    ['આઇટમ', 'આવક', 'માર્કો', 'સ્ટોકમાં', 'રેક', 'દરેકનું વજન', 'પેકિંગ'].forEach((name, i) => expect(names[i]).toContain(name));
+    expect(names).toHaveLength(7);
+    expect(cellsOf('grn-items-table-heading')).toBe('');
     expect(cellsOf('grn-item-row-p')).toBe('Potatoes|૧૦૦|PM|૮૦|B-14|૫૦ કિલો|Jute bag');
     expect(cellsOf('grn-items-total')).toBe('કુલ|૧૬૦|૮૫');
     expect(cellsOf('grn-item-row-o')).toBe('Onions|૬૦|૫|–|–|–');
@@ -315,6 +332,23 @@ describe('GRN Items table', () => {
     }
   });
 
+  // WH-624: the heading row has a fixed height; an icon that grew with the phone's font size would overflow it.
+  it('keeps the heading icons, the mark tag and the sort arrows their size at a large font, sorted or not', async () => {
+    mockFontScale = 2;
+    await render(<GRNItemsTab items={[potatoes, onions]} />, withGestures);
+    const icons = () => byTestId('grn-items-table-heading').queryAll((n) => typeof n.props.name === 'string');
+    const scaling = () => icons().filter((n) => n.props.allowFontScaling !== false).map((n) => n.props.name as string);
+
+    // Seven column icons (Item, Received, its mark tag, In stock, Rack, Weight each, Packaging) and the sort arrows.
+    expect(icons().filter((n) => n.props.name !== 'swap-vertical')).toHaveLength(7);
+    expect(icons().filter((n) => n.props.name === 'swap-vertical').length).toBeGreaterThan(0);
+    expect(scaling()).toEqual([]);
+
+    await press('grn-items-table-sort-item');
+    expect(icons().filter((n) => n.props.name === 'arrow-up')).toHaveLength(1);
+    expect(scaling()).toEqual([]);
+  });
+
   it('hides the 9,999 pill sizer from screen readers and from the screen', async () => {
     await render(<GRNItemsTab items={[potatoes]} />, withGestures);
 
@@ -344,80 +378,394 @@ describe('GRN Dispatches table', () => {
     p: [record('r1', 'd1', 'DD0041', '2026-10-09', 12), record('r2', 'd2', 'DD0042', '2026-10-11', 8)],
     g: [record('r3', 'd2', 'DD0042', '2026-10-11', 10)],
   };
+  // Another customer's dispatch: by name, with a vehicle and a note (fictional).
+  const shah = (over: Partial<DispatchRecord> = {}): DispatchRecord => ({
+    ...record('r4', 'd4', 'DD0050', '2026-10-12', 5),
+    dispatch_customer_name: 'Shah Traders',
+    registration: 'GJ01AB1234',
+    note: 'sent on request',
+    ...over,
+  });
+  const foldId = (id: string) => `grn-dispatch-fold-${id}`;
 
-  it('shows the Dispatches column on a wide screen', async () => {
+  it('writes no table: no column headings, no sort, whatever the width', async () => {
     mockWidth = 700;
     await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} />);
 
-    expect(textOf(byTestId('grn-dispatches-table'))).toMatch(/^Item\|Dispatches\|Units dispatched\|/);
-    expect(textOf(byTestId('grn-dispatch-row-p'))).toBe('Potatoes|PM · 50 kg each|100 received|2|20');
+    expect(textOf(byTestId('grn-dispatches-table'))).not.toMatch(/Dispatches\||Units dispatched|Dispatch\|Date/);
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toBe(
+      'Potatoes|PM · 50 kg each|11/10/26|DD0042|8|09/10/26|DD0041|12|Received 100 /|20|In stock|80'
+    );
   });
 
-  it('summarises each lot in the server order; the first with dispatches starts open', async () => {
+  it('shows every item in the server order with its dispatches and its ledger, none folded away', async () => {
     await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} />);
 
-    // On a phone the count goes under the item: the "Dispatches" heading is wider than its counts.
-    expect(textOf(byTestId('grn-dispatches-table'))).toMatch(/^Item\|Units dispatched\|/);
-    expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|60 received · 0 dispatches|0');
-    expect(textOf(byTestId('grn-dispatch-row-p'))).toBe('Potatoes|PM · 50 kg each|100 received · 2 dispatches|20');
-    expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|10 received · 1 dispatch|10');
-    expect(textOf(byTestId('grn-dispatch-lines-p'))).toBe('Dispatch|Date|Jute bag|DD0041|09/10/26|12|DD0042|11/10/26|8');
-    expect(has('grn-dispatch-lines-g')).toBe(false);
+    expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|Not dispatched yet|Received 60 /|0|In stock|5');
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toContain('PM · 50 kg each|11/10/26|DD0042|8|09/10/26|DD0041|12|Received 100 /|20|In stock|80');
+    expect(textOf(byTestId('grn-dispatch-row-g'))).toBe('Garlic|G1|11/10/26|DD0042|10|Received 10 /|10|In stock|0');
+    expect(rowIds('grn-dispatch-row-')).toEqual(['o', 'p', 'g']);
+  });
+
+  it('puts the newest dispatch first: by date, then by number, both descending', async () => {
+    const same = [
+      record('a', 'da', 'DD0009', '2026-10-09', 1),
+      record('b', 'db', 'DD0010', '2026-10-09', 1),
+      record('c', 'dc', 'DD0001', '2026-10-12', 1),
+      record('d', 'dd', 'DD0030', '2026-10-05', 1),
+    ];
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: same }} />);
+
+    expect(rowIds('grn-dispatch-line-')).toEqual(['c', 'b', 'a', 'd']);
   });
 
   it('shows the lot line as mark and weight each only, never the rack or the packaging (WH-611 regression guard)', async () => {
     await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
 
-    // Potatoes has rack B-14 and packaging Jute bag: neither is in the row, which is the item, the mark and weight, the counts.
-    expect(textOf(byTestId('grn-dispatch-row-p'))).toBe('Potatoes|PM · 50 kg each|100 received · 2 dispatches|20');
-    expect(textOf(byTestId('grn-dispatch-row-p'))).not.toMatch(/B-14|Jute bag/);
-    expect(byTestId('grn-dispatch-row-p')).toHaveAccessibleName(/^Potatoes, PM · 50 kg each, /);
-    expect(byTestId('grn-dispatch-row-p')).not.toHaveAccessibleName(/B-14/);
+    // Potatoes has rack B-14 and packaging Jute bag: the heading is the item and the mark and weight; the ledger follows the dispatches.
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toMatch(/^Potatoes\|PM · 50 kg each\|11\/10\/26\|/);
+    expect(textOf(byTestId('grn-dispatch-row-p'))).not.toMatch(/B-14/);
+    expect(screen.getByRole('header', { name: /^Potatoes, PM · 50 kg each, / })).not.toHaveAccessibleName(/B-14/);
   });
 
-  it('opens the lot it was asked for (View dispatches on a lot), not the first with dispatches (WH-489)', async () => {
-    await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} openLotId="g" />);
-    expect(has('grn-dispatch-lines-g')).toBe(true);
-    expect(byTestId('grn-dispatch-row-g')).toBeExpanded();
-    expect(has('grn-dispatch-lines-p')).toBe(false);
+  describe('the ledger under each item (WH-619 rework 6)', () => {
+    const ledger = (id: string) => byTestId(`grn-dispatch-footer-${id}`);
+
+    it('has two lines: "Received N /" with the total dispatched in the number column, then In stock', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(ledger('p'))).toBe('Received 100 /|20|In stock|80');
+      expect(textOf(ledger('p'))).not.toMatch(/Total dispatched/);
+      expect(textOf(byTestId('grn-dispatch-row-p')).endsWith('09/10/26|DD0041|12|Received 100 /|20|In stock|80')).toBe(true);
+    });
+
+    it('draws no In stock pill beside the item name: the heading is the name and the lot line only', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(screen.getByRole('header'))).toBe('Potatoes|PM · 50 kg each');
+      expect(screen.getAllByText('80')).toHaveLength(1);
+    });
+
+    it('shows "/ 0" for an item with no dispatches, and its stock', async () => {
+      await render(<GRNDispatchesTab items={[onions, potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(ledger('o'))).toBe('Received 60 /|0|In stock|5');
+      expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|Not dispatched yet|Received 60 /|0|In stock|5');
+    });
+
+    it('is one accessible element: spoken total dispatched, received and in stock (or received and in stock when none)', async () => {
+      await render(<GRNDispatchesTab items={[onions, potatoes]} dispatchesByItem={byItem} />);
+
+      expect(ledger('p')).toHaveAccessibleName('Total dispatched 20, received 100, in stock 80');
+      expect(ledger('p')).toHaveProp('accessible', true);
+      expect(ledger('o')).toHaveAccessibleName('Received 60, in stock 5');
+      expect(ledger('o')).toHaveProp('accessible', true);
+    });
+
+    it('is not tappable', async () => {
+      const onViewDispatch = jest.fn();
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} onViewDispatch={onViewDispatch} />);
+
+      expect(ledger('p')).not.toHaveProp('accessibilityRole', 'button');
+      expect(ledger('p').props.onPress).toBeUndefined();
+      expect(ledger('p').props.onClick).toBeUndefined();
+      expect(within(ledger('p')).queryByRole('button')).not.toBeOnTheScreen();
+      await userEvent.press(ledger('p'));
+      await userEvent.press(within(ledger('p')).getByText('In stock'));
+      expect(onViewDispatch).not.toHaveBeenCalled();
+    });
+
+    it('writes its text and numbers in Gujarati with Gujarati digits', async () => {
+      setLanguage('gu');
+      await render(<GRNDispatchesTab items={[onions, potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(ledger('p'))).toBe('આવક ૧૦૦ /|૨૦|સ્ટોકમાં|૮૦');
+      expect(ledger('p')).toHaveAccessibleName('કુલ જાવક ૨૦, આવક ૧૦૦, સ્ટોકમાં ૮૦');
+      expect(textOf(ledger('o'))).toBe('આવક ૬૦ /|૦|સ્ટોકમાં|૫');
+      expect(ledger('o')).toHaveAccessibleName('આવક ૬૦, સ્ટોકમાં ૫');
+    });
+
+    it('keeps the unit out of the dispatch rows and in their spoken labels', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
+
+      expect(textOf(byTestId('grn-dispatch-lines-p'))).toBe('11/10/26|DD0042|8|09/10/26|DD0041|12');
+      expect(byTestId('grn-dispatch-line-r1')).toHaveAccessibleName(/, 12 Jute bag$/);
+    });
   });
 
-  it('opens the lot it was asked for also when its dispatches arrive after the tab, and again after a re-read (WH-489)', async () => {
-    const lots = [onions, potatoes, garlic];
-    await render(<GRNDispatchesTab items={lots} dispatchesByItem={{}} openLotId="g" />);
-    await screen.rerender(<GRNDispatchesTab items={lots.map((l) => ({ ...l }))} dispatchesByItem={byItem} openLotId="g" />);
-    expect(has('grn-dispatch-lines-g')).toBe(true);
-    expect(has('grn-dispatch-lines-p')).toBe(false);
-    await screen.rerender(<GRNDispatchesTab items={lots.map((l) => ({ ...l }))} dispatchesByItem={{ ...byItem }} openLotId="g" />);
-    expect(has('grn-dispatch-lines-g')).toBe(true);
-    expect(has('grn-dispatch-lines-p')).toBe(false);
+  it('says in one spoken header what was received, dispatched and left', async () => {
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
+
+    expect(screen.getByRole('header')).toHaveAccessibleName('Potatoes, PM · 50 kg each, 100 Jute bag received, 20 dispatched, 80 in stock');
   });
 
-  it('does not open a lot that has no dispatches', async () => {
+  it('has no item-level expand: an item heading is not a button, pressing it changes nothing, every item shows its dispatches', async () => {
+    await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} />);
+    const before = textOf(byTestId('grn-dispatches-table'));
+
+    const heading = screen.getByRole('header', { name: /^Potatoes/ });
+    expect(heading).not.toBeExpanded();
+    expect(heading).not.toBeCollapsed();
+    expect(screen.queryByRole('button', { name: /^Potatoes/ })).not.toBeOnTheScreen();
+    await userEvent.press(heading);
+    await userEvent.press(screen.getByText('Garlic'));
+
+    expect(textOf(byTestId('grn-dispatches-table'))).toBe(before);
+    expect(has('grn-dispatch-lines-p')).toBe(true);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
+    expect(screen.queryAllByTestId(/-sort-/)).toEqual([]);
+  });
+
+  describe('openLotId (View dispatches on a lot, WH-489)', () => {
+    // The list scrolls when it has its size: tell it so (the layout does not run under Jest).
+    const sized = () => fireEvent(byTestId('grn-dispatches-table'), 'contentSizeChange', 360, 1200);
+
+    it('scrolls that item to the top once, and opens nothing', async () => {
+      const scroll = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => undefined);
+      try {
+        await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} openLotId="g" />);
+        expect(scroll).not.toHaveBeenCalled();
+        await sized();
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(scroll).toHaveBeenCalledWith({ index: 2, viewPosition: 0, animated: false });
+        await sized();
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(has('grn-dispatch-lines-p')).toBe(true);
+        expect(has('grn-dispatch-lines-g')).toBe(true);
+        expect(screen.queryByTestId(foldId('r3'))).not.toBeOnTheScreen();
+      } finally {
+        scroll.mockRestore();
+      }
+    });
+
+    it('scrolls when the dispatches arrive after the tab, not before', async () => {
+      const scroll = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => undefined);
+      try {
+        const lots = [onions, potatoes, garlic];
+        await render(<GRNDispatchesTab items={lots} dispatchesByItem={{}} openLotId="g" />);
+        // Empty tab: there is no list to scroll yet.
+        expect(has('grn-dispatches-table')).toBe(false);
+        expect(scroll).not.toHaveBeenCalled();
+        await screen.rerender(<GRNDispatchesTab items={lots.map((l) => ({ ...l }))} dispatchesByItem={byItem} openLotId="g" />);
+        await sized();
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(scroll).toHaveBeenCalledWith({ index: 2, viewPosition: 0, animated: false });
+      } finally {
+        scroll.mockRestore();
+      }
+    });
+
+    it('does not scroll without openLotId, or for a lot that is not in the GRN', async () => {
+      const scroll = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => undefined);
+      try {
+        await render(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} />);
+        await sized();
+        await screen.rerender(<GRNDispatchesTab items={[onions, potatoes, garlic]} dispatchesByItem={byItem} openLotId="zz" />);
+        await sized();
+        expect(scroll).not.toHaveBeenCalled();
+      } finally {
+        scroll.mockRestore();
+      }
+    });
+  });
+
+  it('shows "Not dispatched yet" under an item with no dispatches, with nothing to tap', async () => {
     await render(<GRNDispatchesTab items={[onions, potatoes]} dispatchesByItem={byItem} />);
-    expect(byTestId('grn-dispatch-row-o')).toBeDisabled();
-    expect(byTestId('grn-dispatch-row-o')).not.toBeExpanded();
-    expect(byTestId('grn-dispatch-row-o')).not.toBeCollapsed();
+
+    const block = byTestId('grn-dispatch-row-o');
+    expect(within(block).getByText('Not dispatched yet')).toBeOnTheScreen();
+    expect(has('grn-dispatch-lines-o')).toBe(false);
+    expect(within(block).queryByRole('button')).not.toBeOnTheScreen();
+    expect(within(byTestId('grn-dispatch-row-p')).queryByText('Not dispatched yet')).not.toBeOnTheScreen();
+  });
+
+  it('draws the date first and the dispatch number after it, on every row (WH-619 rework 2)', async () => {
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), ...byItem.p] }} />);
+
+    for (const [id, date, no] of [['r4', '12/10/26', 'DD0050'], ['r2', '11/10/26', 'DD0042'], ['r1', '09/10/26', 'DD0041']]) {
+      const texts = textOf(byTestId(`grn-dispatch-line-${id}`)).split('|');
+      expect(texts.slice(0, 2)).toEqual([date, no]);
+    }
+  });
+
+  it('speaks the date first, then the dispatch number, in English (WH-619 rework 2)', async () => {
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), byItem.p[0]] }} />);
+
+    expect(screen.getByRole('button', { name: '9 Oct 2026, dispatch DD0041, 12 Jute bag' })).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', {
+        name: '12 Oct 2026, dispatch DD0050, 5 Jute bag, dispatched for Shah Traders, vehicle GJ01AB1234, note: sent on request',
+      })
+    ).toBeOnTheScreen();
+  });
+
+  it('speaks the date first, then the dispatch number, in Gujarati (WH-619 rework 2)', async () => {
+    setLanguage('gu');
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), byItem.p[0]] }} />);
+
+    const names = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel as string);
+    const plain = names.find((n) => n.includes('DD0041'))!;
+    const named = names.find((n) => n.includes('DD0050') && !n.includes('વિગત'))!;
+    expect(plain).toMatch(/^[^,]+, જાવક DD0041, [^,]+$/);
+    expect(named).toMatch(/^[^,]+, જાવક DD0050, [^,]+, Shah Tradersના નામે જાવક, /);
   });
 
   it('reads the dispatch date in words for a screen reader', async () => {
     await render(<GRNDispatchesTab items={[potatoes, garlic]} dispatchesByItem={byItem} />);
-    await press('grn-dispatch-row-g');
     const line = byTestId('grn-dispatch-line-r3');
-    expect(line).toHaveAccessibleName(/\d{1,2} [A-Z][a-z]{2} 20\d\d/);
-    expect(line).not.toHaveAccessibleName(/\d\d\/\d\d\/\d\d/);
+    expect(within(line).getByRole('button')).toHaveAccessibleName(/\d{1,2} [A-Z][a-z]{2} 20\d\d/);
+    expect(within(line).getByRole('button')).not.toHaveAccessibleName(/\d\d\/\d\d\/\d\d/);
   });
 
-  it('opens and closes rows on tap and opens a dispatch by its id', async () => {
+  describe('no "Other customer" tag (WH-619 rework 1)', () => {
+    const closed = { ...record('r5', 'd5', 'DD0051', '2026-10-13', 3), can_open: false };
+    const all = () => ({ p: [shah(), closed, record('r1', 'd1', 'DD0041', '2026-10-09', 12)] });
+
+    it('draws no tag on any row, closed or open, for a named, a not-openable or an own dispatch', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={all()} />);
+      expect(textOf()).not.toMatch(/Other customer/);
+      await press(foldId('r4'));
+      expect(screen.getByText('Dispatched for Shah Traders')).toBeOnTheScreen();
+      expect(textOf()).not.toMatch(/Other customer/);
+    });
+
+    it('draws no tag in Gujarati either', async () => {
+      setLanguage('gu');
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={all()} />);
+      await press(foldId('r4'));
+      expect(textOf()).not.toContain('બીજા વેપારી');
+    });
+
+    it('a dispatch this account may not open (can_open false) with no name, vehicle or note is plain text with no fold button', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [closed] }} />);
+
+      expect(within(byTestId('grn-dispatch-line-r5')).getByText('DD0051')).toBeOnTheScreen();
+      expect(has(foldId('r5'))).toBe(false);
+      expect(within(byTestId('grn-dispatch-line-r5')).queryByRole('button')).not.toBeOnTheScreen();
+    });
+  });
+  describe('the fold button', () => {
+    it('is only on rows with details, and the details are closed by default', async () => {
+      const plain = record('r1', 'd1', 'DD0041', '2026-10-09', 12);
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [plain, shah()] }} />);
+
+      expect(has(foldId('r4'))).toBe(true);
+      expect(has(foldId('r1'))).toBe(false);
+      const button = screen.getByRole('button', { name: 'Details of dispatch DD0050' });
+      expect(button).toBeCollapsed();
+      expect(screen.queryByText('Dispatched for Shah Traders')).not.toBeOnTheScreen();
+      expect(screen.queryByText('Vehicle GJ01AB1234')).not.toBeOnTheScreen();
+      expect(screen.queryByText('Note: sent on request')).not.toBeOnTheScreen();
+    });
+
+    it('shows the customer, vehicle and note after a tap, and folds them again on the second tap', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah()] }} />);
+      await userEvent.press(screen.getByRole('button', { name: 'Details of dispatch DD0050' }));
+
+      expect(screen.getByRole('button', { name: 'Details of dispatch DD0050' })).toBeExpanded();
+      expect(screen.getByText('Dispatched for Shah Traders')).toBeOnTheScreen();
+      expect(screen.getByText('Vehicle GJ01AB1234')).toBeOnTheScreen();
+      expect(screen.getByText('Note: sent on request')).toBeOnTheScreen();
+
+      await userEvent.press(screen.getByRole('button', { name: 'Details of dispatch DD0050' }));
+      expect(screen.queryByText('Dispatched for Shah Traders')).not.toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Details of dispatch DD0050' })).toBeCollapsed();
+    });
+
+    it('shows only the details that are there', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah({ registration: '', note: '' })] }} />);
+      await press(foldId('r4'));
+
+      expect(screen.getByText('Dispatched for Shah Traders')).toBeOnTheScreen();
+      expect(screen.queryByText(/^Vehicle/)).not.toBeOnTheScreen();
+      expect(screen.queryByText(/^Note:/)).not.toBeOnTheScreen();
+    });
+
+    it('folds each row on its own', async () => {
+      const other = shah({ id: 'r7', dispatch_id: 'd7', disp_no: 'DD0060', dispatch_customer_name: 'Mehta Stores', registration: '', note: '' });
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah(), other] }} />);
+      await press(foldId('r7'));
+
+      expect(screen.getByText('Dispatched for Mehta Stores')).toBeOnTheScreen();
+      expect(screen.queryByText('Dispatched for Shah Traders')).not.toBeOnTheScreen();
+    });
+
+    it('does not open the dispatch', async () => {
+      const onViewDispatch = jest.fn();
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah()] }} onViewDispatch={onViewDispatch} />);
+      await press(foldId('r4'));
+
+      expect(onViewDispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  it('opens a dispatch by its id when its row is tapped', async () => {
     const onViewDispatch = jest.fn();
     await render(<GRNDispatchesTab items={[potatoes, garlic]} dispatchesByItem={byItem} onViewDispatch={onViewDispatch} />);
 
-    await press('grn-dispatch-row-g');
-    expect(has('grn-dispatch-lines-g')).toBe(true);
-    await press('grn-dispatch-line-r3');
+    await userEvent.press(within(byTestId('grn-dispatch-line-r3')).getByRole('button'));
+    expect(onViewDispatch).toHaveBeenCalledTimes(1);
     expect(onViewDispatch).toHaveBeenCalledWith('d2');
-    await press('grn-dispatch-row-p');
-    expect(has('grn-dispatch-lines-p')).toBe(false);
+  });
+
+  it('opens a dispatch from a row that has a fold button too, when its text is tapped', async () => {
+    const onViewDispatch = jest.fn();
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [shah()] }} onViewDispatch={onViewDispatch} />);
+
+    await userEvent.press(screen.getByText('DD0050'));
+    expect(onViewDispatch).toHaveBeenCalledWith('d4');
+  });
+
+  describe('the date does not open the dispatch (WH-619 rework 3)', () => {
+    const chevrons = (id: string) => byTestId(`grn-dispatch-line-${id}`).queryAll((n) => n.props.name === 'chevron-right');
+
+    it('a press on the date opens nothing, a press on the number, the quantity or the chevron row opens it', async () => {
+      const onViewDispatch = jest.fn();
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [byItem.p[0]] }} onViewDispatch={onViewDispatch} />);
+
+      await userEvent.press(screen.getByText('09/10/26', { includeHiddenElements: true }));
+      expect(onViewDispatch).not.toHaveBeenCalled();
+
+      await userEvent.press(screen.getByText('DD0041'));
+      expect(onViewDispatch).toHaveBeenCalledTimes(1);
+      expect(onViewDispatch).toHaveBeenLastCalledWith('d1');
+      await userEvent.press(within(byTestId('grn-dispatch-line-r1')).getByText('12'));
+      expect(onViewDispatch).toHaveBeenCalledTimes(2);
+    });
+
+    it('hides the date from a screen reader, while the one button still says the date first', async () => {
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [byItem.p[0]] }} />);
+
+      expect(screen.queryByText('09/10/26')).not.toBeOnTheScreen();
+      const date = screen.getByText('09/10/26', { includeHiddenElements: true });
+      expect(date).toHaveProp('importantForAccessibility', 'no');
+      expect(date).toHaveProp('accessibilityElementsHidden', true);
+      const button = screen.getByRole('button', { name: /^9 Oct 2026, dispatch DD0041, 12 Jute bag$/ });
+      expect(button).toHaveProp('accessibilityHint', 'Opens the dispatch');
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+    });
+
+    it('a row this account may not open stays plain: no button, no chevron, nothing opens', async () => {
+      const onViewDispatch = jest.fn();
+      const closed = { ...record('r5', 'd5', 'DD0051', '2026-10-13', 3), can_open: false };
+      await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [closed, byItem.p[0]] }} onViewDispatch={onViewDispatch} />);
+
+      expect(chevrons('r5')).toHaveLength(0);
+      expect(chevrons('r1')).toHaveLength(1);
+      expect(within(byTestId('grn-dispatch-line-r5')).queryByRole('button')).not.toBeOnTheScreen();
+      await userEvent.press(screen.getByText('13/10/26', { includeHiddenElements: true }));
+      await userEvent.press(screen.getByText('DD0051'));
+      expect(onViewDispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not open a dispatch this account may not open', async () => {
+    const onViewDispatch = jest.fn();
+    const closed = { ...record('r5', 'd5', 'DD0051', '2026-10-13', 3), can_open: false };
+    await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={{ p: [closed] }} onViewDispatch={onViewDispatch} />);
+
+    await userEvent.press(screen.getByText('DD0051'));
+    expect(onViewDispatch).not.toHaveBeenCalled();
   });
 
   it('totals the bags and counts each dispatch once, even when it took several lots', async () => {
@@ -427,32 +775,28 @@ describe('GRN Dispatches table', () => {
     expect(byTestId('grn-dispatches-total')).toHaveAccessibleName('Total: 2 dispatches, 30 Jute bag dispatched');
   });
 
-  it('moves the count under the item and the date under the number at large text', async () => {
+  it('keeps the dispatch rows and the ledger text at large text', async () => {
     mockFontScale = 2;
     await render(<GRNDispatchesTab items={[potatoes]} dispatchesByItem={byItem} />);
 
-    expect(textOf(byTestId('grn-dispatches-table'))).toMatch(/^Item\|Jute bag dispatched\|/);
-    expect(textOf(byTestId('grn-dispatch-row-p'))).toBe('Potatoes|PM · 50 kg each|100 received · 2 dispatches|20');
-    expect(textOf(byTestId('grn-dispatch-lines-p'))).toBe('Dispatch|Jute bag|DD0041|09/10/26|12|DD0042|11/10/26|8');
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toBe(
+      'Potatoes|PM · 50 kg each|11/10/26|DD0042|8|09/10/26|DD0041|12|Received 100 /|20|In stock|80'
+    );
   });
 
   it('counts in the packaging of the lot instead of fixed bags', async () => {
     const boxes = lot({ id: 'p', packaging: 'Box' });
     await render(<GRNDispatchesTab items={[boxes]} dispatchesByItem={{ p: byItem.p }} />);
 
-    expect(textOf(byTestId('grn-dispatches-table'))).toMatch(/^Item\|Boxes dispatched\|/);
-    expect(textOf(byTestId('grn-dispatch-lines-p'))).toMatch(/^Dispatch\|Date\|Boxes\|/);
+    expect(textOf(byTestId('grn-dispatch-lines-p'))).not.toMatch(/box|bag/i);
     expect(byTestId('grn-dispatches-total')).toHaveAccessibleName('Total: 2 dispatches, 20 boxes dispatched');
     expect(byTestId('grn-dispatch-line-r1')).toHaveAccessibleName(/, 12 boxes$/);
-    expect(byTestId('grn-dispatch-row-p')).toHaveAccessibleName(
-      'Potatoes, PM · 50 kg each, 2 dispatches, 20 of 100 boxes dispatched'
-    );
+    expect(screen.getByRole('header')).toHaveAccessibleName('Potatoes, PM · 50 kg each, 100 boxes received, 20 dispatched, 80 in stock');
   });
 
   it('says units when the lots are counted in different things', async () => {
     await render(<GRNDispatchesTab items={[lot({ id: 'p', packaging: 'Box' }), garlic]} dispatchesByItem={byItem} />);
 
-    expect(textOf(byTestId('grn-dispatches-table'))).toMatch(/^Item\|Units dispatched\|/);
     expect(byTestId('grn-dispatches-total')).toHaveAccessibleName('Total: 2 dispatches, 30 units dispatched');
   });
 
@@ -460,10 +804,27 @@ describe('GRN Dispatches table', () => {
     setLanguage('gu');
     await render(<GRNDispatchesTab items={[lot({ id: 'p', packaging: 'Crate' })]} dispatchesByItem={{ p: byItem.p }} />);
 
-    expect(textOf(byTestId('grn-dispatches-table'))).toContain('જાવકના ક્રેટ');
-    expect(textOf(byTestId('grn-dispatch-lines-p'))).toContain('ક્રેટ');
+    expect(textOf(byTestId('grn-dispatch-lines-p'))).not.toContain('ક્રેટ');
+    expect(byTestId('grn-dispatch-line-r1')).toHaveAccessibleName(/ક્રેટ$/);
     expect(byTestId('grn-dispatches-total')).toHaveAccessibleName('કુલ: ૨ જાવક, ૨૦ ક્રેટ જાવક થઈ');
-    expect(byTestId('grn-dispatch-row-p')).toHaveAccessibleName(new RegExp('૧૦૦ માંથી ૨૦ ક્રેટની જાવક થઈ'));
+  });
+
+  it('writes the new strings in Gujarati, with Gujarati digits and 0-9 identifiers', async () => {
+    setLanguage('gu');
+    await render(<GRNDispatchesTab items={[potatoes, onions]} dispatchesByItem={{ p: [shah(), record('r1', 'd1', 'DD0041', '2026-10-09', 12)] }} />);
+
+    expect(textOf(byTestId('grn-dispatch-row-p'))).toContain('આવક ૧૦૦ /|૧૭|સ્ટોકમાં|૮૦');
+    expect(textOf(byTestId('grn-dispatch-row-o'))).toBe('Onions|હજુ જાવક થઈ નથી|આવક ૬૦ /|૦|સ્ટોકમાં|૫');
+    expect(byTestId('grn-dispatch-footer-p')).toHaveAccessibleName('કુલ જાવક ૧૭, આવક ૧૦૦, સ્ટોકમાં ૮૦');
+    expect(byTestId('grn-dispatch-footer-o')).toHaveAccessibleName('આવક ૬૦, સ્ટોકમાં ૫');
+    expect(screen.getByText('હજુ જાવક થઈ નથી')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'જાવક DD0050ની વિગત' })).toBeOnTheScreen();
+    // Identifiers stay 0-9 while the quantities are in Gujarati digits.
+    expect(screen.getByText('DD0050')).toBeOnTheScreen();
+    await press(foldId('r4'));
+    expect(screen.getByText('નોંધ: sent on request')).toBeOnTheScreen();
+    expect(screen.getByText('GJ01AB1234', { exact: false })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: /^Potatoes, .*આવક ૧૦૦ .*જાવક ૧૭, સ્ટોકમાં ૮૦$/ })).toBeOnTheScreen();
   });
 
   it('keeps the loading, failure and empty states', async () => {
@@ -523,7 +884,9 @@ describe('GRN Items table, sorting', () => {
   it('sorts by Received from the heading (rework 5 brought it back), ascending then descending, by number', async () => {
     await render(<GRNItemsTab items={lots} />, withGestures);
     expect(sortLabel('grn-items-table-sort-received')).toHaveAccessibleName('Sort by Received, not sorted');
-    await userEvent.press(within(byTestId('grn-items-table-heading')).getByText('Received'));
+    // A press on the heading's icon sorts.
+    const [icon] = byTestId('grn-items-table-sort-received').queryAll((n) => n.props.name === 'package-down');
+    await userEvent.press(icon!);
     expect(rowIds('grn-item-row-')).toEqual(['g', 'p2', 'o', 'p']);
     await press('grn-items-table-sort-received');
     expect(rowIds('grn-item-row-')).toEqual(['p', 'o', 'p2', 'g']);
@@ -624,50 +987,54 @@ describe('GRN Invoices table, sorting', () => {
   });
 });
 
-// WH-485: an open lot stays open when the page's rows are read again (the page builds new arrays on each load).
-describe('GRN tables keep open lots open when their rows are read again (WH-485)', () => {
+// WH-485: what the person folded open stays open when the page's rows are read again (the page builds new arrays on each load).
+describe('GRN Dispatches keep their state when the rows are read again (WH-485)', () => {
   const copy = (items: GRNItem[]) => items.map((item) => ({ ...item }));
-
+  const other = (): DispatchRecord => ({
+    ...record('r4', 'd4', 'DD0050', '2026-10-12', 5),
+    dispatch_customer_name: 'Shah Traders',
+    note: 'sent on request',
+  });
   const byItem = {
-    p: [record('r1', 'd1', 'DD0041', '2026-10-09', 12)],
+    p: [record('r1', 'd1', 'DD0041', '2026-10-09', 12), other()],
     g: [record('r3', 'd2', 'DD0042', '2026-10-11', 10)],
   };
 
-  it('Dispatches: the first lot with dispatches stays open when the dispatches are read again', async () => {
+  it('a dispatch the person folded open stays open when the dispatches are read again', async () => {
     const lots = [onions, potatoes, garlic];
     await render(<GRNDispatchesTab items={lots} dispatchesByItem={byItem} />);
-    expect(has('grn-dispatch-lines-p')).toBe(true);
-    await screen.rerender(<GRNDispatchesTab items={copy(lots)} dispatchesByItem={{ ...byItem }} />);
-    expect(has('grn-dispatch-lines-p')).toBe(true);
-    expect(byTestId('grn-dispatch-row-p')).toBeExpanded();
-    expect(has('grn-dispatch-lines-g')).toBe(false);
+    await press('grn-dispatch-fold-r4');
+    expect(screen.getByText('Note: sent on request')).toBeOnTheScreen();
+    await screen.rerender(<GRNDispatchesTab items={copy(lots)} dispatchesByItem={{ ...byItem, p: [...byItem.p] }} />);
+    expect(screen.getByText('Note: sent on request')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Details of dispatch DD0050' })).toBeExpanded();
   });
 
-  it('Dispatches: a lot the person opened stays open when the dispatches are read again', async () => {
+  it('a dispatch nobody opened stays folded when the dispatches are read again', async () => {
     const lots = [onions, potatoes, garlic];
     await render(<GRNDispatchesTab items={lots} dispatchesByItem={byItem} />);
-    await press('grn-dispatch-row-g');
     await screen.rerender(<GRNDispatchesTab items={copy(lots)} dispatchesByItem={{ ...byItem }} />);
-    expect(has('grn-dispatch-lines-g')).toBe(true);
-    expect(has('grn-dispatch-lines-p')).toBe(true);
+    expect(screen.queryByText('Note: sent on request')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Details of dispatch DD0050' })).toBeCollapsed();
   });
 
-  it('Dispatches: an earlier lot that gains dispatches stays shut', async () => {
+  it('an earlier item that gains dispatches shows them at once, and the others are unchanged', async () => {
     const lots = [onions, potatoes, garlic];
     await render(<GRNDispatchesTab items={lots} dispatchesByItem={byItem} />);
-    expect(has('grn-dispatch-lines-p')).toBe(true);
+    expect(has('grn-dispatch-lines-o')).toBe(false);
     await screen.rerender(
       <GRNDispatchesTab items={copy(lots)} dispatchesByItem={{ ...byItem, o: [record('r9', 'd9', 'DD0049', '2026-10-12', 4)] }} />
     );
-    expect(has('grn-dispatch-lines-o')).toBe(false);
-    expect(byTestId('grn-dispatch-row-o')).not.toBeExpanded();
+    expect(has('grn-dispatch-lines-o')).toBe(true);
     expect(has('grn-dispatch-lines-p')).toBe(true);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
   });
 
-  it('Dispatches: the first lot with dispatches opens when the dispatches arrive after the lots', async () => {
+  it('every item shows its dispatches when they arrive after the lots', async () => {
     const lots = [onions, potatoes, garlic];
     await render(<GRNDispatchesTab items={lots} dispatchesByItem={{}} />);
     await screen.rerender(<GRNDispatchesTab items={copy(lots)} dispatchesByItem={byItem} />);
     expect(has('grn-dispatch-lines-p')).toBe(true);
+    expect(has('grn-dispatch-lines-g')).toBe(true);
   });
 });

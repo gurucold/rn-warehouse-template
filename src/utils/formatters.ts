@@ -46,7 +46,7 @@ export const formatCurrency = (
     showSymbol = true,
     minimumFractionDigits = 0,
     maximumFractionDigits = 2,
-  } = options || {};
+  } = options ?? {};
 
   if (amount === null || amount === undefined || isNaN(amount)) {
     return localizeDigits(showSymbol ? '₹0' : '0');
@@ -83,7 +83,7 @@ export const formatNumber = (
  */
 export const formatWeight = (
   weight: number | null | undefined,
-  decimals: number = 2
+  decimals = 2
 ): string => {
   if (weight === null || weight === undefined || isNaN(weight)) {
     return `${localizeDigits('0')} ${words().kg}`;
@@ -113,7 +113,7 @@ export const shownWeight = <T extends number | string | null | undefined>(
  */
 export const formatWeightEach = (
   weight: number | null | undefined,
-  decimals: number = 2
+  decimals = 2
 ): string | null => {
   if (weight === null || weight === undefined) return null;
   // A weight that reaches here as text ("50" in a server answer) is read as its number, as it always was.
@@ -128,6 +128,14 @@ export const formatWeightPlain = (weight: number | null | undefined, decimals = 
   const kg = Number(weight);
   if (!Number.isFinite(kg) || Number(kg.toFixed(decimals)) <= 0) return null;
   return formatWeight(kg, decimals);
+};
+
+/** The number part of a package weight, with no unit word: "50", "12.5" (WH-621: the column heading says kg). Always two whole-number digits at least: "05", "05.5" (Rework 9). Null when there is no weight, as formatWeightPlain. */
+export const formatWeightNumber = (weight: number | null | undefined, decimals = 2): string | null => {
+  if (weight === null || weight === undefined) return null;
+  const kg = Number(weight);
+  if (!Number.isFinite(kg) || Number(kg.toFixed(decimals)) <= 0) return null;
+  return indianNumber(kg, { minimumIntegerDigits: 2, maximumFractionDigits: decimals });
 };
 
 /**
@@ -149,7 +157,7 @@ export const formatQuantity = (
 };
 
 /** The noun alone, as `formatCount` writes it after a count: "box" or "boxes" (English), the translated word otherwise. */
-export const countNoun = (count: number | null | undefined, singular: string, plural: string = `${singular}s`): string => {
+export const countNoun = (count: number | null | undefined, singular: string, plural = `${singular}s`): string => {
   const n = count === null || count === undefined || isNaN(count) ? 0 : count;
   const translated = words().nouns[singular];
   return translated ? translated[n === 1 ? 0 : 1] : n === 1 ? singular : plural;
@@ -162,7 +170,7 @@ export const countNoun = (count: number | null | undefined, singular: string, pl
 export const formatCount = (
   count: number | null | undefined,
   singular: string,
-  plural: string = `${singular}s`
+  plural = `${singular}s`
 ): string => {
   const n = count === null || count === undefined || isNaN(count) ? 0 : count;
   // Another language names the noun by its English singular; an unknown noun stays English.
@@ -331,7 +339,7 @@ export const formatTemperature = (celsius: number | null | undefined): string =>
  */
 export const formatPercentage = (
   value: number | null | undefined,
-  isDecimal: boolean = false
+  isDecimal = false
 ): string => {
   if (value === null || value === undefined || isNaN(value)) {
     return localizeDigits('0%');
@@ -458,7 +466,7 @@ export const closeDateRange = (
   to: string | null | undefined
 ): { from: string; to: string } | null =>
   from || to
-    ? { from: from || startOfDayIST('1900-01-01'), to: to || endOfDayIST('9999-12-31') }
+    ? { from: from ?? startOfDayIST('1900-01-01'), to: to ?? endOfDayIST('9999-12-31') }
     : null;
 
 /**

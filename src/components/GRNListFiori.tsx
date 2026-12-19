@@ -62,8 +62,11 @@ import { ListSkeleton } from '@/components/skeletons';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
+import { ItemNameCell } from '@/components/table/ItemNameCell';
+import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
+import { LineViewButton } from '@/components/table/LineViewButton';
+import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
-  CUT_LINE,
   crowded,
   lastColumnAlone,
   makeTableStyles,
@@ -160,6 +163,8 @@ interface OpenState {
   flipped: ReadonlySet<string>;
 }
 const isOpen = (open: OpenState, grnId: string) => open.all !== open.flipped.has(grnId);
+/** What a closed card is given for its open lines, so a line opening draws only the open cards again. */
+const NO_LINES: ReadonlySet<string> = new Set();
 
 /** Where a search matched inside a collapsed card: item, package or rack names. */
 function hiddenMatches(group: GRNGroupData, words: string[]): string[] {
@@ -179,8 +184,6 @@ function hiddenMatches(group: GRNGroupData, words: string[]): string[] {
 const lineHelper = createAppColumnHelper<GRNItem>();
 /** Number columns at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
 const BAGS_WIDTH = 48;
-/** 72: room for the Gujarati heading "દરેકના kg" on one line (2026-10-14, e8d3fe9). */
-const KG_WIDTH = 72;
 const STOCK_WIDTH = 52;
 
 /** The widest stock a pill is sized for (WH-608): all pills are as wide as this number needs. */
@@ -204,17 +207,69 @@ export function grnLinesLayout(
   return { kgUnder, bagsUnder, stockUnder };
 }
 
-const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: string }>(({ items, styles, testID }) => {
-  const table = useThemedStyles(makeTableStyles);
+const kgText = (item: GRNItem) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
+
+/**
+ * The column widths of a card's lines table, estimated from the text. The table draws by them, and the card asks which
+ * searched names are cut off on their line.
+ */
+function useLineFit(items: GRNItem[], words: string[], linked: boolean) {
   const screen = useTableLayout();
-  const kgText = (item: GRNItem) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
   // The columns are drawn `space.xs` wider than the estimate, and the layout counts that margin, so an
   // estimate a little short never cuts a figure (it is never shrunk either).
   const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
-  const kgWidth = numberColumnWidth(screen, KG_WIDTH, items.map(kgText));
+  // Kg each has no floor of its own: its figures or its heading icon, which does not grow with the text.
+  const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
   const stockWidth = numberColumnWidth(screen, STOCK_WIDTH, items.map(item => formatNumber(item.stock || 0)));
   // At large text, or when the figures would crowd the item, "Kg each" moves under the item.
   const { kgUnder, bagsUnder, stockUnder } = grnLinesLayout(screen, bagsWidth + space.xs, kgWidth + space.xs, stockWidth + space.xs);
+  // What is left for the item name when the other three columns are drawn, each with its gap. `nestedRowWidth` holds
+  // for this table too: its space.sm round the table and space.md at the row sides add up to the same.
+  const itemWidth = nestedRowWidth(screen) - (bagsWidth + space.xs) - (kgWidth + space.xs) - (stockWidth + space.xs) - 3 * space.sm;
+  // The card keeps the chevron's place on every line when any line has a chevron.
+  const reservesChevron = items.some(item => lineOpens(item, linked));
+  const cutsMatch = useCutNameMatch(screen, kgUnder, itemWidth - (reservesChevron ? iconSize.sm + space.xs : 0), words);
+  return { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron, cutsMatch };
+}
+
+/** A line opens to show its details, or the button to its dispatches: every line with an id of a GRN that was sent. */
+const lineOpens = (item: GRNItem, linked: boolean) => hasDetails(item) || (linked && Boolean(item.grn_item_id));
+
+const openDispatchesOfLine = (grnId: string, lineId: string) =>
+  router.push(`/grn-details/${grnId}?tab=dispatches&lot=${encodeURIComponent(lineId)}`);
+
+const GRNLinesTable = memo<{
+  items: GRNItem[];
+  /** Lower-cased search words to show in bold. */
+  words: string[];
+  styles: GRNListStyles;
+  /** The lines that show their details, by row id; the list keeps these. */
+  openLines: ReadonlySet<string>;
+  onToggleLine: (lineKey: string) => void;
+  /** The GRN whose Dispatches tab the open lines' buttons open; absent for one not sent yet (no button). */
+  linkGrnId?: string;
+  testID?: string;
+}>(({ items, words, styles, openLines, onToggleLine, linkGrnId, testID }) => {
+  const table = useThemedStyles(makeTableStyles);
+  const linked = linkGrnId !== undefined;
+  const { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron } = useLineFit(items, words, linked);
+  /** Opens the line's dispatches; absent for a line that has no button. */
+  const dispatchesLink = useCallback(
+    (item: GRNItem) => {
+      const lineId = item.grn_item_id;
+      return linkGrnId && lineId ? () => openDispatchesOfLine(linkGrnId, lineId) : undefined;
+    },
+    [linkGrnId]
+  );
+  const isLineOpen = useCallback(
+    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey), lineOpens(item, linked)),
+    [words, openLines, linked]
+  );
+  /** A closed line with nothing under its name: its text is centred in the row. */
+  const isOneLine = useCallback(
+    (item: GRNItem, lineKey: string) => !kgUnder && !isLineOpen(item, lineKey) && stockStatusFor(item.stock, item.qty).status === 'positive',
+    [kgUnder, isLineOpen]
+  );
 
   const columns = useMemo(
     () =>
@@ -222,20 +277,26 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
         lineHelper.display({
           id: 'item',
           header: translate('common.item'),
-          meta: { width: 'grow' },
+          meta: { width: 'grow', headerIcon: 'package-variant-closed' },
           cell: ({ row }) => {
             const item = row.original;
             const status = stockStatusFor(item.stock, item.qty);
             const weight = kgUnder ? formatWeightEach(kgEachOf(item)) : null;
-            // An empty mark is no mark: it draws nothing.
-            const mark = item.package_mark ?? null;
             return (
               <>
-                <Text style={table.primary}>{item.item_name}</Text>
-                {/* A long mark is cut at the normal size, never wrapped by letters (§13.7); the full mark is in the row's label. */}
-                {mark ? <Text style={table.secondary} {...CUT_LINE}>{nb(mark)}</Text> : null}
+                <ItemNameCell
+                  name={item.item_name ?? ''}
+                  words={words}
+                  stacked={kgUnder}
+                  reservesChevron={reservesChevron}
+                  hasDetails={lineOpens(item, linked)}
+                  open={isLineOpen(item, row.id)}
+                  centred={isOneLine(item, row.id)}
+                  onToggle={() => onToggleLine(row.id)}
+                  testID={`grn-detail-toggle-${row.id}`}
+                />
                 {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
-                {bagsUnder ? <Text style={table.secondary} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
+                {bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
                 {/* The line's status only when it is not In stock: a word under the item, never a cut figure. */}
                 {status.status !== 'positive' ? (
                   // The row's own label says the status, so the tag adds no stop for a screen reader.
@@ -254,7 +315,7 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
               lineHelper.display({
                 id: 'bags',
                 header: packNounCapital(sharedPackaging(items.map((item) => item.packaging))),
-                meta: { width: bagsWidth + space.xs, numeric: true },
+                meta: { width: bagsWidth + space.xs, numeric: true, headerIcon: 'package-down' },
                 cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.qty || 0)}</Text>,
               }),
             ]),
@@ -264,7 +325,7 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
               lineHelper.display({
                 id: 'kgEach',
                 header: translate('lists.card.colKgEach'),
-                meta: { width: kgWidth + space.xs, numeric: true },
+                meta: { width: kgWidth + space.xs, numeric: true, headerIcon: 'weight-kilogram' },
                 cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{kgText(row.original)}</Text>,
               }),
             ]),
@@ -272,12 +333,12 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
           id: 'stock',
           header: translate('common.stock'),
           // Under the item the stock has no column of its own, only its heading over the end of the row.
-          meta: { width: stockUnder ? 'auto' : stockWidth + space.xs, numeric: true, headerOnly: stockUnder },
+          meta: { width: stockUnder ? 'auto' : stockWidth + space.xs, numeric: true, headerOnly: stockUnder, headerIcon: 'warehouse' },
           cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.stock || 0)}</Text>,
         }),
       ]),
-    // kgText reads only its argument; the bags heading names the packing of these lines.
-    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items]
+    // The bags heading's spoken name is the packing of these lines.
+    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, linked]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
   const grid = useAppTable({ data: items, columns, getRowId: (item, index) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`) });
@@ -286,18 +347,45 @@ const GRNLinesTable = memo<{ items: GRNItem[]; styles: GRNListStyles; testID?: s
     <DataTable
       table={grid}
       variant="nested"
-      headerOneLine={false}
-      rowStyle={styles.lineCompact}
+      rowCentred={(row) => isOneLine(row.original, row.id)}
       rowLabel={(row) => {
         const item = row.original;
         const status = stockStatusFor(item.stock, item.qty);
         return [
           item.item_name,
           item.package_mark,
+          item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
           formatPackages(item.qty || 0, item.packaging),
           formatWeightEach(kgEachOf(item)),
           translate('lists.grn.itemStock', { stock: formatNumber(item.stock || 0), status: status.label }),
         ].filter(Boolean).join(', ');
+      }}
+      rowActions={(row) => {
+        const actions: { name: string; label: string }[] = [];
+        if (dispatchesLink(row.original)) actions.push({ name: 'viewDispatches', label: translate('grn.detailsTable.viewDispatches') });
+        if (lineOpens(row.original, linked)) {
+          actions.push({ name: 'toggleLine', label: translate(isLineOpen(row.original, row.id) ? 'common.showLess' : 'common.showMore') });
+        }
+        return actions.length > 0 ? actions : undefined;
+      }}
+      onRowAction={(row, actionName) => {
+        if (actionName === 'viewDispatches') dispatchesLink(row.original)?.();
+        if (actionName === 'toggleLine' && lineOpens(row.original, linked)) onToggleLine(row.id);
+      }}
+      rowOpenBox={(row) => isLineOpen(row.original, row.id)}
+      // The details start at the Item column's left edge, after the row's padding inside the box.
+      rowFooter={(row) => {
+        if (!isLineOpen(row.original, row.id)) return null;
+        const openDispatches = dispatchesLink(row.original);
+        return (
+          <LineDetails
+            line={row.original}
+            words={words}
+            rowId={row.id}
+            testIDPrefix="grn-detail"
+            action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-line-dispatches-${row.id}`} /> : undefined}
+          />
+        );
       }}
       rowTestID={(row) => `grn-line-${row.id}`}
       testID={testID}
@@ -324,6 +412,9 @@ interface GRNCardProps {
   words: string[];
   /** A line-level filter is on: the card shows only the matching items of the GRN (R1-02). */
   linesHidden: boolean;
+  /** The lines whose details are open; the list owns this, as a recycled list cell must not carry it to another line. */
+  openLines: ReadonlySet<string>;
+  onToggleLine: (lineKey: string) => void;
 }
 
 const GRNCardFiori = memo<GRNCardProps>(({
@@ -336,18 +427,27 @@ const GRNCardFiori = memo<GRNCardProps>(({
   styles,
   words,
   linesHidden,
+  openLines,
+  onToggleLine,
 }) => {
   const t = useTokens();
   const reduceMotion = useReducedMotion();
   const stackedStock = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   const matched = hiddenMatches(group, words);
+  // A GRN not sent yet has no dispatches to open: its lines have no button.
+  const newDocument = useNewDocumentActions('grn', group.grnId);
+  const linkGrnId = newDocument.isNew ? undefined : group.grnId;
+  // On an open card the lines show their own matches; only a name whose match is cut off is named above them.
+  const { cutsMatch } = useLineFit(expanded && words.length > 0 ? group.items : [], words, linkGrnId !== undefined);
+  const shownMatches = expanded
+    ? [...new Set(group.items.map(item => item.item_name ?? '').filter(cutsMatch))].slice(0, 3)
+    : matched;
   const swipeableRef = useRef<SwipeableMethods>(null);
   // Edit and Print need the server: with no connection they are disabled and say why (WH-299, Design 2.5).
   // For an unsent new GRN: Print still waits until sent, while Edit works offline until sending starts (WH-161, Design 10.3 & 10.6 DQ4).
   const needsConnection = useNeedsConnection();
   // The invoice state is the server's: with no connection a card does not tell it (WH-381).
   const invoiceState = needsConnection ? undefined : group.invoiceState;
-  const newDocument = useNewDocumentActions('grn', group.grnId);
   const unsentEditState = useUnsentGrnEditState(group.grnId);
   const printDisabled = needsConnection || newDocument.isNew;
   const editDisabled = unsentEditState === 'editable' ? false : unsentEditState === 'being-sent' ? true : needsConnection;
@@ -545,12 +645,12 @@ const GRNCardFiori = memo<GRNCardProps>(({
             {filteredNote ? (
               <Text style={styles.filteredNote} testID={`grn-card-filtered-note-${group.grnId}`}>{filteredNote}</Text>
             ) : null}
-            {/* Why this GRN matched, when the match is inside the collapsed items */}
-            {matched.length > 0 && !expanded ? (
+            {/* Why this GRN matched, when the match is inside the collapsed items or in the cut part of a line's name */}
+            {shownMatches.length > 0 ? (
               <HighlightedText
                 style={styles.footerText}
-                numberOfLines={1}
-                text={matched.join(' · ')}
+                numberOfLines={expanded ? 2 : 1}
+                text={shownMatches.join(' · ')}
                 words={words}
               />
             ) : null}
@@ -566,7 +666,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
         {expanded && group.items.length > 0 && (
           // No `entering` animation here: `animateExpand` already handles the transition (and skips it under Reduce Motion).
           <View style={styles.expandedSection}>
-            <GRNLinesTable items={group.items} styles={styles} testID={`grn-lines-${group.grnId}`} />
+            <GRNLinesTable items={group.items} words={words} styles={styles} openLines={openLines} onToggleLine={onToggleLine} linkGrnId={linkGrnId} testID={`grn-lines-${group.grnId}`} />
           </View>
         )}
 
@@ -687,6 +787,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
   // Open cells
   const [open, setOpen] = useState<OpenState>({ all: false, flipped: new Set() });
+  // The same for the lines whose details are open (row ids of the lines table).
+  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
 
   // Print state
   const [showPrintDialog, setShowPrintDialog] = useState(false);
@@ -1038,6 +1140,15 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     });
   }, []);
 
+  const handleToggleLine = useCallback((lineKey: string) => {
+    setOpenLines(previous => {
+      const next = new Set(previous);
+      if (next.has(lineKey)) next.delete(lineKey);
+      else next.add(lineKey);
+      return next;
+    });
+  }, []);
+
   // Open or close every card, also those loaded later. Not animated: it changes the whole list (§9).
   const handleToggleAll = useCallback(() => {
     setOpen(previous => ({ all: !previous.all, flipped: new Set() }));
@@ -1132,10 +1243,13 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       );
     }
 
+    const expanded = isOpen(open, item.data.grnId);
     return (
       <GRNCardFiori
         group={item.data}
-        expanded={isOpen(open, item.data.grnId)}
+        expanded={expanded}
+        openLines={expanded ? openLines : NO_LINES}
+        onToggleLine={handleToggleLine}
         onToggle={handleToggle}
         onPress={handleGRNPress}
         onEdit={canEdit && !item.data.imported ? handleEdit : undefined}
@@ -1145,7 +1259,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         linesHidden={linesHidden}
       />
     );
-  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, words, hasMore, linesHidden]);
+  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden]);
 
   const renderFooter = useCallback(() => {
     if (loadMoreFailed && !loadingMore) {
@@ -1257,7 +1371,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           renderItem={renderItem}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
           getItemType={getItemType}
-          extraData={{ open, words, hasMore, canEdit, canPrint, linesHidden }}
+          extraData={{ open, openLines, words, hasMore, canEdit, canPrint, linesHidden }}
           ListHeaderComponent={renderListHeader}
           ListFooterComponent={renderFooter}
           refreshControl={

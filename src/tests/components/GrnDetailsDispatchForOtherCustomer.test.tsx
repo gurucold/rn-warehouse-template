@@ -6,7 +6,7 @@
  * faked. The tab's loading, empty and failed states are as they were.
  */
 import React from 'react';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { render, screen, userEvent, within } from '@testing-library/react-native';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import { setLanguage, t } from '@/i18n';
 import { withGestures } from '../helpers/gestureRoot';
@@ -99,7 +99,10 @@ const open = async (dispatches: unknown[] | 'fail') => {
   await render(<GRNDetailScreen />, withGestures);
   await userEvent.setup({ delay: 0 }).press(await screen.findByLabelText(new RegExp(`^${t('grn.tabs.dispatches')}$`)));
 };
-const line = (id: string) => screen.getByTestId(`grn-dispatch-line-${id}`);
+/** The row's one element that carries the spoken label; the date leads the label (WH-619 rework 2). */
+const line = (id: string) => within(screen.getByTestId(`grn-dispatch-line-${id}`)).getByLabelText(new RegExp(`^[^,]+, (dispatch|જાવક) I${id},`));
+/** Opens the fold under the row (closed by default, WH-619). */
+const unfold = async (id: string) => userEvent.setup({ delay: 0 }).press(await screen.findByTestId(`grn-dispatch-fold-${id}`));
 const forLine = () => screen.queryByText(/^Dispatched for /);
 
 beforeEach(() => {
@@ -125,10 +128,13 @@ describe.each([
   it('shows "Dispatched for <customer>" under the number of a dispatch made for another customer, and ends its spoken label with it', async () => {
     await open([dispatch('6885', { dispatch_customer_name: 'Sample Merchants' }), dispatch('6839', {})]);
 
+    await screen.findByTestId('grn-dispatch-line-6885');
+    expect(screen.queryByText('Dispatched for Sample Merchants')).not.toBeOnTheScreen();
+    await unfold('6885');
     expect(await screen.findByText('Dispatched for Sample Merchants')).toBeOnTheScreen();
     expect(screen.getAllByText(/^Dispatched for /)).toHaveLength(1);
     const label = String(line('6885').props.accessibilityLabel);
-    expect(label).toMatch(/^Dispatch I6885, .+, dispatched for Sample Merchants$/);
+    expect(label).toMatch(/^[^,]+, dispatch I6885, [^,]+, dispatched for Sample Merchants$/);
     expect(String(line('6839').props.accessibilityLabel)).not.toMatch(/dispatched for/i);
   });
 
@@ -142,7 +148,7 @@ describe.each([
 
     await screen.findByTestId('grn-dispatch-line-6885');
     expect(forLine()).not.toBeOnTheScreen();
-    expect(String(line('6885').props.accessibilityLabel)).toMatch(/^Dispatch I6885, [^,]+, [^,]+$/);
+    expect(String(line('6885').props.accessibilityLabel)).toMatch(/^[^,]+, dispatch I6885, [^,]+$/);
     expect(String(line('6885').props.accessibilityLabel)).not.toMatch(/dispatched for/i);
   });
 });
@@ -151,8 +157,10 @@ it('is in Gujarati, in the line and at the end of the spoken label', async () =>
   setLanguage('gu');
   await open([dispatch('6885', { dispatch_customer_name: 'Sample Merchants' })]);
 
+  await screen.findByTestId('grn-dispatch-line-6885');
+  await unfold('6885');
   expect(await screen.findByText('Sample Merchantsના નામે જાવક')).toBeOnTheScreen();
-  expect(String(line('6885').props.accessibilityLabel)).toMatch(/^જાવક I6885, .+, Sample Merchantsના નામે જાવક$/);
+  expect(String(line('6885').props.accessibilityLabel)).toMatch(/^[^,]+, જાવક I6885, [^,]+, Sample Merchantsના નામે જાવક$/);
 });
 
 describe('the tab\'s other states are as they were', () => {

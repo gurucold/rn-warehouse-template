@@ -29,9 +29,6 @@ import type { DispatchItemData, OrderLotAsk } from '@/types/dispatch.types';
 import { formatNumber, formatWeightEach, formatWeightPlain, shownWeight } from '@/utils/formatters';
 import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 
-/** Qty column width at font scale 1. */
-const QTY_WIDTH = 64;
-
 const lineColumnHelper = createAppColumnHelper<DispatchItemData>();
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -219,18 +216,17 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
 
   // Qty and the total are numbers only; the unit is on the open row and in the spoken label
   const totalText = formatNumber(totals.totalQuantity);
-  const qtyWidth = numberColumnWidth(
-    screen,
-    QTY_WIDTH,
-    [],
-    [...items.map((item) => formatNumber(item.disp_quantity)), totalText]
+  // As wide as the widest quantity or the total, or the heading icon
+  const qtyWidth = Math.max(
+    iconSize.lg,
+    numberColumnWidth(screen, 0, [], [...items.map((item) => formatNumber(item.disp_quantity)), totalText])
   );
 
   const columns = lineColumnHelper.columns([
     lineColumnHelper.display({
       id: 'item',
       header: tr('common.item'),
-      meta: { width: 'grow' },
+      meta: { width: 'grow', headerIcon: 'package-variant-closed' },
       cell: ({ row: line }) => {
         const item = line.original;
         // Line 1: the GRN number / quantity received as a link, then the item and the weight. Line 2: the mark and the rack.
@@ -260,7 +256,7 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       id: 'qty',
       header: tr('lists.card.colQty'),
       // One width for the header, every row and the total, so the quantities end at one right edge
-      meta: { width: qtyWidth, numeric: true },
+      meta: { width: qtyWidth, numeric: true, headerIcon: 'truck-fast-outline' },
       cell: ({ row: line }) => (
         <Text style={table.numberStrong} numberOfLines={1}>
           {formatNumber(line.original.disp_quantity)}
@@ -381,7 +377,6 @@ export function useDispatchLinesTable({ items, isCreateMode, orderLots, onEdit, 
       style={styles.cardFlush}
       bodyScroll
       rowStyle={styles.lineRow}
-      headerOneLine={false}
       testID="dispatch-items-table"
       renderDetail={(line: AppRow<DispatchItemData>) => detail(line.original)}
       rowTestID={(line) => `dispatch-items-line-${line.original.unique_id}`}

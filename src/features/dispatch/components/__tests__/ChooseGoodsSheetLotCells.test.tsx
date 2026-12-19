@@ -32,6 +32,13 @@ jest.mock('@/features/dispatch/services/grnDetailService', () => ({
   searchGRNNumbers: jest.fn(),
 }));
 
+// The test environment's own window (large text) unless a case sets one.
+let mockWindow: { width: number; height: number; scale: number; fontScale: number } | null = null;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow ?? require('react-native').Dimensions.get('window'),
+}));
+
 const GRN = { grnId: 'g1', grNo: 'A0298', grnDate: '2026-11-16', customerName: 'Fictional Traders' };
 const FULL = {
   id: 'l1', item_id: 'i1', item_name: 'Apple', quantity: 12500, stock: 11250,
@@ -72,6 +79,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   setLanguage('en');
+  mockWindow = null;
   jest.useRealTimers();
 });
 
@@ -109,6 +117,30 @@ describe('the cells of a lot row', () => {
     expect(row.getByText('G/4 self')).toBeOnTheScreen();
     expect(row.getByText('F2/​C7')).toBeOnTheScreen();
     expect(row.queryByText('12,500')).not.toBeOnTheScreen();
+  });
+});
+
+// WH-625: the lots of an open GRN are headed by icons; the heading row is still not a stop for a screen reader.
+describe('the headings of the lots table', () => {
+  const headings = () => screen.queryAllByTestId(/^table-heading-/, { includeHiddenElements: true });
+
+  it('draws an icon over each column, two for Mark · Rack, with the words as spoken names and no words', async () => {
+    // A phone at the ordinary text size, where Mark · Rack has its own column.
+    mockWindow = { width: 392, height: 780, scale: 3, fontScale: 1 };
+    await open([FULL]);
+
+    expect(headings().map(h => h.props.accessibilityLabel)).toEqual(['Item', 'Mark · Rack', 'Recd', 'Left']);
+    expect(headings().map(h => h.queryAll(n => typeof n.props.name === 'string').map(n => n.props.name))).toEqual([
+      ['package-variant-closed'],
+      ['tag-text-outline', 'view-grid-outline'],
+      ['package-down'],
+      ['warehouse'],
+    ]);
+    for (const word of ['Item', 'Mark · Rack', 'Recd', 'Left']) {
+      expect(screen.queryByText(word, { includeHiddenElements: true })).not.toBeOnTheScreen();
+    }
+    // Hidden from a screen reader, as before: every lot row says its own facts.
+    expect(screen.queryByLabelText('Mark · Rack')).not.toBeOnTheScreen();
   });
 });
 

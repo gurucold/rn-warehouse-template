@@ -174,7 +174,7 @@ describe('financial year', () => {
 describe('tab icons on the details pages', () => {
   const navigators: [string, (tab: string) => React.ReactElement, string[]][] = [
     ['GRN', tab => <GRNTabNavigator activeTab={tab as never} onTabChange={jest.fn()} item_count={2} dispatch_count={1} image_count={1} invoice_count={1} />, ['overview', 'items', 'dispatches', 'images', 'invoices']],
-    ['dispatch', tab => <DispatchTabNavigator activeTab={tab as never} onTabChange={jest.fn()} item_count={2} grn_count={1} image_count={1} invoice_count={1} />, ['overview', 'items', 'grns', 'images', 'invoices']],
+    ['dispatch', tab => <DispatchTabNavigator activeTab={tab as never} onTabChange={jest.fn()} item_count={2} image_count={1} invoice_count={1} />, ['overview', 'items', 'images', 'invoices']],
     ['invoice', tab => <InvoiceTabNavigator active_tab={tab as never} on_tab_change={jest.fn()} item_count={2} />, ['overview', 'items', 'breakdown']],
     ['customer', tab => <CustomerTabNavigator activeTab={tab as never} onTabChange={jest.fn()} />, ['overview', 'pricing']],
   ];

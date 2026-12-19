@@ -1,8 +1,8 @@
 /**
- * Summary figures of the Dispatch, GRN and Invoice pages (style guide §14.2): GRN and dispatch figures stay on one
- * line (no mid-number split), an invoice amount is never cut or shrunk (WH-472), and the three pages do not add a
- * second bottom inset: the root stack already pads the Android navigation bar. The number, date and customer are on the
- * page's card top, not in these summaries (WH-471).
+ * Summaries of the Dispatch, GRN and Invoice pages (style guide §14.2): a GRN figure wraps as words, an invoice
+ * amount is never cut or shrunk (WH-472), the dispatch summary has no figures, only its tags (WH-622), and the three
+ * pages do not add a second bottom inset: the root stack already pads the Android navigation bar. The number, date and
+ * customer are on the page's card top, not in these summaries (WH-471).
  */
 import fs from 'fs';
 import path from 'path';
@@ -12,6 +12,7 @@ import { render, screen } from '@testing-library/react-native';
 import { InvoiceHeroHeader } from '../../invoice-details/InvoiceHeroHeader';
 import { GRNHeroHeader } from '../../grn-details/GRNHeroHeader';
 import { DispatchHeroHeader } from '../DispatchHeroHeader';
+import { space } from '@/theme/tokens';
 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
@@ -47,18 +48,83 @@ describe('header figures never split', () => {
     }
   });
 
-  it('GRN figures are one line', async () => {
+  it('GRN figures are never cut or shrunk: the summary line wraps as words (WH-620)', async () => {
     await render(<GRNHeroHeader gr_no="G1" total_qty={823662} total_stock={5} total_dispatched={1} />);
-    const [n] = screen.getAllByText(/662/);
-    expect(n).toHaveProp('numberOfLines', 1);
-    expect(n).toHaveProp('adjustsFontSizeToFit', true);
+    // The received figure ("(of 8,23,662 bags received)") is in the summary line, which has no line limit and no shrinking.
+    const summary = screen.getByText(/^5 in stock \(of 8,23,662 received\)$/);
+    expect(summary.props.numberOfLines).toBeUndefined();
+    expect(summary.props.adjustsFontSizeToFit).toBeUndefined();
+    for (const part of screen.getAllByText(/662|^5$/)) {
+      expect(part.props.numberOfLines).toBeUndefined();
+      expect(part.props.adjustsFontSizeToFit).toBeUndefined();
+    }
   });
 
-  it('dispatch figures are one line', async () => {
-    await render(<DispatchHeroHeader total_items={2} total_quantity={823662} />);
-    const [n] = screen.getAllByText(/662/);
-    expect(n).toHaveProp('numberOfLines', 1);
-    expect(n).toHaveProp('adjustsFontSizeToFit', true);
+});
+
+describe('dispatch header has no figures (WH-622)', () => {
+  const surface = () => StyleSheet.flatten(screen.root!.props.style);
+  // Any digit in any text, or in any label a screen reader would say, hidden ones included.
+  const noFigures = () => {
+    expect(screen.queryByText(/\d|[૦-૯]/, { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/\d|[૦-૯]|item|bag|dispatched/i, { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByText(/item|bag|dispatched/i, { includeHiddenElements: true })).not.toBeOnTheScreen();
+  };
+
+  it.each([
+    ['complete', 823662, false],
+    ['complete and imported', 823662, true],
+    ['pending', 0, false],
+    ['pending and imported', 0, true],
+  ])('%s: no Items or Bags figure, at normal and large text', async (_name, quantity, imported) => {
+    for (const scale of [1.3, 2]) {
+      mockFontScale = scale;
+      const view = await render(<DispatchHeroHeader total_quantity={quantity} imported={imported} />);
+      noFigures();
+      await view.unmount();
+    }
+  });
+
+  it('the status tag and the Imported tag show when they apply', async () => {
+    const pending = await render(<DispatchHeroHeader total_quantity={0} />);
+    expect(screen.getByTestId('dispatch-status-tag')).toHaveTextContent('Pending');
+    expect(screen.queryByText('Imported')).not.toBeOnTheScreen();
+    await pending.unmount();
+    const both = await render(<DispatchHeroHeader total_quantity={0} imported />);
+    expect(screen.getByTestId('dispatch-status-tag')).toHaveTextContent('Pending');
+    expect(screen.getByTestId('dispatch-imported-tag')).toHaveTextContent('Imported');
+    await both.unmount();
+    await render(<DispatchHeroHeader total_quantity={5} imported />);
+    expect(screen.queryByTestId('dispatch-status-tag')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('dispatch-imported-tag')).toHaveTextContent('Imported');
+  });
+
+  it('complete and not imported: an empty body with no top padding, only a bottom space.sm', async () => {
+    for (const scale of [1, 2]) {
+      mockFontScale = scale;
+      const view = await render(<DispatchHeroHeader total_quantity={5} />);
+      expect(screen.root!.children).toHaveLength(0);
+      expect(surface()).toMatchObject({ paddingTop: 0, paddingBottom: space.sm });
+      await view.unmount();
+    }
+  });
+
+  it('with a tag: the usual padding (tighter from large text), and a gap only between two tags', async () => {
+    const gap = () => StyleSheet.flatten(screen.getByTestId('dispatch-status-tag').props.style).marginBottom;
+    mockFontScale = 1;
+    const alone = await render(<DispatchHeroHeader total_quantity={0} />);
+    expect(surface()).toMatchObject({ paddingTop: space.md, paddingBottom: space.lg });
+    expect(gap()).toBeUndefined();
+    await alone.unmount();
+    const both = await render(<DispatchHeroHeader total_quantity={0} imported />);
+    expect(gap()).toBe(space.sm);
+    await both.unmount();
+    const onlyImported = await render(<DispatchHeroHeader total_quantity={5} imported />);
+    expect(surface()).toMatchObject({ paddingTop: space.md, paddingBottom: space.lg });
+    await onlyImported.unmount();
+    mockFontScale = 2;
+    await render(<DispatchHeroHeader total_quantity={0} />);
+    expect(surface()).toMatchObject({ paddingTop: space.sm, paddingBottom: space.sm });
   });
 });
 
@@ -97,8 +163,7 @@ describe('header at large text (from font scale 1.5)', () => {
 
   it.each([
     ['invoice', () => invoice(), '₹12,345.00'],
-    ['GRN', () => <GRNHeroHeader gr_no="GRN77" total_qty={5} total_stock={5} total_dispatched={0} />, 'Received'],
-    ['dispatch', () => <DispatchHeroHeader total_items={2} total_quantity={9} />, '9'],
+    ['GRN', () => <GRNHeroHeader gr_no="GRN77" total_qty={5} total_stock={5} total_dispatched={0} />, '5'],
   ])('%s: the summary keeps its figures at 1.3 and 2, texts capped', async (_n, make, figure) => {
     mockFontScale = 1.3;
     const normal = await render(make());
@@ -131,10 +196,10 @@ describe('header at large text (from font scale 1.5)', () => {
     const grn = <GRNHeroHeader gr_no="G1" total_qty={10} total_stock={6} total_dispatched={4} />;
     // The bar is the one part of the split hidden from the screen reader.
     const bars = () =>
-      screen.getByLabelText('60% in stock, 40% dispatched').queryAll(n => n.props.accessibilityElementsHidden === true);
+      screen.getByLabelText('6 in stock of 10 received, 4 dispatched, 60% in stock').queryAll(n => n.props.accessibilityElementsHidden === true);
     mockFontScale = 1.3;
     const normal = await render(grn);
-    expect(screen.getByLabelText('60% in stock, 40% dispatched')).toHaveProp('accessible', true);
+    expect(screen.getByLabelText('6 in stock of 10 received, 4 dispatched, 60% in stock')).toHaveProp('accessible', true);
     expect(bars()).toHaveLength(1);
     expect(bars()[0]).toHaveProp('importantForAccessibility', 'no-hide-descendants');
     expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();

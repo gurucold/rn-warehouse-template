@@ -11,8 +11,9 @@ import { MIXED_PACKAGING } from '@/utils/packagingWord';
 
 const mockGetGRNDetails = jest.fn();
 
+let mockParams: Record<string, string | string[]> = { id: 'grn-1' };
 jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({ id: 'grn-1' }),
+  useLocalSearchParams: () => mockParams,
   router: { replace: jest.fn(), back: jest.fn(), push: jest.fn() },
   Stack: { Screen: () => null },
   useFocusEffect: jest.fn(),
@@ -97,9 +98,14 @@ jest.mock('@/components/grn-details', () => ({
       </View>
     );
   },
-  GRNDispatchesTab: (props: { openLotId?: string }) => {
-    const { Text } = require('react-native');
-    return <Text>{`Dispatches tab, open lot: ${props.openLotId ?? 'none'}`}</Text>;
+  GRNDispatchesTab: (props: { openLotId?: string; openDispatchId?: string }) => {
+    const { Text, View } = require('react-native');
+    return (
+      <View>
+        <Text>{`Dispatches tab, open lot: ${props.openLotId ?? 'none'}`}</Text>
+        <Text>{`Asked dispatch: ${props.openDispatchId ?? 'none'}`}</Text>
+      </View>
+    );
   },
   GRNInvoicesTab: () => null,
   GRNImagesTab: () => null,
@@ -121,6 +127,107 @@ const mount = async (items: ReturnType<typeof lot>[]) => {
 beforeEach(() => {
   jest.clearAllMocks();
   setLanguage('en');
+  mockParams = { id: 'grn-1' };
+});
+
+// WH-624: the received figure on the GRN list opens this page with `tab=dispatches&lot=<line>`.
+describe('a link to Dispatches at one item (WH-624)', () => {
+  it.each<[string | string[]]>([['lot-b'], [['lot-b', 'lot-a']]])('starts on the Dispatches tab at the lot asked for (%j)', async asked => {
+    mockParams = { id: 'grn-1', tab: 'dispatches', lot: asked };
+    mockGetGRNDetails.mockResolvedValue(grn([lot('lot-a', 'Potatoes', 'Bag'), lot('lot-b', 'Onions', 'Bag')]));
+    await render(<GRNDetailScreen />);
+
+    expect(await screen.findByText('Dispatches tab, open lot: lot-b')).toBeOnTheScreen();
+  });
+});
+
+// WH-626: a dispatch card's View opens this page with `tab=dispatches&lot=<line>&dispatch=<dispatch>`.
+describe('a link to Dispatches at one dispatch (WH-626)', () => {
+  const open = async (params: Record<string, string | string[]>) => {
+    mockParams = { id: 'grn-1', tab: 'dispatches', ...params };
+    mockGetGRNDetails.mockResolvedValue(grn([lot('lot-a', 'Potatoes', 'Bag'), lot('lot-b', 'Onions', 'Bag')]));
+    await render(<GRNDetailScreen />);
+  };
+
+  it.each<[string | string[]]>([['disp-7'], [['disp-7', 'disp-8']]])('hands the tab the dispatch asked for (%j)', async asked => {
+    await open({ lot: 'lot-b', dispatch: asked });
+
+    expect(await screen.findByText('Asked dispatch: disp-7')).toBeOnTheScreen();
+    expect(screen.getByText('Dispatches tab, open lot: lot-b')).toBeOnTheScreen();
+  });
+
+  it('asks for no dispatch when the link sends none, as the GRN list card\'s View does', async () => {
+    await open({ lot: 'lot-b' });
+
+    expect(await screen.findByText('Asked dispatch: none')).toBeOnTheScreen();
+  });
+
+  // The page stays mounted when a second link arrives: only its route params change.
+  const link = async (params: Record<string, string>, grnId = 'grn-1') => {
+    mockParams = { id: grnId, tab: 'dispatches', ...params };
+    await screen.rerender(<GRNDetailScreen />);
+  };
+  const asks = async (lotId: string, dispatchId: string) => {
+    expect(await screen.findByText(`Dispatches tab, open lot: ${lotId}`)).toBeOnTheScreen();
+    expect(screen.getByText(`Asked dispatch: ${dispatchId}`)).toBeOnTheScreen();
+  };
+  const forget = async () => {
+    await user().press(screen.getByRole('button', { name: 'items tab' }));
+    await user().press(screen.getByRole('button', { name: 'dispatches tab' }));
+    await asks('none', 'none');
+  };
+
+  it('moves to a new link\'s lot and dispatch on a page that is already open', async () => {
+    // The first opening, from a dispatch card's View.
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+
+    await link({ lot: 'lot-a', dispatch: 'disp-9' });
+    await asks('lot-a', 'disp-9');
+    // Another dispatch of the same lot.
+    await link({ lot: 'lot-a', dispatch: 'disp-10' });
+    await asks('lot-a', 'disp-10');
+    // Another lot alone, as the GRN list card's View sends: the old dispatch goes.
+    await link({ lot: 'lot-b' });
+    await asks('lot-b', 'none');
+  });
+
+  it('takes a new link\'s dispatch also when it is the only thing that changed after a tab press', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+    await forget();
+
+    await link({ lot: 'lot-b', dispatch: 'disp-8' });
+    await asks('lot-b', 'disp-8');
+  });
+
+  it('keeps a forgotten highlight gone while the link stays the same', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+    await forget();
+
+    await link({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('none', 'none');
+  });
+
+  it('asks again when the link is for another GRN with the same lot and dispatch values', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await asks('lot-b', 'disp-7');
+    await forget();
+
+    await link({ lot: 'lot-b', dispatch: 'disp-7' }, 'grn-2');
+    await asks('lot-b', 'disp-7');
+  });
+
+  it('forgets the dispatch when a tab is chosen on the tab row', async () => {
+    await open({ lot: 'lot-b', dispatch: 'disp-7' });
+    await screen.findByText('Asked dispatch: disp-7');
+
+    await user().press(screen.getByRole('button', { name: 'items tab' }));
+    await user().press(screen.getByRole('button', { name: 'dispatches tab' }));
+
+    expect(await screen.findByText('Asked dispatch: none')).toBeOnTheScreen();
+  });
 });
 
 describe('View dispatches on a lot (WH-489)', () => {

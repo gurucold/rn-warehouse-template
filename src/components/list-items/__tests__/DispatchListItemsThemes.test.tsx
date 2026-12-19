@@ -1,12 +1,14 @@
 /**
  * Renders the dispatch object cells in all four themes (brand × mode): surfaces
- * come from tokens, the status tag carries a word, and no brand fill is used.
+ * come from tokens, the status colours the box and the pill, a Pending card carries a tag with a word, and the
+ * only brand fill is the count badge in the toggle (WH-609).
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render, screen, userEvent, within } from '@testing-library/react-native';
 import { BRANDS, getTokens, type Mode } from '@/theme/tokens';
-import { setLanguage } from '@/i18n';
+import { setLanguage, t as translate } from '@/i18n';
+import { formatCardDate, formatWeight } from '@/utils/formatters';
 import { MemoizedDispatchItem } from '@/components/list-items/MemoizedDispatchItem';
 import { RecentDispatchedOrderCard } from '@/components/list-items/RecentDispatchedOrderCard';
 import { UnsentFootnote } from '@/features/unsent/UnsentMarkers';
@@ -49,6 +51,26 @@ function hostStyles() {
 const ZERO_WIDTH_SPACE = '​';
 const shown = (node: { props: Record<string, any> }) => [].concat(node.props.children).join('').split(ZERO_WIDTH_SPACE).join('');
 
+/** Background colours of every drawn element outside the toggle: the count badge in the toggle is the one brand fill the card may have (WH-609). */
+function bgsOutsideToggle() {
+  const inToggle = new Set<unknown>(screen.getByTestId('dispatch-card-toggle-d1').queryAll(() => true));
+  return screen.container
+    .queryAll(() => true)
+    .filter(node => !inToggle.has(node))
+    .map(node => StyleSheet.flatten(node.props.style)?.backgroundColor);
+}
+
+/** The toggle's words and its count badge (the badge is hidden from a screen reader, so hidden elements are included). */
+const toggleParts = () =>
+  within(screen.getByTestId('dispatch-card-toggle-d1')).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(shown);
+
+/** The card's box icon (hidden from screen readers, no text: found by the icon's name). */
+const boxIcon = (name: string) => screen.container.queryAll(node => node.props.name === name);
+/** The pill around the drawn total. */
+const pillOf = (value: string) => screen.getByText(value, { includeHiddenElements: true }).parent!;
+/** The 3 dp dots of the date line. */
+const dots = () => hostStyles().filter(style => style.width === 3 && style.height === 3);
+
 const textNodes = () => screen.queryAllByText(/[\s\S]*/, { includeHiddenElements: true });
 const texts = (): string[] => textNodes().map(shown);
 
@@ -89,11 +111,21 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     await renderIn(brand, mode, <MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} />);
     const bgs = hostStyles().map(s => s.backgroundColor);
     expect(bgs).toContain(t.surface.card);
-    expect(bgs).not.toContain(t.status.positive.background);
-    expect(bgs).not.toContain(t.brand.fill);
-    expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', '120 bags']));
+    // The count badge is the only brand fill, and it sits in the toggle.
+    expect(bgs.filter(bg => bg === t.brand.fill)).toHaveLength(1);
+    expect(bgsOutsideToggle()).not.toContain(t.brand.fill);
+    expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', '120', '5,000 kg']));
     expect(texts()).not.toContain('Complete');
-    expect(texts().some(text => /kg/i.test(text))).toBe(false);
+    expect(texts()).not.toContain('120 bags');
+
+    // Box and pill in the Complete colours, the box with a tick.
+    const [icon] = boxIcon('check-circle');
+    expect(icon.props.color).toBe(t.status.positive.element);
+    expect(icon.parent).toHaveStyle({ backgroundColor: t.status.positive.background, borderColor: t.status.positive.border, width: 40, height: 40 });
+    expect(icon.parent).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(boxIcon('alert')).toHaveLength(0);
+    expect(pillOf('120')).toHaveStyle({ backgroundColor: t.status.positive.background, borderColor: t.status.positive.border });
+    expect(screen.getByText('120', { includeHiddenElements: true })).toHaveStyle({ color: t.status.positive.text });
   });
 
   it('renders MemoizedDispatchItem non-positive status pill (Pending) with token colours', async () => {
@@ -101,8 +133,18 @@ describe.each(THEMES)('%s %s', (brand, mode) => {
     const bgs = hostStyles().map(s => s.backgroundColor);
     expect(bgs).toContain(t.surface.card);
     expect(bgs).toContain(t.status.critical.background);
-    expect(bgs).not.toContain(t.brand.fill);
-    expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', 'Pending', '0 bags']));
+    expect(bgs).not.toContain(t.status.positive.background);
+    expect(bgs.filter(bg => bg === t.brand.fill)).toHaveLength(1);
+    expect(bgsOutsideToggle()).not.toContain(t.brand.fill);
+    expect(texts()).toEqual(expect.arrayContaining(['Dispatch 42', 'Pending', '0']));
+
+    // The box's warning sign (the tag has the same sign, smaller, in its own view).
+    const icon = boxIcon('alert').find(node => StyleSheet.flatten(node.parent!.props.style)?.width === 40)!;
+    expect(icon.props.color).toBe(t.status.critical.element);
+    expect(icon.parent).toHaveStyle({ backgroundColor: t.status.critical.background, borderColor: t.status.critical.border });
+    expect(boxIcon('check-circle')).toHaveLength(0);
+    expect(pillOf('0')).toHaveStyle({ backgroundColor: t.status.critical.background, borderColor: t.status.critical.border });
+    expect(screen.getByText('0', { includeHiddenElements: true })).toHaveStyle({ color: t.status.critical.text });
   });
 
   it('renders RecentDispatchedOrderCard as a token object cell with a status word', async () => {
@@ -126,6 +168,7 @@ describe('a refetched dispatch whose lines changed is drawn again', () => {
     const words = undefined as never;
     const element = (value: Dispatch) => <MemoizedDispatchItem dispatch={value} onPress={onPress} expanded words={words} />;
     await draw(element(dispatch));
+    await userEvent.press(screen.getByRole('button', { name: 'Show more' }));
     expect(allText()).toContain('B-14');
 
     const edited = { ...dispatch, items: [{ ...(dispatch.items as any[])[0], rack: 'C-02' }] } as unknown as Dispatch;
@@ -160,6 +203,11 @@ const openRecent = async (value: RecentDispatchedOrder) => {
   await draw(<RecentDispatchedOrderCard dispatch={value} onPress={jest.fn()} />);
   await openToggle();
 };
+/** The spoken names of the lines table's icon headings, in column order. */
+const headings = () =>
+  screen.container
+    .queryAll(node => /-heading-/.test(String(node.props.testID ?? '')))
+    .map(node => node.props.accessibilityLabel as string);
 /** The one Text that draws exactly this value. */
 const textNode = (value: string) => {
   const found = textNodes().filter(node => shown(node) === value);
@@ -172,41 +220,48 @@ const textNode = (value: string) => {
 // "Kg" over 50 (one bag). The owner's decision: no total weight anywhere, and a
 // weight of one bag says "each".
 describe('weights on the dispatch cards', () => {
-  it('dispatch card, closed: "5 bags" and no "250 kg", shown or spoken', async () => {
+  it('dispatch card, closed: "5" in the pill over "250 kg", spoken "5 bags" and "250 kg"', async () => {
     await draw(<MemoizedDispatchItem dispatch={fiveBags()} onPress={jest.fn()} />);
 
-    expect(screen.getByText('5 bags')).toBeOnTheScreen();
-    expect(texts()).toContain('5 bags');
-    expect(texts()).not.toContain('250 kg');
-    expect(texts().some(text => /kg/i.test(text))).toBe(false);
+    expect(screen.queryByText('5 bags', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(texts()).toContain('5');
+    expect(texts()).toContain('250 kg');
+    // Pill and weight are silent: the card's own label says both, with the unit.
+    expect(screen.queryByText('250 kg')).not.toBeOnTheScreen();
+    expect(screen.queryByText('5')).not.toBeOnTheScreen();
     const spoken = labels().find(label => label.startsWith('Dispatch 42'))!;
-    expect(spoken).toContain('5 bags');
-    expect(spoken).not.toMatch(/kg/i);
+    expect(spoken).toContain(', 5 bags, 250 kg, ');
   });
 
   it('dispatch card, open: the column is headed "Kg each" over 50, and the line is read "50 kg each"', async () => {
     await open(fiveBags());
 
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '50', '311/200', '5']));
-    expect(texts()).not.toContain('Kg');
-    expect(texts()).not.toContain('250 kg');
+    // The headings are icons; the words are their spoken names (Rework 11).
+    expect(headings()).toContain('Kg each');
+    expect(headings()).not.toContain('Kg');
+    expect(texts()).toEqual(expect.arrayContaining(['50', '311', '-', '200', '5']));
+    // "250 kg" is the card's total, above the table; the table itself shows one bag's weight.
+    expect(within(screen.getByTestId('dispatch-lines-d1')).queryByText('250 kg', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(labels()).toContain('Potatoes, PM, rack B-14, 50 kg each, GRN 311, 5 dispatched');
   });
 
   it('recent dispatch card, open: the same heading, number and reading', async () => {
     await openRecent(recentFiveBags());
 
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '50', '311', '5']));
-    expect(texts()).not.toContain('Kg');
+    expect(headings()).toContain('Kg each');
+    expect(headings()).not.toContain('Kg');
+    expect(texts()).toEqual(expect.arrayContaining(['50', '311', '5']));
     expect(labels()).toContain('Potatoes, PM, rack B-14, 50 kg each, GRN 311, 5 dispatched');
   });
 
   it.each([[0], [null]])('a line whose lot has no weight (%s) shows a dash, not 0, and is read without a weight', async (weight) => {
     await open(fiveBags({ weight }));
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '—']));
+    expect(headings()).toContain('Kg each');
+    expect(texts()).toContain('—');
     expect(texts()).not.toContain('0');
     expect(labels()).toContain('Potatoes, PM, rack B-14, GRN 311, 5 dispatched');
-    expect(labels().some(label => /kg/i.test(label))).toBe(false);
+    // Apart from the "Kg each" column heading, nothing said has a weight.
+    expect(labels().filter(label => label !== 'Kg each').some(label => /kg/i.test(label))).toBe(false);
     await screen.unmount();
 
     await open(fiveBags({ weight, rack: null }));
@@ -214,7 +269,8 @@ describe('weights on the dispatch cards', () => {
     await screen.unmount();
 
     await openRecent(recentFiveBags({ weight }));
-    expect(texts()).toEqual(expect.arrayContaining(['Kg each', '—']));
+    expect(headings()).toContain('Kg each');
+    expect(texts()).toContain('—');
     expect(texts()).not.toContain('0');
     expect(labels()).toContain('Potatoes, PM, rack B-14, GRN 311, 5 dispatched');
     await screen.unmount();
@@ -226,7 +282,8 @@ describe('weights on the dispatch cards', () => {
   it('in Gujarati: "દરેકના kg" over ૫૦, read as દરેક ૫૦ કિલો, and without a weight read without one', async () => {
     setLanguage('gu');
     await open(fiveBags());
-    expect(texts()).toEqual(expect.arrayContaining(['દરેકના kg', '૫૦']));
+    expect(headings()).toContain('દરેકના kg');
+    expect(texts()).toContain('૫૦');
     expect(labels()).toContain('Potatoes, PM, રેક B-14, દરેક ૫૦ કિલો, આવક પાવતી 311, ૫ નંગ જાવક');
     await screen.unmount();
 
@@ -239,50 +296,52 @@ describe('weights on the dispatch cards', () => {
   });
 
   it('the recent card opens the GRN of a line that has a GRN id, and shows plain text for one that has none', async () => {
+    // WH-626: by the View button of the open line, with the GRN, the line's id (the recent orders send none) and the dispatch.
     const onViewGRN = jest.fn();
     const withId = { ...recentFiveBags(), items: [{ ...recentFiveBags().items[0], grn_id: 'grn-9', grn_qty: 200 }] } as RecentDispatchedOrder;
     await draw(<RecentDispatchedOrderCard dispatch={withId} onPress={jest.fn()} onViewGRN={onViewGRN} />);
     await openToggle();
-    // The link is hidden from a screen reader on purpose (the row offers the action): it is found by test id.
-    await userEvent.press(screen.getByTestId('dispatch-line-grn-grn-9', { includeHiddenElements: true }));
-    expect(onViewGRN).toHaveBeenCalledWith('grn-9');
-    expect(texts()).toContain('311/200');
+    expect(texts()).toEqual(expect.arrayContaining(['311', '-', '200']));
+    await userEvent.press(screen.getByTestId(/^dispatch-line-toggle-/));
+    // The button is hidden from a screen reader on purpose (the row offers the action): it is found by test id.
+    await userEvent.press(screen.getByTestId(/^dispatch-line-view-d2-/, { includeHiddenElements: true }));
+    expect(onViewGRN).toHaveBeenCalledTimes(1);
+    expect(onViewGRN.mock.calls[0]).toEqual(['grn-9', undefined, 'd2']);
     await screen.unmount();
 
-    await openRecent(recentFiveBags());
-    expect(screen.queryAllByTestId(/^dispatch-line-grn-/, { includeHiddenElements: true })).toHaveLength(0);
+    await draw(<RecentDispatchedOrderCard dispatch={recentFiveBags()} onPress={jest.fn()} onViewGRN={onViewGRN} />);
+    await openToggle();
+    await userEvent.press(screen.getByTestId(/^dispatch-line-toggle-/));
+    expect(screen.getByTestId(/^dispatch-line-sub-/)).toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^dispatch-line-view-/, { includeHiddenElements: true })).toHaveLength(0);
   });
 
   it('the recent card draws the same lines table as the dispatch card', async () => {
     await openRecent(recentFiveBags());
     expect(screen.getByTestId('recent-dispatch-lines-d2')).toBeOnTheScreen();
-    expect(texts()).toEqual(expect.arrayContaining(['Item', 'Kg each', 'GRN/Received', 'Qty']));
+    // Without a received quantity the recent card's column is still headed the same (Rework 11).
+    expect(headings()).toEqual(['GRN/Received', 'Item', 'Kg each', 'Bags']);
   });
 
-  // Review 2026-10-14, finding 2. The 72 dp weight column leaves the name about 70 dp on a
-  // 360 dp phone (about 54 dp in Gujarati): on one line it was cut to a few letters.
-  it('dispatch card, open: the item name may take two lines, as on the GRN list, and the line is one element', async () => {
+  // WH-609 Rework 9: every line is one row, so a long name is cut; the row still says it in full.
+  it('dispatch card, open: the item name takes one line, and the line is one element that says it in full', async () => {
     const name = 'Fictional long-grain basmati rice';
     await open(fiveBags({ item_name: name }));
 
-    const nameText = textNode(name);
-    expect(nameText).toHaveProp('numberOfLines', 2);
-    expect(nameText).toHaveProp('ellipsizeMode', 'tail');
+    expect(textNode(name)).toHaveProp('numberOfLines', 1);
 
     const row = screen.getByLabelText(new RegExp(`^${name}`));
     expect(row).toHaveProp('accessible', true);
     expect(row).toHaveProp('testID', expect.stringMatching(/^d1-item-g1-0$/));
-    // The weight and the quantity stay on one line each.
+    // The weight and the quantity stay on one line each. Looked for in the row: the card's pill also draws "5".
     for (const value of ['50', '5']) {
-      expect(textNode(value)).toHaveProp('numberOfLines', 1);
+      expect(within(row).getByText(value)).toHaveProp('numberOfLines', 1);
     }
   });
 });
 
-// Phone review 2026-10-14, plan C step 13 (font scale 1.3): the rack sat beside the name
-// in a wrapping row, and the name was drawn as one letter over "..", while the GRN cell
-// "RV15001/100" was clipped to "RV15001/10". The owner's decision: the rack goes on its
-// own line under the name; the weight column stays as it is.
+// Phone review 2026-10-14, plan C step 13: the rack beside the name squeezed it. Since WH-609 the item cell
+// holds the name alone, and the rack and mark are icon and value pairs under the line, opened from the name.
 describe('the item cell of the dispatch cards', () => {
   const name = 'Fictional long-grain basmati rice';
   const cards = [
@@ -290,30 +349,24 @@ describe('the item cell of the dispatch cards', () => {
     ['recent dispatch card', (over: { rack?: string | null } = {}) => openRecent(recentFiveBags({ item_name: name, ...over }))],
   ] as const;
 
-  /** The item cell is the view that holds the name. */
-  const itemCell = () => textNode(name).parent!;
-  const cellTexts = () => within(itemCell()).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(shown);
+  const toggle = () => screen.getByTestId(/^dispatch-line-toggle-/);
+  const sub = () => screen.queryByTestId(/^dispatch-line-sub-/);
+  const textsOf = (node: ReturnType<typeof screen.getByTestId>) => within(node).queryAllByText(/[\s\S]*/, { includeHiddenElements: true }).map(shown);
 
-  it.each(cards)('%s: the rack is its own Text under the name, which may take two lines', async (_card, openCard) => {
+  it.each(cards)('%s: the item cell holds the name alone, and the rack and mark open under the line', async (_card, openCard) => {
     await openCard();
 
-    const nameText = textNode(name);
-    const rackText = textNode('(B-14)');
-    expect(rackText).not.toBe(nameText);
-    expect(nameText.queryAll(node => node === rackText)).toHaveLength(0);
-    // Name, mark and rack are stacked in one column, in that order.
-    expect(rackText.parent).toBe(itemCell());
-    expect(StyleSheet.flatten(itemCell().props.style)?.flexDirection ?? 'column').toBe('column');
-    expect(cellTexts()).toEqual([name, 'PM', '(B-14)']);
-    // The name keeps two lines and then a tail ellipsis; a long rack wraps, it is not cut.
-    expect(nameText).toHaveProp('numberOfLines', 2);
-    expect(nameText).toHaveProp('ellipsizeMode', 'tail');
-    expect(rackText.props.numberOfLines).toBeUndefined();
-    // A mark is cut with "…" on one line at the normal size (§13.7, phone run GL 2026-10-18); the whole mark is in the row's label.
-    expect(textNode('PM')).toHaveProp('numberOfLines', 1);
-    expect(textNode('PM')).toHaveProp('ellipsizeMode', 'tail');
-    // The table styles the rack as the shared secondary text (footnote, 13).
-    expect(rackText).toHaveStyle({ fontSize: 13 });
+    expect(textsOf(toggle())).toEqual([name]);
+    expect(sub()).not.toBeOnTheScreen();
+    expect(texts()).not.toContain('PM');
+    expect(texts()).not.toContain('B-14');
+    await userEvent.press(toggle());
+    expect(textsOf(sub()!)).toEqual(['B-14', 'PM']);
+    // Nothing in the details is cut, and they are the shared secondary text (footnote, 13).
+    for (const value of ['B-14', 'PM']) {
+      expect(textNode(value).props.numberOfLines).toBeUndefined();
+      expect(textNode(value)).toHaveStyle({ fontSize: 13 });
+    }
     // What the row says is unchanged.
     expect(labels()).toContain(`${name}, PM, rack B-14, 50 kg each, GRN 311, 5 dispatched`);
   });
@@ -321,8 +374,9 @@ describe('the item cell of the dispatch cards', () => {
   it.each(cards)('%s: a lot with no rack has no rack line', async (_card, openCard) => {
     for (const rack of [null, '']) {
       await openCard({ rack });
-      expect(cellTexts()).toEqual([name, 'PM']);
-      expect(texts().some(text => text.startsWith('('))).toBe(false);
+      await userEvent.press(toggle());
+      expect(textsOf(sub()!)).toEqual(['PM']);
+      expect(screen.queryByTestId(/^dispatch-line-rack-/)).not.toBeOnTheScreen();
       expect(labels()).toContain(`${name}, PM, 50 kg each, GRN 311, 5 dispatched`);
       if (rack === null) await screen.unmount();
     }
@@ -335,16 +389,17 @@ describe('the item cell of the dispatch cards', () => {
     expect(row).toHaveProp('accessible', true);
   });
 
-  it('dispatch card: "311/200" is one figure on one line, in a column sized to it', async () => {
+  it('dispatch card: the GRN number and the received number are each one figure on one line', async () => {
     await open(fiveBags());
-    expect(textNode('311/200')).toHaveProp('numberOfLines', 1);
+    expect(textNode('311')).toHaveProp('numberOfLines', 1);
+    expect(textNode('200')).toHaveProp('numberOfLines', 1);
   });
 });
 
 describe('WH-518: dispatch and recent dispatch tags and unsent footnote are hidden from screen readers and spoken in the card label', () => {
   afterEach(() => { jest.restoreAllMocks(); });
 
-  it('MemoizedDispatchItem hides Imported tag and unsent footnote from screen readers and omits Complete', async () => {
+  it('MemoizedDispatchItem hides Imported tag and unsent footnote from screen readers, with no Complete tag', async () => {
     const baseOverlay = unsentOverlay.getUnsentOverlay();
     jest.spyOn(unsentOverlay, 'getUnsentOverlay').mockReturnValue({
       ...baseOverlay,
@@ -371,7 +426,8 @@ describe('WH-518: dispatch and recent dispatch tags and unsent footnote are hidd
 
     const cardLabel = screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel as string;
     expect(cardLabel).toContain('Imported');
-    expect(cardLabel).not.toContain('Complete');
+    // The status is spoken (the colour that shows it is not read), once (WH-609).
+    expect(cardLabel.split('Complete')).toHaveLength(2);
     expect(cardLabel.endsWith('Not sent yet')).toBe(true);
   });
 
@@ -384,7 +440,12 @@ describe('WH-518: dispatch and recent dispatch tags and unsent footnote are hidd
     expect(tagsWrapper).toHaveProp('importantForAccessibility', 'no-hide-descendants');
     expect(tagsWrapper).toHaveProp('accessibilityElementsHidden', true);
     const cardLabel = screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel as string;
-    expect(cardLabel).toContain('Pending');
+    expect(cardLabel.split('Pending')).toHaveLength(2);
+  });
+
+  it('MemoizedDispatchItem shows Imported then Pending on an imported Pending card', async () => {
+    await draw(<MemoizedDispatchItem dispatch={{ ...dispatch, total_qty: 0, imported: true } as Dispatch} onPress={jest.fn()} />);
+    expect(texts().filter(text => text === 'Imported' || text === 'Pending')).toEqual(['Imported', 'Pending']);
   });
 
   it('UnsentFootnote remains accessible when saidByRow is not set', async () => {
@@ -435,15 +496,124 @@ describe('WH-499: unified expand footers, lighter dispatch cards, showDate', () 
     expect(screen.getByText('આઇટમ બતાવો')).toBeOnTheScreen();
   });
 
-  it('MemoizedDispatchItem puts " · " between vehicle and items, allows 2 lines for customer, and hides visible date when showDate={false}', async () => {
+  it('MemoizedDispatchItem keeps the item count off the date line (dot separator, toggle + badge), allows 2 lines for customer, and hides visible date when showDate={false}', async () => {
     await draw(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} showDate={false} />);
     expect(screen.getByText('Patel Traders')).toHaveProp('numberOfLines', 2);
-    expect(screen.getByText(' · ', { includeHiddenElements: true })).toHaveProp('accessible', false);
-    expect(screen.queryByText('09/10/26', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByText('GJ01AB1234')).toBeOnTheScreen();
+    expect(dots()).toHaveLength(0);
+    expect(screen.queryByText(' · ', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText('2 items', { includeHiddenElements: true })).toBeNull();
+    expect(toggleParts()).toEqual(['Show items', '2']);
+    expect(screen.queryByText('9 Oct 26', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel).toContain('9 Oct 2026');
 
-    await screen.rerender(<MemoizedDispatchItem dispatch={{ ...dispatch, registration: null } as unknown as Dispatch} onPress={jest.fn()} showDate />);
-    expect(screen.getByText('09/10/26')).toBeOnTheScreen();
+    await screen.rerender(<MemoizedDispatchItem dispatch={dispatch} onPress={jest.fn()} showDate />);
+    expect(screen.getByText('9 Oct 26')).toBeOnTheScreen();
+    expect(dots()).toHaveLength(1);
     expect(screen.queryByText(' · ', { includeHiddenElements: true })).toBeNull();
+
+    await screen.rerender(<MemoizedDispatchItem dispatch={{ ...dispatch, registration: null } as unknown as Dispatch} onPress={jest.fn()} showDate />);
+    expect(screen.getByText('9 Oct 26')).toBeOnTheScreen();
+    expect(dots()).toHaveLength(0);
+    expect(screen.queryByText('2 items', { includeHiddenElements: true })).toBeNull();
+  });
+});
+
+describe('WH-609: the item count is a badge beside the toggle chevron', () => {
+  const toggle = () => screen.getByTestId('dispatch-card-toggle-d1');
+  const badge = () => within(toggle()).getByText('2', { includeHiddenElements: true }).parent!;
+  const withItems = (over: Partial<Dispatch> = {}) => ({ ...dispatch, ...over }) as unknown as Dispatch;
+  const card = (value: Dispatch, expanded = false) => <MemoizedDispatchItem dispatch={value} onPress={jest.fn()} expanded={expanded} onToggle={jest.fn()} />;
+
+  it('toggle shows "Show items" / "Hide items" with the count badge in both states', async () => {
+    await draw(card(dispatch));
+    expect(toggleParts()).toEqual(['Show items', '2']);
+    await screen.rerender(card(dispatch, true));
+    expect(toggleParts()).toEqual(['Hide items', '2']);
+  });
+
+  it('the badge shows the dispatch total_items, not the number of lines drawn', async () => {
+    await draw(card(withItems({ total_items: 7 } as Partial<Dispatch>)));
+    expect(toggleParts()).toEqual(['Show items', '7']);
+  });
+
+  it('the badge uses Gujarati digits in Gujarati', async () => {
+    setLanguage('gu');
+    await draw(card(dispatch));
+    expect(toggleParts()).toEqual(['આઇટમ બતાવો', '૨']);
+    await screen.rerender(card(dispatch, true));
+    expect(toggleParts()).toEqual(['આઇટમ છુપાવો', '૨']);
+  });
+
+  it('the badge is hidden from screen readers while the toggle and the card still say the count', async () => {
+    await draw(card(dispatch));
+    expect(badge()).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(badge()).toHaveProp('accessibilityElementsHidden', true);
+    expect(screen.queryByText('2')).not.toBeOnTheScreen();
+    expect(toggle().props.accessibilityLabel).toContain('2 items');
+    expect(screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel).toContain('2 items');
+  });
+
+  it('the date line has no row when there is no date and no vehicle', async () => {
+    const rows = () => hostStyles().filter(style => style.flexWrap === 'wrap' && style.flexDirection === 'row' && style.rowGap !== undefined);
+    await draw(card(dispatch));
+    expect(rows()).toHaveLength(1);
+    await screen.rerender(<MemoizedDispatchItem dispatch={withItems({ registration: null } as Partial<Dispatch>)} onPress={jest.fn()} showDate={false} />);
+    expect(screen.queryByText('GJ01AB1234')).toBeNull();
+    expect(screen.queryByText('2 items', { includeHiddenElements: true })).toBeNull();
+    expect(rows()).toHaveLength(0);
+    expect(toggleParts()).toEqual(['Show items', '2']);
+  });
+});
+
+describe('WH-609: total weight, pill and large text of the dispatch card', () => {
+  const card = (over: Record<string, unknown> = {}) => <MemoizedDispatchItem dispatch={{ ...dispatch, ...over } as unknown as Dispatch} onPress={jest.fn()} />;
+  const linesOf = (...lines: Record<string, unknown>[]) => lines.map(over => ({ ...line, ...over }));
+  const spoken = () => screen.getByRole('button', { name: /Dispatch 42/ }).props.accessibilityLabel as string;
+
+  it('sums bags times the unrounded weight: 100 bags of 12.5 kg are "1,250 kg"', async () => {
+    await draw(card({ total_qty: 100, items: linesOf({ weight: 12.5, disp_qty: 100 }) }));
+    expect(texts()).toContain('1,250 kg');
+    expect(spoken()).toContain('1,250 kg');
+  });
+
+  it('adds every line, leaving out a line without a tracked weight', async () => {
+    await draw(card({ items: linesOf({ weight: 50, disp_qty: 2 }, { weight: 30, disp_qty: 3 }, { weight: 40, disp_qty: 1, track_weight: false }) }));
+    expect(texts()).toContain('190 kg');
+  });
+
+  it.each([[0], [null]])('shows and says no weight when no line has one (%s)', async (weight) => {
+    await draw(card({ items: linesOf({ weight }) }));
+    expect(texts().some(text => /kg/i.test(text))).toBe(false);
+    expect(spoken()).not.toMatch(/kg/i);
+  });
+
+  it.each([[1, '1'], [9999, '9,999']])('sizes the pill of %s for 9,999, so every pill is the same width', async (qty, drawn) => {
+    await draw(card({ total_qty: qty }));
+    const pill = screen.getAllByText(drawn, { includeHiddenElements: true })[0].parent!;
+    const sizer = within(pill).getAllByText('9,999', { includeHiddenElements: true }).filter(node => StyleSheet.flatten(node.props.style)?.opacity === 0);
+    expect(sizer).toHaveLength(1);
+    expect(sizer[0]).toHaveStyle({ height: 0 });
+  });
+
+  it.each([[1, false], [1.5, true], [2, true]])('at font scale %s the pill is under the main text: %s', async (scale, under) => {
+    mockFontScale = scale;
+    await draw(card());
+    const main = screen.getByText('Dispatch 42').parent!;
+    const inMain = within(main).queryByText('120', { includeHiddenElements: true });
+    expect(inMain !== null).toBe(under);
+    expect(screen.getByText('120', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('5,000 kg', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('writes pill, weight, date and status in Gujarati', async () => {
+    setLanguage('gu');
+    await draw(card());
+    expect(texts()).toEqual(expect.arrayContaining(['૧૨૦', formatWeight(5000, 0), formatCardDate('2026-10-09')]));
+    expect(formatCardDate('2026-10-09')).toMatch(/^૯ /);
+    const label = screen.getByRole('button', { name: /જાવક 42/ }).props.accessibilityLabel as string;
+    expect(label).toContain(formatWeight(5000, 0));
+    expect(translate('lists.dispatch.statusComplete')).not.toBe('Complete');
+    expect(label).toContain(translate('lists.dispatch.statusComplete'));
   });
 });

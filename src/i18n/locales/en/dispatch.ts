@@ -12,7 +12,6 @@ export const dispatch = {
   // Words after a count that the formatters do not know
   count: {
     lots: { one: '{{count}} lot', other: '{{count}} lots' },
-    itemsLabel: { one: 'Item', other: 'Items' },
     bagsUnit: { one: 'bag', other: 'bags' },
     invoicesLabel: { one: 'Invoice', other: 'Invoices' },
   },
@@ -483,9 +482,6 @@ export const dispatch = {
     printFailed: "Couldn't send the print job. Try again.",
     printUnconfirmed: 'The printer did not confirm the job. Check the printer before printing again.',
     printTitle: 'Print dispatches',
-    bagsDispatched: '{{bags}} dispatched',
-    grnLabelWithDate: 'GRN {{number}}, {{date}}',
-    opensGrn: 'Opens the GRN',
     received: 'Received {{bags}}',
     itemsEmptyTitle: 'No items in this dispatch',
     itemsEmptyMessage: 'Items added to this dispatch appear here.',
@@ -493,30 +489,22 @@ export const dispatch = {
     loadingItemsLabel: 'Loading items',
     participants: 'Participants',
     additionalInfo: 'Additional information',
-    // The Items, GRNs and Invoices tables. Every quantity is this dispatch's.
+    // The Items and Invoices tables. Every quantity is this dispatch's.
     table: {
       item: 'Item',
-      sourceGrn: 'Source GRN',
-      sourceGrnReceived: 'GRN/Received',
       grnNumbered: 'GRN {{number}}',
-      /** The GRN cell under the item, when the table is stacked (a narrow place). */
-      stackedGrn: 'GRN {{number}}',
-      // {{things}}: "Bags", "Boxes" or "Crates", by what the lines are counted in.
+      sourceGrnReceived: 'GRN/Received',
       bagsDispatched: '{{things}} dispatched',
-      itemLines: 'Item lines',
+      /** The GRN cell under the item, when the table is stacked (a narrow place). */
       mark: 'Mark',
-      total: 'Total',
       lineCount: { one: '{{count}} item line', other: '{{count}} item lines' },
       grnCount: { one: '{{count}} GRN', other: '{{count}} GRNs' },
+      goodsOfHeading: 'Goods of',
       grnUnavailable: 'GRN not available',
-      dateUnavailable: 'date not available',
       itemRowLabel: '{{item}}{{details}}, from {{source}}, {{bags}} dispatched',
       lineRowLabel: '{{item}}{{details}}, {{bags}} dispatched',
-      grnRowLabel: '{{source}}, {{lines}}, {{bags}} dispatched',
       openGrnAction: 'Open GRN {{number}}',
-      showLines: 'Shows the item lines from this GRN',
       itemsTotalLabel: 'Total: {{lines}} from {{grns}}, {{bags}} dispatched',
-      grnsTotalLabel: 'Total: {{grns}}, {{lines}}, {{bags}} dispatched',
       invoicesEmpty: 'No invoices linked to this dispatch.',
       invoiceTotalsNote: 'Each amount is the whole invoice. An invoice bills one GRN and can include lines of other dispatches.',
     },
@@ -525,7 +513,6 @@ export const dispatch = {
   tabs: {
     overview: 'Overview',
     items: 'Items',
-    grns: 'GRNs',
     images: 'Images',
     invoices: 'Invoices',
   },

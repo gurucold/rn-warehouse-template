@@ -741,6 +741,7 @@ export const InvoiceItemsEditor = React.memo(forwardRef<InvoiceItemsEditorHandle
               scroll={scrollOf(row.groupKey)}
               oneTime={oneTime}
               last={row.last}
+              swipeArrow={layout.lines.sideways && row.last}
               charge={fields[cellKey(line.temp_id, 'charge')]}
               labour={fields[cellKey(line.temp_id, 'labour_rate')]}
               lastKey={lastKey}

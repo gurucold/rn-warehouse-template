@@ -53,7 +53,7 @@ export const pickedItemName = (item: { name: string; packaging?: string | null }
   item.packaging === undefined ? item.name : itemWithPackaging(item.name, item.packaging);
 
 /** The word to put beside an item's name when the lots show it: the shared word (a blank word is Bag), nothing when the lots differ. */
-export const itemWordOfLots = (packagings: ReadonlyArray<string | null | undefined>): string | undefined => sharedPackaging(packagings);
+export const itemWordOfLots = (packagings: readonly (string | null | undefined)[]): string | undefined => sharedPackaging(packagings);
 
 /** "1 box", "12 boxes", "12 Katta" (a word of the item's own has no plural), in the language of the app. */
 export const formatPackages = (count: number | null | undefined, packaging: string | null | undefined): string => {
@@ -98,7 +98,7 @@ export const packLabel = (count: number | null | undefined, packaging: string | 
  * spelling of a word of the item's own is the smallest one), MIXED_PACKAGING ("units") when the lines are counted in
  * different things, and undefined (counted as bags) when there are no lines.
  */
-export const sharedPackaging = (packagings: ReadonlyArray<string | null | undefined>): string | undefined => {
+export const sharedPackaging = (packagings: readonly (string | null | undefined)[]): string | undefined => {
   if (packagings.length === 0) return undefined;
   const first = resolve(packagings[0]);
   if (first.word === 'unit') return MIXED_PACKAGING;

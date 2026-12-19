@@ -5,7 +5,7 @@
  * staff keep the link and the button. The real page, tab and service run; only the facility's answers are faked.
  */
 import React from 'react';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { render, screen, userEvent, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import GRNDetailScreen from '../../../app/grn-details/[id]';
 import { setLanguage, t } from '@/i18n';
@@ -94,7 +94,11 @@ const open = async (dispatches: unknown[]) => {
   await render(<GRNDetailScreen />, withGestures);
   await userEvent.setup({ delay: 0 }).press(await screen.findByLabelText(new RegExp(`^${t('grn.tabs.dispatches')}$`)));
 };
-const row = async (id: string) => screen.findByTestId(`grn-dispatch-line-${id}`);
+/** The row's one element that carries the spoken label (the button, or the plain text of a row that cannot open); the date leads the label (WH-619 rework 2). */
+const row = async (id: string) =>
+  within(await screen.findByTestId(`grn-dispatch-line-${id}`)).getByLabelText(new RegExp(`^[^,]+, (dispatch|જાવક) I${id},`));
+/** Opens the fold under the row (closed by default, WH-619). */
+const unfold = async (id: string) => userEvent.setup({ delay: 0 }).press(await screen.findByTestId(`grn-dispatch-fold-${id}`));
 const label = async (id: string) => String((await row(id)).props.accessibilityLabel);
 
 beforeEach(() => {
@@ -120,16 +124,20 @@ describe.each([
   it('shows the vehicle and the note under the customer line, and speaks them after it', async () => {
     await open([dispatch('6885', OTHER)]);
 
+    await row('6885');
+    await unfold('6885');
     expect(await screen.findByText('Dispatched for Sample Merchants')).toBeOnTheScreen();
     expect(screen.getByText('Vehicle GJ01AB1234')).toBeOnTheScreen();
-    expect(screen.getByText('Handle with care')).toBeOnTheScreen();
-    expect(await label('6885')).toMatch(/^Dispatch I6885, .+, dispatched for Sample Merchants, vehicle GJ01AB1234, note: Handle with care$/);
+    expect(screen.getByText('Note: Handle with care')).toBeOnTheScreen();
+    expect(await label('6885')).toMatch(/^[^,]+, dispatch I6885, [^,]+, dispatched for Sample Merchants, vehicle GJ01AB1234, note: Handle with care$/);
   });
 
   it('leaves out the vehicle line and the spoken vehicle when there is no vehicle', async () => {
     await open([dispatch('6885', { ...OTHER, registration: null })]);
 
-    expect(await screen.findByText('Handle with care')).toBeOnTheScreen();
+    await row('6885');
+    await unfold('6885');
+    expect(await screen.findByText('Note: Handle with care')).toBeOnTheScreen();
     expect(screen.queryByText(/^Vehicle /)).not.toBeOnTheScreen();
     expect(await label('6885')).toMatch(/dispatched for Sample Merchants, note: Handle with care$/);
     expect(await label('6885')).not.toMatch(/vehicle/);
@@ -138,6 +146,8 @@ describe.each([
   it('leaves out the note line and the spoken note when there is no note, or only spaces', async () => {
     await open([dispatch('6885', { ...OTHER, note: '   ' })]);
 
+    await row('6885');
+    await unfold('6885');
     expect(await screen.findByText('Vehicle GJ01AB1234')).toBeOnTheScreen();
     expect(await label('6885')).toMatch(/dispatched for Sample Merchants, vehicle GJ01AB1234$/);
     expect(await label('6885')).not.toMatch(/note/);
@@ -146,6 +156,8 @@ describe.each([
   it('shows only the customer line when the dispatch has neither', async () => {
     await open([dispatch('6885', { dispatch_customer_name: 'Sample Merchants', registration: '', note: null })]);
 
+    await row('6885');
+    await unfold('6885');
     expect(await screen.findByText('Dispatched for Sample Merchants')).toBeOnTheScreen();
     expect(screen.queryByText(/^Vehicle /)).not.toBeOnTheScreen();
     expect(await label('6885')).toMatch(/, dispatched for Sample Merchants$/);
@@ -164,9 +176,11 @@ describe.each([
     setLanguage('gu');
     await open([dispatch('6885', OTHER)]);
 
+    await row('6885');
+    await unfold('6885');
     expect(await screen.findByText('વાહન GJ01AB1234')).toBeOnTheScreen();
-    expect(screen.getByText('Handle with care')).toBeOnTheScreen();
-    expect(await label('6885')).toMatch(/^જાવક I6885, .+, Sample Merchantsના નામે જાવક, વાહન GJ01AB1234, નોંધ: Handle with care$/);
+    expect(screen.getByText('નોંધ: Handle with care')).toBeOnTheScreen();
+    expect(await label('6885')).toMatch(/^[^,]+, જાવક I6885, [^,]+, Sample Merchantsના નામે જાવક, વાહન GJ01AB1234, નોંધ: Handle with care$/);
   });
 });
 
@@ -188,11 +202,11 @@ describe("opening another customer's dispatch from the row", () => {
     const found = await row('6885');
     expect(found.props.accessibilityRole).toBeUndefined();
     expect(found.props.accessibilityHint).toBeUndefined();
-    expect(screen.queryByRole('button', { name: /^Dispatch I6885/ })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^[^,]+, dispatch I6885,/ })).not.toBeOnTheScreen();
     await userEvent.setup({ delay: 0 }).press(found);
     expect(router.push).not.toHaveBeenCalled();
     // The same words, read as text.
-    expect(await label('6885')).toMatch(/^Dispatch I6885, .+, dispatched for Sample Merchants, vehicle GJ01AB1234, note: Handle with care$/);
+    expect(await label('6885')).toMatch(/^[^,]+, dispatch I6885, [^,]+, dispatched for Sample Merchants, vehicle GJ01AB1234, note: Handle with care$/);
   });
 
   it("stays a button for the GRN customer's own account on a dispatch made for the GRN's own customer", async () => {
