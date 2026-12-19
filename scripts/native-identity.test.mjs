@@ -5,7 +5,10 @@ import test from 'node:test';
 const require = createRequire(import.meta.url);
 const configure = require('../app.config.js');
 const base = require('../app.json').expo;
-const keys = ['WAREHOUSE_ANDROID_PACKAGE', 'WAREHOUSE_APP_NAME', 'WAREHOUSE_APP_SCHEME', 'WAREHOUSE_ANDROID_VERSION_CODE', 'WAREHOUSE_IOS_BUNDLE_ID', 'WAREHOUSE_EAS_PROJECT_ID'];
+const { VOICE_LIBRARY, withoutVoiceLibraryPod, excludeVoiceLibraryFromPodfile } = require('../plugins/with-voice-trial.js');
+const { expo: packageExpo } = require('../package.json');
+// EXPO_PUBLIC_VOICE_TRIAL is listed so every case runs with it unset (the default) unless it says otherwise.
+const keys = ['WAREHOUSE_ANDROID_PACKAGE', 'WAREHOUSE_APP_NAME', 'WAREHOUSE_APP_SCHEME', 'WAREHOUSE_ANDROID_VERSION_CODE', 'WAREHOUSE_IOS_BUNDLE_ID', 'WAREHOUSE_EAS_PROJECT_ID', 'EXPO_PUBLIC_VOICE_TRIAL'];
 
 function withEnv(values, callback) {
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
@@ -23,12 +26,31 @@ function withEnv(values, callback) {
   }
 }
 
-// app.config.js adds one plugin of its own after app.json's: it drops the Play install-referrer
-// permission (see scripts/install-referrer-permission.test.mjs).
-const plugins = [...base.plugins, configure.withoutInstallReferrerPermission];
+// app.config.js adds two plugins of its own after app.json's: with the voice trial off, one leaves the
+// speech library out of the iOS Podfile (WH-645); the last drops the Play install-referrer permission
+// (see scripts/install-referrer-permission.test.mjs).
+const plugins = [...base.plugins, withoutVoiceLibraryPod, configure.withoutInstallReferrerPermission];
 
 test('native identity defaults preserve existing configuration', () => {
   withEnv({}, () => assert.deepEqual(configure({ config: base }), { ...base, plugins }));
+});
+
+test('without EXPO_PUBLIC_VOICE_TRIAL the build gets no microphone or speech permission', () => {
+  withEnv({}, () => {
+    const actual = configure({ config: base });
+    const entries = actual.plugins.map(entry => (Array.isArray(entry) ? entry : [entry, undefined]));
+    const options = Object.fromEntries(entries.filter(([name]) => typeof name === 'string'));
+    // The speech library's plugin, which adds both iOS texts, is not applied.
+    assert.equal(VOICE_LIBRARY in options, false);
+    assert.equal('./plugins/remove-microphone-permission' in options, true);
+    assert.equal(options['expo-camera'].microphonePermission, false);
+    assert.equal(actual.ios.infoPlist?.NSMicrophoneUsageDescription, undefined);
+    assert.equal(actual.ios.infoPlist?.NSSpeechRecognitionUsageDescription, undefined);
+    assert.ok(actual.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
+  });
+  // The native library stays out of both builds.
+  assert.ok(packageExpo.autolinking.android.exclude.includes(VOICE_LIBRARY));
+  assert.match(excludeVoiceLibraryFromPodfile('  use_expo_modules!\n'), /use_expo_modules!\(exclude: \['expo-speech-recognition'\]\)/);
 });
 
 test('isolated identity preserves permission and plugin requirements', () => {
