@@ -1,0 +1,554 @@
+/**
+ * WH-650 (product/design/grn-list-for-customers.md): for a customer account, and for warehouse roles while the Customer
+ * filter is set, the GRN list shows one line per item; its toggle goes on to every item's details and then to the GRN
+ * cards. With no customer in the filter a warehouse role's list is unchanged. The real list and header. Fictional data.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { grnListElement } from '../helpers/grnListElement';
+import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
+import { getAllGRNItems, getAssignedCustomerGRNItems } from '@/services/grn-service';
+import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
+import { setLanguage } from '@/i18n';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
+// The shared stand-in hands its props to the host element, ref included; drop the ref, the list scrolls through it.
+jest.mock('@shopify/flash-list', () => {
+  const mock = require('@/tests/helpers/windowedFlashListMock');
+  return { ...mock, FlashList: ({ ref: _ref, ...props }: { ref?: unknown }) => mock.FlashList(props) };
+});
+jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => true }));
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
+jest.mock('@/hooks/useCapability', () => ({ useCapability: () => true }));
+jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn() }));
+jest.mock('@/services/grn-service', () => ({
+  getAllGRNItems: jest.fn(),
+  getAssignedCustomerGRNItems: jest.fn(),
+  getGRNListPage: (params: object, ids: string[] | null) => {
+    const service = require('@/services/grn-service');
+    return ids ? service.getAssignedCustomerGRNItems(ids, params) : service.getAllGRNItems(params);
+  },
+  withReceiptPages: (request: { p_filters?: object }) => ({ ...request, p_filters: { ...request.p_filters, page_by: 'receipt' } }),
+  countReceipts: (items: { grn_id?: string; id: string }[]) => new Set(items.map((item) => item.grn_id || item.id)).size,
+}));
+// What the phone holds that it has not sent (the overlay's edge).
+let mockUnsentChanged = '';
+let mockUnsentNew = '';
+jest.mock('@/features/phone-copy/unsentOverlay', () => {
+  const real = jest.requireActual('@/features/phone-copy/unsentOverlay');
+  return {
+    ...real,
+    getUnsentOverlay: () => ({
+      ...real.getUnsentOverlay(),
+      marker: (kind: string, id: string) => (kind === 'grn' && id === mockUnsentChanged ? 'notSent' : null),
+      newDocuments: (kind: string) => (kind === 'grn' && mockUnsentNew ? [{ kind: 'grn', localId: mockUnsentNew }] : []),
+    }),
+  };
+});
+// No search field and no filter bar: the filter's state is set by the test.
+jest.mock('@/features/filters/configs', () => ({
+  GRN_FILTERS: { listKey: 'grn-list', fields: [], fastFilters: [] },
+  FILTER_CONFIGS: {},
+}));
+let mockSearch = '';
+jest.mock('@/features/filters/filterModel', () => ({ readSearch: () => ({ text: mockSearch }) }));
+const byNumber = () => ({
+  request: { p_sort_by: 'gr_no', p_sort_order: 'desc' } as Record<string, unknown>,
+  sort: { field: 'gr_no', order: 'desc' },
+  search: '',
+  values: {},
+  hasAny: false,
+  setSearch: jest.fn(),
+  apply: jest.fn(),
+  clear: jest.fn(),
+});
+let mockFilters = byNumber();
+jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
+let mockRole = 'admin';
+jest.mock('@/hooks/usePermissions', () => ({
+  usePermissions: () => ({ canCreate: mockRole !== 'customer', canUpdate: mockRole !== 'customer', role: mockRole }),
+}));
+let mockOffline = false;
+jest.mock('@/hooks/useNetworkStatus', () => ({
+  useIsOffline: () => mockOffline,
+  useNetworkStatus: () => ({ isConnected: !mockOffline, type: 'wifi' }),
+}));
+let mockLinked: string[] = [];
+let mockProfile: { id: string; name: string; role: string; assignedCustomerIds: string[] };
+jest.mock('@/store/hooks', () => ({
+  useAppDispatch: () => jest.fn(),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: mockProfile } }),
+}));
+let mockFontScale = 1;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 392, height: 780, scale: 3, fontScale: mockFontScale }),
+}));
+
+function signIn(role: string, linked: string[] = []) {
+  mockRole = role;
+  mockLinked = linked;
+  mockProfile = { id: 'profile-fictional', name: 'Asha Fictional', role, assignedCustomerIds: mockLinked };
+}
+
+/** A line of receipt `n` (GRN number 0162 - n). */
+const line = (n: number, lot: string, item_name: string, over: Record<string, unknown> = {}) => ({
+  id: `g${n}`,
+  grn_id: `g${n}`,
+  grn_item_id: lot,
+  gr_no: `0${162 - n}`,
+  date: '2026-10-01',
+  customer_id: 'customer-fictional-1',
+  customer_name: 'Fictional Orchard',
+  supervisor_name: null,
+  registration: 'GJ01AB1234',
+  item_name,
+  packaging: 'Bag',
+  qty: 100,
+  stock: 100,
+  weight: 50 as number | null,
+  rack: null as string | null,
+  package_mark: null as string | null,
+  ...over,
+});
+type Line = ReturnType<typeof line>;
+const RICE = line(1, 'a', 'Fictional Rice');
+const POTATO = line(1, 'b', 'Fictional Potatoes', { qty: 400, stock: 0, weight: null });
+const WHEAT = line(2, 'c', 'Fictional Wheat', { customer_name: 'Fictional Mills' });
+const ROWS = [RICE, POTATO, WHEAT];
+
+const answer = (items: Line[], more = false) => ({
+  success: true,
+  message: '',
+  data: { items, pagination: { total_count: 9, limit: 20, offset: 0, has_more: more, unit: 'receipt' } },
+});
+function serve(items: Line[] = ROWS) {
+  jest.mocked(getAllGRNItems).mockResolvedValue(answer(items) as never);
+  jest.mocked(getAssignedCustomerGRNItems).mockResolvedValue(answer(items) as never);
+}
+
+const hidden = { includeHiddenElements: true };
+type Host = ReturnType<typeof screen.getByTestId>;
+const textsIn = (node: Host) =>
+  within(node).queryAllByText(/^/, hidden).map((found) =>
+    [found.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('')
+  );
+const iconsIn = (node: Host) => node.queryAll((n) => typeof n.props.name === 'string').map((n) => n.props.name as string);
+const there = (testID: string | RegExp) => screen.queryAllByTestId(testID, hidden).length;
+
+const DETAILS = 'Show the item details of all GRNs';
+const CARDS = 'Show GRNs as cards';
+const LINES = 'Show one line for each item';
+/** Which view is on screen: one line per item, or cards. */
+const view = () => ({ lines: there(/^grn-item-lines-g\d+$/), cards: there(/^grn-card-g\d+$/) });
+const stepButton = () =>
+  screen.getByRole('button', { name: /^(Show the item details of all GRNs|Show GRNs as cards|Show one line for each item|Expand all GRNs|Collapse all GRNs)$/ });
+const label = () => stepButton().props.accessibilityLabel as string;
+const look = () => ({ label: label(), icon: iconsIn(stepButton()), expanded: stepButton().props.accessibilityState.expanded as boolean });
+const tapStep = () => userEvent.press(stepButton());
+/** Which of these items show their details, in the line view. */
+const lineDetails = (...lots: string[]) => lots.map((lot) => there(`grn-item-line-sub-${lot}`) === 1);
+const openCards = (...ns: number[]) => ns.map((n) => screen.getByTestId(`grn-card-toggle-g${n}`).props.accessibilityState.expanded as boolean);
+const lineNode = (lot: string) => screen.getByTestId(`grn-item-line-${lot}`, hidden);
+const list = () => screen.root!.queryAll((node) => (node.type as unknown) === 'FlashList')[0];
+const endReached = () => act(async () => { await list().props.onEndReached(); });
+const draw = () => render(grnListElement());
+const redraw = () => screen.rerender(grnListElement());
+const setCustomers = async (...ids: string[]) => {
+  mockFilters = { ...mockFilters, request: { ...byNumber().request, ...(ids.length ? { p_filters: { customer_ids: ids } } : {}) } };
+  await redraw();
+};
+const filterBy = (...ids: string[]) => {
+  mockFilters = { ...mockFilters, request: { ...mockFilters.request, p_filters: { customer_ids: ids } } };
+};
+const swipeables = () => {
+  const found = new Set<unknown>();
+  const hosts = screen.root!.queryAll(() => true);
+  for (const node of hosts) {
+    for (let fiber = node.unstable_fiber; fiber; fiber = fiber.return) {
+      if (fiber.type === AccessibleSwipeable && !found.has(fiber.alternate)) found.add(fiber);
+    }
+  }
+  return found.size;
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(getAllGRNItems).mockReset();
+  jest.mocked(getAssignedCustomerGRNItems).mockReset();
+  resetFlashListWindow();
+  mockFilters = byNumber();
+  signIn('customer', ['customer-fictional-1']);
+  serve();
+});
+afterEach(() => {
+  setLanguage('en');
+  mockFontScale = 1;
+  mockSearch = '';
+  mockOffline = false;
+  mockUnsentChanged = '';
+  mockUnsentNew = '';
+});
+
+describe('the lines of a customer account', () => {
+  it('heads the columns GRN, Item, Received, Kg each, Stock, with no card, vehicle, customer name or Show items', async () => {
+    await draw();
+
+    const heading = screen.getByTestId('grn-item-lines-heading');
+    expect(heading.children.map((child) => (child as Host).props.accessibilityLabel)).toEqual(['GRN', 'Item', 'Received', 'Kg each', 'Stock']);
+    expect(heading.children.map((child) => iconsIn(child as Host))).toEqual([
+      ['receipt-text-outline'], ['package-variant-closed'], ['package-down'], ['weight-kilogram'], ['warehouse'],
+    ]);
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(screen.queryByText('GJ01AB1234', hidden)).toBeNull();
+    expect(screen.queryByText('Fictional Orchard', hidden)).toBeNull();
+    expect(screen.queryByText('Show items', hidden)).toBeNull();
+    expect(swipeables()).toBe(0);
+  });
+
+  it('writes a GRN number once, on its first line, and a dash for no weight and 0 for no stock', async () => {
+    await draw();
+
+    expect(textsIn(screen.getByTestId('grn-item-lines-g1')).filter((text) => text === '0161')).toHaveLength(1);
+    expect(textsIn(lineNode('a'))).toEqual(['0161', 'Fictional Rice', '100', '50', '100', '9,999']);
+    expect(textsIn(lineNode('b'))).toEqual(['Fictional Potatoes', '400', '—', '0', '9,999']);
+  });
+
+  it('writes a dash for a receipt with no number, and still opens it', async () => {
+    serve([line(1, 'a', 'Fictional Rice', { gr_no: '' })]);
+    await draw();
+
+    const link = screen.getByTestId('grn-item-lines-open-g1', hidden);
+    expect(textsIn(link)).toEqual(['—']);
+    await userEvent.press(within(link).getByText('—', hidden));
+    expect(router.push).toHaveBeenCalledWith('/grn-details/g1');
+  });
+
+  it('speaks a line as one stop, with its GRN number, and offers Open GRN and View dispatches', async () => {
+    await draw();
+
+    expect(lineNode('a')).toHaveProp('accessible', true);
+    expect(lineNode('a').props.accessibilityLabel).toBe('GRN 0161, Fictional Rice, 100 bags received, 50 kg each, 100 in stock, In stock');
+    expect((lineNode('b').props.accessibilityActions as { label: string }[]).map((a) => a.label)).toEqual([
+      'Open GRN 0161', 'View dispatches', 'Show more',
+    ]);
+
+    await fireEvent(lineNode('b'), 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
+    expect(router.push).toHaveBeenLastCalledWith('/grn-details/g1');
+    await fireEvent(lineNode('b'), 'accessibilityAction', { nativeEvent: { actionName: 'viewDispatches' } });
+    expect(router.push).toHaveBeenLastCalledWith('/grn-details/g1?tab=dispatches&lot=b');
+  });
+
+  it('opens GRN details from the number, and the item section from the rest of the line', async () => {
+    serve([line(1, 'a', 'Fictional Rice with a very long name that cannot fit', { rack: 'R4' })]);
+    await draw();
+    const name = () => screen.getByText('Fictional Rice with a very long name that cannot fit');
+    expect(name().props.numberOfLines).toBe(1);
+
+    await userEvent.press(screen.getByText('0161'));
+    expect(router.push).toHaveBeenCalledWith('/grn-details/g1');
+    expect(lineDetails('a')).toEqual([false]);
+
+    await userEvent.press(name());
+    expect(lineDetails('a')).toEqual([true]);
+    expect(name().props.numberOfLines).toBeUndefined();
+    expect(textsIn(screen.getByTestId('grn-item-line-sub-a', hidden))).toEqual(['R4', 'View']);
+    await userEvent.press(screen.getByTestId('grn-item-line-dispatches-a', hidden));
+    expect(router.push).toHaveBeenLastCalledWith('/grn-details/g1?tab=dispatches&lot=a');
+    expect(router.push).toHaveBeenCalledTimes(2);
+
+    await userEvent.press(name());
+    expect(lineDetails('a')).toEqual([false]);
+  });
+
+  it('shows the name above each GRN with two linked customers', async () => {
+    signIn('customer', ['customer-fictional-1', 'customer-fictional-2']);
+    await draw();
+
+    expect(screen.getByTestId('grn-item-lines-customer-g1', hidden)).toHaveTextContent('Fictional Orchard');
+    expect(screen.getByTestId('grn-item-lines-customer-g2', hidden)).toHaveTextContent('Fictional Mills');
+  });
+
+  it('shows no name when an account with two customers filters to one', async () => {
+    signIn('customer', ['customer-fictional-1', 'customer-fictional-2']);
+    filterBy('customer-fictional-1');
+    await draw();
+
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(there(/^grn-item-lines-customer-/)).toBe(0);
+  });
+
+  it('shows placeholder lines on the first load', async () => {
+    jest.mocked(getAssignedCustomerGRNItems).mockReturnValue(new Promise(() => {}) as never);
+    await draw();
+
+    expect(screen.getByTestId('grn-item-lines-skeleton').props.accessibilityState).toEqual({ busy: true });
+  });
+});
+
+describe.each(['admin', 'supervisor', 'staff'])('a %s account', (role) => {
+  beforeEach(() => signIn(role));
+
+  it('has the cards, unchanged, with no customer in the filter, also with a name in the search', async () => {
+    mockSearch = 'Fictional Orchard';
+    await draw();
+
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+    expect(screen.queryByTestId('grn-item-lines-heading')).toBeNull();
+    expect(swipeables()).toBe(2);
+    expect(look()).toEqual({ label: 'Expand all GRNs', icon: ['unfold-more-horizontal'], expanded: false });
+    await tapStep();
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: true });
+    expect(openCards(1, 2)).toEqual([true, true]);
+    await tapStep();
+    expect(look()).toEqual({ label: 'Collapse all GRNs', icon: ['unfold-less-horizontal'], expanded: true });
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+  });
+
+  it('has the lines with a customer in the filter, without the name for one and with it for two', async () => {
+    filterBy('customer-fictional-1');
+    await draw();
+
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(label()).toBe(DETAILS);
+    expect(there(/^grn-item-lines-customer-/)).toBe(0);
+    expect(swipeables()).toBe(0);
+
+    await setCustomers('customer-fictional-1', 'customer-fictional-2');
+    expect(screen.getByTestId('grn-item-lines-customer-g2', hidden)).toHaveTextContent('Fictional Mills');
+  });
+});
+
+describe('the toggle in the one-line view', () => {
+  beforeEach(() => {
+    signIn('admin');
+    filterBy('customer-fictional-1');
+  });
+
+  it('goes lines, lines with details, cards open, and lines again, each step naming the next tap', async () => {
+    await draw();
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    expect(lineDetails('a', 'b', 'c')).toEqual([false, false, false]);
+
+    await tapStep();
+    expect(look()).toEqual({ label: CARDS, icon: ['view-agenda-outline'], expanded: true });
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(lineDetails('a', 'b', 'c')).toEqual([true, true, true]);
+
+    await tapStep();
+    expect(look()).toEqual({ label: LINES, icon: ['view-list-outline'], expanded: true });
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+    expect(openCards(1, 2)).toEqual([true, true]);
+    expect(there(/^grn-detail-sub-/)).toBe(0);
+    // Step 3 has the cards' own Print and Edit.
+    expect(swipeables()).toBe(2);
+    expect((screen.getByTestId('grn-card-g1').props.accessibilityActions as { name: string }[]).map((a) => a.name)).toEqual(['print', 'edit']);
+
+    await tapStep();
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(lineDetails('a', 'b', 'c')).toEqual([false, false, false]);
+  });
+
+  it('clears on the next tap what was opened or closed by hand in each step', async () => {
+    await draw();
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    expect(lineDetails('a', 'b')).toEqual([true, false]);
+    await tapStep();
+    // Opened by hand in step 1, it is open in step 2, not turned round.
+    expect(lineDetails('a', 'b', 'c')).toEqual([true, true, true]);
+
+    await userEvent.press(screen.getByText('Fictional Wheat'));
+    expect(lineDetails('a', 'b', 'c')).toEqual([true, true, false]);
+    await tapStep();
+    expect(openCards(1, 2)).toEqual([true, true]);
+
+    await userEvent.press(screen.getByTestId('grn-card-toggle-g2'));
+    expect(openCards(1, 2)).toEqual([true, false]);
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    await tapStep();
+    expect(lineDetails('a', 'b', 'c')).toEqual([false, false, false]);
+    await tapStep();
+    await tapStep();
+    expect(openCards(1, 2)).toEqual([true, true]);
+    expect(there(/^grn-detail-sub-/)).toBe(0);
+  });
+
+  it.each([
+    ['lines', 0, { lines: 3, cards: 0 }],
+    ['lines with details', 1, { lines: 3, cards: 0 }],
+    ['cards', 2, { lines: 0, cards: 3 }],
+  ])('a page loaded later follows the %s step', async (_name, taps, expected) => {
+    jest.mocked(getAllGRNItems).mockReset();
+    jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer(ROWS, true) as never);
+    jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer([line(3, 'd', 'Fictional Jeera')]) as never);
+    await draw();
+    for (let tap = 0; tap < taps; tap++) await tapStep();
+    await endReached();
+
+    expect(view()).toEqual(expected);
+    if (taps === 2) expect(openCards(3)).toEqual([true]);
+    else expect(lineDetails('d')).toEqual([taps === 1]);
+  });
+
+  it('keeps a GRN split over two pages together, with its number once', async () => {
+    jest.mocked(getAllGRNItems).mockReset();
+    jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer([RICE], true) as never);
+    jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer([POTATO]) as never);
+    await draw();
+    await endReached();
+
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    const grn = screen.getByTestId('grn-item-lines-g1');
+    expect(textsIn(grn).filter((text) => text === '0161')).toHaveLength(1);
+    expect(within(grn).getByTestId('grn-item-line-b', hidden)).toBeOnTheScreen();
+  });
+});
+
+describe('the Customer filter set, changed and taken off', () => {
+  beforeEach(() => signIn('staff'));
+
+  it.each([[0], [1], [2]])('starts at one line per item when chosen at card step %s, and goes back to closed cards when taken off', async (taps) => {
+    await draw();
+    for (let tap = 0; tap < taps; tap++) await tapStep();
+
+    await setCustomers('customer-fictional-1');
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(label()).toBe(DETAILS);
+    expect(lineDetails('a', 'b', 'c')).toEqual([false, false, false]);
+
+    await setCustomers();
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+    expect(label()).toBe('Expand all GRNs');
+    expect(openCards(1, 2)).toEqual([false, false]);
+  });
+
+  it.each([
+    [0, DETAILS],
+    [1, CARDS],
+    [2, LINES],
+  ])('keeps step %s when the customer or the sort changes, and starts again after it is taken off', async (taps, name) => {
+    filterBy('customer-fictional-1');
+    await draw();
+    for (let tap = 0; tap < taps; tap++) await tapStep();
+
+    await setCustomers('customer-fictional-2');
+    expect(label()).toBe(name);
+    mockFilters = { ...mockFilters, request: { ...mockFilters.request, p_sort_order: 'asc' }, sort: { field: 'gr_no', order: 'asc' } };
+    await redraw();
+    expect(label()).toBe(name);
+
+    await setCustomers();
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+    expect(openCards(1, 2)).toEqual([false, false]);
+    await setCustomers('customer-fictional-1');
+    expect(label()).toBe(DETAILS);
+  });
+
+  it('changes the rows with the filter\'s answer, not before it', async () => {
+    await draw();
+    let finish!: (value: unknown) => void;
+    jest.mocked(getAllGRNItems).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }) as never);
+    await setCustomers('customer-fictional-1');
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+
+    await act(async () => { finish(answer(ROWS)); });
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+  });
+});
+
+describe('states of the one-line view', () => {
+  it('says once, above the lines, that only the matching items show', async () => {
+    mockFilters = { ...mockFilters, request: { ...mockFilters.request, p_filters: { item_ids: ['item-fictional-1'] } } };
+    await draw();
+
+    expect(screen.getAllByText('Only the items that match the filters are shown.')).toHaveLength(1);
+    expect(screen.getByTestId('grn-item-lines-filtered-note')).toHaveTextContent('Only the items that match the filters are shown.');
+  });
+
+  it.each([['rack', { rack: 'R4' }, 'r4'], ['mark', { package_mark: 'Blue tie' }, 'blue']])(
+    'opens the item a search matched by its %s, and no other',
+    async (_what, over, search) => {
+      mockSearch = search;
+      serve([line(1, 'a', 'Fictional Rice', over), POTATO]);
+      await draw();
+
+      expect(lineDetails('a', 'b')).toEqual([true, false]);
+      await tapStep();
+      expect(lineDetails('a', 'b')).toEqual([true, true]);
+    }
+  );
+
+  it('keeps the unsent note under the last line of its GRN, and says it on that line', async () => {
+    mockUnsentChanged = 'g1';
+    await draw();
+
+    const note = screen.getByTestId('grn-item-lines-unsent-g1', hidden);
+    const grn = screen.getByTestId('grn-item-lines-g1');
+    const ids = grn.queryAll((n) => /^grn-item-line-[ab]$|^grn-item-lines-unsent-g1$/.test(String(n.props.testID ?? ''))).map((n) => n.props.testID);
+    expect(ids).toEqual(['grn-item-line-a', 'grn-item-line-b', 'grn-item-lines-unsent-g1']);
+    expect(textsIn(note)).toEqual(['Not sent yet']);
+    expect(lineNode('a').props.accessibilityLabel).not.toContain('Not sent yet');
+    expect(lineNode('b').props.accessibilityLabel).toMatch(/, Not sent yet$/);
+    expect(there('grn-item-lines-unsent-g2')).toBe(0);
+  });
+
+  it('has no dispatches button on a GRN not sent yet', async () => {
+    mockUnsentNew = 'g1';
+    serve([line(1, 'a', 'Fictional Rice', { rack: 'R4' }), line(1, 'b', 'Fictional Potatoes')]);
+    await draw();
+    await tapStep();
+
+    expect(lineDetails('a', 'b')).toEqual([true, false]);
+    expect(there(/^grn-item-line-dispatches-/)).toBe(0);
+    expect((lineNode('a').props.accessibilityActions as { name: string }[]).map((a) => a.name)).toEqual(['openGrn', 'toggleLine']);
+  });
+
+  it('says offline when the lines were loaded', async () => {
+    mockOffline = true;
+    await draw();
+
+    expect(screen.getByTestId('grn-last-updated')).toBeOnTheScreen();
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+  });
+
+  it('keeps the day headings when sorted by date', async () => {
+    mockFilters = { ...mockFilters, request: { p_sort_by: 'date', p_sort_order: 'desc' }, sort: { field: 'date', order: 'desc' } };
+    await draw();
+
+    expect(screen.getAllByLabelText(/, 2 GRNs$/, hidden)).toHaveLength(1);
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+  });
+
+  it('puts the number on its own line and Kg each and Received under the item at large text, cutting no figure', async () => {
+    mockFontScale = 2;
+    await draw();
+
+    expect(screen.queryByTestId('grn-item-lines-heading-grn')).toBeNull();
+    expect(screen.queryByTestId('grn-item-lines-heading-kgEach')).toBeNull();
+    expect(screen.queryByTestId('grn-item-lines-heading-received')).toBeNull();
+    const toggle = screen.getByTestId('grn-item-line-toggle-a', hidden);
+    expect(within(toggle).queryByText('0161', hidden)).toBeNull();
+    expect(within(lineNode('a')).getByText('0161')).toBeOnTheScreen();
+    expect(textsIn(toggle)).toEqual(['Fictional Rice', '50\u00A0kg\u00A0each', '100\u00A0bags', '100', '9,999']);
+  });
+
+  it('writes the labels and figures in Gujarati, the GRN number in 0-9', async () => {
+    setLanguage('gu');
+    signIn('admin');
+    filterBy('customer-fictional-1');
+    await draw();
+    const press = (name: string) => userEvent.press(screen.getByRole('button', { name }));
+
+    expect(textsIn(lineNode('a')).slice(0, 5)).toEqual(['0161', 'Fictional Rice', '૧૦૦', '૫૦', '૧૦૦']);
+    await press('બધી આવક પાવતીની આઇટમની વિગતો ખોલો');
+    await press('આવક પાવતી કાર્ડમાં બતાવો');
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+    await press('દરેક આઇટમ એક લીટીમાં બતાવો');
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+  });
+});
