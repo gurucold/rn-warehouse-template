@@ -2,9 +2,10 @@
  * The names of the GRN list's smart search (WH-652, design product/design/smart-search-grn-list.md sections 4.2, 4.3):
  *
  * - `SimilarNamesBlock`: several close names in place of the centred "no match" (4.2).
- * - `useSearchSuggestions` and `SearchSuggestionsOverlay`: up to five customers and items under the search field while
- *   typing (4.3). The field reports what is typed (`SearchSuggestionsBinding`, an option of ListSearchField); the
- *   screen draws the dropdown over its own area, so a header that clips or scrolls away never cuts it off.
+ * - `useSearchSuggestionsChannel` and `SearchSuggestions`: up to five customers and items under the search field while
+ *   typing (4.3). The field reports what is typed (`SearchSuggestionsBinding`, an option of ListSearchField) to the
+ *   dropdown alone; the screen draws the dropdown over its own area, so a header that clips or scrolls away never cuts
+ *   it off.
  *
  * Every name comes from the server; nothing is ever chosen without a tap.
  */
@@ -14,13 +15,15 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button } from '@/components/ui/Button';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as translate } from '@/i18n';
-import type { GrnSearchName } from '@/services/search-service';
+import type { GrnLookupTiming, GrnSearchName } from '@/services/search-service';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import type { ViewRef } from '@/types/nativeRefs';
+import { createLogger } from '@/utils/logger';
 import { nameKindLine, nameSpoken, nameTitle } from '../smartSearch';
 import { HighlightedText, searchWords } from './HighlightedText';
-import { SEARCH_DEBOUNCE_MS } from './ListSearchField';
 
+// Durations and counts only: never a name or what is typed.
+const log = createLogger('smartSearch');
 const NO_WORDS: string[] = [];
 /** The dropdown opens from two characters, and never for a text with a digit: the list finds numbers (design 2.1). */
 const SUGGEST_MIN_LENGTH = 2;
@@ -139,6 +142,44 @@ export interface SearchSuggestionsBinding {
   close: () => void;
 }
 
+type SuggestionsEvent = { kind: 'typed'; text: string } | { kind: 'focus'; focused: boolean } | { kind: 'close' };
+
+/**
+ * The line from the search field to the dropdown, made once per screen and never changed. What is typed goes straight
+ * to the dropdown (`SearchSuggestions`), so a letter redraws the dropdown only, never the screen and its list.
+ */
+export interface SearchSuggestionsChannel {
+  binding: SearchSuggestionsBinding;
+  listen: (listener: (event: SuggestionsEvent) => void) => () => void;
+}
+
+function createChannel(): SearchSuggestionsChannel {
+  const listeners = new Set<(event: SuggestionsEvent) => void>();
+  const emit = (event: SuggestionsEvent) => {
+    for (const listener of [...listeners]) listener(event);
+  };
+  return {
+    binding: {
+      fieldRef: React.createRef<ViewRef>(),
+      onTyped: text => emit({ kind: 'typed', text }),
+      onFocusChange: focused => emit({ kind: 'focus', focused }),
+      close: () => emit({ kind: 'close' }),
+    },
+    listen: listener => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** The screen's channel: give `binding` to the search field and the channel to `SearchSuggestions`. */
+export function useSearchSuggestionsChannel(): SearchSuggestionsChannel {
+  const [channel] = useState(createChannel);
+  return channel;
+}
+
 /** Where the field's bottom edge is in the window, and how wide the field is. */
 interface Anchor {
   x: number;
@@ -146,28 +187,63 @@ interface Anchor {
   width: number;
 }
 
+/** One lookup's parts up to its answer, in milliseconds since the epoch or as durations (development builds only). */
+interface LookupMarks {
+  /** The last letter. */
+  typedAt: number;
+  pauseMs: number;
+  clientMs: number | null;
+  callMs: number | null;
+  /** Where the field is: asked beside the lookup, so it is part of the total only when it is the slower. */
+  placeMs: number;
+  answeredAt: number;
+  /** Lookups answered after a newer one was asked, since the last names shown. */
+  dropped: number;
+}
+
+/** One lookup, from the last letter to its names on screen. Durations and counts only: never a name or the text. */
+export interface SuggestTiming {
+  pauseMs: number;
+  clientMs: number | null;
+  callMs: number | null;
+  placeMs: number;
+  drawMs: number;
+  totalMs: number;
+  names: number;
+  dropped: number;
+}
+
 export interface SearchDropdown {
   names: GrnSearchName[];
   /** The text the names answer: its words are bold in names found by letters. */
   text: string;
   anchor: Anchor;
+  /** Development builds only; null otherwise. */
+  marks: LookupMarks | null;
 }
 
-export interface UseSearchSuggestionsOptions {
-  /** Names for a text; [] for none. Never throws. */
-  load: (text: string) => Promise<GrnSearchName[]>;
+/** The dropdown asks this long after the last letter (design 2.1); the list's own search waits longer. */
+export const SUGGEST_PAUSE_MS = 150;
+
+export interface SearchSuggestionsProps {
+  channel: SearchSuggestionsChannel;
+  /** Names for a text; [] for none. Never throws. Fills in `timing` with the parts it timed. */
+  load: (text: string, timing: GrnLookupTiming) => Promise<GrnSearchName[]>;
   /** A name was tapped: `text` is the text the names answered. */
   onPick: (name: GrnSearchName, text: string) => void;
 }
 
-/** The state of the dropdown under a list's search field (design 2.1, 4.3). */
-export function useSearchSuggestions({ load, onPick }: UseSearchSuggestionsOptions) {
-  const fieldRef = useRef<ViewRef | null>(null);
+/**
+ * The dropdown under a list's search field (design 2.1, 4.3), with its own state: what is typed, the focus and the
+ * names. Place it last in the screen's area, which ends above the keyboard.
+ */
+export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsProps) {
   const [typed, setTyped] = useState('');
   const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
-  const [answer, setAnswer] = useState<{ text: string; names: GrnSearchName[]; anchor: Anchor } | null>(null);
+  const [answer, setAnswer] = useState<SearchDropdown | null>(null);
   const latest = useRef(0);
+  const dropped = useRef(0);
   const loadRef = useRef(load);
   const pickRef = useRef(onPick);
   useEffect(() => {
@@ -175,8 +251,30 @@ export function useSearchSuggestions({ load, onPick }: UseSearchSuggestionsOptio
     pickRef.current = onPick;
   });
 
-  // After the search's own pause, ask for the names of what is typed. An older answer never replaces a newer one; the
-  // names of the text before stay until the new answer, with no spinner of their own.
+  useEffect(
+    () =>
+      channel.listen(event => {
+        switch (event.kind) {
+          case 'typed':
+            setTyped(event.text);
+            // It opens again when the text changes.
+            setOpen(true);
+            return;
+          case 'focus':
+            setFocused(event.focused);
+            // The keyboard going away takes the focus with it, and the dropdown closes.
+            if (!event.focused) setOpen(false);
+            return;
+          case 'close':
+            setOpen(false);
+            return;
+        }
+      }),
+    [channel]
+  );
+
+  // After the pause, ask for the names of what is typed, and where the field is, together. An older answer never
+  // replaces a newer one; the names of the text before stay until the new answer, with no spinner of their own.
   useEffect(() => {
     if (!focused || !open || !suggestible(typed)) {
       latest.current += 1;
@@ -184,41 +282,50 @@ export function useSearchSuggestions({ load, onPick }: UseSearchSuggestionsOptio
     }
     const asked = ++latest.current;
     const text = typed.trim();
+    const typedAt = Date.now();
     const timer = setTimeout(() => {
+      const askedAt = Date.now();
+      const timing: GrnLookupTiming = {};
+      const field = channel.binding.fieldRef.current;
+      const placed = new Promise<{ anchor: Anchor; placeMs: number } | null>(resolve => {
+        if (!field) {
+          resolve(null);
+          return;
+        }
+        field.measureInWindow((x, y, width, height) => resolve({ anchor: { x, y: y + height, width }, placeMs: Date.now() - askedAt }));
+      });
       void (async () => {
-        const names = await loadRef.current(text);
-        if (asked !== latest.current) return;
+        const [names, place] = await Promise.all([loadRef.current(text, timing), placed]);
+        if (asked !== latest.current) {
+          dropped.current += 1;
+          return;
+        }
         if (names.length === 0) {
           setAnswer(null);
           return;
         }
-        const field = fieldRef.current;
-        if (!field) return;
-        field.measureInWindow((x, y, width, height) => {
-          if (asked !== latest.current) return;
-          setAnswer({ text, names, anchor: { x, y: y + height, width } });
-        });
+        if (!place) return;
+        const marks: LookupMarks | null = __DEV__
+          ? {
+              typedAt,
+              pauseMs: askedAt - typedAt,
+              clientMs: timing.clientMs ?? null,
+              callMs: timing.callMs ?? null,
+              placeMs: place.placeMs,
+              answeredAt: Date.now(),
+              dropped: dropped.current,
+            }
+          : null;
+        dropped.current = 0;
+        setAnswer({ text, names, anchor: place.anchor, marks });
       })();
-    }, SEARCH_DEBOUNCE_MS);
+    }, SUGGEST_PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [typed, focused, open]);
-
-  const onTyped = useCallback((text: string) => {
-    setTyped(text);
-    // It opens again when the text changes.
-    setOpen(true);
-  }, []);
-  const onFocusChange = useCallback((next: boolean) => {
-    setFocused(next);
-    // The keyboard going away takes the focus with it, and the dropdown closes.
-    if (!next) setOpen(false);
-  }, []);
-  const close = useCallback(() => setOpen(false), []);
-  const binding = useMemo<SearchSuggestionsBinding>(() => ({ fieldRef, onTyped, onFocusChange, close }), [onTyped, onFocusChange, close]);
+  }, [typed, focused, open, channel]);
 
   const visible = focused && open && suggestible(typed) && answer !== null;
-  const dropdown: SearchDropdown | null = visible ? answer : null;
-
+  const dropdown = visible ? answer : null;
+  const close = useCallback(() => setOpen(false), []);
   const pick = useCallback(
     (name: GrnSearchName) => {
       if (!answer) return;
@@ -228,33 +335,42 @@ export function useSearchSuggestions({ load, onPick }: UseSearchSuggestionsOptio
     },
     [answer]
   );
-  return { binding, dropdown, pick, dismiss: close };
+  return <SearchSuggestionsOverlay dropdown={dropdown} onPick={pick} onDismiss={close} />;
 }
 
-export interface SearchSuggestionsOverlayProps {
+interface SearchSuggestionsOverlayProps {
   dropdown: SearchDropdown | null;
   onPick: (name: GrnSearchName) => void;
   /** A tap outside the dropdown: it closes, and the tap does nothing else. */
   onDismiss: () => void;
 }
 
+interface Area {
+  x: number;
+  y: number;
+  height: number;
+}
+
 /**
- * The dropdown, drawn over the screen's area (place it last, filling the area that ends above the keyboard): directly
- * under the field, as wide as it, over the filter bar and the list, which do not move. Never taller than the room above
- * the keyboard; it scrolls inside.
+ * The dropdown, drawn over the screen's area (filling the area that ends above the keyboard): directly under the field,
+ * as wide as it, over the filter bar and the list, which do not move. Never taller than the room above the keyboard;
+ * it scrolls inside.
  */
-export function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggestionsOverlayProps) {
+function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggestionsOverlayProps) {
   const styles = useThemedStyles(makeStyles);
   const areaRef = useRef<ViewRef | null>(null);
-  const [area, setArea] = useState<{ x: number; y: number; height: number } | null>(null);
-  const measure = () => {
-    areaRef.current?.measureInWindow((x, y, _width, height) => setArea({ x, y, height }));
-  };
+  const [area, setArea] = useState<Area | null>(null);
+  // A measure that finds the area where it was changes nothing, so it draws nothing again.
+  const measure = useCallback(() => {
+    areaRef.current?.measureInWindow((x, y, _width, height) =>
+      setArea(current => (current?.x === x && current.y === y && current.height === height ? current : { x, y, height }))
+    );
+  }, []);
   // The field may have moved since the area was measured (the header scrolls); measure again when the dropdown opens.
   const opened = dropdown !== null;
   useEffect(() => {
-    if (opened) areaRef.current?.measureInWindow((x, y, _width, height) => setArea({ x, y, height }));
-  }, [opened]);
+    if (opened) measure();
+  }, [opened, measure]);
 
   // Spoken once, politely, when it opens or its number of names changes; the cursor stays in the field.
   const count = dropdown?.names.length ?? 0;
@@ -263,6 +379,26 @@ export function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: Search
       AccessibilityInfo.announceForAccessibilityWithOptions(translate('filters.search.smart.namesToChoose', { count }), { queue: true });
     }
   }, [count]);
+
+  // Development builds: each lookup's parts, once, when its names are on screen.
+  const reported = useRef<LookupMarks | null>(null);
+  const marks = dropdown && area ? dropdown.marks : null;
+  useEffect(() => {
+    if (!__DEV__ || !marks || !dropdown || reported.current === marks) return;
+    reported.current = marks;
+    const drawnAt = Date.now();
+    const timing: SuggestTiming = {
+      pauseMs: marks.pauseMs,
+      clientMs: marks.clientMs,
+      callMs: marks.callMs,
+      placeMs: marks.placeMs,
+      drawMs: drawnAt - marks.answeredAt,
+      totalMs: drawnAt - marks.typedAt,
+      names: dropdown.names.length,
+      dropped: marks.dropped,
+    };
+    log.debug('suggest timing', timing);
+  }, [marks, dropdown]);
 
   const groups = useMemo(() => {
     if (!dropdown) return null;

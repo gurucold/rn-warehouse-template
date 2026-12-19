@@ -93,8 +93,8 @@ import { GRN_FILTERS } from '@/features/filters/configs';
 import { grnLinesHidden, withCorrectedSearch, type GrnListRequest } from '@/features/filters/configs/grn';
 import { ids } from '@/features/filters/configs/shared';
 import { valuesWithName } from '@/features/filters/smartSearch';
-import { SearchSuggestionsOverlay, SimilarNamesBlock, useSearchSuggestions } from '@/features/filters/components/SmartSearchNames';
-import { searchService, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
+import { SearchSuggestions, SimilarNamesBlock, useSearchSuggestionsChannel } from '@/features/filters/components/SmartSearchNames';
+import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
@@ -123,6 +123,8 @@ import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { markerText, onceSentLabel, UnsentFootnote, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 const logger = createLogger('GRNListFiori');
+/** A digit in any script the server reads: such a search is asked for its correction only after the exact search. */
+const HAS_DIGIT = /\p{Nd}/u;
 
 /** From this font scale a card's stock column moves under its main text (WH-495). */
 const STACK_FONT_SCALE = 1.5;
@@ -1145,12 +1147,19 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     (name: GrnSearchName, text: string) => applyListValues(valuesWithName(filterValues, text, name)),
     [applyListValues, filterValues]
   );
-  // Names while typing (design 2.1): from the server's lookup only, for every role; a name already in its filter is not offered.
+  // Names while typing (design 2.1): from the server's lookup only, for every role; a name already in its filter is not
+  // offered. What is typed goes to the dropdown alone: a letter does not draw this screen again. The connection is the
+  // one this screen follows, not asked of the phone at every letter.
   const loadNames = useCallback(
-    (text: string) => searchService.suggestGrnNames(text, { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) }),
-    [filterValues]
+    (text: string, timing: GrnLookupTiming) =>
+      searchService.suggestGrnNames(
+        text,
+        { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) },
+        { offline: isOffline, timing }
+      ),
+    [filterValues, isOffline]
   );
-  const suggestions = useSearchSuggestions({ load: loadNames, onPick: pickName });
+  const suggestions = useSearchSuggestionsChannel();
   // One clear match: a line above the list says what was typed and what is shown; spoken once, politely.
   const correctionLine = smart?.correction
     ? translate('filters.search.smart.showing', {
@@ -1338,17 +1347,24 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       // More rows of a corrected search come from the corrected search; a new first page asks the exact search first.
       const params = withReceiptPages({ ...(append ? shownSearchOf(shownSmart.current, request) : request), p_limit: limit, p_offset: offset });
       const scope = isCustomerAccount ? assignedCustomerIds : null;
+      const searched = append ? undefined : request.p_filters?.search;
+      // A search with no digit asks for its correction beside the exact search, not after it; the correction is used
+      // only when the exact search finds nothing. A search with a digit asks only then (WH-652).
+      const startedAt = Date.now();
+      const correctionBeside = searched && !HAS_DIGIT.test(searched) ? searchService.correctGrnSearch(searched) : null;
       let result = await getGRNListPage(params, scope);
       if (requestId !== latestRequest.current) return;
+      const exactMs = Date.now() - startedAt;
 
       // The exact search found nothing: the server looks for close names (WH-652). One clear match shows its GRNs;
       // several are offered to tap; none, a failure or no GRNs of the match is today's "no match". Loading stays on
       // until this is known, so "no match" never flashes first.
       let smartAnswer: SmartAnswer | null = null;
-      const searched = request.p_filters?.search;
-      if (!append && searched && exactAnswerEmpty(result)) {
-        const correction = await searchService.correctGrnSearch(searched);
+      if (searched && exactAnswerEmpty(result)) {
+        const correction = await (correctionBeside ?? searchService.correctGrnSearch(searched));
         if (requestId !== latestRequest.current) return;
+        // Development builds: durations and counts only, never the text.
+        if (__DEV__) logger.debug('search timing', { exactMs, correctionMs: Date.now() - startedAt, beside: correctionBeside !== null, outcome: correction.outcome });
         if (correction.outcome === 'one') {
           const corrected = await getGRNListPage(withCorrectedSearch(params, correction.correctedSearch), scope);
           if (requestId !== latestRequest.current) return;
@@ -1664,6 +1680,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     [tableScreen, flattenedData]
   );
   const linesAllOpen = allDetailsOpen(open);
+  // The same object while none of these change, so a draw of the screen for anything else does not go through the rows.
+  const listExtraData = useMemo(
+    () => ({ open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames }),
+    [open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames]
+  );
   // Lines and cards never share a recycled cell.
   const itemTypeOf = useCallback(
     (item: FlattenedItem<GRNGroupData>) => (item.type === 'card' && linesShown ? 'itemLines' : getItemType(item)),
@@ -1847,7 +1868,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           renderItem={renderItem}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
           getItemType={itemTypeOf}
-          extraData={{ open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames }}
+          extraData={listExtraData}
           ListHeaderComponent={renderListHeader}
           ListFooterComponent={renderFooter}
           refreshControl={
@@ -1929,7 +1950,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       )}
 
       {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
-      <SearchSuggestionsOverlay dropdown={suggestions.dropdown} onPick={suggestions.pick} onDismiss={suggestions.dismiss} />
+      <SearchSuggestions channel={suggestions} load={loadNames} onPick={pickName} />
 
       {/* Print dialog */}
       <PrintRangeDialog

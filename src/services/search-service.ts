@@ -88,6 +88,21 @@ export type GrnSearchCorrection =
 
 const NO_CORRECTION: GrnSearchCorrection = { outcome: 'none' };
 
+/** How long the parts of one lookup took, in milliseconds (WH-652, development builds' timing log). */
+export interface GrnLookupTiming {
+  /** The signed-in client: the stored session read and, when due, renewed. */
+  clientMs?: number;
+  /** The request and the server's answer. */
+  callMs?: number;
+}
+
+export interface SuggestOptions {
+  /** The connection as the screen follows it; when left out, the phone is asked. */
+  offline?: boolean;
+  /** Filled in with the parts' durations when given. */
+  timing?: GrnLookupTiming;
+}
+
 /** `utils.success_response` wraps the answer in `{ success, data }`; an answer without the wrapper is read as it is. */
 function unwrapData(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object') return null;
@@ -250,11 +265,22 @@ class SearchService {
    * mode). None for a text with a digit, offline or of an older server. Names already in a filter are left out. Never
    * throws: a failure or a refusal answers [].
    */
-  async suggestGrnNames(search: string, exclude: { customerIds: string[]; itemIds: string[] }): Promise<GrnSearchName[]> {
+  async suggestGrnNames(
+    search: string,
+    exclude: { customerIds: string[]; itemIds: string[] },
+    options: SuggestOptions = {}
+  ): Promise<GrnSearchName[]> {
     if (!backendHasFeature('smartSearch') || search.trim().length < 2 || HAS_DIGIT.test(search)) return [];
-    if (await phoneIsOffline()) return [];
+    // A screen that follows the connection says so; asked here only when it does not.
+    if (options.offline ?? (await phoneIsOffline())) return [];
+    const timing = options.timing;
     try {
+      let started = Date.now();
       const client = await getAuthenticatedClient();
+      if (timing) {
+        timing.clientMs = Date.now() - started;
+        started = Date.now();
+      }
       const answer = await client.rpc('search_grn_names', {
         p_search: search,
         p_mode: 'suggest',
@@ -262,6 +288,7 @@ class SearchService {
         p_exclude_customer_ids: exclude.customerIds.length > 0 ? exclude.customerIds : null,
         p_exclude_item_ids: exclude.itemIds.length > 0 ? exclude.itemIds : null,
       });
+      if (timing) timing.callMs = Date.now() - started;
       if (answer.error) throw answer.error;
       const names = grnNames(unwrapData(answer.data)?.names);
       log.debug('suggestGrnNames', { results: names.length });
