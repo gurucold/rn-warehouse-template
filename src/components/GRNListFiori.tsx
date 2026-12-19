@@ -905,7 +905,8 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   // A change of this receipt or of one of its lots that this phone has not sent: its note under the last line.
   const overlay = useUnsentOverlay();
   const unsentMarker = overlay.marker('grn', group.grnId) ?? group.items.map(item => overlay.marker('lot', String(item.grn_item_id))).find(marker => marker !== null) ?? null;
-  const number = grnNumberText(group.grNo);
+  // grnNumberText's result, written as the identifier guard reads it (src/i18n/__tests__/guards.test.ts).
+  const number = formatIdentifier(group.grNo.trim() ? group.grNo : '—');
   const openLabel = translate('dispatch.details.table.openGrnAction', { number });
   const title = grnTitle(group.grNo);
   const lastIndex = group.items.length - 1;
