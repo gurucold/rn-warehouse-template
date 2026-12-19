@@ -13,7 +13,7 @@
  * - Keyboard aware
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState, forwardRef, useImperativeHandle, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, forwardRef, useImperativeHandle } from 'react';
 import {
   View,
   Text,
@@ -55,8 +55,6 @@ import {
 } from '@/theme/tokens';
 
 const log = createLogger('customer-search');
-
-type SearchInputProps = Omit<TextInputProps, 'value' | 'onChangeText' | 'placeholder' | 'style'>;
 
 /** Shows the part of `text` that matches `query` in bold (style guide §14.6). */
 function HighlightedText({ text, query, style, boldStyle }: {
@@ -120,23 +118,6 @@ export interface CustomerSearchBottomSheetProps {
      * the text searched for.
      */
     onAddNew?: (search: string) => void;
-    /**
-     * Voice typing in the search (the GRN's two sheets only, WH-645 trial): the button at the right of the search field,
-     * the placeholder while listening, a spinner while it starts, and a message under the field. Without it the sheet
-     * is as before.
-     */
-    searchVoice?: SearchVoice;
-    /** The search field took (true) or let go of (false) the cursor. */
-    onSearchFocusChange?: (focused: boolean) => void;
-    /** The person changed the search: typed in it or cleared it (not `typeSearch`). */
-    onSearchTyped?: () => void;
-}
-
-export interface SearchVoice {
-    button: ReactNode;
-    placeholder?: string;
-    starting?: boolean;
-    notice?: ReactNode;
 }
 
 export interface CustomerSearchBottomSheetRef {
@@ -145,21 +126,10 @@ export interface CustomerSearchBottomSheetRef {
     close: () => void;
     /** Choose a customer exactly as a tap on their row does. */
     pick: (customer: CustomerSearchResult) => void;
-    /** Puts `text` in the search as if it were typed: the list follows (voice typing, WH-645). */
-    typeSearch: (text: string) => void;
 }
 
 export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef, CustomerSearchBottomSheetProps>(
-    ({
-        onSelect,
-        title = tr('customers.search.title'),
-        includeInactive = false,
-        keepKeyboardOnSelect = false,
-        onAddNew,
-        searchVoice,
-        onSearchFocusChange,
-        onSearchTyped,
-    }, ref) => {
+    ({ onSelect, title = tr('customers.search.title'), includeInactive = false, keepKeyboardOnSelect = false, onAddNew }, ref) => {
         const bottomSheetRef = useRef<BottomSheet>(null);
         const searchInputRef = useRef<{ focus: () => void; blur: () => void } | null>(null);
         const insets = useSafeAreaInsets();
@@ -303,9 +273,6 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             pick: (customer: CustomerSearchResult) => {
                 void handleSelect(customer);
             },
-            typeSearch: (text: string) => {
-                handleSearchChange(text);
-            },
         }), [closeSheet, loadRecentCustomers, resetSearch, handleSearchChange, handleSelect]);
 
         // Close, then hand the search on: the caller opens the Add customer form over its own screen.
@@ -393,14 +360,6 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             return recentCustomers.map(c => ({ value: c.id, label: c.name, detail: c.detail, inactive: inactiveRecentIds.has(c.id) }));
         }, [searchQuery, searchResults, recentCustomers, inactiveRecentIds]);
 
-        // The search field tells the caller when it has the cursor (voice typing listens only then).
-        const searchInputProps = useMemo<SearchInputProps>(() => ({
-            autoCapitalize: 'none',
-            autoCorrect: false,
-            onFocus: () => onSearchFocusChange?.(true),
-            onBlur: () => onSearchFocusChange?.(false),
-        }), [onSearchFocusChange]);
-
         const isSearchMode = searchQuery.length >= 1;
         const noMatchCanAdd = offersAdd && isSearchMode && !isSearching && !searchFailed && searchResults.length === 0;
         const emptyTitle = isSearching
@@ -450,51 +409,18 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                     </View>
 
                     {/* Search field, kept at the top */}
-                    {searchVoice ? (
-                        <View style={styles.searchVoiceBlock}>
-                            <View style={styles.searchVoiceRow}>
-                                <SheetSearchField
-                                    ref={searchInputRef}
-                                    InputComponent={BottomSheetTextInput as React.ComponentType<TextInputProps>}
-                                    style={styles.searchVoiceField}
-                                    value={searchQuery}
-                                    placeholder={searchVoice.placeholder ?? tr('customers.search.placeholder')}
-                                    onChangeText={(text) => {
-                                        onSearchTyped?.();
-                                        handleSearchChange(text);
-                                    }}
-                                    loading={isSearching || searchVoice.starting}
-                                    loadingLabel={tr('customers.search.searchingLabel')}
-                                    onClear={() => {
-                                        onSearchTyped?.();
-                                        resetSearch();
-                                    }}
-                                    inputProps={searchInputProps}
-                                />
-                                {searchVoice.button}
-                            </View>
-                            {searchVoice.notice}
-                        </View>
-                    ) : (
-                        <SheetSearchField
-                            ref={searchInputRef}
-                            InputComponent={BottomSheetTextInput as React.ComponentType<TextInputProps>}
-                            style={styles.searchField}
-                            value={searchQuery}
-                            placeholder={tr('customers.search.placeholder')}
-                            onChangeText={(text) => {
-                                onSearchTyped?.();
-                                handleSearchChange(text);
-                            }}
-                            loading={isSearching}
-                            loadingLabel={tr('customers.search.searchingLabel')}
-                            onClear={() => {
-                                onSearchTyped?.();
-                                resetSearch();
-                            }}
-                            inputProps={searchInputProps}
-                        />
-                    )}
+                    <SheetSearchField
+                        ref={searchInputRef}
+                        InputComponent={BottomSheetTextInput as React.ComponentType<TextInputProps>}
+                        style={styles.searchField}
+                        value={searchQuery}
+                        placeholder={tr('customers.search.placeholder')}
+                        onChangeText={handleSearchChange}
+                        loading={isSearching}
+                        loadingLabel={tr('customers.search.searchingLabel')}
+                        onClear={resetSearch}
+                        inputProps={{ autoCapitalize: 'none', autoCorrect: false }}
+                    />
 
                     {/* Customer List */}
                     <BottomSheetFlatList
@@ -642,19 +568,6 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   searchField: {
     marginVertical: space.md,
-  },
-  // With voice typing: the field and the microphone on one row, space.sm apart; a message under them.
-  searchVoiceBlock: {
-    marginVertical: space.md,
-    gap: space.xs,
-  },
-  searchVoiceRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: space.sm,
-  },
-  searchVoiceField: {
-    flex: 1,
   },
   sectionHeader: {
     ...typography.footnote,

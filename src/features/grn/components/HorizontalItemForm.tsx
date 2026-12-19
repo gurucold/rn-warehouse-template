@@ -405,13 +405,10 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             : focusedField === 'rack'
                                 ? 'rack'
                                 : null;
-        // While the "Add item" sheet is open the microphone is paused: nothing is recorded, and it stays on (Design).
         const voiceMode: VoiceFieldMode | null =
             voiceField === null
                 ? null
-                : addItemOpen
-                    ? 'paused'
-                    : voiceField === 'package_mark' || (voiceField === 'item' && !currentItem.item_table_id)
+                : voiceField === 'package_mark' || (voiceField === 'item' && !currentItem.item_table_id)
                     ? 'listening'
                     : 'paused';
         // What voice puts in Item goes in as if typed, so the search runs; this marks it as not typed by the person.

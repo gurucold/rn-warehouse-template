@@ -163,8 +163,6 @@ export const grn = {
     a11yStarting: 'Voice typing, starting',
     sayItem: 'Say the item name',
     sayMark: 'Say the mark',
-    sayCustomer: 'Say the customer name',
-    sayNote: 'Say the note',
     notAllowed: 'Voice typing is not allowed for this app.',
     needsEnglish: 'Voice typing needs English (India) on this phone.',
     stopped: 'Voice typing stopped. Tap the microphone to start again.',
