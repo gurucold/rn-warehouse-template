@@ -38,7 +38,7 @@ import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '
 import { getVehicleSuggestions } from '@/services/vehicle-suggestion-service';
 import { isVehicleChip } from '@/features/dispatch/services/recentVehiclesService';
 import type { TextInputRef } from '@/types/nativeRefs';
-import { useGrnVoice, type VoiceFieldMode, type VoiceLook } from '@/features/grn/voice/useGrnVoice';
+import { useGrnVoice, type VoiceFieldMode } from '@/features/grn/voice/useGrnVoice';
 import { VoiceTypingButton } from '@/features/grn/voice/VoiceTypingButton';
 import { VoiceNotice } from '@/features/grn/voice/VoiceNotice';
 import { noteTyped, turnVoiceOff } from '@/features/grn/voice/voiceTyping';
@@ -364,10 +364,9 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
       updateHeaderField('note', joined.slice(0, NOTE_MAX_LENGTH));
     }
   };
-  // With no field the microphone still exists, paused: an open sheet shows it before its search has the cursor.
   const voice = useGrnVoice(
-    voiceField ?? 'none',
-    voiceMode ?? 'paused',
+    voiceField,
+    voiceMode,
     onVoicePhrase,
     voiceField === 'sender' || voiceField === 'customer' ? customerVoicePhrases : noVoicePhrases,
     () => {
@@ -377,23 +376,15 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   const voiceButton = voice ? <VoiceTypingButton look={voice.look} onPress={voice.toggle} /> : undefined;
   const voiceStarting = voice?.look === 'starting';
   const voiceListening = voice?.look === 'listening';
-  // A customer sheet has the button the whole time it is open: paused or off while its search has no cursor, and a tap
-  // while off puts the cursor there and turns voice on.
-  const sheetVoice = (sheet: 'sender' | 'customer') => {
-    if (!voice) return undefined;
-    const hasCursor = voiceField === sheet;
-    const look: VoiceLook = hasCursor || voice.look === 'off' ? voice.look : 'paused';
-    const onPress = () => {
-      if (look === 'off') (sheet === 'sender' ? senderBottomSheetRef : customerBottomSheetRef).current?.focusSearch();
-      voice.toggle();
-    };
-    return {
-      button: <VoiceTypingButton look={look} onPress={onPress} />,
-      placeholder: hasCursor && voiceListening ? tr('grn.voice.sayCustomer') : undefined,
-      starting: hasCursor && voiceStarting,
-      notice: voice.message ? <VoiceNotice message={voice.message} placement="block" /> : undefined,
-    };
-  };
+  const sheetVoice = (sheet: 'sender' | 'customer') =>
+    voice && voiceField === sheet
+      ? {
+          button: voiceButton,
+          placeholder: voiceListening ? tr('grn.voice.sayCustomer') : undefined,
+          starting: voiceStarting,
+          notice: voice.message ? <VoiceNotice message={voice.message} placement="block" /> : undefined,
+        }
+      : undefined;
   const stripVoiceNotice = voice?.message ? <VoiceNotice message={voice.message} placement="strip" /> : null;
 
   const showVehicleChips = focusedField === 'registration' && vehicleSuggestions.length > 0;

@@ -147,8 +147,6 @@ export interface CustomerSearchBottomSheetRef {
     pick: (customer: CustomerSearchResult) => void;
     /** Puts `text` in the search as if it were typed: the list follows (voice typing, WH-645). */
     typeSearch: (text: string) => void;
-    /** Puts the cursor in the search (the microphone's tap while it is off, WH-645). */
-    focusSearch: () => void;
 }
 
 export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef, CustomerSearchBottomSheetProps>(
@@ -308,9 +306,6 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             typeSearch: (text: string) => {
                 handleSearchChange(text);
             },
-            focusSearch: () => {
-                if (!closing.current) searchInputRef.current?.focus();
-            },
         }), [closeSheet, loadRecentCustomers, resetSearch, handleSearchChange, handleSelect]);
 
         // Close, then hand the search on: the caller opens the Add customer form over its own screen.
@@ -454,32 +449,52 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                         </Pressable>
                     </View>
 
-                    {/* Search field, kept at the top. One place in the tree with and without voice: a field drawn anywhere
-                        else would be a new one, losing the cursor and the keyboard. */}
-                    <View style={searchVoice ? styles.searchVoiceBlock : undefined}>
-                        <View style={searchVoice ? styles.searchVoiceRow : undefined}>
-                            <SheetSearchField
-                                ref={searchInputRef}
-                                InputComponent={BottomSheetTextInput as React.ComponentType<TextInputProps>}
-                                style={searchVoice ? styles.searchVoiceField : styles.searchField}
-                                value={searchQuery}
-                                placeholder={searchVoice?.placeholder ?? tr('customers.search.placeholder')}
-                                onChangeText={(text) => {
-                                    onSearchTyped?.();
-                                    handleSearchChange(text);
-                                }}
-                                loading={isSearching || searchVoice?.starting}
-                                loadingLabel={tr('customers.search.searchingLabel')}
-                                onClear={() => {
-                                    onSearchTyped?.();
-                                    resetSearch();
-                                }}
-                                inputProps={searchInputProps}
-                            />
-                            {searchVoice?.button}
+                    {/* Search field, kept at the top */}
+                    {searchVoice ? (
+                        <View style={styles.searchVoiceBlock}>
+                            <View style={styles.searchVoiceRow}>
+                                <SheetSearchField
+                                    ref={searchInputRef}
+                                    InputComponent={BottomSheetTextInput as React.ComponentType<TextInputProps>}
+                                    style={styles.searchVoiceField}
+                                    value={searchQuery}
+                                    placeholder={searchVoice.placeholder ?? tr('customers.search.placeholder')}
+                                    onChangeText={(text) => {
+                                        onSearchTyped?.();
+                                        handleSearchChange(text);
+                                    }}
+                                    loading={isSearching || searchVoice.starting}
+                                    loadingLabel={tr('customers.search.searchingLabel')}
+                                    onClear={() => {
+                                        onSearchTyped?.();
+                                        resetSearch();
+                                    }}
+                                    inputProps={searchInputProps}
+                                />
+                                {searchVoice.button}
+                            </View>
+                            {searchVoice.notice}
                         </View>
-                        {searchVoice?.notice}
-                    </View>
+                    ) : (
+                        <SheetSearchField
+                            ref={searchInputRef}
+                            InputComponent={BottomSheetTextInput as React.ComponentType<TextInputProps>}
+                            style={styles.searchField}
+                            value={searchQuery}
+                            placeholder={tr('customers.search.placeholder')}
+                            onChangeText={(text) => {
+                                onSearchTyped?.();
+                                handleSearchChange(text);
+                            }}
+                            loading={isSearching}
+                            loadingLabel={tr('customers.search.searchingLabel')}
+                            onClear={() => {
+                                onSearchTyped?.();
+                                resetSearch();
+                            }}
+                            inputProps={searchInputProps}
+                        />
+                    )}
 
                     {/* Customer List */}
                     <BottomSheetFlatList
