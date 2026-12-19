@@ -1,17 +1,18 @@
 /**
- * The GRN list waits until the search is entered (WH-652, design smart-search-grn-list.md 2.2, checks 11-13): the real
- * list, header, search field, dropdown, filter hook, filter store and search service. Stand-ins only at the edge: the
- * list read (getGRNListPage), the server's name lookup (rpc) and the keyboard.
+ * The GRN list waits until the search is entered (WH-652, design smart-search-grn-list.md 2.2 and 2.3, checks 11-16):
+ * the real list, header, search field, dropdown, filter hook, filter store and search service. Stand-ins only at the
+ * edge: the list read (getGRNListPage), the server's name lookup (rpc) and the keyboard.
  */
 import React from 'react';
-import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Keyboard, StyleSheet, View } from 'react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import GRNListFiori from '@/components/GRNListFiori';
 import { forgetRecentSearches, rememberSearch } from '@/features/filters/components/ListSearchField';
 import { getGRNListPage } from '@/services/grn-service';
 import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
-import { t } from '@/i18n';
+import { setLanguage, t } from '@/i18n';
+import { layout, space, typography } from '@/theme/tokens';
 
 const mockProfile = { id: 'u1', name: 'Asha Fictional', role: 'admin' };
 const makeStore = () =>
@@ -68,14 +69,19 @@ jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, defaul
 jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn(), printFailureMessage: jest.fn() }));
 // Reduce Motion on: the greying changes at once, not by a fade.
 jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => true }));
-// How often the screen has drawn its list.
+// How often the screen has drawn its list, how often a new list was made, and how often it was told to scroll.
 let mockListDraws = 0;
+let mockListMounts = 0;
+const mockScrollTo = jest.fn();
 jest.mock('@shopify/flash-list', () => {
   const React = require('react');
   return {
     FlashList: React.forwardRef(({ data, renderItem, keyExtractor, ...props }: any, ref: React.Ref<unknown>) => {
       mockListDraws += 1;
-      React.useImperativeHandle(ref, () => ({ scrollToOffset: () => undefined }));
+      React.useEffect(() => {
+        mockListMounts += 1;
+      }, []);
+      React.useImperativeHandle(ref, () => ({ scrollToOffset: mockScrollTo }));
       return React.createElement('FlashList', props, data.map((item: any) => React.createElement(React.Fragment, { key: keyExtractor(item) }, renderItem({ item }))));
     }),
   };
@@ -89,6 +95,7 @@ jest.mock('@/services/grn-service', () => ({
 const POTATOES = { kind: 'item', id: 'item-potato', name: 'Fictional Potatoes', detail: 'Bag', replaces: ['potat'], tier: 'last_word' };
 const POTATOES_SIMILAR = { kind: 'item', id: 'item-potato', name: 'Fictional Potatoes', detail: 'Bag', replaces: ['potatos'] };
 const PEAS_SIMILAR = { kind: 'item', id: 'item-peas', name: 'Fictional Peas', detail: 'Bag', replaces: ['potatos'] };
+const SEVERAL = { data: { outcome: 'several', typed: 'potatos', names: [POTATOES_SIMILAR, PEAS_SIMILAR] }, error: null };
 
 const row = {
   id: 'g-1', grn_id: 'g-1', grn_item_id: 'g-1-i', gr_no: 'A0301', date: '2026-10-01', customer_id: 'c1', customer_name: 'Fictional Traders',
@@ -134,10 +141,50 @@ const press = async (name: string | RegExp) => {
   await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(screen.getByRole('button', { name }));
   await wait();
 };
+/** The next load of the list waits until the returned function answers it. */
+const holdNextLoad = () => {
+  let answer!: (value: never) => void;
+  jest.mocked(getGRNListPage).mockImplementationOnce(() => new Promise(resolve => {
+    answer = resolve;
+  }));
+  return async (value: never = page([row])) => {
+    await act(async () => answer(value));
+    await wait();
+  };
+};
+
+/** A row a person (and a screen reader) can reach; `mountedRow` also finds one under the cover. */
+const reachableRow = () => screen.queryByTestId('grn-card-g-1');
+const mountedRow = () => screen.queryByTestId('grn-card-g-1', { includeHiddenElements: true });
+const cover = () => screen.queryByTestId('list-rows-cover');
+const HINT = 'Press Search on the keyboard to find GRNs.';
+const hint = () => screen.queryByText(HINT);
+const loadingLine = () => screen.queryByTestId('list-header-busy', { includeHiddenElements: true });
+/** The placeholder rows drawn in the cleared area. */
+const placeholders = () => within(screen.getByTestId('list-rows-cover')).queryAllByLabelText(t('lists.loadingContent'));
+const noMatch = (search: string) => screen.queryByText(t('filters.empty.noMatchSearch.grn', { search }));
+
+const rows = () => (screen.root ? [screen.root, ...screen.root.queryAll(() => true)] : []).find(node => (node.type as unknown) === 'FlashList')!;
+/** How strongly the list area shows: the opacity of everything around the rows, multiplied. */
+const shade = () => {
+  let shown = 1;
+  for (let node = rows().parent; node; node = node.parent) {
+    const { opacity } = StyleSheet.flatten(node.props.style) ?? {};
+    if (opacity !== undefined) shown *= Number(opacity);
+  }
+  return Math.round(shown * 100) / 100;
+};
+const filterBy = (values: Record<string, unknown>) => act(async () => {
+  mockStore.dispatch(applyListFilters({ key: 'grn-list', values: values as never }));
+});
+const ONE_ITEM = { items: [{ id: 'item-potato', label: 'Fictional Potatoes' }] };
 
 beforeEach(() => {
   jest.useFakeTimers();
   forgetRecentSearches();
+  mockListDraws = 0;
+  mockListMounts = 0;
+  mockScrollTo.mockClear();
   mockStore = makeStore();
   searchesHeld = [];
   mockStore.subscribe(() => searchesHeld.push(mockStore.getState().listFilters.lists['grn-list']?.values.search));
@@ -146,7 +193,7 @@ beforeEach(() => {
   mockRpc.mockReset();
   mockRpc.mockImplementation(async (_fn: string, args: { p_mode: string; p_search: string }) => {
     if (args.p_mode === 'suggest') return { data: { names: [POTATOES] }, error: null };
-    if (args.p_search === 'potatos') return { data: { outcome: 'several', typed: 'potatos', names: [POTATOES_SIMILAR, PEAS_SIMILAR] }, error: null };
+    if (args.p_search === 'potatos') return SEVERAL;
     return { data: { outcome: 'none' }, error: null };
   });
   // The test renderer measures nothing: give the field and the list's area a place, so the dropdown is drawn.
@@ -161,6 +208,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  setLanguage('en');
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
@@ -175,7 +223,7 @@ it('does not search or reload the list while typing; only the names under the fi
   expect(suggestCalls()).toEqual(['potat', 'potato']);
   expect(mockRpc.mock.calls.map(([, args]) => args.p_mode)).toEqual(['suggest', 'suggest']);
   expect(loads()).toEqual([]);
-  expect(screen.getByTestId('grn-card-g-1')).toBeOnTheScreen();
+  expect(mountedRow()).toBeOnTheScreen();
 });
 
 it('loads once for the Search key, and not again when the keyboard is then put away', async () => {
@@ -286,118 +334,297 @@ it('loads once for a name tapped in place of "no match"', async () => {
   expect(box()).toHaveDisplayValue('');
 });
 
-// Design 2.3, check 14: the rows are greyed while they are not the answer to the search field and the filters.
-describe('the rows greyed while they are not the search result', () => {
-  const GREY = 0.6;
-  const rows = () => (screen.root ? [screen.root, ...screen.root.queryAll(() => true)] : []).find(node => (node.type as unknown) === 'FlashList')!;
-  /** How strongly the list area shows: the opacity of everything around the rows, multiplied. */
-  const shade = () => {
-    let shown = 1;
-    for (let node = rows().parent; node; node = node.parent) {
-      const { opacity } = StyleSheet.flatten(node.props.style) ?? {};
-      if (opacity !== undefined) shown *= Number(opacity);
-    }
-    return Math.round(shown * 100) / 100;
-  };
-  /** The next load of the list waits until the returned function answers it. */
-  const holdNextLoad = () => {
-    let answer!: (value: never) => void;
-    jest.mocked(getGRNListPage).mockImplementationOnce(() => new Promise(resolve => {
-      answer = resolve;
-    }));
-    return async (value: never = page([row])) => {
-      await act(async () => answer(value));
-      await wait();
-    };
-  };
-
-  it('is in full colour as loaded and with one letter typed, and grey from the second, with no redraw of the rows', async () => {
+// Design 2.3, check 14.
+describe('the rows cleared while the field holds a text the list does not answer', () => {
+  it('clears them from the first letter, with only the field\'s own hint', async () => {
     await open();
-    expect(shade()).toBe(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
 
     await type('g');
-    expect(shade()).toBe(1);
 
+    expect(cover()).toBeOnTheScreen();
+    expect(reachableRow()).not.toBeOnTheScreen();
+    expect(hint()).not.toBeOnTheScreen();
+    expect(screen.getByText(t('filters.search.minLength'))).toBeOnTheScreen();
+  });
+
+  it('says how to search from the second letter, dropdown open or not, without drawing the rows again or searching', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions');
+    await open();
+    await type('g');
     const draws = mockListDraws;
-    await type('gu');
-    expect(shade()).toBe(GREY);
-    await type('gur');
-    expect(shade()).toBe(GREY);
+
+    await type('po');
+    expect(hint()).toBeOnTheScreen();
+    expect(screen.getByTestId('search-suggestions')).toBeOnTheScreen();
+    await type('potat');
+
+    expect(hint()).toBeOnTheScreen();
+    expect(noMatch('potat')).not.toBeOnTheScreen();
     expect(mockListDraws).toBe(draws);
+    expect(loads()).toEqual([]);
+    expect(announce.mock.calls.map(([spoken]) => spoken)).not.toContain(HINT);
+  });
+
+  it('says it for a GRN number too', async () => {
+    await open();
+
+    await type('A0301');
+
+    expect(hint()).toBeOnTheScreen();
+    expect(screen.queryByTestId('search-suggestions')).not.toBeOnTheScreen();
+  });
+
+  it('says it in Gujarati', async () => {
+    setLanguage('gu');
+    await open();
+
+    await type('gur');
+
+    expect(screen.getByText('આવક પાવતી શોધવા કીબોર્ડ પર "શોધો" દબાવો.')).toBeOnTheScreen();
+  });
+
+  it('covers the list area with an opaque, empty area, the hint at its top left', async () => {
+    await open();
+
+    await type('gur');
+
+    const area = StyleSheet.flatten(cover()!.props.style);
+    expect(area).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, top: 0 });
+    expect(area.backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(area.opacity).toBeUndefined();
+    expect(StyleSheet.flatten(screen.getByText(HINT).props.style)).toMatchObject({
+      fontSize: typography.subhead.fontSize, paddingHorizontal: layout.marginCompact, paddingTop: space.lg,
+    });
+  });
+
+  // Check 16.
+  it.each([
+    ['deleting', () => fireEvent.changeText(box(), '')],
+    ['the clear button', () => press(t('common.clearSearch'))],
+  ])('brings the same rows back at once by %s, with no load and no scroll', async (_how, empty) => {
+    await open();
+    mockScrollTo.mockClear();
+    const mounts = mockListMounts;
+    await type('gu');
+
+    await empty();
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
+    expect(mockListMounts).toBe(mounts);
+    expect(mockScrollTo).not.toHaveBeenCalled();
     expect(loads()).toEqual([]);
   });
 
-  it('stays grey while the entered search loads, and is in full colour when its rows show', async () => {
-    await open();
-    await type('gur');
-    const answer = holdNextLoad();
-
-    await submit();
-    expect(shade()).toBe(GREY);
-
-    await answer();
-    expect(shade()).toBe(1);
-  });
-
-  it('is in full colour again when the text is once more the one the rows answer', async () => {
+  it('brings them back when the text is again the one they answer', async () => {
     await open();
     await type('gur');
     await submit();
 
     await type('gurx');
-    expect(shade()).toBe(GREY);
+    expect(cover()).toBeOnTheScreen();
     await type('gur ');
-    expect(shade()).toBe(1);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
   });
 
-  it('is in full colour again when a text never searched is deleted', async () => {
+  it('brings them back when one letter is left as the keyboard is put away', async () => {
+    await open();
+    await type('g');
+
+    await putKeyboardAway();
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
+    expect(screen.getByText(t('filters.search.minLength'))).toBeOnTheScreen();
+    expect(loads()).toEqual([]);
+  });
+
+  it('enters the search on a tap on the empty area', async () => {
     await open();
     await type('gur');
 
-    await type('');
+    await fireEvent.press(cover()!);
+    await wait();
 
-    expect(shade()).toBe(1);
+    expect(loads()).toEqual([{ search: 'gur', items: undefined }]);
   });
 
-  it('is grey while an emptied search loads the whole list', async () => {
+  it('only closes the dropdown on the first tap outside it', async () => {
+    await open();
+    await type('potat');
+
+    await fireEvent.press(screen.getByTestId('search-suggestions-outside', { includeHiddenElements: true }));
+    await wait();
+
+    expect(screen.queryByTestId('search-suggestions')).not.toBeOnTheScreen();
+    expect(cover()).toBeOnTheScreen();
+    expect(loads()).toEqual([]);
+  });
+});
+
+// Design 2.3 points 3 to 5, check 15.
+describe('the cleared area while the answer loads', () => {
+  const enter = async () => {
+    await fireEvent(box(), 'submitEditing');
+    await wait(0);
+  };
+
+  it('stays empty with the loading line and no hint, shows placeholder rows only after 1 second, then the rows', async () => {
+    await open();
+    await type('gur');
+    const answer = holdNextLoad();
+
+    await enter();
+    expect(cover()).toBeOnTheScreen();
+    expect(hint()).not.toBeOnTheScreen();
+    expect(loadingLine()).toBeOnTheScreen();
+    await wait(999);
+    expect(placeholders()).toHaveLength(0);
+    await wait(1);
+    expect(placeholders().length).toBeGreaterThan(0);
+    expect(reachableRow()).not.toBeOnTheScreen();
+
+    await answer();
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
+    expect(loadingLine()).not.toBeOnTheScreen();
+  });
+
+  it('counts the second anew for the next search', async () => {
+    await open();
+    await type('gur');
+    const first = holdNextLoad();
+    await enter();
+    await wait(1000);
+    await first();
+    await type('guru');
+    holdNextLoad();
+
+    await enter();
+    await wait(999);
+
+    expect(placeholders()).toHaveLength(0);
+  });
+
+  it('shows no "no match" and no old row while close names are looked up, then the names', async () => {
+    let answerNames!: () => void;
+    mockRpc.mockImplementation((_fn: string, args: { p_mode: string }) =>
+      args.p_mode === 'suggest'
+        ? Promise.resolve({ data: { names: [] }, error: null })
+        : new Promise(resolve => {
+          answerNames = () => resolve(SEVERAL);
+        }));
+    await open();
+    await type('potatos');
+
+    await submit();
+    expect(cover()).toBeOnTheScreen();
+    expect(noMatch('potatos')).not.toBeOnTheScreen();
+    expect(reachableRow()).not.toBeOnTheScreen();
+
+    await act(async () => answerNames());
+    await wait();
+    expect(cover()).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Fictional Peas/ })).toBeOnTheScreen();
+  });
+
+  it('gives way to the error state when the search fails', async () => {
+    await open();
+    await type('gur');
+    jest.mocked(getGRNListPage).mockResolvedValueOnce({ success: false, message: 'refused' } as never);
+
+    await submit();
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(screen.getByText(t('lists.grn.loadFailedTitle'))).toBeOnTheScreen();
+  });
+
+  it('stays, after a search, until the whole list is there when the field is emptied', async () => {
     await open();
     await type('gur');
     await submit();
     const answer = holdNextLoad();
 
     await type('');
-    expect(shade()).toBe(GREY);
+    expect(cover()).toBeOnTheScreen();
+    expect(hint()).not.toBeOnTheScreen();
+    expect(reachableRow()).not.toBeOnTheScreen();
 
     await answer();
-    expect(shade()).toBe(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
   });
 
-  it('is grey while a tapped name loads, and in full colour with its rows', async () => {
+  it('stays, with no hint, while a tapped name loads', async () => {
     await open();
-    await type('hari potat');
+    await type('potat');
     const answer = holdNextLoad();
 
     await press(/^Fictional Potatoes/);
-    expect(shade()).toBe(GREY);
+    expect(cover()).toBeOnTheScreen();
+    expect(hint()).not.toBeOnTheScreen();
+    expect(reachableRow()).not.toBeOnTheScreen();
 
     await answer();
-    expect(shade()).toBe(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
   });
+});
 
-  it('is grey while a filter changed from outside loads over the old rows', async () => {
+// Design 2.3 point 7, check 16.
+describe('a filter or sort changed, a refresh, more rows', () => {
+  const GREY = 0.6;
+
+  it('greys the old rows, not cleared, while a filter changed with an empty field loads', async () => {
     await open();
     const answer = holdNextLoad();
 
-    await act(async () => {
-      mockStore.dispatch(applyListFilters({ key: 'grn-list', values: { items: [{ id: 'item-potato', label: 'Fictional Potatoes' }] } }));
-    });
+    await filterBy(ONE_ITEM);
     expect(shade()).toBe(GREY);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
 
     await answer();
     expect(shade()).toBe(1);
   });
 
-  it('keeps full colour through a pull to refresh, also one that fails', async () => {
+  it('clears the rows while a filter changed with a text in the field loads', async () => {
+    await open();
+    await type('gur');
+    await submit();
+    const answer = holdNextLoad();
+
+    await filterBy({ search: 'gur', ...ONE_ITEM });
+    expect(cover()).toBeOnTheScreen();
+    expect(hint()).not.toBeOnTheScreen();
+    expect(reachableRow()).not.toBeOnTheScreen();
+
+    await answer();
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
+  });
+
+  // The field is empty here: a name tapped earlier must not turn a later filter change into a search.
+  it('greys, not clears, a filter changed with an empty field after a name was tapped and taken off again', async () => {
+    await open();
+    await type('potat');
+    await press(/^Fictional Potatoes/);
+    await filterBy({});
+    await wait();
+    expect(box()).toHaveDisplayValue('');
+    holdNextLoad();
+
+    await filterBy({ stock: 'in_stock' });
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(shade()).toBe(GREY);
+  });
+
+  it('changes nothing on screen for a pull to refresh, also one that fails', async () => {
     await open();
     const answer = holdNextLoad();
 
@@ -405,13 +632,15 @@ describe('the rows greyed while they are not the search result', () => {
       rows().props.refreshControl.props.onRefresh();
     });
     expect(shade()).toBe(1);
+    expect(cover()).not.toBeOnTheScreen();
 
     await answer({ success: false, message: 'refused' } as never);
     expect(screen.getByTestId('grn-stale-strip')).toBeOnTheScreen();
     expect(shade()).toBe(1);
+    expect(cover()).not.toBeOnTheScreen();
   });
 
-  it('keeps full colour while more rows load at the bottom', async () => {
+  it('changes nothing on screen while more rows load at the bottom', async () => {
     jest.mocked(getGRNListPage).mockResolvedValueOnce({
       success: true,
       data: { items: [row], pagination: { total_count: 2, limit: 20, offset: 0, unit: 'receipt', has_more: true } },
@@ -426,5 +655,6 @@ describe('the rows greyed while they are not the search result', () => {
     // The next page is being asked for.
     expect(loads()).toHaveLength(1);
     expect(shade()).toBe(1);
+    expect(cover()).not.toBeOnTheScreen();
   });
 });
