@@ -116,10 +116,6 @@ interface RemoteAutocompleteInputProps<T> {
    * The list closes and the keyboard goes down when it is pressed.
    */
   footerAction?: { label: string; accessibilityLabel?: string; onPress: (typed: string) => void };
-  /** The text field took the cursor. */
-  onFocus?: () => void;
-  /** The text field let go of the cursor. */
-  onBlur?: () => void;
 }
 
 // ============================================================================
@@ -132,8 +128,6 @@ export interface RemoteAutocompleteInputHandle {
   /** True while the text field has the cursor. */
   isFocused: () => boolean;
   blur: () => void;
-  /** Puts `text` in the field as if it were typed: `onTextChange` is called and the search runs (voice typing, WH-645). */
-  typeText: (text: string) => void;
 }
 
 function RemoteAutocompleteInputInner<T>({
@@ -163,8 +157,6 @@ function RemoteAutocompleteInputInner<T>({
   emptyText: emptyTextProp,
   onTextChange,
   footerAction,
-  onFocus,
-  onBlur,
 }: RemoteAutocompleteInputProps<T>, ref: ForwardedRef<RemoteAutocompleteInputHandle>) {
   const placeholder = placeholderProp ?? tr('components.autocomplete.placeholder');
   const emptyText = emptyTextProp ?? tr('components.autocomplete.noMatches');
@@ -182,12 +174,10 @@ function RemoteAutocompleteInputInner<T>({
   // suggestions after the operator moved on.
   const searchRequestRef = useRef(0);
   const inputRef = useRef<TextInputRef>(null);
-  const handleSearchRef = useRef<(text: string) => void>(() => undefined);
   useImperativeHandle(ref, () => ({
     focus: () => inputRef.current?.focus(),
     isFocused: () => inputRef.current?.isFocused() ?? false,
     blur: () => inputRef.current?.blur(),
-    typeText: (text: string) => handleSearchRef.current(text),
   }), []);
 
   const cancelPendingSearch = useCallback(() => {
@@ -265,10 +255,6 @@ function RemoteAutocompleteInputInner<T>({
     },
     [startSearch, debounceMs, onTextChange]
   );
-  // The handle's `typeText` reads the latest one.
-  useEffect(() => {
-    handleSearchRef.current = handleSearch;
-  });
 
   const onStrip = suggestionPlacement === 'strip';
 
@@ -409,11 +395,9 @@ function RemoteAutocompleteInputInner<T>({
           onFocus={() => {
             setIsFocused(true);
             if (suggestions.length > 0) setShowList(true);
-            onFocus?.();
           }}
           onBlur={() => {
             setIsFocused(false);
-            onBlur?.();
             // Delay hiding the list to allow touch on dropdown items
             setTimeout(() => {
               if (!isFocused) setShowList(false);

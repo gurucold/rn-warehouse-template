@@ -155,20 +155,6 @@ export const grn = {
     summaryEmptySubtitle: 'Fill in the item form and tap the check mark to save it here.',
   },
 
-  // Voice typing on the keyboard strip (WH-645 trial, Design voice-on-keyboard-strip.md): English only in the trial.
-  voice: {
-    a11yOff: 'Voice typing, off',
-    a11yOn: 'Voice typing, on',
-    a11yPaused: 'Voice typing, paused',
-    a11yStarting: 'Voice typing, starting',
-    sayItem: 'Say the item name',
-    sayMark: 'Say the mark',
-    notAllowed: 'Voice typing is not allowed for this app.',
-    needsEnglish: 'Voice typing needs English (India) on this phone.',
-    stopped: 'Voice typing stopped. Tap the microphone to start again.',
-    openSettings: 'Open settings',
-  },
-
   // Step 2: alerts
   itemsStep: {
     backToDetails: 'Back to GRN details',

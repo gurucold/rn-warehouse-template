@@ -10,7 +10,6 @@ import {
   ScrollView,
   Pressable,
   Keyboard,
-  Linking,
   Platform,
   AccessibilityInfo,
   useWindowDimensions,
@@ -39,10 +38,6 @@ import { formatNumber } from '@/utils/formatters';
 import { usePermissions } from '@/hooks/usePermissions';
 import { backendHasFeature } from '@/config/backendFeatures';
 import { normalizeDigits, t as tr, localizeDigits, identifierInput } from '@/i18n';
-import { useGrnVoice, type VoiceFieldMode } from '../voice/useGrnVoice';
-import { VoiceTypingButton } from '../voice/VoiceTypingButton';
-import { noteTyped } from '../voice/voiceTyping';
-import { itemVoicePhrases, noVoicePhrases } from '../voice/voicePhrases';
 import type { ScrollViewRef, TextInputRef } from '@/types/nativeRefs';
 
 // The five fields of the row, in the order they are drawn, each with its width.
@@ -58,14 +53,6 @@ const FIELD_WIDTHS = {
     package_mark: 270,
 } as const;
 export type ItemFormFieldName = keyof typeof FIELD_WIDTHS;
-/** The texts of the voice typing failures on the strip (WH-645, design section 5). */
-const VOICE_MESSAGE_KEYS = {
-    notAllowed: 'grn.voice.notAllowed',
-    needsEnglish: 'grn.voice.needsEnglish',
-    stopped: 'grn.voice.stopped',
-} as const;
-/** The most characters Mark takes. */
-const MARK_MAX_LENGTH = 60;
 /** The mark photo thumbnails are this wide and high. */
 const MARK_THUMB_SIZE = 128;
 
@@ -389,49 +376,6 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         const [focusedField, setFocusedField] = useState<string | null>(null);
         const keyboardShown = useKeyboardShown();
 
-        // Voice typing (WH-645 trial, design voice-on-keyboard-strip.md 3 and 4): Item (until an item is chosen) and Mark
-        // take voice; Quantity, Weight and Rack keep the microphone paused; a locked field has no strip and no button.
-        const [itemFocused, setItemFocused] = useState(false);
-        const voiceField: ItemFormFieldName | null = blockedNotice
-            ? null
-            : itemFocused && !isItemLocked
-                ? 'item'
-                : focusedField === 'package_mark'
-                    ? 'package_mark'
-                    : focusedField === 'qty' && !isQtyLocked
-                        ? 'qty'
-                        : focusedField === 'weight' && !isWeightLocked
-                            ? 'weight'
-                            : focusedField === 'rack'
-                                ? 'rack'
-                                : null;
-        const voiceMode: VoiceFieldMode | null =
-            voiceField === null
-                ? null
-                : voiceField === 'package_mark' || (voiceField === 'item' && !currentItem.item_table_id)
-                    ? 'listening'
-                    : 'paused';
-        // What voice puts in Item goes in as if typed, so the search runs; this marks it as not typed by the person.
-        const applyingVoiceRef = useRef(false);
-        const onVoicePhrase = (text: string) => {
-            if (voiceField === 'item') {
-                applyingVoiceRef.current = true;
-                try {
-                    itemInputRef.current?.typeText(text);
-                } finally {
-                    applyingVoiceRef.current = false;
-                }
-            } else if (voiceField === 'package_mark') {
-                onFieldChange('package_mark', text.slice(0, MARK_MAX_LENGTH));
-            }
-        };
-        const voice = useGrnVoice(
-            voiceField,
-            voiceMode,
-            onVoicePhrase,
-            voiceField === 'item' ? itemVoicePhrases : noVoicePhrases
-        );
-
         // The keyboard strip (WH-442): the item suggestions while Item has the cursor, the Floor or Chamber buttons while
         // Rack has it. `rackPart` is the part of the Rack line whose choices are on the strip; the cursor stays in the
         // Rack input whichever it is. A tap on a part sets `pendingRackPart` first, because focusing the input
@@ -612,33 +556,10 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
         // What the keyboard strip shows (Design 2.2): the matching items while Item has the cursor and something is
         // typed, a "Next" button while Quantity or Weight each has focus, the Floor or Chamber buttons while Rack has
         // it, else nothing. A locked field has no strip.
-        // With voice typing (WH-645) every one of these has the microphone at its left end, and the strip also shows
-        // on Item with nothing typed and on an empty Mark: the button, and while listening a caption.
-        const voiceButton = voice ? <VoiceTypingButton look={voice.look} onPress={voice.toggle} /> : undefined;
-        const voiceStarting = voice?.look === 'starting';
-        const voiceListening = voice?.look === 'listening';
-        const voiceNotice = voice?.message ? (
-            <>
-                <Text style={styles.stripMessage}>{tr(VOICE_MESSAGE_KEYS[voice.message])}</Text>
-                {voice.message === 'notAllowed' && (
-                    <Pressable
-                        style={({ pressed }) => [styles.chip, styles.stripChip, pressed && styles.chipPressed]}
-                        onPress={() => {
-                            Linking.openSettings().catch(() => undefined);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={tr('grn.voice.openSettings')}
-                    >
-                        <Text style={styles.chipText} maxFontSizeMultiplier={1.6}>{tr('grn.voice.openSettings')}</Text>
-                    </Pressable>
-                )}
-            </>
-        ) : null;
         let stripContent: ReactNode = null;
         if (!blockedNotice && itemStrip.active && !isItemLocked) {
             stripContent = (
-                <KeyboardStrip loading={itemStrip.loading || voiceStarting} leading={voiceButton} testID="grn-keyboard-strip">
-                    {voiceNotice}
+                <KeyboardStrip loading={itemStrip.loading} testID="grn-keyboard-strip">
                     {itemStrip.items.map((item) => (
                         <Pressable
                             key={item.id}
@@ -679,35 +600,16 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     )}
                 </KeyboardStrip>
             );
-        } else if (voice && voiceField === 'item') {
-            stripContent = (
-                <KeyboardStrip
-                    caption={voiceListening ? tr('grn.voice.sayItem') : undefined}
-                    loading={voiceStarting}
-                    leading={voiceButton}
-                    testID="grn-keyboard-strip"
-                >
-                    {voiceNotice}
-                </KeyboardStrip>
-            );
-        } else if (!blockedNotice && focusedField === 'rack' && stripPart === null && voice) {
-            stripContent = (
-                <KeyboardStrip leading={voiceButton} testID="grn-keyboard-strip">
-                    {voiceNotice}
-                </KeyboardStrip>
-            );
         } else if (!blockedNotice && focusedField === 'rack' && stripPart !== null) {
             const floorPart = stripPart === 'floor';
             stripContent = (
                 <KeyboardStrip
                     key={stripPart}
-                    leading={voiceButton}
                     caption={floorPart ? tr('grn.item.floor') : tr('common.chamber')}
                     singleChoice
                     ref={rackStripRef}
                     testID="grn-keyboard-strip"
                 >
-                    {voiceNotice}
                     {floorPart
                         ? rackPresets.floor.map((floor) =>
                             renderChip(floor, selectedFloor === floor, () => handleFloorSelect(floor), tr('grn.item.floor')))
@@ -720,8 +622,6 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             stripContent = (
                 <KeyboardStrip
                     testID="grn-keyboard-strip"
-                    loading={voiceStarting}
-                    leading={voiceButton}
                     trailing={
                         <View style={styles.markActions}>
                             <Pressable
@@ -746,20 +646,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             </Pressable>
                         </View>
                     }
-                >
-                    {voiceNotice}
-                </KeyboardStrip>
-            );
-        } else if (voice && voiceField === 'package_mark') {
-            stripContent = (
-                <KeyboardStrip
-                    caption={voiceListening ? tr('grn.voice.sayMark') : undefined}
-                    loading={voiceStarting}
-                    leading={voiceButton}
-                    testID="grn-keyboard-strip"
-                >
-                    {voiceNotice}
-                </KeyboardStrip>
+                />
             );
         } else if (
             !blockedNotice &&
@@ -769,7 +656,6 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
             stripContent = (
                 <KeyboardStrip
                     testID="grn-keyboard-strip"
-                    leading={voiceButton}
                     trailing={
                         <Pressable
                             style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
@@ -782,9 +668,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
                         </Pressable>
                     }
-                >
-                    {voiceNotice}
-                </KeyboardStrip>
+                />
             );
         }
         // The screen's slot draws it over the keyboard's top edge; without a slot it is drawn at the bottom of the form.
@@ -944,7 +828,6 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             // Typing after a pick (or emptying the field) unchooses the item: the form must not keep
                             // the earlier item while the field shows other text.
                             onTextChange={(text) => {
-                                if (!applyingVoiceRef.current) noteTyped();
                                 if (currentItem.item_table_id) {
                                     if (onSelectItem) {
                                         onSelectItem(null);
@@ -957,8 +840,6 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             }}
                             suggestionPlacement="strip"
                             onStripChange={setItemStrip}
-                            onFocus={() => setItemFocused(true)}
-                            onBlur={() => setItemFocused(false)}
                             getItemAccessibilityLabel={(item) => tr('grn.item.selectItemLabel', { name: itemWithPackaging(item.name, item.packaging) })}
                             onSelect={(item) => {
                                 if (item) {
@@ -1209,10 +1090,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                             accessibilityLabel={tr('grn.item.mark')}
                             style={[styles.input, borderOf('package_mark', currentItem.errors.package_mark)]}
                             // As the rack: typed ૦-૯ are stored as 0-9 (owner decision D15).
-                            {...identifierInput(currentItem.package_mark, (text) => {
-                                noteTyped();
-                                onFieldChange('package_mark', text);
-                            })}
+                            {...identifierInput(currentItem.package_mark, (text) => onFieldChange('package_mark', text))}
                             placeholder={tr('grn.form.forExample', { example: 'MARK001' })}
                             placeholderTextColor={t.text.placeholder}
                             returnKeyType="done"
@@ -1224,7 +1102,7 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                                 scrollToField(offsetOf('package_mark'));
                             }}
                             onBlur={() => setFocusedField(null)}
-                            maxLength={MARK_MAX_LENGTH}
+                            maxLength={60}
                         />
                         {/* Image Previews */}
                         {imageCount > 0 && (
