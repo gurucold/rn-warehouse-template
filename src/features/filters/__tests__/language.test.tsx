@@ -69,7 +69,7 @@ describe('a language switch at run time', () => {
     expect(weight.kind === 'numberRange' && weight.unit).toBe('કિલો');
     expect(numbers.kind === 'textRange' && numbers.placeholder).toEqual(['શરૂઆતનો નંબર', 'છેલ્લો નંબર']);
     expect(GRN_FILTERS.title).toBe('આવક પાવતી ફિલ્ટર કરો');
-    expect(GRN_FILTERS.search?.placeholder).toBe('આવક નં., વેપારી, આઇટમ કે તારીખ');
+    expect(GRN_FILTERS.search?.placeholder).toBe('આવક નં., વેપારી કે આઇટમ');
     expect(ORDER_FILTERS.title).toBe('ઑર્ડર ફિલ્ટર કરો');
     expect(ORDER_FILTERS.search?.placeholder).toBe('ઑર્ડર શોધો');
   });
@@ -83,7 +83,7 @@ describe('a language switch at run time', () => {
     ]);
     setLanguage('gu');
     expect(config.title).toBe('આવક પાવતી ફિલ્ટર કરો');
-    expect(config.search?.placeholder).toBe('આવક નં., વેપારી, આઇટમ કે તારીખ');
+    expect(config.search?.placeholder).toBe('આવક નં., વેપારી કે આઇટમ');
     expect(visibleFields(config, staff).map(candidate => candidate.label)).toEqual([
       'સ્ટોક', 'સમયગાળો', 'વેપારી', 'આઇટમ', 'આવક પાવતી નંબર', 'દરેકનું વજન', 'માર્કો',
     ]);

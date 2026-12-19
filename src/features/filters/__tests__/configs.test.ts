@@ -140,17 +140,19 @@ describe('GRN request', () => {
     expect(request.p_date_to).toBe('2026-09-30T23:59:59.999+05:30');
   });
 
-  it('turns a date and a range typed in the search into filters, and searches for the rest', () => {
+  it('turns a range typed in the search into a filter, and searches for the rest, a date included', () => {
     const request = GRN_FILTERS.toRequest({ search: 'garlic 7 oct A0010-A0012' }, undefined, staff, today);
-    expect(request.p_filters).toEqual({ gr_no_from: 'A0010', gr_no_to: 'A0012', search: 'garlic' });
-    expect(request.p_date_from).toBe('2026-10-07T00:00:00+05:30');
-    expect(request.p_date_to).toBe('2026-10-07T23:59:59.999+05:30');
+    // Dates only through the Date filter (WH-652): a typed one is searched for as text.
+    expect(request).toEqual({ p_sort_by: 'gr_no', p_sort_order: 'desc', p_filters: { gr_no_from: 'A0010', gr_no_to: 'A0012', search: 'garlic 7 oct' } });
   });
 
   it('lets a filter set by hand win over the same thing typed in the search', () => {
     const request = GRN_FILTERS.toRequest({ search: 'today', date: { from: '2026-01-01', to: '2026-01-31' } }, undefined, staff, today);
     expect(request.p_date_from).toBe('2026-01-01T00:00:00+05:30');
     expect(request.p_filters).toEqual({ search: 'today' });
+    // The dispatch list still reads dates from the search, so there the hand-set period has something to win over.
+    const dispatch = DISPATCH_FILTERS.toRequest({ search: 'today', date: { from: '2026-01-01', to: '2026-01-31' } }, undefined, staff, today);
+    expect(dispatch.p_filters).toEqual({ search: 'today', date_from: '2026-01-01T00:00:00+05:30', date_to: '2026-01-31T23:59:59.999+05:30' });
   });
 });
 
