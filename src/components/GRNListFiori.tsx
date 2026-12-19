@@ -1846,7 +1846,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       onRefresh={onRefresh}
       busy={reloading}
       expand={{ ...expandLook, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
-      onSearchInUseChange={scrollAway.onSearchInUseChange}
+      scrollAway={scrollAway}
       searchSuggestions={suggestions.binding}
       searchOnEnter
     >

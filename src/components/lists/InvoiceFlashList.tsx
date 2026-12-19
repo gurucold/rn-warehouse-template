@@ -583,7 +583,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
             filters={filters}
             loading={isLoading}
             onRefresh={handleRefresh}
-            onSearchInUseChange={scrollAway.onSearchInUseChange}
+            scrollAway={scrollAway}
           />
         }
         between={between}

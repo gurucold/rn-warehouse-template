@@ -10,7 +10,8 @@
  *
  * It is shown in every state of the list, so a search or filter can always be
  * changed or cleared: while loading, on an error and when nothing matches. On the
- * four list tabs it scrolls away over rows on screen (`ScrollAwayHeader`, WH-441).
+ * four list tabs the title row stays and everything under it folds away over rows
+ * on screen (`scrollAway`, WH-441, WH-660).
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -31,6 +32,8 @@ import { FilterBar } from './FilterBar';
 import { ListSearchField } from './ListSearchField';
 import type { SearchSuggestionsBinding } from './SmartSearchNames';
 import { ListTitleRow } from './ListTitleRow';
+import { ScrollAwayRows } from './ScrollAwayHeader';
+import type { HeaderScrollAway } from '../useHeaderScrollAway';
 
 /**
  * The lists that have "nothing matches" and "expand all" texts, by the English
@@ -73,8 +76,8 @@ export interface FilteredListHeaderProps {
   onRefresh?: () => void;
   /** Shown between the title row and the search field. */
   children?: React.ReactNode;
-  /** Told whether the search field has the focus or text (ListSearchField `onInUseChange`); a header that scrolls away stays then (WH-441). */
-  onSearchInUseChange?: (inUse: boolean) => void;
+  /** The four list tabs only: the rows under the title row fold away while the list is scrolled (WH-660). */
+  scrollAway?: HeaderScrollAway;
   /** Names to choose under the search field while typing (WH-652): only the GRN list passes it. */
   searchSuggestions?: SearchSuggestionsBinding;
   /** The list searches when the search is entered, not while typing (ListSearchField `searchOnEnter`): only the GRN list. */
@@ -105,11 +108,12 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.brand.fill,
   },
   badgeText: { ...typography.caption1, fontWeight: fontWeight.semibold, color: t.brand.onFill },
+  slot: { backgroundColor: t.surface.header },
   barSlot: { position: 'relative' as const },
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
 
-export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, onSearchInUseChange, searchSuggestions, searchOnEnter }: FilteredListHeaderProps) {
+export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, scrollAway, searchSuggestions, searchOnEnter }: FilteredListHeaderProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const countable = FILTER_CONFIGS[config.listKey];
@@ -121,17 +125,24 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
   const dispatch = useAppDispatch();
   const pillsShown = useAppSelector(state => selectListFilters(state, config.listKey).pillsShown ?? false);
   const count = filters.activeCount;
+  // Folded, the pills are out of view whatever the switch says, so the button only ever shows them (WH-660).
+  const folded = scrollAway?.hidden ?? false;
+  const pillsInView = pillsShown && !folded;
+  const onPillsPress = () => {
+    if (folded) scrollAway?.unfold();
+    dispatch(setListPillsShown({ key: config.listKey, shown: !pillsInView }));
+  };
   const pillsButton = hasBar ? (
     <Pressable
       style={({ pressed }) => [styles.iconButton, pillsShown && styles.iconButtonOn, pressed && styles.iconButtonPressed]}
-      onPress={() => dispatch(setListPillsShown({ key: config.listKey, shown: !pillsShown }))}
+      onPress={onPillsPress}
       accessibilityRole="button"
       accessibilityLabel={
         count > 0
-          ? translate(pillsShown ? 'filters.header.hidePillsApplied' : 'filters.header.showPillsApplied', { count })
-          : translate(pillsShown ? 'filters.header.hidePills' : 'filters.header.showPills')
+          ? translate(pillsInView ? 'filters.header.hidePillsApplied' : 'filters.header.showPillsApplied', { count })
+          : translate(pillsInView ? 'filters.header.hidePills' : 'filters.header.showPills')
       }
-      accessibilityState={{ expanded: pillsShown }}
+      accessibilityState={{ expanded: pillsInView }}
     >
       <Icon name="tune-variant" size={iconSize.lg} color={pillsShown ? t.brand.tint : t.icon.primary} />
       {count > 0 ? (
@@ -142,43 +153,9 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
     </Pressable>
   ) : null;
 
-  return (
+  const rows = (
     <>
-      <ListTitleRow
-        title={title}
-        onRefresh={onRefresh}
-        actions={
-          <>
-            {expand ? pillsButton : null}
-            {expand ? (
-              <Pressable
-                style={({ pressed }) => [styles.iconButton, pressed && styles.iconButtonPressed]}
-                onPress={expand.onToggle}
-                disabled={expand.disabled}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  expand.look
-                    ? expand.look.label
-                    : expand.detailsNext
-                      ? translate(`filters.header.showItemDetails.${expand.detailsNext}`)
-                      : translate(`filters.header.${expand.expanded ? 'collapseAll' : 'expandAll'}.${LIST_NOUNS[expand.nounPlural]}`)
-                }
-                accessibilityState={{ disabled: Boolean(expand.disabled), expanded: expand.expanded }}
-              >
-                <Icon
-                  name={expand.look ? expand.look.icon : expand.detailsNext ? 'chevron-double-down' : expand.expanded ? 'unfold-less-horizontal' : 'unfold-more-horizontal'}
-                  size={iconSize.lg}
-                  color={t.icon.primary}
-                />
-              </Pressable>
-            ) : null}
-            {actions}
-            {expand ? null : pillsButton}
-          </>
-        }
-      >
-        {children}
-      </ListTitleRow>
+      {children ? <View style={styles.slot}>{children}</View> : null}
       {config.search ? (
         <ListSearchField
           listKey={config.listKey}
@@ -186,7 +163,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           onSearch={filters.setSearch}
           placeholder={config.search.placeholder}
           loading={loading}
-          onInUseChange={onSearchInUseChange}
+          onFocusChange={scrollAway?.onSearchFocusChange}
           suggestions={searchSuggestions}
           searchOnEnter={searchOnEnter}
         />
@@ -202,6 +179,47 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           ) : null}
         </View>
       ) : null}
+    </>
+  );
+
+  return (
+    <>
+      <View onLayout={scrollAway?.onTitleLayout}>
+        <ListTitleRow
+          title={title}
+          onRefresh={onRefresh}
+          actions={
+            <>
+              {expand ? pillsButton : null}
+              {expand ? (
+                <Pressable
+                  style={({ pressed }) => [styles.iconButton, pressed && styles.iconButtonPressed]}
+                  onPress={expand.onToggle}
+                  disabled={expand.disabled}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    expand.look
+                      ? expand.look.label
+                      : expand.detailsNext
+                        ? translate(`filters.header.showItemDetails.${expand.detailsNext}`)
+                        : translate(`filters.header.${expand.expanded ? 'collapseAll' : 'expandAll'}.${LIST_NOUNS[expand.nounPlural]}`)
+                  }
+                  accessibilityState={{ disabled: Boolean(expand.disabled), expanded: expand.expanded }}
+                >
+                  <Icon
+                    name={expand.look ? expand.look.icon : expand.detailsNext ? 'chevron-double-down' : expand.expanded ? 'unfold-less-horizontal' : 'unfold-more-horizontal'}
+                    size={iconSize.lg}
+                    color={t.icon.primary}
+                  />
+                </Pressable>
+              ) : null}
+              {actions}
+              {expand ? null : pillsButton}
+            </>
+          }
+        />
+      </View>
+      {scrollAway ? <ScrollAwayRows scrollAway={scrollAway}>{rows}</ScrollAwayRows> : rows}
     </>
   );
 }

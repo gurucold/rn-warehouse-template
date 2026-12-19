@@ -47,6 +47,11 @@ export interface ListSearchFieldProps {
    */
   onInUseChange?: (inUse: boolean) => void;
   /**
+   * Told whether the field has the focus, text or not: the rows of a header that folds stay only then (WH-660). A field
+   * that is given this also lets go of the focus with the keyboard, as with `onInUseChange`. Pass a stable function.
+   */
+  onFocusChange?: (focused: boolean) => void;
+  /**
    * For a screen that shows the last searches itself: the field draws no row of its own, and tells the screen whether
    * it is empty, with or without the focus (WH-500). It lets go of the focus with the keyboard, as with
    * `onInUseChange`. Pass a stable function.
@@ -61,7 +66,7 @@ export interface ListSearchFieldProps {
   /**
    * Nothing is searched while typing (WH-652, design smart-search-grn-list.md 2.2): the field searches on the Search
    * key, a recent search, when it lets go of the focus with text in it (the keyboard put away), and at once when it is
-   * emptied. Only the GRN list asks for it; its field also lets go of the focus with the keyboard (`onInUseChange`).
+   * emptied. Only the GRN list asks for it; its field also lets go of the focus with the keyboard (`onFocusChange`).
    */
   searchOnEnter?: boolean;
 }
@@ -157,7 +162,7 @@ export function RecentSearchChips({ entries, onPick, centred = false }: RecentSe
   );
 }
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onBlankChange, suggestions, searchOnEnter = false }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onFocusChange, onBlankChange, suggestions, searchOnEnter = false }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
@@ -176,12 +181,16 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
     onInUseChange?.(inUse);
   }, [inUse, onInUseChange]);
 
+  useEffect(() => {
+    onFocusChange?.(focused);
+  }, [focused, onFocusChange]);
+
   const blank = text.trim() === '';
   useEffect(() => {
     onBlankChange?.(blank);
   }, [blank, onBlankChange]);
 
-  const blursWithKeyboard = onInUseChange !== undefined || onBlankChange !== undefined;
+  const blursWithKeyboard = onInUseChange !== undefined || onFocusChange !== undefined || onBlankChange !== undefined;
   useEffect(() => {
     if (!blursWithKeyboard) return undefined;
     const subscription = Keyboard.addListener('keyboardDidHide', () => {

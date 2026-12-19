@@ -638,7 +638,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       loading={isLoading}
       onRefresh={handleRefresh}
       actions={warehouse ? countBadge : undefined}
-      onSearchInUseChange={scrollAway.onSearchInUseChange}
+      scrollAway={scrollAway}
     />
   );
   // Under the header, in view while it is away: the GST strip, and a failed refresh of the orders on screen.

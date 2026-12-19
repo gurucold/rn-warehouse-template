@@ -562,7 +562,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         nounPlural: 'dispatches',
         disabled: dispatches.length === 0,
       }}
-      onSearchInUseChange={scrollAway.onSearchInUseChange}
+      scrollAway={scrollAway}
     />
   );
   // Under the header, in view while it is away: the capped-history note (also over the empty state), and a failed
