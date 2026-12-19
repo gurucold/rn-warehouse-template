@@ -2,6 +2,7 @@
 // Defaults remain in app.json; no credentials belong in these variables.
 const { withAndroidManifest } = require('expo/config-plugins');
 const { loadBrandPack, checkLegalText } = require('./brand-packs/loadBrandPack.cjs');
+const { voiceTrialOn, voiceTrialPlugins } = require('./plugins/with-voice-trial');
 
 // expo-application's Android module brings Google Play's install-referrer library, which
 // asks for this permission. A self-hosted facility app never reads the Play install
@@ -75,7 +76,8 @@ module.exports = ({ config }) => {
       ...(packageName ? { package: packageName } : {}),
       ...(code ? { versionCode: Number(code) } : {}),
     },
-    plugins: [...(config.plugins || []), withoutInstallReferrerPermission],
+    // The voice typing trial (WH-645) only with EXPO_PUBLIC_VOICE_TRIAL=1; otherwise its library stays out of the app.
+    plugins: [...voiceTrialPlugins(config.plugins || [], voiceTrialOn()), withoutInstallReferrerPermission],
   };
 };
 

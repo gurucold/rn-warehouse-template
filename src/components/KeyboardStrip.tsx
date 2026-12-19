@@ -32,6 +32,8 @@ interface KeyboardStripProps {
   ref?: Ref<KeyboardStripHandle>;
   /** One fixed control at the right end, outside the scrolling chips (a primary "Add" button). */
   trailing?: ReactNode;
+  /** One fixed control at the left end, outside the scrolling chips (the voice typing button, WH-645). */
+  leading?: ReactNode;
   testID?: string;
 }
 
@@ -40,7 +42,7 @@ export interface KeyboardStripHandle {
   revealX: (x: number) => void;
 }
 
-export function KeyboardStrip({ caption, loading = false, children, singleChoice = false, ref, trailing, testID }: KeyboardStripProps) {
+export function KeyboardStrip({ caption, loading = false, children, singleChoice = false, ref, trailing, leading, testID }: KeyboardStripProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const scrollRef = useRef<ScrollViewRef>(null);
@@ -58,6 +60,7 @@ export function KeyboardStrip({ caption, loading = false, children, singleChoice
   );
   return (
     <View style={styles.strip} accessibilityRole="toolbar" testID={testID}>
+      {leading ? <View style={styles.leading}>{leading}</View> : null}
       <ScrollView
         style={styles.scroll}
         ref={scrollRef}
@@ -137,6 +140,9 @@ const makeStyles = (t: ThemeTokens) => ({
   trailing: {
     paddingRight: space.lg,
     paddingLeft: space.sm,
+  },
+  leading: {
+    paddingLeft: space.lg,
   },
   content: {
     alignItems: 'center' as const,
