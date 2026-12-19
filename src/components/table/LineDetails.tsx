@@ -90,9 +90,11 @@ interface LineDetailsProps {
   testIDPrefix: string;
   /** A control at the bottom right, on the mark's line. Only it takes touches. */
   action?: React.ReactNode;
+  /** Extra room on the left, for a row whose first column the details do not start under. */
+  indent?: number;
 }
 
-export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, testIDPrefix, action }) => {
+export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, testIDPrefix, action, indent = 0 }) => {
   const styles = useThemedStyles(makeStyles);
   const details = detailsOf(line);
   const pairOf = (detail: (typeof details)[number]) => (
@@ -108,7 +110,7 @@ export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, te
   const mark = details.find(detail => detail.id === 'mark');
   return (
     // The details are not controls: touches pass through to the hit slop of the row above.
-    <View style={styles.block} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
+    <View style={[styles.block, indent > 0 && { paddingLeft: BOXED_SIDE + indent }]} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
       {details.filter(detail => detail !== mark).map(detail =>
         action ? <View key={detail.id} pointerEvents="none">{pairOf(detail)}</View> : pairOf(detail)
       )}

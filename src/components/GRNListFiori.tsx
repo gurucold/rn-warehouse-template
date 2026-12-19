@@ -801,9 +801,9 @@ function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[]): Ite
     0,
     [],
     [formatNumber(STOCK_PILL_SIZING_NUMBER), ...items.map(item => formatNumber(item.stock || 0))],
-    typography.headline.fontSize
+    typography.subhead.fontSize
   );
-  const stockWidth = Math.max(pillText + 2 * space.sm + 2 * TABLE_OUTLINE, iconSize.lg);
+  const stockWidth = Math.max(pillText + 2 * space.s6 + 2 * TABLE_OUTLINE, iconSize.lg);
   const row = rowWidth(screen);
   const lead = grnAbove ? [] : [grnWidth + space.xs];
   const kgUnder = screen.stacked || crowded(row, [...lead, bagsWidth + space.xs, kgWidth + space.xs, stockWidth], 0, screen.scale);
@@ -848,7 +848,7 @@ const ItemLinesHeading = memo<{ fit: ItemLinesFit; styles: GRNListStyles }>(({ f
 
 ItemLinesHeading.displayName = 'ItemLinesHeading';
 
-/** A line's stock: the number in the level-coloured pill of the GRN card, every pill as wide as 9,999 needs. */
+/** A line's stock: the number in a level-coloured pill, a little smaller than the GRN card's, every pill as wide as 9,999 needs. */
 const ItemStockPill: React.FC<{ item: GRNItem; styles: GRNListStyles }> = ({ item, styles }) => {
   const t = useTokens();
   const level = getStockValueLevel(item.stock || 0, item.qty || 0);
@@ -856,14 +856,14 @@ const ItemStockPill: React.FC<{ item: GRNItem; styles: GRNListStyles }> = ({ ite
   return (
     // The line's own label says the stock and its level, so the pill adds no stop for a screen reader.
     <View
-      style={[styles.stockPill, { backgroundColor: t.status[level].background, borderColor: colors.border }]}
+      style={[styles.itemLinePill, { backgroundColor: t.status[level].background, borderColor: colors.border }]}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
     >
-      <Text style={[styles.stockPillText, { color: t.status[level].text }]} {...singleLineText()}>
+      <Text style={[styles.itemLinePillText, { color: t.status[level].text }]} {...singleLineText()}>
         {formatNumber(item.stock || 0)}
       </Text>
-      <Text style={[styles.stockPillText, styles.stockPillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
+      <Text style={[styles.itemLinePillText, styles.stockPillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
         {formatNumber(STOCK_PILL_SIZING_NUMBER)}
       </Text>
     </View>
@@ -905,6 +905,8 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   const openLabel = translate('dispatch.details.table.openGrnAction', { number });
   const title = grnTitle(group.grNo);
   const lastIndex = group.items.length - 1;
+  // An open line's details start under the item's name: past the GRN column and the row's gap, when the row has them.
+  const detailsIndent = fit.grnAbove ? 0 : fit.grnWidth + space.xs + space.sm;
 
   const grnLink = (
     <Pressable
@@ -1020,6 +1022,7 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
                 words={words}
                 rowId={rowId}
                 testIDPrefix="grn-item-line"
+                indent={detailsIndent}
                 action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-item-line-dispatches-${rowId}`} /> : undefined}
               />
             ) : null}
