@@ -51,6 +51,7 @@ jest.mock('@/hooks/useNetworkStatus', () => ({
   useNetworkStatus: () => ({ isConnected: true, type: 'wifi' }),
 }));
 const mockState = {
+  listFilters: { lists: {} },
   theme: { preference: 'light', brand: 'orange' },
   auth: { userProfile: { id: 'profile-fictional', name: 'Asha Fictional', role: 'admin', assignedCustomerIds: [] } },
 };

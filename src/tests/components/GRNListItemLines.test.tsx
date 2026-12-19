@@ -83,7 +83,7 @@ let mockProfile: { id: string; name: string; role: string; assignedCustomerIds: 
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) =>
-    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: mockProfile } }),
+    selector({ theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: mockProfile }, listFilters: { lists: {} } }),
 }));
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
