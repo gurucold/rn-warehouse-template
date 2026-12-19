@@ -1144,9 +1144,14 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   );
   // The filters as they are, for the names asked and the one tapped.
   const { values: filterValues, apply: applyListValues } = filters;
-  // Names while typing (design 2.1): from the server's lookup only, for every role; a name already in its filter is not
-  // offered. What is typed goes to the dropdown alone: a letter does not draw this screen again. The connection is the
-  // one this screen follows, not asked of the phone at every letter.
+  // Names while typing (design 2.1, 2.4): the phone copy's at once, else the server's, for every role; a name already in
+  // its filter is not offered. What is typed goes to the dropdown alone: a letter does not draw this screen again. The
+  // connection is the one this screen follows, not asked of the phone at every letter.
+  const loadLocalNames = useCallback(
+    (text: string) =>
+      searchService.suggestGrnNamesFromCopy(text, { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) }),
+    [filterValues]
+  );
   const loadNames = useCallback(
     (text: string, timing: GrnLookupTiming) =>
       searchService.suggestGrnNames(
@@ -1985,7 +1990,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       )}
 
       {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
-      <SearchSuggestions channel={suggestions} load={loadNames} onPick={pickName} />
+      <SearchSuggestions channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
 
       {/* Print dialog */}
       <PrintRangeDialog

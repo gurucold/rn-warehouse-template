@@ -6,6 +6,7 @@ import { isOfflineState } from '@/config/netOffline';
 import { customerDetail } from '@/utils/customerDetail';
 import { invoiceStateLabel, parseInvoiceState } from '@/features/charging/invoiceState';
 import { forCustomerAccounts, readVia } from '@/features/phone-copy/readRoute';
+import { readGrnNames } from '@/features/phone-copy/reads/grnNames';
 import { readCustomerSearch, readItemSearch } from '@/features/phone-copy/reads/pickers';
 import { executeRPC } from '@/utils/serviceErrorHandler';
 
@@ -258,6 +259,17 @@ class SearchService {
       log.warn('correctGrnSearch failed', loggableError(error));
       return NO_CORRECTION;
     }
+  }
+
+  /**
+   * The names that hold every typed word, from the phone copy, also offline (WH-659). [] when the copy has none (the
+   * server is then asked for close names); null when there is no usable copy, and every name is the server's. Never
+   * throws: a copy that cannot be read is null.
+   */
+  async suggestGrnNamesFromCopy(search: string, exclude: { customerIds: string[]; itemIds: string[] }): Promise<GrnSearchName[] | null> {
+    if (!backendHasFeature('smartSearch') || search.trim().length < 2 || HAS_DIGIT.test(search)) return null;
+    const copy = await readVia('stage1', forCustomerAccounts(q => readGrnNames(q, search, exclude, SIMILAR_LIMIT)));
+    return copy ? copy.value : null;
   }
 
   /**

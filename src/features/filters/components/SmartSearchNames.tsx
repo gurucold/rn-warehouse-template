@@ -7,7 +7,8 @@
  *   dropdown alone; the screen draws the dropdown over its own area, so a header that clips or scrolls away never cuts
  *   it off.
  *
- * Every name comes from the server; nothing is ever chosen without a tap.
+ * Names that hold what was typed come from the phone copy at once when it has any (WH-659); close names come from the
+ * server alone. Nothing is ever chosen without a tap.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -224,6 +225,8 @@ interface Anchor {
 
 /** One lookup's parts up to its answer, in milliseconds since the epoch or as durations (development builds only). */
 interface LookupMarks {
+  /** Whose names are shown. */
+  from: 'phone' | 'server';
   /** The last letter. */
   typedAt: number;
   pauseMs: number;
@@ -238,6 +241,7 @@ interface LookupMarks {
 
 /** One lookup, from the last letter to its names on screen. Durations and counts only: never a name or the text. */
 export interface SuggestTiming {
+  from: 'phone' | 'server';
   pauseMs: number;
   clientMs: number | null;
   callMs: number | null;
@@ -257,12 +261,17 @@ export interface SearchDropdown {
   marks: LookupMarks | null;
 }
 
-/** The dropdown asks this long after the last letter (design 2.1); the list's own search waits longer. */
+/** The dropdown asks the server this long after the last letter (design 2.1); the list's own search waits longer. */
 export const SUGGEST_PAUSE_MS = 150;
 
 export interface SearchSuggestionsProps {
   channel: SearchSuggestionsChannel;
-  /** Names for a text; [] for none. Never throws. Fills in `timing` with the parts it timed. */
+  /**
+   * The phone's own names for a text, asked at every letter: [] when it has none, null when it cannot tell. Never
+   * throws. Names it has are shown at once and `load` is not asked.
+   */
+  loadLocal?: (text: string) => Promise<GrnSearchName[] | null>;
+  /** The server's names for a text; [] for none. Never throws. Fills in `timing` with the parts it timed. */
   load: (text: string, timing: GrnLookupTiming) => Promise<GrnSearchName[]>;
   /** A name was tapped: `text` is the text the names answered. */
   onPick: (name: GrnSearchName, text: string) => void;
@@ -272,7 +281,7 @@ export interface SearchSuggestionsProps {
  * The dropdown under a list's search field (design 2.1, 4.3), with its own state: what is typed, the focus and the
  * names. Place it last in the screen's area, which ends above the keyboard.
  */
-export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsProps) {
+export function SearchSuggestions({ channel, loadLocal, load, onPick }: SearchSuggestionsProps) {
   const [typed, setTyped] = useState('');
   const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
@@ -280,9 +289,11 @@ export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsPr
   const latest = useRef(0);
   const dropped = useRef(0);
   const loadRef = useRef(load);
+  const loadLocalRef = useRef(loadLocal);
   const pickRef = useRef(onPick);
   useEffect(() => {
     loadRef.current = load;
+    loadLocalRef.current = loadLocal;
     pickRef.current = onPick;
   });
 
@@ -311,8 +322,9 @@ export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsPr
     [channel]
   );
 
-  // After the pause, ask for the names of what is typed, and where the field is, together. An older answer never
-  // replaces a newer one; the names of the text before stay until the new answer, with no spinner of their own.
+  // Ask the phone for the names of what is typed at once, and the server after the pause when the phone has none to
+  // show. An older answer never replaces a newer one. Without the phone's names, those of the text before stay until the
+  // server's answer, with no spinner of their own.
   useEffect(() => {
     if (!focused || !open || !suggestible(typed)) {
       latest.current += 1;
@@ -321,41 +333,58 @@ export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsPr
     const asked = ++latest.current;
     const text = typed.trim();
     const typedAt = Date.now();
-    const timer = setTimeout(() => {
-      const askedAt = Date.now();
-      const timing: GrnLookupTiming = {};
+    // Names are shown where the field is, asked beside the lookup.
+    const show = async (from: LookupMarks['from'], lookup: Promise<GrnSearchName[]>, askedAt: number, timing: GrnLookupTiming) => {
+      const placedAt = Date.now();
       const field = channel.binding.fieldRef.current;
       const placed = new Promise<{ anchor: Anchor; placeMs: number } | null>(resolve => {
         if (!field) {
           resolve(null);
           return;
         }
-        field.measureInWindow((x, y, width, height) => resolve({ anchor: { x, y: y + height, width }, placeMs: Date.now() - askedAt }));
+        field.measureInWindow((x, y, width, height) => resolve({ anchor: { x, y: y + height, width }, placeMs: Date.now() - placedAt }));
       });
+      const [names, place] = await Promise.all([lookup, placed]);
+      if (asked !== latest.current) {
+        dropped.current += 1;
+        return;
+      }
+      if (names.length === 0) {
+        setAnswer(null);
+        return;
+      }
+      if (!place) return;
+      const marks: LookupMarks | null = __DEV__
+        ? {
+            from,
+            typedAt,
+            pauseMs: askedAt - typedAt,
+            clientMs: timing.clientMs ?? null,
+            callMs: timing.callMs ?? null,
+            placeMs: place.placeMs,
+            answeredAt: Date.now(),
+            dropped: dropped.current,
+          }
+        : null;
+      dropped.current = 0;
+      setAnswer({ text, names, anchor: place.anchor, marks });
+    };
+    const fromPhone = (async (): Promise<boolean> => {
+      const names = (await loadLocalRef.current?.(text)) ?? null;
+      if (names === null || asked !== latest.current) return false;
+      if (names.length === 0) {
+        // The names on screen no longer match: closed while the server is asked.
+        setAnswer(null);
+        return false;
+      }
+      await show('phone', Promise.resolve(names), typedAt, {});
+      return true;
+    })();
+    const timer = setTimeout(() => {
       void (async () => {
-        const [names, place] = await Promise.all([loadRef.current(text, timing), placed]);
-        if (asked !== latest.current) {
-          dropped.current += 1;
-          return;
-        }
-        if (names.length === 0) {
-          setAnswer(null);
-          return;
-        }
-        if (!place) return;
-        const marks: LookupMarks | null = __DEV__
-          ? {
-              typedAt,
-              pauseMs: askedAt - typedAt,
-              clientMs: timing.clientMs ?? null,
-              callMs: timing.callMs ?? null,
-              placeMs: place.placeMs,
-              answeredAt: Date.now(),
-              dropped: dropped.current,
-            }
-          : null;
-        dropped.current = 0;
-        setAnswer({ text, names, anchor: place.anchor, marks });
+        if ((await fromPhone) || asked !== latest.current) return;
+        const timing: GrnLookupTiming = {};
+        await show('server', loadRef.current(text, timing), Date.now(), timing);
       })();
     }, SUGGEST_PAUSE_MS);
     return () => clearTimeout(timer);
@@ -427,6 +456,7 @@ function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggest
     reported.current = marks;
     const drawnAt = Date.now();
     const timing: SuggestTiming = {
+      from: marks.from,
       pauseMs: marks.pauseMs,
       clientMs: marks.clientMs,
       callMs: marks.callMs,
