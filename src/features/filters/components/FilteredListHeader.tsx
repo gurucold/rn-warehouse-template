@@ -73,6 +73,8 @@ export interface FilteredListHeaderProps {
   onSearchInUseChange?: (inUse: boolean) => void;
   /** Names to choose under the search field while typing (WH-652): only the GRN list passes it. */
   searchSuggestions?: SearchSuggestionsBinding;
+  /** The list searches when the search is entered, not while typing (ListSearchField `searchOnEnter`): only the GRN list. */
+  searchOnEnter?: boolean;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -88,7 +90,7 @@ const makeStyles = (t: ThemeTokens) => ({
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
 
-export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, onSearchInUseChange, searchSuggestions }: FilteredListHeaderProps) {
+export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, onSearchInUseChange, searchSuggestions, searchOnEnter }: FilteredListHeaderProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const countable = FILTER_CONFIGS[config.listKey];
@@ -140,6 +142,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           loading={loading}
           onInUseChange={onSearchInUseChange}
           suggestions={searchSuggestions}
+          searchOnEnter={searchOnEnter}
         />
       ) : null}
       {countable && (config.fields.length > 0 || config.sort) ? (

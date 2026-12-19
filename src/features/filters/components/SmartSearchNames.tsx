@@ -150,9 +150,13 @@ export interface SearchSuggestionsBinding {
   onFocusChange: (focused: boolean) => void;
   /** The Search key or the clear button: the dropdown closes. */
   close: () => void;
+  /** A name was tapped: `left` is what stays of the typed words. The field shows it and does not search it again. */
+  take: (left: string) => void;
+  /** The field listens for `taken`. */
+  listen: SearchSuggestionsChannel['listen'];
 }
 
-type SuggestionsEvent = { kind: 'typed'; text: string } | { kind: 'focus'; focused: boolean } | { kind: 'close' };
+type SuggestionsEvent = { kind: 'typed'; text: string } | { kind: 'focus'; focused: boolean } | { kind: 'close' } | { kind: 'taken'; left: string };
 
 /**
  * The line from the search field to the dropdown, made once per screen and never changed. What is typed goes straight
@@ -168,19 +172,22 @@ function createChannel(): SearchSuggestionsChannel {
   const emit = (event: SuggestionsEvent) => {
     for (const listener of [...listeners]) listener(event);
   };
+  const listen: SearchSuggestionsChannel['listen'] = listener => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
   return {
     binding: {
       fieldRef: React.createRef<ViewRef>(),
       onTyped: text => emit({ kind: 'typed', text }),
       onFocusChange: focused => emit({ kind: 'focus', focused }),
       close: () => emit({ kind: 'close' }),
+      take: left => emit({ kind: 'taken', left }),
+      listen,
     },
-    listen: listener => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    listen,
   };
 }
 
@@ -276,6 +283,7 @@ export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsPr
             if (!event.focused) setOpen(false);
             return;
           case 'close':
+          case 'taken':
             setOpen(false);
             return;
         }
@@ -340,8 +348,9 @@ export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsPr
     (name: GrnSearchName) => {
       if (!answer) return;
       setOpen(false);
-      Keyboard.dismiss();
+      // The pick first: the field drops the typed text before closing the keyboard could search it.
       pickRef.current(name, answer.text);
+      Keyboard.dismiss();
     },
     [answer]
   );

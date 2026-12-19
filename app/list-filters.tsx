@@ -18,7 +18,7 @@ import { SortEditor } from '@/features/filters/components/editors/SortEditor';
 import { FieldEditor } from '@/features/filters/components/FieldEditor';
 import { filterConfigFor, type CountableFilterList } from '@/features/filters/configs';
 import { describeValue, isFieldActive, normalizeValues, valuesEqual } from '@/features/filters/filterModel';
-import type { FilterValue, FilterValues, PickerField, SortState } from '@/features/filters/types';
+import { SEARCH_KEY, SEARCH_LITERAL_KEY, type FilterValue, type FilterValues, type PickerField, type SortState } from '@/features/filters/types';
 import { useFilterResultCount } from '@/features/filters/useFilterResultCount';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -96,7 +96,13 @@ function SortAndFilterPage({ config }: { config: CountableFilterList }) {
   // Counts presses of Reset: fields that keep typed text remount then, and only then.
   const [resets, setResets] = useState(0);
 
-  const normalised = useMemo(() => normalizeValues(config, values, filters.ctx), [config, values, filters.ctx]);
+  // The search is taken as the list holds it now: the GRN list searches when the keyboard closes, which can be after
+  // this page has opened (WH-652).
+  const draft = useMemo<FilterValues>(
+    () => ({ ...values, [SEARCH_KEY]: filters.values[SEARCH_KEY], [SEARCH_LITERAL_KEY]: filters.values[SEARCH_LITERAL_KEY] }),
+    [values, filters.values]
+  );
+  const normalised = useMemo(() => normalizeValues(config, draft, filters.ctx), [config, draft, filters.ctx]);
   const dirty =
     !valuesEqual(normalised, filters.values) ||
     sort?.field !== filters.sort?.field ||
@@ -138,7 +144,7 @@ function SortAndFilterPage({ config }: { config: CountableFilterList }) {
     setResets(count => count + 1);
   };
   const apply = () => {
-    filters.apply(values, sort);
+    filters.apply(draft, sort);
     router.back();
   };
   const focusFirstInvalid = () => {

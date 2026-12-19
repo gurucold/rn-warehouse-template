@@ -1,11 +1,12 @@
 /**
  * Search field at the top of a list (docs/STYLE_GUIDE.md §13.8, §14.6).
  *
- * Searches as the user types: after 300 ms and at least two characters.
+ * Searches as the user types: after 300 ms and at least two characters. A list that passes `searchOnEnter` waits
+ * until the search is entered.
  * Shows a spinner while the list loads, a clear button (which also closes the
  * keyboard), and the last searches of this session when the field is focused and empty.
  */
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -57,6 +58,12 @@ export interface ListSearchFieldProps {
    * asks for it; only the GRN list does.
    */
   suggestions?: SearchSuggestionsBinding;
+  /**
+   * Nothing is searched while typing (WH-652, design smart-search-grn-list.md 2.2): the field searches on the Search
+   * key, a recent search, when it lets go of the focus with text in it (the keyboard put away), and at once when it is
+   * emptied. Only the GRN list asks for it; its field also lets go of the focus with the keyboard (`onInUseChange`).
+   */
+  searchOnEnter?: boolean;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -150,12 +157,18 @@ export function RecentSearchChips({ entries, onPick, centred = false }: RecentSe
   );
 }
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onBlankChange, suggestions }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onBlankChange, suggestions, searchOnEnter = false }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
   const [focused, setFocused] = useState(false);
   const committed = useRef(value);
+  // What the field holds now: read when it lets go of the focus, which can come before the next draw.
+  const held = useRef(value);
+  const show = useCallback((next: string) => {
+    held.current = next;
+    setText(next);
+  }, []);
   const inputRef = useRef<TextInputRef>(null);
 
   const inUse = focused || text !== '';
@@ -181,9 +194,21 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
   useEffect(() => {
     if (value !== committed.current) {
       committed.current = value;
-      setText(value);
+      show(value);
     }
-  }, [value]);
+  }, [value, show]);
+
+  // A name tapped under the field or in its place: the field keeps only the words the name did not answer. They are
+  // applied with the name's filter, so they are not searched again when the keyboard closes.
+  useEffect(
+    () =>
+      suggestions?.listen(event => {
+        if (event.kind !== 'taken') return;
+        committed.current = event.left;
+        show(event.left);
+      }),
+    [suggestions, show]
+  );
 
   const commit = (next: string) => {
     const trimmed = next.trim();
@@ -199,9 +224,10 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
     latestCommit.current = commit;
   });
   useEffect(() => {
+    if (searchOnEnter) return undefined;
     const timer = setTimeout(() => latestCommit.current(text), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [text]);
+  }, [text, searchOnEnter]);
 
   const recent = focused && blank && !onBlankChange ? recentSearches(listKey) : [];
   // One letter is shown in the field but not searched for; say so, or the field and the list disagree.
@@ -220,8 +246,10 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
           testID={testID}
           value={text}
           onChangeText={next => {
-            setText(next);
+            show(next);
             suggestions?.onTyped(next);
+            // Emptied: an earlier search ends at once.
+            if (searchOnEnter && next.trim() === '') commit('');
           }}
           placeholder={placeholder}
           placeholderTextColor={t.text.placeholder}
@@ -239,6 +267,8 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
           onBlur={() => {
             setFocused(false);
             suggestions?.onFocusChange(false);
+            // The keyboard was put away: the list searches the text, so the two never disagree.
+            if (searchOnEnter && held.current !== committed.current) commit(held.current);
             rememberSearch(listKey, committed.current);
           }}
           onSubmitEditing={() => {
@@ -256,7 +286,7 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
           <Pressable
             style={styles.trailing}
             onPress={() => {
-              setText('');
+              show('');
               suggestions?.close();
               commit('');
               // Cleared means done with the field: put the keyboard away (the list is behind it).
@@ -279,7 +309,7 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
         <RecentSearchChips
           entries={recent}
           onPick={entry => {
-            setText(entry);
+            show(entry);
             commit(entry);
           }}
         />

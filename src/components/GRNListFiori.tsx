@@ -92,7 +92,7 @@ import type { IconName } from '@/types/icon.types';
 import { GRN_FILTERS } from '@/features/filters/configs';
 import { grnLinesHidden, withCorrectedSearch, type GrnListRequest } from '@/features/filters/configs/grn';
 import { ids } from '@/features/filters/configs/shared';
-import { valuesWithName } from '@/features/filters/smartSearch';
+import { valuesWithName, withoutTypedWords } from '@/features/filters/smartSearch';
 import { SearchSuggestions, SimilarNamesBlock, useSearchSuggestionsChannel } from '@/features/filters/components/SmartSearchNames';
 import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
 import { useListFilters } from '@/features/filters/useListFilters';
@@ -1141,12 +1141,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     () => searchWords(correctedSearch ?? readSearch(GRN_FILTERS, filters.values).text),
     [filters.values, correctedSearch]
   );
-  // A tap on a name puts it in its filter, in place of what that filter held, and takes out the typed words it answered.
+  // The filters as they are, for the names asked and the one tapped.
   const { values: filterValues, apply: applyListValues } = filters;
-  const pickName = useCallback(
-    (name: GrnSearchName, text: string) => applyListValues(valuesWithName(filterValues, text, name)),
-    [applyListValues, filterValues]
-  );
   // Names while typing (design 2.1): from the server's lookup only, for every role; a name already in its filter is not
   // offered. What is typed goes to the dropdown alone: a letter does not draw this screen again. The connection is the
   // one this screen follows, not asked of the phone at every letter.
@@ -1160,6 +1156,15 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     [filterValues, isOffline]
   );
   const suggestions = useSearchSuggestionsChannel();
+  // A tap on a name puts it in its filter, in place of what that filter held, and takes out the typed words it answered.
+  const { take: takeSearchText } = suggestions.binding;
+  const pickName = useCallback(
+    (name: GrnSearchName, text: string) => {
+      applyListValues(valuesWithName(filterValues, text, name));
+      takeSearchText(withoutTypedWords(text, name.replaces));
+    },
+    [applyListValues, filterValues, takeSearchText]
+  );
   // One clear match: a line above the list says what was typed and what is shown; spoken once, politely.
   const correctionLine = smart?.correction
     ? translate('filters.search.smart.showing', {
@@ -1818,6 +1823,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       expand={{ ...expandLook, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
       onSearchInUseChange={scrollAway.onSearchInUseChange}
       searchSuggestions={suggestions.binding}
+      searchOnEnter
     >
       {subHeader}
     </FilteredListHeader>
