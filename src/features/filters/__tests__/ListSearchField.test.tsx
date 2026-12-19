@@ -4,6 +4,7 @@ import { Keyboard, StyleSheet, TextInput } from 'react-native';
 import { radius, touchTarget } from '@/theme/tokens';
 import { ListSearchField, SEARCH_DEBOUNCE_MS, forgetRecentSearches, rememberSearch } from '../components/ListSearchField';
 import { TextEditor, TextRangeEditor } from '../components/editors/RangeEditors';
+import { useSearchSuggestionsChannel, type SearchSuggestionsChannel } from '../components/SmartSearchNames';
 import { t } from '@/i18n';
 
 jest.mock('@/store/hooks', () => ({
@@ -364,5 +365,26 @@ describe('ListSearchField that searches on enter (WH-652)', () => {
     await fireEvent(box(), 'blur');
     await settle();
     expect(onSearch).not.toHaveBeenCalled();
+  });
+});
+
+// WH-652 2.3: only a field that waits for the search to be entered says its text is not yet searched, so only its
+// list's rows are greyed.
+describe('ListSearchField and the rows greyed until searched (WH-652)', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ['a field that searches on enter', true, true],
+    ['a field that searches as you type', false, false],
+  ])('%s, with text not yet searched, reports it: %s', async (_name, searchOnEnter, reported) => {
+    let channel!: SearchSuggestionsChannel;
+    const Field = () => {
+      channel = useSearchSuggestionsChannel();
+      return <ListSearchField listKey="hold" value="" onSearch={jest.fn()} placeholder="Search" suggestions={channel.binding} searchOnEnter={searchOnEnter} />;
+    };
+    await render(<Field />);
+    await fireEvent.changeText(screen.getByPlaceholderText('Search'), 'garlic');
+    expect(channel.unsearched()).toBe(reported);
   });
 });

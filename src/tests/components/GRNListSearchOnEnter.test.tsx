@@ -5,12 +5,12 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import GRNListFiori from '@/components/GRNListFiori';
 import { forgetRecentSearches, rememberSearch } from '@/features/filters/components/ListSearchField';
 import { getGRNListPage } from '@/services/grn-service';
-import listFilterReducer from '@/store/slices/listFilterSlice';
+import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
 import { t } from '@/i18n';
 
 const mockProfile = { id: 'u1', name: 'Asha Fictional', role: 'admin' };
@@ -66,10 +66,15 @@ jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNet
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn(), printFailureMessage: jest.fn() }));
+// Reduce Motion on: the greying changes at once, not by a fade.
+jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => true }));
+// How often the screen has drawn its list.
+let mockListDraws = 0;
 jest.mock('@shopify/flash-list', () => {
   const React = require('react');
   return {
     FlashList: React.forwardRef(({ data, renderItem, keyExtractor, ...props }: any, ref: React.Ref<unknown>) => {
+      mockListDraws += 1;
       React.useImperativeHandle(ref, () => ({ scrollToOffset: () => undefined }));
       return React.createElement('FlashList', props, data.map((item: any) => React.createElement(React.Fragment, { key: keyExtractor(item) }, renderItem({ item }))));
     }),
@@ -279,4 +284,147 @@ it('loads once for a name tapped in place of "no match"', async () => {
 
   expect(loads()).toEqual([{ search: undefined, items: ['item-peas'] }]);
   expect(box()).toHaveDisplayValue('');
+});
+
+// Design 2.3, check 14: the rows are greyed while they are not the answer to the search field and the filters.
+describe('the rows greyed while they are not the search result', () => {
+  const GREY = 0.6;
+  const rows = () => (screen.root ? [screen.root, ...screen.root.queryAll(() => true)] : []).find(node => (node.type as unknown) === 'FlashList')!;
+  /** How strongly the list area shows: the opacity of everything around the rows, multiplied. */
+  const shade = () => {
+    let shown = 1;
+    for (let node = rows().parent; node; node = node.parent) {
+      const { opacity } = StyleSheet.flatten(node.props.style) ?? {};
+      if (opacity !== undefined) shown *= Number(opacity);
+    }
+    return Math.round(shown * 100) / 100;
+  };
+  /** The next load of the list waits until the returned function answers it. */
+  const holdNextLoad = () => {
+    let answer!: (value: never) => void;
+    jest.mocked(getGRNListPage).mockImplementationOnce(() => new Promise(resolve => {
+      answer = resolve;
+    }));
+    return async (value: never = page([row])) => {
+      await act(async () => answer(value));
+      await wait();
+    };
+  };
+
+  it('is in full colour as loaded and with one letter typed, and grey from the second, with no redraw of the rows', async () => {
+    await open();
+    expect(shade()).toBe(1);
+
+    await type('g');
+    expect(shade()).toBe(1);
+
+    const draws = mockListDraws;
+    await type('gu');
+    expect(shade()).toBe(GREY);
+    await type('gur');
+    expect(shade()).toBe(GREY);
+    expect(mockListDraws).toBe(draws);
+    expect(loads()).toEqual([]);
+  });
+
+  it('stays grey while the entered search loads, and is in full colour when its rows show', async () => {
+    await open();
+    await type('gur');
+    const answer = holdNextLoad();
+
+    await submit();
+    expect(shade()).toBe(GREY);
+
+    await answer();
+    expect(shade()).toBe(1);
+  });
+
+  it('is in full colour again when the text is once more the one the rows answer', async () => {
+    await open();
+    await type('gur');
+    await submit();
+
+    await type('gurx');
+    expect(shade()).toBe(GREY);
+    await type('gur ');
+    expect(shade()).toBe(1);
+  });
+
+  it('is in full colour again when a text never searched is deleted', async () => {
+    await open();
+    await type('gur');
+
+    await type('');
+
+    expect(shade()).toBe(1);
+  });
+
+  it('is grey while an emptied search loads the whole list', async () => {
+    await open();
+    await type('gur');
+    await submit();
+    const answer = holdNextLoad();
+
+    await type('');
+    expect(shade()).toBe(GREY);
+
+    await answer();
+    expect(shade()).toBe(1);
+  });
+
+  it('is grey while a tapped name loads, and in full colour with its rows', async () => {
+    await open();
+    await type('hari potat');
+    const answer = holdNextLoad();
+
+    await press(/^Fictional Potatoes/);
+    expect(shade()).toBe(GREY);
+
+    await answer();
+    expect(shade()).toBe(1);
+  });
+
+  it('is grey while a filter changed from outside loads over the old rows', async () => {
+    await open();
+    const answer = holdNextLoad();
+
+    await act(async () => {
+      mockStore.dispatch(applyListFilters({ key: 'grn-list', values: { items: [{ id: 'item-potato', label: 'Fictional Potatoes' }] } }));
+    });
+    expect(shade()).toBe(GREY);
+
+    await answer();
+    expect(shade()).toBe(1);
+  });
+
+  it('keeps full colour through a pull to refresh, also one that fails', async () => {
+    await open();
+    const answer = holdNextLoad();
+
+    await act(async () => {
+      rows().props.refreshControl.props.onRefresh();
+    });
+    expect(shade()).toBe(1);
+
+    await answer({ success: false, message: 'refused' } as never);
+    expect(screen.getByTestId('grn-stale-strip')).toBeOnTheScreen();
+    expect(shade()).toBe(1);
+  });
+
+  it('keeps full colour while more rows load at the bottom', async () => {
+    jest.mocked(getGRNListPage).mockResolvedValueOnce({
+      success: true,
+      data: { items: [row], pagination: { total_count: 2, limit: 20, offset: 0, unit: 'receipt', has_more: true } },
+    } as never);
+    await open();
+    holdNextLoad();
+
+    await act(async () => {
+      rows().props.onEndReached();
+    });
+
+    // The next page is being asked for.
+    expect(loads()).toHaveLength(1);
+    expect(shade()).toBe(1);
+  });
 });
