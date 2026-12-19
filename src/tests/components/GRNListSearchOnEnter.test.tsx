@@ -624,6 +624,23 @@ describe('a filter or sort changed, a refresh, more rows', () => {
     expect(shade()).toBe(GREY);
   });
 
+  it('greys, not clears, after a tapped name was taken off again before its rows came', async () => {
+    await open();
+    await type('potat');
+    holdNextLoad();
+    await press(/^Fictional Potatoes/);
+    expect(cover()).toBeOnTheScreen();
+    await filterBy({});
+    await wait();
+    expect(cover()).not.toBeOnTheScreen();
+    holdNextLoad();
+
+    await filterBy({ stock: 'in_stock' });
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(shade()).toBe(GREY);
+  });
+
   it('changes nothing on screen for a pull to refresh, also one that fails', async () => {
     await open();
     const answer = holdNextLoad();
