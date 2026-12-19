@@ -139,6 +139,7 @@ export const filters: Translation<typeof source> = {
       similarAnnounced: '"{{search}}" સાથે કોઈ આવક પાવતી મળતી નથી. {{count}} મળતાં આવતાં નામ.',
       namesToChoose: { one: 'પસંદ કરવા માટે ૧ નામ', other: 'પસંદ કરવા માટે {{count}} નામ' },
       nameHint: 'આ નામની આવક પાવતી બતાવે છે',
+      pressSearch: 'આવક પાવતી શોધવા કીબોર્ડ પર "શોધો" દબાવો.',
     },
   },
   sheet: {

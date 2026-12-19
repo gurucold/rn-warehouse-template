@@ -233,11 +233,14 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
     return () => clearTimeout(timer);
   }, [text, searchOnEnter]);
 
-  // A list that waits for the search to be entered is told whether its rows answer what the field holds (WH-652, 2.3).
-  // Looked at after every draw: a search changes what was searched without changing the text.
+  // A list that waits for the search to be entered is told whether its rows answer what the field holds (WH-652, 2.3):
+  // not from the first letter that differs. A text too short to search, left in a field without the cursor, is no
+  // search. Looked at after every draw: a search changes what was searched without changing the text.
   useLayoutEffect(() => {
     if (!searchOnEnter) return;
-    suggestions?.setUnsearched(held.current !== committed.current && searchedAs(held.current) !== committed.current);
+    const typed = held.current.trim();
+    const unsearched = typed !== committed.current && (focused || searchedAs(typed) !== committed.current);
+    suggestions?.setUnsearched(unsearched, unsearched && typed.length >= minLength);
   });
 
   const recent = focused && blank && !onBlankChange ? recentSearches(listKey) : [];

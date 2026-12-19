@@ -1157,14 +1157,19 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     [filterValues, isOffline]
   );
   const suggestions = useSearchSuggestionsChannel();
+  /** The request the rows on screen (or the state in their place) answer, for the draw (WH-652, 2.3). */
+  const [answeredRequest, setAnsweredRequest] = useState<string | null>(null);
+  /** The request that was answered when a name was last tapped: until the next answer, that is a search too. */
+  const [tappedFrom, setTappedFrom] = useState<string | null>(null);
   // A tap on a name puts it in its filter, in place of what that filter held, and takes out the typed words it answered.
   const { take: takeSearchText } = suggestions.binding;
   const pickName = useCallback(
     (name: GrnSearchName, text: string) => {
+      setTappedFrom(answeredRequest);
       applyListValues(valuesWithName(filterValues, text, name));
       takeSearchText(withoutTypedWords(text, name.replaces));
     },
-    [applyListValues, filterValues, takeSearchText]
+    [answeredRequest, applyListValues, filterValues, takeSearchText]
   );
   // One clear match: a line above the list says what was typed and what is shown; spoken once, politely.
   const correctionLine = smart?.correction
@@ -1209,8 +1214,6 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const printJobsBottomSheetRef = useRef<PrintJobsBottomSheetRef>(null);
   /** The request the rows on screen answer, so a failed refresh of it keeps them and a failed new filter does not. */
   const shownRequest = useRef<string | null>(null);
-  // The same as `shownRequest`, for the draw: the rows are greyed while it is not the request now asked for (WH-652).
-  const [answeredRequest, setAnsweredRequest] = useState<string | null>(null);
   /** What the facility pages by, from its latest answer. */
   const pageUnit = useRef<'line' | 'receipt'>('receipt');
 
@@ -1249,6 +1252,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       shownSmart.current = null;
       setSmart(null);
       setLoadError(true);
+      setAnsweredRequest(requestKey);
     }
   }, []);
 
@@ -1395,6 +1399,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       if (result.invoiceFilterWaiting) {
         setData(null);
         shownRequest.current = null;
+        setAnsweredRequest(requestKey);
         setCurrentOffset(0);
         setLoadError(false);
         setRefreshError(false);
@@ -1800,8 +1805,17 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const showsLoadError = !invoiceFilterWaits && !showsSkeleton && !hasRows && (loadError || refreshError);
   useReloadWhenVerified(!noLinkedCustomer && showsLoadError, handleRetry);
   const showsRows = !showsSkeleton && hasRows;
-  // New results load over the rows on screen (a filter, sort or search changed).
-  const reloading = loading && !refreshing && data !== null;
+  // The rows answer an earlier search, filter or sort than the one now asked for (WH-652, 2.3). For a search (a text
+  // in the field now or in the answer on screen, or a tapped name) they are not seen until the answer; a filter or
+  // sort changed with no text only greys them.
+  const outdated = answeredRequest !== requestKey;
+  const hasSearchText = filters.search.trim() !== '';
+  const [answeredWithText, setAnsweredWithText] = useState(false);
+  // State that follows the answer, set while rendering.
+  if (!outdated && answeredWithText !== hasSearchText) setAnsweredWithText(hasSearchText);
+  const searchPending = outdated && answeredRequest !== null && (hasSearchText || answeredWithText || tappedFrom === answeredRequest);
+  // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area.
+  const reloading = loading && !refreshing && (data !== null || searchPending);
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
@@ -1865,8 +1879,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (showsRows) {
     content = (
       // A touch on the list holds a quiet re-read, a press on a row included.
-      // It is greyed while the rows are not the answer to the search field and the filters (WH-652).
-      <ListRowsHold channel={suggestions} outdated={answeredRequest !== requestKey} style={styles.listHold} {...quiet.touchHandlers}>
+      <View style={styles.listHold} {...quiet.touchHandlers}>
         <FlashList
           key={listEpoch}
           ref={listRef}
@@ -1898,7 +1911,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           showsVerticalScrollIndicator={false}
         />
-      </ListRowsHold>
+      </View>
     );
   } else if (showsLoadError) {
     content = (
@@ -1953,7 +1966,16 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       overlays={<PrintJobsBottomSheet ref={printJobsBottomSheetRef} />}
     >
       <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
-      {content}
+      {/* The rows are cleared while they are not the search result, greyed while a new filter or sort loads (WH-652). */}
+      <ListRowsHold
+        channel={suggestions}
+        greyed={showsRows && outdated && !searchPending}
+        pendingSearch={searchPending ? requestKey : null}
+        placeholder={linesShown ? <ItemLinesSkeleton styles={styles} /> : <ListSkeleton count={5} metricsCount={3} />}
+        top={scrollAway.inset}
+      >
+        {content}
+      </ListRowsHold>
 
       {/* Create GRN (floating action button, guide 14.1) */}
       {canCreateGRN && (

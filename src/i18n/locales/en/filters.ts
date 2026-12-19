@@ -141,6 +141,7 @@ export const filters = {
       similarAnnounced: 'No GRNs match "{{search}}". {{count}} similar names.',
       namesToChoose: { one: '1 name to choose', other: '{{count}} names to choose from' },
       nameHint: 'Shows the GRNs of this name',
+      pressSearch: 'Press Search on the keyboard to find GRNs.',
     },
   },
   sheet: {

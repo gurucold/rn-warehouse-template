@@ -152,8 +152,11 @@ export interface SearchSuggestionsBinding {
   close: () => void;
   /** A name was tapped: `left` is what stays of the typed words. The field shows it and does not search it again. */
   take: (left: string) => void;
-  /** Whether the field now holds a text that has not been searched (design 2.3); told at every draw of the field. */
-  setUnsearched: (unsearched: boolean) => void;
+  /**
+   * Whether the field now holds a text that has not been searched (design 2.3), and whether it is long enough for the
+   * list to say how to search it; told at every draw of the field.
+   */
+  setUnsearched: (unsearched: boolean, hintDue: boolean) => void;
   /** The field listens for `taken`. */
   listen: SearchSuggestionsChannel['listen'];
 }
@@ -169,6 +172,7 @@ export interface SearchSuggestionsChannel {
   listen: (listener: (event: SuggestionsEvent) => void) => () => void;
   /** The field's last `setUnsearched`, kept for a list that is drawn after it was told. */
   unsearched: () => boolean;
+  hintDue: () => boolean;
 }
 
 function createChannel(): SearchSuggestionsChannel {
@@ -183,17 +187,20 @@ function createChannel(): SearchSuggestionsChannel {
     };
   };
   let unsearched = false;
+  let hintDue = false;
   return {
     unsearched: () => unsearched,
+    hintDue: () => hintDue,
     binding: {
       fieldRef: React.createRef<ViewRef>(),
       onTyped: text => emit({ kind: 'typed', text }),
       onFocusChange: focused => emit({ kind: 'focus', focused }),
       close: () => emit({ kind: 'close' }),
       take: left => emit({ kind: 'taken', left }),
-      setUnsearched: next => {
-        if (next === unsearched) return;
+      setUnsearched: (next, nextHintDue) => {
+        if (next === unsearched && nextHintDue === hintDue) return;
         unsearched = next;
+        hintDue = nextHintDue;
         emit({ kind: 'unsearched' });
       },
       listen,
