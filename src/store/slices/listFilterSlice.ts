@@ -27,6 +27,8 @@ export interface ListFilterEntry {
   searches?: Record<string, string>;
   /** The scopes whose search is read as text (the recognition was dismissed there). */
   searchLiterals?: Record<string, true>;
+  /** A list tab's row of pills is shown (the title row's filter button, WH-653). Not a filter: clearing keeps it. */
+  pillsShown?: boolean;
 }
 export interface ListFilterState {
   lists: Record<string, ListFilterEntry>;
@@ -96,6 +98,9 @@ const listFilterSlice = createSlice({
     setListSort(state, action: PayloadAction<{ key: string; sort: SortState }>) {
       entry(state, action.payload.key).sort = action.payload.sort;
     },
+    setListPillsShown(state, action: PayloadAction<{ key: string; shown: boolean }>) {
+      entry(state, action.payload.key).pillsShown = action.payload.shown;
+    },
     /** Clear one list's filters and search. Its sort and every other list are untouched. */
     clearListFilters(state, action: PayloadAction<{ key: string }>) {
       entry(state, action.payload.key).values = {};
@@ -130,6 +135,7 @@ export const {
   applyListFilters,
   setListFilterField,
   setListSort,
+  setListPillsShown,
   clearListFilters,
   clearListFilterScope,
   resetAllListFilters,

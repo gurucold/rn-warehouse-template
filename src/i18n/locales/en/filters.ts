@@ -106,6 +106,16 @@ export const filters = {
   header: {
     // The moving line under the filter bar while new results load.
     busy: 'Loading new results',
+    showPills: 'Show filters',
+    hidePills: 'Hide filters',
+    showPillsApplied: {
+      one: 'Show filters, {{count}} applied',
+      other: 'Show filters, {{count}} applied',
+    },
+    hidePillsApplied: {
+      one: 'Hide filters, {{count}} applied',
+      other: 'Hide filters, {{count}} applied',
+    },
     expandAll: {
       grn: 'Expand all GRNs',
       dispatch: 'Expand all dispatches',

@@ -106,6 +106,16 @@ export const filters: Translation<typeof source> = {
   header: {
     // Draft for the owner's wording review (GRN list review 2026-10-18).
     busy: 'નવાં પરિણામો લોડ થઈ રહ્યાં છે',
+    showPills: 'ફિલ્ટર બતાવો',
+    hidePills: 'ફિલ્ટર છુપાવો',
+    showPillsApplied: {
+      one: 'ફિલ્ટર બતાવો, {{count}} લાગુ',
+      other: 'ફિલ્ટર બતાવો, {{count}} લાગુ',
+    },
+    hidePillsApplied: {
+      one: 'ફિલ્ટર છુપાવો, {{count}} લાગુ',
+      other: 'ફિલ્ટર છુપાવો, {{count}} લાગુ',
+    },
     expandAll: {
       grn: 'બધી આવક પાવતીની વિગતો ખોલો',
       dispatch: 'બધી જાવકની વિગતો ખોલો',

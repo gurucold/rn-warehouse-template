@@ -1,25 +1,29 @@
 /**
  * The header of a list with search and filters (docs/STYLE_GUIDE.md §13.8, §14.5):
  *
- *   title row   · expand all · extra actions · profile
+ *   title row   · filters · expand all · extra actions · profile
  *   [children]    for example the Orders | Queue switch
  *   search field
- *   filter bar    Filters, sort, active filters, fast filters, Clear all
- *   busy line     over the filter bar's bottom edge while new results load with rows on screen
+ *   filter bar    Filters, sort, active filters, fast filters, Clear all. Shown with the title row's filter
+ *                 button (WH-653); hidden, only the filters that are on stay, and no row when none is
+ *   busy line     over the header's bottom edge while new results load with rows on screen
  *
  * It is shown in every state of the list, so a search or filter can always be
  * changed or cleared: while loading, on an error and when nothing matches. On the
  * four list tabs it scrolls away over rows on screen (`ScrollAwayHeader`, WH-441).
  */
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as translate } from '@/i18n';
-import { iconSize, radius, touchTarget, type ThemeTokens } from '@/theme/tokens';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { selectListFilters, setListPillsShown } from '@/store/slices/listFilterSlice';
+import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { FioriLinearProgress } from '@/components/FioriLinearProgress';
 import type { IconName } from '@/types/icon.types';
+import { formatNumber } from '@/utils/formatters';
 import { FILTER_CONFIGS } from '../configs';
 import type { FilterListDefinition } from '../types';
 import type { useListFilters } from '../useListFilters';
@@ -86,6 +90,21 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
   },
   iconButtonPressed: { backgroundColor: t.surface.cardPressed },
+  iconButtonOn: { backgroundColor: t.brand.subtle },
+  // The count of filters on, over the icon's top right corner, inside the button (§13.5).
+  badge: {
+    position: 'absolute' as const,
+    top: space.xs,
+    right: space.xs,
+    minWidth: 18,
+    minHeight: 18,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.xs,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: t.brand.fill,
+  },
+  badgeText: { ...typography.caption1, fontWeight: fontWeight.semibold, color: t.brand.onFill },
   barSlot: { position: 'relative' as const },
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
@@ -97,6 +116,31 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
   // The full page exists for lists with more filters than fit in the bar.
   const hasPage = config.fields.length > config.fastFilters.length || Boolean(config.sort);
   const openAll = () => router.push({ pathname: '/list-filters', params: { listKey: config.listKey } });
+  const hasBar = countable && (config.fields.length > 0 || Boolean(config.sort));
+  // Kept for each list while the app is open; forgotten with the filters on sign-out and a facility change.
+  const dispatch = useAppDispatch();
+  const pillsShown = useAppSelector(state => selectListFilters(state, config.listKey).pillsShown ?? false);
+  const count = filters.activeCount;
+  const pillsButton = hasBar ? (
+    <Pressable
+      style={({ pressed }) => [styles.iconButton, pillsShown && styles.iconButtonOn, pressed && styles.iconButtonPressed]}
+      onPress={() => dispatch(setListPillsShown({ key: config.listKey, shown: !pillsShown }))}
+      accessibilityRole="button"
+      accessibilityLabel={
+        count > 0
+          ? translate(pillsShown ? 'filters.header.hidePillsApplied' : 'filters.header.showPillsApplied', { count })
+          : translate(pillsShown ? 'filters.header.hidePills' : 'filters.header.showPills')
+      }
+      accessibilityState={{ expanded: pillsShown }}
+    >
+      <Icon name="tune-variant" size={iconSize.lg} color={pillsShown ? t.brand.tint : t.icon.primary} />
+      {count > 0 ? (
+        <View style={styles.badge} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={styles.badgeText} maxFontSizeMultiplier={1.6}>{formatNumber(count)}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  ) : null;
 
   return (
     <>
@@ -105,6 +149,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
         onRefresh={onRefresh}
         actions={
           <>
+            {expand ? pillsButton : null}
             {expand ? (
               <Pressable
                 style={({ pressed }) => [styles.iconButton, pressed && styles.iconButtonPressed]}
@@ -128,6 +173,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
               </Pressable>
             ) : null}
             {actions}
+            {expand ? null : pillsButton}
           </>
         }
       >
@@ -145,9 +191,10 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           searchOnEnter={searchOnEnter}
         />
       ) : null}
-      {countable && (config.fields.length > 0 || config.sort) ? (
+      {hasBar && countable ? (
+        // With no row under the search field this has no height, and the busy line lies on the field's bottom edge.
         <View style={styles.barSlot}>
-          <FilterBar config={countable} filters={filters} onOpenAll={hasPage ? openAll : undefined} />
+          <FilterBar config={countable} filters={filters} onOpenAll={hasPage ? openAll : undefined} onlyOn={!pillsShown} />
           {busy ? (
             <View style={styles.busy} pointerEvents="none" testID="list-header-busy">
               <FioriLinearProgress indeterminate accessibilityLabel={translate('filters.header.busy')} />

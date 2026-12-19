@@ -5,7 +5,9 @@
  *   [Filters n] [sort] [period ▾] [active filters ×] [fast filters ▾] [Clear all]
  *
  * It is both the quick way in and the display of what is applied, and its
- * height never changes, so the list below does not jump.
+ * height never changes, so the list below does not jump. With `onlyOn` (a list
+ * tab with its pills hidden, WH-653) it draws just the filters that are on, and
+ * no row at all when none is.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
@@ -29,6 +31,8 @@ export interface FilterBarProps {
   onOpenAll?: () => void;
   /** Kept Customer activity offline (WH-305): the period chip shows these dates and is disabled. */
   periodChip?: { label: string; accessibilityLabel: string };
+  /** Only the filters that are on, each with its ×: no "Filters", sort, idle pills, "Clear all" or notes (WH-653). */
+  onlyOn?: boolean;
 }
 
 /** Less than this many dp past an edge is layout rounding, not a chip to scroll to (WH-486). */
@@ -64,7 +68,7 @@ const makeStyles = (t: ThemeTokens) => ({
 
 const opensSheet = (field: FilterFieldDef) => field.kind !== 'toggle';
 
-export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarProps) {
+export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = false }: FilterBarProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const [open, setOpen] = useState<OpenFilter>(null);
@@ -81,6 +85,9 @@ export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarP
   // Said once under the row for a filter that is off; a filter already set is explained by the list in its place.
   const notes = fields.filter(field => !isFieldActive(field, values[field.key])).flatMap(field => unavailable(field) ?? []);
   const sortText = describeSort(config, sort);
+  // With only the filters that are on, and none, there is no row; the sheet below stays mounted, so it closes as usual.
+  const noRow =
+    onlyOn && required.length === 0 && active.length === 0 && !recognised.date && !recognised.range && recognised.financialYear === undefined;
 
   // When filters come or go the chips reorder: show the row from its start, where Filters and Sort are.
   const rowRef = useRef<ScrollViewRef>(null);
@@ -108,7 +115,7 @@ export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarP
     scrollOffset.current = e.nativeEvent.contentOffset.x;
     updateEdges();
   };
-  const activeKeys = active.map(field => field.key).join(',') + (recognised.date ? ',date' : '') + (recognised.range ? ',range' : '') + (recognised.financialYear !== undefined ? ',year' : '') + (filters.hasAny ? ',any' : '');
+  const activeKeys = active.map(field => field.key).join(',') + (recognised.date ? ',date' : '') + (recognised.range ? ',range' : '') + (recognised.financialYear !== undefined ? ',year' : '') + (filters.hasAny ? ',any' : '') + (onlyOn ? ',on' : '');
   useEffect(() => {
     scrollOffset.current = 0;
     rowRef.current?.scrollTo({ x: 0, animated: false });
@@ -120,141 +127,143 @@ export function FilterBar({ config, filters, onOpenAll, periodChip }: FilterBarP
   };
 
   return (
-    <View style={styles.bar}>
-      <View style={styles.scrollWrap}>
-        <ScrollView
-          ref={rowRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          onLayout={handleViewportLayout}
-          onContentSizeChange={handleContentSizeChange}
-          onScroll={handleScroll}
-          scrollEventThrottle={16}
-        >
-        <View style={styles.row}>
-          {onOpenAll ? (
-            <FilterBarChip
-              variant="action"
-              icon="tune-variant"
-              label={translate('filters.bar.filters')}
-              count={activeCount}
-              onPress={onOpenAll}
-              accessibilityLabel={activeCount > 0 ? translate('filters.bar.openAllApplied', { count: activeCount }) : translate('filters.bar.openAll')}
-            />
-          ) : null}
-          {config.sort && sort ? (
-            <FilterBarChip
-              variant="action"
-              icon={sort.order === 'desc' ? 'arrow-down' : 'arrow-up'}
-              label={sortText.label}
-              chevron
-              onPress={() => setOpen({ type: 'sort' })}
-              accessibilityLabel={translate('filters.bar.sortedBy', { label: sortText.spokenLabel, direction: sortText.spoken })}
-            />
-          ) : null}
-          {required.map(field => {
-            const value = describeValue(field, values[field.key]);
-            const spokenValue = describeValue(field, values[field.key], true);
-            return (
+    <View style={noRow ? undefined : styles.bar}>
+      {noRow ? null : (
+        <View style={styles.scrollWrap}>
+          <ScrollView
+            ref={rowRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            onLayout={handleViewportLayout}
+            onContentSizeChange={handleContentSizeChange}
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
+          >
+          <View style={styles.row}>
+            {onOpenAll && !onlyOn ? (
               <FilterBarChip
-                key={field.key}
                 variant="action"
-                icon={field.icon}
-                label={periodChip ? periodChip.label : value}
-                chevron={!periodChip}
-                disabled={Boolean(periodChip)}
-                onPress={() => press(field)}
-                accessibilityLabel={periodChip ? periodChip.accessibilityLabel : translate('filters.bar.activeChip', { label: field.label, value: spokenValue })}
+                icon="tune-variant"
+                label={translate('filters.bar.filters')}
+                count={activeCount}
+                onPress={onOpenAll}
+                accessibilityLabel={activeCount > 0 ? translate('filters.bar.openAllApplied', { count: activeCount }) : translate('filters.bar.openAll')}
               />
-            );
-          })}
-          {active.map(field => {
-            const value = describeValue(field, values[field.key]);
-            const spokenValue = describeValue(field, values[field.key], true);
-            const off = unavailable(field);
-            return (
+            ) : null}
+            {config.sort && sort && !onlyOn ? (
               <FilterBarChip
-                key={field.key}
+                variant="action"
+                icon={sort.order === 'desc' ? 'arrow-down' : 'arrow-up'}
+                label={sortText.label}
+                chevron
+                onPress={() => setOpen({ type: 'sort' })}
+                accessibilityLabel={translate('filters.bar.sortedBy', { label: sortText.spokenLabel, direction: sortText.spoken })}
+              />
+            ) : null}
+            {required.map(field => {
+              const value = describeValue(field, values[field.key]);
+              const spokenValue = describeValue(field, values[field.key], true);
+              return (
+                <FilterBarChip
+                  key={field.key}
+                  variant="action"
+                  icon={field.icon}
+                  label={periodChip ? periodChip.label : value}
+                  chevron={!periodChip}
+                  disabled={Boolean(periodChip)}
+                  onPress={() => press(field)}
+                  accessibilityLabel={periodChip ? periodChip.accessibilityLabel : translate('filters.bar.activeChip', { label: field.label, value: spokenValue })}
+                />
+              );
+            })}
+            {active.map(field => {
+              const value = describeValue(field, values[field.key]);
+              const spokenValue = describeValue(field, values[field.key], true);
+              const off = unavailable(field);
+              return (
+                <FilterBarChip
+                  key={field.key}
+                  variant="active"
+                  label={value}
+                  disabled={Boolean(off)}
+                  onPress={() => press(field)}
+                  onRemove={() => filters.setField(field.key, undefined)}
+                  // A switch has no value to name: "With items, on", not "With items: With items".
+                  accessibilityLabel={
+                    off?.spokenLabel ??
+                    (opensSheet(field)
+                      ? translate('filters.bar.activeChip', { label: field.label, value: spokenValue })
+                      : translate('filters.bar.toggleOn', { label: field.label }))
+                  }
+                  removeAccessibilityLabel={
+                    opensSheet(field)
+                      ? translate('filters.bar.removeFilterValue', { label: field.label, value: spokenValue })
+                      : translate('filters.bar.removeFilter', { name: field.label })
+                  }
+                />
+              );
+            })}
+            {recognised.date ? (
+              <FilterBarChip
                 variant="active"
-                label={value}
-                disabled={Boolean(off)}
-                onPress={() => press(field)}
-                onRemove={() => filters.setField(field.key, undefined)}
-                // A switch has no value to name: "With items, on", not "With items: With items".
-                accessibilityLabel={
-                  off?.spokenLabel ??
-                  (opensSheet(field)
-                    ? translate('filters.bar.activeChip', { label: field.label, value: spokenValue })
-                    : translate('filters.bar.toggleOn', { label: field.label }))
-                }
-                removeAccessibilityLabel={
-                  opensSheet(field)
-                    ? translate('filters.bar.removeFilterValue', { label: field.label, value: spokenValue })
-                    : translate('filters.bar.removeFilter', { name: field.label })
-                }
+                icon="magnify"
+                label={describeDateRange(recognised.date)}
+                onPress={filters.searchAsText}
+                onRemove={filters.searchAsText}
+                accessibilityLabel={translate('filters.bar.searchDate', { date: describeDateRange(recognised.date, true) })}
+                removeAccessibilityLabel={translate('filters.bar.removeSearchDate', { date: describeDateRange(recognised.date, true) })}
               />
-            );
-          })}
-          {recognised.date ? (
-            <FilterBarChip
-              variant="active"
-              icon="magnify"
-              label={describeDateRange(recognised.date)}
-              onPress={filters.searchAsText}
-              onRemove={filters.searchAsText}
-              accessibilityLabel={translate('filters.bar.searchDate', { date: describeDateRange(recognised.date, true) })}
-              removeAccessibilityLabel={translate('filters.bar.removeSearchDate', { date: describeDateRange(recognised.date, true) })}
-            />
-          ) : null}
-          {recognised.range ? (
-            <FilterBarChip
-              variant="active"
-              icon="magnify"
-              label={translate('filters.chip.textBetween', { from: recognised.range.from, to: recognised.range.to })}
-              onPress={filters.searchAsText}
-              onRemove={filters.searchAsText}
-              accessibilityLabel={translate('filters.bar.searchRange', { from: recognised.range.from, to: recognised.range.to })}
-              removeAccessibilityLabel={translate('filters.bar.removeSearchRange', { from: recognised.range.from, to: recognised.range.to })}
-            />
-          ) : null}
-          {recognised.financialYear !== undefined ? (
-            <FilterBarChip
-              variant="active"
-              icon="magnify"
-              label={financialYearLabel(recognised.financialYear)}
-              onPress={filters.searchAsText}
-              onRemove={filters.searchAsText}
-              accessibilityLabel={translate('filters.bar.searchYear', { year: financialYearLabel(recognised.financialYear) })}
-              removeAccessibilityLabel={translate('filters.bar.removeSearchYear', { year: financialYearLabel(recognised.financialYear) })}
-            />
-          ) : null}
-          {idleFast.map(field => {
-            const off = unavailable(field);
-            return (
+            ) : null}
+            {recognised.range ? (
               <FilterBarChip
-                key={field.key}
-                label={field.label}
-                chevron={opensSheet(field)}
-                onPress={() => press(field)}
-                disabled={Boolean(off)}
-                accessibilityLabel={
-                  off?.spokenLabel ??
-                  (opensSheet(field) ? translate('filters.bar.filterBy', { label: field.label.toLowerCase() }) : field.label)
-                }
-                selected={opensSheet(field) ? undefined : false}
+                variant="active"
+                icon="magnify"
+                label={translate('filters.chip.textBetween', { from: recognised.range.from, to: recognised.range.to })}
+                onPress={filters.searchAsText}
+                onRemove={filters.searchAsText}
+                accessibilityLabel={translate('filters.bar.searchRange', { from: recognised.range.from, to: recognised.range.to })}
+                removeAccessibilityLabel={translate('filters.bar.removeSearchRange', { from: recognised.range.from, to: recognised.range.to })}
               />
-            );
-          })}
-          {filters.hasAny ? (
-            <FilterBarChip variant="text" label={translate('common.clearAll')} onPress={filters.clear} accessibilityLabel={translate('filters.bar.clearAllLabel')} />
-          ) : null}
+            ) : null}
+            {recognised.financialYear !== undefined ? (
+              <FilterBarChip
+                variant="active"
+                icon="magnify"
+                label={financialYearLabel(recognised.financialYear)}
+                onPress={filters.searchAsText}
+                onRemove={filters.searchAsText}
+                accessibilityLabel={translate('filters.bar.searchYear', { year: financialYearLabel(recognised.financialYear) })}
+                removeAccessibilityLabel={translate('filters.bar.removeSearchYear', { year: financialYearLabel(recognised.financialYear) })}
+              />
+            ) : null}
+            {(onlyOn ? [] : idleFast).map(field => {
+              const off = unavailable(field);
+              return (
+                <FilterBarChip
+                  key={field.key}
+                  label={field.label}
+                  chevron={opensSheet(field)}
+                  onPress={() => press(field)}
+                  disabled={Boolean(off)}
+                  accessibilityLabel={
+                    off?.spokenLabel ??
+                    (opensSheet(field) ? translate('filters.bar.filterBy', { label: field.label.toLowerCase() }) : field.label)
+                  }
+                  selected={opensSheet(field) ? undefined : false}
+                />
+              );
+            })}
+            {filters.hasAny && !onlyOn ? (
+              <FilterBarChip variant="text" label={translate('common.clearAll')} onPress={filters.clear} accessibilityLabel={translate('filters.bar.clearAllLabel')} />
+            ) : null}
+          </View>
+          </ScrollView>
+          {moreAtStart && <EdgeCue edge="start" ground={t.surface.header} glyphColor={t.text.secondary} />}
+          {moreAtEnd && <EdgeCue edge="end" ground={t.surface.header} glyphColor={t.text.secondary} />}
         </View>
-        </ScrollView>
-        {moreAtStart && <EdgeCue edge="start" ground={t.surface.header} glyphColor={t.text.secondary} />}
-        {moreAtEnd && <EdgeCue edge="end" ground={t.surface.header} glyphColor={t.text.secondary} />}
-      </View>
-      {notes.map(off => (
+      )}
+      {(onlyOn ? [] : notes).map(off => (
         <Text key={off.testID} style={styles.note} testID={off.testID}>
           {off.note}
         </Text>
