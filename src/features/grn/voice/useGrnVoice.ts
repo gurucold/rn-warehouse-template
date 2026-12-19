@@ -4,7 +4,8 @@
  * `null` means no microphone button: not a trial build (EXPO_PUBLIC_VOICE_TRIAL), the library is missing, or a screen
  * reader is running (the microphone would hear it, design 4.8). Otherwise it says how the button looks, what to show
  * on the strip, and what a tap does. `mode`: the field takes voice (`listening`), or the microphone waits while it has
- * the cursor (`paused`); `null` with no field.
+ * the cursor (`paused`); `null` with no field. `onPhraseStart` is called when the first words of a phrase are heard.
+ * Steps 1 and 2 each use it; the on/off state is one for the whole GRN (design 4a).
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useFocusEffect } from 'expo-router';
@@ -36,20 +37,21 @@ type UseGrnVoice = (
   field: string | null,
   mode: VoiceFieldMode | null,
   onPhrase: (text: string) => void,
-  phrases: () => readonly string[]
+  phrases: () => readonly string[],
+  onPhraseStart?: () => void
 ) => GrnVoice | null;
 
 const toggle = () => {
   void toggleVoice();
 };
 
-const useGrnVoiceTrial: UseGrnVoice = (field, mode, onPhrase, phrases) => {
+const useGrnVoiceTrial: UseGrnVoice = (field, mode, onPhrase, phrases, onPhraseStart) => {
   const screenReader = useScreenReader();
   const voice = useSyncExternalStore(subscribeVoice, getVoiceState);
   const available = voiceTypingBuilt() && !screenReader;
-  const latest = useRef({ onPhrase, phrases });
+  const latest = useRef({ onPhrase, phrases, onPhraseStart });
   useEffect(() => {
-    latest.current = { onPhrase, phrases };
+    latest.current = { onPhrase, phrases, onPhraseStart };
   });
 
   // While this step is on screen it holds voice typing on; the item names are read ahead of the first session.
@@ -74,6 +76,7 @@ const useGrnVoiceTrial: UseGrnVoice = (field, mode, onPhrase, phrases) => {
     const target: VoiceTarget = {
       phrases: () => latest.current.phrases(),
       onPhrase: (text) => latest.current.onPhrase(text),
+      onPhraseStart: () => latest.current.onPhraseStart?.(),
     };
     listenFor(target);
     return () => stopListeningFor(target);

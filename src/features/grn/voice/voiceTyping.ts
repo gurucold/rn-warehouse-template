@@ -38,8 +38,10 @@ export interface VoiceState {
 export interface VoiceTarget {
   /** The words the recogniser is given (at most 100 phrases of one or two words). */
   phrases: () => readonly string[];
-  /** The phrase heard so far: it replaces what is in the field. */
+  /** The phrase heard so far: it replaces what this phrase put in the field. */
   onPhrase: (text: string) => void;
+  /** A new phrase begins (its first words were heard): a field that adds to its text reads where to add (the Note). */
+  onPhraseStart?: () => void;
 }
 
 const LANGUAGE = 'en-IN';
@@ -217,6 +219,7 @@ function onResult(event: ExpoSpeechRecognitionResultEvent): void {
   if (native !== 'running' || !sessionTarget || spoiled) return;
   const text = event.results[0]?.transcript.trim() ?? '';
   if (!text) return;
+  if (!heardInSession) sessionTarget.onPhraseStart?.();
   heardInSession = true;
   armSilence();
   sessionTarget.onPhrase(text);

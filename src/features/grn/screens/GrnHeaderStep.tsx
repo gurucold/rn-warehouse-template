@@ -38,6 +38,11 @@ import { KeyboardStrip, KeyboardStripSlot, type KeyboardStripSlotHandle } from '
 import { getVehicleSuggestions } from '@/services/vehicle-suggestion-service';
 import { isVehicleChip } from '@/features/dispatch/services/recentVehiclesService';
 import type { TextInputRef } from '@/types/nativeRefs';
+import { useGrnVoice, type VoiceFieldMode } from '@/features/grn/voice/useGrnVoice';
+import { VoiceTypingButton } from '@/features/grn/voice/VoiceTypingButton';
+import { VoiceNotice } from '@/features/grn/voice/VoiceNotice';
+import { noteTyped, turnVoiceOff } from '@/features/grn/voice/voiceTyping';
+import { customerVoicePhrases, noVoicePhrases } from '@/features/grn/voice/voicePhrases';
 
 import { StatusTag } from '@/components/ui';
 import { normalizeDigits, t as tr } from '@/i18n';
@@ -48,6 +53,9 @@ const useScreenFocusEffect: typeof useFocusEffect =
 interface GrnHeaderStepProps {
   mode: 'create' | 'edit';
 }
+
+/** The most characters the note takes. */
+const NOTE_MAX_LENGTH = 280;
 
 
 export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
@@ -101,6 +109,8 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const [vehicleSuggestions, setVehicleSuggestions] = useState<string[]>([]);
+  // Which customer sheet's search has the cursor (voice typing listens there).
+  const [searchFocused, setSearchFocused] = useState<'sender' | 'customer' | null>(null);
 
   // Bottom sheet refs
   const senderBottomSheetRef = useRef<CustomerSearchBottomSheetRef>(null);
@@ -252,6 +262,8 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   // saving, or no id) that sheet opens at the same search.
   const addRequestRef = useRef<{ request: CustomerAddRequest; from: 'sender' | 'customer' } | null>(null);
   const handleAddNew = (from: 'sender' | 'customer', search: string) => {
+    // Opening the Add customer form turns voice typing off (design 4a).
+    turnVoiceOff();
     addRequestRef.current = { request: offerCustomerAdd(search), from };
     router.push('/customer-form');
   };
@@ -331,28 +343,89 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     { value: 'MONTHLY' as const, label: tr('grn.header.monthly') },
   ];
 
-  const showVehicleStrip = focusedField === 'registration' && vehicleSuggestions.length > 0;
+  // Voice typing (WH-645 trial, design voice-on-keyboard-strip.md 4a): the searches of Select sender and Select
+  // customer and the Note take voice; Vehicle registration keeps the microphone paused. While the GRN number or date
+  // dialog or the supervisor sheet is open nothing is recorded (paused).
+  const voiceField: 'sender' | 'customer' | 'registration' | 'notes' | null =
+    searchFocused ?? (focusedField === 'registration' || focusedField === 'notes' ? focusedField : null);
+  const voiceDialogOpen = numberDate.numberDialogOpen || numberDate.dialogs.showDatePicker || showSupervisorBottomSheet;
+  const voiceMode: VoiceFieldMode | null =
+    voiceField === null ? null : voiceField === 'registration' || voiceDialogOpen ? 'paused' : 'listening';
+  // The note is added to, never replaced: each phrase goes after what the note held when the phrase began.
+  const noteBeforePhraseRef = useRef('');
+  const onVoicePhrase = (text: string) => {
+    if (voiceField === 'sender') {
+      senderBottomSheetRef.current?.typeSearch(text);
+    } else if (voiceField === 'customer') {
+      customerBottomSheetRef.current?.typeSearch(text);
+    } else if (voiceField === 'notes') {
+      const before = noteBeforePhraseRef.current;
+      const joined = before === '' || /\s$/.test(before) ? `${before}${text}` : `${before} ${text}`;
+      updateHeaderField('note', joined.slice(0, NOTE_MAX_LENGTH));
+    }
+  };
+  const voice = useGrnVoice(
+    voiceField,
+    voiceMode,
+    onVoicePhrase,
+    voiceField === 'sender' || voiceField === 'customer' ? customerVoicePhrases : noVoicePhrases,
+    () => {
+      noteBeforePhraseRef.current = header.note;
+    }
+  );
+  const voiceButton = voice ? <VoiceTypingButton look={voice.look} onPress={voice.toggle} /> : undefined;
+  const voiceStarting = voice?.look === 'starting';
+  const voiceListening = voice?.look === 'listening';
+  const sheetVoice = (sheet: 'sender' | 'customer') =>
+    voice && voiceField === sheet
+      ? {
+          button: voiceButton,
+          placeholder: voiceListening ? tr('grn.voice.sayCustomer') : undefined,
+          starting: voiceStarting,
+          notice: voice.message ? <VoiceNotice message={voice.message} placement="block" /> : undefined,
+        }
+      : undefined;
+  const stripVoiceNotice = voice?.message ? <VoiceNotice message={voice.message} placement="strip" /> : null;
+
+  const showVehicleChips = focusedField === 'registration' && vehicleSuggestions.length > 0;
+  const voiceStripField = voice && voiceField !== null && voiceField === focusedField ? voiceField : null;
+  const showVehicleStrip = showVehicleChips || voiceStripField === 'registration';
+  const showNoteStrip = voiceStripField === 'notes';
+  const showStrip = showVehicleStrip || showNoteStrip;
   const currentNormalizedVehicle = normalizeVehicle(header.registration ?? '');
-  const stripContent = showVehicleStrip ? (
-    <KeyboardStrip
-      caption={tr('dispatch.form.recentVehicles')}
-      testID="grn-vehicle-strip"
-      trailing={
-        <Pressable
-          style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
-          onPress={() => {
-            void handleNext();
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={tr('common.next')}
-          testID="grn-vehicle-strip-next"
-        >
-          <Text style={styles.stripNextText}>{tr('common.next')}</Text>
-          <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
-        </Pressable>
-      }
+  const renderStripNext = (testID: string) => (
+    <Pressable
+      style={({ pressed }) => [styles.stripNext, pressed && styles.stripNextPressed]}
+      onPress={() => {
+        void handleNext();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={tr('common.next')}
+      testID={testID}
     >
-      {vehicleSuggestions.map((registration) => {
+      <Text style={styles.stripNextText}>{tr('common.next')}</Text>
+      <Icon name="chevron-right" size={iconSize.md} color={t.brand.onFill} />
+    </Pressable>
+  );
+  const stripContent = showNoteStrip ? (
+    <KeyboardStrip
+      caption={voiceListening ? tr('grn.voice.sayNote') : undefined}
+      loading={voiceStarting}
+      leading={voiceButton}
+      testID="grn-note-strip"
+      trailing={renderStripNext('grn-note-strip-next')}
+    >
+      {stripVoiceNotice}
+    </KeyboardStrip>
+  ) : showVehicleStrip ? (
+    <KeyboardStrip
+      caption={showVehicleChips ? tr('dispatch.form.recentVehicles') : undefined}
+      leading={voiceButton}
+      testID="grn-vehicle-strip"
+      trailing={renderStripNext('grn-vehicle-strip-next')}
+    >
+      {stripVoiceNotice}
+      {showVehicleChips && vehicleSuggestions.map((registration) => {
         const selected = currentNormalizedVehicle !== '' && registration === currentNormalizedVehicle;
         return (
           <Pressable
@@ -397,6 +470,9 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             title={tr('grn.pickers.senderTitle')}
             keepKeyboardOnSelect
             onAddNew={(search) => handleAddNew('sender', search)}
+            searchVoice={sheetVoice('sender')}
+            onSearchFocusChange={(focused) => setSearchFocused(focused ? 'sender' : null)}
+            onSearchTyped={noteTyped}
           />
 
           <CustomerSearchBottomSheet
@@ -404,6 +480,9 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             onSelect={handleCustomerSelect}
             title={tr('grn.pickers.customerTitle')}
             onAddNew={(search) => handleAddNew('customer', search)}
+            searchVoice={sheetVoice('customer')}
+            onSearchFocusChange={(focused) => setSearchFocused(focused ? 'customer' : null)}
+            onSearchTyped={noteTyped}
           />
 
           <SupervisorBottomSheet
@@ -419,8 +498,8 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
 
           <KeyboardStripSlot
             ref={stripSlotRef}
-            docked={showVehicleStrip}
-            scrollRef={showVehicleStrip ? scrollRef : undefined}
+            docked={showStrip}
+            scrollRef={showStrip ? scrollRef : undefined}
           />
         </>
       }
@@ -453,7 +532,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
         enableOnAndroid
-        // WizardBottomBar (or KeyboardStripSlot while `showVehicleStrip` hides it) keeps the focused field above itself (useRevealFocusedField): no automatic scroll, no keyboard room.
+        // WizardBottomBar (or KeyboardStripSlot while `showStrip` hides it) keeps the focused field above itself (useRevealFocusedField): no automatic scroll, no keyboard room.
         enableAutomaticScroll={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="none"
@@ -653,22 +732,25 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
                 style={[styles.input, styles.textArea, focusedField === 'notes' && styles.inputFocused]}
                 accessibilityLabel={tr('common.notes')}
                 value={header.note}
-                onChangeText={(text) => updateHeaderField('note', text)}
+                onChangeText={(text) => {
+                  noteTyped();
+                  updateHeaderField('note', text);
+                }}
                 placeholder={tr('grn.header.notePlaceholder')}
                 placeholderTextColor={t.text.placeholder}
                 multiline
                 numberOfLines={2}
-                maxLength={280}
+                maxLength={NOTE_MAX_LENGTH}
                 onFocus={() => setFocusedField('notes')}
                 onBlur={() => setFocusedField(null)}
               />
-              {header.note.length > 0 && <Text style={styles.charCount}>{formatNumber(header.note.length)}/{formatNumber(280)}</Text>}
+              {header.note.length > 0 && <Text style={styles.charCount}>{formatNumber(header.note.length)}/{formatNumber(NOTE_MAX_LENGTH)}</Text>}
             </View>
           </View>
         )}
       </KeyboardAwareScrollView>
 
-      {showVehicleStrip ? null : (
+      {showStrip ? null : (
         <WizardBottomBar
           currentStep={STEP_NUMBERS.HEADER}
           totalSteps={GRN_STEP_COUNT}
