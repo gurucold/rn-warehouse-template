@@ -210,9 +210,13 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
     [suggestions, show]
   );
 
-  const commit = (next: string) => {
+  /** What a text is searched as: too short a text is no search. */
+  const searchedAs = (next: string) => {
     const trimmed = next.trim();
-    const effective = trimmed.length >= minLength ? trimmed : '';
+    return trimmed.length >= minLength ? trimmed : '';
+  };
+  const commit = (next: string) => {
+    const effective = searchedAs(next);
     if (effective === committed.current) return;
     committed.current = effective;
     onSearch(effective);
@@ -228,6 +232,13 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
     const timer = setTimeout(() => latestCommit.current(text), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [text, searchOnEnter]);
+
+  // A list that waits for the search to be entered is told whether its rows answer what the field holds (WH-652, 2.3).
+  // Looked at after every draw: a search changes what was searched without changing the text.
+  useLayoutEffect(() => {
+    if (!searchOnEnter) return;
+    suggestions?.setUnsearched(held.current !== committed.current && searchedAs(held.current) !== committed.current);
+  });
 
   const recent = focused && blank && !onBlankChange ? recentSearches(listKey) : [];
   // One letter is shown in the field but not searched for; say so, or the field and the list disagree.

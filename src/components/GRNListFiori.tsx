@@ -94,6 +94,7 @@ import { grnLinesHidden, withCorrectedSearch, type GrnListRequest } from '@/feat
 import { ids } from '@/features/filters/configs/shared';
 import { valuesWithName, withoutTypedWords } from '@/features/filters/smartSearch';
 import { SearchSuggestions, SimilarNamesBlock, useSearchSuggestionsChannel } from '@/features/filters/components/SmartSearchNames';
+import { ListRowsHold } from '@/features/filters/components/ListRowsHold';
 import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
@@ -1208,6 +1209,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const printJobsBottomSheetRef = useRef<PrintJobsBottomSheetRef>(null);
   /** The request the rows on screen answer, so a failed refresh of it keeps them and a failed new filter does not. */
   const shownRequest = useRef<string | null>(null);
+  // The same as `shownRequest`, for the draw: the rows are greyed while it is not the request now asked for (WH-652).
+  const [answeredRequest, setAnsweredRequest] = useState<string | null>(null);
   /** What the facility pages by, from its latest answer. */
   const pageUnit = useRef<'line' | 'receipt'>('receipt');
 
@@ -1440,6 +1443,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           setFromSavedCopy(Boolean(result.fromCache));
           setFromPhoneCopy(Boolean(result.source));
           shownRequest.current = requestKey;
+          setAnsweredRequest(requestKey);
           if (!keepPlace) {
             if (anchoredRef.current) {
               setAnchored(false);
@@ -1861,7 +1865,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (showsRows) {
     content = (
       // A touch on the list holds a quiet re-read, a press on a row included.
-      <View style={styles.listHold} {...quiet.touchHandlers}>
+      // It is greyed while the rows are not the answer to the search field and the filters (WH-652).
+      <ListRowsHold channel={suggestions} outdated={answeredRequest !== requestKey} style={styles.listHold} {...quiet.touchHandlers}>
         <FlashList
           key={listEpoch}
           ref={listRef}
@@ -1893,7 +1898,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           showsVerticalScrollIndicator={false}
         />
-      </View>
+      </ListRowsHold>
     );
   } else if (showsLoadError) {
     content = (

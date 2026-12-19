@@ -152,11 +152,13 @@ export interface SearchSuggestionsBinding {
   close: () => void;
   /** A name was tapped: `left` is what stays of the typed words. The field shows it and does not search it again. */
   take: (left: string) => void;
+  /** Whether the field now holds a text that has not been searched (design 2.3); told at every draw of the field. */
+  setUnsearched: (unsearched: boolean) => void;
   /** The field listens for `taken`. */
   listen: SearchSuggestionsChannel['listen'];
 }
 
-type SuggestionsEvent = { kind: 'typed'; text: string } | { kind: 'focus'; focused: boolean } | { kind: 'close' } | { kind: 'taken'; left: string };
+type SuggestionsEvent = { kind: 'typed'; text: string } | { kind: 'focus'; focused: boolean } | { kind: 'close' } | { kind: 'taken'; left: string } | { kind: 'unsearched' };
 
 /**
  * The line from the search field to the dropdown, made once per screen and never changed. What is typed goes straight
@@ -165,6 +167,8 @@ type SuggestionsEvent = { kind: 'typed'; text: string } | { kind: 'focus'; focus
 export interface SearchSuggestionsChannel {
   binding: SearchSuggestionsBinding;
   listen: (listener: (event: SuggestionsEvent) => void) => () => void;
+  /** The field's last `setUnsearched`, kept for a list that is drawn after it was told. */
+  unsearched: () => boolean;
 }
 
 function createChannel(): SearchSuggestionsChannel {
@@ -178,13 +182,20 @@ function createChannel(): SearchSuggestionsChannel {
       listeners.delete(listener);
     };
   };
+  let unsearched = false;
   return {
+    unsearched: () => unsearched,
     binding: {
       fieldRef: React.createRef<ViewRef>(),
       onTyped: text => emit({ kind: 'typed', text }),
       onFocusChange: focused => emit({ kind: 'focus', focused }),
       close: () => emit({ kind: 'close' }),
       take: left => emit({ kind: 'taken', left }),
+      setUnsearched: next => {
+        if (next === unsearched) return;
+        unsearched = next;
+        emit({ kind: 'unsearched' });
+      },
       listen,
     },
     listen,
@@ -285,6 +296,8 @@ export function SearchSuggestions({ channel, load, onPick }: SearchSuggestionsPr
           case 'close':
           case 'taken':
             setOpen(false);
+            return;
+          case 'unsearched':
             return;
         }
       }),
