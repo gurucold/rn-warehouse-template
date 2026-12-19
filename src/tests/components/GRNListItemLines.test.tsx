@@ -4,10 +4,12 @@
  * cards. With no customer in the filter a warehouse role's list is unchanged. The real list and header. Fictional data.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { grnListElement } from '../helpers/grnListElement';
 import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
+import { numberColumnWidth } from '@/components/common/DetailTable';
 import { getAllGRNItems, getAssignedCustomerGRNItems } from '@/services/grn-service';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage } from '@/i18n';
@@ -550,5 +552,144 @@ describe('states of the one-line view', () => {
     expect(view()).toEqual({ lines: 0, cards: 2 });
     await press('દરેક આઇટમ એક લીટીમાં બતાવો');
     expect(view()).toEqual({ lines: 2, cards: 0 });
+  });
+});
+
+describe('the smaller stock pill and the open item\'s details (WH-651)', () => {
+  beforeEach(() => {
+    signIn('admin');
+    filterBy('customer-fictional-1');
+  });
+
+  const styleOf = (node: Host) => StyleSheet.flatten(node.props.style) as Record<string, unknown>;
+  /** A line's pill, found by its invisible 9,999 sizing text (the last such text, when the stock is 9,999 itself). */
+  const linePill = (lot: string, sizer = '9,999') => within(lineNode(lot)).getAllByText(sizer, hidden).at(-1)!.parent as Host;
+  const pillTexts = (pill: Host) => pill.children as Host[];
+  const SMALL_TEXT = { fontSize: 15, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'right' };
+  const stocks = (...values: number[]) => values.map((stock, i) => line(i + 1, `s${i}`, `Fictional Item ${i}`, { qty: 20000, stock }));
+  /** The stock column by the new values: 15 pt bold text, 6 dp at each side and the 1 dp border at each side. */
+  const stockColumn = (shown: string[], scale = 1) =>
+    numberColumnWidth({ scale, numberWidth: (base: number) => Math.ceil(base * scale) }, 0, [], shown, 15) + 2 * 6 + 2;
+
+  it('draws the pill in 15/20 semibold with 6 at the sides and 2 above and below, its sizing text the same', async () => {
+    await draw();
+
+    const pill = linePill('a');
+    expect(styleOf(pill)).toMatchObject({ paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, alignSelf: 'flex-end' });
+    const [figure, sizer] = pillTexts(pill);
+    expect(styleOf(figure)).toMatchObject(SMALL_TEXT);
+    expect(styleOf(sizer)).toMatchObject(SMALL_TEXT);
+  });
+
+  it.each([
+    ['up to 9,999', [0, 35, 400, 9999], ['0', '35', '400', '9,999']],
+    ['with 12,345', [0, 35, 400, 9999, 12345], ['0', '35', '400', '9,999', '12,345']],
+  ])('gives every pill the 9,999 sizing text and one column, as wide as the new pill needs, %s', async (_name, values, shown) => {
+    serve(stocks(...values));
+    await draw();
+
+    const width = stockColumn(['9,999', ...shown]);
+    shown.forEach((text, i) => {
+      const pill = linePill(`s${i}`);
+      expect(textsIn(pill)).toEqual([text, '9,999']);
+      expect(styleOf(pill.parent as Host).width).toBe(width);
+    });
+    expect(styleOf(screen.getByTestId('grn-item-lines-heading-stock')).width).toBe(width);
+  });
+
+  it('grows the column with larger text', async () => {
+    mockFontScale = 1.3;
+    serve(stocks(12345));
+    await draw();
+
+    expect(styleOf(linePill('s0').parent as Host).width).toBe(stockColumn(['9,999', '12,345'], 1.3));
+  });
+
+  it('sizes the column for Gujarati digits, in the same small pill', async () => {
+    setLanguage('gu');
+    serve(stocks(400));
+    await draw();
+
+    const pill = linePill('s0', '૯,૯૯૯');
+    expect(textsIn(pill)).toEqual(['૪૦૦', '૯,૯૯૯']);
+    // Gujarati takes a taller line (21) at the same size.
+    expect(styleOf(pillTexts(pill)[0])).toMatchObject({ ...SMALL_TEXT, lineHeight: 21 });
+    expect(styleOf(pill.parent as Host).width).toBe(stockColumn(['૯,૯૯૯', '૪૦૦']));
+  });
+
+  it.each([
+    ['the ordinary list', false],
+    ['step 3 of the one-line view', true],
+  ])('leaves the GRN card\'s pill at 17/22 with 8 at the sides: %s', async (_name, steps) => {
+    if (!steps) mockFilters = byNumber();
+    await draw();
+    if (steps) {
+      await tapStep();
+      await tapStep();
+    }
+
+    const pill = within(screen.getByTestId('grn-card-stock-g1', hidden)).getByText('9,999', hidden).parent as Host;
+    expect(styleOf(pill)).toMatchObject({ paddingHorizontal: 8, paddingVertical: 2 });
+    expect(pillTexts(pill)).toHaveLength(2);
+    for (const text of pillTexts(pill)) expect(styleOf(text)).toMatchObject({ fontSize: 17, lineHeight: 22, fontWeight: '600' });
+  });
+
+  /** Where the item's name starts inside an open line, taken from the row as drawn: padding, GRN column, gap. */
+  const nameStart = (lot: string) => {
+    const row = screen.getByTestId(`grn-item-line-toggle-${lot}`, hidden);
+    const rowStyle = styleOf(row);
+    const column = styleOf(row.children[0] as Host);
+    return (rowStyle.paddingHorizontal as number) + (column.width as number) + (rowStyle.gap as number);
+  };
+  const detailsStart = (lot: string) => styleOf(screen.getByTestId(`grn-item-line-sub-${lot}`, hidden)).paddingLeft as number;
+  const detailed = (gr_no: string) => [
+    line(1, 'a', 'Fictional Rice', { gr_no, packaging: 'Katta', rack: 'A-12', package_mark: 'SRT' }),
+    line(1, 'b', 'Fictional Potatoes', { gr_no, rack: 'B-3' }),
+    line(2, 'c', 'Fictional Wheat', { package_mark: 'Blue tie' }),
+  ];
+  /** Opens every item and returns where the details start, checked against where each line's name starts. */
+  const openedUnderNames = async () => {
+    await draw();
+    await tapStep();
+    const starts = ['a', 'b', 'c'].map(detailsStart);
+    // The second item of a GRN has an empty GRN column, as wide as the first's.
+    expect(starts).toEqual(['a', 'b', 'c'].map(nameStart));
+    expect(new Set(starts).size).toBe(1);
+    return starts[0];
+  };
+
+  it('starts the details of every item under the item name, following a longer GRN number and larger text', async () => {
+    serve(detailed('0161'));
+    const short = await openedUnderNames();
+    await screen.unmount();
+
+    serve(detailed('16100000'));
+    expect(await openedUnderNames()).toBeGreaterThan(short);
+    await screen.unmount();
+
+    mockFontScale = 1.3;
+    serve(detailed('0161'));
+    expect(await openedUnderNames()).toBeGreaterThan(short);
+  });
+
+  it.each([[1.5], [2]])('has no indent at font scale %s, where the GRN number has its own line', async (scale) => {
+    mockFontScale = scale;
+    serve(detailed('0161'));
+    await draw();
+    await tapStep();
+
+    // 7: the open box's own side padding, the same as the row's.
+    expect(['a', 'b', 'c'].map(detailsStart)).toEqual([7, 7, 7]);
+    expect(styleOf(screen.getByTestId('grn-item-line-toggle-a', hidden)).paddingHorizontal).toBe(7);
+  });
+
+  it('leaves the open card\'s details at the box\'s own side padding', async () => {
+    serve(detailed('0161'));
+    await draw();
+    await tapStep();
+    await tapStep();
+    await userEvent.press(screen.getByTestId('grn-detail-toggle-a'));
+
+    expect(styleOf(screen.getByTestId('grn-detail-sub-a', hidden)).paddingLeft).toBe(7);
   });
 });
