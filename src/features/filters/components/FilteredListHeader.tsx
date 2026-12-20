@@ -80,7 +80,7 @@ export interface FilteredListHeaderProps {
   scrollAway?: HeaderScrollAway;
   /** Names to choose under the search field while typing (WH-652): only the GRN list passes it. */
   searchSuggestions?: SearchSuggestionsBinding;
-  /** The list searches when the search is entered, not while typing (ListSearchField `searchOnEnter`): the GRN and dispatch lists. */
+  /** The list searches when the search is entered, not while typing (ListSearchField `searchOnEnter`): the GRN, dispatch and invoice lists. */
   searchOnEnter?: boolean;
   /** A name just added in the search, whose pill is brought into view (WH-663): only the GRN list. */
   revealPill?: RevealPill | null;

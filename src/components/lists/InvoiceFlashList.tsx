@@ -40,7 +40,8 @@ import {
 } from './types';
 
 // Services
-import { getAssignedCustomerInvoices, getInvoicesList, type Invoice } from '@/services/invoice-service';
+import { getAssignedCustomerInvoices, getInvoicesList, type Invoice, type InvoiceListResponse } from '@/services/invoice-service';
+import { backendHasFeature } from '@/config/backendFeatures';
 
 // Components
 import { MemoizedInvoiceItem } from '@/components/list-items';
@@ -67,6 +68,10 @@ import { usePaymentsVisible } from '@/features/payments/usePaymentsVisible';
 
 // Filters, search and sort
 import { INVOICE_FILTERS } from '@/features/filters/configs';
+import type { InvoiceListRequest } from '@/features/filters/configs/invoice';
+import { SearchSuggestions, SimilarNamesBlock } from '@/features/filters/components/SmartSearchNames';
+import { ListRowsHold } from '@/features/filters/components/ListRowsHold';
+import { answerWithCorrection, useSearchCover, useSmartSearch, type SmartAnswer } from '@/features/filters/useSmartSearch';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
@@ -97,6 +102,11 @@ export interface InvoiceFlashListProps {
   onItemPress?: (invoice: Invoice) => void;
 }
 
+
+/** The request as the rows on screen answer it: with the corrected search when they are a one clear match (WH-671). */
+function shownSearchOf(shown: SmartAnswer | null, asked: InvoiceListRequest, askedKey: string): InvoiceListRequest {
+  return shown?.correction && shown.requestKey === askedKey ? { ...asked, p_search: shown.correction.correctedSearch } : asked;
+}
 
 // ============================================================================
 // SECTION HEADER COMPONENT (Memoized)
@@ -163,7 +173,18 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   const filters = useListFilters(INVOICE_FILTERS);
   const { request, sort } = filters;
   const sortedByDate = sort?.field === 'inv_date';
-  const words = useMemo(() => searchWords(readSearch(INVOICE_FILTERS, filters.values).text), [filters.values]);
+  const isOffline = useIsOffline();
+  // The smart search, as on the GRN list (WH-671), with customer names only. A server that cannot give only those
+  // searches as before: while typing, with no names.
+  const smartOn = backendHasFeature('searchNamesByKind');
+  const smartSearch = useSmartSearch(filters, { isOffline, kind: 'customer' });
+  const { suggestions, loadLocalNames, loadNames, pickName, revealPill, smart, shownSmart, showSmartAnswer, correctionLine, setAnsweredRequest } = smartSearch;
+  const correctedSearch = smart?.correction?.correctedSearch;
+  // A corrected search is bold as the server sent it.
+  const words = useMemo(
+    () => searchWords(correctedSearch ?? readSearch(INVOICE_FILTERS, filters.values).text),
+    [filters.values, correctedSearch]
+  );
 
   // List state
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -178,9 +199,9 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   const [refreshError, setRefreshError] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [loadedAt, setLoadedAt] = useState(() => Date.now());
-  const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  // The room comes back as the keyboard starts to go, so rows do not move once they are seen (WH-662, WH-671).
+  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift({ releaseOnWillHide: true });
   /** The request the rows on screen answer, so a failed refresh of it keeps them and a failed new filter does not. */
   const shownRequest = useRef<string | null>(null);
 
@@ -213,10 +234,12 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
       setInvoices([]);
       setHasMore(false);
       shownRequest.current = null;
+      showSmartAnswer(null);
       setRefreshError(false);
       setLoadError(true);
+      setAnsweredRequest(requestKey);
     }
-  }, []);
+  }, [showSmartAnswer, setAnsweredRequest]);
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
   const fetchInvoices = useCallback(async (offset = 0, append = false, fresh = false) => {
@@ -235,13 +258,29 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
       if (append) setIsLoadingMore(true);
       else setIsLoading(true);
 
-      const params = { ...request, p_limit: 20, p_offset: offset };
       // The all-customers list is for warehouse roles; customer accounts read
       // their assigned customers' invoices.
-      const result = isWarehouseRole
-        ? await getInvoicesList(params)
-        : await getAssignedCustomerInvoices(assignedCustomerIds, { ...params, customerNames: assignedCustomerNames, p_fresh: fresh });
-      if (!isMountedRef.current || requestId !== latestRequest.current) return;
+      const load = (asked: InvoiceListRequest): Promise<InvoiceListResponse> => {
+        const params = { ...asked, p_limit: 20, p_offset: offset };
+        return isWarehouseRole
+          ? getInvoicesList(params)
+          : getAssignedCustomerInvoices(assignedCustomerIds, { ...params, customerNames: assignedCustomerNames, p_fresh: fresh });
+      };
+      // The exact search, then close names when it found nothing (WH-671, as on the GRN list). Loading stays on until
+      // this is known, so "no match" never flashes first. More rows of a corrected search come from the corrected search.
+      const answer = await answerWithCorrection({
+        kind: 'customer',
+        searched: append ? undefined : request.p_search,
+        requestKey,
+        exact: () => load(append ? shownSearchOf(shownSmart.current, request, requestKey) : request),
+        foundNothing: found => Boolean(found.success && found.data && (found.data.invoices ?? []).length === 0),
+        corrected: search => load({ ...request, p_search: search }),
+        hasRows: found => Boolean(found.success && found.data && (found.data.invoices ?? []).length > 0),
+        chosen: { customers: request.p_customer_ids },
+        current: () => isMountedRef.current && requestId === latestRequest.current,
+      });
+      if (!answer) return;
+      const { result, smartAnswer } = answer;
 
       if (!result.success || !result.data) throw new Error(result.message || 'Failed to load invoices');
       const page = result.data.invoices ?? [];
@@ -252,11 +291,13 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
         });
       } else {
         setInvoices(page);
+        showSmartAnswer(smartAnswer);
         setLoadError(false);
         setRefreshError(false);
         setLoadMoreFailed(false);
         setLoadedAt(Date.now());
         shownRequest.current = requestKey;
+        setAnsweredRequest(requestKey);
         listRef.current?.scrollToOffset({ offset: 0, animated: false });
       }
       setHasMore(result.data.pagination.has_more);
@@ -273,7 +314,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
         setIsLoadingMore(false);
       }
     }
-  }, [request, isWarehouseRole, assignedCustomerIds, assignedCustomerNames, noLinkedCustomer, showLoadFailure]);
+  }, [request, isWarehouseRole, assignedCustomerIds, assignedCustomerNames, noLinkedCustomer, showLoadFailure, shownSmart, showSmartAnswer, setAnsweredRequest]);
 
   // One owner for loading the first page. The newest request is kept in a ref so the
   // focus callback below never changes identity: expo-router reruns a focus effect
@@ -476,10 +517,17 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   }, [isLoadingMore, loadMoreFailed, handleLoadMore, styles, t]);
 
   // Sorted by anything but date there are no headings: the offline line is then the top of the list.
-  const listHeader = useMemo(
-    () => (!sortedByDate && offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="invoice-last-updated" /> : null),
-    [sortedByDate, offlineUpdatedAt]
-  );
+  // Above the headings, one clear match of a misspelled search (WH-671, GRN design 4.1).
+  const listHeader = useMemo(() => {
+    const updated = !sortedByDate ? offlineUpdatedAt : undefined;
+    if (updated === undefined && !correctionLine) return null;
+    return (
+      <>
+        {updated !== undefined ? <LastUpdatedLine at={updated} top withDate testID="invoice-last-updated" /> : null}
+        {correctionLine ? <Text style={styles.searchNote} testID="invoice-smart-search-line">{correctionLine}</Text> : null}
+      </>
+    );
+  }, [sortedByDate, offlineUpdatedAt, correctionLine, styles]);
 
   // ============================================================================
   // RENDER
@@ -489,6 +537,15 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
   const showsRows = !showsSkeleton && invoices.length > 0;
   const showsLoadError = !showsSkeleton && invoices.length === 0 && loadError;
   useReloadWhenVerified(showsLoadError, handleRefresh);
+  // The rows are covered while they are not the answer to a search, greyed while a filter or sort loads, and held until
+  // the list has placed those of newly chosen names (WH-671, GRN design 2.3, 2.5).
+  const requestKey = JSON.stringify(request);
+  const { outdated, searchPending, settling, showSettledRows } = useSearchCover(smartSearch, {
+    requestKey,
+    hasSearchText: filters.search.trim() !== '',
+    showsRows,
+    chosenNames: JSON.stringify(request.p_customer_ids ?? []),
+  });
   // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
 
@@ -519,6 +576,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
           // Re-sorted lists must not stay anchored on the row that was on top before.
           maintainVisibleContentPosition={{ disabled: true }}
           renderItem={renderItem}
+          onCommitLayoutEffect={showSettledRows}
           keyExtractor={keyExtractor}
           getItemType={getItemType}
           extraData={{ canPrint, handlePrint, handleInvoicePress, words, offlineUpdatedAt }}
@@ -552,6 +610,10 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
         onRetry={handleRefresh}
       />
     );
+  } else if (smart?.similar && smart.similar.length > 0 && smart.requestKey === requestKey && filters.search.trim()) {
+    // Several close names: offered to tap in place of the centred "no match" (WH-671, GRN design 4.2).
+    const search = filters.search.trim();
+    content = <SimilarNamesBlock list="invoice" search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
   } else {
     content = (
       <ListEmptyState
@@ -584,11 +646,24 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
             loading={isLoading}
             onRefresh={handleRefresh}
             scrollAway={scrollAway}
+            searchSuggestions={smartOn ? suggestions.binding : undefined}
+            searchOnEnter={smartOn}
+            revealPill={revealPill}
           />
         }
         between={between}
       />
-      {content}
+      {/* The rows are cleared while they are not the search result, greyed while a new filter or sort loads (WH-671). */}
+      <ListRowsHold
+        list="invoice"
+        channel={suggestions}
+        greyed={smartOn && showsRows && !searchPending && (outdated || settling === 'greyed')}
+        pendingSearch={smartOn && (searchPending || settling === 'covered') ? requestKey : null}
+        placeholder={<ListSkeleton count={5} metricsCount={1} showAvatar={false} />}
+        top={scrollAway.inset}
+      >
+        {content}
+      </ListRowsHold>
 
       {/* Print dialog; its jobs sheet is among the overlays */}
       <PrintRangeDialog
@@ -604,6 +679,9 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
           printJobsSheetRef.current?.open();
         }}
       />
+
+      {/* Names to choose under the search field while typing (WH-671), over the filter bar and the list. */}
+      {smartOn ? <SearchSuggestions list="invoice" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} /> : null}
     </SheetScreen>
   );
 };
@@ -618,6 +696,13 @@ const makeStyles = (t: ThemeTokens) => ({
     backgroundColor: t.background.base,
   },
   listHold: { flex: 1 },
+  // One clear match of a misspelled search (GRN design 4.1): footnote, text.secondary, left, at the sides of the headings.
+  searchNote: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: layout.marginCompact,
+    paddingBottom: space.xs,
+  },
   listContent: {
     paddingTop: space.sm,
     // Room for the floating create button on the tab screen

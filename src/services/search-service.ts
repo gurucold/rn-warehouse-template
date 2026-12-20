@@ -81,6 +81,12 @@ export interface GrnSearchName {
   tier?: 'all_words' | 'last_word' | 'similar';
 }
 
+/** Left out: customers and items. 'customer': customer names only (the Invoices search, WH-671). */
+export type SearchNameKind = 'customer';
+
+/** False for a server too old for what is asked: no smart search, or none that can give customers only. */
+const hasNameLookup = (kind: SearchNameKind | undefined): boolean => backendHasFeature(kind ? 'searchNamesByKind' : 'smartSearch');
+
 /** What `correct` mode answers. `typed` is the corrected word or words only; `correctedSearch` is the whole search as sent. */
 export type GrnSearchCorrection =
   | { outcome: 'none' }
@@ -102,6 +108,7 @@ export interface SuggestOptions {
   offline?: boolean;
   /** Filled in with the parts' durations when given. */
   timing?: GrnLookupTiming;
+  kind?: SearchNameKind;
 }
 
 /** `utils.success_response` wraps the answer in `{ success, data }`; an answer without the wrapper is read as it is. */
@@ -245,12 +252,12 @@ class SearchService {
    * the exact search answered with no GRNs, only online and of a server that has it. Never throws: offline, an older
    * server, a failure or a refusal all answer `none`, and the list shows today's "no match".
    */
-  async correctGrnSearch(search: string): Promise<GrnSearchCorrection> {
-    if (!backendHasFeature('smartSearch') || !HAS_LETTER.test(search)) return NO_CORRECTION;
+  async correctGrnSearch(search: string, kind?: SearchNameKind): Promise<GrnSearchCorrection> {
+    if (!hasNameLookup(kind) || !HAS_LETTER.test(search)) return NO_CORRECTION;
     if (await phoneIsOffline()) return NO_CORRECTION;
     try {
       const client = await getAuthenticatedClient();
-      const answer = await client.rpc('search_grn_names', { p_search: search, p_mode: 'correct', p_limit: SIMILAR_LIMIT });
+      const answer = await client.rpc('search_grn_names', { p_search: search, p_mode: 'correct', p_limit: SIMILAR_LIMIT, ...(kind ? { p_kind: kind } : {}) });
       if (answer.error) throw answer.error;
       const correction = grnCorrection(unwrapData(answer.data));
       log.debug('correctGrnSearch', { outcome: correction.outcome, names: correction.outcome === 'none' ? 0 : correction.names.length });
@@ -266,9 +273,13 @@ class SearchService {
    * server is then asked for close names); null when there is no usable copy, and every name is the server's. Never
    * throws: a copy that cannot be read is null.
    */
-  async suggestGrnNamesFromCopy(search: string, exclude: { customerIds: string[]; itemIds: string[] }): Promise<GrnSearchName[] | null> {
-    if (!backendHasFeature('smartSearch') || search.trim().length < 2 || HAS_DIGIT.test(search)) return null;
-    const copy = await readVia('stage1', forCustomerAccounts(q => readGrnNames(q, search, exclude, SIMILAR_LIMIT)));
+  async suggestGrnNamesFromCopy(
+    search: string,
+    exclude: { customerIds: string[]; itemIds: string[] },
+    kind?: SearchNameKind
+  ): Promise<GrnSearchName[] | null> {
+    if (!hasNameLookup(kind) || search.trim().length < 2 || HAS_DIGIT.test(search)) return null;
+    const copy = await readVia('stage1', forCustomerAccounts(q => readGrnNames(q, search, exclude, SIMILAR_LIMIT, kind)));
     return copy ? copy.value : null;
   }
 
@@ -282,7 +293,7 @@ class SearchService {
     exclude: { customerIds: string[]; itemIds: string[] },
     options: SuggestOptions = {}
   ): Promise<GrnSearchName[]> {
-    if (!backendHasFeature('smartSearch') || search.trim().length < 2 || HAS_DIGIT.test(search)) return [];
+    if (!hasNameLookup(options.kind) || search.trim().length < 2 || HAS_DIGIT.test(search)) return [];
     // A screen that follows the connection says so; asked here only when it does not.
     if (options.offline ?? (await phoneIsOffline())) return [];
     const timing = options.timing;
@@ -299,6 +310,7 @@ class SearchService {
         p_limit: SIMILAR_LIMIT,
         p_exclude_customer_ids: exclude.customerIds.length > 0 ? exclude.customerIds : null,
         p_exclude_item_ids: exclude.itemIds.length > 0 ? exclude.itemIds : null,
+        ...(options.kind ? { p_kind: options.kind } : {}),
       });
       if (timing) timing.callMs = Date.now() - started;
       if (answer.error) throw answer.error;

@@ -97,6 +97,8 @@ export const INTRODUCED_BY_MIGRATION = {
   similarCustomerNames: 281,
   /** `search_grn_names`: close names when the GRN list's search finds nothing, and the names offered while typing (WH-652; topic "smart_search"). */
   smartSearch: 283,
+  /** `p_kind` on `search_grn_names`: customer names only, for the Invoices search (WH-671; topic "search_names_by_kind"). */
+  searchNamesByKind: 285,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

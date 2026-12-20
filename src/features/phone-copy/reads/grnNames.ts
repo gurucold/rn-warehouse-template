@@ -1,7 +1,7 @@
 /**
  * The names under the GRN list's search field, from the phone copy (WH-659, design smart-search-grn-list.md 2.4): the
  * first tier of `search_grn_names` in `suggest` mode (backend topic "smart_search"), the names that hold every typed
- * word, with its access, order and share of each kind. Nothing is compared for closeness here (owner, WH-647): a text no
+ * word, with its access, order and share of each kind (`kind` 'customer': customer names only). Nothing is compared for closeness here (owner, WH-647): a text no
  * name holds answers [], and the server is asked.
  */
 import type { GrnSearchName } from '@/services/search-service';
@@ -32,7 +32,7 @@ interface Match {
 
 const wordsOf = (text: string): string[] => text.split(/\s+/).filter(word => word !== '');
 
-export async function readGrnNames(q: CopyReader, search: string, exclude: GrnNamesExclude, limit: number): Promise<GrnSearchName[]> {
+export async function readGrnNames(q: CopyReader, search: string, exclude: GrnNamesExclude, limit: number, kind?: 'customer'): Promise<GrnSearchName[]> {
   const typed = wordsOf(search).map(raw => ({ raw, form: similarNameForm(raw) })).filter(word => word.form !== '');
   const text = typed.map(word => word.form).join(' ');
   // As the server: nothing for a text over the limits, with a digit, or under two letters.
@@ -44,7 +44,8 @@ export async function readGrnNames(q: CopyReader, search: string, exclude: GrnNa
   const customers = await q.all<NameRecord>(
     "SELECT id, name, json_extract(row, '$.city') AS detail FROM customers WHERE active = 1 AND deleted_at IS NULL"
   );
-  const items = await q.all<NameRecord>(
+  // Customers only (the Invoices search, WH-671): no item is read.
+  const items = kind === 'customer' ? [] : await q.all<NameRecord>(
     `SELECT id, name, json_extract(row, '$.packaging') AS detail FROM items
       WHERE active = 1 AND json_extract(row, '$.deleted_at') IS NULL${
         own

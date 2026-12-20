@@ -1,5 +1,5 @@
 /**
- * A list's smart search on the phone's side (WH-652 on the GRN list, WH-671 on Dispatches; design
+ * A list's smart search on the phone's side (WH-652 on the GRN list, WH-671 on Dispatches and Invoices; design
  * product/design/smart-search-grn-list.md, smart-search-dispatches-invoices.md): what a name the server offered puts in a
  * filter, what it takes out of the search, and the texts that name the list. The phone never compares names itself.
  */
@@ -8,8 +8,8 @@ import type { GrnSearchName } from '@/services/search-service';
 import { itemWithPackaging } from '@/utils/packagingWord';
 import { SEARCH_KEY, SEARCH_LITERAL_KEY, type FilterValues, type PickedOption } from './types';
 
-/** The lists with the smart search. Each has a Customer filter `customers` and an Item filter `items`. */
-export type SmartSearchList = 'grn' | 'dispatch';
+/** The lists with the smart search. Each has a Customer filter `customers`; all but Invoices an Item filter `items`. */
+export type SmartSearchList = 'grn' | 'dispatch' | 'invoice';
 
 /** The texts that name the list (design smart-search-dispatches-invoices.md, section 4); all others are shared. */
 const LIST_TEXTS: Record<SmartSearchList, Record<'similarAnnounced' | 'nameHint' | 'pressSearch' | 'noMatch', TranslationKey>> = {
@@ -24,6 +24,12 @@ const LIST_TEXTS: Record<SmartSearchList, Record<'similarAnnounced' | 'nameHint'
     nameHint: 'filters.search.smart.dispatch.nameHint',
     pressSearch: 'filters.search.smart.dispatch.pressSearch',
     noMatch: 'filters.empty.noMatchSearch.dispatch',
+  },
+  invoice: {
+    similarAnnounced: 'filters.search.smart.invoice.similarAnnounced',
+    nameHint: 'filters.search.smart.invoice.nameHint',
+    pressSearch: 'filters.search.smart.invoice.pressSearch',
+    noMatch: 'filters.empty.noMatchSearch.invoice',
   },
 };
 

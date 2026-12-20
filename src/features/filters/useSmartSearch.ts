@@ -1,5 +1,5 @@
 /**
- * A list's smart search, the parts every list with it shares (WH-652 on the GRN list, WH-671 on Dispatches; design
+ * A list's smart search, the parts every list with it shares (WH-652 on the GRN list, WH-671 on Dispatches and Invoices; design
  * product/design/smart-search-grn-list.md and smart-search-dispatches-invoices.md):
  *
  * - `useSmartSearch`: the names while typing (2.1, 2.4), a tapped name added to its filter with its pill brought into
@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { t as translate } from '@/i18n';
-import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
+import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName, type SearchNameKind } from '@/services/search-service';
 import { createLogger } from '@/utils/logger';
 import type { RevealPill } from './components/FilterBar';
 import { useSearchSuggestionsChannel } from './components/SmartSearchNames';
@@ -40,8 +40,11 @@ export interface SmartAnswer {
 
 type ListFilters = ReturnType<typeof useListFilters>;
 
-/** The search parts of a list's screen; one per screen. The list's Customer and Item filters are `customers` and `items`. */
-export function useSmartSearch(filters: ListFilters, { isOffline }: { isOffline: boolean }) {
+/**
+ * The search parts of a list's screen; one per screen. The list's Customer and Item filters are `customers` and `items`.
+ * `kind` 'customer': the list has no Item filter and is offered customer names only (Invoices).
+ */
+export function useSmartSearch(filters: ListFilters, { isOffline, kind }: { isOffline: boolean; kind?: SearchNameKind }) {
   // The smart search's part in the rows on screen (WH-652); `shownSmart` is the same for loading more and re-reads.
   const [smart, setSmart] = useState<SmartAnswer | null>(null);
   const shownSmart = useRef<SmartAnswer | null>(null);
@@ -56,18 +59,20 @@ export function useSmartSearch(filters: ListFilters, { isOffline }: { isOffline:
   // its filter is not offered. What is typed goes to the dropdown alone: a letter does not draw the screen again. The
   // connection is the one the screen follows, not asked of the phone at every letter.
   const loadLocalNames = useCallback(
-    (text: string) =>
-      searchService.suggestGrnNamesFromCopy(text, { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) }),
-    [filterValues]
+    (text: string) => {
+      const exclude = { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) };
+      return kind ? searchService.suggestGrnNamesFromCopy(text, exclude, kind) : searchService.suggestGrnNamesFromCopy(text, exclude);
+    },
+    [filterValues, kind]
   );
   const loadNames = useCallback(
     (text: string, timing: GrnLookupTiming) =>
       searchService.suggestGrnNames(
         text,
         { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) },
-        { offline: isOffline, timing }
+        { offline: isOffline, timing, ...(kind ? { kind } : {}) }
       ),
-    [filterValues, isOffline]
+    [filterValues, isOffline, kind]
   );
   const suggestions = useSearchSuggestionsChannel();
   /** The request the rows on screen (or the state in their place) answer, for the draw (WH-652, 2.3). */
@@ -183,6 +188,8 @@ export interface CorrectionAsk<R> {
   chosen: { customers?: readonly string[]; items?: readonly string[] };
   /** False once a newer request was asked: its answer is dropped. */
   current: () => boolean;
+  /** Close names of this kind only (Invoices: customers). */
+  kind?: SearchNameKind;
 }
 
 /**
@@ -192,15 +199,16 @@ export interface CorrectionAsk<R> {
  * a newer request was asked meanwhile.
  */
 export async function answerWithCorrection<R>(ask: CorrectionAsk<R>): Promise<{ result: R; smartAnswer: SmartAnswer | null } | null> {
-  const { searched, requestKey } = ask;
+  const { searched, requestKey, kind } = ask;
+  const correct = (text: string) => (kind ? searchService.correctGrnSearch(text, kind) : searchService.correctGrnSearch(text));
   const startedAt = Date.now();
-  const correctionBeside = searched && !HAS_DIGIT.test(searched) ? searchService.correctGrnSearch(searched) : null;
+  const correctionBeside = searched && !HAS_DIGIT.test(searched) ? correct(searched) : null;
   let result = await ask.exact();
   if (!ask.current()) return null;
   const exactMs = Date.now() - startedAt;
   let smartAnswer: SmartAnswer | null = null;
   if (searched && ask.foundNothing(result)) {
-    const correction = await (correctionBeside ?? searchService.correctGrnSearch(searched));
+    const correction = await (correctionBeside ?? correct(searched));
     if (!ask.current()) return null;
     // Development builds: durations and counts only, never the text.
     if (__DEV__) logger.debug('search timing', { exactMs, correctionMs: Date.now() - startedAt, beside: correctionBeside !== null, outcome: correction.outcome });
