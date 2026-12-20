@@ -19,7 +19,7 @@
 
 import { createLogger } from '@/utils/logger';
 import React, { useState, useEffect, useCallback, useLayoutEffect, useRef, useMemo } from 'react';
-import { View, Text, RefreshControl } from 'react-native';
+import { View, Text, RefreshControl, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { ActivityIndicator } from 'react-native-paper';
@@ -56,6 +56,7 @@ import { MemoizedDispatchItem } from '@/components/list-items';
 import { ItemLinesSkeleton } from '@/components/table/ItemLines';
 import { useTableLayout } from '@/components/common/DetailTable';
 import { DispatchItemLines, DispatchItemLinesHeading, dispatchLinesFit } from './DispatchItemLines';
+import { HeldDayHeading, useHeldDayTrack } from './HeldDayHeading';
 import { openGrnAtDispatch } from '@/navigation/openGrnAtDispatch';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ErrorStateView } from '@/components/ErrorBoundary';
@@ -142,6 +143,8 @@ interface OpenState {
   flipped: ReadonlySet<string>;
 }
 const isOpen = (open: OpenState, dispatchId: string) => (open.step === 'cards') !== open.flipped.has(dispatchId);
+/** No day heading is held. */
+const NO_DAYS: readonly number[] = [];
 
 /** The request as the rows on screen answer it: with the corrected search when they are a one clear match (WH-671). */
 /** The search and the chosen customers and items of a request, as `toRequest` put them in its `p_filters`. */
@@ -523,6 +526,18 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     return flattenSections(sections, (dispatch) => dispatch.dispatch_id || dispatch.id);
   }, [dispatches, sortedByNumber]);
 
+  // The one-line view sorted by date holds the heading of the day at the top under the header (WH-673, section 21);
+  // not the cards, and sorted by number there are no headings.
+  const dayIndices = useMemo((): readonly number[] => {
+    if (!linesShown || sortedByNumber) return NO_DAYS;
+    const indices: number[] = [];
+    flattenedData.forEach((item, index) => {
+      if (item.type === 'header') indices.push(index);
+    });
+    return indices;
+  }, [flattenedData, linesShown, sortedByNumber]);
+  const dayTrack = useHeldDayTrack(listRef, dayIndices);
+
   // Print: the same dialog as the GRN list. A job sent is a short confirmation; a failure is thrown, so the dialog stays open
   // and shows it; an unconfirmed job closes the dialog with a dialog of its own (never sent again on a guess).
   const [showPrintDialog, setShowPrintDialog] = useState(false);
@@ -674,6 +689,28 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441), not during a
   // pull to refresh (as on the GRN list).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
+  const { onScroll: scrollAwayOnScroll } = scrollAway;
+  const { onScroll: dayTrackOnScroll, measure: measureDays } = dayTrack;
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollAwayOnScroll(event);
+      dayTrackOnScroll(event);
+    },
+    [scrollAwayOnScroll, dayTrackOnScroll]
+  );
+  const handleLayoutCommitted = useCallback(() => {
+    showSettledRows();
+    measureDays();
+  }, [showSettledRows, measureDays]);
+  // The held day heading goes with the rows: not while they are covered (WH-673, section 21, point 7).
+  const rowsCovered = searchPending || namesCover !== null || settling === 'covered';
+  const renderHeldDay = useCallback(
+    (day: number) => {
+      const item = flattenedData[dayIndices[day] ?? -1];
+      return item?.type === 'header' ? <SectionHeader title={item.title} count={item.count} showCount={showDayCount} /> : null;
+    },
+    [flattenedData, dayIndices, showDayCount]
+  );
 
   // The header, search field and filter bar are shown in every state, so a
   // search or filter can always be changed or cleared.
@@ -733,13 +770,13 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           // Re-sorted lists must not stay anchored on the row that was on top before.
           maintainVisibleContentPosition={{ disabled: true }}
           renderItem={renderItem}
-          onCommitLayoutEffect={showSettledRows}
+          onCommitLayoutEffect={handleLayoutCommitted}
           keyExtractor={keyExtractor}
           getItemType={itemTypeOf}
           extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesFit, showCustomerNames }}
           // While the header lies over the cards they start that much lower inside, so none moves.
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
-          onScroll={scrollAway.onScroll}
+          onScroll={handleScroll}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
@@ -756,6 +793,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           ListFooterComponent={ListFooter}
           showsVerticalScrollIndicator={false}
         />
+        {dayIndices.length > 0 && !rowsCovered ? <HeldDayHeading track={dayTrack} scrollAway={scrollAway} renderHeading={renderHeldDay} /> : null}
       </View>
     );
   } else if (showsLoadError) {
