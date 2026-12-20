@@ -1,23 +1,27 @@
 /**
  * The Dispatches list's one-line view (WH-673, design `dispatch-list-one-line.md`): for a customer account, and for a
- * warehouse role while the Customer filter holds a customer. One line per item, Dispatch | Item | GRN | Kg each |
+ * warehouse role while the Customer filter holds a customer. One line per item, Dispatch | Item | GRN/Received | Kg each |
  * Quantity, drawn from the GRN list's line parts (`components/table/ItemLines`). A line shows only what the dispatch
  * card shows the same caller: its open section is the card's (`LineDetails`, the button to the GRN where it may be opened).
  */
 
 import React, { memo } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, makeItemLineStyles, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
 import { crowded, makeTableStyles, nb, numberColumnWidth, rowWidth, type TableLayout } from '@/components/common/DetailTable';
 import {
+  dashReceivedText,
+  DISPATCH_LINES_FIRST_COLUMN,
   dispatchLineRowId,
+  GrnLineText,
   grnToOpen,
   kgEachOf,
   kgText,
   lineLabel,
   lineOpens,
+  receivedText,
   type ViewLineGrn,
 } from '@/components/list-items/MemoizedDispatchItem';
 import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
@@ -28,12 +32,20 @@ import { useThemedStyles } from '@/hooks/useTheme';
 import { formatIdentifier, t as translate } from '@/i18n';
 import { formatNumber, formatWeightEach } from '@/utils/formatters';
 import { packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { iconSize, layout, space } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+
+/** The item column keeps this share of the width it would have beside a bare GRN number (owner, 2026-12-20). */
+const ITEM_SHARE = 0.6;
 
 /** The widths and the stacking of the columns: the same for every dispatch in view, so they line up. */
 export interface DispatchLinesFit {
   numberWidth: number;
-  grnWidth: number;
+  /** The three parts of GRN/Received, so the dashes line up down the list. */
+  grnParts: { prefix: number; dash: number; received: number };
+  /** The item column's width; none while GRN/Received is under the item, which then takes the rest of the row. */
+  itemWidth?: number;
+  /** The room shared out before the quantity; GRN/Received takes the rest of the row. */
+  qtySpace: number;
   kgWidth: number;
   qtyWidth: number;
   /** From font scale 1.5 the dispatch number has a line of its own above the item. */
@@ -48,34 +60,79 @@ export interface DispatchLinesFit {
 
 /** The dispatch column's text: the number, 0-9, or a dash for a dispatch with none. */
 const numberText = (dispNo: string | null | undefined) => (dispNo?.trim() ? formatIdentifier(dispNo) : '—');
-/** The GRN column's text: the number the bags came from, 0-9, or a dash. */
-const grnText = (grNo: string | null | undefined) => (grNo?.trim() ? formatIdentifier(grNo) : '—');
+/** The line with a dash for a missing GRN number, as its GRN column shows it. */
+const withGrnNumber = <T extends { gr_no?: string | null }>(item: T) => ({ ...item, gr_no: item.gr_no?.trim() ? item.gr_no : '—' });
 
 /**
- * The columns sized as the GRN list's one-line view sizes its own, over every dispatch in view. When they would crowd
- * the item (or from font scale 1.5) Kg each goes under it first, then the GRN; the quantity stays last.
+ * The columns over every dispatch in view. The item is 40 % narrower than it would be beside a bare GRN number, and
+ * gives more to GRN/Received down to the card's floor (`DISPATCH_LINES_FIRST_COLUMN`). Past that (or from font scale
+ * 1.5) Kg each goes under the item first, then GRN/Received; the quantity stays last.
  */
 export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispatch[]): DispatchLinesFit {
   const items = dispatches.flatMap(dispatch => dispatch.items ?? []);
   const numberAbove = screen.stacked;
   // The number and a searched GRN are bold: both are estimated so, and a figure is never cut.
   const numberWidth = Math.max(numberColumnWidth(screen, 0, [], dispatches.map(dispatch => numberText(dispatch.disp_no))), iconSize.lg);
-  const grnWidth = Math.max(numberColumnWidth(screen, 0, [], items.map(item => grnText(item.gr_no))), iconSize.lg);
+  const numbered = items.map(withGrnNumber);
+  // A GRN number that is a link or holds a searched word is drawn heavier.
+  const prefix = numberColumnWidth(screen, 0, [], numbered.map(item => item.gr_no));
+  const dash = numberColumnWidth(screen, 0, ['-']);
+  const received = numberColumnWidth(screen, 0, items.map(receivedText));
+  const grnWidth = Math.max(prefix + (items.some(item => receivedText(item)) ? space.xs + dash + space.xs + received : 0), iconSize.lg);
   const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
   const qtyWidth = Math.max(numberColumnWidth(screen, 0, [], items.map(item => formatNumber(item.disp_qty))), iconSize.lg);
   const row = rowWidth(screen);
   const lead = numberAbove ? [] : [numberWidth + space.xs];
-  const kgUnder = screen.stacked || crowded(row, [...lead, grnWidth + space.xs, kgWidth + space.xs, qtyWidth + space.xs], 0, screen.scale);
-  const grnUnder = kgUnder && crowded(row, [...lead, grnWidth + space.xs, qtyWidth + space.xs], 0, screen.scale);
+  const crowds = (columns: number[]) => crowded(row, columns, 0, screen.scale, DISPATCH_LINES_FIRST_COLUMN);
+  const kgUnder = screen.stacked || crowds([...lead, grnWidth + space.xs, kgWidth + space.xs, qtyWidth + space.xs]);
+  const grnUnder = kgUnder && crowds([...lead, grnWidth + space.xs, qtyWidth + space.xs]);
+  // What the item would get beside a GRN column of the given width.
+  const itemBeside = (grn: number) =>
+    [...lead, grn + space.xs, ...(kgUnder ? [] : [kgWidth + space.xs]), qtyWidth + space.xs].reduce((rest, width) => rest - width - space.sm, row);
+  let itemWidth: number | undefined;
+  let qtySpace = 0;
+  if (!grnUnder) {
+    const floor = Math.max(row * DISPATCH_LINES_FIRST_COLUMN.share, DISPATCH_LINES_FIRST_COLUMN.em * (typography.subhead.fontSize ?? 15) * screen.scale);
+    const room = itemBeside(grnWidth);
+    itemWidth = Math.floor(Math.min(Math.max(itemBeside(Math.max(prefix, iconSize.lg)) * ITEM_SHARE, floor), room));
+    qtySpace = Math.floor((room - itemWidth) / 2);
+  }
   const reservesChevron = items.some(item => lineOpens(item, true));
   const qtyLabel = packNounCapital(sharedPackaging(items.map(item => item.packaging)));
-  return { numberWidth, grnWidth, kgWidth, qtyWidth, numberAbove, kgUnder, grnUnder, reservesChevron, qtyLabel };
+  return { numberWidth, grnParts: { prefix, dash, received }, itemWidth, qtySpace, kgWidth, qtyWidth, numberAbove, kgUnder, grnUnder, reservesChevron, qtyLabel };
 }
 
-const makeStyles = () => ({
+const makeStyles = (t: ThemeTokens) => ({
   // The list has no side padding of its own (its cards keep theirs): the lines keep the cards' edge.
   inset: {
     marginHorizontal: layout.marginCompact,
+  },
+  grnColumn: {
+    flex: 1,
+    minWidth: 0,
+  },
+  // The whole column and the line's height, with the gaps beside it: no strip there opens the section instead.
+  grnLink: {
+    alignSelf: 'stretch' as const,
+    minHeight: touchTarget,
+    marginVertical: -space.sm,
+    marginHorizontal: -space.sm,
+    paddingHorizontal: space.sm,
+    justifyContent: 'center' as const,
+  },
+  /** A line with figures under its name: the number stays at its top. */
+  grnLinkTop: {
+    paddingTop: space.sm,
+    justifyContent: 'flex-start' as const,
+  },
+  grnLinkUnder: {
+    minHeight: touchTarget,
+    justifyContent: 'center' as const,
+  },
+  /** The dash and the received number beside a linked GRN number: not part of the link's look. */
+  received: {
+    color: t.text.secondary,
+    fontWeight: fontWeight.regular,
   },
 });
 
@@ -84,10 +141,10 @@ export const DispatchItemLinesHeading = memo<{ fit: DispatchLinesFit }>(({ fit }
   const styles = useThemedStyles(makeStyles);
   const columns: ItemLinesHeadingColumn[] = [
     ...(fit.numberAbove ? [] : [{ id: 'dispatch', icon: 'truck-fast-outline' as const, label: translate('common.dispatch'), width: fit.numberWidth + space.xs, lead: true }]),
-    { id: 'item', icon: 'package-variant-closed', label: translate('common.item'), width: 'grow' },
-    ...(fit.grnUnder ? [] : [{ id: 'grn', icon: 'receipt-text-outline' as const, label: translate('common.grn'), width: fit.grnWidth + space.xs }]),
+    { id: 'item', icon: 'package-variant-closed', label: translate('common.item'), width: fit.itemWidth ?? 'grow', lead: fit.itemWidth !== undefined },
+    ...(fit.grnUnder ? [] : [{ id: 'grn', icon: 'package-down' as const, label: translate('lists.card.colGrnReceived'), width: 'grow' as const }]),
     ...(fit.kgUnder ? [] : [{ id: 'kgEach', icon: 'weight-kilogram' as const, label: translate('lists.card.colKgEach'), width: fit.kgWidth + space.xs }]),
-    { id: 'qty', icon: 'package-up', label: fit.qtyLabel, width: fit.qtyWidth + space.xs },
+    { id: 'qty', icon: 'package-up', label: fit.qtyLabel, width: fit.qtyWidth + space.xs + fit.qtySpace },
   ];
   return (
     <View style={styles.inset}>
@@ -150,6 +207,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
         lead={numberLink}
         leadWidth={fit.numberWidth + space.xs}
         leadAbove={fit.numberAbove}
+        itemWidth={fit.itemWidth}
         name="—"
         words={words}
         nameWraps={false}
@@ -166,11 +224,13 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
         const toggle = () => onToggleLine(rowId);
         const grnId = grnToOpen(item);
         const openGrn = grnId ? () => onViewGRN(grnId, item.grn_item_id, dispatchId) : undefined;
+        const openGrnLabel = translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(item.gr_no ?? '') });
+        const grnRef = translate('lists.card.grnRef', { number: formatIdentifier(withGrnNumber(item).gr_no) });
         const owner = otherGoodsOwner(dispatch.customer_id, item.grn_customer_id, item.grn_customer_name);
         const weight = fit.kgUnder ? formatWeightEach(kgEachOf(item)) : null;
         const actions = [
           { name: 'openDispatch', label: openLabel },
-          openGrn ? { name: 'openGrn', label: translate('dispatch.details.table.openGrnAction', { number: formatIdentifier(item.gr_no ?? '') }) } : null,
+          openGrn ? { name: 'openGrn', label: openGrnLabel } : null,
           opens ? { name: 'toggleLine', label: translate(lineOpen ? 'common.showLess' : 'common.showMore') } : null,
         ].filter((action): action is { name: string; label: string } => action !== null);
         const runAction = (name: string) => {
@@ -181,7 +241,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
         return (
           <ItemLine
             key={rowId}
-            accessibilityLabel={[title, lineLabel(item, owner), index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null]
+            accessibilityLabel={[title, lineLabel(item, owner, true), index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null]
               .filter(Boolean)
               .join(', ')}
             actions={actions}
@@ -192,6 +252,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
             lead={index === 0 ? numberLink : null}
             leadWidth={fit.numberWidth + space.xs}
             leadAbove={fit.numberAbove}
+            itemWidth={fit.itemWidth}
             name={item.item_name ?? ''}
             words={words}
             nameWraps={fit.kgUnder}
@@ -201,25 +262,49 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
               <>
                 {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
                 {fit.grnUnder ? (
-                  <HighlightedText
-                    style={table.secondary}
-                    text={translate('lists.card.grnRef', { number: formatIdentifier(item.gr_no?.trim() ? item.gr_no : '—') })}
-                    words={words}
-                  />
+                  openGrn ? (
+                    <Pressable
+                      onPress={openGrn}
+                      style={({ pressed }) => [styles.grnLinkUnder, pressed && lineStyles.numberLinkPressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={openGrnLabel}
+                      testID={`dispatch-item-line-grn-${rowId}`}
+                    >
+                      <Text style={table.link}>
+                        <HighlightedText text={grnRef} words={words} />
+                        <Text style={styles.received}>{dashReceivedText(item)}</Text>
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Text style={table.secondary}>
+                      <HighlightedText text={grnRef} words={words} />
+                      {dashReceivedText(item)}
+                    </Text>
+                  )
                 ) : null}
               </>
             }
             columns={
               <>
-                {fit.grnUnder ? null : (
-                  <View style={{ width: fit.grnWidth + space.xs }}>
-                    <HighlightedText style={table.primary} text={grnText(item.gr_no)} words={words} numberOfLines={1} />
+                {fit.grnUnder ? null : openGrn ? (
+                  <Pressable
+                    onPress={openGrn}
+                    style={({ pressed }) => [styles.grnColumn, styles.grnLink, fit.kgUnder && styles.grnLinkTop, pressed && lineStyles.numberLinkPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={openGrnLabel}
+                    testID={`dispatch-item-line-grn-${rowId}`}
+                  >
+                    <GrnLineText item={withGrnNumber(item)} words={words} parts={fit.grnParts} link />
+                  </Pressable>
+                ) : (
+                  <View style={styles.grnColumn}>
+                    <GrnLineText item={withGrnNumber(item)} words={words} parts={fit.grnParts} />
                   </View>
                 )}
                 {fit.kgUnder ? null : (
                   <Text style={[table.number, { width: fit.kgWidth + space.xs }]} numberOfLines={1}>{kgText(item)}</Text>
                 )}
-                <Text style={[table.number, lineStyles.strongNumber, { width: fit.qtyWidth + space.xs }]} numberOfLines={1}>
+                <Text style={[table.number, lineStyles.strongNumber, { width: fit.qtyWidth + space.xs + fit.qtySpace }]} numberOfLines={1}>
                   {formatNumber(item.disp_qty)}
                 </Text>
               </>

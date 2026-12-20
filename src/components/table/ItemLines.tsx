@@ -226,6 +226,8 @@ export interface ItemLineProps {
   name: string;
   /** Lower-cased search words to show in bold. */
   words: string[];
+  /** The item column's width, when the list fixes it; without it the item takes the rest of the row. */
+  itemWidth?: number;
   /** Figures go under the name: it is never cut. Otherwise it is one line, cut with "…", while closed. */
   nameWraps: boolean;
   /** Some line in view has a chevron: every line keeps its place. */
@@ -258,6 +260,7 @@ export const ItemLine: React.FC<ItemLineProps> = ({
   leadAbove,
   name,
   words,
+  itemWidth,
   nameWraps,
   reservesChevron,
   somethingUnder,
@@ -290,7 +293,7 @@ export const ItemLine: React.FC<ItemLineProps> = ({
         testID={toggleTestID}
       >
         {leadAbove ? null : <View style={{ width: leadWidth }}>{lead}</View>}
-        <View style={styles.grow}>
+        <View style={itemWidth === undefined ? styles.grow : { width: itemWidth }}>
           <View style={styles.nameRow}>
             {/* One line, cut with "…", while closed; in full when open or when figures go under it. */}
             <HighlightedText style={[table.primary, styles.grow]} text={name} words={words} numberOfLines={open || nameWraps ? undefined : 1} />

@@ -382,9 +382,9 @@ const QTY_WIDTH = 36;
 export const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
 const hasReceived = (item: DispatchLine) => item.grn_qty !== null && item.grn_qty !== undefined;
 /** What was received, as the column shows it; nothing when the backend sent no received quantity. */
-const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
+export const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
 /** " - 5" under the item, as the column reads; the number and its dash do not break apart. */
-const dashReceivedText = (item: DispatchLine) => (hasReceived(item) ? `\u00a0- ${receivedText(item)}` : '');
+export const dashReceivedText = (item: DispatchLine) => (hasReceived(item) ? `\u00a0- ${receivedText(item)}` : '');
 
 /** The widths of the three parts of a card's GRN/Received column: the GRN number, the dash, the received number. */
 interface GrnParts {
@@ -396,8 +396,9 @@ interface GrnParts {
 /**
  * The GRN text, plain. In its own column (`parts`) it is three parts on one line, the GRN number, a dash and the received number right-aligned;
  * under the item it is one text allowed to wrap, because that column is not sized for it and "WMWM8881/9,999" would
- * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
-const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnParts }> = ({ item, words, parts }) => {
+ * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6).
+ * `link`: in its own column the number is drawn as a link, where the whole column opens the GRN (WH-673). */
+export const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnParts; link?: boolean }> = ({ item, words, parts, link }) => {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const number = matchesAnyWord(item.gr_no, words) ? <HighlightedText text={item.gr_no ?? ''} words={words} /> : null;
@@ -411,7 +412,7 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnPa
   }
   return (
     <View style={styles.grnParts}>
-      <Text style={[table.primary, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
+      <Text style={[link ? table.link : table.primary, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
         {number ?? item.gr_no ?? ''}
       </Text>
       {hasReceived(item) ? (
@@ -435,23 +436,30 @@ export const lineOpens = (item: DispatchLine, linked: boolean) => hasDetails(ite
 /** A line's row id: the dispatch and the line. The card's table and the one-line view (WH-673) name a line the same, so one opened by hand stays open in both. */
 export const dispatchLineRowId = (dispatchId: string, item: DispatchLine, index: number) => `${dispatchId}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}`;
 
-/** What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one. */
-export function lineLabel(item: DispatchLine, owner: string | null): string {
+/**
+ * What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one.
+ * `saysReceived`: the line shows what was received, so it is said right after the GRN number (the one-line view, WH-673).
+ */
+export function lineLabel(item: DispatchLine, owner: string | null, saysReceived = false): string {
   const goodsOf = owner ? translate('dispatch.items.goodsOfSpoken', { owner }) : null;
   const itemWithMark = [item.item_name, linePacking(item), goodsOf, item.package_mark].filter(Boolean).join(', ');
   const weightEach = formatWeightEach(kgEachOf(item));
+  const number = formatIdentifier(item.gr_no);
+  const grnSaid = saysReceived && item.grn_qty !== null && item.grn_qty !== undefined
+    ? `${number}, ${translate('grn.stock.receivedCount', { quantity: formatPackages(item.grn_qty, item.packaging) })}`
+    : number;
   return weightEach === null
     ? translate(item.rack ? 'dispatch.listRow.noWeightRack' : 'dispatch.listRow.noWeight', {
       item: itemWithMark,
       rack: item.rack,
-      grn: formatIdentifier(item.gr_no),
+      grn: String(grnSaid),
       quantity: item.disp_qty,
     })
     : translate(item.rack ? 'lists.dispatch.itemRowRack' : 'lists.dispatch.itemRow', {
       item: itemWithMark,
       rack: item.rack,
       weight: weightEach,
-      grn: formatIdentifier(item.gr_no),
+      grn: String(grnSaid),
       quantity: item.disp_qty,
     });
 }

@@ -1270,7 +1270,7 @@ A card that both opens its object and expands in place has two buttons: the card
 
 The list header's expand button opens or closes every card. On the GRN and Dispatch lists the button has three steps: closed, items, items with their details (owner, 2026-12-19).
 
-For a customer account, and for warehouse roles while the Customer filter is set, the GRN list starts with one line per item (GRN, item, received, kg each, stock); its toggle goes on to the items' details and then the cards (owner, 2026-12-19). The Dispatches list does the same with dispatch, item, GRN, kg each and quantity (owner, 2026-12-20).
+For a customer account, and for warehouse roles while the Customer filter is set, the GRN list starts with one line per item (GRN, item, received, kg each, stock); its toggle goes on to the items' details and then the cards (owner, 2026-12-19). The Dispatches list does the same with dispatch, item, GRN/received, kg each and quantity (owner, 2026-12-20).
 
 Customers, Items and Users: the stack header carries the title only; `common/MasterListHeader` under it holds the search field, the count line and the refresh-failed strip.
 
