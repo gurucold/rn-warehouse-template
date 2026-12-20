@@ -7,7 +7,7 @@
  * It is both the quick way in and the display of what is applied, and its
  * height never changes, so the list below does not jump. With `onlyOn` (a list
  * tab with its pills hidden, WH-653) it draws just the filters that are on, and
- * no row at all when none is. With `config.pillPerName` (the GRN list, WH-663) each chosen name has its own pill.
+ * no row at all when none is. With `config.pillPerName` (the GRN, dispatch and invoice lists, WH-663, WH-670) each chosen name has its own pill.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';

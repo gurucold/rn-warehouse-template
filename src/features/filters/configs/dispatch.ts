@@ -55,6 +55,7 @@ export const DISPATCH_FILTERS: FilterListConfig<DispatchListRequest> = {
     { kind: 'text', key: 'package', get label() { return t('filters.field.package'); }, icon: 'tag-outline', get placeholder() { return t('filters.placeholder.packageName'); } },
   ],
   fastFilters: ['date', 'customers', 'items'],
+  pillPerName: true,
 
   toRequest(values, sort, _ctx, today = new Date()) {
     const filters: DispatchListRequest['p_filters'] = {};
@@ -80,7 +81,7 @@ export const DISPATCH_FILTERS: FilterListConfig<DispatchListRequest> = {
     if (dates.from) filters.date_from = startOfDay(dates.from);
     if (dates.to) filters.date_to = endOfDay(dates.to);
 
-    const active = currentSort(DISPATCH_FILTERS, sort) ?? DISPATCH_FILTERS.sort!.default;
+    const active = currentSort(DISPATCH_FILTERS, sort) ?? DISPATCH_FILTERS.sort?.default ?? { field: 'dispatch_date', order: 'desc' as const };
     return {
       p_sort_by: active.field as DispatchListRequest['p_sort_by'],
       p_sort_order: active.order,

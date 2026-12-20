@@ -125,10 +125,11 @@ export const INVOICE_FILTERS: FilterListConfig<InvoiceListRequest> = {
     { kind: 'text', key: 'grn', get label() { return t('common.grnNumber'); }, icon: 'package-down', get placeholder() { return t('common.grnNumber'); } },
   ],
   fastFilters: ['date', 'customers', 'year'],
+  pillPerName: true,
 
   toRequest(values, sort, ctx, today = new Date()) {
     const search = readSearch(INVOICE_FILTERS, values, today);
-    const active = currentSort(INVOICE_FILTERS, sort) ?? INVOICE_FILTERS.sort!.default;
+    const active = currentSort(INVOICE_FILTERS, sort) ?? INVOICE_FILTERS.sort?.default ?? { field: 'inv_date', order: 'desc' as const };
     const request: InvoiceListRequest = {
       p_sort_field: active.field as InvoiceListRequest['p_sort_field'],
       p_sort_direction: active.order,

@@ -234,7 +234,7 @@ export interface FilterListDefinition {
   fields: FilterFieldDef[];
   /** Keys of the fields that always show as chips, in order. */
   fastFilters: string[];
-  /** Each name chosen in a picker has its own pill, and counts as one filter (WH-663): only the GRN list. */
+  /** Each name chosen in a picker has its own pill, and counts as one filter (WH-663, WH-670): the GRN, dispatch and invoice lists. */
   pillPerName?: boolean;
 }
 
