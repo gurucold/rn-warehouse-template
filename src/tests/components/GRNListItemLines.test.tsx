@@ -13,7 +13,7 @@ import { numberColumnWidth } from '@/components/common/DetailTable';
 import { getAllGRNItems, getAssignedCustomerGRNItems } from '@/services/grn-service';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
-import { layout, space } from '@/theme/tokens';
+import { fontWeight, getTokens, layout, space, typography } from '@/theme/tokens';
 import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -295,6 +295,21 @@ describe('the lines of a customer account', () => {
 
     expect(screen.getByTestId('grn-item-lines-customer-g1', hidden)).toHaveTextContent('Fictional Orchard');
     expect(screen.getByTestId('grn-item-lines-customer-g2', hidden)).toHaveTextContent('Fictional Mills');
+  });
+
+  // The Dispatches list's band and date (WH-673, Dispatches design sections 19 and 20) are its own.
+  it('keeps the plain name, with no band and no date, also when sorted by number', async () => {
+    signIn('customer', ['customer-fictional-1', 'customer-fictional-2']);
+    await draw();
+    const tokens = getTokens('orange', 'light');
+    const name = screen.getByTestId('grn-item-lines-customer-g1', hidden);
+
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ ...typography.footnote, color: tokens.text.secondary });
+    expect(StyleSheet.flatten(name.props.style).fontWeight).not.toBe(fontWeight.semibold);
+    // The name stands in its GRN's lines, on nothing of its own.
+    expect(name.parent).toBe(screen.getByTestId('grn-item-lines-g1', hidden));
+    expect(StyleSheet.flatten(name.parent!.props.style)?.backgroundColor).not.toBe(tokens.brand.subtle);
+    expect(screen.queryByTestId(/^grn-item-lines-g\d+-date$/, hidden)).not.toBeOnTheScreen();
   });
 
   it('shows no name when an account with two customers filters to one', async () => {

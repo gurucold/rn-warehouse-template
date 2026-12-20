@@ -15,7 +15,8 @@ import { forgetRecentSearches } from '@/features/filters/components/ListSearchFi
 import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
-import { space, touchTarget } from '@/theme/tokens';
+import { fontWeight, getTokens, space, touchTarget, typography } from '@/theme/tokens';
+import { formatCardDate, formatSpokenDate } from '@/utils/formatters';
 import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -84,9 +85,10 @@ const makeStore = () =>
     reducer: {
       listFilters: listFilterReducer,
       auth: (state: unknown = { userProfile: { id: 'profile-fictional', name: 'Asha Fictional', role: mockRole, assignedCustomers: mockLinked.map((id) => ({ id, name: `Fictional ${id}` })) } }) => state,
-      theme: (state: unknown = { preference: 'light', brand: 'orange' }) => state,
+      theme: (state: unknown = { preference: mockTheme.preference, brand: mockTheme.brand }) => state,
     },
   });
+let mockTheme = { preference: 'light', brand: 'orange' };
 let mockStore: ReturnType<typeof makeStore>;
 jest.mock('@/store/hooks', () => {
   const { useRef, useSyncExternalStore } = jest.requireActual('react');
@@ -258,6 +260,7 @@ afterEach(() => {
   setLanguage('en');
   mockFontScale = 1;
   mockUnsentChanged = '';
+  mockTheme = { preference: 'light', brand: 'orange' };
 });
 
 describe('the lines of a customer account', () => {
@@ -1405,5 +1408,228 @@ describe('the total of a dispatch (design section 16)', () => {
     expect(totalTexts('d1')).toEqual([t('common.total'), '૧૨૦']);
     expect(totalSpoken('d1')).toContain(`${t('common.total')}, ૧૨૦ `);
     expect(totalSpoken('d1')).toContain('0412');
+  });
+});
+
+const nameNode = (id: string) => screen.getByTestId(`dispatch-item-lines-customer-${id}`, hidden);
+const dateNode = (id: string) => screen.queryByTestId(`dispatch-item-lines-${id}-date`, hidden);
+const DATES = /^dispatch-item-lines-d\d-date$/;
+const styleOf = (node: Host) => (StyleSheet.flatten(node.props.style) ?? {}) as Record<string, unknown>;
+/** What the customer's name stands in: the band. */
+const bandOf = (id: string) => nameNode(id).parent!;
+const byNumberSort = () => apply({}, { field: 'disp_no', order: 'asc' });
+
+describe("the customer's name on a band (design section 19)", () => {
+  beforeEach(() => signIn('staff'));
+
+  it.each([
+    ['light', 'orange'],
+    ['dark', 'orange'],
+    ['light', 'sample-teal'],
+  ] as const)('stands the name on the light brand colour, edge to edge, in semibold (%s, %s)', async (preference, brand) => {
+    mockTheme = { preference, brand };
+    mockStore = makeStore();
+    const tokens = getTokens(brand, preference);
+    await draw();
+
+    for (const id of ['d1', 'd2']) {
+      expect(styleOf(bandOf(id))).toMatchObject({ backgroundColor: tokens.brand.subtle, paddingHorizontal: space.md, paddingVertical: space.xs });
+      expect(styleOf(bandOf(id)).borderRadius).toBeUndefined();
+      expect(sideInsets(bandOf(id))).toEqual({ left: 0, right: 0 });
+      expect(styleOf(nameNode(id))).toMatchObject({ ...typography.subhead, fontWeight: fontWeight.semibold, color: tokens.text.primary });
+      expect(nameNode(id).props.numberOfLines).toBeUndefined();
+    }
+  });
+
+  it('is no control and has no icon: a tap on the name does nothing', async () => {
+    await draw();
+
+    expect(iconsIn(bandOf('d1'))).toEqual([]);
+    expect(screen.queryByRole('button', { name: /Fictional Orchard/, ...hidden })).not.toBeOnTheScreen();
+    await userEvent.press(nameNode('d1'));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(look().label).toBe(DETAILS);
+  });
+
+  it('is there for a customer account with several customers, and not for one with a single customer', async () => {
+    signIn('customer', [ORCHARD, MILLS]);
+    await draw();
+    expect(styleOf(bandOf('d1')).backgroundColor).toBe(getTokens('orange', 'light').brand.subtle);
+    await screen.unmount();
+
+    advanceSessionGeneration();
+    signIn('customer', [ORCHARD]);
+    mockRows = [D1];
+    await draw();
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(0);
+    expect(dateNode('d1')).not.toBeOnTheScreen();
+  });
+
+  it('has the name alone, with no date and no stop of its own, when sorted by date', async () => {
+    await draw();
+
+    expect(there(DATES)).toBe(0);
+    expect(textsIn(bandOf('d1'))).toEqual(['Fictional Orchard']);
+    expect(bandOf('d1').props.accessible).toBe(false);
+    expect(bandOf('d1').props.accessibilityLabel).toBeUndefined();
+  });
+});
+
+describe('the date of a dispatch when sorted by number (design section 20)', () => {
+  beforeEach(() => signIn('staff'));
+
+  it('stands on the band at the right of the name, spoken with it as one stop', async () => {
+    await draw();
+    await byNumberSort();
+    const tokens = getTokens('orange', 'light');
+
+    for (const [id, name, date, spokenDate] of [
+      ['d1', 'Fictional Orchard', '1 Oct 26', '1 Oct 2026'],
+      ['d2', 'Fictional Mills', '28 Sep 26', '28 Sep 2026'],
+    ] as const) {
+      expect(textsIn(bandOf(id))).toEqual([name, date]);
+      expect(dateNode(id)!.parent).toBe(bandOf(id));
+      expect(styleOf(bandOf(id))).toMatchObject({ flexDirection: 'row', backgroundColor: tokens.brand.subtle });
+      // The name takes the width the date leaves; the date is never cut.
+      expect(styleOf(nameNode(id))).toMatchObject({ flex: 1, minWidth: 0 });
+      expect(dateNode(id)!.props.numberOfLines).toBeUndefined();
+      expect(styleOf(dateNode(id)!)).toMatchObject({ ...typography.footnote, color: tokens.text.primary, fontVariant: ['tabular-nums'] });
+      expect(bandOf(id)).toHaveProp('accessible', true);
+      expect(bandOf(id)).toHaveProp('accessibilityLabel', `${name}, ${spokenDate}`);
+    }
+  });
+
+  it.each([
+    ['one customer chosen in the filter', 'staff', [] as string[], [ORCHARD]],
+    ['a customer account with one customer', 'customer', [ORCHARD], [] as string[]],
+  ])('stands alone at the left, with no band, for %s', async (_who, role, linked, filtered) => {
+    signIn(role, linked);
+    mockRows = [D1];
+    await draw();
+    await apply(chosen(...filtered), { field: 'disp_no', order: 'asc' });
+    const tokens = getTokens('orange', 'light');
+    const date = dateNode('d1')!;
+
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(0);
+    expect(date).toHaveTextContent('1 Oct 26');
+    expect(date).toHaveProp('accessibilityLabel', '1 Oct 2026');
+    expect(styleOf(date)).toMatchObject({ ...typography.footnote, color: tokens.text.secondary, paddingHorizontal: space.md, paddingTop: space.sm, fontVariant: ['tabular-nums'] });
+    expect(styleOf(date).textAlign).toBeUndefined();
+    expect(styleOf(date).backgroundColor).toBeUndefined();
+    expect(styleOf(date.parent!).backgroundColor).not.toBe(tokens.brand.subtle);
+  });
+
+  it('comes before the first line of its dispatch', async () => {
+    await draw();
+    await byNumberSort();
+    const ids = screen
+      .getByTestId('dispatch-item-lines-d1', hidden)
+      .queryAll((node) => /^dispatch-item-lines-d1-date$|^dispatch-item-line-d1-item-[a-z]-\d$/.test(String(node.props.testID ?? '')))
+      .map((node) => node.props.testID as string);
+
+    expect(ids).toEqual(['dispatch-item-lines-d1-date', `dispatch-item-line-${A}`, `dispatch-item-line-${B}`]);
+  });
+
+  it('is there in both lines steps, not with the cards, and leaves when sorted by date again', async () => {
+    await draw();
+    await byNumberSort();
+    expect(there(DATES)).toBe(2);
+    expect(dayHeadings()).toHaveLength(0);
+
+    await tapStep();
+    expect(there(DATES)).toBe(2);
+
+    await tapStep();
+    expect(view()).toEqual(CARDS_OF_TWO);
+    expect(there(DATES)).toBe(0);
+
+    await tapStep();
+    expect(there(DATES)).toBe(2);
+
+    await apply({}, { field: 'disp_date', order: 'desc' });
+    expect(there(DATES)).toBe(0);
+    expect(dayHeadings()).toHaveLength(2);
+  });
+
+  it('goes under the name at large text', async () => {
+    mockFontScale = 2;
+    await draw();
+    await byNumberSort();
+
+    expect(textsIn(bandOf('d1'))).toEqual(['Fictional Orchard', '1 Oct 26']);
+    expect(styleOf(bandOf('d1')).flexDirection).toBeUndefined();
+    expect(styleOf(nameNode('d1')).flex).toBeUndefined();
+    expect(bandOf('d1')).toHaveProp('accessibilityLabel', 'Fictional Orchard, 1 Oct 2026');
+  });
+
+  it('is written and spoken in Gujarati, with Gujarati digits', async () => {
+    setLanguage('gu');
+    await draw();
+    await byNumberSort();
+    const written = textsIn(bandOf('d1'))[1]!;
+    const label = bandOf('d1').props.accessibilityLabel as string;
+
+    expect(written).toBe(formatCardDate('2026-10-01'));
+    expect(written).toMatch(/^૧ .+ ૨૬$/);
+    expect(written).not.toMatch(/[0-9]/);
+    expect(label).toBe(`Fictional Orchard, ${formatSpokenDate('2026-10-01')}`);
+    expect(label).toContain('૨૦૨૬');
+    expect(label).not.toMatch(/[0-9]/);
+  });
+});
+
+describe('the placeholder at each step (design section 18, point 7)', () => {
+  beforeEach(() => signIn('staff'));
+  const isCardSkeleton = () => {
+    const loading = screen.getByLabelText(t('components.skeleton.loadingList'));
+    expect(screen.queryByTestId('dispatch-item-lines-skeleton', hidden)).not.toBeOnTheScreen();
+    expect(loading).toHaveProp('accessibilityState', { busy: true });
+    // Five placeholder cards.
+    expect(loading.children).toHaveLength(5);
+  };
+  const isLineSkeleton = () => expect(screen.getByTestId('dispatch-item-lines-skeleton')).toBeOnTheScreen();
+
+  it.each([
+    [0, 'lines'],
+    [1, 'lines'],
+    [2, 'cards'],
+  ])('of a new first page with no rows on screen, after %s taps, is that of the %s', async (taps, kind) => {
+    await draw();
+    for (let tap = 0; tap < taps; tap++) await tapStep();
+    // Nothing matches a first filter; the next one is not answered yet.
+    mockRows = [];
+    await apply({ bags: { min: 500 } });
+    mockRpc.mockImplementation(() => new Promise(() => {}));
+    await apply({ bags: { min: 1 } });
+
+    if (kind === 'cards') isCardSkeleton();
+    else isLineSkeleton();
+  });
+
+  it.each([
+    [0, 'lines'],
+    [1, 'lines'],
+    [2, 'cards'],
+  ])('of a search that takes long, after %s taps, is that of the %s', async (taps, kind) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      await draw();
+      for (let tap = 0; tap < taps; tap++) await tapStep();
+      mockRpc.mockImplementation(() => new Promise(() => {}));
+      const box = screen.getByPlaceholderText('Dispatch no., customer or item');
+      await fireEvent(box, 'focus');
+      await fireEvent.changeText(box, 'Fictional Wheat');
+      await fireEvent(box, 'submitEditing');
+      await settle();
+      await act(async () => { jest.advanceTimersByTime(1500); });
+
+      if (kind === 'cards') isCardSkeleton();
+      else isLineSkeleton();
+    } finally {
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+    }
   });
 });
