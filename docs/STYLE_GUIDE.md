@@ -263,6 +263,7 @@ heading row is lighter than its rows rather than darker. `table.accent` is the b
 | `table.divider` | `#E5E5E5` | `#3C4957` | `#E5E5E5` | `#3C4957` |
 | `table.separator` | `#D9D9D9` | `#4A5868` | `#D9D9D9` | `#4A5868` |
 | `table.insetFill` | `#F0F3F6` | `#242E38` | `#F0F3F6` | `#242E38` |
+| `table.groupFill` | `#DCE8F5` | `#22384F` | `#DCE8F5` | `#22384F` |
 | `table.accent` | `#A85000` | `#FFA733` | `#00695C` | `#4DB6AC` |
 
 #### status
@@ -392,7 +393,7 @@ Elevation tokens `shadow[0]` to `shadow[4]`, `interaction.focusWidth` (2), `inte
 | `brand.onFill` | Text and icons on `brand.fill` | Anything else |
 | `brand.fillPressed` | `brand.fill` while pressed | |
 | `brand.tint` | Links, tertiary buttons, selected tab, brand icons, active filter text | Status meaning |
-| `brand.subtle` | Selected chip or option background, today's date, brand info panels, the main row of an open line in a framed box (§13.7), the row a link was opened for (GRN details → Dispatches), the customer's name above a dispatch's or a GRN's lines | Status backgrounds |
+| `brand.subtle` | Selected chip or option background, today's date, brand info panels, the main row of an open line in a framed box (§13.7), the row a link was opened for (GRN details → Dispatches) | Status backgrounds |
 | `brand.subtleStrong` | Pressed `brand.subtle`, progress track | |
 | `brand.secondary` | Decoration, brand rules, borders | Text (fails contrast in light mode) |
 | `destructive.fill` / `onFill` / `fillPressed` | Filled button that confirms a destructive action | Status display |

@@ -51,7 +51,7 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
   /** Several customers in view: the document's customer above its lines. */
   /** The customer's name on a band, edge to edge (WH-673, the Dispatches and GRN lists). */
   band: {
-    backgroundColor: t.brand.subtle,
+    backgroundColor: t.table.groupFill,
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
   },
