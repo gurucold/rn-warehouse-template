@@ -19,9 +19,19 @@ import { touchTarget } from '@/theme/tokens';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
 // The shared stand-in hands its props to the host element, ref included; drop the ref, the list scrolls through it.
+// It also reports each commit of its rows as placed, as the real list does (onCommitLayoutEffect); a test turns
+// that off to have rows that are never reported.
+let mockReportsPlaced = true;
 jest.mock('@shopify/flash-list', () => {
+  const { useLayoutEffect } = jest.requireActual('react');
   const mock = require('@/tests/helpers/windowedFlashListMock');
-  return { ...mock, FlashList: ({ ref: _ref, ...props }: { ref?: unknown }) => mock.FlashList(props) };
+  const FlashList = ({ ref: _ref, ...props }: { ref?: unknown; onCommitLayoutEffect?: () => void }) => {
+    useLayoutEffect(() => {
+      if (mockReportsPlaced) props.onCommitLayoutEffect?.();
+    });
+    return mock.FlashList(props);
+  };
+  return { ...mock, FlashList };
 });
 jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => true }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -203,6 +213,7 @@ beforeEach(() => {
   forgetRecentSearches();
   resetFlashListWindow();
   mockRows = [D1, D2];
+  mockReportsPlaced = true;
   mockRpc.mockReset();
   mockRpc.mockImplementation(server);
   signIn('customer', [ORCHARD]);
@@ -556,6 +567,229 @@ describe('the Customer filter for a warehouse role', () => {
     expect(view()).toEqual(LINES_OF_TWO);
     expect(look().label).toBe(CARDS);
     expect(lineDetails(A, C)).toEqual([true, true]);
+  });
+});
+
+describe('a change of the customers in the filter (design section 9)', () => {
+  /** The list reads not yet answered, oldest first. */
+  let held: { answer: () => void; refuse: () => void; drop: () => void }[] = [];
+  const holdTheList = () => {
+    held = [];
+    mockRpc.mockImplementation((fn: string, args: unknown) => {
+      if (fn !== 'get_dispatch_list_with_items') return server(fn, args);
+      return new Promise((resolve, reject) => {
+        held.push({
+          answer: () => resolve(server(fn, args)),
+          refuse: () => resolve({ data: null, error: { message: 'Fictional failure' } }),
+          drop: () => reject(new TypeError('Network request failed')),
+        });
+      });
+    });
+  };
+  const reply = async (index: number, how: 'answer' | 'refuse' | 'drop' = 'answer') => {
+    await act(async () => held[index]![how]());
+    await settle();
+  };
+  const pass = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+  const cover = () => screen.queryByTestId('list-rows-cover');
+  const spinner = () => screen.queryByTestId('list-rows-spinner');
+  /** The dispatch numbers a person can see or reach: rows under the cover are not among them. */
+  const seen = () => screen.queryAllByText(/^(0412|0409)$/).map((node) => node.props.children as string).sort();
+
+  beforeEach(async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    signIn('staff');
+    await draw();
+    await filterBy(ORCHARD);
+    holdTheList();
+  });
+  afterEach(() => {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  });
+
+  it('hides the rows of the customer before at once, lines, headings and all', async () => {
+    expect(seen()).toEqual(['0412']);
+    expect(cover()).not.toBeOnTheScreen();
+
+    await filterBy(MILLS);
+
+    expect(held).toHaveLength(1);
+    expect(cover()).toBeOnTheScreen();
+    expect(seen()).toEqual([]);
+    expect(screen.queryByTestId('dispatch-item-lines-heading')).not.toBeOnTheScreen();
+    expect(screen.queryAllByRole('header', { name: /1 dispatch$/ })).toHaveLength(0);
+    // No hint, and no spinner yet.
+    expect(textsIn(screen.getByTestId('list-rows-cover'))).toEqual([]);
+    expect(spinner()).not.toBeOnTheScreen();
+
+    await reply(0);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0409']);
+  });
+
+  it('hides them too when a second customer is added and when the last is taken off', async () => {
+    await filterBy(ORCHARD, MILLS);
+    expect(seen()).toEqual([]);
+    await reply(0);
+    expect(seen()).toEqual(['0409', '0412']);
+
+    await filterBy();
+    expect(cover()).toBeOnTheScreen();
+    expect(seen()).toEqual([]);
+    await reply(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(view()).toEqual(CARDS_OF_TWO);
+  });
+
+  it('shows the spinner after 0.3 second, read as loading, and no placeholder rows however long it takes', async () => {
+    await filterBy(MILLS);
+
+    await pass(299);
+    expect(spinner()).not.toBeOnTheScreen();
+    await pass(1);
+    expect(spinner()).toBeOnTheScreen();
+    expect(spinner()).toHaveProp('accessibilityLabel', t('components.skeleton.loadingList'));
+    expect(spinner()).toHaveProp('accessibilityState', { busy: true });
+
+    await pass(5000);
+    expect(spinner()).toBeOnTheScreen();
+    expect(screen.queryByTestId('dispatch-item-lines-skeleton', hidden)).not.toBeOnTheScreen();
+
+    await reply(0);
+    expect(spinner()).not.toBeOnTheScreen();
+    expect(cover()).not.toBeOnTheScreen();
+  });
+
+  it('shows no spinner for a quick answer, and counts 0.3 second anew at the next change', async () => {
+    await filterBy(MILLS);
+    await pass(200);
+    await reply(0);
+    await pass(1000);
+    expect(spinner()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0409']);
+
+    await filterBy(ORCHARD);
+    await pass(299);
+    expect(spinner()).not.toBeOnTheScreen();
+    await pass(1);
+    expect(spinner()).toBeOnTheScreen();
+    await reply(1);
+
+    // And after a spinner was shown, the next change starts without one.
+    await filterBy(MILLS);
+    expect(spinner()).not.toBeOnTheScreen();
+  });
+
+  it('keeps the cover and spinner through a second change and shows only the last answer', async () => {
+    await filterBy(MILLS);
+    await pass(300);
+    await filterBy(ORCHARD, MILLS);
+
+    expect(spinner()).toBeOnTheScreen();
+    expect(seen()).toEqual([]);
+
+    await reply(0);
+    expect(cover()).toBeOnTheScreen();
+    expect(spinner()).toBeOnTheScreen();
+    expect(seen()).toEqual([]);
+
+    await reply(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0409', '0412']);
+  });
+
+  it('drops an earlier answer that arrives after the last one', async () => {
+    await filterBy(MILLS);
+    await filterBy(ORCHARD, MILLS);
+
+    await reply(1);
+    expect(seen()).toEqual(['0409', '0412']);
+    await reply(0);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0409', '0412']);
+  });
+
+  it('uncovers the rows when the customer before is chosen again before the answer', async () => {
+    await filterBy(MILLS);
+    await pass(300);
+    await filterBy(ORCHARD);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0412']);
+    await reply(0);
+    await reply(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0412']);
+  });
+
+  it('gives way to "no match" for a customer with no dispatch', async () => {
+    mockRows = [D1];
+    await filterBy(MILLS);
+    await pass(300);
+    await reply(0);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(spinner()).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /clear/i })).toBeOnTheScreen();
+    expect(seen()).toEqual([]);
+
+    // And from "no match" back to a customer with rows.
+    await filterBy(ORCHARD);
+    await reply(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0412']);
+  });
+
+  it.each([['the server refuses', 'refuse'], ['the network is down', 'drop']] as const)('gives way to the error state when %s', async (_why, how) => {
+    await filterBy(MILLS);
+    await pass(300);
+    await reply(0, how);
+    await pass(5000);
+    await settle();
+
+    expect(screen.getByText(t('lists.dispatch.loadFailedTitle'))).toBeOnTheScreen();
+    expect(cover()).not.toBeOnTheScreen();
+    expect(spinner()).not.toBeOnTheScreen();
+    expect(seen()).toEqual([]);
+  });
+
+  it('uncovers the new rows after 0.1 second when the list never reports them placed', async () => {
+    mockReportsPlaced = false;
+    await filterBy(MILLS);
+    await pass(300);
+    await reply(0);
+
+    // The rows of the answer are in, and held until placed.
+    expect(cover()).toBeOnTheScreen();
+    expect(spinner()).toBeOnTheScreen();
+    await pass(100);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(spinner()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0409']);
+  });
+
+  it('uncovers when the other customer is answered with the very same rows', async () => {
+    mockReportsPlaced = false;
+    mockRpc.mockImplementation(async (fn: string, args: unknown) => server(fn, fn === 'get_dispatch_list_with_items' ? { p_page: 1 } : args));
+    mockRows = [D1];
+
+    await filterBy(MILLS);
+    await pass(100);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0412']);
+  });
+
+  it('greys, and does not cover, for a change of sort alone', async () => {
+    await apply(chosen(ORCHARD), { field: 'disp_no', order: 'asc' });
+    await pass(2000);
+
+    expect(held).toHaveLength(1);
+    expect(cover()).not.toBeOnTheScreen();
+    expect(spinner()).not.toBeOnTheScreen();
+    expect(seen()).toEqual(['0412']);
   });
 });
 
