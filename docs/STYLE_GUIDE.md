@@ -392,7 +392,7 @@ Elevation tokens `shadow[0]` to `shadow[4]`, `interaction.focusWidth` (2), `inte
 | `brand.onFill` | Text and icons on `brand.fill` | Anything else |
 | `brand.fillPressed` | `brand.fill` while pressed | |
 | `brand.tint` | Links, tertiary buttons, selected tab, brand icons, active filter text | Status meaning |
-| `brand.subtle` | Selected chip or option background, today's date, brand info panels, the main row of an open line in a framed box (§13.7), the row a link was opened for (GRN details → Dispatches), the customer's name above a dispatch's lines | Status backgrounds |
+| `brand.subtle` | Selected chip or option background, today's date, brand info panels, the main row of an open line in a framed box (§13.7), the row a link was opened for (GRN details → Dispatches), the customer's name above a dispatch's or a GRN's lines | Status backgrounds |
 | `brand.subtleStrong` | Pressed `brand.subtle`, progress track | |
 | `brand.secondary` | Decoration, brand rules, borders | Text (fails contrast in light mode) |
 | `destructive.fill` / `onFill` / `fillPressed` | Filled button that confirms a destructive action | Status display |

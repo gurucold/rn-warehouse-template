@@ -3,8 +3,8 @@
  * The GRN list (WH-650) and the Dispatches list (WH-673) draw their lines from these, each with its own columns.
  *
  * - `ItemLinesHeading`: the one heading row above the lines, icons read by their column's name
- * - `ItemLinesGroup`: the lines of one document, the customer's name above them when several are in view (on a band if the list asks,
- *   with the date where the list gives one), a divider after
+ * - `ItemLinesGroup`: the lines of one document, the customer's name on a band above them when several are in view (with
+ *   the date where the list gives one), a divider after
  * - `ItemLineNumberLink`: the document's number, a link the height of the line
  * - `ItemLine`: one line, one stop for a screen reader; a tap opens or closes the item's details
  * - `ItemLinesSkeleton`: first load, placeholder lines as tall as a line
@@ -49,13 +49,7 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     borderBottomColor: t.border.separator,
   },
   /** Several customers in view: the document's customer above its lines. */
-  customer: {
-    ...typography.footnote,
-    color: t.text.secondary,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-  },
-  /** The customer's name on a band, edge to edge (WH-673, the Dispatches list). */
+  /** The customer's name on a band, edge to edge (WH-673, the Dispatches and GRN lists). */
   band: {
     backgroundColor: t.brand.subtle,
     paddingHorizontal: space.md,
@@ -214,29 +208,28 @@ export interface ItemLinesDate {
 
 /**
  * The lines of one document: the customer's name above them when several customers are in view (null: none), on a
- * band where the list asks for one, and the date where the list gives one. Name and date are one stop.
+ * band, and the date where the list gives one. Name and date are one stop.
  */
 export const ItemLinesGroup: React.FC<{
   customerName: string | null;
-  customerBand?: boolean;
   date?: ItemLinesDate | null;
   words: string[];
   testID: string;
   customerTestID: string;
   children: React.ReactNode;
-}> = ({ customerName, customerBand = false, date = null, words, testID, customerTestID, children }) => {
+}> = ({ customerName, date = null, words, testID, customerTestID, children }) => {
   const styles = useThemedStyles(makeItemLineStyles);
   let above: React.ReactNode = null;
   if (customerName !== null) {
     const name = (
       <HighlightedText
-        style={customerBand ? [styles.bandName, date && !date.under && styles.grow] : styles.customer}
+        style={[styles.bandName, date && !date.under && styles.grow]}
         text={customerName}
         words={words}
         testID={customerTestID}
       />
     );
-    above = customerBand ? (
+    above = (
       <View
         style={[styles.band, date && !date.under && styles.bandRow]}
         accessible={date !== null}
@@ -245,8 +238,6 @@ export const ItemLinesGroup: React.FC<{
         {name}
         {date ? <Text style={styles.bandDate} testID={`${testID}-date`}>{date.text}</Text> : null}
       </View>
-    ) : (
-      name
     );
   } else if (date) {
     above = (

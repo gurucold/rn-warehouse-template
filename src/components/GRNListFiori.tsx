@@ -865,6 +865,8 @@ interface GRNItemLinesProps {
   words: string[];
   /** More than one customer in view: the customer's name above the GRN. */
   showCustomer: boolean;
+  /** Sorted by number, so no day headings: the GRN's date above its lines. */
+  showDate: boolean;
   /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
   openLines: ReadonlySet<string>;
   /** Every line shows its details, unless flipped by hand. */
@@ -879,7 +881,7 @@ interface GRNItemLinesProps {
  * line opens or closes the item's details (the open card's, with the button to the item's dispatches). Each line is
  * one stop for a screen reader, with its GRN number, and offers Open GRN and View dispatches as actions.
  */
-const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, openLines, allLinesOpen, onToggleLine, onOpen, styles }) => {
+const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, showDate, openLines, allLinesOpen, onToggleLine, onOpen, styles }) => {
   const table = useThemedStyles(makeTableStyles);
   // A GRN not sent yet has no dispatches to open: its lines have no button.
   const newDocument = useNewDocumentActions('grn', group.grnId);
@@ -902,6 +904,7 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   return (
     <ItemLinesGroup
       customerName={showCustomer ? group.customerName ?? '' : null}
+      date={showDate ? { text: formatCardDate(group.date), spoken: formatSpokenDate(group.date), under: fit.grnAbove } : null}
       words={words}
       testID={`grn-item-lines-${group.grnId}`}
       customerTestID={`grn-item-lines-customer-${group.grnId}`}
@@ -1576,8 +1579,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const linesAllOpen = allDetailsOpen(open);
   // The same object while none of these change, so a draw of the screen for anything else does not go through the rows.
   const listExtraData = useMemo(
-    () => ({ open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames }),
-    [open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames]
+    () => ({ open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames, sortedByNumber }),
+    [open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames, sortedByNumber]
   );
   // Lines and cards never share a recycled cell.
   const itemTypeOf = useCallback(
@@ -1607,6 +1610,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           fit={linesFit}
           words={words}
           showCustomer={showCustomerNames}
+          showDate={sortedByNumber}
           openLines={openLines}
           allLinesOpen={linesAllOpen}
           onToggleLine={handleToggleLine}
@@ -1636,7 +1640,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         />
       </View>
     );
-  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames]);
+  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames, sortedByNumber]);
 
   const renderFooter = useCallback(() => {
     if (loadMoreFailed && !loadingMore) {

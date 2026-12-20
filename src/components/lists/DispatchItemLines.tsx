@@ -351,7 +351,6 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
   return (
     <ItemLinesGroup
       customerName={showCustomer ? dispatch.customer_name ?? '' : null}
-      customerBand
       date={showDate ? { text: formatCardDate(dispatch.disp_date), spoken: formatSpokenDate(dispatch.disp_date), under: fit.numberAbove } : null}
       words={words}
       testID={`dispatch-item-lines-${dispatchId}`}
