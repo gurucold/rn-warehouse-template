@@ -59,8 +59,8 @@ export function ListRowsHold({ channel, greyed, pendingSearch, placeholder, top,
   const target = greyed && !covered ? 1 - t.interaction.disabledOpacity : 1;
   const [opacity] = useState(() => new Animated.Value(target));
   useEffect(() => {
-    // Under the cover the rows go back to full colour at once, so they are not seen fading when it goes.
-    if (reduceMotion || covered) {
+    // New rows show at once, without a fade (WH-662); under the cover they are not seen fading when it goes.
+    if (reduceMotion || covered || target === 1) {
       opacity.setValue(target);
       return undefined;
     }

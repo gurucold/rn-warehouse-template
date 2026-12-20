@@ -135,6 +135,8 @@ const STACK_FONT_SCALE = 1.5;
 /** Receipts on the first page and on each later one. A facility that pages lines gets 20, then 80 lines. */
 const PAGE_SIZE = 20;
 const LINE_PAGE_SIZE = 80;
+/** The longest the rows of a newly chosen name are held back while the list places them (WH-662, design 2.5). */
+const SETTLE_LIMIT_MS = 100;
 /** The records of the phone copy the list's rows are made of (WH-299). */
 const LIST_KINDS: ReadonlySet<EntityName> = new Set<EntityName>(['goodsreceived', 'goodsreceived_trl', 'grn_lock']);
 /** When the rows of an answer were true: the phone copy's own time, or now for the server's. */
@@ -1107,7 +1109,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const t = useTokens();
   const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  // The room comes back as the keyboard starts to go, so rows do not move once they are seen (WH-662).
+  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift({ releaseOnWillHide: true });
 
   // State
   const [data, setData] = useState<GRNListResponse['data'] | null>(null);
@@ -1828,6 +1831,20 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const outdated = answeredRequest !== requestKey;
   const hasSearchText = filters.search.trim() !== '';
   const [answeredWithText, setAnsweredWithText] = useState(false);
+  // The rows of an answer for other customers or items stay covered, or greyed, until the list has placed them: one
+  // change (WH-662, design 2.5). Read before the two states below forget what the rows answered before.
+  const chosenNames = JSON.stringify([request.p_filters?.customer_ids ?? [], request.p_filters?.item_ids ?? []]);
+  const [answeredNames, setAnsweredNames] = useState<string | null>(null);
+  const [settling, setSettling] = useState<'covered' | 'greyed' | null>(null);
+  if (outdated) {
+    if (settling !== null) setSettling(null);
+  } else if (answeredNames !== chosenNames) {
+    setAnsweredNames(chosenNames);
+    // Not for the first answer, and not with no rows to place (no match, an error).
+    if (answeredNames !== null && showsRows) {
+      setSettling(hasSearchText || answeredWithText || tappedFrom !== null ? 'covered' : 'greyed');
+    }
+  }
   // State that follows the answer, set while rendering.
   if (!outdated && answeredWithText !== hasSearchText) setAnsweredWithText(hasSearchText);
   // A tapped name is over once the rows answer what is asked: answered, or taken back before the answer.
@@ -1835,11 +1852,17 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const searchPending = outdated && answeredRequest !== null && (hasSearchText || answeredWithText || tappedFrom === answeredRequest);
   // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area.
   const reloading = loading && !refreshing && (data !== null || searchPending);
+  // The list says when it has placed its rows; if it does not, the limit shows them as they are.
+  const showSettledRows = useCallback(() => setSettling(null), []);
+  useLayoutEffect(() => {
+    if (settling === null) return undefined;
+    const timer = setTimeout(showSettledRows, SETTLE_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [settling, showSettledRows]);
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
   // Development builds, temporary (WH-662): each is noted when its draw is in place; none of it draws anything.
-  const chosenNames = JSON.stringify([request.p_filters?.customer_ids ?? [], request.p_filters?.item_ids ?? []]);
   const chosenBefore = useRef(chosenNames);
   useLayoutEffect(() => {
     if (chosenBefore.current === chosenNames) return;
@@ -1847,7 +1870,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     loadTiming.filterChosen();
   }, [chosenNames]);
   useLayoutEffect(() => {
-    if (!outdated && !searchPending) loadTiming.coverOff();
+    if (!outdated && !searchPending && settling === null) loadTiming.coverOff();
   });
   useLayoutEffect(() => {
     loadTiming.inset(scrollAway.inset);
@@ -1936,8 +1959,10 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           {...quiet.scrollHandlers}
           onScroll={scrollAway.onScroll}
           renderItem={renderItem}
-          // Development builds, temporary (WH-662).
-          onCommitLayoutEffect={__DEV__ ? () => loadTiming.commit() : undefined}
+          onCommitLayoutEffect={() => {
+            loadTiming.commit(); // WH-662, temporary
+            showSettledRows();
+          }}
           onContentSizeChange={__DEV__ ? () => loadTiming.contentSize() : undefined}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
           getItemType={itemTypeOf}
@@ -2018,8 +2043,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       {/* The rows are cleared while they are not the search result, greyed while a new filter or sort loads (WH-652). */}
       <ListRowsHold
         channel={suggestions}
-        greyed={showsRows && outdated && !searchPending}
-        pendingSearch={searchPending ? requestKey : null}
+        greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
+        pendingSearch={searchPending || settling === 'covered' ? requestKey : null}
         placeholder={linesShown ? <ItemLinesSkeleton styles={styles} /> : <ListSkeleton count={5} metricsCount={3} />}
         top={scrollAway.inset}
       >

@@ -15,7 +15,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Dimensions, Keyboard, type LayoutChangeEvent } from 'react-native';
 import type { ViewRef } from '@/types/nativeRefs';
 
-export function useKeyboardCoverLift() {
+export interface KeyboardCoverLiftOptions {
+  /**
+   * iOS: take the lift back as the keyboard starts to go (`keyboardWillHide`), not after its slide, so the area is at
+   * its full height before what it holds is seen (WH-662). Android has no such event and keeps `keyboardDidHide`.
+   */
+  releaseOnWillHide?: boolean;
+}
+
+export function useKeyboardCoverLift({ releaseOnWillHide = false }: KeyboardCoverLiftOptions = {}) {
   const [keyboardShown, setKeyboardShown] = useState(false);
   const [lift, setLift] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -51,16 +59,18 @@ export function useKeyboardCoverLift() {
       keyboardTopRef.current = keyboardTop;
       measure();
     };
+    const close = () => {
+      keyboardTopRef.current = null;
+      setKeyboardShown(false);
+      setLift(0);
+    };
     const subscriptions = [
       Keyboard.addListener('keyboardDidShow', open),
       Keyboard.addListener('keyboardDidChangeFrame', event => {
         if (keyboardTopRef.current !== null) open(event);
       }),
-      Keyboard.addListener('keyboardDidHide', () => {
-        keyboardTopRef.current = null;
-        setKeyboardShown(false);
-        setLift(0);
-      }),
+      Keyboard.addListener('keyboardDidHide', close),
+      ...(releaseOnWillHide ? [Keyboard.addListener('keyboardWillHide', close)] : []),
       Dimensions.addEventListener('change', measure),
     ];
     // Mounted while the keyboard is already open: no show event will come.
@@ -68,7 +78,7 @@ export function useKeyboardCoverLift() {
       open({ endCoordinates: Keyboard.metrics() ?? undefined });
     }
     return () => subscriptions.forEach(subscription => subscription?.remove());
-  }, [measure]);
+  }, [measure, releaseOnWillHide]);
 
   const onLayout: (event: LayoutChangeEvent) => void = useCallback(() => measure(), [measure]);
 
