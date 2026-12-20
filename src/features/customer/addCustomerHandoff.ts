@@ -3,6 +3,7 @@
  * customer form takes it, and the screen reads the result when it is shown again. It is held in memory only: a
  * customer's name is never put into a route.
  */
+import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 import { normalizeDigits } from '@/i18n';
 import { nationalMobileDigits } from '@/utils/formatters';
 import type { CustomerFormFields } from '@/features/customer/schemas/customerValidation';
@@ -23,6 +24,10 @@ export interface CustomerAddRequest {
 }
 
 let waiting: CustomerAddRequest | null = null;
+// The searched text is a customer's name or number: it does not outlive the session.
+registerSessionScoped('customer-add-handoff', () => {
+  waiting = null;
+});
 
 export function offerCustomerAdd(search: string): CustomerAddRequest {
   waiting = { search };
