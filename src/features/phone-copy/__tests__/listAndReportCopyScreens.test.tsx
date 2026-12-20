@@ -8,7 +8,7 @@
  *
  * ===== AGREE WITH DEVELOPMENT =====
  *  - With the copy ready and the connection up, the Dispatch list reads the SERVER (`get_dispatch_list_with_items`), not the
- *    copy (contract 4.4: `readVia` intercepts removed); its rows are the server's `row-<disp_no>`.
+ *    copy (contract 4.4: `readVia` intercepts removed); its rows are the server's dispatch numbers.
  *  - The Dispatch list's testIDs `dispatch-needs-connection`, `dispatch-stale-strip`, `dispatch-last-updated`.
  * ==================================
  *
@@ -16,7 +16,7 @@
  * server's answers, the phone's native modules, the connection, the navigator's focus, FlashList's native drawing.
  */
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, screen, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
 import DispatchFlashList from '@/components/lists/DispatchFlashList';
@@ -100,12 +100,6 @@ jest.mock('@/hooks/useCanPrint', () => ({ useCanPrint: () => false }));
 jest.mock('@/hooks/useHaptics', () => ({ triggerLightTap: jest.fn(), triggerSelection: jest.fn(), triggerMediumTap: jest.fn() }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/list-items', () => ({
-  MemoizedDispatchItem: ({ dispatch }: { dispatch: { disp_no: string; customer_name: string } }) => {
-    const { Text } = require('react-native');
-    return <Text testID={`row-${dispatch.disp_no}`}>{dispatch.customer_name}</Text>;
-  },
-}));
 const mockList = { props: null as any };
 jest.mock('@shopify/flash-list', () => {
   const React = require('react');
@@ -179,7 +173,9 @@ async function sync(changes: unknown[]) {
   await act(async () => { expect(await engine.syncNow('interval')).toBe('done'); });
 }
 const upsert = (e: string, id: string, row: unknown) => ({ e, id, op: 'upsert', v: 'b000000000000001', row });
-const rows = () => screen.queryAllByTestId(/^row-/).map(row => String(row.props.testID).slice(4));
+/** The dispatch numbers drawn: each dispatch is its lines, its number on the first (WH-673, design section 18). */
+const rows = () => screen.queryAllByTestId(/^dispatch-item-lines-open-/, { includeHiddenElements: true }).map(link =>
+  within(link).getByText(/./, { includeHiddenElements: true }).props.children as string);
 const NEEDS_EN = 'This needs a connection. It will load when you reconnect.';
 const NEEDS_GU = 'આ માટે કનેક્શન જોઈએ. ફરી જોડાશો ત્યારે લોડ થશે.';
 
@@ -201,7 +197,7 @@ describe('WH-381: the Dispatch list is online-only (Design Part 13.1 A)', () => 
     await render(<DispatchFlashList />);
     expect(await screen.findByTestId('dispatch-needs-connection')).toHaveTextContent(NEEDS_EN);
     expect(rows()).toEqual([]);
-    expect(screen.queryByTestId('row-D3')).not.toBeOnTheScreen();
+    expect(screen.queryByText('D3', { includeHiddenElements: true })).not.toBeOnTheScreen();
     expect(screen.queryByTestId('dispatch-last-updated')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('dispatch-stale-strip')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('dispatch-load-more-error')).not.toBeOnTheScreen();
@@ -216,21 +212,21 @@ describe('WH-381: the Dispatch list is online-only (Design Part 13.1 A)', () => 
     serverAnswers.get_dispatch_list_with_items = serverDispatchPage;
     await loadCopy();
     await render(<DispatchFlashList />);
-    expect(await screen.findByTestId('row-S1')).toBeOnTheScreen();
+    expect(await screen.findByTestId('dispatch-item-lines-server-d')).toBeOnTheScreen();
     expect(rows()).toEqual(['S1']);
     expect(screen.queryByTestId('dispatch-needs-connection')).not.toBeOnTheScreen();
 
     await connection(true);
     expect(await screen.findByTestId('dispatch-needs-connection')).toHaveTextContent(NEEDS_EN);
     expect(rows()).toEqual([]);
-    expect(screen.queryByTestId('row-S1')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('dispatch-item-lines-server-d')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('dispatch-stale-strip')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('dispatch-last-updated')).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeOnTheScreen();
 
     serverCalls.length = 0;
     await connection(false);
-    expect(await screen.findByTestId('row-S1')).toBeOnTheScreen();
+    expect(await screen.findByTestId('dispatch-item-lines-server-d')).toBeOnTheScreen();
     expect(rows()).toEqual(['S1']);
     expect(screen.queryByTestId('dispatch-needs-connection')).not.toBeOnTheScreen();
     expect(serverCalls).toContain('get_dispatch_list_with_items');

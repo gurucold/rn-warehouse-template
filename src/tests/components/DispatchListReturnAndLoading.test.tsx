@@ -285,10 +285,26 @@ describe('coming back to the list (design section 12)', () => {
     expect(lines()).toBe(45);
   });
 
+  it('stays in the cards, the step chosen, and draws a dispatch added while away as a card (design section 18)', async () => {
+    mockRows = many(7);
+    await draw();
+    const press = (name: string) => userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(screen.getByRole('button', { name }));
+    await press('Show the item details of all dispatches');
+    await press('Show dispatches as cards');
+    expect([lines(), cards()]).toEqual([0, 7]);
+    mockRows = many(8);
+
+    await leave();
+    await comeBack();
+
+    expect([lines(), cards()]).toEqual([0, 8]);
+    expect(screen.getByRole('button', { name: 'Show one line for each item' })).toBeOnTheScreen();
+  });
+
   it('asks for at least a first page, so a dispatch added while away appears', async () => {
     mockRows = many(7);
     await draw();
-    expect(cards()).toBe(7);
+    expect(lines()).toBe(7);
     mockRows = many(8);
     mockRpc.mockClear();
 
@@ -296,7 +312,7 @@ describe('coming back to the list (design section 12)', () => {
     await comeBack();
 
     expect(lastRead()).toMatchObject({ p_limit: 20, p_page: 1 });
-    expect(cards()).toBe(8);
+    expect(lines()).toBe(8);
   });
 
   it('keeps up to 100 rows for a customer account, the most one read gives', async () => {
@@ -330,7 +346,7 @@ describe('coming back to the list (design section 12)', () => {
     await comeBack();
     await reply(0, 'drop');
 
-    expect(cards()).toBe(40);
+    expect(lines()).toBe(40);
     expect(screen.getByText(t('lists.dispatch.staleTitle'))).toBeOnTheScreen();
     expect(mockScrollTo).not.toHaveBeenCalled();
   });
@@ -356,7 +372,7 @@ describe('coming back to the list (design section 12)', () => {
     await reply(0);
 
     expect(busyLine()).not.toBeOnTheScreen();
-    expect(cards()).toBe(20);
+    expect(lines()).toBe(20);
     expect(mockScrollTo).toHaveBeenCalledWith({ offset: 0, animated: false });
   });
 });
@@ -374,7 +390,7 @@ describe('pull to refresh (design section 12)', () => {
     await scrollTo(1000);
 
     expect(headerShown()).toBe(false);
-    expect(cards()).toBe(7);
+    expect(lines()).toBe(7);
 
     await reply(0);
     expect(headerShown()).toBe(false);
@@ -400,7 +416,7 @@ describe("the header's thin loading line (design section 11)", () => {
     expect(screen.getByLabelText(t('filters.header.busy'), { includeHiddenElements: true })).toBeOnTheScreen();
     expect(headerShown()).toBe(true);
     expect(spinner()).not.toBeOnTheScreen();
-    expect(cards()).toBe(2);
+    expect(lines()).toBe(2);
 
     await reply(0);
     expect(busyLine()).not.toBeOnTheScreen();

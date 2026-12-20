@@ -112,7 +112,16 @@ afterEach(() => {
 
 const user = userEvent.setup({ delay: 0 });
 const byId = (testID: string) => screen.queryByTestId(testID);
+/** A dispatch as the list opens: its lines (WH-673, design section 18). */
+const row = (n: number) => byId(`dispatch-item-lines-d${n}`);
+/** And as a card, in the toggle's last step. */
 const card = (n: number) => byId(`dispatch-card-d${n}`);
+const toggleAll = () => user.press(screen.getByRole('button', { name: 'Expand all' }));
+/** Lines, then lines with their details, then the cards, open. */
+const toCards = async () => {
+  await toggleAll();
+  await toggleAll();
+};
 const toggle = (n: number) => screen.queryByTestId(`dispatch-card-toggle-d${n}`);
 const isOpen = (n: number) => Boolean(toggle(n)?.props.accessibilityState?.expanded);
 const press = async (node: ReturnType<typeof screen.getByTestId>) => { await user.press(node); };
@@ -136,12 +145,12 @@ describe('load errors (style guide 14.9)', () => {
     expect(byId('dispatch-stale-strip')).toBeOnTheScreen();
     // The strip says it once; a snackbar would say it a second time.
     expect(screen.getAllByText("Couldn't refresh dispatches.")).toHaveLength(1);
-    expect(card(1)).toBeOnTheScreen();
+    expect(row(1)).toBeOnTheScreen();
 
     jest.mocked(getDispatchListWithItems).mockResolvedValueOnce(answer([dispatchOf(1)]) as never);
     await press(screen.getByTestId('dispatch-stale-strip-retry'));
     expect(byId('dispatch-stale-strip')).not.toBeOnTheScreen();
-    expect(card(1)).toBeOnTheScreen();
+    expect(row(1)).toBeOnTheScreen();
   });
 
   it('a refresh answered only from the list saved on the phone is a failed refresh: strip, and the time of the real load', async () => {
@@ -158,7 +167,7 @@ describe('load errors (style guide 14.9)', () => {
     expect(screen.getByText("Couldn't refresh dispatches.")).toBeOnTheScreen();
     expect(texts().some((text) => /6:26/.test(text) && /loaded at/.test(text))).toBe(true);
     expect(texts().some((text) => /6:31/.test(text))).toBe(false);
-    expect(card(1)).toBeOnTheScreen();
+    expect(row(1)).toBeOnTheScreen();
   });
 
   it('a failed first page is the error state with Try again', async () => {
@@ -166,21 +175,21 @@ describe('load errors (style guide 14.9)', () => {
     await renderList();
 
     expect(screen.getByText("Couldn't load dispatches")).toBeOnTheScreen();
-    expect(card(1)).not.toBeOnTheScreen();
+    expect(row(1)).not.toBeOnTheScreen();
 
     jest.mocked(getDispatchListWithItems).mockResolvedValueOnce(answer([dispatchOf(1)]) as never);
     await user.press(screen.getByRole('button', { name: 'Try again' }));
-    expect(card(1)).toBeOnTheScreen();
+    expect(row(1)).toBeOnTheScreen();
   });
 
   it('a failed new filter does not pass the old rows off as its answer', async () => {
     jest.mocked(getDispatchListWithItems).mockResolvedValueOnce(answer([dispatchOf(1)]) as never).mockResolvedValueOnce(failure as never);
     await renderList();
-    expect(card(1)).toBeOnTheScreen();
+    expect(row(1)).toBeOnTheScreen();
     mockFilters = { ...mockFilters, request: { ...mockFilters.request, p_search: 'onion' } };
     await screen.rerender(<DispatchFlashList />);
 
-    expect(card(1)).not.toBeOnTheScreen();
+    expect(row(1)).not.toBeOnTheScreen();
     expect(byId('dispatch-stale-strip')).not.toBeOnTheScreen();
     expect(screen.getByText("Couldn't load dispatches")).toBeOnTheScreen();
   });
@@ -201,7 +210,7 @@ describe('load errors (style guide 14.9)', () => {
 
     const offsets = jest.mocked(getDispatchListWithItems).mock.calls.map(([params]) => params?.offset);
     expect(offsets).toEqual([0, 1, 1]);
-    expect(card(2)).toBeOnTheScreen();
+    expect(row(2)).toBeOnTheScreen();
     expect(byId('dispatch-load-more-error')).not.toBeOnTheScreen();
   });
 
@@ -241,8 +250,8 @@ describe('answers from the list saved on the phone (R6-6, R6-7)', () => {
     mockFilters = { ...mockFilters, request: { p_sort_field: 'disp_date', p_sort_direction: 'asc' }, sort: { field: 'disp_date', order: 'asc' } };
     await screen.rerender(<DispatchFlashList />);
 
-    expect(card(2)).toBeOnTheScreen();
-    expect(card(1)).not.toBeOnTheScreen();
+    expect(row(2)).toBeOnTheScreen();
+    expect(row(1)).not.toBeOnTheScreen();
     expect(screen.queryByText("Couldn't load dispatches")).not.toBeOnTheScreen();
     expect(byId('dispatch-stale-strip')).not.toBeOnTheScreen();
   });
@@ -252,8 +261,8 @@ describe('answers from the list saved on the phone (R6-6, R6-7)', () => {
     await renderList();
     await endReached();
 
-    expect(card(1)).toBeOnTheScreen();
-    expect(card(2)).toBeOnTheScreen();
+    expect(row(1)).toBeOnTheScreen();
+    expect(row(2)).toBeOnTheScreen();
     expect(byId('dispatch-load-more-error')).not.toBeOnTheScreen();
   });
 
@@ -271,7 +280,7 @@ describe('answers from the list saved on the phone (R6-6, R6-7)', () => {
     expect(updated()).not.toMatch(/6:30/);
     mockFilters = { ...mockFilters, request: { p_sort_field: 'disp_date', p_sort_direction: 'asc' }, sort: { field: 'disp_date', order: 'asc' } };
     await screen.rerender(<DispatchFlashList />);
-    expect(card(2)).toBeOnTheScreen();
+    expect(row(2)).toBeOnTheScreen();
     expect(updated()).toMatch(/6:27/);
     expect(updated()).not.toMatch(/6:30/);
   });
@@ -353,24 +362,26 @@ describe('open cards', () => {
   it('a card keeps its state when it leaves the screen and comes back, and no other card takes it', async () => {
     jest.mocked(getDispatchListWithItems).mockResolvedValue(answer([dispatchOf(1), dispatchOf(2)]) as never);
     await renderList();
+    await toCards();
     await press(screen.getByTestId('dispatch-card-toggle-d1'));
-    expect([isOpen(1), isOpen(2)]).toEqual([true, false]);
+    expect([isOpen(1), isOpen(2)]).toEqual([false, true]);
 
     // Dispatch 1 scrolls off the screen, then back.
     await act(async () => setFlashListWindow(1));
     expect(card(1)).not.toBeOnTheScreen();
-    expect(isOpen(2)).toBe(false);
+    expect(isOpen(2)).toBe(true);
     await act(async () => setFlashListWindow());
 
-    expect([isOpen(1), isOpen(2)]).toEqual([true, false]);
+    expect([isOpen(1), isOpen(2)]).toEqual([false, true]);
   });
 
   it('Expand all opens every card, also those loaded later; one can then be closed on its own', async () => {
     jest.mocked(getDispatchListWithItems).mockResolvedValueOnce(answer([dispatchOf(1), dispatchOf(2)], true) as never);
     jest.mocked(getDispatchListWithItems).mockResolvedValueOnce(answer([dispatchOf(3)]) as never);
     await renderList();
+    expect(screen.getByRole('button', { name: 'Expand all' }).props.accessibilityState).toEqual({ expanded: false });
 
-    await user.press(screen.getByRole('button', { name: 'Expand all' }));
+    await toCards();
     expect(screen.getByRole('button', { name: 'Expand all' }).props.accessibilityState).toEqual({ expanded: true });
     await endReached();
     expect([1, 2, 3].map((n) => isOpen(n))).toEqual([true, true, true]);
@@ -390,7 +401,7 @@ describe('a list served from the phone\'s saved copy while the phone is online (
     jest.mocked(getDispatchListWithItems).mockResolvedValue(saved([dispatchOf(1)]));
     await renderList();
 
-    expect(card(1)).toBeOnTheScreen();
+    expect(row(1)).toBeOnTheScreen();
     expect(byId('dispatch-last-updated')).toBeOnTheScreen();
     expect(updated()).toMatch(/20\/09\/26/);
     expect(updated()).toMatch(/6:26/);
@@ -403,7 +414,7 @@ describe('a list served from the phone\'s saved copy while the phone is online (
     mockFilters = { ...mockFilters, request: { p_sort_field: 'disp_date', p_sort_direction: 'asc' }, sort: { field: 'disp_date', order: 'asc' } };
     await screen.rerender(<DispatchFlashList />);
 
-    expect(card(2)).toBeOnTheScreen();
+    expect(row(2)).toBeOnTheScreen();
     expect(byId('dispatch-last-updated')).not.toBeOnTheScreen();
   });
 });
@@ -413,6 +424,7 @@ describe('date display under day headings (WH-499)', () => {
     mockFilters = { ...mockFilters, request: { p_sort_field: 'disp_date', p_sort_direction: 'desc' }, sort: { field: 'disp_date', order: 'desc' } };
     jest.mocked(getDispatchListWithItems).mockResolvedValue(answer([dispatchOf(1, '2026-10-01')]) as never);
     await renderList();
+    await toCards();
 
     const cardNode = screen.getByTestId('dispatch-card-d1');
     expect(within(cardNode).queryByText('1 Oct 26', { includeHiddenElements: true })).toBeNull();

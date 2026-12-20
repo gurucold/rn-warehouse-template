@@ -1,7 +1,6 @@
 /**
- * WH-673 (product/design/dispatch-list-one-line.md): for a customer account, and for warehouse roles while the Customer
- * filter holds a customer, the Dispatches list shows one line per item; its toggle goes on to every item's details and
- * then to the dispatch cards. The real list, header, filter hook, filter store and dispatch service: only the server's
+ * WH-673 (product/design/dispatch-list-one-line.md, section 18): the Dispatches list shows one line per item for every
+ * role, with or without a Customer filter; its toggle goes on to every item's details and then to the dispatch cards. The real list, header, filter hook, filter store and dispatch service: only the server's
  * reply to each rpc is made up. All names and numbers are fictional.
  */
 import React from 'react';
@@ -195,17 +194,18 @@ const headingNames = () => heading().map((child) => child.props.accessibilityLab
 const view = () => ({ lines: there(/^dispatch-item-lines-d\d$/), cards: there(/^dispatch-card-d\d$/) });
 const LINES_OF_TWO = { lines: 2, cards: 0 };
 const CARDS_OF_TWO = { lines: 0, cards: 2 };
-const EXPAND = 'Expand all dispatches';
 const DETAILS = 'Show the item details of all dispatches';
 const CARDS = 'Show dispatches as cards';
 const LINES = 'Show one line for each item';
-const COLLAPSE = 'Collapse all dispatches';
-const stepButton = () => screen.getByRole('button', { name: new RegExp(`^(${EXPAND}|${DETAILS}|${CARDS}|${LINES}|${COLLAPSE})$`) });
+const stepButton = () => screen.getByRole('button', { name: new RegExp(`^(${DETAILS}|${CARDS}|${LINES})$`) });
 const look = () => {
   const node = stepButton();
   return { label: node.props.accessibilityLabel as string, icon: iconsIn(node), expanded: node.props.accessibilityState.expanded as boolean };
 };
 const tapStep = () => userEvent.press(stepButton());
+/** The day headings, and those of them that say a count beside the date. */
+const dayHeadings = () => screen.queryAllByRole('header', { name: /^\d\d\/\d\d\/\d\d/ });
+const dayCounts = () => screen.queryAllByRole('header', { name: /1 dispatch$/ });
 const lineDetails = (...rowIds: string[]) => rowIds.map((rowId) => there(`dispatch-item-line-sub-${rowId}`) === 1);
 const openCards = (...ids: string[]) => ids.map((id) => screen.getByTestId(`dispatch-card-toggle-${id}`).props.accessibilityState.expanded as boolean);
 const list = () => screen.root!.queryAll((node) => (node.type as unknown) === 'FlashList')[0];
@@ -519,17 +519,50 @@ describe('GRN/Received on a line', () => {
 describe.each(['admin', 'supervisor', 'staff'])('a %s account', (role) => {
   beforeEach(() => signIn(role));
 
-  it('has the cards, with their three steps of before, with no customer in the filter', async () => {
+  it('has the lines with no customer in the filter, with names and counts, and the cards at the last step', async () => {
     await draw();
 
-    expect(view()).toEqual(CARDS_OF_TWO);
-    expect(screen.queryByTestId('dispatch-item-lines-heading')).not.toBeOnTheScreen();
-    expect(look()).toEqual({ label: EXPAND, icon: ['unfold-more-horizontal'], expanded: false });
+    expect(view()).toEqual(LINES_OF_TWO);
+    expectHeadingPinned();
+    expect(screen.getByTestId('dispatch-item-lines-customer-d1', hidden)).toHaveTextContent('Fictional Orchard');
+    expect(screen.getByTestId('dispatch-item-lines-customer-d2', hidden)).toHaveTextContent('Fictional Mills');
+    expect(dayCounts()).toHaveLength(2);
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
     await tapStep();
-    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: true });
+    expect(look()).toEqual({ label: CARDS, icon: ['view-agenda-outline'], expanded: true });
+    expect(view()).toEqual(LINES_OF_TWO);
     await tapStep();
-    expect(look()).toEqual({ label: COLLAPSE, icon: ['unfold-less-horizontal'], expanded: true });
+    expect(look()).toEqual({ label: LINES, icon: ['view-list-outline'], expanded: true });
     expect(view()).toEqual(CARDS_OF_TWO);
+    expect(openCards('d1', 'd2')).toEqual([true, true]);
+    await tapStep();
+    expect(view()).toEqual(LINES_OF_TWO);
+  });
+
+  it('shows placeholder lines on the first load', async () => {
+    mockRpc.mockImplementation(() => new Promise(() => {}));
+    await draw();
+
+    expect(screen.getByTestId('dispatch-item-lines-skeleton')).toHaveProp('accessibilityState', { busy: true });
+    expect(view()).toEqual({ lines: 0, cards: 0 });
+  });
+
+  it('leaves the count out beside the date while customers are chosen, and brings it back when they are taken off', async () => {
+    await draw();
+    expect(dayCounts()).toHaveLength(2);
+
+    await filterBy(ORCHARD);
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(dayHeadings()).toHaveLength(1);
+    expect(dayCounts()).toHaveLength(0);
+
+    await filterBy(ORCHARD, MILLS);
+    expect(dayHeadings()).toHaveLength(2);
+    expect(dayCounts()).toHaveLength(0);
+
+    await filterBy();
+    expect(dayCounts()).toHaveLength(2);
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(2);
   });
 
   it('has the lines with one customer in the filter without the name, and with two shows the names', async () => {
@@ -560,36 +593,64 @@ describe('the Customer filter for a warehouse role', () => {
     await settle();
 
     expect(mockRpc).toHaveBeenCalledWith('get_dispatch_list_with_items', expect.objectContaining({ p_filters: { search: 'Fictional Orchard' } }));
-    expect(view()).toEqual(CARDS_OF_TWO);
-    expect(screen.queryByTestId('dispatch-item-lines-heading')).not.toBeOnTheScreen();
+    // Still no customer chosen: the names stay above both dispatches and the count beside each date.
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(2);
+    expect(dayCounts()).toHaveLength(2);
   });
 
-  it("changes to lines with the filter's answer, not before it", async () => {
+  it("changes the names and counts with the filter's answer, not before it", async () => {
     await draw();
     let answer: () => void = () => {};
     mockRpc.mockImplementation((fn: string, args: unknown) => new Promise((resolve) => { answer = () => resolve(server(fn, args)); }));
 
     await filterBy(ORCHARD);
-    expect(view()).toEqual(CARDS_OF_TWO);
+    // The old rows, under the cover until the answer, are as they were.
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(2);
+    expect(screen.queryAllByRole('header', { name: /1 dispatch$/, ...hidden })).toHaveLength(2);
 
     await act(async () => answer());
     await settle();
     expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(0);
+    expect(dayCounts()).toHaveLength(0);
   });
 
-  it.each([[0], [1], [2]])('starts at one line per item when chosen at card step %s, and goes back to closed cards when taken off', async (taps) => {
+  it.each([
+    [0, DETAILS, LINES_OF_TWO, { lines: 1, cards: 0 }],
+    [1, CARDS, LINES_OF_TWO, { lines: 1, cards: 0 }],
+    [2, LINES, CARDS_OF_TWO, { lines: 0, cards: 1 }],
+  ])('keeps step %s when a customer is chosen and taken off', async (taps, label, all, one) => {
     await draw();
     for (let tap = 0; tap < taps; tap++) await tapStep();
+    const shownAtStep = () => {
+      expect(look().label).toBe(label);
+      if (taps === 2) expect(openCards('d1')).toEqual([true]);
+      else expect(lineDetails(A, B)).toEqual([taps === 1, taps === 1]);
+    };
 
     await filterBy(ORCHARD);
-    expect(view()).toEqual({ lines: 1, cards: 0 });
-    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
-    expect(lineDetails(A, B)).toEqual([false, false]);
+    expect(view()).toEqual(one);
+    shownAtStep();
 
     await filterBy();
-    expect(view()).toEqual(CARDS_OF_TWO);
-    expect(look().label).toBe(EXPAND);
-    expect(openCards('d1', 'd2')).toEqual([false, false]);
+    expect(view()).toEqual(all);
+    shownAtStep();
+  });
+
+  it.each([[1, CARDS], [2, LINES]])('keeps step %s with no customer chosen when the sort and another filter change', async (taps, label) => {
+    await draw();
+    for (let tap = 0; tap < taps; tap++) await tapStep();
+    const kept = () => {
+      expect(look().label).toBe(label);
+      expect(view()).toEqual(taps === 2 ? CARDS_OF_TWO : LINES_OF_TWO);
+    };
+
+    await apply({}, { field: 'disp_no', order: 'asc' });
+    kept();
+    await apply({ bags: { min: 5 } });
+    kept();
   });
 
   it('keeps the step when a second customer is added and when the sort changes', async () => {
@@ -678,7 +739,7 @@ describe('a change of the customers in the filter (design section 9)', () => {
     expect(seen()).toEqual([]);
     await reply(1);
     expect(cover()).not.toBeOnTheScreen();
-    expect(view()).toEqual(CARDS_OF_TWO);
+    expect(view()).toEqual(LINES_OF_TWO);
   });
 
   it('shows the spinner after 0.3 second, read as loading, and no placeholder rows however long it takes', async () => {

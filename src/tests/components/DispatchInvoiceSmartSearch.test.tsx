@@ -138,8 +138,8 @@ const LISTS = [
     pressSearch: 'Press Search on the keyboard to find dispatches.',
     nameHint: 'Shows the dispatches of this name',
     gujarati: { placeholder: 'જાવક નં., વેપારી કે આઇટમ', hint: 'જાવક શોધવા કીબોર્ડ પર "શોધો" દબાવો.' },
-    rowId: (id: string) => `dispatch-card-${id}`,
-    // With a chosen customer, or for a customer account, the Dispatches list draws the dispatch as lines, not a card (WH-673).
+    // The Dispatches list draws a dispatch as lines, not a card, for every role, filtered or not (WH-673, design section 18).
+    rowId: (id: string) => `dispatch-item-lines-${id}`,
     linesId: (id: string) => `dispatch-item-lines-${id}`,
     kind: {} as Record<string, string>,
     /** The first page and every next one answer with rows, unless the search is the misspelled one. */
