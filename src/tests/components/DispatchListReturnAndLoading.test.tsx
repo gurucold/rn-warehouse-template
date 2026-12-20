@@ -155,6 +155,11 @@ const reply = async (index: number, how: 'answer' | 'refuse' | 'drop' = 'answer'
 };
 
 const list = () => screen.root!.queryAll((node) => (node.type as unknown) === 'FlashList')[0]!;
+/** The phone's text layout of every item name drawn as a line: each fits on its one line (design section 15). */
+const namesFit = async () => {
+  const measures = screen.queryAllByText(/^/, { includeHiddenElements: true }).filter((node) => node.props.onTextLayout);
+  for (const node of measures) await fireEvent(node, 'textLayout', { nativeEvent: { lines: [{}] } });
+};
 const draw = async () => {
   await render(<GestureHandlerRootView><DispatchFlashList /></GestureHandlerRootView>);
   await settle();
@@ -264,6 +269,7 @@ describe('coming back to the list (design section 12)', () => {
     // A dispatch was changed while away: the answer replaces the rows in place.
     mockRows = many(45, 'Fictional Jeera');
     await reply(0);
+    await namesFit();
 
     expect(screen.getAllByText('Fictional Jeera')).toHaveLength(40);
     expect(screen.queryByText('Fictional Rice')).not.toBeOnTheScreen();

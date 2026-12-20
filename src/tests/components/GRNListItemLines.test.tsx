@@ -13,6 +13,7 @@ import { numberColumnWidth } from '@/components/common/DetailTable';
 import { getAllGRNItems, getAssignedCustomerGRNItems } from '@/services/grn-service';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
+import { layout } from '@/theme/tokens';
 import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -499,6 +500,8 @@ describe('the heading row under the header (WH-673, Dispatches design section 14
   it('stands in from the sides exactly as the lines do, its columns too', async () => {
     await draw();
     const head = screen.getByTestId(HEADING);
+    // The GRN list keeps its margin; only the Dispatches lines go to the screen's edges (WH-673, design section 15).
+    expect(sideInsets(head)).toEqual({ left: layout.marginCompact, right: layout.marginCompact });
 
     for (const lot of ['a', 'b', 'c']) {
       expect(sideInsets(lineNode(lot))).toEqual(sideInsets(head));

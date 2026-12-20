@@ -15,7 +15,7 @@ import { forgetRecentSearches } from '@/features/filters/components/ListSearchFi
 import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
-import { touchTarget } from '@/theme/tokens';
+import { space, touchTarget } from '@/theme/tokens';
 import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -156,10 +156,20 @@ async function server(fn: string, args: unknown): Promise<{ data: unknown; error
 
 const hidden = { includeHiddenElements: true };
 type Host = ReturnType<typeof screen.getByTestId>;
-const textsIn = (node: Host) =>
-  within(node).queryAllByText(/^/, hidden).map((found) =>
-    [found.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('').replace(/\u00a0/g, ' ')
-  );
+const textOf = (node: Host) =>
+  [node.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('').replace(/\u00a0/g, ' ');
+/** The unseen copy of a name that a line lays out to learn whether its one line cuts it (design section 15). */
+const isMeasure = (node: Host) => node.props.onTextLayout !== undefined;
+/** The texts a person sees. */
+const textsIn = (node: Host) => within(node).queryAllByText(/^/, hidden).filter((found) => !isMeasure(found)).map(textOf);
+const measures = () => screen.queryAllByText(/^/, hidden).filter(isMeasure);
+/** The phone's text layout of every name: two lines for one that is cut on its line, one for the rest. */
+const measureNames = async (...cut: string[]) => {
+  for (const node of measures()) {
+    const lines = cut.includes(textOf(node)) ? [{}, {}] : [{}];
+    await fireEvent(node, 'textLayout', { nativeEvent: { lines } });
+  }
+};
 const iconsIn = (node: Host) => node.queryAll((n) => typeof n.props.name === 'string').map((n) => n.props.name as string);
 const there = (testID: string | RegExp) => screen.queryAllByTestId(testID, hidden).length;
 const lineNode = (rowId: string) => screen.getByTestId(`dispatch-item-line-${rowId}`, hidden);
@@ -194,15 +204,21 @@ const expectHeadingPinned = () => {
 };
 
 const settle = () => act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
-const draw = async () => {
+const drawUnmeasured = async () => {
   await render(<GestureHandlerRootView><DispatchFlashList /></GestureHandlerRootView>);
   await settle();
+};
+/** Drawn as on the phone, which measures every name: here each one fits on its line. */
+const draw = async () => {
+  await drawUnmeasured();
+  await measureNames();
 };
 const apply = async (values: Record<string, unknown>, sort?: { field: string; order: 'asc' | 'desc' }) => {
   await act(async () => {
     mockStore.dispatch(applyListFilters({ key: 'dispatch-list', values: values as never, sort }));
   });
   await settle();
+  await measureNames();
 };
 const chosen = (...ids: string[]) =>
   ids.length ? { customers: ids.map((id) => ({ id, label: id === ORCHARD ? 'Fictional Orchard' : 'Fictional Mills' })) } : {};
@@ -451,10 +467,11 @@ describe('GRN/Received on a line', () => {
     mockRows = twoItems({ grn_qty: 4000 });
     await draw();
 
-    // 392 pt wide: the item had about 158 pt beside a bare GRN number; 60 % of that is about 95.
+    // 392 pt wide: the item had about 158 pt beside a bare GRN number; 60 % of that is about 95, and the 32 pt gained
+    // by going to the screen's edges are all its own (design section 15).
     const [head, line] = itemWidths();
-    expect(head).toBeGreaterThanOrEqual(90);
-    expect(head).toBeLessThanOrEqual(100);
+    expect(head).toBeGreaterThanOrEqual(122);
+    expect(head).toBeLessThanOrEqual(132);
     expect(line).toBe(head);
     expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN/Received', 'Kg each', 'Bags']);
     expect(textsIn(lineNode(B))).toEqual(['Fictional Potatoes', '0158', '-', '4,000', '—', '100']);
@@ -467,8 +484,8 @@ describe('GRN/Received on a line', () => {
     await draw();
 
     const [head, line] = itemWidths();
-    expect(head).toBeGreaterThanOrEqual(90);
-    expect(head).toBeLessThanOrEqual(100);
+    expect(head).toBeGreaterThanOrEqual(122);
+    expect(head).toBeLessThanOrEqual(132);
     expect(line).toBe(head);
   });
 
@@ -477,9 +494,9 @@ describe('GRN/Received on a line', () => {
     await draw();
 
     const [head, line] = itemWidths();
-    // Narrower than with short numbers, and never under a fifth of the row.
-    expect(head).toBeLessThanOrEqual(75);
-    expect(head).toBeGreaterThanOrEqual(66);
+    // Narrower than with short numbers, and never under a fifth of the row, plus the 32 pt of the edges.
+    expect(head).toBeLessThanOrEqual(107);
+    expect(head).toBeGreaterThanOrEqual(98);
     expect(line).toBe(head);
     expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN/Received', 'Kg each', 'Bags']);
   });
@@ -842,6 +859,25 @@ describe('the heading row under the header (design section 13)', () => {
     }
   });
 
+  it('goes from edge to edge with the lines, the customer name and the dividers (design section 15)', async () => {
+    signIn('customer', [ORCHARD, MILLS]);
+    await draw();
+    const edge = { left: 0, right: 0 };
+
+    expect(sideInsets(screen.getByTestId(HEADING))).toEqual(edge);
+    for (const id of ['d1', 'd2']) expect(sideInsets(screen.getByTestId(`dispatch-item-lines-${id}`, hidden))).toEqual(edge);
+    for (const rowId of [A, B, C]) expect(sideInsets(lineNode(rowId))).toEqual(edge);
+    // The text stays off the screen's edge.
+    expect(sidePadding(screen.getByTestId(`dispatch-item-line-toggle-${A}`, hidden))).toEqual({ left: space.md, right: space.md });
+  });
+
+  it('has its first-load lines from edge to edge too', async () => {
+    mockRpc.mockImplementation(() => new Promise(() => {}));
+    await draw();
+
+    expect(sideInsets(screen.getByTestId('dispatch-item-lines-skeleton'))).toEqual({ left: 0, right: 0 });
+  });
+
   it('is not there on the first load, over the placeholder lines', async () => {
     mockRpc.mockImplementation(() => new Promise(() => {}));
     await draw();
@@ -957,6 +993,95 @@ describe('the toggle in the one-line view', () => {
   });
 });
 
+describe('a name cut on its line (design section 15)', () => {
+  const LONG = 'Fictional Premium Long Grain Basmati Rice of the Second Harvest';
+  const fullName = (rowId: string) => screen.queryByTestId(`dispatch-item-line-name-${rowId}`, hidden);
+  /** A long and a short name, with nothing else to open: no rack or mark, and no GRN to go to. */
+  beforeEach(() => {
+    signIn('customer', [ORCHARD]);
+    mockRows = [dispatchOf('d1', '0412', [
+      item('a', LONG, { can_open_grn: false }),
+      item('b', 'Fictional Rice', { can_open_grn: false }),
+    ])];
+  });
+
+  it('makes a line with nothing else to show open, with the name in full', async () => {
+    await draw();
+    expect(actionsOf(A)).toEqual(['Open dispatch 0412']);
+
+    await measureNames(LONG);
+
+    expect(actionsOf(A)).toEqual(['Open dispatch 0412', 'Show more']);
+    expect(iconsIn(lineNode(A))).toContain('chevron-down');
+    await userEvent.press(screen.getByTestId(`dispatch-item-line-toggle-${A}`));
+    expect(lineDetails(A)).toEqual([true]);
+    expect(textsIn(screen.getByTestId(`dispatch-item-line-sub-${A}`, hidden))).toEqual([LONG]);
+    // A screen reader hears the name once, from the line's own label.
+    expect(spoken(A).split(LONG)).toHaveLength(2);
+  });
+
+  it('adds no name line and nothing to open for a name that fits', async () => {
+    await draw();
+    await measureNames(LONG);
+
+    expect(actionsOf(B)).toEqual(['Open dispatch 0412']);
+    expect(iconsIn(lineNode(B))).not.toContain('chevron-down');
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    expect(lineDetails(B)).toEqual([false]);
+    expect(fullName(B)).not.toBeOnTheScreen();
+  });
+
+  it('adds no name line to the other details of a name that fits', async () => {
+    mockRows = [dispatchOf('d1', '0412', [item('a', 'Fictional Rice', { rack: 'R4', can_open_grn: false })])];
+    await draw();
+    await userEvent.press(screen.getByText('Fictional Rice'));
+
+    expect(textsIn(screen.getByTestId(`dispatch-item-line-sub-${A}`, hidden))).toEqual(['R4']);
+    expect(fullName(A)).not.toBeOnTheScreen();
+  });
+
+  it('gives the name in full above the other details, for the cut line only when all are open', async () => {
+    mockRows = [dispatchOf('d1', '0412', [item('a', LONG, { rack: 'R4' }), item('b', 'Fictional Rice', { rack: 'R5' })])];
+    await draw();
+    await measureNames(LONG);
+    await tapStep();
+
+    expect(textsIn(screen.getByTestId(`dispatch-item-line-sub-${A}`, hidden))).toEqual([LONG, 'R4', 'View']);
+    expect(textsIn(screen.getByTestId('dispatch-item-line-sub-d1-item-b-1', hidden))).toEqual(['R5', 'View']);
+  });
+
+  it('gives the name in the details while the line has not been measured', async () => {
+    mockRows = [dispatchOf('d1', '0412', [item('a', 'Fictional Rice', { rack: 'R4' })])];
+    await drawUnmeasured();
+    await userEvent.press(screen.getByTestId(`dispatch-item-line-toggle-${A}`));
+
+    expect(fullName(A)).toHaveTextContent('Fictional Rice');
+  });
+
+  it('has the name in full on the line at large text, and none in the details', async () => {
+    mockFontScale = 2;
+    mockRows = [dispatchOf('d1', '0412', [item('a', LONG, { rack: 'R4' })])];
+    await drawUnmeasured();
+
+    expect(measures()).toHaveLength(0);
+    expect(screen.getByText(LONG).props.numberOfLines).toBeUndefined();
+    await userEvent.press(screen.getByText(LONG));
+    expect(lineDetails(A)).toEqual([true]);
+    expect(fullName(A)).not.toBeOnTheScreen();
+  });
+
+  it('lays the measured copy out unseen, with no line limit', async () => {
+    await drawUnmeasured();
+    const [copy] = measures();
+    const box = copy!.parent!;
+
+    expect(copy!.props.numberOfLines).toBeUndefined();
+    expect(box).toHaveStyle({ opacity: 0, position: 'absolute' });
+    expect(box).toHaveProp('accessibilityElementsHidden', true);
+    expect(box).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+  });
+});
+
 describe('order, size and language', () => {
   beforeEach(() => signIn('customer', [ORCHARD, MILLS]));
 
@@ -996,10 +1121,16 @@ describe('order, size and language', () => {
     const long = 'Fictional Premium Long Grain Basmati Rice of the Second Harvest';
     mockRows = [dispatchOf('d1', '0412', [item('a', long)])];
     await draw();
+    await measureNames(long);
+    const onLine = () => within(screen.getByTestId(`dispatch-item-line-toggle-${A}`)).getByText(long);
 
-    expect(screen.getByText(long)).toHaveProp('numberOfLines', 1);
-    await userEvent.press(screen.getByText(long));
-    expect(screen.getByText(long).props.numberOfLines).toBeUndefined();
+    expect(onLine()).toHaveProp('numberOfLines', 1);
+    await userEvent.press(onLine());
+    // The line itself stays one line; the whole name is in the opened details (design section 15).
+    expect(onLine()).toHaveProp('numberOfLines', 1);
+    const full = screen.getByTestId(`dispatch-item-line-name-${A}`);
+    expect(full).toHaveTextContent(long);
+    expect(full.props.numberOfLines).toBeUndefined();
   });
 
   it('reads the columns and the steps in Gujarati, identifiers in 0-9', async () => {
