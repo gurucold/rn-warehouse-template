@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated, Keyboard, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import GRNListFiori from '@/components/GRNListFiori';
 import { forgetRecentSearches, rememberSearch } from '@/features/filters/components/ListSearchField';
@@ -1048,6 +1048,189 @@ describe('a tapped name added to the ones already chosen', () => {
 
     expect(noMatch('potatos')).toBeOnTheScreen();
     expect(screen.queryByText(t('customers.search.similar'))).not.toBeOnTheScreen();
+  });
+
+  describe('one pill for each chosen name (design 2.6 point 4)', () => {
+    const LONG = 'Fictional Shree Sardar Vegetable and Potato Commission Agency of the Northern Market';
+    const NAMES = [
+      { id: 'c-hari', label: HARI.name },
+      { id: 'c-long', label: LONG },
+      { id: 'c-orchard', label: ORCHARD.name },
+    ];
+    const ITEMS = [{ id: 'item-peas', label: PEAS.name }, { id: 'item-beans', label: BEANS.name }];
+    const user = () => userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    /** The pills and their ×, as a screen reader meets them, in drawing order. */
+    const pills = () => screen
+      .queryAllByRole('button', { name: /^(Customer|Item|Remove filter|Numbers)\b/ })
+      .map(node => node.props.accessibilityLabel as string);
+    const customerPill = (name: string) => [`Customer: ${name}. Change`, `Remove filter Customer ${name}`];
+    const itemPill = (name: string) => [`Item: ${name}. Change`, `Remove filter Item ${name}`];
+    const choose = async (values: Record<string, unknown>) => {
+      await open();
+      await filterBy(values);
+      await wait();
+      forgetLoads();
+    };
+
+    it('draws them customers first, then items, each in the order chosen, and counts each on the filter button', async () => {
+      await open();
+      await add('peas', PEAS.name);
+      await add('mills', MILLS.name);
+      await add('beans', BEANS.name);
+      await add('hari', HARI.name);
+      await add('orchard', ORCHARD.name);
+
+      expect(pills()).toEqual([
+        ...customerPill(MILLS.name), ...customerPill(HARI.name), ...customerPill(ORCHARD.name),
+        // An item's name carries its packing word, as the Item filter shows it.
+        ...itemPill(`${PEAS.name} · Bag`), ...itemPill(`${BEANS.name} · Bag`),
+      ]);
+      expect(screen.getByRole('button', { name: 'Show filters, 5 applied' })).toBeOnTheScreen();
+    });
+
+    it('reads a long and a short name alone on its pill, with no "+1"', async () => {
+      await choose({ customers: [NAMES[1], NAMES[0]] });
+
+      expect(within(screen.getByRole('button', { name: `Customer: ${LONG}. Change` })).getByText(LONG)).toBeOnTheScreen();
+      expect(within(screen.getByRole('button', { name: `Customer: ${HARI.name}. Change` })).getByText(HARI.name)).toBeOnTheScreen();
+      expect(screen.queryByText(/\+\d/)).not.toBeOnTheScreen();
+    });
+
+    it.each([
+      ['first', 0, ['c-long', 'c-orchard'], LONG],
+      ['middle', 1, ['c-hari', 'c-orchard'], ORCHARD.name],
+      ['last', 2, ['c-hari', 'c-long'], 'item'],
+    ])('takes out only the %s customer by its ×, in one load, and moves the focus to the next pill', async (_where, at, left, focused) => {
+      const send = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+      await choose({ customers: NAMES, items: [ITEMS[0]] });
+      send.mockClear();
+
+      await press(`Remove filter Customer ${NAMES[at].label}`);
+
+      expect(chosen()).toEqual([{ search: undefined, customers: left, items: ['item-peas'] }]);
+      expect(pills()).toEqual([...NAMES.filter(name => left.includes(name.id)).flatMap(name => customerPill(name.label)), ...itemPill(PEAS.name)]);
+      expect(screen.getByRole('button', { name: 'Show filters, 3 applied' })).toBeOnTheScreen();
+      expect(send.mock.calls.map(([node, event]) => [(node as unknown as { props: { accessibilityLabel: string } }).props.accessibilityLabel, event]))
+        .toEqual([[focused === 'item' ? `Item: ${PEAS.name}. Change` : `Customer: ${focused}. Change`, 'focus']]);
+    });
+
+    it('moves the focus to the pill before when the last pill of the row is taken out, and to the range read from the search when that follows', async () => {
+      const send = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+      const focused = () => send.mock.calls.map(([node]) => (node as unknown as { props: { accessibilityLabel: string } }).props.accessibilityLabel);
+      await choose({ items: ITEMS });
+      send.mockClear();
+
+      await press(`Remove filter Item ${BEANS.name}`);
+      expect(focused()).toEqual([`Item: ${PEAS.name}. Change`]);
+      expect(chosen()).toEqual([{ search: undefined, customers: undefined, items: ['item-peas'] }]);
+
+      await filterBy({ items: [ITEMS[0]], search: 'A0010 to A0012' });
+      await wait();
+      send.mockClear();
+      await press(`Remove filter Item ${PEAS.name}`);
+      expect(focused()).toEqual(['Numbers A0010 to A0012, read from your search. Search for these words as text instead']);
+    });
+
+    it('takes every name out with "Clear all"', async () => {
+      await choose({ customers: NAMES, items: ITEMS });
+      await press('Show filters, 5 applied');
+
+      await press('Clear all filters and the search');
+
+      expect(chosen()).toEqual([{ search: undefined, customers: undefined, items: undefined }]);
+      expect(pills()).toEqual([]);
+      expect(screen.getByRole('button', { name: 'Hide filters' })).toBeOnTheScreen();
+    });
+
+    it('speaks each pill and its × in Gujarati, with the number in Gujarati digits', async () => {
+      setLanguage('gu');
+      await render(<GRNListFiori />);
+      await filterBy({ customers: [NAMES[0]], items: [ITEMS[0]] });
+      await wait();
+
+      for (const name of [
+        `વેપારી: ${HARI.name}. બદલો`,
+        `વેપારી: ${HARI.name} ફિલ્ટર કાઢી નાખો`,
+        `આઇટમ: ${PEAS.name}. બદલો`,
+        `આઇટમ: ${PEAS.name} ફિલ્ટર કાઢી નાખો`,
+        'ફિલ્ટર બતાવો, ૨ લાગુ',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeOnTheScreen();
+      }
+    });
+
+    describe('where the row of pills is scrolled', () => {
+      const WIDTH = 300;
+      let scrollTo: jest.SpyInstance;
+      beforeEach(() => {
+        scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (to: { x: number }) => void }, 'scrollTo');
+      });
+      const pill = (name: string) => screen.getByRole('button', { name: new RegExp(`^(Customer|Item): ${name}( · Bag)?\\. Change$`) });
+      const row = (name: string) => {
+        let node = pill(name).parent!;
+        while ((node.type as unknown) !== 'RCTScrollView') node = node.parent!;
+        return node;
+      };
+      /** The phone lays out a pill, then (for a new row) the row itself. */
+      const layPill = (name: string, x: number, width: number) => {
+        // The pill's own frame in the row: the pill and its × together.
+        let frame = pill(name).parent!;
+        while (!frame.props.onLayout) frame = frame.parent!;
+        return fireEvent(frame, 'layout', { nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+      };
+      const layRow = (name: string) => fireEvent(row(name), 'layout', { nativeEvent: { layout: { width: WIDTH } } });
+      const lastX = () => scrollTo.mock.calls.at(-1)?.[0].x;
+
+      it('brings the pill of each added name into view, whole when it fits', async () => {
+        await open();
+        await add('hari', HARI.name);
+        scrollTo.mockClear();
+        await layPill(HARI.name, 250, 150);
+        await layRow(HARI.name);
+        expect(lastX()).toBe(250 + 150 + space.xl - WIDTH);
+
+        await add('peas', PEAS.name);
+        scrollTo.mockClear();
+        await layPill(PEAS.name, 600, 120);
+        expect(scrollTo.mock.calls).toEqual([[{ x: 600 + 120 + space.xl - WIDTH, animated: false }]]);
+
+        // Wider than the row: shown from its start.
+        await add('mills', MILLS.name);
+        await layPill(MILLS.name, 700, 400);
+        expect(lastX()).toBe(700 - space.xl);
+      });
+
+      it('leaves the row where it is after a ×, and goes back to the start for another filter as before', async () => {
+        await choose({ customers: NAMES, items: [ITEMS[0]] });
+        await layPill(ORCHARD.name, 500, 100);
+        await layRow(ORCHARD.name);
+        await fireEvent(row(ORCHARD.name), 'contentSizeChange', 800, 48);
+        await fireEvent.scroll(row(ORCHARD.name), { nativeEvent: { contentOffset: { x: 200, y: 0 } } });
+        scrollTo.mockClear();
+
+        await press(`Remove filter Customer ${HARI.name}`);
+        expect(scrollTo).not.toHaveBeenCalled();
+        // The only item: its filter goes with it, and the row still stays.
+        await press(`Remove filter Item ${PEAS.name}`);
+        expect(scrollTo).not.toHaveBeenCalled();
+
+        await filterBy({ customers: NAMES.slice(1), stock: 'in_stock' });
+        await wait();
+        expect(scrollTo.mock.calls).toEqual([[{ x: 0, animated: false }]]);
+      });
+
+      it('pulls the row back to its new end when a × leaves it scrolled past it', async () => {
+        await choose({ customers: NAMES });
+        await layRow(ORCHARD.name);
+        await fireEvent.scroll(row(ORCHARD.name), { nativeEvent: { contentOffset: { x: 400, y: 0 } } });
+        await press(`Remove filter Customer ${ORCHARD.name}`);
+        scrollTo.mockClear();
+
+        await fireEvent(row(HARI.name), 'contentSizeChange', 520, 48);
+
+        expect(scrollTo.mock.calls).toEqual([[{ x: 520 - WIDTH, animated: false }]]);
+      });
+    });
   });
 
   it('adds the same way for a customer account with several customers', async () => {

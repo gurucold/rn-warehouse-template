@@ -146,6 +146,43 @@ describe('the filter button', () => {
   });
 });
 
+// WH-663, design 2.6 point 4: one pill for each chosen name, on the GRN list only.
+describe('two chosen customers', () => {
+  const HARI_AND_MILLS = { customers: [{ id: 'c1', label: 'Fictional Hari Traders' }, { id: 'c2', label: 'Fictional Mills' }] };
+
+  it('have a pill each on the GRN list, counted as two, with the pills hidden and shown', async () => {
+    await render(<List listKey="grn-list" />);
+    await set('grn-list', HARI_AND_MILLS);
+    const pills = [
+      'Customer: Fictional Hari Traders. Change',
+      'Remove filter Customer Fictional Hari Traders',
+      'Customer: Fictional Mills. Change',
+      'Remove filter Customer Fictional Mills',
+    ];
+
+    expect(labels()).toEqual(['Show filters, 2 applied', 'Expand all GRNs', 'Tools and settings', ...pills]);
+    expect(badge('2')).toBeOnTheScreen();
+    expect(screen.queryByText('Fictional Hari Traders +1')).not.toBeOnTheScreen();
+
+    await press('Show filters, 2 applied');
+    expect(button('Filters, 2 applied. Open sort and filter')).toBeOnTheScreen();
+    expect(labels().filter(label => pills.includes(label))).toEqual(pills);
+  });
+
+  it.each<ListKey>(['dispatch-list', 'invoice-list'])('keep one "+1" pill on the %s, counted once', async key => {
+    await render(<List listKey={key} />);
+    await set(key, HARI_AND_MILLS);
+
+    expect(screen.getByText('Fictional Hari Traders +1')).toBeOnTheScreen();
+    expect(screen.queryByText('Fictional Mills')).not.toBeOnTheScreen();
+    expect(labels().filter(label => label.startsWith('Remove filter'))).toHaveLength(1);
+    expect(button('Show filters, 1 applied')).toBeOnTheScreen();
+
+    await press(/^Remove filter Customer/);
+    expect(stored(key).values).toEqual({});
+  });
+});
+
 describe('with the pills hidden and filters on', () => {
   const TWO = { stock: 'in_stock', customers: [{ id: 'c1', label: 'Fictional Traders' }] };
 
