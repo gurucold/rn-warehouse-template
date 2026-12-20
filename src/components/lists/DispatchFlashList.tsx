@@ -127,6 +127,8 @@ export interface DispatchFlashListProps {
 interface SectionHeaderProps {
   title: string;
   count: number;
+  /** Not in the customer view, where the heading is the date alone, on screen and spoken (WH-673). */
+  showCount: boolean;
   /** Offline: when the rows were loaded, shown under the heading (§14.9). */
   updatedAt?: number;
 }
@@ -161,7 +163,7 @@ function shownSearchOf(shown: SmartAnswer | null, asked: DispatchListRequest, as
 }
 
 // Section header: footnote, capitals, text.secondary (style guide §13.6)
-const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, updatedAt }) => {
+const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, showCount, updatedAt }) => {
   const styles = useThemedStyles(makeStyles);
   return (
     <>
@@ -169,12 +171,14 @@ const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, updatedAt 
         style={styles.sectionHeader}
         accessible
         accessibilityRole="header"
-        accessibilityLabel={translate('lists.section.label', { title, countText: formatCount(count, 'dispatch', 'dispatches') })}
+        accessibilityLabel={showCount ? translate('lists.section.label', { title, countText: formatCount(count, 'dispatch', 'dispatches') }) : title}
       >
         <Text style={styles.sectionTitle}>{title}</Text>
-        <View style={styles.sectionBadge}>
-          <Text style={styles.sectionCount} maxFontSizeMultiplier={1.6}>{formatNumber(count)}</Text>
-        </View>
+        {showCount ? (
+          <View style={styles.sectionBadge}>
+            <Text style={styles.sectionCount} maxFontSizeMultiplier={1.6}>{formatNumber(count)}</Text>
+          </View>
+        ) : null}
       </View>
       {updatedAt !== undefined ? <LastUpdatedLine at={updatedAt} withDate testID="dispatch-last-updated" /> : null}
     </>
@@ -574,7 +578,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
 
   const renderItem = useCallback(({ item, index }: { item: FlattenedItem<Dispatch>; index: number }) => {
     if (item.type === 'header') {
-      return <SectionHeader title={item.title} count={item.count} updatedAt={index === 0 ? offlineUpdatedAt : undefined} />;
+      return <SectionHeader title={item.title} count={item.count} showCount={view !== 'lines'} updatedAt={index === 0 ? offlineUpdatedAt : undefined} />;
     }
 
     if (linesShown) {
@@ -609,7 +613,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber, linesShown, linesFit, linesAllOpen, showCustomerNames]);
+  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber, view, linesShown, linesFit, linesAllOpen, showCustomerNames]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {
