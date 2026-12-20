@@ -1,9 +1,9 @@
 /**
- * WH-649: the GRN list's header button has three steps: cards closed, cards open with their items, and every item's
- * details open too. The real list and the real header. Fictional data only.
+ * WH-649, WH-673 (section 24): the GRN list's header button has three steps: one line per item, the lines with their
+ * details, and the cards open with their items. The real list and the real header. Fictional data only.
  */
 import React from 'react';
-import { act, render, screen, userEvent, within } from '@testing-library/react-native';
+import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { grnListElement } from '../helpers/grnListElement';
 import { getAllGRNItems } from '@/services/grn-service';
 import { resetFlashListWindow, setFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
@@ -59,10 +59,9 @@ jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (selector: (state: unknown) => unknown) => selector(mockState),
 }));
-let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   __esModule: true,
-  default: () => ({ width: 392, height: 780, scale: 3, fontScale: mockFontScale }),
+  default: () => ({ width: 392, height: 780, scale: 3, fontScale: 1 }),
 }));
 
 /** A line of receipt `n`; with no `lot` and no details it has nothing to open. */
@@ -95,10 +94,10 @@ const answer = (items: ReturnType<typeof line>[], more = false) => ({
 });
 
 const hidden = { includeHiddenElements: true };
-const EXPAND = 'Expand all GRNs';
 const DETAILS = 'Show the item details of all GRNs';
-const COLLAPSE = 'Collapse all GRNs';
-const stepButton = () => screen.getByRole('button', { name: new RegExp(`^(${EXPAND}|${DETAILS}|${COLLAPSE})$`) });
+const CARDS = 'Show GRNs as cards';
+const LINES = 'Show one line for each item';
+const stepButton = () => screen.getByRole('button', { name: new RegExp(`^(${DETAILS}|${CARDS}|${LINES})$`) });
 const look = () => {
   const node = stepButton();
   return {
@@ -108,9 +107,10 @@ const look = () => {
   };
 };
 const tapStep = () => userEvent.press(stepButton());
-const toStep = async (step: 'items' | 'details') => {
+/** Step 3 of the list's own view (WH-673, section 24): every card open with its items. */
+const toCards = async () => {
   await tapStep();
-  if (step === 'details') await tapStep();
+  await tapStep();
 };
 const cardToggle = (n: number) => screen.getByTestId(`grn-card-toggle-g${n}`);
 const openCards = (...ns: number[]) => ns.map((n) => cardToggle(n).props.accessibilityState.expanded as boolean);
@@ -129,30 +129,36 @@ beforeEach(() => {
 });
 afterEach(() => {
   setLanguage('en');
-  mockFontScale = 1;
   mockSearch = '';
 });
 
 describe('the three steps of the GRN list button (WH-649)', () => {
-  it('goes closed, items, items with their details, and closed again, each step naming the next tap', async () => {
+  // WH-673, section 24.1: the cycle of closed cards is gone; the cards are the third step of the list's own view.
+  it('goes lines, lines with details, open cards with their items closed, and lines again, each step naming the next tap', async () => {
+    const lines = () => screen.queryAllByTestId(/^grn-item-lines-g\d+$/, hidden).length;
+    const lineDetails = () => ['a', 'b', 'c'].map((lot) => screen.queryByTestId(`grn-item-line-sub-${lot}`, hidden) !== null);
     await draw();
-    expect(look()).toEqual({ label: EXPAND, icon: ['unfold-more-horizontal'], expanded: false });
-    expect(openCards(1, 2)).toEqual([false, false]);
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    expect(lines()).toBe(2);
+    expect(screen.queryByTestId(/^grn-card-toggle-/)).not.toBeOnTheScreen();
+    expect(lineDetails()).toEqual([false, false, false]);
 
     await tapStep();
-    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: true });
+    expect(look()).toEqual({ label: CARDS, icon: ['view-agenda-outline'], expanded: true });
+    expect(lines()).toBe(2);
+    expect(lineDetails()).toEqual([true, true, true]);
+
+    await tapStep();
+    expect(look()).toEqual({ label: LINES, icon: ['view-list-outline'], expanded: true });
+    expect(lines()).toBe(0);
     expect(openCards(1, 2)).toEqual([true, true]);
     expect(detailsOpen('a', 'b', 'c')).toEqual([false, false, false]);
 
     await tapStep();
-    expect(look()).toEqual({ label: COLLAPSE, icon: ['unfold-less-horizontal'], expanded: true });
-    expect(openCards(1, 2)).toEqual([true, true]);
-    expect(detailsOpen('a', 'b', 'c')).toEqual([true, true, true]);
-
-    await tapStep();
-    expect(look()).toEqual({ label: EXPAND, icon: ['unfold-more-horizontal'], expanded: false });
-    expect(openCards(1, 2)).toEqual([false, false]);
-    expect(detailsOpen('a', 'b', 'c')).toEqual([false, false, false]);
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    expect(lines()).toBe(2);
+    expect(screen.queryByTestId(/^grn-card-toggle-/)).not.toBeOnTheScreen();
+    expect(lineDetails()).toEqual([false, false, false]);
   });
 
   it('a page loaded later follows the step', async () => {
@@ -160,99 +166,80 @@ describe('the three steps of the GRN list button (WH-649)', () => {
     jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer(TWO, true) as never);
     jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer([line(3, 'd')]) as never);
     await draw();
-    await toStep('details');
+    await toCards();
     await endReached();
 
     expect(openCards(3)).toEqual([true]);
-    expect(detailsOpen('d')).toEqual([true]);
+    expect(detailsOpen('d')).toEqual([false]);
   });
 
-  it('in step 1, a card opened by hand has its items closed, and the step does not change', async () => {
+  it('a card closed by hand and opened again has its items closed, and the step does not change', async () => {
     await draw();
+    await toCards();
+    await userEvent.press(cardToggle(1));
+    await userEvent.press(cardToggle(2));
     await userEvent.press(cardToggle(1));
 
     expect(openCards(1, 2)).toEqual([true, false]);
     expect(detailsOpen('a', 'b')).toEqual([false, false]);
     await tapItem('a');
     expect(detailsOpen('a', 'b')).toEqual([true, false]);
-    expect(look().label).toBe(EXPAND);
+    expect(look().label).toBe(LINES);
 
-    // The next tap clears what was done by hand.
+    // Round the steps and back to the cards: what was done by hand is cleared.
     await tapStep();
+    await toCards();
     expect(openCards(1, 2)).toEqual([true, true]);
     expect(detailsOpen('a', 'b', 'c')).toEqual([false, false, false]);
   });
 
-  it('in step 2, the next tap clears the cards and items changed by hand', async () => {
+  it('the next taps clear the cards and items changed by hand', async () => {
     await draw();
-    await toStep('items');
+    await toCards();
     await tapItem('a');
     await userEvent.press(cardToggle(2));
     expect(openCards(1, 2)).toEqual([true, false]);
-    expect(look().label).toBe(DETAILS);
+    expect(look().label).toBe(LINES);
 
     await tapStep();
+    await toCards();
 
     expect(openCards(1, 2)).toEqual([true, true]);
-    expect(detailsOpen('a', 'b', 'c')).toEqual([true, true, true]);
-  });
-
-  it('in step 3, an item or a card can be closed by hand; a card opened again has its details open', async () => {
-    await draw();
-    await toStep('details');
-    await tapItem('a');
-    expect(detailsOpen('a', 'b', 'c')).toEqual([false, true, true]);
-    await userEvent.press(cardToggle(2));
-    expect(openCards(1, 2)).toEqual([true, false]);
-    await userEvent.press(cardToggle(2));
-    expect(detailsOpen('c')).toEqual([true]);
-    expect(look().label).toBe(COLLAPSE);
-
-    // Round to step 3 again: the item closed by hand is open again.
-    await tapStep();
-    await toStep('details');
-    expect(detailsOpen('a', 'b', 'c')).toEqual([true, true, true]);
+    expect(detailsOpen('a', 'b', 'c')).toEqual([false, false, false]);
   });
 
   it('keeps the items a search matched open in step 3, and a tap closes one', async () => {
     mockSearch = 'r4';
     await draw();
-    await toStep('details');
+    await toCards();
 
-    expect(detailsOpen('a', 'b', 'c')).toEqual([true, true, true]);
+    expect(detailsOpen('a', 'b', 'c')).toEqual([true, false, false]);
     await tapItem('a');
-    expect(detailsOpen('a', 'b', 'c')).toEqual([false, true, true]);
+    expect(detailsOpen('a', 'b', 'c')).toEqual([false, false, false]);
   });
 
   it('leaves closed an item with nothing to open', async () => {
     jest.mocked(getAllGRNItems).mockResolvedValue(answer([line(1, '', { item_name: 'Fictional loose' }), line(1, 'b')]) as never);
     await draw();
-    await toStep('details');
+    await toCards();
+    await tapItem('b');
+    await userEvent.press(screen.getByText('Fictional loose'));
 
     expect(detailsOpen('b', 'g1-0')).toEqual([true, false]);
     expect(screen.queryByTestId('grn-detail-toggle-g1-0', hidden)).not.toBeOnTheScreen();
   });
 
-  it('keeps an item closed by hand on its own card when cells are reused', async () => {
+  it('keeps an item opened by hand on its own card when cells are reused', async () => {
     await draw();
-    await toStep('details');
+    await toCards();
     await tapItem('a');
 
     // GRN 1 leaves the screen and its cell is taken by GRN 2.
     await act(async () => setFlashListWindow(1));
-    expect(detailsOpen('c')).toEqual([true]);
+    expect(detailsOpen('c')).toEqual([false]);
     await act(async () => setFlashListWindow());
 
-    expect(detailsOpen('a', 'b', 'c')).toEqual([false, true, true]);
-  });
-
-  it('opens every item at large text too', async () => {
-    mockFontScale = 2;
-    await draw();
-    await toStep('details');
-
-    expect(detailsOpen('a', 'b', 'c')).toEqual([true, true, true]);
-    expect(within(screen.getByTestId('grn-detail-sub-a', hidden)).getByText('R4', hidden)).toBeOnTheScreen();
+    expect(detailsOpen('a', 'b', 'c')).toEqual([true, false, false]);
   });
 
   it('names the three steps in Gujarati', async () => {
@@ -260,8 +247,8 @@ describe('the three steps of the GRN list button (WH-649)', () => {
     await draw();
     const press = (name: string) => userEvent.press(screen.getByRole('button', { name }));
 
-    await press('બધી આવક પાવતીની વિગતો ખોલો');
     await press('બધી આવક પાવતીની આઇટમની વિગતો ખોલો');
-    expect(screen.getByRole('button', { name: 'બધી આવક પાવતીની વિગતો બંધ કરો' })).toBeOnTheScreen();
+    await press('આવક પાવતી કાર્ડમાં બતાવો');
+    expect(screen.getByRole('button', { name: 'દરેક આઇટમ એક લીટીમાં બતાવો' })).toBeOnTheScreen();
   });
 });
