@@ -114,6 +114,9 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 // Styles
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
+// Development builds, temporary (WH-662).
+import { loadTiming, LoadTimingPanel } from '@/features/grn/devLoadTiming';
+
 // Shared formatters
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
@@ -1170,6 +1173,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const { take: takeSearchText } = suggestions.binding;
   const pickName = useCallback(
     (name: GrnSearchName, text: string) => {
+      loadTiming.start('name'); // WH-662, temporary
       setTappedFrom(answeredRequest);
       applyListValues(valuesWithName(filterValues, text, name));
       takeSearchText(withoutTypedWords(text, name.replaces));
@@ -1357,6 +1361,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         if (shownRequest.current !== requestKey) setCurrentOffset(0);
       }
       if (append) setLoadingMore(true);
+      if (append) loadTiming.page2Asked(); // WH-662, temporary
 
       const limit = keepPlace
         ? Math.max(PAGE_SIZE, loadedCount.current)
@@ -1392,6 +1397,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         } else if (correction.outcome === 'several') {
           smartAnswer = { requestKey, similar: correction.names };
         }
+      }
+
+      // Development builds, temporary (WH-662): the answer, where it came from and how long it took.
+      if (!append && !keepPlace) {
+        loadTiming.answer(!result.success ? 'failed' : result.source ? 'phone' : result.fromCache ? 'saved' : 'server', Date.now() - startedAt);
       }
 
       // The next page would come from somewhere else than the first (phone copy or server): drop the pages and ask
@@ -1437,6 +1447,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
             return { ...result.data, items: [...prev.items, ...result.data.items.filter(item => !known.has(grnLineKey(item)))] };
           });
           setCurrentOffset(prev => prev + advance);
+          loadTiming.page2In(); // WH-662, temporary
         } else {
           setData(result.data);
           shownSmart.current = smartAnswer;
@@ -1712,6 +1723,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
   // Render functions
   const renderItem = useCallback(({ item }: { item: FlattenedItem<GRNGroupData> }) => {
+    loadTiming.rowDraw(); // WH-662, temporary
     if (item.type === 'header') {
       // While more pages remain the count is a lower bound ("20+"), never the day's size.
       return (
@@ -1826,6 +1838,24 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
+  // Development builds, temporary (WH-662): each is noted when its draw is in place; none of it draws anything.
+  const chosenNames = JSON.stringify([request.p_filters?.customer_ids ?? [], request.p_filters?.item_ids ?? []]);
+  const chosenBefore = useRef(chosenNames);
+  useLayoutEffect(() => {
+    if (chosenBefore.current === chosenNames) return;
+    chosenBefore.current = chosenNames;
+    loadTiming.filterChosen();
+  }, [chosenNames]);
+  useLayoutEffect(() => {
+    if (!outdated && !searchPending) loadTiming.coverOff();
+  });
+  useLayoutEffect(() => {
+    loadTiming.inset(scrollAway.inset);
+  }, [scrollAway.inset]);
+  useLayoutEffect(() => {
+    loadTiming.rows(flattenedData.length, flattenedData.filter(item => item.type === 'card').length);
+  }, [flattenedData]);
+
   // The expand button's step: in the one-line view, its icon and label are what the next tap shows (WH-650).
   const expandLook =
     open.view === 'lines'
@@ -1886,7 +1916,16 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (showsRows) {
     content = (
       // A touch on the list holds a quiet re-read, a press on a row included.
-      <View style={styles.listHold} {...quiet.touchHandlers}>
+      <View
+        style={styles.listHold}
+        {...quiet.touchHandlers}
+        // Development builds, temporary (WH-662).
+        onTouchStart={() => {
+          loadTiming.touch();
+          quiet.touchHandlers.onTouchStart();
+        }}
+        onLayout={__DEV__ ? event => loadTiming.areaHeight(event.nativeEvent.layout.height) : undefined}
+      >
         <FlashList
           key={listEpoch}
           ref={listRef}
@@ -1897,6 +1936,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           {...quiet.scrollHandlers}
           onScroll={scrollAway.onScroll}
           renderItem={renderItem}
+          // Development builds, temporary (WH-662).
+          onCommitLayoutEffect={__DEV__ ? () => loadTiming.commit() : undefined}
+          onContentSizeChange={__DEV__ ? () => loadTiming.contentSize() : undefined}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
           getItemType={itemTypeOf}
           extraData={listExtraData}
@@ -1991,6 +2033,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
       {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
       <SearchSuggestions channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
+
+      {/* Development builds, temporary (WH-662): the load's timings. */}
+      {__DEV__ ? <LoadTimingPanel /> : null}
 
       {/* Print dialog */}
       <PrintRangeDialog
