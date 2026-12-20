@@ -33,6 +33,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   // Section headers (ui/SectionHeader): in line with the cards' edge
   // =========================================================================
   sectionHeader: {
+    marginHorizontal: layout.marginCompact,
     paddingHorizontal: space.xs,
   },
 
@@ -40,8 +41,8 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   // List container
   // =========================================================================
   listContent: {
+    // No side margin: the one-line view's lines go from edge to edge, and all else in the list keeps its own.
     flexGrow: 1,
-    paddingHorizontal: layout.marginCompact,
     paddingTop: space.sm,
     // Room for the floating create button
     paddingBottom: FAB_CLEARANCE,
@@ -50,6 +51,10 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   // =========================================================================
   // Object cell card
   // =========================================================================
+  cardMargin: {
+    marginHorizontal: layout.marginCompact,
+  },
+
   // The outline keeps each card distinct in dark mode, where the shadow does not show.
   card: {
     marginBottom: space.md,
@@ -340,6 +345,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     paddingBottom: space.sm,
   },
   footerLoader: {
+    marginHorizontal: layout.marginCompact,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
@@ -382,6 +388,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   itemLinesNote: {
     ...typography.footnote,
     color: t.text.secondary,
+    marginHorizontal: layout.marginCompact,
     paddingHorizontal: space.xs,
     paddingBottom: space.xs,
   },

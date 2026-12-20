@@ -5,9 +5,9 @@
  * card shows the same caller: its open section is the card's (`LineDetails`, the button to the GRN where it may be opened).
  */
 
-import React, { memo, useState } from 'react';
+import React, { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, makeItemLineStyles, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
+import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, makeItemLineStyles, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
 import { crowded, makeTableStyles, nb, numberColumnWidth, rowWidth, type TableLayout } from '@/components/common/DetailTable';
@@ -33,9 +33,6 @@ import { formatIdentifier, t as translate } from '@/i18n';
 import { formatNumber, formatWeightEach } from '@/utils/formatters';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { fontWeight, iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
-
-/** The lines, their heading row and first-load lines go from edge to edge of the screen (design section 15). */
-export const DISPATCH_LINES_SIDE_MARGIN = 0;
 
 /** The item column keeps this share of the width it would have beside a bare GRN number (owner, 2026-12-20). */
 const ITEM_SHARE = 0.6;
@@ -91,8 +88,8 @@ export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispa
   // The quantities and the dispatches' totals are semibold, and a total is never cut.
   const totals = dispatches.flatMap(dispatch => (hasTotal(dispatch.items ?? []) ? [totalOf(dispatch.items ?? [])] : []));
   const qtyWidth = Math.max(numberColumnWidth(screen, 0, [], [...items.map(item => item.disp_qty), ...totals].map(qty => formatNumber(qty))), iconSize.lg);
-  // What the lines gain over the cards' margins; all of it goes to the item.
-  const gain = 2 * (layout.marginCompact - DISPATCH_LINES_SIDE_MARGIN);
+  // What the lines, from edge to edge, gain over the cards' margins; all of it goes to the item.
+  const gain = 2 * layout.marginCompact;
   const row = rowWidth(screen) + gain;
   const lead = numberAbove ? [] : [numberWidth + space.xs];
   const crowds = (columns: number[]) => crowded(row, columns, 0, screen.scale, DISPATCH_LINES_FIRST_COLUMN);
@@ -116,9 +113,6 @@ export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispa
 }
 
 const makeStyles = (t: ThemeTokens) => ({
-  inset: {
-    marginHorizontal: DISPATCH_LINES_SIDE_MARGIN,
-  },
   grnColumn: {
     flex: 1,
     minWidth: 0,
@@ -169,7 +163,7 @@ export const DispatchItemLinesHeading = memo<{ fit: DispatchLinesFit }>(({ fit }
     ...(fit.kgUnder ? [] : [{ id: 'kgEach', icon: 'weight-kilogram' as const, label: translate('lists.card.colKgEach'), width: fit.kgWidth + space.xs }]),
     { id: 'qty', icon: 'package-up', label: fit.qtyLabel, width: fit.qtyWidth + space.xs + fit.qtySpace },
   ];
-  return <ItemLinesHeading columns={columns} sideMargin={DISPATCH_LINES_SIDE_MARGIN} testID="dispatch-item-lines-heading" />;
+  return <ItemLinesHeading columns={columns} testID="dispatch-item-lines-heading" />;
 });
 
 DispatchItemLinesHeading.displayName = 'DispatchItemLinesHeading';
@@ -202,8 +196,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
   const dispatchId = String(dispatch.dispatch_id || dispatch.id);
   // A change of this dispatch that this phone has not sent: its note under the last line.
   const unsentMarker = useUnsentOverlay().marker('dispatch', dispatchId);
-  // Which names their one line cuts, as measured; the key names the line and all that the answer depends on.
-  const [cutNames, setCutNames] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const measuredName = useCutNames(fit.kgUnder);
   // numberText's result, written as the identifier guard reads it (src/i18n/__tests__/guards.test.ts).
   const number = formatIdentifier(dispatch.disp_no?.trim() ? dispatch.disp_no : '—');
   const openLabel = translate('reports.dispatchActivity.openDispatch', { number });
@@ -241,9 +234,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
       items.map((item, index) => {
         const rowId = dispatchLineRowId(dispatchId, item, index);
         const cutKey = `${rowId}|${item.item_name ?? ''}|${words.join(' ')}|${fit.itemWidth}|${fit.numberWidth}|${fit.reservesChevron}`;
-        const cut = fit.kgUnder ? false : cutNames.get(cutKey);
-        const noteCut = (isCut: boolean) =>
-          setCutNames(previous => (previous.get(cutKey) === isCut ? previous : new Map(previous).set(cutKey, isCut)));
+        const { cut, nameCut } = measuredName(cutKey);
         // A line with a cut name always opens, so the name can be read in full.
         const opens = lineOpens(item, true) || cut === true;
         const lineOpen = isDetailsOpen(item, words, openLines.has(rowId), opens, allLinesOpen);
@@ -282,7 +273,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
             name={item.item_name ?? ''}
             words={words}
             nameWraps={fit.kgUnder}
-            nameCut={{ key: cutKey, onMeasure: noteCut }}
+            nameCut={nameCut}
             reservesChevron={fit.reservesChevron || cut === true}
             somethingUnder={fit.kgUnder || fit.grnUnder}
             under={
@@ -356,29 +347,27 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
     );
 
   return (
-    <View style={styles.inset}>
-      <ItemLinesGroup
-        customerName={showCustomer ? dispatch.customer_name ?? '' : null}
-        words={words}
-        testID={`dispatch-item-lines-${dispatchId}`}
-        customerTestID={`dispatch-item-lines-customer-${dispatchId}`}
-      >
-        {lines}
-        {hasTotal(items) ? (
-          // One stop for a screen reader, with the dispatch it belongs to. No control: a tap does nothing.
-          <View
-            style={styles.total}
-            accessible
-            accessibilityLabel={[title, translate('common.total'), formatPackages(totalOf(items), sharedPackaging(items.map(item => item.packaging)))].join(', ')}
-            testID={`dispatch-item-lines-total-${dispatchId}`}
-          >
-            <Text style={table.secondary}>{translate('common.total')}</Text>
-            <Text style={[table.number, lineStyles.strongNumber]}>{formatNumber(totalOf(items))}</Text>
-          </View>
-        ) : null}
-        <UnsentFootnote saidByRow marker={unsentMarker} testID={`dispatch-item-lines-unsent-${dispatchId}`} />
-      </ItemLinesGroup>
-    </View>
+    <ItemLinesGroup
+      customerName={showCustomer ? dispatch.customer_name ?? '' : null}
+      words={words}
+      testID={`dispatch-item-lines-${dispatchId}`}
+      customerTestID={`dispatch-item-lines-customer-${dispatchId}`}
+    >
+      {lines}
+      {hasTotal(items) ? (
+        // One stop for a screen reader, with the dispatch it belongs to. No control: a tap does nothing.
+        <View
+          style={styles.total}
+          accessible
+          accessibilityLabel={[title, translate('common.total'), formatPackages(totalOf(items), sharedPackaging(items.map(item => item.packaging)))].join(', ')}
+          testID={`dispatch-item-lines-total-${dispatchId}`}
+        >
+          <Text style={table.secondary}>{translate('common.total')}</Text>
+          <Text style={[table.number, lineStyles.strongNumber]}>{formatNumber(totalOf(items))}</Text>
+        </View>
+      ) : null}
+      <UnsentFootnote saidByRow marker={unsentMarker} testID={`dispatch-item-lines-unsent-${dispatchId}`} />
+    </ItemLinesGroup>
   );
 });
 

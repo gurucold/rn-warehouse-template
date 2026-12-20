@@ -7,13 +7,14 @@
  * - `ItemLineNumberLink`: the document's number, a link the height of the line
  * - `ItemLine`: one line, one stop for a screen reader; a tap opens or closes the item's details
  * - `ItemLinesSkeleton`: first load, placeholder lines as tall as a line
+ * - `useCutNames`: which names their one line cuts, as `ItemLine` measures them
  *
- * The heading row, the first-load lines and the lines take the same side margin from their list (`sideMargin`).
+ * The heading row, the first-load lines and the lines go from edge to edge of the screen.
  *
  * A line keeps no state of its own: the list says which lines are open, so a reused cell never shows another line open.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Pressable } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { HighlightedText } from '@/features/filters/components/HighlightedText';
@@ -21,7 +22,7 @@ import { BOXED_SIDE, makeTableStyles, TABLE_OUTLINE } from '@/components/common/
 import { SkeletonBox } from '@/components/skeletons/SkeletonBox';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as translate } from '@/i18n';
-import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import type { IconName } from '@/types/icon.types';
 
 export const makeItemLineStyles = (t: ThemeTokens) => ({
@@ -143,13 +144,11 @@ export interface ItemLinesHeadingColumn {
 export const ItemLinesHeading = React.memo<{
   columns: readonly ItemLinesHeadingColumn[];
   testID: string;
-  /** The lines' side margin: it is drawn under the header, outside the list, so it keeps the margin itself. */
-  sideMargin?: number;
-}>(({ columns, testID, sideMargin = layout.marginCompact }) => {
+}>(({ columns, testID }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeItemLineStyles);
   return (
-    <View style={[styles.heading, { marginHorizontal: sideMargin }]} testID={testID}>
+    <View style={styles.heading} testID={testID}>
       {columns.map(column => (
         <View
           key={column.id}
@@ -218,6 +217,21 @@ export const ItemLineNumberLink: React.FC<{ text: string; words: string[]; label
 export interface ItemLineAction {
   name: string;
   label: string;
+}
+
+/**
+ * Which names their one line cuts, as measured. `key` names the line and all that the answer depends on. `cut` is
+ * undefined until the line is measured; a name that wraps (`nameWraps`) is never cut.
+ */
+export function useCutNames(nameWraps: boolean) {
+  const [cutNames, setCutNames] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  return (key: string) => ({
+    cut: nameWraps ? false : cutNames.get(key),
+    nameCut: {
+      key,
+      onMeasure: (isCut: boolean) => setCutNames(previous => (previous.get(key) === isCut ? previous : new Map(previous).set(key, isCut))),
+    },
+  });
 }
 
 export interface ItemLineProps {
@@ -346,11 +360,11 @@ export const ItemLine: React.FC<ItemLineProps> = ({
 const SKELETON_ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
 /** First load in the one-line view: placeholder lines as tall as a line. */
-export const ItemLinesSkeleton: React.FC<{ testID: string; sideMargin?: number }> = ({ testID, sideMargin = layout.marginCompact }) => {
+export const ItemLinesSkeleton: React.FC<{ testID: string }> = ({ testID }) => {
   const styles = useThemedStyles(makeItemLineStyles);
   return (
     <View
-      style={[styles.skeleton, { marginHorizontal: sideMargin }]}
+      style={styles.skeleton}
       accessible
       accessibilityLabel={translate('components.skeleton.loadingList')}
       accessibilityState={{ busy: true }}

@@ -65,7 +65,7 @@ import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
 import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
-import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesSkeleton, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
+import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesSkeleton, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
@@ -781,6 +781,8 @@ interface ItemLinesFit {
   stockUnder: boolean;
   /** Some line has a chevron: every line keeps its place. */
   reservesChevron: boolean;
+  /** The row the columns were sized for: it follows the window, and so does the width of the item, which takes what is left. */
+  row: number;
 }
 
 /** The GRN column's text: the number, 0-9, or a dash for a receipt with none. */
@@ -806,13 +808,14 @@ function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[]): Ite
     typography.subhead.fontSize
   );
   const stockWidth = Math.max(pillText + 2 * space.s6 + 2 * TABLE_OUTLINE, iconSize.lg);
+  // What stacks is decided as for a table inside the cards' margins: the width the lines gain at the edges is the item's.
   const row = rowWidth(screen);
   const lead = grnAbove ? [] : [grnWidth + space.xs];
   const kgUnder = screen.stacked || crowded(row, [...lead, bagsWidth + space.xs, kgWidth + space.xs, stockWidth], 0, screen.scale);
   const bagsUnder = kgUnder && crowded(row, [...lead, bagsWidth + space.xs, stockWidth], 0, screen.scale);
   const stockUnder = bagsUnder && (crowded(row, [...lead, stockWidth], 0, screen.scale) || stockWidth > row * LAST_COLUMN_SHARE);
   const reservesChevron = items.some(item => hasDetails(item) || Boolean(item.grn_item_id));
-  return { grnWidth, bagsWidth, kgWidth, stockWidth, grnAbove, kgUnder, bagsUnder, stockUnder, reservesChevron };
+  return { grnWidth, bagsWidth, kgWidth, stockWidth, grnAbove, kgUnder, bagsUnder, stockUnder, reservesChevron, row };
 }
 
 /** A line's row id, as the open card's table names it, so a line opened by hand is the same line in both. */
@@ -887,6 +890,7 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   const unsentMarker = overlay.marker('grn', group.grnId) ?? group.items.map(item => overlay.marker('lot', String(item.grn_item_id))).find(marker => marker !== null) ?? null;
   // grnNumberText's result, written as the identifier guard reads it (src/i18n/__tests__/guards.test.ts).
   const number = formatIdentifier(group.grNo.trim() ? group.grNo : '—');
+  const measuredName = useCutNames(fit.kgUnder);
   const openLabel = translate('dispatch.details.table.openGrnAction', { number });
   const title = grnTitle(group.grNo);
   const lastIndex = group.items.length - 1;
@@ -904,7 +908,10 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
     >
       {group.items.map((item, index) => {
         const rowId = lineRowId(item, index);
-        const opens = lineOpens(item, linked);
+        const cutKey = `${rowId}|${item.item_name ?? ''}|${words.join(' ')}|${fit.row}|${fit.grnWidth}|${fit.bagsWidth}|${fit.kgWidth}|${fit.stockWidth}|${fit.bagsUnder}|${fit.stockUnder}|${fit.reservesChevron}`;
+        const { cut, nameCut } = measuredName(cutKey);
+        // A line with a cut name always opens, so the name can be read in full.
+        const opens = lineOpens(item, linked) || cut === true;
         const open = isDetailsOpen(item, words, openLines.has(rowId), opens, allLinesOpen);
         const lineId = item.grn_item_id;
         const openDispatches = linkGrnId && lineId ? () => openDispatchesOfLine(linkGrnId, lineId) : undefined;
@@ -945,7 +952,8 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
             name={item.item_name ?? ''}
             words={words}
             nameWraps={fit.kgUnder}
-            reservesChevron={fit.reservesChevron}
+            nameCut={nameCut}
+            reservesChevron={fit.reservesChevron || cut === true}
             somethingUnder={fit.kgUnder || fit.bagsUnder || fit.stockUnder}
             under={
               <>
@@ -980,6 +988,8 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
                 rowId={rowId}
                 testIDPrefix="grn-item-line"
                 indent={detailsIndent}
+                // Until the line is measured the name is shown: it may be cut.
+                fullName={cut === false ? undefined : item.item_name ?? undefined}
                 action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-item-line-dispatches-${rowId}`} /> : undefined}
               />
             )}
@@ -1608,20 +1618,23 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
     const expanded = isOpen(open, item.data.grnId);
     return (
-      <GRNCardFiori
-        group={item.data}
-        expanded={expanded}
-        openLines={expanded ? openLines : NO_LINES}
-        allLinesOpen={expanded && linesAllOpen}
-        onToggleLine={handleToggleLine}
-        onToggle={handleToggle}
-        onPress={handleGRNPress}
-        onEdit={canEdit && !item.data.imported ? handleEdit : undefined}
-        onPrint={canPrint ? handlePrint : undefined}
-        styles={styles}
-        words={words}
-        linesHidden={linesHidden}
-      />
+      // The list has no side margin, for the one-line view's lines: the card keeps its own, round its swipe actions too.
+      <View style={styles.cardMargin}>
+        <GRNCardFiori
+          group={item.data}
+          expanded={expanded}
+          openLines={expanded ? openLines : NO_LINES}
+          allLinesOpen={expanded && linesAllOpen}
+          onToggleLine={handleToggleLine}
+          onToggle={handleToggle}
+          onPress={handleGRNPress}
+          onEdit={canEdit && !item.data.imported ? handleEdit : undefined}
+          onPrint={canPrint ? handlePrint : undefined}
+          styles={styles}
+          words={words}
+          linesHidden={linesHidden}
+        />
+      </View>
     );
   }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames]);
 
