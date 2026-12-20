@@ -12,7 +12,8 @@ import { AccessibleSwipeable } from '@/components/common/AccessibleSwipeable';
 import { numberColumnWidth } from '@/components/common/DetailTable';
 import { getAllGRNItems, getAssignedCustomerGRNItems } from '@/services/grn-service';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
-import { setLanguage } from '@/i18n';
+import { setLanguage, t } from '@/i18n';
+import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
 // The shared stand-in hands its props to the host element, ref included; drop the ref, the list scrolls through it.
@@ -460,6 +461,73 @@ describe('the Customer filter set, changed and taken off', () => {
 
     await act(async () => { finish(answer(ROWS)); });
     expect(view()).toEqual({ lines: 2, cards: 0 });
+  });
+});
+
+describe('the heading row under the header (WH-673, Dispatches design section 14)', () => {
+  const HEADING = 'grn-item-lines-heading';
+  /** One heading row, under the header and so no part of the list that scrolls. */
+  const expectHeadingPinned = () => {
+    expect(screen.getAllByTestId(HEADING)).toHaveLength(1);
+    expect(list()!.queryAll((node) => node.props.testID === HEADING)).toHaveLength(0);
+  };
+
+  it('is there once in both lines steps, outside the scrolling list, and not with the cards', async () => {
+    await draw();
+    expectHeadingPinned();
+
+    await tapStep();
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expectHeadingPinned();
+
+    await tapStep();
+    expect(view()).toEqual({ lines: 0, cards: 2 });
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
+
+    await tapStep();
+    expectHeadingPinned();
+  });
+
+  it('leaves the filtered note in the list, scrolling under it', async () => {
+    mockFilters = { ...mockFilters, request: { ...mockFilters.request, p_filters: { item_ids: ['item-fictional-1'] } } };
+    await draw();
+
+    expectHeadingPinned();
+    expect(list()!.queryAll((node) => node.props.testID === 'grn-item-lines-filtered-note')).toHaveLength(1);
+  });
+
+  it('stands in from the sides exactly as the lines do, its columns too', async () => {
+    await draw();
+    const head = screen.getByTestId(HEADING);
+
+    for (const lot of ['a', 'b', 'c']) {
+      expect(sideInsets(lineNode(lot))).toEqual(sideInsets(head));
+      expect(sidePadding(screen.getByTestId(`grn-item-line-toggle-${lot}`, hidden))).toEqual(sidePadding(head));
+    }
+  });
+
+  it('is not there on the first load, over the placeholder lines', async () => {
+    jest.mocked(getAssignedCustomerGRNItems).mockImplementation(() => new Promise(() => {}) as never);
+    await draw();
+
+    expect(screen.getByTestId('grn-item-lines-skeleton')).toBeOnTheScreen();
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
+  });
+
+  it('is not there with no rows', async () => {
+    serve([]);
+    await draw();
+
+    expect(view()).toEqual({ lines: 0, cards: 0 });
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
+  });
+
+  it('is not there when the list could not be loaded', async () => {
+    jest.mocked(getAssignedCustomerGRNItems).mockRejectedValue(new Error('Fictional failure'));
+    await draw();
+
+    expect(screen.getByText(t('lists.grn.loadFailedTitle'))).toBeOnTheScreen();
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
   });
 });
 

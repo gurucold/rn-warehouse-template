@@ -16,6 +16,7 @@ import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSl
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
 import { touchTarget } from '@/theme/tokens';
+import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
 // The shared stand-in hands its props to the host element, ref included; drop the ref, the list scrolls through it.
@@ -185,6 +186,12 @@ const tapStep = () => userEvent.press(stepButton());
 const lineDetails = (...rowIds: string[]) => rowIds.map((rowId) => there(`dispatch-item-line-sub-${rowId}`) === 1);
 const openCards = (...ids: string[]) => ids.map((id) => screen.getByTestId(`dispatch-card-toggle-${id}`).props.accessibilityState.expanded as boolean);
 const list = () => screen.root!.queryAll((node) => (node.type as unknown) === 'FlashList')[0];
+const HEADING = 'dispatch-item-lines-heading';
+/** One heading row, under the header and so no part of the list that scrolls (design section 13). */
+const expectHeadingPinned = () => {
+  expect(screen.getAllByTestId(HEADING)).toHaveLength(1);
+  expect(list()!.queryAll((node) => node.props.testID === HEADING)).toHaveLength(0);
+};
 
 const settle = () => act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
 const draw = async () => {
@@ -617,7 +624,7 @@ describe('a change of the customers in the filter (design section 9)', () => {
     expect(held).toHaveLength(1);
     expect(cover()).toBeOnTheScreen();
     expect(seen()).toEqual([]);
-    expect(screen.queryByTestId('dispatch-item-lines-heading')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('dispatch-item-lines-heading')).toBeOnTheScreen();
     expect(screen.queryAllByRole('header', { name: /1 dispatch$/ })).toHaveLength(0);
     // No hint, and no spinner yet.
     expect(textsIn(screen.getByTestId('list-rows-cover'))).toEqual([]);
@@ -782,6 +789,20 @@ describe('a change of the customers in the filter (design section 9)', () => {
     expect(seen()).toEqual(['0412']);
   });
 
+  it('keeps the one heading row, outside the list and the cover, through a change and after its answer', async () => {
+    expectHeadingPinned();
+
+    await filterBy(MILLS);
+    await pass(300);
+
+    expectHeadingPinned();
+    expect(within(screen.getByTestId('list-rows-cover')).queryByTestId('dispatch-item-lines-heading', hidden)).not.toBeOnTheScreen();
+
+    await reply(0);
+    expect(cover()).not.toBeOnTheScreen();
+    expectHeadingPinned();
+  });
+
   it('greys, and does not cover, for a change of sort alone', async () => {
     await apply(chosen(ORCHARD), { field: 'disp_no', order: 'asc' });
     await pass(2000);
@@ -790,6 +811,59 @@ describe('a change of the customers in the filter (design section 9)', () => {
     expect(cover()).not.toBeOnTheScreen();
     expect(spinner()).not.toBeOnTheScreen();
     expect(seen()).toEqual(['0412']);
+  });
+});
+
+describe('the heading row under the header (design section 13)', () => {
+  it('is there once in both lines steps, outside the scrolling list, and not with the cards', async () => {
+    await draw();
+    expectHeadingPinned();
+
+    await tapStep();
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expectHeadingPinned();
+
+    await tapStep();
+    expect(view()).toEqual({ lines: 0, cards: 1 });
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
+
+    await tapStep();
+    expectHeadingPinned();
+  });
+
+  it('stands in from the sides exactly as the lines do, its columns too', async () => {
+    mockRows = [D1];
+    await draw();
+    const head = screen.getByTestId(HEADING);
+
+    for (const rowId of [A, B]) {
+      expect(sideInsets(lineNode(rowId))).toEqual(sideInsets(head));
+      expect(sidePadding(screen.getByTestId(`dispatch-item-line-toggle-${rowId}`, hidden))).toEqual(sidePadding(head));
+    }
+  });
+
+  it('is not there on the first load, over the placeholder lines', async () => {
+    mockRpc.mockImplementation(() => new Promise(() => {}));
+    await draw();
+
+    expect(screen.getByTestId('dispatch-item-lines-skeleton')).toBeOnTheScreen();
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
+  });
+
+  it('is not there with no rows', async () => {
+    mockRows = [];
+    await draw();
+
+    expect(view()).toEqual({ lines: 0, cards: 0 });
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
+  });
+
+  it('is not there when the list could not be loaded', async () => {
+    mockRpc.mockImplementation(async () => ({ data: null, error: { message: 'Fictional failure' } }));
+    await draw();
+
+    expect(screen.getByText(t('lists.dispatch.loadFailedTitle'))).toBeOnTheScreen();
+    expect(screen.queryByTestId(HEADING, hidden)).not.toBeOnTheScreen();
   });
 });
 
