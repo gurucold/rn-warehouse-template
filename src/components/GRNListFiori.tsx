@@ -85,7 +85,7 @@ import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
 import { animateExpand } from '@/utils/layoutMotion';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, singleLineText, space } from '@/theme/tokens';
+import { iconSize, singleLineText, space, typography } from '@/theme/tokens';
 
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
@@ -106,7 +106,7 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
-import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
@@ -198,9 +198,8 @@ function hiddenMatches(group: GRNGroupData, words: string[]): string[] {
 // THE LINES OF AN OPEN CARD (nested table, style guide 13.7)
 // ============================================================================
 const lineHelper = createAppColumnHelper<GRNItem>();
-/** Number columns at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
+/** The one-line view's Received column at font scale 1, grown with the text and the widest value (`numberColumnWidth`). */
 const BAGS_WIDTH = 48;
-const STOCK_WIDTH = 52;
 
 /** The widest stock a card's pill is sized for (WH-608): all pills are as wide as this number needs. */
 const STOCK_PILL_SIZING_NUMBER = 9999;
@@ -232,11 +231,12 @@ const kgText = (item: GRNItem) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(it
 function useLineFit(items: GRNItem[], words: string[], linked: boolean) {
   const screen = useTableLayout();
   // The columns are drawn `space.xs` wider than the estimate, and the layout counts that margin, so an
-  // estimate a little short never cuts a figure (it is never shrunk either).
-  const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
-  // Kg each has no floor of its own: its figures or its heading icon, which does not grow with the text.
-  const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
-  const stockWidth = numberColumnWidth(screen, STOCK_WIDTH, items.map(item => formatNumber(item.stock || 0)));
+  // estimate a little short never cuts a figure (it is never shrunk either). Each number column is as wide as the
+  // wider of its figures and its heading word (`footnote` semibold) at this text size and language (WH-680).
+  const heading = (word: string) => numberColumnWidth(screen, 0, [], [word], typography.footnote.fontSize);
+  const bagsWidth = Math.max(numberColumnWidth(screen, 0, items.map(item => formatNumber(item.qty || 0))), heading(translate('lists.card.colReceived')));
+  const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), heading(translate('lists.card.colKgEach')));
+  const stockWidth = Math.max(numberColumnWidth(screen, 0, items.map(item => formatNumber(item.stock || 0))), heading(translate('common.stock')));
   // At large text, or when the figures would crowd the item, "Kg each" moves under the item.
   const { kgUnder, bagsUnder, stockUnder } = grnLinesLayout(screen, bagsWidth + space.xs, kgWidth + space.xs, stockWidth + space.xs);
   // What is left for the item name when the other three columns are drawn, each with its gap. `nestedRowWidth` holds
@@ -295,7 +295,7 @@ const GRNLinesTable = memo<{
         lineHelper.display({
           id: 'item',
           header: translate('common.item'),
-          meta: { width: 'grow', headerIcon: 'package-variant-closed' },
+          meta: { width: 'grow' },
           cell: ({ row }) => {
             const item = row.original;
             const status = stockStatusFor(item.stock, item.qty);
@@ -332,8 +332,8 @@ const GRNLinesTable = memo<{
           : [
               lineHelper.display({
                 id: 'bags',
-                header: packNounCapital(sharedPackaging(items.map((item) => item.packaging))),
-                meta: { width: bagsWidth + space.xs, numeric: true, headerIcon: 'package-down' },
+                header: translate('lists.card.colReceived'),
+                meta: { width: bagsWidth + space.xs, numeric: true },
                 cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.qty || 0)}</Text>,
               }),
             ]),
@@ -343,7 +343,7 @@ const GRNLinesTable = memo<{
               lineHelper.display({
                 id: 'kgEach',
                 header: translate('lists.card.colKgEach'),
-                meta: { width: kgWidth + space.xs, numeric: true, headerIcon: 'weight-kilogram' },
+                meta: { width: kgWidth + space.xs, numeric: true },
                 cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{kgText(row.original)}</Text>,
               }),
             ]),
@@ -351,12 +351,11 @@ const GRNLinesTable = memo<{
           id: 'stock',
           header: translate('common.stock'),
           // Under the item the stock has no column of its own, only its heading over the end of the row.
-          meta: { width: stockUnder ? 'auto' : stockWidth + space.xs, numeric: true, headerOnly: stockUnder, headerIcon: 'warehouse' },
+          meta: { width: stockUnder ? 'auto' : stockWidth + space.xs, numeric: true, headerOnly: stockUnder },
           cell: ({ row }) => <Text style={table.number} numberOfLines={1}>{formatNumber(row.original.stock || 0)}</Text>,
         }),
       ]),
-    // The bags heading's spoken name is the packing of these lines.
-    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, linked]
+    [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, linked]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
   const grid = useAppTable({ data: items, columns, getRowId: (item, index) => lineRowId(item, index) });
