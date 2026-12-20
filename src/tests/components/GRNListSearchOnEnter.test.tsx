@@ -1034,7 +1034,7 @@ describe('a tapped name added to the ones already chosen', () => {
     await submit();
 
     expect(screen.getByRole('button', { name: /^Fictional Peas/ })).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /^Fictional Potatoes, / })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Fictional Potatoes/ })).not.toBeOnTheScreen();
   });
 
   it('says "no match" when every close name is already chosen', async () => {
