@@ -155,7 +155,7 @@ function shownSearchOf(shown: SmartAnswer | null, asked: DispatchListRequest, as
   return shown?.correction && shown.requestKey === askedKey ? withCorrectedSearch(asked, shown.correction.correctedSearch) : asked;
 }
 
-// Section header: footnote, capitals, the date in text.primary (style guide §13.6, WH-679)
+// Section header: footnote, capitals, text.secondary (style guide §13.6)
 const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, showCount, updatedAt }) => {
   const styles = useThemedStyles(makeStyles);
   return (
@@ -883,7 +883,7 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingTop: space.sm,
     paddingBottom: space.lg,
   },
-  // Section header: footnote, capitals, letter spacing 0.5 (§4, §13.6); the date in text.primary (WH-679)
+  // Section header: footnote, capitals, text.secondary, letter spacing 0.5 (§4, §13.6)
   sectionHeader: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -897,20 +897,20 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
     textTransform: 'uppercase' as const,
     letterSpacing: trackedText(0.5),
-    color: t.text.primary,
+    color: t.text.secondary,
   },
-  // The count in grey, status.neutral, so orange is left for what can be tapped (§13.5, WH-679)
+  // Plain count badge: brand.fill with brand.onFill (§13.5)
   sectionBadge: {
     borderRadius: radius.pill,
     paddingHorizontal: space.sm,
     paddingVertical: space.xxs,
-    backgroundColor: t.status.neutral.background,
+    backgroundColor: t.brand.fill,
   },
   sectionCount: {
     ...typography.caption1,
     fontWeight: fontWeight.semibold,
     fontVariant: ['tabular-nums' as const],
-    color: t.status.neutral.text,
+    color: t.brand.onFill,
   },
   footerLoader: {
     flexDirection: 'row' as const,
