@@ -79,6 +79,27 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     paddingHorizontal: space.md,
     paddingTop: space.sm,
   },
+  /** No band: the status tag in a row above the lines, at the left; at large text the date above it. */
+  statusRow: {
+    alignItems: 'flex-start' as const,
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+  },
+  /** The date at the left, the tag at the right. */
+  statusRowBeside: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: space.sm,
+  },
+  /** The date beside the status tag, with no band: as the date alone. */
+  dateBeside: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    fontVariant: ['tabular-nums' as const],
+    flexShrink: 1,
+  },
   line: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -207,36 +228,72 @@ export interface ItemLinesDate {
 }
 
 /**
+ * The document's status tag above its lines (the Dispatches list, WH-679): `tag` as drawn, `spoken` its word, `under`:
+ * at large text it goes under the name.
+ */
+export interface ItemLinesStatus {
+  tag: React.ReactNode;
+  spoken: string;
+  under: boolean;
+}
+
+/**
  * The lines of one document: the customer's name above them when several customers are in view (null: none), on a
- * band, and the date where the list gives one. Name and date are one stop.
+ * band, the status where the list gives one, and the date where the list gives one. Name, status and date are one stop.
  */
 export const ItemLinesGroup: React.FC<{
   customerName: string | null;
   date?: ItemLinesDate | null;
+  status?: ItemLinesStatus | null;
   words: string[];
   testID: string;
   customerTestID: string;
   children: React.ReactNode;
-}> = ({ customerName, date = null, words, testID, customerTestID, children }) => {
+}> = ({ customerName, date = null, status = null, words, testID, customerTestID, children }) => {
   const styles = useThemedStyles(makeItemLineStyles);
+  // Part of the stop of the name and date: the tag itself is not a stop of its own then.
+  const groupedTag = status ? (
+    <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden testID={`${testID}-status`}>
+      {status.tag}
+    </View>
+  ) : null;
   let above: React.ReactNode = null;
   if (customerName !== null) {
+    const inRow = (date !== null && !date.under) || (status !== null && !status.under);
     const name = (
       <HighlightedText
-        style={[styles.bandName, date && !date.under && styles.grow]}
+        style={[styles.bandName, inRow && styles.grow]}
         text={customerName}
         words={words}
         testID={customerTestID}
       />
     );
+    const asOne = date !== null || status !== null;
     above = (
       <View
-        style={[styles.band, date && !date.under && styles.bandRow]}
-        accessible={date !== null}
-        accessibilityLabel={date ? [customerName, date.spoken].join(', ') : undefined}
+        style={[styles.band, inRow && styles.bandRow]}
+        accessible={asOne}
+        accessibilityLabel={asOne ? [customerName, status?.spoken, date?.spoken].filter(Boolean).join(', ') : undefined}
       >
         {name}
+        {groupedTag}
         {date ? <Text style={styles.bandDate} testID={`${testID}-date`}>{date.text}</Text> : null}
+      </View>
+    );
+  } else if (status) {
+    // No band: the tag in a row above the lines, at the left when alone, at the right of the date.
+    above = date ? (
+      <View
+        style={[styles.statusRow, !status.under && styles.statusRowBeside]}
+        accessible
+        accessibilityLabel={[date.spoken, status.spoken].join(', ')}
+      >
+        <Text style={styles.dateBeside} testID={`${testID}-date`}>{date.text}</Text>
+        {groupedTag}
+      </View>
+    ) : (
+      <View style={styles.statusRow} testID={`${testID}-status`}>
+        {status.tag}
       </View>
     );
   } else if (date) {
