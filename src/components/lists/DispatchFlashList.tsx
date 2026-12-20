@@ -111,6 +111,8 @@ import { FAB_CLEARANCE } from '@/components/ui/Fab';
 import { animateExpand } from '@/utils/layoutMotion';
 
 const logger = createLogger('DispatchList');
+/** Dispatches in one page. */
+const PAGE_SIZE = 20;
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -308,9 +310,14 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       setAnsweredRequest(requestKey);
     }
   }, [showSmartAnswer, setAnsweredRequest]);
+  /** How many rows are loaded, for the read on a return to the screen. */
+  const loadedCount = useRef(0);
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
-  const fetchDispatches = useCallback(async (offset = 0, append = false, fresh = false) => {
+  // `keepPlace`: the screen came back into view (WH-673, as the GRN list). If the request is the one the rows on screen
+  // answer, they stay until the answer with no loading sign, the list is not scrolled, and it asks for as many rows as
+  // are loaded (at least a first page), so the answer replaces them all. A customer account's read gives 100 at most.
+  const fetchDispatches = useCallback(async (offset = 0, append = false, fresh = false, keepPlace = false) => {
     if (noLinkedCustomer) {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -322,14 +329,16 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     }
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify([request, customerId ?? null]);
+    const quiet = keepPlace && shownRequest.current === requestKey;
     try {
       if (append) setIsLoadingMore(true);
-      else setIsLoading(true);
+      else if (!quiet) setIsLoading(true);
+      const limit = quiet ? Math.max(PAGE_SIZE, loadedCount.current) : PAGE_SIZE;
 
       // The all-customers list is for warehouse roles; customer accounts read
       // their assigned customers' dispatches.
       const load = (asked: DispatchListRequest): Promise<DispatchListResponseNew> => {
-        const params = { ...asked, p_limit: 20, offset };
+        const params = { ...asked, p_limit: limit, offset };
         return isWarehouseRole
           ? getDispatchListWithItems({ ...params, p_customer_id: customerId })
           : getAssignedCustomerDispatchList(customerId ? [customerId] : assignedCustomerIds, { ...params, p_fresh: fresh });
@@ -378,7 +387,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         setHistoryLimited(Boolean(pagination.history_limit_reached));
         shownRequest.current = requestKey;
         setAnsweredRequest(requestKey);
-        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        if (!quiet) listRef.current?.scrollToOffset({ offset: 0, animated: false });
       }
       setHasMore(pagination.has_more);
       setCurrentOffset(offset + newDispatches.length);
@@ -403,6 +412,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const fetchDispatchesRef = useRef(fetchDispatches);
   useLayoutEffect(() => {
     fetchDispatchesRef.current = fetchDispatches;
+    loadedCount.current = currentOffset;
   });
   // The list is mounted by its screen, so it starts focused; a blur says otherwise.
   const screenFocusedRef = useRef(true);
@@ -432,7 +442,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         const fresh = !changedWhileHiddenRef.current;
         blurredRef.current = false;
         changedWhileHiddenRef.current = false;
-        if (!noLinkedCustomer) void fetchDispatchesRef.current(0, false, fresh);
+        if (!noLinkedCustomer) void fetchDispatchesRef.current(0, false, fresh, true);
       }
       return () => {
         screenFocusedRef.current = false;
@@ -681,8 +691,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area: the
   // header's thin line says so, as on the GRN list. Not while a change of customer or item has its own spinner (WH-673).
   const reloading = isLoading && !isRefreshing && ((smartSearch.answeredRequest !== null && !loadError) || searchPending);
-  // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
-  const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
+  // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441), not during a
+  // pull to refresh (as on the GRN list).
+  const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
   // The header, search field and filter bar are shown in every state, so a
   // search or filter can always be changed or cleared.
