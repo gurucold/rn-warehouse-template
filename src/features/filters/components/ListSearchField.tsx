@@ -24,6 +24,13 @@ export const SEARCH_DEBOUNCE_MS = 300;
 export const SEARCH_MAX_LENGTH = 120;
 export { SEARCH_MIN_LENGTH, forgetRecentSearches, recentSearches, rememberSearch } from '../recentSearches';
 
+export interface CreateAction {
+  /** Accessible name, e.g. "Create GRN". */
+  label: string;
+  onPress: () => void;
+  testID?: string;
+}
+
 export interface ListSearchFieldProps {
   listKey: string;
   /** The search in effect. */
@@ -38,6 +45,8 @@ export interface ListSearchFieldProps {
   onRefresh?: () => void;
   /** For tests: the id of the text input. */
   testID?: string;
+  /** The list's create button, right of the field in its row (WH-674). Leave out for who may not create. */
+  createAction?: CreateAction;
   /** Fewest characters that are searched for. A list that answers from the first letter passes 1. */
   minLength?: number;
   /**
@@ -77,7 +86,19 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingBottom: space.sm,
     backgroundColor: t.surface.header,
   },
+  // The field and the create button beside it; the button is as tall as the field (WH-674).
+  row: { flexDirection: 'row' as const, alignItems: 'stretch' as const, gap: space.sm },
+  create: {
+    width: touchTarget,
+    minHeight: touchTarget,
+    borderRadius: radius.button,
+    backgroundColor: t.brand.fill,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  createPressed: { backgroundColor: t.brand.fillPressed },
   field: {
+    flex: 1,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     minHeight: touchTarget,
@@ -162,7 +183,7 @@ export function RecentSearchChips({ entries, onPick, centred = false }: RecentSe
   );
 }
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onFocusChange, onBlankChange, suggestions, searchOnEnter = false }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onFocusChange, onBlankChange, suggestions, searchOnEnter = false, createAction }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
@@ -261,64 +282,78 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.field} ref={suggestions?.fieldRef}>
-        <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
-        <TextInput
-          ref={inputRef}
-          style={styles.input}
-          testID={testID}
-          value={text}
-          onChangeText={next => {
-            show(next);
-            suggestions?.onTyped(next);
-            // Emptied: an earlier search ends at once.
-            if (searchOnEnter && next.trim() === '') commit('');
-          }}
-          placeholder={placeholder}
-          placeholderTextColor={t.text.placeholder}
-          accessibilityLabel={accessibilityLabel}
-          {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}
-          returnKeyType="search"
-          // Names and numbers are typed here; a number range is put in capitals when it is read.
-          autoCapitalize="none"
-          maxLength={SEARCH_MAX_LENGTH}
-          autoCorrect={false}
-          onFocus={() => {
-            setFocused(true);
-            suggestions?.onFocusChange(true);
-          }}
-          onBlur={() => {
-            setFocused(false);
-            suggestions?.onFocusChange(false);
-            // The keyboard was put away: the list searches the text, so the two never disagree.
-            if (searchOnEnter && held.current !== committed.current) commit(held.current);
-            rememberSearch(listKey, committed.current);
-          }}
-          onSubmitEditing={() => {
-            // The Search key chooses no name: the dropdown closes and the list searches the text.
-            suggestions?.close();
-            commit(text);
-            rememberSearch(listKey, text);
-          }}
-        />
-        {loading && text.trim().length >= minLength ? (
-          <View style={styles.trailing} accessibilityLabel={translate('filters.search.searching')} accessibilityLiveRegion="polite">
-            <ActivityIndicator size="small" color={t.brand.tint} />
-          </View>
-        ) : text.length > 0 ? (
-          <Pressable
-            style={styles.trailing}
-            onPress={() => {
-              show('');
-              suggestions?.close();
-              commit('');
-              // Cleared means done with the field: put the keyboard away (the list is behind it).
-              Keyboard.dismiss();
+      {/* The names drop down under the whole row, as wide as the row. */}
+      <View style={styles.row} ref={suggestions?.fieldRef} collapsable={false}>
+        <View style={styles.field}>
+          <Icon name="magnify" size={iconSize.md} color={t.icon.secondary} />
+          <TextInput
+            ref={inputRef}
+            style={styles.input}
+            testID={testID}
+            value={text}
+            onChangeText={next => {
+              show(next);
+              suggestions?.onTyped(next);
+              // Emptied: an earlier search ends at once.
+              if (searchOnEnter && next.trim() === '') commit('');
             }}
+            placeholder={placeholder}
+            placeholderTextColor={t.text.placeholder}
+            accessibilityLabel={accessibilityLabel}
+            {...(onRefresh ? listRefreshAccessibility(onRefresh) : null)}
+            returnKeyType="search"
+            // Names and numbers are typed here; a number range is put in capitals when it is read.
+            autoCapitalize="none"
+            maxLength={SEARCH_MAX_LENGTH}
+            autoCorrect={false}
+            onFocus={() => {
+              setFocused(true);
+              suggestions?.onFocusChange(true);
+            }}
+            onBlur={() => {
+              setFocused(false);
+              suggestions?.onFocusChange(false);
+              // The keyboard was put away: the list searches the text, so the two never disagree.
+              if (searchOnEnter && held.current !== committed.current) commit(held.current);
+              rememberSearch(listKey, committed.current);
+            }}
+            onSubmitEditing={() => {
+              // The Search key chooses no name: the dropdown closes and the list searches the text.
+              suggestions?.close();
+              commit(text);
+              rememberSearch(listKey, text);
+            }}
+          />
+          {loading && text.trim().length >= minLength ? (
+            <View style={styles.trailing} accessibilityLabel={translate('filters.search.searching')} accessibilityLiveRegion="polite">
+              <ActivityIndicator size="small" color={t.brand.tint} />
+            </View>
+          ) : text.length > 0 ? (
+            <Pressable
+              style={styles.trailing}
+              onPress={() => {
+                show('');
+                suggestions?.close();
+                commit('');
+                // Cleared means done with the field: put the keyboard away (the list is behind it).
+                Keyboard.dismiss();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={translate('common.clearSearch')}
+            >
+              <Icon name="close-circle" size={iconSize.md} color={t.icon.secondary} />
+            </Pressable>
+          ) : null}
+        </View>
+        {createAction ? (
+          <Pressable
+            style={({ pressed }) => [styles.create, pressed && styles.createPressed]}
+            onPress={createAction.onPress}
             accessibilityRole="button"
-            accessibilityLabel={translate('common.clearSearch')}
+            accessibilityLabel={createAction.label}
+            testID={createAction.testID}
           >
-            <Icon name="close-circle" size={iconSize.md} color={t.icon.secondary} />
+            <Icon name="plus" size={iconSize.lg} color={t.brand.onFill} allowFontScaling={false} />
           </Pressable>
         ) : null}
       </View>

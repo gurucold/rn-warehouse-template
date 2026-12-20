@@ -110,7 +110,6 @@ import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
-import { Fab } from '@/components/ui/Fab';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
@@ -1747,6 +1746,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       searchSuggestions={suggestions.binding}
       searchOnEnter
       revealPill={revealPill}
+      createAction={canCreateGRN ? { label: translate('lists.grn.create'), onPress: handleCreateGRN } : undefined}
     >
       {subHeader}
     </FilteredListHeader>
@@ -1891,11 +1891,6 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       >
         {content}
       </ListRowsHold>
-
-      {/* Create GRN (floating action button, guide 14.1) */}
-      {canCreateGRN && (
-        <Fab label={translate('lists.grn.create')} onPress={handleCreateGRN} />
-      )}
 
       {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
       <SearchSuggestions list="grn" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />

@@ -9,7 +9,6 @@
  */
 
 import { StyleSheet } from 'react-native';
-import { FAB_CLEARANCE } from '@/components/ui/Fab';
 import {
   fontWeight,
   layout,
@@ -44,8 +43,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     // No side margin: the one-line view's lines go from edge to edge, and all else in the list keeps its own.
     flexGrow: 1,
     paddingTop: space.sm,
-    // Room for the floating create button
-    paddingBottom: FAB_CLEARANCE,
+    paddingBottom: space.lg,
   },
 
   // =========================================================================

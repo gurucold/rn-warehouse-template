@@ -1,8 +1,8 @@
 /**
  * Invoices Tab
  *
- * Displays the list of invoices using InvoiceFlashList, with a floating
- * create button for roles that can create (guide 14.1).
+ * Displays the list of invoices using InvoiceFlashList, which draws the
+ * create button beside its search field (guide 14.1).
  * Auth is handled by the parent (tabs)/_layout.tsx.
  */
 
@@ -63,12 +63,18 @@ export default function InvoicesTab() {
 
   return (
     <View style={styles.container}>
-      <ListErrorBoundary listName="invoices">
+      {/* The list has its create button beside the search field (WH-674). A list that cannot be drawn has no
+          search field, so the floating button stays with that state. */}
+      <ListErrorBoundary
+        listName="invoices"
+        footer={
+          canCreate && !needsConnection ? (
+            <Fab label={t('lists.invoice.create')} onPress={() => void handleCreateInvoice()} testID="create-invoice-fab" />
+          ) : null
+        }
+      >
         <InvoiceFlashList />
       </ListErrorBoundary>
-      {canCreate && !needsConnection && (
-        <Fab label={t('lists.invoice.create')} onPress={() => void handleCreateInvoice()} testID="create-invoice-fab" />
-      )}
     </View>
   );
 }

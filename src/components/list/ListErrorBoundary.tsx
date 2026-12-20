@@ -49,6 +49,8 @@ interface Props {
   fallback?: ReactNode;
   /** Shown above the default fallback, e.g. a view switch the list drew itself, so it keeps working. */
   header?: ReactNode;
+  /** Shown after the default fallback: an action the list drew itself, which must stay when it cannot be drawn. */
+  footer?: ReactNode;
 }
 
 interface State {
@@ -114,6 +116,7 @@ export class ListErrorBoundary extends Component<Props, State> {
             onRetry={this.handleRetry}
             listName={this.props.listName}
           />
+          {this.props.footer}
         </>
       );
     }

@@ -90,7 +90,6 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography, trackedText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
-import { FAB_CLEARANCE } from '@/components/ui/Fab';
 
 const logger = createLogger('InvoiceList');
 // ============================================================================
@@ -649,6 +648,11 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
             searchSuggestions={smartOn ? suggestions.binding : undefined}
             searchOnEnter={smartOn}
             revealPill={revealPill}
+            createAction={
+              canCreateInvoice
+                ? { label: translate('lists.invoice.create'), onPress: onCreateInvoicePress, testID: 'create-invoice-fab' }
+                : undefined
+            }
           />
         }
         between={between}
@@ -705,8 +709,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   listContent: {
     paddingTop: space.sm,
-    // Room for the floating create button on the tab screen
-    paddingBottom: FAB_CLEARANCE,
+    paddingBottom: space.lg,
   },
   // Section header: footnote, capitals, text.secondary, letter spacing 0.5 (§4, §13.6)
   sectionHeader: {

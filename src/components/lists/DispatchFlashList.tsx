@@ -106,7 +106,6 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography, trackedText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
-import { FAB_CLEARANCE } from '@/components/ui/Fab';
 import { animateExpand } from '@/utils/layoutMotion';
 
 const logger = createLogger('DispatchList');
@@ -734,6 +733,11 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       searchSuggestions={suggestions.binding}
       searchOnEnter
       revealPill={revealPill}
+      createAction={
+        canCreateDispatch
+          ? { label: translate('lists.dispatch.create'), onPress: handleCreateDispatch, testID: 'create-dispatch-fab' }
+          : undefined
+      }
     />
   );
   // Under the header, in view while it is away: the capped-history note (also over the empty state), a failed
@@ -877,8 +881,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   listContent: {
     paddingTop: space.sm,
-    // Room for the floating create button on the tab screen
-    paddingBottom: FAB_CLEARANCE,
+    paddingBottom: space.lg,
   },
   // Section header: footnote, capitals, text.secondary, letter spacing 0.5 (§4, §13.6)
   sectionHeader: {

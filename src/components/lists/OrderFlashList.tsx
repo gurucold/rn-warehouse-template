@@ -76,7 +76,6 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, radius, space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
-import { Fab, FAB_CLEARANCE } from '@/components/ui/Fab';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from './ListLoadErrors';
 import { useIsOffline } from '@/hooks/useNetworkStatus';
@@ -533,7 +532,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
   // its strip instead.
   const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, keyboardShown, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
   // Rows of the phone copy have no time line of their own: the status bar's time is the only one (Design 2.10b).
   const offlineUpdatedAt = isOffline && !error && !fromPhoneCopy ? refreshTimestamp : undefined;
 
@@ -639,6 +638,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       onRefresh={handleRefresh}
       actions={warehouse ? countBadge : undefined}
       scrollAway={scrollAway}
+      createAction={noLinkedCustomer ? undefined : { label: translate('lists.order.create'), onPress: handleAddOrder, testID: 'orders-create' }}
     />
   );
   // Under the header, in view while it is away: the GST strip, and a failed refresh of the orders on screen.
@@ -746,9 +746,6 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
       <View ref={listAreaRef} onLayout={measureKeyboardLift} style={[styles.container, { marginBottom: keyboardLift }]}>
         <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
         {held ? <ListSkeleton count={5} metricsCount={3} /> : content}
-
-        {/* Not while the keyboard is up: lifted with the list it would ride over the cards (WH-497) */}
-        {keyboardShown || noLinkedCustomer ? null : <Fab label={translate('lists.order.create')} onPress={handleAddOrder} testID="orders-create" />}
       </View>
     </SheetScreen>
   );
@@ -768,8 +765,7 @@ const makeStyles = (t: ThemeTokens) => ({
     flex: 1,
   },
   listContent: {
-    // Room for the floating create button
-    paddingBottom: FAB_CLEARANCE,
+    paddingBottom: space.lg,
   },
   footerLoader: {
     flexDirection: 'row' as const,

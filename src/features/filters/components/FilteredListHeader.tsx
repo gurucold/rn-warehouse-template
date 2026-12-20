@@ -29,7 +29,7 @@ import { FILTER_CONFIGS } from '../configs';
 import type { FilterListDefinition } from '../types';
 import type { useListFilters } from '../useListFilters';
 import { FilterBar, type RevealPill } from './FilterBar';
-import { ListSearchField } from './ListSearchField';
+import { ListSearchField, type CreateAction } from './ListSearchField';
 import type { SearchSuggestionsBinding } from './SmartSearchNames';
 import { ListTitleRow } from './ListTitleRow';
 import { ScrollAwayRows } from './ScrollAwayHeader';
@@ -68,6 +68,8 @@ export interface FilteredListHeaderProps {
     disabled?: boolean;
     look?: { icon: IconName; label: string };
   };
+  /** The list's create button beside the search field (WH-674). Leave out for who may not create. */
+  createAction?: CreateAction;
   /** Extra buttons in the title row, before the profile. */
   actions?: React.ReactNode;
   /** The list's refresh: offered to screen readers as a "Refresh" action on the title, which every state shows (WH-220). */
@@ -113,7 +115,7 @@ const makeStyles = (t: ThemeTokens) => ({
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
 
-export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, scrollAway, searchSuggestions, searchOnEnter, revealPill }: FilteredListHeaderProps) {
+export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, scrollAway, searchSuggestions, searchOnEnter, revealPill, createAction }: FilteredListHeaderProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const countable = FILTER_CONFIGS[config.listKey];
@@ -166,6 +168,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           onFocusChange={scrollAway?.onSearchFocusChange}
           suggestions={searchSuggestions}
           searchOnEnter={searchOnEnter}
+          createAction={createAction}
         />
       ) : null}
       {hasBar && countable ? (
