@@ -40,6 +40,11 @@ export interface HeaderScrollAway {
   hidden: boolean;
   /** Added to the top padding of the list's content while `over`, so its rows sit cleanly under the header and strips. */
   inset: number;
+  /**
+   * How far down the list the header's lower edge is while `over`, folded rows left out, for the iOS scroll bar.
+   * It changes with the header's state only, never with each scroll: part way through a fold it is the full header.
+   */
+  indicatorTop: number;
   /** Pixels of the rows clipped off the top: 0 shown, rowsHeight folded. */
   offset: SharedValue<number>;
   /** Full unclipped height of the rows that fold. */
@@ -249,6 +254,7 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
     over,
     hidden: over && mode === 'away',
     inset: over ? titleHeightPx + rowsHeightPx + betweenHeightPx : 0,
+    indicatorTop: over ? titleHeightPx + betweenHeightPx + (mode === 'away' ? 0 : rowsHeightPx) : 0,
     offset,
     rowsHeight,
     onTitleLayout,
