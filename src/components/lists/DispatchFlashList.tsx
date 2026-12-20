@@ -678,6 +678,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     // Other customers or items clear the list and show a spinner until their answer (WH-673).
     coverNameChanges: true,
   });
+  // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area: the
+  // header's thin line says so, as on the GRN list. Not while a change of customer or item has its own spinner (WH-673).
+  const reloading = isLoading && !isRefreshing && ((smartSearch.answeredRequest !== null && !loadError) || searchPending);
   // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
 
@@ -690,6 +693,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       filters={filters}
       loading={isLoading}
       onRefresh={handleRefresh}
+      busy={reloading && namesCover === null}
       expand={{
         // In the one-line view, the button's icon and label are what the next tap shows (WH-673, as the GRN list).
         ...(open.view === 'lines'
