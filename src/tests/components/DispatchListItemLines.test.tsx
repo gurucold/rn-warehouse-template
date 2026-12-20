@@ -15,6 +15,7 @@ import { forgetRecentSearches } from '@/features/filters/components/ListSearchFi
 import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
+import { touchTarget } from '@/theme/tokens';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
 // The shared stand-in hands its props to the host element, ref included; drop the ref, the list scrolls through it.
@@ -216,12 +217,12 @@ describe('the lines of a customer account', () => {
     mockRows = [D1];
   });
 
-  it('heads the columns Dispatch, Item, GRN, Kg each and the packing word, with no card, vehicle or customer name', async () => {
+  it('heads the columns Dispatch, Item, GRN/Received, Kg each and the packing word, with no card, vehicle or customer name', async () => {
     await draw();
 
-    expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN', 'Kg each', 'Bags']);
+    expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN/Received', 'Kg each', 'Bags']);
     expect(heading().map(iconsIn)).toEqual([
-      ['truck-fast-outline'], ['package-variant-closed'], ['receipt-text-outline'], ['weight-kilogram'], ['package-up'],
+      ['truck-fast-outline'], ['package-variant-closed'], ['package-down'], ['weight-kilogram'], ['package-up'],
     ]);
     expect(view()).toEqual({ lines: 1, cards: 0 });
     expect(screen.queryByText('GJ01AB1234', hidden)).not.toBeOnTheScreen();
@@ -232,8 +233,8 @@ describe('the lines of a customer account', () => {
   it('draws one line per item, the dispatch number on the first, a dash for no weight', async () => {
     await draw();
 
-    expect(textsIn(lineNode(A))).toEqual(['0412', 'Fictional Rice', '0161', '50', '20']);
-    expect(textsIn(lineNode(B))).toEqual(['Fictional Potatoes', '0158', '—', '100']);
+    expect(textsIn(lineNode(A))).toEqual(['0412', 'Fictional Rice', '0161', '-', '100', '50', '20']);
+    expect(textsIn(lineNode(B))).toEqual(['Fictional Potatoes', '0158', '-', '100', '—', '100']);
   });
 
   it('keeps a dispatch with no items, with its number and a dash, and still opens it', async () => {
@@ -249,7 +250,7 @@ describe('the lines of a customer account', () => {
     await draw();
 
     expect(lineNode(A)).toHaveProp('accessible', true);
-    expect(spoken(A)).toBe('Dispatch 0412, Fictional Rice, 50 kg each, GRN 0161, 20 dispatched');
+    expect(spoken(A)).toBe('Dispatch 0412, Fictional Rice, 50 kg each, GRN 0161, 100 bags received, 20 dispatched');
     expect(actionsOf(A)).toEqual(['Open dispatch 0412', 'Open GRN 0161', 'Show more']);
 
     await fireEvent(lineNode(A), 'accessibilityAction', { nativeEvent: { actionName: 'openDispatch' } });
@@ -325,6 +326,144 @@ describe('the lines of a customer account', () => {
     await draw();
 
     expect(screen.getByTestId('dispatch-item-lines-skeleton')).toHaveProp('accessibilityState', { busy: true });
+  });
+});
+
+describe('GRN/Received on a line', () => {
+  const grnLink = (rowId: string) => screen.queryByTestId(`dispatch-item-line-grn-${rowId}`, hidden);
+  const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...([style].flat(9).filter(Boolean) as object[]));
+  /** The colour a text is drawn in: its own, or the one of the text around it. */
+  const colourOf = (node: Host) => {
+    for (let at: Host | null = node; at; at = at.parent) {
+      const { color } = flat(at.props.style);
+      if (color) return color;
+    }
+    return undefined;
+  };
+  const textOn = (rowId: string, text: string | RegExp) => within(lineNode(rowId)).getByText(text, hidden);
+  /** Two items, each with a rack: a tap that missed the GRN would open the item's section. */
+  const twoItems = (second: Record<string, unknown> = {}) => [
+    dispatchOf('d1', '0412', [{ ...RICE, rack: 'R1' }, { ...POTATO, rack: 'R2', grn_qty: 400, ...second }]),
+  ];
+  const GRN_B = '/grn-details/grn-b?tab=dispatches&lot=b&dispatch=d1';
+  beforeEach(() => {
+    signIn('customer', [ORCHARD]);
+    mockRows = twoItems();
+  });
+
+  it("opens the second item's GRN from its number and from the received bags, and leaves its section closed", async () => {
+    await draw();
+    const button = within(lineNode(B)).getByRole('button', { name: 'Open GRN 0158', ...hidden });
+    expect(flat(button.props.style).minHeight).toBe(touchTarget);
+
+    await userEvent.press(textOn(B, '0158'));
+    expect(router.push).toHaveBeenLastCalledWith(GRN_B);
+    await userEvent.press(textOn(B, '400'));
+    expect(router.push).toHaveBeenLastCalledWith(GRN_B);
+    expect(router.push).toHaveBeenCalledTimes(2);
+    expect(lineDetails(A, B)).toEqual([false, false]);
+  });
+
+  it('draws the GRN number as a link like the dispatch number, the dash and the received bags not', async () => {
+    await draw();
+    const link = colourOf(screen.getByText('0412', hidden));
+
+    expect(colourOf(textOn(B, '0158'))).toBe(link);
+    expect(colourOf(textOn(B, '-'))).not.toBe(link);
+    expect(colourOf(textOn(B, '400'))).not.toBe(link);
+  });
+
+  it('opens the GRN from under the item at large text, the second item too', async () => {
+    mockFontScale = 3;
+    await draw();
+
+    expect(textsIn(lineNode(B))).toEqual(['Fictional Potatoes', 'GRN 0158', ' - 400', '100']);
+    const button = within(lineNode(B)).getByRole('button', { name: 'Open GRN 0158', ...hidden });
+    expect(flat(button.props.style).minHeight).toBe(touchTarget);
+    expect(colourOf(textOn(B, 'GRN 0158'))).toBe(colourOf(screen.getByText('0412', hidden)));
+    expect(colourOf(textOn(B, /- 400$/))).not.toBe(colourOf(screen.getByText('0412', hidden)));
+    await userEvent.press(textOn(B, 'GRN 0158'));
+    expect(router.push).toHaveBeenLastCalledWith(GRN_B);
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(lineDetails(A, B)).toEqual([false, false]);
+  });
+
+  it.each([
+    ['the caller may not open', { can_open_grn: false }, 1, '0158'],
+    ['the caller may not open', { can_open_grn: false }, 3, 'GRN 0158'],
+    ['the server sends no id for', { grn_id: null }, 1, '0158'],
+    ['the server sends no id for', { grn_id: null }, 3, 'GRN 0158'],
+  ])('is plain text for a GRN %s (%o, font scale %s): a tap on it opens the item section', async (_why, over, scale, number) => {
+    mockFontScale = scale;
+    mockRows = twoItems(over);
+    await draw();
+
+    expect(grnLink(B)).not.toBeOnTheScreen();
+    expect(within(lineNode(B)).queryByRole('button', { name: /^Open GRN/, ...hidden })).not.toBeOnTheScreen();
+    expect(actionsOf(B)).toEqual(['Open dispatch 0412', 'Show more']);
+    expect(colourOf(textOn(B, number))).not.toBe(colourOf(screen.getByText('0412', hidden)));
+    await userEvent.press(textOn(B, number));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(lineDetails(A, B)).toEqual([false, true]);
+  });
+
+  it.each([
+    [1, null, ['Fictional Potatoes', '0158', '—', '100'], '0158'],
+    [3, null, ['Fictional Potatoes', 'GRN 0158', '100'], 'GRN 0158'],
+    [1, undefined, ['Fictional Potatoes', '0158', '—', '100'], '0158'],
+  ])('shows the GRN number alone, still a link, with no received quantity (font scale %s, %s)', async (scale, grn_qty, texts, number) => {
+    mockFontScale = scale;
+    mockRows = twoItems({ grn_qty });
+    await draw();
+
+    // Under the item an empty text stands where the dash and number would be; it draws nothing.
+    expect(textsIn(lineNode(B)).filter(Boolean)).toEqual(texts);
+    expect(spoken(B)).not.toMatch(/received/);
+    await userEvent.press(textOn(B, number));
+    expect(router.push).toHaveBeenLastCalledWith(GRN_B);
+  });
+
+  /** The width of the item column, as the heading and a line under it have it. */
+  const itemWidths = () => [
+    flat(heading()[1]!.props.style).width as number,
+    lineNode(A).queryAll((node) => typeof flat(node.props.style).width === 'number').map((node) => flat(node.props.style).width as number)[1]!,
+  ];
+
+  it('keeps the item column 40 % narrower, with all four figures on the line for a four-figure received quantity', async () => {
+    mockRows = twoItems({ grn_qty: 4000 });
+    await draw();
+
+    // 392 pt wide: the item had about 158 pt beside a bare GRN number; 60 % of that is about 95.
+    const [head, line] = itemWidths();
+    expect(head).toBeGreaterThanOrEqual(90);
+    expect(head).toBeLessThanOrEqual(100);
+    expect(line).toBe(head);
+    expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN/Received', 'Kg each', 'Bags']);
+    expect(textsIn(lineNode(B))).toEqual(['Fictional Potatoes', '0158', '-', '4,000', '—', '100']);
+    // The received column is as wide on the line with 100 as on the one with 4,000, so the dashes line up.
+    expect(flat(textOn(A, '100').props.style).minWidth).toBe(flat(textOn(B, '4,000').props.style).minWidth);
+  });
+
+  it.each([[100], [null]])('does not give the item the room that a short received quantity (%s) leaves over', async (grn_qty) => {
+    mockRows = [dispatchOf('d1', '0412', [item('a', 'Fictional Rice', { grn_qty })])];
+    await draw();
+
+    const [head, line] = itemWidths();
+    expect(head).toBeGreaterThanOrEqual(90);
+    expect(head).toBeLessThanOrEqual(100);
+    expect(line).toBe(head);
+  });
+
+  it('gives more of the item column to a long GRN number before anything moves under the item', async () => {
+    mockRows = twoItems({ gr_no: '8884/21', grn_qty: 9999 });
+    await draw();
+
+    const [head, line] = itemWidths();
+    // Narrower than with short numbers, and never under a fifth of the row.
+    expect(head).toBeLessThanOrEqual(75);
+    expect(head).toBeGreaterThanOrEqual(66);
+    expect(line).toBe(head);
+    expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN/Received', 'Kg each', 'Bags']);
   });
 });
 
@@ -530,8 +669,8 @@ describe('order, size and language', () => {
   });
 
   it.each([
-    [2, ['Item', 'GRN', 'Bags'], ['0412', 'Fictional Rice', '50 kg each', '0161', '20']],
-    [3, ['Item', 'Bags'], ['0412', 'Fictional Rice', '50 kg each', 'GRN 0161', '20']],
+    [2, ['Item', 'GRN/Received', 'Bags'], ['0412', 'Fictional Rice', '50 kg each', '0161', '-', '100', '20']],
+    [3, ['Item', 'Bags'], ['0412', 'Fictional Rice', '50 kg each', 'GRN 0161', ' - 100', '20']],
   ])('at font scale %s moves the number above and Kg each, then the GRN, under the item, the quantity last', async (scale, names, texts) => {
     mockFontScale = scale;
     mockRows = [D1];
@@ -557,8 +696,8 @@ describe('order, size and language', () => {
     mockRows = [D1];
     await draw();
 
-    expect(headingNames()).toEqual([t('common.dispatch'), t('common.item'), t('common.grn'), t('lists.card.colKgEach'), 'નંગ']);
-    expect(textsIn(lineNode(A))).toEqual(['0412', 'Fictional Rice', '0161', '૫૦', '૨૦']);
+    expect(headingNames()).toEqual([t('common.dispatch'), t('common.item'), t('lists.card.colGrnReceived'), t('lists.card.colKgEach'), 'નંગ']);
+    expect(textsIn(lineNode(A))).toEqual(['0412', 'Fictional Rice', '0161', '-', '૧૦૦', '૫૦', '૨૦']);
     await userEvent.press(screen.getByRole('button', { name: 'બધી જાવકની આઇટમની વિગતો ખોલો' }));
     await userEvent.press(screen.getByRole('button', { name: 'જાવક કાર્ડમાં બતાવો' }));
     expect(screen.getByRole('button', { name: 'દરેક આઇટમ એક લીટીમાં બતાવો' })).toBeOnTheScreen();
