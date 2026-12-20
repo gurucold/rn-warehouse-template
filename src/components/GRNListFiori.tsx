@@ -65,6 +65,7 @@ import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
 import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
+import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesSkeleton, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
@@ -79,14 +80,12 @@ import {
   useTableLayout,
   type TableLayout,
 } from '@/components/common/DetailTable';
-import { SkeletonBox } from '@/components/skeletons/SkeletonBox';
 import { createLogger } from '@/utils/logger';
 import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
 import { animateExpand } from '@/utils/layoutMotion';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { iconSize, singleLineText, space, typography } from '@/theme/tokens';
-import type { IconName } from '@/types/icon.types';
 
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
@@ -820,36 +819,19 @@ function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[]): Ite
 const lineRowId = (item: GRNItem, index: number) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`);
 
 /** The one heading row at the top of the one-line view: icons, each read by its column's name. */
-const ItemLinesHeading = memo<{ fit: ItemLinesFit; styles: GRNListStyles }>(({ fit, styles }) => {
-  const t = useTokens();
-  // 'grow': the item's column; 'auto': the stock's heading alone at the row's end when the pill goes under the item.
-  const heading = (id: string, icon: IconName, label: string, width: number | 'grow' | 'auto') => (
-    <View
-      key={id}
-      accessible
-      accessibilityLabel={label}
-      style={width === 'grow' ? styles.itemLineGrow : width === 'auto' ? styles.itemLinesHeadingNumber : [styles.itemLinesHeadingNumber, { width }]}
-      testID={`grn-item-lines-heading-${id}`}
-    >
-      <Icon name={icon} size={iconSize.lg} color={t.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
-    </View>
-  );
-  return (
-    <View style={styles.itemLinesHeading} testID="grn-item-lines-heading">
-      {fit.grnAbove ? null : (
-        <View key="grn" accessible accessibilityLabel={translate('common.grn')} style={{ width: fit.grnWidth + space.xs }} testID="grn-item-lines-heading-grn">
-          <Icon name="receipt-text-outline" size={iconSize.lg} color={t.icon.secondary} allowFontScaling={false} importantForAccessibility="no" accessibilityElementsHidden />
-        </View>
-      )}
-      {heading('item', 'package-variant-closed', translate('common.item'), 'grow')}
-      {fit.bagsUnder ? null : heading('received', 'package-down', translate('grn.stock.received'), fit.bagsWidth + space.xs)}
-      {fit.kgUnder ? null : heading('kgEach', 'weight-kilogram', translate('lists.card.colKgEach'), fit.kgWidth + space.xs)}
-      {heading('stock', 'warehouse', translate('common.stock'), fit.stockUnder ? 'auto' : fit.stockWidth)}
-    </View>
-  );
+const GRNItemLinesHeading = memo<{ fit: ItemLinesFit }>(({ fit }) => {
+  const columns: ItemLinesHeadingColumn[] = [
+    ...(fit.grnAbove ? [] : [{ id: 'grn', icon: 'receipt-text-outline' as const, label: translate('common.grn'), width: fit.grnWidth + space.xs, lead: true }]),
+    { id: 'item', icon: 'package-variant-closed', label: translate('common.item'), width: 'grow' },
+    ...(fit.bagsUnder ? [] : [{ id: 'received', icon: 'package-down' as const, label: translate('grn.stock.received'), width: fit.bagsWidth + space.xs }]),
+    ...(fit.kgUnder ? [] : [{ id: 'kgEach', icon: 'weight-kilogram' as const, label: translate('lists.card.colKgEach'), width: fit.kgWidth + space.xs }]),
+    // 'auto': the stock's heading alone at the row's end when the pill goes under the item.
+    { id: 'stock', icon: 'warehouse', label: translate('common.stock'), width: fit.stockUnder ? 'auto' : fit.stockWidth },
+  ];
+  return <ItemLinesHeading columns={columns} testID="grn-item-lines-heading" />;
 });
 
-ItemLinesHeading.displayName = 'ItemLinesHeading';
+GRNItemLinesHeading.displayName = 'GRNItemLinesHeading';
 
 /** A line's stock: the number in a level-coloured pill, a little smaller than the GRN card's, every pill as wide as 9,999 needs. */
 const ItemStockPill: React.FC<{ item: GRNItem; styles: GRNListStyles }> = ({ item, styles }) => {
@@ -895,7 +877,6 @@ interface GRNItemLinesProps {
  * one stop for a screen reader, with its GRN number, and offers Open GRN and View dispatches as actions.
  */
 const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, openLines, allLinesOpen, onToggleLine, onOpen, styles }) => {
-  const t = useTokens();
   const table = useThemedStyles(makeTableStyles);
   // A GRN not sent yet has no dispatches to open: its lines have no button.
   const newDocument = useNewDocumentActions('grn', group.grnId);
@@ -912,34 +893,24 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   // An open line's details start under the item's name: past the GRN column and the row's gap, when the row has them.
   const detailsIndent = fit.grnAbove ? 0 : fit.grnWidth + space.xs + space.sm;
 
-  const grnLink = (
-    <Pressable
-      onPress={() => onOpen(group)}
-      style={({ pressed }) => [styles.itemLineGrnLink, pressed && styles.itemLineGrnLinkPressed]}
-      accessibilityRole="button"
-      accessibilityLabel={openLabel}
-      testID={`grn-item-lines-open-${group.grnId}`}
-    >
-      <HighlightedText style={table.link} text={number} words={words} numberOfLines={1} />
-    </Pressable>
-  );
+  const grnLink = <ItemLineNumberLink text={number} words={words} label={openLabel} onPress={() => onOpen(group)} testID={`grn-item-lines-open-${group.grnId}`} />;
 
   return (
-    <View style={styles.itemLinesGrn} testID={`grn-item-lines-${group.grnId}`}>
-      {showCustomer ? (
-        <HighlightedText style={styles.itemLinesCustomer} text={group.customerName ?? ''} words={words} testID={`grn-item-lines-customer-${group.grnId}`} />
-      ) : null}
+    <ItemLinesGroup
+      customerName={showCustomer ? group.customerName ?? '' : null}
+      words={words}
+      testID={`grn-item-lines-${group.grnId}`}
+      customerTestID={`grn-item-lines-customer-${group.grnId}`}
+    >
       {group.items.map((item, index) => {
         const rowId = lineRowId(item, index);
         const opens = lineOpens(item, linked);
         const open = isDetailsOpen(item, words, openLines.has(rowId), opens, allLinesOpen);
-        const first = index === 0;
         const lineId = item.grn_item_id;
         const openDispatches = linkGrnId && lineId ? () => openDispatchesOfLine(linkGrnId, lineId) : undefined;
         const toggle = () => onToggleLine(rowId);
         const status = stockStatusFor(item.stock, item.qty);
         const weight = fit.kgUnder ? formatWeightEach(kgEachOf(item)) : null;
-        const somethingUnder = fit.kgUnder || fit.bagsUnder || fit.stockUnder;
         const actions = [
           { name: 'openGrn', label: openLabel },
           openDispatches ? { name: 'viewDispatches', label: translate('grn.detailsTable.viewDispatches') } : null,
@@ -951,9 +922,8 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
           else if (name === 'toggleLine' && opens) toggle();
         };
         return (
-          <View
+          <ItemLine
             key={rowId}
-            accessible
             accessibilityLabel={[
               title,
               item.item_name,
@@ -964,42 +934,21 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
               translate('lists.grn.itemStock', { stock: formatNumber(item.stock || 0), status: status.label }),
               index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null,
             ].filter(Boolean).join(', ')}
-            accessibilityActions={actions}
-            onAccessibilityAction={event => runAction(event.nativeEvent.actionName)}
-            style={open ? styles.itemLineOpenBox : undefined}
-            testID={`grn-item-line-${rowId}`}
-          >
-            {fit.grnAbove && first ? <View style={[styles.itemLineGrnAbove, open && styles.itemLineGrnAboveBoxed]}>{grnLink}</View> : null}
-            <Pressable
-              onPress={opens ? toggle : undefined}
-              disabled={!opens}
-              style={({ pressed }) => [
-                styles.itemLine,
-                somethingUnder && styles.itemLineTop,
-                open && styles.itemLineOpenRow,
-                pressed && opens && styles.itemLinePressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={translate(open ? 'common.showLess' : 'common.showMore')}
-              accessibilityState={{ expanded: open, disabled: !opens }}
-              testID={`grn-item-line-toggle-${rowId}`}
-            >
-              {fit.grnAbove ? null : <View style={{ width: fit.grnWidth + space.xs }}>{first ? grnLink : null}</View>}
-              <View style={styles.itemLineGrow}>
-                <View style={styles.itemLineNameRow}>
-                  {/* One line, cut with "…", while closed; in full when open or when figures go under it. */}
-                  <HighlightedText
-                    style={[table.primary, styles.itemLineGrow]}
-                    text={item.item_name ?? ''}
-                    words={words}
-                    numberOfLines={open || fit.kgUnder ? undefined : 1}
-                  />
-                  {fit.reservesChevron ? (
-                    <View style={styles.itemLineChevron}>
-                      {opens ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={open ? t.table.accent : t.icon.secondary} /> : null}
-                    </View>
-                  ) : null}
-                </View>
+            actions={actions}
+            onAction={runAction}
+            open={open}
+            opens={opens}
+            onToggle={toggle}
+            lead={index === 0 ? grnLink : null}
+            leadWidth={fit.grnWidth + space.xs}
+            leadAbove={fit.grnAbove}
+            name={item.item_name ?? ''}
+            words={words}
+            nameWraps={fit.kgUnder}
+            reservesChevron={fit.reservesChevron}
+            somethingUnder={fit.kgUnder || fit.bagsUnder || fit.stockUnder}
+            under={
+              <>
                 {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
                 {fit.bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
                 {fit.stockUnder ? (
@@ -1007,20 +956,24 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
                     <ItemStockPill item={item} styles={styles} />
                   </View>
                 ) : null}
-              </View>
-              {fit.bagsUnder ? null : (
-                <Text style={[table.number, { width: fit.bagsWidth + space.xs }]} numberOfLines={1}>{formatNumber(item.qty || 0)}</Text>
-              )}
-              {fit.kgUnder ? null : (
-                <Text style={[table.number, { width: fit.kgWidth + space.xs }]} numberOfLines={1}>{kgText(item)}</Text>
-              )}
-              {fit.stockUnder ? null : (
-                <View style={[styles.itemLineStock, { width: fit.stockWidth }]}>
-                  <ItemStockPill item={item} styles={styles} />
-                </View>
-              )}
-            </Pressable>
-            {open ? (
+              </>
+            }
+            columns={
+              <>
+                {fit.bagsUnder ? null : (
+                  <Text style={[table.number, { width: fit.bagsWidth + space.xs }]} numberOfLines={1}>{formatNumber(item.qty || 0)}</Text>
+                )}
+                {fit.kgUnder ? null : (
+                  <Text style={[table.number, { width: fit.kgWidth + space.xs }]} numberOfLines={1}>{kgText(item)}</Text>
+                )}
+                {fit.stockUnder ? null : (
+                  <View style={[styles.itemLineStock, { width: fit.stockWidth }]}>
+                    <ItemStockPill item={item} styles={styles} />
+                  </View>
+                )}
+              </>
+            }
+            renderDetails={() => (
               <LineDetails
                 line={item}
                 words={words}
@@ -1029,34 +982,18 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
                 indent={detailsIndent}
                 action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-item-line-dispatches-${rowId}`} /> : undefined}
               />
-            ) : null}
-          </View>
+            )}
+            testID={`grn-item-line-${rowId}`}
+            toggleTestID={`grn-item-line-toggle-${rowId}`}
+          />
         );
       })}
       <UnsentFootnote saidByRow marker={unsentMarker} testID={`grn-item-lines-unsent-${group.grnId}`} />
-    </View>
+    </ItemLinesGroup>
   );
 });
 
 GRNItemLines.displayName = 'GRNItemLines';
-
-/** First load in the one-line view: placeholder lines as tall as a line. */
-const ItemLinesSkeleton: React.FC<{ styles: GRNListStyles }> = ({ styles }) => (
-  <View
-    style={styles.itemLinesSkeleton}
-    accessible
-    accessibilityLabel={translate('components.skeleton.loadingList')}
-    accessibilityState={{ busy: true }}
-    testID="grn-item-lines-skeleton"
-  >
-    {ITEM_LINES_SKELETON_ROWS.map(row => (
-      <View key={row} style={styles.itemLine}>
-        <SkeletonBox width="100%" height={typography.subhead.lineHeight} />
-      </View>
-    ))}
-  </View>
-);
-const ITEM_LINES_SKELETON_ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
 // ============================================================================
 // MAIN COMPONENT
@@ -1721,7 +1658,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         {linesShown && linesHidden ? (
           <Text style={styles.itemLinesNote} testID="grn-item-lines-filtered-note">{translate('lists.grn.filteredNote')}</Text>
         ) : null}
-        {linesShown ? <ItemLinesHeading fit={linesFit} styles={styles} /> : null}
+        {linesShown ? <GRNItemLinesHeading fit={linesFit} /> : null}
       </>
     ),
     [offlineUpdatedAt, correctionLine, linesShown, linesHidden, linesFit, styles]
@@ -1757,7 +1694,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     open.view === 'lines'
       ? {
           expanded: ITEM_LINES_STEPS[open.step].expanded,
-          look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].label) },
+          look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].labels.grn) },
         }
       : { expanded: open.step !== 'closed', detailsNext: open.step === 'items' ? ('grn' as const) : undefined };
 
@@ -1809,7 +1746,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
-    content = linesShown ? <ItemLinesSkeleton styles={styles} /> : <ListSkeleton count={5} metricsCount={3} />;
+    content = linesShown ? <ItemLinesSkeleton testID="grn-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
       // A touch on the list holds a quiet re-read, a press on a row included.
@@ -1907,7 +1844,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         channel={suggestions}
         greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
         pendingSearch={searchPending || settling === 'covered' ? requestKey : null}
-        placeholder={linesShown ? <ItemLinesSkeleton styles={styles} /> : <ListSkeleton count={5} metricsCount={3} />}
+        placeholder={linesShown ? <ItemLinesSkeleton testID="grn-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
         top={scrollAway.inset}
       >
         {content}

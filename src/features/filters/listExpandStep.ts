@@ -10,17 +10,39 @@ export type ListExpandStep = 'closed' | 'items' | 'details';
 export const NEXT_EXPAND_STEP: Record<ListExpandStep, ListExpandStep> = { closed: 'items', items: 'details', details: 'closed' };
 
 /**
- * The steps of the GRN list's button when it shows one line per item (WH-650: a customer account, or the Customer
- * filter set): one line per item, the same with every item's details open, and the GRN cards open with their items.
- * Each step names what the next tap does: its icon, its spoken label and whether the list counts as expanded.
+ * The steps of the button of a list that shows one line per item (a customer account, or the Customer filter set): the
+ * GRN list (WH-650) and the Dispatches list (WH-673). One line per item, the same with every item's details open, and
+ * the cards open with their items. Each step names what the next tap does: its icon, its spoken label on each list and
+ * whether the list counts as expanded.
  */
 export type ItemLinesStep = 'lines' | 'lineDetails' | 'cards';
 
 /** The step the one-line view starts at. */
 export const FIRST_ITEM_LINES_STEP: ItemLinesStep = 'lines';
 
-export const ITEM_LINES_STEPS: Record<ItemLinesStep, { next: ItemLinesStep; icon: IconName; label: TranslationKey; expanded: boolean }> = {
-  lines: { next: 'lineDetails', icon: 'chevron-double-down', label: 'filters.header.showItemDetails.grn', expanded: false },
-  lineDetails: { next: 'cards', icon: 'view-agenda-outline', label: 'filters.header.showGrnCards', expanded: true },
-  cards: { next: 'lines', icon: 'view-list-outline', label: 'filters.header.showItemLines', expanded: true },
+/** The lists with a one-line view. */
+export type ItemLinesList = 'grn' | 'dispatch';
+
+export const ITEM_LINES_STEPS: Record<
+  ItemLinesStep,
+  { next: ItemLinesStep; icon: IconName; labels: Record<ItemLinesList, TranslationKey>; expanded: boolean }
+> = {
+  lines: {
+    next: 'lineDetails',
+    icon: 'chevron-double-down',
+    labels: { grn: 'filters.header.showItemDetails.grn', dispatch: 'filters.header.showItemDetails.dispatch' },
+    expanded: false,
+  },
+  lineDetails: {
+    next: 'cards',
+    icon: 'view-agenda-outline',
+    labels: { grn: 'filters.header.showGrnCards', dispatch: 'filters.header.showDispatchCards' },
+    expanded: true,
+  },
+  cards: {
+    next: 'lines',
+    icon: 'view-list-outline',
+    labels: { grn: 'filters.header.showItemLines', dispatch: 'filters.header.showItemLines' },
+    expanded: true,
+  },
 };

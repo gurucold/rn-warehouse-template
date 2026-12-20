@@ -379,7 +379,7 @@ const GRN_WIDTH = 56;
 const QTY_WIDTH = 36;
 
 /** Whole kilograms of one bag, as the column shows them. */
-const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
+export const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
 const hasReceived = (item: DispatchLine) => item.grn_qty !== null && item.grn_qty !== undefined;
 /** What was received, as the column shows it; nothing when the backend sent no received quantity. */
 const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
@@ -428,12 +428,15 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnPa
 };
 
 /** The GRN a line's View button opens: none for a line without a GRN id, or one the caller may not open. */
-const grnToOpen = (item: DispatchLine) => (item.can_open_grn === false ? null : item.grn_id ?? null);
+export const grnToOpen = (item: DispatchLine) => (item.can_open_grn === false ? null : item.grn_id ?? null);
 /** A line opens to show its details, or the button to its GRN (`linked`: the screen can open a GRN). */
-const lineOpens = (item: DispatchLine, linked: boolean) => hasDetails(item) || (linked && Boolean(grnToOpen(item)));
+export const lineOpens = (item: DispatchLine, linked: boolean) => hasDetails(item) || (linked && Boolean(grnToOpen(item)));
+
+/** A line's row id: the dispatch and the line. The card's table and the one-line view (WH-673) name a line the same, so one opened by hand stays open in both. */
+export const dispatchLineRowId = (dispatchId: string, item: DispatchLine, index: number) => `${dispatchId}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}`;
 
 /** What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one. */
-function lineLabel(item: DispatchLine, owner: string | null): string {
+export function lineLabel(item: DispatchLine, owner: string | null): string {
   const goodsOf = owner ? translate('dispatch.items.goodsOfSpoken', { owner }) : null;
   const itemWithMark = [item.item_name, linePacking(item), goodsOf, item.package_mark].filter(Boolean).join(', ');
   const weightEach = formatWeightEach(kgEachOf(item));
@@ -476,7 +479,7 @@ export function dispatchLinesLayout(
   return { stacked, qtyUnder: stacked && lastColumnAlone(row, qtyWidth, screen.scale, DISPATCH_LINES_FIRST_COLUMN) };
 }
 
-const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
+export const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
 
 /**
  * The column widths of a card's lines table, estimated from the text. The table draws by them, and the card asks which
@@ -637,7 +640,7 @@ export const DispatchLinesTable = React.memo<{
         ]),
       [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, words, items, isLineOpen, isOneLine, toggleLine, reservesChevron, linked]
     );
-    const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
+    const grid = useAppTable({ data: items, columns, getRowId: (item, index) => dispatchLineRowId(rowKey, item, index) });
 
     return (
       <DataTable
