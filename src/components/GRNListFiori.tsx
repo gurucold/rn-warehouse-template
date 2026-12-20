@@ -1658,10 +1658,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         {linesShown && linesHidden ? (
           <Text style={styles.itemLinesNote} testID="grn-item-lines-filtered-note">{translate('lists.grn.filteredNote')}</Text>
         ) : null}
-        {linesShown ? <GRNItemLinesHeading fit={linesFit} /> : null}
       </>
     ),
-    [offlineUpdatedAt, correctionLine, linesShown, linesHidden, linesFit, styles]
+    [offlineUpdatedAt, correctionLine, linesShown, linesHidden, styles]
   );
 
   // While the Invoicing filter waits there are no rows to show, whatever was loaded before.
@@ -1717,17 +1716,23 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       {subHeader}
     </FilteredListHeader>
   );
-  // A refresh failed: the GRNs loaded before stay, with Try again (§14.9); in view while the header is away.
-  const between = showsRows && refreshError ? (
-    <StaleListStrip
-      title={translate('lists.grn.staleTitle')}
-      text={translate('lists.grn.staleText', { time: formatLoadedAt(loadedAt) })}
-      retryLabel={translate('lists.grn.retryRefresh')}
-      onRetry={onRefresh}
-      retrying={refreshing}
-      testID="grn-stale-strip"
-    />
-  ) : null;
+  // Under the header, in view while it is away: a failed refresh of the GRNs on screen (they stay, with Try again,
+  // §14.9) and, last, the one-line view's heading row (WH-673).
+  const between = (
+    <>
+      {showsRows && refreshError ? (
+        <StaleListStrip
+          title={translate('lists.grn.staleTitle')}
+          text={translate('lists.grn.staleText', { time: formatLoadedAt(loadedAt) })}
+          retryLabel={translate('lists.grn.retryRefresh')}
+          onRetry={onRefresh}
+          retrying={refreshing}
+          testID="grn-stale-strip"
+        />
+      ) : null}
+      {showsRows && linesShown ? <GRNItemLinesHeading fit={linesFit} /> : null}
+    </>
+  );
 
   let content: React.ReactNode;
   if (invoiceFilterWaits) {
