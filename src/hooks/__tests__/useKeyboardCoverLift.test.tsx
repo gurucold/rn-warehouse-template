@@ -157,6 +157,66 @@ describe('useKeyboardCoverLift', () => {
     expect(lastLift).toBe(150);
   });
 
+  // WH-662: only a caller that asks for it takes the room back as the keyboard starts to go.
+  it('keeps the lift through keyboardWillHide unless releaseOnWillHide is asked for', async () => {
+    await mount();
+    await act(async () => { listeners.keyboardDidShow(show(1350)); });
+
+    // Not even listened for: the other screens' bars move as before.
+    expect(listeners.keyboardWillHide).toBeUndefined();
+    expect(lastLift).toBe(150);
+    expect(lastShown).toBe(true);
+  });
+
+  describe('with releaseOnWillHide', () => {
+    function Releasing() {
+      const { ref, lift, keyboardShown, onLayout } = useKeyboardCoverLift({ releaseOnWillHide: true });
+      barRef = ref;
+      lastLift = lift;
+      lastShown = keyboardShown;
+      return <View ref={ref} testID="bar" onLayout={onLayout} />;
+    }
+    const mountReleasing = async () => {
+      const view = await render(<Releasing />);
+      attachMeasure();
+      await act(async () => { listeners.keyboardDidShow(show(1350)); });
+      return view;
+    };
+
+    it('is 0 as soon as the keyboard starts to go, and stays 0 through the rest of its slide', async () => {
+      await mountReleasing();
+      expect(lastLift).toBe(150);
+
+      await act(async () => { listeners.keyboardWillHide(); });
+      expect(lastLift).toBe(0);
+      expect(lastShown).toBe(false);
+
+      await act(async () => { listeners.keyboardDidChangeFrame(show(1350)); });
+      await layout();
+      expect(lastLift).toBe(0);
+      await act(async () => { listeners.keyboardDidHide(); });
+      expect(lastLift).toBe(0);
+    });
+
+    it('still takes the room back at keyboardDidHide, where there is no will-hide event (Android)', async () => {
+      await mountReleasing();
+
+      await act(async () => { listeners.keyboardDidHide(); });
+
+      expect(lastLift).toBe(0);
+      expect(lastShown).toBe(false);
+    });
+
+    it('removes the added listener too when it unmounts', async () => {
+      const { unmount } = await mountReleasing();
+      expect(keyboardRemoves).toHaveLength(4);
+
+      await unmount();
+
+      keyboardRemoves.forEach(remove => expect(remove).toHaveBeenCalledTimes(1));
+    });
+  });
+
   it('removes its keyboard and window listeners when it unmounts', async () => {
     const { unmount } = await mount();
     expect(keyboardRemoves).toHaveLength(3);

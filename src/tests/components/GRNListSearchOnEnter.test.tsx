@@ -5,14 +5,14 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
-import { AccessibilityInfo, Keyboard, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, Keyboard, StyleSheet, View } from 'react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import GRNListFiori from '@/components/GRNListFiori';
 import { forgetRecentSearches, rememberSearch } from '@/features/filters/components/ListSearchField';
 import { getGRNListPage } from '@/services/grn-service';
 import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
 import { setLanguage, t } from '@/i18n';
-import { layout, space, typography } from '@/theme/tokens';
+import { layout, motion, space, typography } from '@/theme/tokens';
 
 const mockProfile = { id: 'u1', name: 'Asha Fictional', role: 'admin' };
 const makeStore = () =>
@@ -67,8 +67,9 @@ jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNet
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn(), printFailureMessage: jest.fn() }));
-// Reduce Motion on: the greying changes at once, not by a fade.
-jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => true }));
+// Reduce Motion on: the greying changes at once, not by a fade. A test of the fade turns it off.
+let mockReduceMotion = true;
+jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => mockReduceMotion }));
 // How often the screen has drawn its list, how often a new list was made, and how often it was told to scroll.
 let mockListDraws = 0;
 let mockListMounts = 0;
@@ -184,6 +185,7 @@ beforeEach(() => {
   forgetRecentSearches();
   mockListDraws = 0;
   mockListMounts = 0;
+  mockReduceMotion = true;
   mockScrollTo.mockClear();
   mockStore = makeStore();
   searchesHeld = [];
@@ -673,5 +675,225 @@ describe('a filter or sort changed, a refresh, more rows', () => {
     expect(loads()).toHaveLength(1);
     expect(shade()).toBe(1);
     expect(cover()).not.toBeOnTheScreen();
+  });
+});
+
+// WH-662, design 2.5 point 1: the rows of another customer or item show once the list has placed them.
+describe('the rows of a chosen name, held until they are in place', () => {
+  const GREY = 0.6;
+  /** The list's own limit on the wait. */
+  const LIMIT = 100;
+  const ONE_CUSTOMER = { customers: [{ id: 'c1', label: 'Fictional Traders' }] };
+  const TWO_CUSTOMERS = { customers: [{ id: 'c1', label: 'Fictional Traders' }, { id: 'c2', label: 'Fictional Stores' }] };
+  /** The rows in either view: a card, or a GRN's lines in the one-line view of a chosen name. */
+  const anyRow = (id = 'g-1') => screen.queryByTestId(new RegExp(`^grn-(card|item-lines)-${id}$`));
+
+  /** As `holdNextLoad`, but no time passes after the answer. */
+  const holdAnswer = () => {
+    let resolve!: (value: never) => void;
+    jest.mocked(getGRNListPage).mockImplementationOnce(() => new Promise(done => {
+      resolve = done;
+    }));
+    return async (value: never = page([row])) => {
+      await act(async () => resolve(value));
+    };
+  };
+  /** FlashList's report that the rows are in place. */
+  const listPlacesRows = () => act(async () => {
+    rows().props.onCommitLayoutEffect();
+  });
+  const chooseByTap = async () => {
+    await open();
+    await type('potat');
+    const answer = holdAnswer();
+    await press(/^Fictional Potatoes/);
+    return answer;
+  };
+  const chooseByFilter = async (values: Record<string, unknown> = ONE_ITEM) => {
+    await open();
+    const answer = holdAnswer();
+    await filterBy(values);
+    return answer;
+  };
+
+  it('keeps them covered after the answer to a tapped name, and shows them when the list has placed them', async () => {
+    const answer = await chooseByTap();
+
+    await answer();
+    expect(cover()).toBeOnTheScreen();
+    expect(anyRow()).not.toBeOnTheScreen();
+    expect(hint()).not.toBeOnTheScreen();
+
+    await listPlacesRows();
+    expect(cover()).not.toBeOnTheScreen();
+    expect(anyRow()).toBeOnTheScreen();
+  });
+
+  it('waits no longer than 100 ms for a list that does not report its rows placed', async () => {
+    const answer = await chooseByTap();
+    await answer();
+
+    await wait(LIMIT - 1);
+    expect(cover()).toBeOnTheScreen();
+    await wait(1);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(anyRow()).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['one customer', ONE_CUSTOMER],
+    ['two customers', TWO_CUSTOMERS],
+    ['an item', ONE_ITEM],
+  ])('keeps the rows greyed for %s chosen in its filter until they are placed', async (_what, values) => {
+    const answer = await chooseByFilter(values);
+
+    await answer();
+    expect(shade()).toBe(GREY);
+    expect(cover()).not.toBeOnTheScreen();
+
+    await listPlacesRows();
+    expect(shade()).toBe(1);
+    expect(anyRow()).toBeOnTheScreen();
+  });
+
+  it('holds them the same way when the filter is taken off again, back to cards', async () => {
+    const answer = await chooseByFilter(ONE_CUSTOMER);
+    await answer();
+    await listPlacesRows();
+    const back = holdAnswer();
+
+    await filterBy({});
+    await back();
+    expect(shade()).toBe(GREY);
+    await wait(LIMIT);
+
+    expect(shade()).toBe(1);
+    expect(screen.getByTestId('grn-card-g-1')).toBeOnTheScreen();
+  });
+
+  // With motion on, the old greying faded away over the new rows.
+  it('shows the placed rows at once, without a fade', async () => {
+    mockReduceMotion = false;
+    // Under jest a fade ends at once, so the animation engine is watched for one being started.
+    const fades = jest.spyOn(Animated, 'timing');
+    // Only the rows' own fade: the placeholder shimmer runs on the same engine, over a longer time.
+    const fadesTo = (opacity: number) => fades.mock.calls.filter(([, config]) => config.toValue === opacity && config.duration === motion.fast);
+    const answer = await chooseByFilter();
+    // The rows do fade to grey when the name is chosen.
+    expect(fadesTo(GREY)).toHaveLength(1);
+    await answer();
+
+    await listPlacesRows();
+
+    expect(fadesTo(1)).toHaveLength(0);
+    expect(shade()).toBe(1);
+  });
+
+  it('does not hold the rows for a filter that chooses no other name', async () => {
+    const chosen = await chooseByFilter();
+    await chosen();
+    await listPlacesRows();
+    const answer = holdAnswer();
+
+    await filterBy({ ...ONE_ITEM, stock: 'in_stock' });
+    expect(shade()).toBe(GREY);
+    await answer();
+
+    expect(shade()).toBe(1);
+    expect(cover()).not.toBeOnTheScreen();
+  });
+
+  it('does not hold the first rows of the list', async () => {
+    await render(<GRNListFiori />);
+    await wait(0);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(reachableRow()).toBeOnTheScreen();
+    expect(shade()).toBe(1);
+  });
+
+  it.each([
+    ['a name with no GRNs', page([]), () => screen.queryByTestId('list-rows-cover')],
+    ['an error', { success: false, message: 'refused' } as never, () => screen.queryByTestId('list-rows-cover')],
+  ])('leaves no cover, at once, for %s', async (_what, value, held) => {
+    const answer = await chooseByTap();
+
+    await answer(value);
+
+    expect(held()).not.toBeOnTheScreen();
+  });
+
+  it('keeps the placeholder rows of a slow answer until the rows are placed', async () => {
+    const answer = await chooseByTap();
+    await wait(1000);
+    expect(placeholders().length).toBeGreaterThan(0);
+
+    await answer();
+    expect(placeholders().length).toBeGreaterThan(0);
+    await wait(LIMIT);
+
+    expect(cover()).not.toBeOnTheScreen();
+    expect(anyRow()).toBeOnTheScreen();
+  });
+
+  it('does not show a first name\'s rows when a second is chosen before the first has answered', async () => {
+    const numbered = (id: string) => ({ ...(row as object), id, grn_id: id, grn_item_id: `${id}-i` });
+    const first = await chooseByTap();
+    const second = holdAnswer();
+    await filterBy(ONE_CUSTOMER);
+
+    await first(page([numbered('g-stale')]));
+    await wait(LIMIT);
+    expect(cover()).toBeOnTheScreen();
+    expect(screen.queryByTestId(/g-stale$/, { includeHiddenElements: true })).not.toBeOnTheScreen();
+
+    await second(page([numbered('g-2')]));
+    expect(cover()).toBeOnTheScreen();
+    await listPlacesRows();
+    expect(cover()).not.toBeOnTheScreen();
+    expect(anyRow('g-2')).toBeOnTheScreen();
+    expect(anyRow('g-1')).not.toBeOnTheScreen();
+  });
+
+  it('counts the 100 ms anew for a second name chosen before the first one\'s rows are placed', async () => {
+    const first = await chooseByFilter();
+    await first();
+    await wait(LIMIT / 2);
+    const second = holdAnswer();
+    await filterBy(ONE_CUSTOMER);
+    await second();
+
+    // Past the first name's limit, inside the second's.
+    await wait(LIMIT - 1);
+    expect(shade()).toBe(GREY);
+    await wait(1);
+
+    expect(shade()).toBe(1);
+  });
+
+  // The list area ends at the keyboard's top; it takes the room back before the rows are seen.
+  it('takes the keyboard\'s room back as the keyboard starts to go', async () => {
+    const handlers: Record<string, ((event?: unknown) => void)[]> = {};
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: (event?: unknown) => void) => {
+      (handlers[name] ??= []).push(handler);
+      return { remove: jest.fn() };
+    }) as never);
+    const send = (name: string, event?: unknown) => act(async () => handlers[name]?.forEach(handler => handler(event)));
+    const room = () => {
+      for (let node = rows().parent; node; node = node.parent) {
+        const { marginBottom } = StyleSheet.flatten(node.props.style) ?? {};
+        if (marginBottom !== undefined) return marginBottom;
+      }
+      return undefined;
+    };
+    await open();
+    // The area's stand-in place ends at 600, the keyboard's top is at 400.
+    await send('keyboardDidShow', { endCoordinates: { screenY: 400, height: 300 } });
+    expect(room()).toBe(200);
+
+    await send('keyboardWillHide');
+
+    expect(room()).toBe(0);
   });
 });
