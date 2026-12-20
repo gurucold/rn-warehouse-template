@@ -31,7 +31,7 @@ import type { Dispatch } from '@/services/dispatch-service';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { formatIdentifier, t as translate } from '@/i18n';
 import { formatNumber, formatWeightEach } from '@/utils/formatters';
-import { packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { fontWeight, iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 
 /** The lines, their heading row and first-load lines go from edge to edge of the screen (design section 15). */
@@ -66,6 +66,10 @@ const numberText = (dispNo: string | null | undefined) => (dispNo?.trim() ? form
 /** The line with a dash for a missing GRN number, as its GRN column shows it. */
 const withGrnNumber = <T extends { gr_no?: string | null }>(item: T) => ({ ...item, gr_no: item.gr_no?.trim() ? item.gr_no : '—' });
 
+/** A dispatch that shows two or more lines has a total of their quantities under them (design section 16). */
+const hasTotal = (items: readonly unknown[]) => items.length > 1;
+const totalOf = (items: NonNullable<Dispatch['items']>) => items.reduce((sum, item) => sum + item.disp_qty, 0);
+
 /**
  * The columns over every dispatch in view. The item is 40 % narrower than it would be beside a bare GRN number in a list
  * with the cards' margins, plus all the width gained by going to the screen's edges. It gives more to GRN/Received down
@@ -84,7 +88,9 @@ export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispa
   const received = numberColumnWidth(screen, 0, items.map(receivedText));
   const grnWidth = Math.max(prefix + (items.some(item => receivedText(item)) ? space.xs + dash + space.xs + received : 0), iconSize.lg);
   const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
-  const qtyWidth = Math.max(numberColumnWidth(screen, 0, [], items.map(item => formatNumber(item.disp_qty))), iconSize.lg);
+  // The quantities and the dispatches' totals are semibold, and a total is never cut.
+  const totals = dispatches.flatMap(dispatch => (hasTotal(dispatch.items ?? []) ? [totalOf(dispatch.items ?? [])] : []));
+  const qtyWidth = Math.max(numberColumnWidth(screen, 0, [], [...items.map(item => item.disp_qty), ...totals].map(qty => formatNumber(qty))), iconSize.lg);
   // What the lines gain over the cards' margins; all of it goes to the item.
   const gain = 2 * (layout.marginCompact - DISPATCH_LINES_SIDE_MARGIN);
   const row = rowWidth(screen) + gain;
@@ -134,6 +140,18 @@ const makeStyles = (t: ThemeTokens) => ({
   grnLinkUnder: {
     minHeight: touchTarget,
     justifyContent: 'center' as const,
+  },
+  // "Total" and the number at the end of the row, so the number is under the quantities. At large text "Total" takes a
+  // line of its own before the number is cut.
+  total: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    justifyContent: 'flex-end' as const,
+    alignItems: 'baseline' as const,
+    columnGap: space.sm,
+    paddingHorizontal: space.md,
+    paddingTop: space.xs,
+    paddingBottom: space.sm,
   },
   /** The dash and the received number beside a linked GRN number: not part of the link's look. */
   received: {
@@ -346,6 +364,18 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
         customerTestID={`dispatch-item-lines-customer-${dispatchId}`}
       >
         {lines}
+        {hasTotal(items) ? (
+          // One stop for a screen reader, with the dispatch it belongs to. No control: a tap does nothing.
+          <View
+            style={styles.total}
+            accessible
+            accessibilityLabel={[title, translate('common.total'), formatPackages(totalOf(items), sharedPackaging(items.map(item => item.packaging)))].join(', ')}
+            testID={`dispatch-item-lines-total-${dispatchId}`}
+          >
+            <Text style={table.secondary}>{translate('common.total')}</Text>
+            <Text style={[table.number, lineStyles.strongNumber]}>{formatNumber(totalOf(items))}</Text>
+          </View>
+        ) : null}
         <UnsentFootnote saidByRow marker={unsentMarker} testID={`dispatch-item-lines-unsent-${dispatchId}`} />
       </ItemLinesGroup>
     </View>
