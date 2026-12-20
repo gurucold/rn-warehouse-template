@@ -109,6 +109,9 @@ import type { ThemeTokens } from '@/theme/tokens';
 import { FAB_CLEARANCE } from '@/components/ui/Fab';
 import { animateExpand } from '@/utils/layoutMotion';
 
+// Development builds, temporary (WH-673).
+import { switchTiming, SwitchTimingPanel } from '@/features/dispatch/devSwitchTiming';
+
 const logger = createLogger('DispatchList');
 /** Dispatches in one page. */
 const PAGE_SIZE = 20;
@@ -327,6 +330,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       // their assigned customers' dispatches.
       const load = (asked: DispatchListRequest): Promise<DispatchListResponseNew> => {
         const params = { ...asked, p_limit: limit, offset };
+        if (!append) switchTiming.sent(); // WH-673, temporary
         return isWarehouseRole
           ? getDispatchListWithItems({ ...params, p_customer_id: customerId })
           : getAssignedCustomerDispatchList(customerId ? [customerId] : assignedCustomerIds, { ...params, p_fresh: fresh });
@@ -345,6 +349,8 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       });
       if (!answer) return;
       const { result: response, smartAnswer } = answer;
+      // Development builds, temporary (WH-673): noted before the rows are set, so the next draw is the answer's.
+      if (!append) switchTiming.answer(!response.success ? 'failed' : response.fromCache ? 'saved' : 'server');
 
       if (!response.success) {
         throw new Error(response.message || 'Failed to load dispatches');
@@ -383,6 +389,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       if (!isMountedRef.current || requestId !== latestRequest.current) return;
       // Development only, and through the redacting logger: the text is the server's and can name a table, a function or the facility's address.
       logger.warn('List did not load', err instanceof Error ? err.message : err);
+      if (!append) switchTiming.answer('failed'); // WH-673, temporary
       showLoadFailure(append, requestKey);
     } finally {
       if (isMountedRef.current && requestId === latestRequest.current) {
@@ -675,14 +682,35 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // The rows are covered while they are not the answer to a search, greyed while a filter or sort loads, and held until
   // the list has placed those of newly chosen names (WH-671, GRN design 2.3, 2.5).
   const requestKey = JSON.stringify([request, customerId ?? null]);
+  const chosenNames = JSON.stringify([idsOf(request.p_filters?.customer_ids) ?? [], idsOf(request.p_filters?.item_ids) ?? []]);
   const { outdated, searchPending, settling, namesCover, showSettledRows } = useSearchCover(smartSearch, {
     requestKey,
     hasSearchText: filters.search.trim() !== '',
     showsRows,
-    chosenNames: JSON.stringify([idsOf(request.p_filters?.customer_ids) ?? [], idsOf(request.p_filters?.item_ids) ?? []]),
+    chosenNames,
     // Other customers or items clear the list and show a spinner until their answer (WH-673).
     coverNameChanges: true,
   });
+  // Development builds, temporary (WH-673): each is noted when its draw is in place; none of it draws anything.
+  const timedNames = useRef(chosenNames);
+  useLayoutEffect(() => {
+    if (timedNames.current === chosenNames) return;
+    timedNames.current = chosenNames;
+    switchTiming.namesChanged();
+  }, [chosenNames]);
+  useLayoutEffect(() => {
+    if (!outdated && !searchPending && namesCover === null && settling === null) switchTiming.coverOff();
+  });
+  useLayoutEffect(() => {
+    switchTiming.rows(flattenedData.length, dispatches);
+  });
+  const pickTimedName = useCallback(
+    (...picked: Parameters<typeof pickName>) => {
+      switchTiming.start('name');
+      pickName(...picked);
+    },
+    [pickName]
+  );
   // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area: the
   // header's thin line says so, as on the GRN list. Not while a change of customer or item has its own spinner (WH-673).
   const reloading = isLoading && !isRefreshing && ((smartSearch.answeredRequest !== null && !loadError) || searchPending);
@@ -763,14 +791,20 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     content = linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
-      <View style={styles.listHold}>
+      // Development builds, temporary (WH-673): the touch.
+      <View style={styles.listHold} onTouchStart={__DEV__ ? () => switchTiming.touched() : undefined}>
         <FlashList
           ref={listRef}
           data={flattenedData}
           // Re-sorted lists must not stay anchored on the row that was on top before.
           maintainVisibleContentPosition={{ disabled: true }}
           renderItem={renderItem}
-          onCommitLayoutEffect={handleLayoutCommitted}
+          // Development builds, temporary (WH-673): the timing calls.
+          onCommitLayoutEffect={() => {
+            switchTiming.placed();
+            handleLayoutCommitted();
+          }}
+          onContentSizeChange={__DEV__ ? () => switchTiming.placed() : undefined}
           keyExtractor={keyExtractor}
           getItemType={itemTypeOf}
           extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesFit, showCustomerNames }}
@@ -808,7 +842,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   } else if (smart?.similar && smart.similar.length > 0 && smart.requestKey === requestKey && filters.search.trim()) {
     // Several close names: offered to tap in place of the centred "no match" (WH-671, GRN design 4.2).
     const search = filters.search.trim();
-    content = <SimilarNamesBlock list="dispatch" search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
+    content = <SimilarNamesBlock list="dispatch" search={search} names={smart.similar} onPick={name => pickTimedName(name, search)} onClear={filters.clear} />;
   } else {
     content = (
       <ListEmptyState
@@ -861,7 +895,10 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       />
 
       {/* Names to choose under the search field while typing (WH-671), over the filter bar and the list. */}
-      <SearchSuggestions list="dispatch" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
+      <SearchSuggestions list="dispatch" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickTimedName} />
+
+      {/* Development builds, temporary (WH-673): the switch's timings. */}
+      {__DEV__ ? <SwitchTimingPanel /> : null}
     </SheetScreen>
   );
 };
