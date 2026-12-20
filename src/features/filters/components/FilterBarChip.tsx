@@ -11,9 +11,10 @@
  * does not deliver touches outside the parent's bounds, so the target was 36.
  */
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
+import type { ViewRef } from '@/types/nativeRefs';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as translate } from '@/i18n';
 import { fontWeight, iconSize, radius, singleLineText, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
@@ -46,6 +47,10 @@ export interface FilterBarChipProps {
   selected?: boolean;
   /** Shown, but it cannot be opened or removed for now (§10). */
   disabled?: boolean;
+  /** The chip's body, for moving the screen reader's focus to it. */
+  ref?: React.Ref<ViewRef>;
+  /** Where the chip lies in its row, for scrolling it into view. */
+  onLayout?: (event: LayoutChangeEvent) => void;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -133,6 +138,8 @@ export function FilterBarChip({
   removeAccessibilityLabel,
   selected,
   disabled = false,
+  ref,
+  onLayout,
 }: FilterBarChipProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
@@ -140,9 +147,10 @@ export function FilterBarChip({
   const tint = active || variant === 'text' ? t.brand.tint : t.icon.primary;
 
   return (
-    <View style={[styles.chip, disabled && styles.chipDisabled]}>
+    <View style={[styles.chip, disabled && styles.chipDisabled]} onLayout={onLayout}>
       <View style={[styles.pill, active && styles.pillActive, variant === 'text' && styles.pillText]} pointerEvents="none" />
       <Pressable
+        ref={ref}
         style={[styles.body, onRemove && styles.bodyBeforeRemove]}
         onPress={onPress}
         disabled={disabled}

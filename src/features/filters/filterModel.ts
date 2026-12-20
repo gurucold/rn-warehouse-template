@@ -41,7 +41,7 @@ export function isFieldActive(field: FilterFieldDef, value: FilterValue | undefi
       return Array.isArray(value) && value.length > 0;
     case 'dateRange': {
       const range = value as DateRangeValue;
-      return Boolean(range.preset || range.from || range.to);
+      return Boolean(range.preset) || Boolean(range.from) || Boolean(range.to);
     }
     case 'numberRange': {
       const range = value as NumberRangeValue;
@@ -79,7 +79,7 @@ export function normalizeValues(config: FilterListDefinition, values: FilterValu
     // that was taken away would have every request refused.
     if (field.kind === 'picker' && field.key === CUSTOMERS_KEY && !ctx.isWarehouseRole && Array.isArray(value)) {
       const assigned = new Set(ctx.assignedCustomers.map(customer => customer.id));
-      value = (value as PickedOption[]).filter(option => assigned.has(option.id));
+      value = value.filter(option => assigned.has(option.id));
     }
     // A choice that is not offered here (Low stock on a facility without migration 98) is no filter.
     if (field.kind === 'choice' && typeof value === 'string') {
@@ -90,7 +90,7 @@ export function normalizeValues(config: FilterListDefinition, values: FilterValu
     result[field.key] = typeof value === 'string' ? value.trim() : value;
   }
   if (config.search && hasText(values[SEARCH_KEY])) {
-    result[SEARCH_KEY] = (values[SEARCH_KEY] as string).trim();
+    result[SEARCH_KEY] = values[SEARCH_KEY].trim();
     if (values[SEARCH_LITERAL_KEY] === true) result[SEARCH_LITERAL_KEY] = true;
   }
   return result;
@@ -119,9 +119,14 @@ export function readSearch(config: FilterListDefinition, values: FilterValues, t
   });
 }
 
-/** Number of filters on: each active field once, plus what the search recognised. */
+/** Number of filters on: each active field once (with `pillPerName`, each chosen name), plus what the search recognised. */
 export function countActiveFilters(config: FilterListDefinition, values: FilterValues, ctx: FilterContext): number {
-  const fields = visibleFields(config, ctx).filter(field => !isRequiredField(field) && isFieldActive(field, values[field.key])).length;
+  const fields = visibleFields(config, ctx)
+    .filter(field => !isRequiredField(field) && isFieldActive(field, values[field.key]))
+    .reduce((sum, field) => {
+      const value = values[field.key];
+      return sum + (config.pillPerName && field.kind === 'picker' && Array.isArray(value) ? value.length : 1);
+    }, 0);
   const search = readSearch(config, values);
   return fields + (search.date ? 1 : 0) + (search.range ? 1 : 0) + (search.financialYear !== undefined ? 1 : 0);
 }
@@ -186,15 +191,15 @@ export function describeValue(field: FilterFieldDef, value: FilterValue | undefi
         return unit ? t('filters.chip.atLeastUnit', { min: formatNumber(min), unit }) : t('filters.chip.atLeast', { min: formatNumber(min) });
       }
       return unit
-        ? t('filters.chip.upToUnit', { max: formatNumber(max as number), unit })
-        : t('filters.chip.upTo', { max: formatNumber(max as number) });
+        ? t('filters.chip.upToUnit', { max: formatNumber(max), unit })
+        : t('filters.chip.upTo', { max: formatNumber(max) });
     }
     case 'textRange': {
       const { from, to } = value as TextRangeValue;
       // Document numbers are identifiers: shown as typed, never formatted.
       if (hasText(from) && hasText(to)) return t('filters.chip.textBetween', { from: from.trim(), to: to.trim() });
       if (hasText(from)) return t('filters.chip.textFrom', { from: from.trim() });
-      return t('filters.chip.textUpTo', { to: (to as string).trim() });
+      return t('filters.chip.textUpTo', { to: (to ?? '').trim() });
     }
   }
 }

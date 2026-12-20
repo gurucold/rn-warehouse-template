@@ -92,13 +92,14 @@ import type { IconName } from '@/types/icon.types';
 import { GRN_FILTERS } from '@/features/filters/configs';
 import { grnLinesHidden, withCorrectedSearch, type GrnListRequest } from '@/features/filters/configs/grn';
 import { ids } from '@/features/filters/configs/shared';
-import { valuesWithName, withoutTypedWords } from '@/features/filters/smartSearch';
+import { nameFilterKey, valuesWithName, withoutTypedWords } from '@/features/filters/smartSearch';
 import { SearchSuggestions, SimilarNamesBlock, useSearchSuggestionsChannel } from '@/features/filters/components/SmartSearchNames';
 import { ListRowsHold } from '@/features/filters/components/ListRowsHold';
 import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import type { RevealPill } from '@/features/filters/components/FilterBar';
 import {
   FIRST_ITEM_LINES_STEP,
   ITEM_LINES_STEPS,
@@ -1169,11 +1170,14 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const [answeredRequest, setAnsweredRequest] = useState<string | null>(null);
   /** The request that was answered when a name was tapped: until the tap is answered or taken back, that is a search too. */
   const [tappedFrom, setTappedFrom] = useState<string | null>(null);
+  /** The name added last, whose pill the filter bar brings into view (WH-663). */
+  const [revealPill, setRevealPill] = useState<RevealPill | null>(null);
   // A tap on a name adds it to its filter and takes out the typed words it answered.
   const { take: takeSearchText } = suggestions.binding;
   const pickName = useCallback(
     (name: GrnSearchName, text: string) => {
       setTappedFrom(answeredRequest);
+      setRevealPill({ field: nameFilterKey(name), id: name.id });
       applyListValues(valuesWithName(filterValues, text, name));
       takeSearchText(withoutTypedWords(text, name.replaces));
     },
@@ -1876,6 +1880,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       scrollAway={scrollAway}
       searchSuggestions={suggestions.binding}
       searchOnEnter
+      revealPill={revealPill}
     >
       {subHeader}
     </FilteredListHeader>

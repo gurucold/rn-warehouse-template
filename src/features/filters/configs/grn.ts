@@ -120,6 +120,7 @@ export const GRN_FILTERS: FilterListConfig<GrnListRequest> = {
     { kind: 'text', key: 'package', get label() { return t('filters.field.package'); }, icon: 'tag-outline', get placeholder() { return t('filters.placeholder.packageName'); } },
   ],
   fastFilters: ['stock', 'invoicing', 'date', 'customers'],
+  pillPerName: true,
 
   toRequest(values, sort, ctx, today = new Date()) {
     const filters: GRNFilters = {};

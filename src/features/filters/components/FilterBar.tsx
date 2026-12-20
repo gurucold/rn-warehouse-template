@@ -7,10 +7,10 @@
  * It is both the quick way in and the display of what is applied, and its
  * height never changes, so the list below does not jump. With `onlyOn` (a list
  * tab with its pills hidden, WH-653) it draws just the filters that are on, and
- * no row at all when none is.
+ * no row at all when none is. With `config.pillPerName` (the GRN list, WH-663) each chosen name has its own pill.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AccessibilityInfo, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
@@ -18,11 +18,11 @@ import { t as translate } from '@/i18n';
 import { iconSize, layout, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { CountableFilterList } from '../configs';
 import { describeDateRange, describeSort, describeValue, financialYearLabel, isFieldActive, isRequiredField, readSearch } from '../filterModel';
-import type { FilterFieldDef } from '../types';
+import type { FilterFieldDef, PickedOption } from '../types';
 import type { useListFilters } from '../useListFilters';
 import { CHIP_HEIGHT, CHIP_INSET, FilterBarChip } from './FilterBarChip';
 import { SingleFilterSheet, type OpenFilter } from './SingleFilterSheet';
-import type { ScrollViewRef } from '@/types/nativeRefs';
+import type { ScrollViewRef, ViewRef } from '@/types/nativeRefs';
 
 export interface FilterBarProps {
   config: CountableFilterList;
@@ -33,7 +33,28 @@ export interface FilterBarProps {
   periodChip?: { label: string; accessibilityLabel: string };
   /** Only the filters that are on, each with its ×: no "Filters", sort, idle pills, "Clear all" or notes (WH-653). */
   onlyOn?: boolean;
+  /** A name just added in the search: the row is scrolled so that its pill is in view (`pillPerName` only). */
+  reveal?: RevealPill | null;
 }
+
+/** The pill of one chosen name: its picker's key and the name's id. A new object for each add. */
+export interface RevealPill {
+  field: string;
+  id: string;
+}
+
+/** One pill of a filter that is on. `rest`: the names its × leaves, for a pill of one name. */
+interface Pill {
+  id: string;
+  field: FilterFieldDef;
+  value: string;
+  spokenValue: string;
+  rest?: PickedOption[];
+}
+
+const pillId = (field: string, id: string) => `${field}:${id}`;
+/** The pill of a GRN number range read from the search, in the order the focus moves in. */
+const RANGE_PILL = 'search-range';
 
 /** Less than this many dp past an edge is layout rounding, not a chip to scroll to (WH-486). */
 const EDGE_SLACK = 1;
@@ -68,7 +89,7 @@ const makeStyles = (t: ThemeTokens) => ({
 
 const opensSheet = (field: FilterFieldDef) => field.kind !== 'toggle';
 
-export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = false }: FilterBarProps) {
+export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = false, reveal }: FilterBarProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const [open, setOpen] = useState<OpenFilter>(null);
@@ -81,6 +102,23 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
     .map(key => fields.find(field => field.key === key))
     .filter((field): field is FilterFieldDef => field !== undefined && !isRequiredField(field) && !isFieldActive(field, values[field.key]));
   const recognised = readSearch(config, values);
+  // The pills of the filters that are on, in field order; with `pillPerName` a picker has one for each name, as chosen.
+  const pills = active.flatMap((field): Pill[] => {
+    if (config.pillPerName && field.kind === 'picker') {
+      const picked = values[field.key] as PickedOption[];
+      return picked.map(option => ({
+        id: pillId(field.key, option.id),
+        field,
+        value: option.label,
+        spokenValue: option.label,
+        rest: picked.filter(other => other.id !== option.id),
+      }));
+    }
+    const value = describeValue(field, values[field.key]);
+    const spokenValue = describeValue(field, values[field.key], true);
+    return [{ id: field.key, field, value, spokenValue }];
+  });
+  const focusOrder = [...pills.map(pill => pill.id), ...(recognised.range ? [RANGE_PILL] : [])];
   const unavailable = (field: FilterFieldDef) => field.unavailable?.(filters.ctx);
   // Said once under the row for a filter that is off; a filter already set is explained by the list in its place.
   const notes = fields.filter(field => !isFieldActive(field, values[field.key])).flatMap(field => unavailable(field) ?? []);
@@ -103,13 +141,46 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
     setMoreAtStart(offset > EDGE_SLACK);
     setMoreAtEnd(max - offset > EDGE_SLACK);
   }, []);
+  // With a pill for each name: where each lies, the one to bring into view, and what a × leaves behind (WH-663).
+  const pillBoxes = useRef(new Map<string, { x: number; width: number }>());
+  const pillNodes = useRef(new Map<string, ViewRef>());
+  const pendingReveal = useRef<string | null>(null);
+  const pendingFocus = useRef<string | null>(null);
+  const keepPlace = useRef(false);
+  // Scrolls once both are known: which pill to show, and where it lies.
+  const tryReveal = useCallback(() => {
+    const id = pendingReveal.current;
+    const box = id === null ? undefined : pillBoxes.current.get(id);
+    const width = viewportWidth.current;
+    if (!box || width <= 0) return;
+    pendingReveal.current = null;
+    // Clear of the edges' fades; a pill wider than the row shows from its start.
+    const whole = Math.max(scrollOffset.current, box.x + box.width + space.xl - width);
+    const x = Math.max(0, Math.min(box.x - space.xl, whole));
+    scrollOffset.current = x;
+    rowRef.current?.scrollTo({ x, animated: false });
+    updateEdges();
+  }, [updateEdges]);
   const handleViewportLayout = (e: LayoutChangeEvent) => {
     viewportWidth.current = e.nativeEvent.layout.width;
     updateEdges();
+    tryReveal();
   };
   const handleContentSizeChange = (width: number) => {
     contentWidth.current = width;
+    // A pill taken out can leave the row scrolled past its new end.
+    const max = Math.max(0, width - viewportWidth.current);
+    if (config.pillPerName && viewportWidth.current > 0 && scrollOffset.current > max) {
+      scrollOffset.current = max;
+      rowRef.current?.scrollTo({ x: max, animated: false });
+    }
     updateEdges();
+  };
+  const removeName = (id: string, key: string, rest: PickedOption[]) => {
+    const at = focusOrder.indexOf(id);
+    pendingFocus.current = focusOrder[at + 1] ?? focusOrder[at - 1] ?? null;
+    keepPlace.current = true;
+    filters.setField(key, rest);
   };
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollOffset.current = e.nativeEvent.contentOffset.x;
@@ -117,9 +188,26 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
   };
   const activeKeys = active.map(field => field.key).join(',') + (recognised.date ? ',date' : '') + (recognised.range ? ',range' : '') + (recognised.financialYear !== undefined ? ',year' : '') + (filters.hasAny ? ',any' : '') + (onlyOn ? ',on' : '');
   useEffect(() => {
+    // After a name's × the row stays where it is.
+    if (keepPlace.current) return;
     scrollOffset.current = 0;
     rowRef.current?.scrollTo({ x: 0, animated: false });
   }, [activeKeys]);
+  // After the reset above, so that a first name added is still brought into view.
+  useEffect(() => {
+    if (!reveal) return;
+    pendingReveal.current = pillId(reveal.field, reveal.id);
+    tryReveal();
+  }, [reveal, tryReveal]);
+  useEffect(() => {
+    keepPlace.current = false;
+    for (const id of pillBoxes.current.keys()) {
+      if (!focusOrder.includes(id)) pillBoxes.current.delete(id);
+    }
+    const next = pendingFocus.current === null ? undefined : pillNodes.current.get(pendingFocus.current);
+    pendingFocus.current = null;
+    if (next) AccessibilityInfo.sendAccessibilityEvent(next, 'focus');
+  });
 
   const press = (field: FilterFieldDef) => {
     if (opensSheet(field)) setOpen({ type: 'field', key: field.key });
@@ -177,18 +265,32 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
                 />
               );
             })}
-            {active.map(field => {
-              const value = describeValue(field, values[field.key]);
-              const spokenValue = describeValue(field, values[field.key], true);
+            {pills.map(({ id, field, value, spokenValue, rest }) => {
               const off = unavailable(field);
               return (
                 <FilterBarChip
-                  key={field.key}
+                  key={id}
+                  ref={node => {
+                    if (!node) return undefined;
+                    pillNodes.current.set(id, node);
+                    return () => {
+                      pillNodes.current.delete(id);
+                    };
+                  }}
+                  onLayout={
+                    config.pillPerName
+                      ? e => {
+                          const { x, width } = e.nativeEvent.layout;
+                          pillBoxes.current.set(id, { x, width });
+                          tryReveal();
+                        }
+                      : undefined
+                  }
                   variant="active"
                   label={value}
                   disabled={Boolean(off)}
                   onPress={() => press(field)}
-                  onRemove={() => filters.setField(field.key, undefined)}
+                  onRemove={rest ? () => removeName(id, field.key, rest) : () => filters.setField(field.key, undefined)}
                   // A switch has no value to name: "With items, on", not "With items: With items".
                   accessibilityLabel={
                     off?.spokenLabel ??
@@ -217,6 +319,13 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
             ) : null}
             {recognised.range ? (
               <FilterBarChip
+                ref={node => {
+                  if (!node) return undefined;
+                  pillNodes.current.set(RANGE_PILL, node);
+                  return () => {
+                    pillNodes.current.delete(RANGE_PILL);
+                  };
+                }}
                 variant="active"
                 icon="magnify"
                 label={translate('filters.chip.textBetween', { from: recognised.range.from, to: recognised.range.to })}

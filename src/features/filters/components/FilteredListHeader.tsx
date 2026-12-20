@@ -28,7 +28,7 @@ import { formatNumber } from '@/utils/formatters';
 import { FILTER_CONFIGS } from '../configs';
 import type { FilterListDefinition } from '../types';
 import type { useListFilters } from '../useListFilters';
-import { FilterBar } from './FilterBar';
+import { FilterBar, type RevealPill } from './FilterBar';
 import { ListSearchField } from './ListSearchField';
 import type { SearchSuggestionsBinding } from './SmartSearchNames';
 import { ListTitleRow } from './ListTitleRow';
@@ -82,6 +82,8 @@ export interface FilteredListHeaderProps {
   searchSuggestions?: SearchSuggestionsBinding;
   /** The list searches when the search is entered, not while typing (ListSearchField `searchOnEnter`): only the GRN list. */
   searchOnEnter?: boolean;
+  /** A name just added in the search, whose pill is brought into view (WH-663): only the GRN list. */
+  revealPill?: RevealPill | null;
 }
 
 const makeStyles = (t: ThemeTokens) => ({
@@ -113,7 +115,7 @@ const makeStyles = (t: ThemeTokens) => ({
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
 
-export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, scrollAway, searchSuggestions, searchOnEnter }: FilteredListHeaderProps) {
+export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, scrollAway, searchSuggestions, searchOnEnter, revealPill }: FilteredListHeaderProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const countable = FILTER_CONFIGS[config.listKey];
@@ -171,7 +173,7 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
       {hasBar && countable ? (
         // With no row under the search field this has no height, and the busy line lies on the field's bottom edge.
         <View style={styles.barSlot}>
-          <FilterBar config={countable} filters={filters} onOpenAll={hasPage ? openAll : undefined} onlyOn={!pillsShown} />
+          <FilterBar config={countable} filters={filters} onOpenAll={hasPage ? openAll : undefined} onlyOn={!pillsShown} reveal={revealPill} />
           {busy ? (
             <View style={styles.busy} pointerEvents="none" testID="list-header-busy">
               <FioriLinearProgress indeterminate accessibilityLabel={translate('filters.header.busy')} />
