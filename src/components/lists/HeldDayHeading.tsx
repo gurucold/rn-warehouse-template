@@ -29,6 +29,11 @@ export interface HeldDayTrack {
   scrollY: SharedValue<number>;
   /** After the list commits a layout: reads where its headings are now. */
   measure: () => void;
+  /**
+   * A `ref` for the view that holds the list, mounted with each new list instance: a new list is at its top and
+   * reports no scroll, so the offset of the one before it is dropped.
+   */
+  onListMount: () => void;
   /** For the list's `onScroll`. */
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }
@@ -71,7 +76,11 @@ export function useHeldDayTrack<T>(listRef: RefObject<FlashListRef<T> | null>, h
     [scrollY]
   );
 
-  return { tops, scrollY, measure, onScroll };
+  const onListMount = useCallback(() => {
+    scrollY.set(0);
+  }, [scrollY]);
+
+  return { tops, scrollY, measure, onListMount, onScroll };
 }
 
 /** The day whose heading has reached the line under the header (-1: none yet, at the top of the list). */

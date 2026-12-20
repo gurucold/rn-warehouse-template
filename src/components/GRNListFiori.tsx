@@ -1704,7 +1704,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
   const { onScroll: scrollAwayOnScroll } = scrollAway;
-  const { onScroll: dayTrackOnScroll, measure: measureDays } = dayTrack;
+  const { onScroll: dayTrackOnScroll, measure: measureDays, onListMount: onDayListMount } = dayTrack;
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       scrollAwayOnScroll(event);
@@ -1790,7 +1790,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (showsRows) {
     content = (
       // A touch on the list holds a quiet re-read, a press on a row included.
-      <View style={styles.listHold} {...quiet.touchHandlers}>
+      // Keyed as the list is, so each new list mounts it anew (WH-673, the held day heading).
+      <View key={listEpoch} ref={onDayListMount} style={styles.listHold} {...quiet.touchHandlers}>
         <FlashList
           key={listEpoch}
           ref={listRef}

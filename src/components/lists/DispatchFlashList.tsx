@@ -690,7 +690,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // pull to refresh (as on the GRN list).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
   const { onScroll: scrollAwayOnScroll } = scrollAway;
-  const { onScroll: dayTrackOnScroll, measure: measureDays } = dayTrack;
+  const { onScroll: dayTrackOnScroll, measure: measureDays, onListMount: onDayListMount } = dayTrack;
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       scrollAwayOnScroll(event);
@@ -763,7 +763,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     content = linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
-      <View style={styles.listHold}>
+      <View ref={onDayListMount} style={styles.listHold}>
         <FlashList
           ref={listRef}
           data={flattenedData}
