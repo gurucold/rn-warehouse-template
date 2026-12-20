@@ -5,7 +5,7 @@
  * card shows the same caller: its open section is the card's (`LineDetails`, the button to the GRN where it may be opened).
  */
 
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, makeItemLineStyles, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
@@ -33,6 +33,9 @@ import { formatIdentifier, t as translate } from '@/i18n';
 import { formatNumber, formatWeightEach } from '@/utils/formatters';
 import { packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { fontWeight, iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+
+/** The lines, their heading row and first-load lines go from edge to edge of the screen (design section 15). */
+export const DISPATCH_LINES_SIDE_MARGIN = 0;
 
 /** The item column keeps this share of the width it would have beside a bare GRN number (owner, 2026-12-20). */
 const ITEM_SHARE = 0.6;
@@ -64,8 +67,9 @@ const numberText = (dispNo: string | null | undefined) => (dispNo?.trim() ? form
 const withGrnNumber = <T extends { gr_no?: string | null }>(item: T) => ({ ...item, gr_no: item.gr_no?.trim() ? item.gr_no : '—' });
 
 /**
- * The columns over every dispatch in view. The item is 40 % narrower than it would be beside a bare GRN number, and
- * gives more to GRN/Received down to the card's floor (`DISPATCH_LINES_FIRST_COLUMN`). Past that (or from font scale
+ * The columns over every dispatch in view. The item is 40 % narrower than it would be beside a bare GRN number in a list
+ * with the cards' margins, plus all the width gained by going to the screen's edges. It gives more to GRN/Received down
+ * to the card's floor (`DISPATCH_LINES_FIRST_COLUMN`). Past that (or from font scale
  * 1.5) Kg each goes under the item first, then GRN/Received; the quantity stays last.
  */
 export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispatch[]): DispatchLinesFit {
@@ -81,7 +85,9 @@ export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispa
   const grnWidth = Math.max(prefix + (items.some(item => receivedText(item)) ? space.xs + dash + space.xs + received : 0), iconSize.lg);
   const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
   const qtyWidth = Math.max(numberColumnWidth(screen, 0, [], items.map(item => formatNumber(item.disp_qty))), iconSize.lg);
-  const row = rowWidth(screen);
+  // What the lines gain over the cards' margins; all of it goes to the item.
+  const gain = 2 * (layout.marginCompact - DISPATCH_LINES_SIDE_MARGIN);
+  const row = rowWidth(screen) + gain;
   const lead = numberAbove ? [] : [numberWidth + space.xs];
   const crowds = (columns: number[]) => crowded(row, columns, 0, screen.scale, DISPATCH_LINES_FIRST_COLUMN);
   const kgUnder = screen.stacked || crowds([...lead, grnWidth + space.xs, kgWidth + space.xs, qtyWidth + space.xs]);
@@ -92,9 +98,10 @@ export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispa
   let itemWidth: number | undefined;
   let qtySpace = 0;
   if (!grnUnder) {
-    const floor = Math.max(row * DISPATCH_LINES_FIRST_COLUMN.share, DISPATCH_LINES_FIRST_COLUMN.em * (typography.subhead.fontSize ?? 15) * screen.scale);
+    const floor = Math.max((row - gain) * DISPATCH_LINES_FIRST_COLUMN.share, DISPATCH_LINES_FIRST_COLUMN.em * (typography.subhead.fontSize ?? 15) * screen.scale);
     const room = itemBeside(grnWidth);
-    itemWidth = Math.floor(Math.min(Math.max(itemBeside(Math.max(prefix, iconSize.lg)) * ITEM_SHARE, floor), room));
+    const beside = (itemBeside(Math.max(prefix, iconSize.lg)) - gain) * ITEM_SHARE;
+    itemWidth = Math.floor(Math.min(Math.max(beside, floor), room - gain) + gain);
     qtySpace = Math.floor((room - itemWidth) / 2);
   }
   const reservesChevron = items.some(item => lineOpens(item, true));
@@ -103,9 +110,8 @@ export function dispatchLinesFit(screen: TableLayout, dispatches: readonly Dispa
 }
 
 const makeStyles = (t: ThemeTokens) => ({
-  // The list has no side padding of its own (its cards keep theirs): the lines keep the cards' edge.
   inset: {
-    marginHorizontal: layout.marginCompact,
+    marginHorizontal: DISPATCH_LINES_SIDE_MARGIN,
   },
   grnColumn: {
     flex: 1,
@@ -145,7 +151,7 @@ export const DispatchItemLinesHeading = memo<{ fit: DispatchLinesFit }>(({ fit }
     ...(fit.kgUnder ? [] : [{ id: 'kgEach', icon: 'weight-kilogram' as const, label: translate('lists.card.colKgEach'), width: fit.kgWidth + space.xs }]),
     { id: 'qty', icon: 'package-up', label: fit.qtyLabel, width: fit.qtyWidth + space.xs + fit.qtySpace },
   ];
-  return <ItemLinesHeading columns={columns} testID="dispatch-item-lines-heading" />;
+  return <ItemLinesHeading columns={columns} sideMargin={DISPATCH_LINES_SIDE_MARGIN} testID="dispatch-item-lines-heading" />;
 });
 
 DispatchItemLinesHeading.displayName = 'DispatchItemLinesHeading';
@@ -178,6 +184,8 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
   const dispatchId = String(dispatch.dispatch_id || dispatch.id);
   // A change of this dispatch that this phone has not sent: its note under the last line.
   const unsentMarker = useUnsentOverlay().marker('dispatch', dispatchId);
+  // Which names their one line cuts, as measured; the key names the line and all that the answer depends on.
+  const [cutNames, setCutNames] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   // numberText's result, written as the identifier guard reads it (src/i18n/__tests__/guards.test.ts).
   const number = formatIdentifier(dispatch.disp_no?.trim() ? dispatch.disp_no : '—');
   const openLabel = translate('reports.dispatchActivity.openDispatch', { number });
@@ -214,7 +222,12 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
     ) : (
       items.map((item, index) => {
         const rowId = dispatchLineRowId(dispatchId, item, index);
-        const opens = lineOpens(item, true);
+        const cutKey = `${rowId}|${item.item_name ?? ''}|${words.join(' ')}|${fit.itemWidth}|${fit.numberWidth}|${fit.reservesChevron}`;
+        const cut = fit.kgUnder ? false : cutNames.get(cutKey);
+        const noteCut = (isCut: boolean) =>
+          setCutNames(previous => (previous.get(cutKey) === isCut ? previous : new Map(previous).set(cutKey, isCut)));
+        // A line with a cut name always opens, so the name can be read in full.
+        const opens = lineOpens(item, true) || cut === true;
         const lineOpen = isDetailsOpen(item, words, openLines.has(rowId), opens, allLinesOpen);
         const toggle = () => onToggleLine(rowId);
         const grnId = grnToOpen(item);
@@ -251,7 +264,8 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
             name={item.item_name ?? ''}
             words={words}
             nameWraps={fit.kgUnder}
-            reservesChevron={fit.reservesChevron}
+            nameCut={{ key: cutKey, onMeasure: noteCut }}
+            reservesChevron={fit.reservesChevron || cut === true}
             somethingUnder={fit.kgUnder || fit.grnUnder}
             under={
               <>
@@ -311,6 +325,8 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
                 rowId={rowId}
                 testIDPrefix="dispatch-item-line"
                 indent={detailsIndent}
+                // Until the line is measured the name is shown: it may be cut.
+                fullName={cut === false ? undefined : item.item_name ?? undefined}
                 action={openGrn ? <LineViewButton icon="package-down" onPress={openGrn} testID={`dispatch-item-line-view-${rowId}`} /> : undefined}
               />
             )}

@@ -5,8 +5,8 @@
 
 import React from 'react';
 import { View } from 'react-native';
-import { BOXED_SIDE } from '@/components/common/DetailTable';
-import { matchesAnyWord } from '@/features/filters/components/HighlightedText';
+import { BOXED_SIDE, makeTableStyles } from '@/components/common/DetailTable';
+import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { space } from '@/theme/tokens';
 import { packagingWord, packLabel } from '@/utils/packagingWord';
@@ -92,10 +92,13 @@ interface LineDetailsProps {
   action?: React.ReactNode;
   /** Extra room on the left, for a row whose first column the details do not start under. */
   indent?: number;
+  /** The item's name in full, first, for a line that cuts it (the Dispatches list's one-line view, WH-673). */
+  fullName?: string;
 }
 
-export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, testIDPrefix, action, indent = 0 }) => {
+export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, testIDPrefix, action, indent = 0, fullName }) => {
   const styles = useThemedStyles(makeStyles);
+  const table = useThemedStyles(makeTableStyles);
   const details = detailsOf(line);
   const pairOf = (detail: (typeof details)[number]) => (
     <DetailPair
@@ -111,6 +114,11 @@ export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, te
   return (
     // The details are not controls: touches pass through to the hit slop of the row above.
     <View style={[styles.block, indent > 0 && { paddingLeft: BOXED_SIDE + indent }]} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
+      {fullName ? (
+        <View style={styles.ownLine} pointerEvents="none">
+          <HighlightedText style={table.primary} text={fullName} words={words} testID={`${testIDPrefix}-name-${rowId}`} />
+        </View>
+      ) : null}
       {details.filter(detail => detail !== mark).map(detail =>
         action ? <View key={detail.id} pointerEvents="none">{pairOf(detail)}</View> : pairOf(detail)
       )}

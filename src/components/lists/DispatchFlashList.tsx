@@ -55,7 +55,7 @@ import {
 import { MemoizedDispatchItem } from '@/components/list-items';
 import { ItemLinesSkeleton } from '@/components/table/ItemLines';
 import { useTableLayout } from '@/components/common/DetailTable';
-import { DispatchItemLines, DispatchItemLinesHeading, dispatchLinesFit } from './DispatchItemLines';
+import { DISPATCH_LINES_SIDE_MARGIN, DispatchItemLines, DispatchItemLinesHeading, dispatchLinesFit } from './DispatchItemLines';
 import { openGrnAtDispatch } from '@/navigation/openGrnAtDispatch';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ErrorStateView } from '@/components/ErrorBoundary';
@@ -745,7 +745,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
-    content = linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
+    content = linesShown ? <ItemLinesSkeleton sideMargin={DISPATCH_LINES_SIDE_MARGIN} testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
       <View style={styles.listHold}>
@@ -823,7 +823,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
         pendingSearch={searchPending || namesCover !== null || settling === 'covered' ? requestKey : null}
         namesCover={namesCover}
-        placeholder={linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
+        placeholder={linesShown ? <ItemLinesSkeleton sideMargin={DISPATCH_LINES_SIDE_MARGIN} testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
         top={scrollAway.inset}
       >
         {content}

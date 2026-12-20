@@ -8,6 +8,8 @@
  * - `ItemLine`: one line, one stop for a screen reader; a tap opens or closes the item's details
  * - `ItemLinesSkeleton`: first load, placeholder lines as tall as a line
  *
+ * The heading row, the first-load lines and the lines take the same side margin from their list (`sideMargin`).
+ *
  * A line keeps no state of its own: the list says which lines are open, so a reused cell never shows another line open.
  */
 
@@ -25,8 +27,6 @@ import type { IconName } from '@/types/icon.types';
 export const makeItemLineStyles = (t: ThemeTokens) => ({
   /** The one heading row at the top of the list, in the columns of the lines. */
   heading: {
-    // Drawn under the header, outside the list: it keeps the lines' side margin itself.
-    marginHorizontal: layout.marginCompact,
     flexDirection: 'row' as const,
     alignItems: 'flex-end' as const,
     gap: space.sm,
@@ -100,6 +100,13 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     alignItems: 'flex-start' as const,
     gap: space.xs,
   },
+  /** Lays the name out with no line limit, unseen, to tell whether its one line cuts it. */
+  nameMeasure: {
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    opacity: 0,
+  },
   chevron: {
     width: iconSize.sm,
     alignSelf: 'center' as const,
@@ -118,7 +125,6 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
   },
   skeleton: {
-    marginHorizontal: layout.marginCompact,
     marginTop: space.sm,
     backgroundColor: t.surface.card,
   },
@@ -134,11 +140,16 @@ export interface ItemLinesHeadingColumn {
 }
 
 /** The one heading row at the top of the one-line view: icons, each read by its column's name. */
-export const ItemLinesHeading = React.memo<{ columns: readonly ItemLinesHeadingColumn[]; testID: string }>(({ columns, testID }) => {
+export const ItemLinesHeading = React.memo<{
+  columns: readonly ItemLinesHeadingColumn[];
+  testID: string;
+  /** The lines' side margin: it is drawn under the header, outside the list, so it keeps the margin itself. */
+  sideMargin?: number;
+}>(({ columns, testID, sideMargin = layout.marginCompact }) => {
   const t = useTokens();
   const styles = useThemedStyles(makeItemLineStyles);
   return (
-    <View style={styles.heading} testID={testID}>
+    <View style={[styles.heading, { marginHorizontal: sideMargin }]} testID={testID}>
       {columns.map(column => (
         <View
           key={column.id}
@@ -232,6 +243,11 @@ export interface ItemLineProps {
   itemWidth?: number;
   /** Figures go under the name: it is never cut. Otherwise it is one line, cut with "…", while closed. */
   nameWraps: boolean;
+  /**
+   * The name stays on one line when the line is open (the list's details give it in full), and this is told whether
+   * that line cuts it. `key` changes with anything that can change the answer, so it is measured again.
+   */
+  nameCut?: { key: string; onMeasure: (cut: boolean) => void };
   /** Some line in view has a chevron: every line keeps its place. */
   reservesChevron: boolean;
   /** Something is under the name: the columns start at the line's top. */
@@ -264,6 +280,7 @@ export const ItemLine: React.FC<ItemLineProps> = ({
   words,
   itemWidth,
   nameWraps,
+  nameCut,
   reservesChevron,
   somethingUnder,
   under,
@@ -297,8 +314,8 @@ export const ItemLine: React.FC<ItemLineProps> = ({
         {leadAbove ? null : <View style={{ width: leadWidth }}>{lead}</View>}
         <View style={itemWidth === undefined ? styles.grow : { width: itemWidth }}>
           <View style={styles.nameRow}>
-            {/* One line, cut with "…", while closed; in full when open or when figures go under it. */}
-            <HighlightedText style={[table.primary, styles.grow]} text={name} words={words} numberOfLines={open || nameWraps ? undefined : 1} />
+            {/* One line, cut with "…", while closed; in full when figures go under it, or when open unless the details give it. */}
+            <HighlightedText style={[table.primary, styles.grow]} text={name} words={words} numberOfLines={nameWraps || (open && !nameCut) ? undefined : 1} />
             {reservesChevron ? (
               <View style={styles.chevron}>
                 {opens ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.sm} color={open ? t.table.accent : t.icon.secondary} /> : null}
@@ -306,6 +323,18 @@ export const ItemLine: React.FC<ItemLineProps> = ({
             ) : null}
           </View>
           {under}
+          {nameCut && !nameWraps ? (
+            // With no line limit every platform reports each line: more than one means the line above cuts the name.
+            <View
+              key={nameCut.key}
+              style={[styles.nameMeasure, { right: reservesChevron ? iconSize.sm + space.xs : 0 }]}
+              pointerEvents="none"
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+            >
+              <HighlightedText style={table.primary} text={name} words={words} onTextLayout={event => nameCut.onMeasure(event.nativeEvent.lines.length > 1)} />
+            </View>
+          ) : null}
         </View>
         {columns}
       </Pressable>
@@ -317,11 +346,11 @@ export const ItemLine: React.FC<ItemLineProps> = ({
 const SKELETON_ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
 /** First load in the one-line view: placeholder lines as tall as a line. */
-export const ItemLinesSkeleton: React.FC<{ testID: string }> = ({ testID }) => {
+export const ItemLinesSkeleton: React.FC<{ testID: string; sideMargin?: number }> = ({ testID, sideMargin = layout.marginCompact }) => {
   const styles = useThemedStyles(makeItemLineStyles);
   return (
     <View
-      style={styles.skeleton}
+      style={[styles.skeleton, { marginHorizontal: sideMargin }]}
       accessible
       accessibilityLabel={translate('components.skeleton.loadingList')}
       accessibilityState={{ busy: true }}
