@@ -60,14 +60,14 @@ export interface FilteredListHeaderProps {
   /**
    * Expand or collapse every card. Omit for lists whose rows do not expand. `detailsNext`: the cards are open and
    * the next tap opens every item's details (the middle one of three steps), named by the list it is on. `look`: the
-   * list gives the button's icon and spoken label itself (the GRN list's one-line view, WH-650).
+   * list gives the button's icon and spoken label itself (the one-line views, WH-650 and WH-673).
    */
   expand?: {
     expanded: boolean;
     onToggle: () => void;
     nounPlural: ListNounPlural;
     disabled?: boolean;
-    detailsNext?: 'grn' | 'dispatch';
+    detailsNext?: 'grn';
     look?: { icon: IconName; label: string };
   };
   /** Extra buttons in the title row, before the profile. */

@@ -26,7 +26,6 @@ import { ActivityIndicator } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useFocusEffect } from 'expo-router';
-import { ListSkeleton } from '@/components/skeletons';
 import {
   FacilityContactBlock,
   noCustomerContactSubtitle,
@@ -92,9 +91,7 @@ import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/compo
 import {
   FIRST_ITEM_LINES_STEP,
   ITEM_LINES_STEPS,
-  NEXT_EXPAND_STEP,
   type ItemLinesStep,
-  type ListExpandStep,
 } from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
@@ -129,30 +126,21 @@ export interface DispatchFlashListProps {
 interface SectionHeaderProps {
   title: string;
   count: number;
-  /** Not in the customer view, where the heading is the date alone, on screen and spoken (WH-673). */
+  /** Not while customers are chosen in the filter or for a customer account: the date alone, on screen and spoken (WH-673). */
   showCount: boolean;
   /** Offline: when the rows were loaded, shown under the heading (§14.9). */
   updatedAt?: number;
 }
 
 /**
- * Which cards show their items: all or none (the header button's step, which a page loaded later follows), except those
- * flipped. `view`: the cards (WH-649's three steps), or one line per item for a customer account or while the Customer
- * filter holds a customer (WH-673, as the GRN list), whose last step is the cards open with their items.
+ * The header button's step (one line per item, the same with every item's details open, the cards open with their items;
+ * WH-673), which a page loaded later follows, and the cards flipped by hand.
  */
-type OpenState =
-  | { view: 'cards'; step: ListExpandStep; flipped: ReadonlySet<string> }
-  | { view: 'lines'; step: ItemLinesStep; flipped: ReadonlySet<string> };
-type ListView = OpenState['view'];
-/** Where a view starts: the cards closed, or one line per item. */
-const startOf = (view: ListView): OpenState =>
-  view === 'lines' ? { view, step: FIRST_ITEM_LINES_STEP, flipped: new Set() } : { view, step: 'closed', flipped: new Set() };
-const cardsOpen = (open: OpenState) => (open.view === 'lines' ? open.step === 'cards' : open.step !== 'closed');
-const isOpen = (open: OpenState, dispatchId: string) => cardsOpen(open) !== open.flipped.has(dispatchId);
-/** The one-line view in one of its line steps (not its card step). */
-const showsLines = (open: OpenState) => open.view === 'lines' && open.step !== 'cards';
-/** Every item shows its details, unless flipped by hand. */
-const allDetailsOpen = (open: OpenState) => (open.view === 'lines' ? open.step === 'lineDetails' : open.step === 'details');
+interface OpenState {
+  step: ItemLinesStep;
+  flipped: ReadonlySet<string>;
+}
+const isOpen = (open: OpenState, dispatchId: string) => (open.step === 'cards') !== open.flipped.has(dispatchId);
 
 /** The request as the rows on screen answer it: with the corrected search when they are a one clear match (WH-671). */
 /** The search and the chosen customers and items of a request, as `toRequest` put them in its `p_filters`. */
@@ -246,26 +234,22 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   /** The request the rows on screen answer, so a failed refresh of it keeps them and a failed new filter does not. */
   const shownRequest = useRef<string | null>(null);
 
-  // How many customers the Customer filter held in the request the rows on screen answer: the one-line view comes with
-  // the filter's answer, not before it, so the old rows do not change shape first (WH-673, as the GRN list).
+  // How many customers the Customer filter held in the request the rows on screen answer: names and counts change with
+  // the filter's answer, not before it (WH-673).
   const [answeredCustomers, setAnsweredCustomers] = useState(0);
-  const view: ListView = isCustomerAccount || answeredCustomers > 0 ? 'lines' : 'cards';
-  // More than one customer in view (linked to the account, or chosen in the filter): their names above the dispatches.
-  const customersInView = answeredCustomers > 0 ? answeredCustomers : isCustomerAccount ? (customerId ? 1 : assignedCustomerIds.length) : 0;
+  // Customer names above the dispatches whenever more than one customer can be in view (WH-673).
+  const customersInView =
+    answeredCustomers > 0 ? answeredCustomers : customerId ? 1 : isCustomerAccount ? assignedCustomerIds.length : Number.POSITIVE_INFINITY;
   const showCustomerNames = customersInView > 1;
+  // The count beside a date is left out for a customer: chosen in the filter, or a customer account (WH-673).
+  const showDayCount = !isCustomerAccount && answeredCustomers === 0;
 
-  // Open cards are kept here, not in the cards: FlashList reuses a cell for another dispatch.
-  const [storedOpen, setOpen] = useState<OpenState>(() => startOf(view));
+  // Open cards are kept here, not in the cards: FlashList reuses a cell for another dispatch. The step stays when the
+  // customer, another filter or the sort changes.
+  const [open, setOpen] = useState<OpenState>(() => ({ step: FIRST_ITEM_LINES_STEP, flipped: new Set() }));
   // The same for the lines whose mark and rack were opened or closed by hand (keys of the lines table: the dispatch and the line).
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
-  // A customer chosen in the filter starts the one-line view at its first step; the last one taken out goes back to the
-  // cards, closed. State adjusted during render: React renders again at once, with nothing opened by hand.
-  if (storedOpen.view !== view) {
-    setOpen(startOf(view));
-    setOpenLines(new Set());
-  }
-  const open = storedOpen.view === view ? storedOpen : startOf(view);
-  const linesShown = showsLines(open);
+  const linesShown = open.step !== 'cards';
   const handleToggleLine = useCallback((lineKey: string) => {
     setOpenLines(previous => {
       const next = new Set(previous);
@@ -499,11 +483,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // The next step for every card and item, also those loaded later; what was flipped by hand is cleared. Not
   // animated: it changes the whole list (§9).
   const handleToggleAllExpanded = useCallback(() => {
-    setOpen(previous =>
-      previous.view === 'lines'
-        ? { view: 'lines', step: ITEM_LINES_STEPS[previous.step].next, flipped: new Set() }
-        : { view: 'cards', step: NEXT_EXPAND_STEP[previous.step], flipped: new Set() }
-    );
+    setOpen(previous => ({ step: ITEM_LINES_STEPS[previous.step].next, flipped: new Set() }));
     setOpenLines(new Set());
   }, []);
 
@@ -575,7 +555,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // The one-line view's columns, sized over every dispatch in view.
   const tableScreen = useTableLayout();
   const linesFit = useMemo(() => dispatchLinesFit(tableScreen, dispatches), [tableScreen, dispatches]);
-  const linesAllOpen = allDetailsOpen(open);
+  const linesAllOpen = open.step === 'lineDetails';
   // Lines and cards never share a recycled cell.
   const itemTypeOf = useCallback(
     (item: FlattenedItem<Dispatch>) => (item.type === 'card' && linesShown ? 'itemLines' : getItemType(item)),
@@ -588,7 +568,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
 
   const renderItem = useCallback(({ item, index }: { item: FlattenedItem<Dispatch>; index: number }) => {
     if (item.type === 'header') {
-      return <SectionHeader title={item.title} count={item.count} showCount={view !== 'lines'} updatedAt={index === 0 ? offlineUpdatedAt : undefined} />;
+      return <SectionHeader title={item.title} count={item.count} showCount={showDayCount} updatedAt={index === 0 ? offlineUpdatedAt : undefined} />;
     }
 
     if (linesShown) {
@@ -623,7 +603,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber, view, linesShown, linesFit, linesAllOpen, showCustomerNames]);
+  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesShown, linesFit, linesAllOpen, showCustomerNames]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {
@@ -704,13 +684,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       onRefresh={handleRefresh}
       busy={reloading && namesCover === null}
       expand={{
-        // In the one-line view, the button's icon and label are what the next tap shows (WH-673, as the GRN list).
-        ...(open.view === 'lines'
-          ? {
-              expanded: ITEM_LINES_STEPS[open.step].expanded,
-              look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].labels.dispatch) },
-            }
-          : { expanded: open.step !== 'closed', detailsNext: open.step === 'items' ? ('dispatch' as const) : undefined }),
+        // The button's icon and label are what the next tap shows (WH-673).
+        expanded: ITEM_LINES_STEPS[open.step].expanded,
+        look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].labels.dispatch) },
         onToggle: handleToggleAllExpanded,
         nounPlural: 'dispatches',
         disabled: dispatches.length === 0,
@@ -745,7 +721,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
-    content = linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
+    content = <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" />;
   } else if (showsRows) {
     content = (
       <View style={styles.listHold}>
@@ -758,7 +734,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           onCommitLayoutEffect={showSettledRows}
           keyExtractor={keyExtractor}
           getItemType={itemTypeOf}
-          extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber, linesFit, showCustomerNames }}
+          extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesFit, showCustomerNames }}
           // While the header lies over the cards they start that much lower inside, so none moves.
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           onScroll={scrollAway.onScroll}
@@ -823,7 +799,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
         pendingSearch={searchPending || namesCover !== null || settling === 'covered' ? requestKey : null}
         namesCover={namesCover}
-        placeholder={linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
+        placeholder={<ItemLinesSkeleton testID="dispatch-item-lines-skeleton" />}
         top={scrollAway.inset}
       >
         {content}

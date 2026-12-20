@@ -1,6 +1,6 @@
 /**
- * The Dispatches list's one-line view (WH-673, design `dispatch-list-one-line.md`): for a customer account, and for a
- * warehouse role while the Customer filter holds a customer. One line per item, Dispatch | Item | GRN/Received | Kg each |
+ * The Dispatches list's one-line view (WH-673, design `dispatch-list-one-line.md`), the list's own view for every role.
+ * One line per item, Dispatch | Item | GRN/Received | Kg each |
  * Quantity, drawn from the GRN list's line parts (`components/table/ItemLines`). A line shows only what the dispatch
  * card shows the same caller: its open section is the card's (`LineDetails`, the button to the GRN where it may be opened).
  */
