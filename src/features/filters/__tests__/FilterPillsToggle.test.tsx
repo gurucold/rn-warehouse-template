@@ -169,17 +169,67 @@ describe('two chosen customers', () => {
     expect(labels().filter(label => pills.includes(label))).toEqual(pills);
   });
 
-  it.each<ListKey>(['dispatch-list', 'invoice-list'])('keep one "+1" pill on the %s, counted once', async key => {
+  // WH-670: the same on Dispatches and Invoices.
+  it.each<ListKey>(['dispatch-list', 'invoice-list'])('have a pill each on the %s, counted as two, and each × takes out its own', async key => {
     await render(<List listKey={key} />);
     await set(key, HARI_AND_MILLS);
 
-    expect(screen.getByText('Fictional Hari Traders +1')).toBeOnTheScreen();
-    expect(screen.queryByText('Fictional Mills')).not.toBeOnTheScreen();
-    expect(labels().filter(label => label.startsWith('Remove filter'))).toHaveLength(1);
+    expect(screen.getByText('Fictional Hari Traders')).toBeOnTheScreen();
+    expect(screen.getByText('Fictional Mills')).toBeOnTheScreen();
+    expect(screen.queryByText(/\+\d/)).not.toBeOnTheScreen();
+    expect(labels().filter(label => label.startsWith('Remove filter'))).toEqual([
+      'Remove filter Customer Fictional Hari Traders',
+      'Remove filter Customer Fictional Mills',
+    ]);
+    expect(button('Show filters, 2 applied')).toBeOnTheScreen();
+    expect(badge('2')).toBeOnTheScreen();
+
+    await press('Remove filter Customer Fictional Hari Traders');
+    expect(stored(key).values).toEqual({ customers: [{ id: 'c2', label: 'Fictional Mills' }] });
     expect(button('Show filters, 1 applied')).toBeOnTheScreen();
 
-    await press(/^Remove filter Customer/);
+    await press('Remove filter Customer Fictional Mills');
     expect(stored(key).values).toEqual({});
+  });
+});
+
+// WH-670, check of the card: three customers with a long first name, and on Dispatches items beside them.
+describe('three chosen names on Dispatches and Invoices', () => {
+  const LONG = 'Fictional Shree Sardar Vegetable and Potato Commission Agency of the Northern Market';
+  const CUSTOMERS = [{ id: 'c1', label: LONG }, { id: 'c2', label: 'Fictional Mills' }, { id: 'c3', label: 'Fictional Orchard' }];
+  const ITEMS = [{ id: 'i1', label: 'Fictional Peas · Bag' }, { id: 'i2', label: 'Fictional Beans · Bag' }];
+  const removeCustomer = (name: string) => `Remove filter Customer ${name}`;
+  const removeItem = (name: string) => `Remove filter Item ${name}`;
+  const removers = () => labels().filter(label => label.startsWith('Remove filter'));
+
+  describe.each<ListKey>(['dispatch-list', 'invoice-list'])('on the %s', key => {
+    it.each([['first', 0], ['middle', 1], ['last', 2]])('takes out only the %s customer, the others in the order chosen', async (_where, at) => {
+      await render(<List listKey={key} />);
+      await set(key, { customers: CUSTOMERS });
+      expect(removers()).toEqual(CUSTOMERS.map(customer => removeCustomer(customer.label)));
+      expect(badge('3')).toBeOnTheScreen();
+
+      await press(removeCustomer(CUSTOMERS[at].label));
+
+      const left = CUSTOMERS.filter((_, place) => place !== at);
+      expect(stored(key).values).toEqual({ customers: left });
+      expect(removers()).toEqual(left.map(customer => removeCustomer(customer.label)));
+      expect(button('Show filters, 2 applied')).toBeOnTheScreen();
+    });
+  });
+
+  it('draws customers and items each with its own pill on Dispatches, and takes out one item alone', async () => {
+    await render(<List listKey="dispatch-list" />);
+    await set('dispatch-list', { customers: CUSTOMERS.slice(0, 2), items: ITEMS });
+    expect(removers()).toEqual([
+      removeCustomer(LONG), removeCustomer('Fictional Mills'), removeItem('Fictional Peas · Bag'), removeItem('Fictional Beans · Bag'),
+    ]);
+    expect(badge('4')).toBeOnTheScreen();
+
+    await press(removeItem('Fictional Peas · Bag'));
+
+    expect(stored('dispatch-list').values).toEqual({ customers: CUSTOMERS.slice(0, 2), items: [ITEMS[1]] });
+    expect(button('Show filters, 3 applied')).toBeOnTheScreen();
   });
 });
 
