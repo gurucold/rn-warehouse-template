@@ -650,16 +650,14 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // Above the headings, one clear match of a misspelled search (WH-671, GRN design 4.1).
   const listHeader = useMemo(() => {
     const updated = flat ? offlineUpdatedAt : undefined;
-    if (updated === undefined && !correctionLine && !linesShown) return null;
+    if (updated === undefined && !correctionLine) return null;
     return (
       <>
         {updated !== undefined ? <LastUpdatedLine at={updated} top withDate testID="dispatch-last-updated" /> : null}
         {correctionLine ? <Text style={styles.searchNote} testID="dispatch-smart-search-line">{correctionLine}</Text> : null}
-        {/* The one-line view's one heading row, which scrolls away with the lines (WH-673). */}
-        {linesShown ? <DispatchItemLinesHeading fit={linesFit} /> : null}
       </>
     );
-  }, [flat, offlineUpdatedAt, correctionLine, styles, linesShown, linesFit]);
+  }, [flat, offlineUpdatedAt, correctionLine, styles]);
 
   // The capped-history footnote while it applies, above the list or the empty state, so it also shows with no rows:
   // "no match" would otherwise read as covering the whole history (§14.9).
@@ -723,8 +721,8 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       revealPill={revealPill}
     />
   );
-  // Under the header, in view while it is away: the capped-history note (also over the empty state), and a failed
-  // refresh of the dispatches on screen.
+  // Under the header, in view while it is away: the capped-history note (also over the empty state), a failed
+  // refresh of the dispatches on screen and, last, the one-line view's heading row (WH-673).
   const between = (
     <>
       {!showsSkeleton && !showsLoadError ? historyNote : null}
@@ -739,6 +737,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           testID="dispatch-stale-strip"
         />
       ) : null}
+      {showsRows && linesShown ? <DispatchItemLinesHeading fit={linesFit} /> : null}
     </>
   );
 
