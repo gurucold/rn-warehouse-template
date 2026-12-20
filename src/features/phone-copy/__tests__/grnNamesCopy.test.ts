@@ -270,3 +270,42 @@ describe('when the phone answers', () => {
     expect(await ask('hari')).toBeNull();
   });
 });
+
+// WH-671: the Invoices search asks for customer names only (`search_grn_names` with p_kind 'customer', migration 285).
+describe('customer names only, for Invoices', () => {
+  const data: Data = {
+    customers: ['Quvex Alpha', 'Quvex Bravo', 'Quvex Carto', 'Quvex Delta', 'Quvex Echo', 'Quvex Gamma'].map(n => customer(n)),
+    items: ['Yellow Quvex Mung', 'Yellow Quvex Tal', 'Haryali Potato'].map(n => item(n)),
+  };
+  const askCustomers = async (text: string) =>
+    (await (require('@/services/search-service') as typeof import('@/services/search-service')).searchService
+      .suggestGrnNamesFromCopy(text, NONE, 'customer'))?.map(found => `${found.kind}:${found.name}`) ?? null;
+  const ready285 = async (role: Role, rows: Data) => {
+    const w = await ready(role, rows);
+    release('00000000000285_search_names_by_kind');
+    return w;
+  };
+
+  it('offers five customers and no item, where both kinds hold the text', async () => {
+    await ready285('staff', data);
+    expect(await askCustomers('quvex')).toEqual(
+      ['Quvex Alpha', 'Quvex Bravo', 'Quvex Carto', 'Quvex Delta', 'Quvex Echo'].map(n => `customer:${n}`)
+    );
+    expect(await askCustomers('haryali')).toEqual([]);
+  });
+
+  it('offers a customer account with several customers its own, and no item of its GRNs', async () => {
+    await ready285('customer', account('anandpal', 'belwadkar'));
+    expect(await askCustomers('zorvi')).toEqual(['customer:Zorvi Anandpal', 'customer:Zorvi Belwadkar']);
+  });
+
+  it('offers a customer account with one customer nothing', async () => {
+    await ready285('customer', account('harmonic'));
+    expect(await askCustomers('zorvi')).toEqual([]);
+  });
+
+  it('cannot tell for a server that cannot give customers only', async () => {
+    await ready('staff', data);
+    expect(await askCustomers('quvex')).toBeNull();
+  });
+});

@@ -55,9 +55,10 @@ jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   FilteredListHeader: () => null,
   filteredEmptyProps: () => ({}),
 }));
-const mockFilters: { request: Record<string, unknown>; sort?: { field: string; order: string }; values: object } = {
+const mockFilters: { request: Record<string, unknown>; sort?: { field: string; order: string }; values: object; search: string } = {
   request: { p_sort_field: 'inv_date', p_sort_direction: 'desc' },
   values: {},
+  search: '',
 };
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
 jest.mock('@/services/invoice-service', () => ({

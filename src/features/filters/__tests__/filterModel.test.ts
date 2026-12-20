@@ -99,14 +99,23 @@ describe('role visibility', () => {
 
 describe('search read for a list', () => {
   const today = new Date(2026, 9, 10);
+  // No list's search reads dates since WH-671; the reading itself is kept, so it is tried on a list that asks for it.
+  const DATED: typeof DISPATCH_FILTERS = { ...DISPATCH_FILTERS, search: { ...DISPATCH_FILTERS.search!, dates: true, dateField: 'date' } };
   it('recognises a date and a range, and counts them as filters', () => {
     const values = { search: 'garlic 7 oct A0010-A0020' };
     const date = { from: '2026-10-07', to: '2026-10-07' };
-    expect(readSearch(DISPATCH_FILTERS, values, today)).toEqual({ text: 'garlic', date, range: { from: 'A0010', to: 'A0020' } });
-    expect(readSearch(INVOICE_FILTERS, { search: 'garlic 7 oct' }, today)).toEqual({ text: 'garlic', date });
-    expect(countActiveFilters(DISPATCH_FILTERS, values, staff)).toBe(2);
+    expect(readSearch(DATED, values, today)).toEqual({ text: 'garlic', date, range: { from: 'A0010', to: 'A0020' } });
+    expect(countActiveFilters(DATED, values, staff)).toBe(2);
     expect(hasAnyFilter(DISPATCH_FILTERS, { search: 'garlic' }, staff)).toBe(true);
     expect(countActiveFilters(DISPATCH_FILTERS, { search: 'garlic' }, staff)).toBe(0);
+  });
+  it('leaves a typed date as text on Dispatches and Invoices, and a typed year on Invoices (WH-671)', () => {
+    const values = { search: 'garlic 7 oct A0010-A0020' };
+    expect(readSearch(DISPATCH_FILTERS, values, today)).toEqual({ text: 'garlic 7 oct', range: { from: 'A0010', to: 'A0020' } });
+    expect(countActiveFilters(DISPATCH_FILTERS, values, staff)).toBe(1);
+    expect(readSearch(INVOICE_FILTERS, { search: 'garlic 7 oct' }, today)).toEqual({ text: 'garlic 7 oct' });
+    expect(readSearch(INVOICE_FILTERS, { search: 'FY 2026' }, today)).toEqual({ text: 'FY 2026' });
+    expect(countActiveFilters(INVOICE_FILTERS, { search: 'FY 2026' }, staff)).toBe(0);
   });
   it('recognises a range but no date on the GRN list: a typed date is text (WH-652)', () => {
     const values = { search: 'garlic 7 oct A0010-A0020' };

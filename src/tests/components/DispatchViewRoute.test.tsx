@@ -35,7 +35,7 @@ jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   FilteredListHeader: () => null,
   filteredEmptyProps: () => ({ activeFilterCount: 0 }),
 }));
-const mockFilters = { request: { p_sort_field: 'disp_no', p_sort_direction: 'desc' }, sort: { field: 'disp_no', order: 'desc' }, values: {} };
+const mockFilters = { request: { p_sort_field: 'disp_no', p_sort_direction: 'desc' }, sort: { field: 'disp_no', order: 'desc' }, values: {}, search: '' };
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
 jest.mock('@/services/dispatch-service', () => ({
   CUSTOMER_DISPATCH_MAX: 500,

@@ -195,14 +195,21 @@ describe('dispatch request', () => {
     expect(DISPATCH_FILTERS.toRequest({}, undefined, staff, today)).toEqual({ p_sort_by: 'dispatch_date', p_sort_order: 'desc', p_filters: {} });
   });
 
-  it('turns a date and a range typed in the search into filters', () => {
+  it('turns a range typed in the search into a filter, and searches a typed date as text (WH-671)', () => {
     const request = DISPATCH_FILTERS.toRequest({ search: 'garlic 7 oct DD0010-DD0012' }, undefined, staff, today);
     expect(request.p_filters).toEqual({
       disp_no_from: 'DD0010',
       disp_no_to: 'DD0012',
-      search: 'garlic',
-      date_from: '2026-10-07T00:00:00+05:30',
-      date_to: '2026-10-07T23:59:59.999+05:30',
+      search: 'garlic 7 oct',
+    });
+  });
+
+  it('takes its dates from the Date filter only, beside a date typed in the search', () => {
+    const request = DISPATCH_FILTERS.toRequest({ search: 'today', date: { from: '2026-09-01', to: '2026-09-30' } }, undefined, staff, today);
+    expect(request.p_filters).toEqual({
+      search: 'today',
+      date_from: '2026-09-01T00:00:00+05:30',
+      date_to: '2026-09-30T23:59:59.999+05:30',
     });
   });
 });
@@ -241,14 +248,21 @@ describe('invoice request', () => {
     expect(INVOICE_FILTERS.toRequest({ year: 'all' }, undefined, staff, today)).toEqual({ p_sort_field: 'inv_date', p_sort_direction: 'desc' });
   });
 
-  it('reads a financial year and a number range from the search', () => {
+  it('reads a number range from the search, and searches a typed financial year as text (WH-671)', () => {
     expect(INVOICE_FILTERS.toRequest({ search: 'fy 2025 sunrise 10-20' }, undefined, staff, today)).toEqual({
       p_sort_field: 'inv_date',
       p_sort_direction: 'desc',
-      p_financial_year: 2025,
       p_inv_no_from: 10,
       p_inv_no_to: 20,
-      p_search: 'sunrise',
+      p_search: 'fy 2025 sunrise',
+    });
+  });
+
+  it.each(['today', '7 oct 2026', 'FY 2026'])('sends the typed "%s" as search text, with no date and no year (WH-671)', search => {
+    expect(INVOICE_FILTERS.toRequest({ search }, undefined, staff, today)).toEqual({
+      p_sort_field: 'inv_date',
+      p_sort_direction: 'desc',
+      p_search: search,
     });
   });
 
