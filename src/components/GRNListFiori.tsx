@@ -97,13 +97,7 @@ import { answerWithCorrection, useSearchCover, useSmartSearch, type SmartAnswer 
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
-import {
-  FIRST_ITEM_LINES_STEP,
-  ITEM_LINES_STEPS,
-  NEXT_EXPAND_STEP,
-  type ItemLinesStep,
-  type ListExpandStep,
-} from '@/features/filters/listExpandStep';
+import { FIRST_ITEM_LINES_STEP, ITEM_LINES_STEPS, type ItemLinesStep } from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
@@ -172,22 +166,19 @@ interface GRNGroupData {
 /**
  * Which cells are open: every cell, or none (the header button's step), apart from the ones the user flipped. Kept
  * by the list, not by each cell, because FlashList reuses a cell's component for another GRN as the list scrolls.
- * `view`: the cards (WH-649's three steps), or one line per item for a customer account or while the Customer filter
- * is set (WH-650), whose last step is the cards open with their items.
+ * The list starts with one line per item for everyone (WH-650, WH-673); its last step is the cards open with their items.
  */
-type OpenState =
-  | { view: 'cards'; step: ListExpandStep; flipped: ReadonlySet<string> }
-  | { view: 'lines'; step: ItemLinesStep; flipped: ReadonlySet<string> };
-type ListView = OpenState['view'];
-/** Where a view starts: the cards closed, or one line per item. */
-const startOf = (view: ListView): OpenState =>
-  view === 'lines' ? { view, step: FIRST_ITEM_LINES_STEP, flipped: new Set() } : { view, step: 'closed', flipped: new Set() };
-const cardsOpen = (open: OpenState) => (open.view === 'lines' ? open.step === 'cards' : open.step !== 'closed');
-const isOpen = (open: OpenState, grnId: string) => cardsOpen(open) !== open.flipped.has(grnId);
-/** The one-line view in one of its line steps (not its card step). */
-const showsLines = (open: OpenState) => open.view === 'lines' && open.step !== 'cards';
+interface OpenState {
+  step: ItemLinesStep;
+  flipped: ReadonlySet<string>;
+}
+/** Where the list starts: one line per item. */
+const START: OpenState = { step: FIRST_ITEM_LINES_STEP, flipped: new Set() };
+const isOpen = (open: OpenState, grnId: string) => (open.step === 'cards') !== open.flipped.has(grnId);
+/** One of the line steps (not the card step). */
+const showsLines = (open: OpenState) => open.step !== 'cards';
 /** Every item shows its details, unless flipped by hand. */
-const allDetailsOpen = (open: OpenState) => (open.view === 'lines' ? open.step === 'lineDetails' : open.step === 'details');
+const allDetailsOpen = (open: OpenState) => open.step === 'lineDetails';
 /** What a closed card is given for its open lines, so a line opening draws only the open cards again. */
 const NO_LINES: ReadonlySet<string> = new Set();
 /** No day heading is held. */
@@ -1086,25 +1077,18 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const invoiceFilterWaits = useNeedsConnection() && !isCustomerAccount && request.p_filters?.invoiced !== undefined;
   const listRef = useRef<FlashListRef<FlattenedItem<GRNGroupData>>>(null);
 
-  // How many customers the Customer filter held in the request the rows on screen answer: the one-line view comes with
-  // the filter's answer, not before it, so the old rows do not change shape first (WH-650).
+  // How many customers the Customer filter held in the request the rows on screen answer: the names change with the
+  // filter's answer, not before it (WH-650).
   const [answeredCustomers, setAnsweredCustomers] = useState(0);
-  const view: ListView = isCustomerAccount || answeredCustomers > 0 ? 'lines' : 'cards';
-  // More than one customer in view (linked to the account, or chosen in the filter): their names above the GRNs.
-  const customersInView = answeredCustomers > 0 ? answeredCustomers : isCustomerAccount ? assignedCustomerIds.length : 0;
+  // Customer names above the GRNs whenever more than one customer can be in view (WH-673, section 24).
+  const customersInView =
+    answeredCustomers > 0 ? answeredCustomers : isCustomerAccount ? assignedCustomerIds.length : Number.POSITIVE_INFINITY;
   const showCustomerNames = customersInView > 1;
 
-  // Open cells
-  const [storedOpen, setOpen] = useState<OpenState>(() => startOf(view));
+  // Open cells. The step stays when a filter or the sort changes (WH-673, section 24).
+  const [open, setOpen] = useState<OpenState>(START);
   // The same for the lines whose details were opened or closed by hand (row ids of the lines table).
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
-  // A customer chosen in the filter starts the one-line view at its first step; the last one taken out goes back to the
-  // cards, closed. State adjusted during render: React renders again at once, with nothing opened by hand.
-  if (storedOpen.view !== view) {
-    setOpen(startOf(view));
-    setOpenLines(new Set());
-  }
-  const open = storedOpen.view === view ? storedOpen : startOf(view);
   const linesShown = showsLines(open);
 
   // Print state
@@ -1491,11 +1475,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // The next step for every card and item, also those loaded later; what was flipped by hand is cleared. Not
   // animated: it changes the whole list (§9).
   const handleToggleAll = useCallback(() => {
-    setOpen(previous =>
-      previous.view === 'lines'
-        ? { view: 'lines', step: ITEM_LINES_STEPS[previous.step].next, flipped: new Set() }
-        : { view: 'cards', step: NEXT_EXPAND_STEP[previous.step], flipped: new Set() }
-    );
+    setOpen(previous => ({ step: ITEM_LINES_STEPS[previous.step].next, flipped: new Set() }));
     setOpenLines(new Set());
   }, []);
 
@@ -1746,14 +1726,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     [flattenedData, dayIndices, renderDayHeading]
   );
 
-  // The expand button's step: in the one-line view, its icon and label are what the next tap shows (WH-650).
-  const expandLook =
-    open.view === 'lines'
-      ? {
-          expanded: ITEM_LINES_STEPS[open.step].expanded,
-          look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].labels.grn) },
-        }
-      : { expanded: open.step !== 'closed', detailsNext: open.step === 'items' ? ('grn' as const) : undefined };
+  // The expand button's step: its icon and label are what the next tap shows (WH-650).
+  const expandLook = {
+    expanded: ITEM_LINES_STEPS[open.step].expanded,
+    look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].labels.grn) },
+  };
 
   // The header, search field and filter bar are shown in every state, so a search
   // or filter can always be changed or cleared, also while loading or when nothing matches.

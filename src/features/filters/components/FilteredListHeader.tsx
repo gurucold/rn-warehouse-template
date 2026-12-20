@@ -58,16 +58,14 @@ export interface FilteredListHeaderProps {
    */
   busy?: boolean;
   /**
-   * Expand or collapse every card. Omit for lists whose rows do not expand. `detailsNext`: the cards are open and
-   * the next tap opens every item's details (the middle one of three steps), named by the list it is on. `look`: the
-   * list gives the button's icon and spoken label itself (the one-line views, WH-650 and WH-673).
+   * Expand or collapse every card. Omit for lists whose rows do not expand. `look`: the list gives the button's icon
+   * and spoken label itself (the one-line views, WH-650 and WH-673).
    */
   expand?: {
     expanded: boolean;
     onToggle: () => void;
     nounPlural: ListNounPlural;
     disabled?: boolean;
-    detailsNext?: 'grn';
     look?: { icon: IconName; label: string };
   };
   /** Extra buttons in the title row, before the profile. */
@@ -202,14 +200,12 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
                   accessibilityLabel={
                     expand.look
                       ? expand.look.label
-                      : expand.detailsNext
-                        ? translate(`filters.header.showItemDetails.${expand.detailsNext}`)
-                        : translate(`filters.header.${expand.expanded ? 'collapseAll' : 'expandAll'}.${LIST_NOUNS[expand.nounPlural]}`)
+                      : translate(`filters.header.${expand.expanded ? 'collapseAll' : 'expandAll'}.${LIST_NOUNS[expand.nounPlural]}`)
                   }
                   accessibilityState={{ disabled: Boolean(expand.disabled), expanded: expand.expanded }}
                 >
                   <Icon
-                    name={expand.look ? expand.look.icon : expand.detailsNext ? 'chevron-double-down' : expand.expanded ? 'unfold-less-horizontal' : 'unfold-more-horizontal'}
+                    name={expand.look ? expand.look.icon : expand.expanded ? 'unfold-less-horizontal' : 'unfold-more-horizontal'}
                     size={iconSize.lg}
                     color={t.icon.primary}
                   />
