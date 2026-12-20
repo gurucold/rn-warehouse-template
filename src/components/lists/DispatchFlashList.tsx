@@ -26,6 +26,7 @@ import { ActivityIndicator } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useFocusEffect } from 'expo-router';
+import { ListSkeleton } from '@/components/skeletons';
 import {
   FacilityContactBlock,
   noCustomerContactSubtitle,
@@ -578,6 +579,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           fit={linesFit}
           words={words}
           showCustomer={showCustomerNames}
+          showDate={sortedByNumber}
           openLines={openLines}
           allLinesOpen={linesAllOpen}
           onToggleLine={handleToggleLine}
@@ -721,7 +723,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
-    content = <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" />;
+    content = linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
       <View style={styles.listHold}>
@@ -799,7 +801,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
         pendingSearch={searchPending || namesCover !== null || settling === 'covered' ? requestKey : null}
         namesCover={namesCover}
-        placeholder={<ItemLinesSkeleton testID="dispatch-item-lines-skeleton" />}
+        placeholder={linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
         top={scrollAway.inset}
       >
         {content}

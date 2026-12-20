@@ -30,7 +30,7 @@ import { markerText, UnsentFootnote, useUnsentOverlay } from '@/features/unsent/
 import type { Dispatch } from '@/services/dispatch-service';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { formatIdentifier, t as translate } from '@/i18n';
-import { formatNumber, formatWeightEach } from '@/utils/formatters';
+import { formatCardDate, formatNumber, formatSpokenDate, formatWeightEach } from '@/utils/formatters';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { fontWeight, iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 
@@ -175,6 +175,8 @@ interface DispatchItemLinesProps {
   words: string[];
   /** More than one customer in view: the customer's name above the dispatch. */
   showCustomer: boolean;
+  /** Sorted by number, so no day headings: the dispatch's date above its lines. */
+  showDate: boolean;
   /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
   openLines: ReadonlySet<string>;
   /** Every line shows its details, unless flipped by hand. */
@@ -189,7 +191,7 @@ interface DispatchItemLinesProps {
  * opens or closes the item's section. Each line is one stop for a screen reader, spoken as the card's open line with the
  * dispatch first, and offers Open dispatch, Open GRN (where the card offers it) and show more or less as actions.
  */
-export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, words, showCustomer, openLines, allLinesOpen, onToggleLine, onOpen, onViewGRN }) => {
+export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, words, showCustomer, showDate, openLines, allLinesOpen, onToggleLine, onOpen, onViewGRN }) => {
   const styles = useThemedStyles(makeStyles);
   const lineStyles = useThemedStyles(makeItemLineStyles);
   const table = useThemedStyles(makeTableStyles);
@@ -349,6 +351,8 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
   return (
     <ItemLinesGroup
       customerName={showCustomer ? dispatch.customer_name ?? '' : null}
+      customerBand
+      date={showDate ? { text: formatCardDate(dispatch.disp_date), spoken: formatSpokenDate(dispatch.disp_date), under: fit.numberAbove } : null}
       words={words}
       testID={`dispatch-item-lines-${dispatchId}`}
       customerTestID={`dispatch-item-lines-customer-${dispatchId}`}
