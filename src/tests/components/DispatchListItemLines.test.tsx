@@ -892,12 +892,15 @@ describe('order, size and language', () => {
   it('keeps the day headings when sorted by date, and has none sorted by number, under one heading row', async () => {
     await draw();
     expect(screen.getAllByRole('header', { name: /dispatch/i })).not.toHaveLength(0);
-    expect(screen.getAllByRole('header', { name: /1 dispatch$/ })).toHaveLength(2);
+    // The customer view's day heading is the date alone, with no count shown or spoken (design section 10).
+    expect(screen.getAllByRole('header', { name: /^\d\d\/\d\d\/\d\d$/ })).toHaveLength(2);
+    expect(screen.queryAllByRole('header', { name: /1 dispatch$/ })).toHaveLength(0);
+    expect(screen.queryAllByText('1', hidden)).toHaveLength(0);
     expect(there('dispatch-item-lines-heading')).toBe(1);
 
     await apply({}, { field: 'disp_no', order: 'asc' });
 
-    expect(screen.queryAllByRole('header', { name: /1 dispatch$/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('header', { name: /^\d\d\/\d\d\/\d\d$/ })).toHaveLength(0);
     expect(order()).toEqual(['0409', '0412']);
     expect(there('dispatch-item-lines-heading')).toBe(1);
   });
