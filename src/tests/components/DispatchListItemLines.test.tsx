@@ -5,6 +5,7 @@
  * reply to each rpc is made up. All names and numbers are fictional.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -44,6 +45,18 @@ jest.mock('@react-native-community/netinfo', () => ({
   __esModule: true,
   default: { fetch: jest.fn(async () => ({ isConnected: true, isInternetReachable: true, type: 'wifi' })), addEventListener: jest.fn(() => jest.fn()), configure: jest.fn() },
 }));
+// What the phone holds that it has not sent (the overlay's edge): a change of this dispatch.
+let mockUnsentChanged = '';
+jest.mock('@/features/phone-copy/unsentOverlay', () => {
+  const real = jest.requireActual('@/features/phone-copy/unsentOverlay');
+  return {
+    ...real,
+    getUnsentOverlay: () => ({
+      ...real.getUnsentOverlay(),
+      marker: (kind: string, id: string) => (kind === 'dispatch' && id === mockUnsentChanged ? 'notSent' : null),
+    }),
+  };
+});
 // The server: every rpc the list, its filters and its search send.
 const mockRpc = jest.fn();
 jest.mock('@/config/supabaseConfig', () => ({
@@ -244,6 +257,7 @@ beforeEach(() => {
 afterEach(() => {
   setLanguage('en');
   mockFontScale = 1;
+  mockUnsentChanged = '';
 });
 
 describe('the lines of a customer account', () => {
@@ -1143,5 +1157,192 @@ describe('order, size and language', () => {
     await userEvent.press(screen.getByRole('button', { name: 'બધી જાવકની આઇટમની વિગતો ખોલો' }));
     await userEvent.press(screen.getByRole('button', { name: 'જાવક કાર્ડમાં બતાવો' }));
     expect(screen.getByRole('button', { name: 'દરેક આઇટમ એક લીટીમાં બતાવો' })).toBeOnTheScreen();
+  });
+});
+
+describe('the total of a dispatch (design section 16)', () => {
+  const totalNode = (id: string) => screen.queryByTestId(`dispatch-item-lines-total-${id}`, hidden);
+  const totalTexts = (id: string) => textsIn(screen.getByTestId(`dispatch-item-lines-total-${id}`, hidden));
+  const totalSpoken = (id: string) =>
+    (screen.getByTestId(`dispatch-item-lines-total-${id}`, hidden).props.accessibilityLabel as string).replace(/\u00a0/g, ' ');
+  /** The lines of a dispatch and what stands with them, top to bottom. */
+  const rows = (id: string) =>
+    screen
+      .getByTestId(`dispatch-item-lines-${id}`, hidden)
+      .queryAll((node) => new RegExp(`^dispatch-item-line-${id}-item-[a-z]-\\d$|^dispatch-item-lines-(total|unsent)-${id}$`).test(String(node.props.testID ?? '')))
+      .map((node) => node.props.testID as string);
+  const LINE_A = `dispatch-item-line-${A}`;
+  const LINE_B = `dispatch-item-line-${B}`;
+
+  it('stands under the last line of a dispatch of two lines, with their sum, and not under one of a single line', async () => {
+    signIn('customer', [ORCHARD, MILLS]);
+    await draw();
+
+    expect(totalTexts('d1')).toEqual(['Total', '120']);
+    expect(rows('d1')).toEqual([LINE_A, LINE_B, 'dispatch-item-lines-total-d1']);
+    expect(totalNode('d2')).not.toBeOnTheScreen();
+    expect(screen.getAllByText('Total', hidden)).toHaveLength(1);
+  });
+
+  it('is not there for a dispatch with no items', async () => {
+    mockRows = [dispatchOf('d1', '0412', [])];
+    await draw();
+
+    expect(totalNode('d1')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Total', hidden)).not.toBeOnTheScreen();
+  });
+
+  it.each([
+    [[20, 100, 45], '165'],
+    [[6000, 4000], '10,000'],
+    [[60000, 39999, 1], '1,00,000'],
+  ])('adds the quantities %j to %s', async (quantities, sum) => {
+    mockRows = [dispatchOf('d1', '0412', quantities.map((disp_qty, i) => item('abc'[i]!, `Fictional Item ${i}`, { disp_qty })))];
+    await draw();
+
+    expect(totalTexts('d1')).toEqual(['Total', sum]);
+  });
+
+  it('is one stop for a screen reader, with the dispatch and the packing word, and no control', async () => {
+    await draw();
+    const total = screen.getByTestId('dispatch-item-lines-total-d1', hidden);
+
+    expect(total).toHaveProp('accessible', true);
+    expect(totalSpoken('d1')).toBe('Dispatch 0412, Total, 120 bags');
+    expect(within(total).queryByRole('button', hidden)).not.toBeOnTheScreen();
+    expect(total.props.accessibilityActions).toBeUndefined();
+
+    await userEvent.press(within(total).getByText('120'));
+
+    expect(router.push).not.toHaveBeenCalled();
+    expect(lineDetails(A, B)).toEqual([false, false]);
+  });
+
+  it('speaks lines counted in different things as units', async () => {
+    mockRows = [dispatchOf('d1', '0412', [RICE, { ...POTATO, packaging: 'Box' }])];
+    await draw();
+
+    expect(totalSpoken('d1')).toBe('Dispatch 0412, Total, 120 units');
+  });
+
+  it('stays in the details step, under an opened last line, and leaves with the cards', async () => {
+    mockRows = [dispatchOf('d1', '0412', [{ ...RICE, rack: 'R1' }, { ...POTATO, rack: 'R2' }])];
+    await draw();
+
+    await tapStep();
+    expect(lineDetails(A, B)).toEqual([true, true]);
+    expect(rows('d1')).toEqual([LINE_A, LINE_B, 'dispatch-item-lines-total-d1']);
+    expect(totalTexts('d1')).toEqual(['Total', '120']);
+
+    await tapStep();
+    expect(view()).toEqual({ lines: 0, cards: 1 });
+    expect(totalNode('d1')).not.toBeOnTheScreen();
+
+    await tapStep();
+    expect(totalTexts('d1')).toEqual(['Total', '120']);
+  });
+
+  it('comes before the note of a change not sent', async () => {
+    mockUnsentChanged = 'd1';
+    await draw();
+
+    expect(rows('d1')).toEqual([LINE_A, LINE_B, 'dispatch-item-lines-total-d1', 'dispatch-item-lines-unsent-d1']);
+  });
+
+  it('adds only the lines shown when an Items filter leaves some of them out', async () => {
+    signIn('staff');
+    const three = [RICE, POTATO, item('d', 'Fictional Jeera', { disp_qty: 7 })];
+    mockRows = [dispatchOf('d1', '0412', three)];
+    await draw();
+    await filterBy(ORCHARD);
+    expect(totalTexts('d1')).toEqual(['Total', '127']);
+
+    // The server answers an Items filter with the matching lines: two of the three, then one.
+    const items = [{ id: 'item-a', label: 'Fictional Rice' }];
+    mockRows = [dispatchOf('d1', '0412', [RICE, three[2]!])];
+    await apply({ ...chosen(ORCHARD), items });
+
+    expect(mockRpc).toHaveBeenLastCalledWith('get_dispatch_list_with_items', expect.objectContaining({ p_filters: expect.objectContaining({ item_ids: ['item-a'] }) }));
+    expect(totalTexts('d1')).toEqual(['Total', '27']);
+
+    mockRows = [dispatchOf('d1', '0412', [RICE])];
+    await apply({ ...chosen(ORCHARD), items: [...items, { id: 'item-z', label: 'Fictional Salt' }] });
+
+    expect(there(`dispatch-item-line-${A}`)).toBe(1);
+    expect(totalNode('d1')).not.toBeOnTheScreen();
+  });
+
+  it('gives each dispatch of a later page its own total, and counts one sent again once', async () => {
+    signIn('staff');
+    const later = dispatchOf('d3', '0400', [item('d', 'Fictional Jeera', { disp_qty: 3 }), item('e', 'Fictional Salt', { disp_qty: 4 })]);
+    let filtered = 0;
+    mockRpc.mockImplementation(async (fn: string, args: unknown) => {
+      if (fn !== 'get_dispatch_list_with_items' || !(args as ListArgs).p_filters?.customer_ids) return server(fn, args);
+      const first = ++filtered === 1;
+      return { data: { success: true, message: '', data: { dispatches: first ? [D1] : [D1, later], pagination: { total_count: 2, current_page: first ? 1 : 2, total_pages: 2 } } }, error: null };
+    });
+    await draw();
+    await filterBy(ORCHARD);
+
+    await act(async () => { await list().props.onEndReached(); });
+    await settle();
+
+    expect(totalTexts('d1')).toEqual(['Total', '120']);
+    expect(totalTexts('d3')).toEqual(['Total', '7']);
+    expect(screen.getAllByText('Total', hidden)).toHaveLength(2);
+  });
+
+  it('puts the number at the end of the row, under the quantities, in their weight', async () => {
+    await draw();
+    const total = screen.getByTestId('dispatch-item-lines-total-d1', hidden);
+    const line = screen.getByTestId(`dispatch-item-line-toggle-${A}`, hidden);
+
+    expect(sideInsets(total)).toEqual(sideInsets(line));
+    expect(sidePadding(total).right).toBe(sidePadding(line).right);
+    expect(total).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' });
+    const number = within(total).getByText('120');
+    const quantity = within(line).getByText('20');
+    const look = (node: Host) => {
+      const { fontSize, fontWeight, textAlign } = StyleSheet.flatten(node.props.style) as Record<string, unknown>;
+      return { fontSize, fontWeight, textAlign };
+    };
+    expect(look(number)).toEqual(look(quantity));
+    expect(look(number).fontWeight).toBe('600');
+  });
+
+  it('widens the quantity column for a total longer than every quantity', async () => {
+    const big = [item('a', 'Fictional Rice', { disp_qty: 60000 }), item('b', 'Fictional Potatoes', { disp_qty: 60000 })];
+    const columnWidth = () => (StyleSheet.flatten(heading().at(-1)!.props.style) as { width: number }).width;
+    mockRows = [dispatchOf('d1', '0412', [big[0]!]), dispatchOf('d2', '0409', [big[1]!])];
+    await draw();
+    const without = columnWidth();
+    await screen.unmount();
+
+    advanceSessionGeneration();
+    signIn('customer', [ORCHARD]);
+    mockRows = [dispatchOf('d1', '0412', big)];
+    await draw();
+
+    expect(totalTexts('d1')).toEqual(['Total', '1,20,000']);
+    expect(columnWidth()).toBeGreaterThan(without);
+    expect(StyleSheet.flatten(within(lineNode(A)).getByText('60,000').props.style)).toMatchObject({ width: columnWidth() });
+  });
+
+  it('keeps the word and the whole number at large text', async () => {
+    mockFontScale = 3;
+    await draw();
+
+    expect(totalTexts('d1')).toEqual(['Total', '120']);
+    expect(within(screen.getByTestId('dispatch-item-lines-total-d1', hidden)).getByText('120').props.numberOfLines).toBeUndefined();
+  });
+
+  it('is written and spoken in Gujarati, with Gujarati digits', async () => {
+    setLanguage('gu');
+    await draw();
+
+    expect(t('common.total')).not.toBe('Total');
+    expect(totalTexts('d1')).toEqual([t('common.total'), '૧૨૦']);
+    expect(totalSpoken('d1')).toContain(`${t('common.total')}, ૧૨૦ `);
+    expect(totalSpoken('d1')).toContain('0412');
   });
 });

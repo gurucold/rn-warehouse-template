@@ -13,7 +13,7 @@ import { numberColumnWidth } from '@/components/common/DetailTable';
 import { getAllGRNItems, getAssignedCustomerGRNItems } from '@/services/grn-service';
 import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
-import { layout } from '@/theme/tokens';
+import { layout, space } from '@/theme/tokens';
 import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -137,10 +137,26 @@ function serve(items: Line[] = ROWS) {
 
 const hidden = { includeHiddenElements: true };
 type Host = ReturnType<typeof screen.getByTestId>;
-const textsIn = (node: Host) =>
-  within(node).queryAllByText(/^/, hidden).map((found) =>
-    [found.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('')
-  );
+const textOf = (node: Host) =>
+  [node.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('');
+/** The unseen copy of a name that a line lays out to learn whether its one line cuts it (WH-673, design section 17). */
+const isMeasure = (node: Host) => node.props.onTextLayout !== undefined;
+/** The texts a person sees. */
+const textsIn = (node: Host) => within(node).queryAllByText(/^/, hidden).filter((found) => !isMeasure(found)).map(textOf);
+const measures = () => screen.queryAllByText(/^/, hidden).filter(isMeasure);
+/** The phone's text layout of every name: two lines for one that is cut on its line, one for the rest. */
+const measureNames = async (...cut: string[]) => {
+  for (const node of measures()) {
+    const lines = cut.includes(textOf(node)) ? [{}, {}] : [{}];
+    await fireEvent(node, 'textLayout', { nativeEvent: { lines } });
+  }
+};
+/** The name as the line itself shows it: exactly one, apart from the measured copy. */
+const onLine = (lot: string, name: string) => {
+  const found = within(screen.getByTestId(`grn-item-line-toggle-${lot}`, hidden)).getAllByText(name).filter((node) => !isMeasure(node));
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
 const iconsIn = (node: Host) => node.queryAll((n) => typeof n.props.name === 'string').map((n) => n.props.name as string);
 const there = (testID: string | RegExp) => screen.queryAllByTestId(testID, hidden).length;
 
@@ -248,9 +264,11 @@ describe('the lines of a customer account', () => {
   });
 
   it('opens GRN details from the number, and the item section from the rest of the line', async () => {
-    serve([line(1, 'a', 'Fictional Rice with a very long name that cannot fit', { rack: 'R4' })]);
+    const LONG = 'Fictional Rice with a very long name that cannot fit';
+    serve([line(1, 'a', LONG, { rack: 'R4' })]);
     await draw();
-    const name = () => screen.getByText('Fictional Rice with a very long name that cannot fit');
+    await measureNames(LONG);
+    const name = () => onLine('a', LONG);
     expect(name().props.numberOfLines).toBe(1);
 
     await userEvent.press(screen.getByText('0161'));
@@ -259,8 +277,10 @@ describe('the lines of a customer account', () => {
 
     await userEvent.press(name());
     expect(lineDetails('a')).toEqual([true]);
-    expect(name().props.numberOfLines).toBeUndefined();
-    expect(textsIn(screen.getByTestId('grn-item-line-sub-a', hidden))).toEqual(['R4', 'View']);
+    // The line itself stays one line; the whole name is in the opened details (WH-673, design section 17).
+    expect(name().props.numberOfLines).toBe(1);
+    expect(textsIn(screen.getByTestId('grn-item-line-sub-a', hidden))).toEqual([LONG, 'R4', 'View']);
+    expect(screen.getByTestId('grn-item-line-name-a', hidden).props.numberOfLines).toBeUndefined();
     await userEvent.press(screen.getByTestId('grn-item-line-dispatches-a', hidden));
     expect(router.push).toHaveBeenLastCalledWith('/grn-details/g1?tab=dispatches&lot=a');
     expect(router.push).toHaveBeenCalledTimes(2);
@@ -360,13 +380,13 @@ describe('the toggle in the one-line view', () => {
 
   it('clears on the next tap what was opened or closed by hand in each step', async () => {
     await draw();
-    await userEvent.press(screen.getByText('Fictional Rice'));
+    await userEvent.press(onLine('a', 'Fictional Rice'));
     expect(lineDetails('a', 'b')).toEqual([true, false]);
     await tapStep();
     // Opened by hand in step 1, it is open in step 2, not turned round.
     expect(lineDetails('a', 'b', 'c')).toEqual([true, true, true]);
 
-    await userEvent.press(screen.getByText('Fictional Wheat'));
+    await userEvent.press(onLine('c', 'Fictional Wheat'));
     expect(lineDetails('a', 'b', 'c')).toEqual([true, true, false]);
     await tapStep();
     expect(openCards(1, 2)).toEqual([true, true]);
@@ -500,8 +520,8 @@ describe('the heading row under the header (WH-673, Dispatches design section 14
   it('stands in from the sides exactly as the lines do, its columns too', async () => {
     await draw();
     const head = screen.getByTestId(HEADING);
-    // The GRN list keeps its margin; only the Dispatches lines go to the screen's edges (WH-673, design section 15).
-    expect(sideInsets(head)).toEqual({ left: layout.marginCompact, right: layout.marginCompact });
+    // From edge to edge of the screen (WH-673, design section 17).
+    expect(sideInsets(head)).toEqual({ left: 0, right: 0 });
 
     for (const lot of ['a', 'b', 'c']) {
       expect(sideInsets(lineNode(lot))).toEqual(sideInsets(head));
@@ -762,5 +782,145 @@ describe('the smaller stock pill and the open item\'s details (WH-651)', () => {
     await userEvent.press(screen.getByTestId('grn-detail-toggle-a'));
 
     expect(styleOf(screen.getByTestId('grn-detail-sub-a', hidden)).paddingLeft).toBe(7);
+  });
+});
+
+describe('the GRN lines from edge to edge (WH-673, Dispatches design section 17)', () => {
+  const EDGE = { left: 0, right: 0 };
+  const MARGIN = { left: layout.marginCompact, right: layout.marginCompact };
+  /** Where a box's content starts and ends, from the screen's edges. */
+  const contentEdges = (node: Host) => {
+    const out = sideInsets(node);
+    const inside = sidePadding(node);
+    return { left: out.left + inside.left, right: out.right + inside.right };
+  };
+
+  it('takes each GRN, its lines and the customer name to the edges, their text 12 inside', async () => {
+    signIn('customer', ['customer-fictional-1', 'customer-fictional-2']);
+    await draw();
+
+    for (const id of ['g1', 'g2']) expect(sideInsets(screen.getByTestId(`grn-item-lines-${id}`, hidden))).toEqual(EDGE);
+    for (const lot of ['a', 'b', 'c']) expect(sideInsets(lineNode(lot))).toEqual(EDGE);
+    expect(sidePadding(screen.getByTestId('grn-item-line-toggle-a', hidden))).toEqual({ left: space.md, right: space.md });
+  });
+
+  it('takes the first-load lines to the edges too', async () => {
+    jest.mocked(getAssignedCustomerGRNItems).mockReturnValue(new Promise(() => {}) as never);
+    await draw();
+
+    expect(sideInsets(screen.getByTestId('grn-item-lines-skeleton'))).toEqual(EDGE);
+  });
+
+  it('keeps the margin on the cards of step 3', async () => {
+    await draw();
+    await tapStep();
+    await tapStep();
+
+    for (const id of ['g1', 'g2']) expect(sideInsets(screen.getByTestId(`grn-card-${id}`))).toEqual(MARGIN);
+  });
+
+  it('keeps the margin on the day headings and the filtered note', async () => {
+    mockFilters = {
+      ...mockFilters,
+      request: { p_sort_by: 'date', p_sort_order: 'desc', p_filters: { item_ids: ['item-fictional-1'] } },
+      sort: { field: 'date', order: 'desc' },
+    };
+    await draw();
+
+    expect(sideInsets(screen.getByTestId('grn-item-lines-filtered-note'))).toEqual(MARGIN);
+    expect(contentEdges(screen.getByLabelText(/, 2 GRNs$/, hidden))).toEqual({ left: layout.marginCompact + space.xs, right: layout.marginCompact + space.xs });
+  });
+
+  it('stands "Last updated" one margin from the edges', async () => {
+    mockOffline = true;
+    await draw();
+
+    expect(contentEdges(screen.getByTestId('grn-last-updated'))).toEqual(MARGIN);
+  });
+
+  it.each([
+    ['the loading footer', () => new Promise(() => {}), () => screen.getByText(t('lists.grn.loadingMore')).parent!],
+    ['the failed-page footer', () => Promise.reject(new Error('Fictional failure')), () => screen.getByTestId('grn-load-more-error')],
+  ])('keeps the margin on %s', async (_name, secondPage, footer) => {
+    jest.mocked(getAssignedCustomerGRNItems).mockReset();
+    jest.mocked(getAssignedCustomerGRNItems).mockResolvedValueOnce(answer(ROWS, true) as never);
+    jest.mocked(getAssignedCustomerGRNItems).mockImplementationOnce(secondPage as never);
+    await draw();
+    await endReached();
+
+    expect(contentEdges(footer())).toEqual(MARGIN);
+  });
+
+  it('has no total under a GRN of two lines', async () => {
+    await draw();
+
+    expect(screen.queryByText(t('common.total'), hidden)).not.toBeOnTheScreen();
+    expect(textsIn(screen.getByTestId('grn-item-lines-g1'))).toEqual([
+      '0161', 'Fictional Rice', '100', '50', '100', '9,999', 'Fictional Potatoes', '400', '—', '0', '9,999',
+    ]);
+  });
+});
+
+describe('a name cut on a GRN line (WH-673, design section 17)', () => {
+  const LONG = 'Fictional Premium Long Grain Basmati Rice of the Second Harvest';
+  const fullName = (lot: string) => screen.queryByTestId(`grn-item-line-name-${lot}`, hidden);
+  const actions = (lot: string) => (lineNode(lot).props.accessibilityActions as { name: string }[]).map((a) => a.name);
+  /** A GRN not sent yet has no dispatches to view: with no rack or mark there is nothing else to open. */
+  beforeEach(() => {
+    mockUnsentNew = 'g1';
+    serve([line(1, 'a', LONG), line(1, 'b', 'Fictional Rice')]);
+  });
+
+  it('makes a line with nothing else to show open, with the name in full', async () => {
+    await draw();
+    await measureNames();
+    expect(actions('a')).toEqual(['openGrn']);
+    expect(iconsIn(lineNode('a'))).not.toContain('chevron-down');
+
+    await measureNames(LONG);
+
+    expect(actions('a')).toEqual(['openGrn', 'toggleLine']);
+    expect(iconsIn(lineNode('a'))).toContain('chevron-down');
+    await userEvent.press(onLine('a', LONG));
+    expect(lineDetails('a')).toEqual([true]);
+    expect(onLine('a', LONG).props.numberOfLines).toBe(1);
+    expect(textsIn(screen.getByTestId('grn-item-line-sub-a', hidden))).toEqual([LONG]);
+    expect(fullName('a')!.props.numberOfLines).toBeUndefined();
+    // A screen reader hears the name once, from the line's own label.
+    expect((lineNode('a').props.accessibilityLabel as string).split(LONG)).toHaveLength(2);
+  });
+
+  it('gives a name that fits nothing to open', async () => {
+    await draw();
+    await measureNames(LONG);
+
+    expect(actions('b')).toEqual(['openGrn']);
+    expect(iconsIn(lineNode('b'))).not.toContain('chevron-down');
+    await userEvent.press(onLine('b', 'Fictional Rice'));
+    expect(lineDetails('b')).toEqual([false]);
+  });
+
+  it('gives the name first in the details, for the cut line only when all are open', async () => {
+    mockUnsentNew = '';
+    serve([line(1, 'a', LONG, { rack: 'R4' }), line(1, 'b', 'Fictional Rice', { rack: 'R5' })]);
+    await draw();
+    await measureNames(LONG);
+    await tapStep();
+
+    expect(textsIn(screen.getByTestId('grn-item-line-sub-a', hidden))).toEqual([LONG, 'R4', 'View']);
+    expect(textsIn(screen.getByTestId('grn-item-line-sub-b', hidden))).toEqual(['R5', 'View']);
+  });
+
+  it('has the name in full on the line at large text, and none in the details', async () => {
+    mockFontScale = 2;
+    mockUnsentNew = '';
+    serve([line(1, 'a', LONG, { rack: 'R4' })]);
+    await draw();
+
+    expect(measures()).toHaveLength(0);
+    expect(onLine('a', LONG).props.numberOfLines).toBeUndefined();
+    await userEvent.press(onLine('a', LONG));
+    expect(lineDetails('a')).toEqual([true]);
+    expect(fullName('a')).not.toBeOnTheScreen();
   });
 });
