@@ -37,7 +37,8 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   // Top-level tab title (guide §13.8): large title on every tab.
   title: { ...typography.largeTitle, color: t.text.primary, flexShrink: 1 },
-  actions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xs },
+  // Targets at least `space.sm` apart (§11.2, WH-679).
+  actions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
   iconButton: {
     width: touchTarget,
     height: touchTarget,
