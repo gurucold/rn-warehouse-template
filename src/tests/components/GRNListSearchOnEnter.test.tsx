@@ -897,3 +897,178 @@ describe('the rows of a chosen name, held until they are in place', () => {
     expect(room()).toBe(0);
   });
 });
+
+// WH-663, design 2.6: a tapped name is added to the ones already chosen.
+describe('a tapped name added to the ones already chosen', () => {
+  const customer = (id: string, name: string, word: string) => ({ kind: 'customer', id, name, detail: null, replaces: [word], tier: 'all_words' });
+  const HARI = customer('c-hari', 'Fictional Hari Traders', 'hari');
+  const MILLS = customer('c-mills', 'Fictional Mills', 'mills');
+  const ORCHARD = customer('c-orchard', 'Fictional Orchard', 'orchard');
+  const PEAS = { kind: 'item', id: 'item-peas', name: 'Fictional Peas', detail: 'Bag', replaces: ['peas'], tier: 'all_words' };
+  const BEANS = { kind: 'item', id: 'item-beans', name: 'Fictional Beans', detail: 'Bag', replaces: ['beans'], tier: 'all_words' };
+  /** The server's names for a text: those whose typed word it holds. */
+  const offer = (similar: object[] = []) =>
+    mockRpc.mockImplementation(async (_fn: string, args: { p_mode: string; p_search: string }) => {
+      if (args.p_mode === 'suggest') {
+        return { data: { names: [HARI, MILLS, ORCHARD, PEAS, BEANS].filter(name => args.p_search.includes(name.replaces[0])) }, error: null };
+      }
+      return { data: { outcome: 'several', typed: args.p_search, names: similar }, error: null };
+    });
+  type Asked = { p_filters?: { search?: string; customer_ids?: string[]; item_ids?: string[]; stock_status?: string }; p_sort_by?: string; p_sort_order?: string };
+  const asked = () => jest.mocked(getGRNListPage).mock.calls.map(([params]) => params as Asked);
+  const chosen = () => asked().map(({ p_filters }) => ({ search: p_filters?.search, customers: p_filters?.customer_ids, items: p_filters?.item_ids }));
+  const held = () => mockStore.getState().listFilters.lists['grn-list']?.values as Record<string, { id: string }[] | undefined>;
+  const heldIds = (key: 'customers' | 'items') => held()[key]?.map(option => option.id);
+  /** Types a word and taps the name the dropdown offers for it. */
+  const add = async (word: string, name: string) => {
+    await type(word);
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      .press(within(screen.getByTestId('search-suggestions')).getByRole('button', { name: new RegExp(`^${name}`) }));
+    await wait();
+  };
+  const suggestArgs = () => mockRpc.mock.calls.filter(([, args]) => args.p_mode === 'suggest').at(-1)![1];
+
+  beforeEach(() => offer());
+
+  it('adds a second and a third customer after the first, one load for each tap', async () => {
+    await open();
+
+    await add('hari', HARI.name);
+    await add('mills', MILLS.name);
+    await add('orchard', ORCHARD.name);
+
+    expect(chosen()).toEqual([
+      { search: undefined, customers: ['c-hari'], items: undefined },
+      { search: undefined, customers: ['c-hari', 'c-mills'], items: undefined },
+      { search: undefined, customers: ['c-hari', 'c-mills', 'c-orchard'], items: undefined },
+    ]);
+    expect(heldIds('customers')).toEqual(['c-hari', 'c-mills', 'c-orchard']);
+    expect(box()).toHaveDisplayValue('');
+  });
+
+  it('adds a second and a third item the same way, and a customer beside them', async () => {
+    await open();
+
+    await add('peas', PEAS.name);
+    await add('beans', BEANS.name);
+    await add('mills', MILLS.name);
+
+    expect(chosen()).toEqual([
+      { search: undefined, customers: undefined, items: ['item-peas'] },
+      { search: undefined, customers: undefined, items: ['item-peas', 'item-beans'] },
+      { search: undefined, customers: ['c-mills'], items: ['item-peas', 'item-beans'] },
+    ]);
+  });
+
+  it('asks the server to leave out every name already chosen', async () => {
+    await open();
+    await add('hari', HARI.name);
+    await add('mills', MILLS.name);
+    await add('peas', PEAS.name);
+
+    await type('orchard');
+
+    expect(suggestArgs()).toMatchObject({ p_exclude_customer_ids: ['c-hari', 'c-mills'], p_exclude_item_ids: ['item-peas'] });
+  });
+
+  it('keeps the other words, the other filters and the sort', async () => {
+    await open();
+    await filterBy({ stock: 'in_stock' });
+    await act(async () => {
+      mockStore.dispatch(applyListFilters({ key: 'grn-list', values: { stock: 'in_stock' }, sort: { field: 'gr_no', order: 'asc' } }));
+    });
+    await wait();
+    await add('hari', HARI.name);
+    forgetLoads();
+
+    await add('gur mills', MILLS.name);
+
+    expect(chosen()).toEqual([{ search: 'gur', customers: ['c-hari', 'c-mills'], items: undefined }]);
+    expect(asked()[0]).toMatchObject({ p_filters: { stock_status: 'in_stock' }, p_sort_order: 'asc' });
+    expect(box()).toHaveDisplayValue('gur');
+  });
+
+  it('keeps the rows covered for a second name until the list has placed them', async () => {
+    await open();
+    await add('hari', HARI.name);
+    let resolve!: (value: never) => void;
+    jest.mocked(getGRNListPage).mockImplementationOnce(() => new Promise(done => {
+      resolve = done;
+    }));
+
+    await add('mills', MILLS.name);
+    expect(cover()).toBeOnTheScreen();
+    // The answer, with no time passing for the list's own limit on the wait.
+    await act(async () => resolve(page([row])));
+    expect(cover()).toBeOnTheScreen();
+
+    await act(async () => {
+      rows().props.onCommitLayoutEffect();
+    });
+    expect(cover()).not.toBeOnTheScreen();
+  });
+
+  it('adds a name from "Similar names" to the customer already chosen, and does not offer that one', async () => {
+    offer([{ ...HARI, replaces: ['potatos'] }, { ...MILLS, replaces: ['potatos'] }]);
+    await open();
+    await filterBy({ customers: [{ id: 'c-hari', label: HARI.name }] });
+    await wait();
+    await type('potatos');
+    await submit();
+    expect(screen.getByRole('button', { name: /^Fictional Mills/ })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Fictional Hari Traders, / })).not.toBeOnTheScreen();
+    forgetLoads();
+
+    await press(/^Fictional Mills/);
+
+    expect(chosen()).toEqual([{ search: undefined, customers: ['c-hari', 'c-mills'], items: undefined }]);
+  });
+
+  it('does not offer a chosen item under "Similar names"', async () => {
+    offer([POTATOES_SIMILAR, PEAS_SIMILAR]);
+    await open();
+    await filterBy(ONE_ITEM);
+    await wait();
+    await type('potatos');
+
+    await submit();
+
+    expect(screen.getByRole('button', { name: /^Fictional Peas/ })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Fictional Potatoes, / })).not.toBeOnTheScreen();
+  });
+
+  it('says "no match" when every close name is already chosen', async () => {
+    offer([{ ...HARI, replaces: ['potatos'] }]);
+    await open();
+    await filterBy({ customers: [{ id: 'c-hari', label: HARI.name }] });
+    await wait();
+    await type('potatos');
+
+    await submit();
+
+    expect(noMatch('potatos')).toBeOnTheScreen();
+    expect(screen.queryByText(t('customers.search.similar'))).not.toBeOnTheScreen();
+  });
+
+  it('adds the same way for a customer account with several customers', async () => {
+    mockAccess.isCustomerAccount = true;
+    mockAccess.assignedCustomerIds = ['c-hari', 'c-mills', 'c-orchard'];
+    mockPermissions.isCustomer = true;
+    try {
+      await render(<GRNListFiori />);
+      await wait();
+      forgetLoads();
+
+      await add('hari', HARI.name);
+      await add('mills', MILLS.name);
+
+      expect(heldIds('customers')).toEqual(['c-hari', 'c-mills']);
+      expect(jest.mocked(getGRNListPage).mock.calls.map(([params]) => (params as Asked).p_filters?.customer_ids))
+        .toEqual([['c-hari'], ['c-hari', 'c-mills']]);
+    } finally {
+      mockAccess.isCustomerAccount = false;
+      mockAccess.assignedCustomerIds = [];
+      mockPermissions.isCustomer = false;
+    }
+  });
+});
