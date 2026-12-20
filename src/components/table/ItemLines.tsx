@@ -25,6 +25,8 @@ import type { IconName } from '@/types/icon.types';
 export const makeItemLineStyles = (t: ThemeTokens) => ({
   /** The one heading row at the top of the list, in the columns of the lines. */
   heading: {
+    // Drawn under the header, outside the list: it keeps the lines' side margin itself.
+    marginHorizontal: layout.marginCompact,
     flexDirection: 'row' as const,
     alignItems: 'flex-end' as const,
     gap: space.sm,

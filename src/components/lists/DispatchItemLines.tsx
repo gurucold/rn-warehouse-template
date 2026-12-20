@@ -138,7 +138,6 @@ const makeStyles = (t: ThemeTokens) => ({
 
 /** The one heading row above the lines: icons, each read by its column's name. */
 export const DispatchItemLinesHeading = memo<{ fit: DispatchLinesFit }>(({ fit }) => {
-  const styles = useThemedStyles(makeStyles);
   const columns: ItemLinesHeadingColumn[] = [
     ...(fit.numberAbove ? [] : [{ id: 'dispatch', icon: 'truck-fast-outline' as const, label: translate('common.dispatch'), width: fit.numberWidth + space.xs, lead: true }]),
     { id: 'item', icon: 'package-variant-closed', label: translate('common.item'), width: fit.itemWidth ?? 'grow', lead: fit.itemWidth !== undefined },
@@ -146,11 +145,7 @@ export const DispatchItemLinesHeading = memo<{ fit: DispatchLinesFit }>(({ fit }
     ...(fit.kgUnder ? [] : [{ id: 'kgEach', icon: 'weight-kilogram' as const, label: translate('lists.card.colKgEach'), width: fit.kgWidth + space.xs }]),
     { id: 'qty', icon: 'package-up', label: fit.qtyLabel, width: fit.qtyWidth + space.xs + fit.qtySpace },
   ];
-  return (
-    <View style={styles.inset}>
-      <ItemLinesHeading columns={columns} testID="dispatch-item-lines-heading" />
-    </View>
-  );
+  return <ItemLinesHeading columns={columns} testID="dispatch-item-lines-heading" />;
 });
 
 DispatchItemLinesHeading.displayName = 'DispatchItemLinesHeading';
