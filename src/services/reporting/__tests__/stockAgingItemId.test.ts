@@ -83,9 +83,9 @@ describe('search hints', () => {
     expect(GRN_ACTIVITY_CUSTOMER.search?.placeholder).not.toMatch(/date/i);
   });
 
-  it('the GRN list hint keeps "date", because that list does search dates', () => {
-    expect(GRN_FILTERS.search?.dates).toBe(true);
-    expect(GRN_FILTERS.search?.placeholder).toMatch(/date/i);
+  it('the GRN list hint does not promise dates, because dates are chosen only with the date filter', () => {
+    expect(GRN_FILTERS.search?.dates).toBe(false);
+    expect(GRN_FILTERS.search?.placeholder).not.toMatch(/date/i);
     expect(GRN_FILTERS.search?.placeholder).toBe(t('filters.list.grn.search'));
   });
 
@@ -93,6 +93,7 @@ describe('search hints', () => {
     setLanguage('gu');
     expect(GRN_ACTIVITY_CUSTOMER.search?.placeholder).toBe(t('filters.list.grnActivity.search'));
     expect(GRN_ACTIVITY_CUSTOMER.search?.placeholder).not.toBe('GRN no., customer or item');
-    expect(GRN_ACTIVITY_CUSTOMER.search?.placeholder).not.toBe(GRN_FILTERS.search?.placeholder);
+    // Both searches look in the same things, so the two hints are the same text.
+    expect(GRN_ACTIVITY_CUSTOMER.search?.placeholder).toBe(GRN_FILTERS.search?.placeholder);
   });
 });
