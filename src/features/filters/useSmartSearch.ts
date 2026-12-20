@@ -5,6 +5,7 @@
  * - `useSmartSearch`: the names while typing (2.1, 2.4), a tapped name added to its filter with its pill brought into
  *   view (2.6), and what the smart search added to the rows on screen (one clear match, close names).
  * - `useSearchCover`: whether the rows are covered, greyed or shown (2.3), and held until the list has placed them (2.5).
+ *   A list may ask for them to be covered whenever the chosen names change.
  * - `answerWithCorrection`: the exact search first, then the close names when it found nothing (2, 3).
  *
  * The list keeps its own loading, paging and rows; it tells these parts what it asked and what it shows. Names and what
@@ -16,6 +17,7 @@ import { t as translate } from '@/i18n';
 import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName, type SearchNameKind } from '@/services/search-service';
 import { createLogger } from '@/utils/logger';
 import type { RevealPill } from './components/FilterBar';
+import type { NamesCover } from './components/ListRowsHold';
 import { useSearchSuggestionsChannel } from './components/SmartSearchNames';
 import { ids } from './configs/shared';
 import { nameFilterKey, valuesWithName, withoutTypedWords } from './smartSearch';
@@ -131,13 +133,15 @@ export interface SearchCoverInput {
   showsRows: boolean;
   /** The customers and items chosen in the request now asked for, as one key. */
   chosenNames: string;
+  /** A change of those names covers the rows at once, until its answer is placed (WH-673, Dispatches). */
+  coverNameChanges?: boolean;
 }
 
 /**
  * Whether the rows answer what is asked (2.3), and the hold of the rows of an answer for other customers or items until
  * the list has placed them (2.5). Give `showSettledRows` to the list's `onCommitLayoutEffect`.
  */
-export function useSearchCover(search: SmartSearch, { requestKey, hasSearchText, showsRows, chosenNames }: SearchCoverInput) {
+export function useSearchCover(search: SmartSearch, { requestKey, hasSearchText, showsRows, chosenNames, coverNameChanges = false }: SearchCoverInput) {
   const { answeredRequest, tappedFrom, setTappedFrom } = search;
   // The rows answer an earlier search, filter or sort than the one now asked for (WH-652, 2.3). For a search (a text
   // in the field now or in the answer on screen, or a tapped name) they are not seen until the answer; a filter or
@@ -154,7 +158,7 @@ export function useSearchCover(search: SmartSearch, { requestKey, hasSearchText,
     setAnsweredNames(chosenNames);
     // Not for the first answer, and not with no rows to place (no match, an error).
     if (answeredNames !== null && showsRows) {
-      setSettling(hasSearchText || answeredWithText || tappedFrom !== null ? 'covered' : 'greyed');
+      setSettling(coverNameChanges || hasSearchText || answeredWithText || tappedFrom !== null ? 'covered' : 'greyed');
     }
   }
   // State that follows the answer, set while rendering.
@@ -169,7 +173,14 @@ export function useSearchCover(search: SmartSearch, { requestKey, hasSearchText,
     const timer = setTimeout(showSettledRows, SETTLE_LIMIT_MS);
     return () => clearTimeout(timer);
   }, [settling, showSettledRows]);
-  return { outdated, searchPending, settling, showSettledRows };
+  // The names now asked for are not those of the rows: nothing of them is seen under the new pills (WH-673).
+  const namesWaiting = outdated && answeredNames !== null && answeredNames !== chosenNames;
+  let namesCover: NamesCover | null = null;
+  if (coverNameChanges) {
+    if (namesWaiting) namesCover = 'waiting';
+    else if (settling !== null) namesCover = 'placing';
+  }
+  return { outdated, searchPending, settling, namesCover, showSettledRows };
 }
 
 export interface CorrectionAsk<R> {

@@ -666,11 +666,13 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   // The rows are covered while they are not the answer to a search, greyed while a filter or sort loads, and held until
   // the list has placed those of newly chosen names (WH-671, GRN design 2.3, 2.5).
   const requestKey = JSON.stringify([request, customerId ?? null]);
-  const { outdated, searchPending, settling, showSettledRows } = useSearchCover(smartSearch, {
+  const { outdated, searchPending, settling, namesCover, showSettledRows } = useSearchCover(smartSearch, {
     requestKey,
     hasSearchText: filters.search.trim() !== '',
     showsRows,
     chosenNames: JSON.stringify([idsOf(request.p_filters?.customer_ids) ?? [], idsOf(request.p_filters?.item_ids) ?? []]),
+    // Other customers or items clear the list and show a spinner until their answer (WH-673).
+    coverNameChanges: true,
   });
   // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
@@ -795,12 +797,14 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       overlays={<PrintJobsBottomSheet ref={printJobsSheetRef} />}
     >
       <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
-      {/* The rows are cleared while they are not the search result, greyed while a new filter or sort loads (WH-671). */}
+      {/* The rows are cleared while they are not the search result or the chosen names, greyed while a new date or sort
+          loads (WH-671, WH-673). */}
       <ListRowsHold
         list="dispatch"
         channel={suggestions}
         greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
-        pendingSearch={searchPending || settling === 'covered' ? requestKey : null}
+        pendingSearch={searchPending || namesCover !== null || settling === 'covered' ? requestKey : null}
+        namesCover={namesCover}
         placeholder={linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
         top={scrollAway.inset}
       >
