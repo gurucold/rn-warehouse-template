@@ -9,7 +9,7 @@
  * - Which cells are open is kept by the list, so a recycled cell never shows another GRN's state
  */
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo } from 'react';
+import React, { Profiler, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo } from 'react';
 import { AccessibilityInfo, View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
@@ -114,6 +114,9 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 
 // Styles
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
+
+// Development builds, temporary (WH-664).
+import { CardBuiltProbe, ScrollMeasurePanel, cardRendered, scrollMeasure, useCardCellMeasure } from '@/features/grn/devScrollMeasure';
 
 // Shared formatters
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
@@ -467,6 +470,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   allLinesOpen,
   onToggleLine,
 }) => {
+  useCardCellMeasure(group.grnId); // WH-664, temporary
   const t = useTokens();
   const reduceMotion = useReducedMotion();
   const stackedStock = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
@@ -617,6 +621,8 @@ const GRNCardFiori = memo<GRNCardProps>(({
 
   const card = (
     <View style={styles.card}>
+      {/* Development builds, temporary (WH-664). */}
+      {__DEV__ ? <CardBuiltProbe /> : null}
       <View style={styles.cardContentWrapper}>
         {/* Object cell row */}
         <Pressable
@@ -1752,7 +1758,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     }
 
     const expanded = isOpen(open, item.data.grnId);
-    return (
+    const card = (
       <GRNCardFiori
         group={item.data}
         expanded={expanded}
@@ -1768,6 +1774,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         linesHidden={linesHidden}
       />
     );
+    // Development builds, temporary (WH-664): the card's render time.
+    return __DEV__ ? <Profiler id="grn-card" onRender={cardRendered}>{card}</Profiler> : card;
   }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames]);
 
   const renderFooter = useCallback(() => {
@@ -1857,6 +1865,14 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
+  // Development builds, temporary (WH-664): the figures start again on a pull to refresh and on a new filter, search or sort.
+  useLayoutEffect(() => {
+    if (__DEV__) scrollMeasure.reset();
+  }, [requestKey]);
+  useLayoutEffect(() => {
+    if (__DEV__ && refreshing) scrollMeasure.reset();
+  }, [refreshing]);
+
   // The expand button's step: in the one-line view, its icon and label are what the next tap shows (WH-650).
   const expandLook =
     open.view === 'lines'
@@ -1927,7 +1943,15 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           // the rows in view where they are.
           maintainVisibleContentPosition={{ disabled: !anchored }}
           {...quiet.scrollHandlers}
-          onScroll={scrollAway.onScroll}
+          // Development builds also measure the scroll (WH-664, temporary).
+          onScroll={
+            __DEV__
+              ? event => {
+                  scrollMeasure.scrolled(event);
+                  scrollAway.onScroll(event);
+                }
+              : scrollAway.onScroll
+          }
           renderItem={renderItem}
           onCommitLayoutEffect={showSettledRows}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
@@ -2024,6 +2048,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
       {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
       <SearchSuggestions channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
+
+      {/* Development builds, temporary (WH-664): the cards' scroll figures. */}
+      {__DEV__ && showsRows && !linesShown ? <ScrollMeasurePanel /> : null}
 
       {/* Print dialog */}
       <PrintRangeDialog
