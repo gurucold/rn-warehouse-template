@@ -39,6 +39,7 @@ import themeReducer from '@/store/slices/themeSlice';
 import { SEARCH_KEY, type FilterValues } from '@/features/filters/types';
 import { setLanguage, t } from '@/i18n';
 import { resetScreenFocus, setScreenFocused } from '@/tests/components/focusHarness';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
 jest.mock('expo-secure-store', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.secureStore());
@@ -208,6 +209,7 @@ function addReceipts(count = 18) {
 async function openList() {
   const read = jest.spyOn(grnService, 'getGRNListPage');
   await render(<GRNListFiori />);
+  await showClosedGrnCards();
   await screen.findByTestId('grn-card-g-B1');
   await wait(50);
   read.mockClear();
@@ -349,6 +351,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-g-B1');
     await showFilters();
     const chip = screen.getByRole('button', { name: OFF_LABEL });
@@ -363,6 +366,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await loadCopy();
     setFilters({ invoicing: 'not_invoiced' });
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-g-B1'); // reachable over a ready copy: the filter reads grn_lock from the copy
     serverCalls.length = 0;
     serverRows = null;
@@ -390,6 +394,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await render(<GRNListFiori />);
     await screen.findByTestId('grn-invoicing-wait');
     await userEvent.press(screen.getByTestId('grn-invoicing-wait-clear'));
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-g-B1');
     expect(cards().sort()).toEqual(['g-A2', 'g-B1', 'g-GR-1', 'g-X1']);
     expect(storedFilters()).toEqual({ [SEARCH_KEY]: 'peas' });
@@ -430,6 +435,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-g-B1');
     await showFilters();
     await screen.findByTestId('grn-invoicing-filter-off');
@@ -466,6 +472,7 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const card = await screen.findByTestId('grn-card-g-A2');
     expect(card).toBeOnTheScreen();
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true })).not.toBeOnTheScreen();
@@ -476,6 +483,7 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
   it('online over the same copy: the card shows its "Partly invoiced" tag', async () => {
     await loadCopy();
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const tag = await screen.findByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true });
     expect(tag).toHaveTextContent('Partly invoiced');
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();
@@ -540,6 +548,7 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const card = await screen.findByTestId('grn-card-g-A2');
     expect(card).toBeOnTheScreen();
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true })).not.toBeOnTheScreen();
@@ -550,6 +559,7 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
   it('online over the same copy: the card shows its "Partly invoiced" tag', async () => {
     await loadCopy();
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const tag = await screen.findByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true });
     expect(tag).toHaveTextContent('Partly invoiced');
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();

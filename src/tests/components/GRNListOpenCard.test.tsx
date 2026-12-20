@@ -14,6 +14,7 @@ import { getTokens, iconSize, radius, space, touchTarget } from '@/theme/tokens'
 import { getAllGRNItems } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
 import { formatCardDate } from '@/utils/formatters';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
 jest.mock('@shopify/flash-list', () => {
@@ -55,7 +56,7 @@ let mockSearch = '';
 jest.mock('@/features/filters/configs', () => ({ GRN_FILTERS: { listKey: 'grn-list' } }));
 jest.mock('@/features/filters/filterModel', () => ({ readSearch: () => ({ text: mockSearch }) }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: () => null,
+  FilteredListHeader: require('@/tests/helpers/grnCards').HeaderStepButton,
   filteredEmptyProps: () => ({ activeFilterCount: 0 }),
 }));
 const mockFilters = {
@@ -136,6 +137,7 @@ async function open(rows: ReturnType<typeof row>[]) {
     data: { items: rows, pagination: { total_count: 1, limit: 20, offset: 0, has_more: false, unit: 'receipt' } },
   } as never);
   await render(grnListElement());
+  await showClosedGrnCards();
   await userEvent.press(screen.getByTestId(`grn-card-toggle-${GRN}`));
 }
 const tapName = (name: string) => userEvent.press(screen.getByText(name));
@@ -438,6 +440,7 @@ describe('the date and vehicle row of a closed card', () => {
       data: { items: [row('line-1', 'Ambali', over)], pagination: { total_count: 1, limit: 20, offset: 0, has_more: false, unit: 'receipt' } },
     } as never);
     await render(grnListElement());
+    await showClosedGrnCards();
   };
   const headRow = () => screen.getByText('GRN RV15001').parent!.parent!;
 

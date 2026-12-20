@@ -13,6 +13,7 @@ import { getGRNListPage } from '@/services/grn-service';
 import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
 import { setLanguage, t } from '@/i18n';
 import { layout, motion, space, typography } from '@/theme/tokens';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 const mockProfile = { id: 'u1', name: 'Asha Fictional', role: 'admin' };
 const makeStore = () =>
@@ -122,6 +123,7 @@ const wait = (ms = 1000) => act(async () => {
 });
 const open = async () => {
   await render(<GRNListFiori />);
+  await showClosedGrnCards();
   await screen.findByTestId('grn-card-g-1');
   forgetLoads();
 };
@@ -807,6 +809,7 @@ describe('the rows of a chosen name, held until they are in place', () => {
   it('does not hold the first rows of the list', async () => {
     await render(<GRNListFiori />);
     await wait(0);
+    await showClosedGrnCards();
 
     expect(cover()).not.toBeOnTheScreen();
     expect(reachableRow()).toBeOnTheScreen();

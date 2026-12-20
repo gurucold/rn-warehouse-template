@@ -14,6 +14,7 @@ import { FIRST_COLUMN_EM, crowded, lastColumnAlone, nb, nestedRowWidth, numberCo
 import { iconSize, space, typography } from '@/theme/tokens';
 import { getAllGRNItems } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
 // Every row is drawn, as the list draws the rows on screen.
@@ -48,7 +49,7 @@ jest.mock('@/services/grn-service', () => ({
 jest.mock('@/features/filters/configs', () => ({ GRN_FILTERS: { listKey: 'grn-list' } }));
 jest.mock('@/features/filters/filterModel', () => ({ readSearch: () => ({ text: '' }) }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: () => null,
+  FilteredListHeader: require('@/tests/helpers/grnCards').HeaderStepButton,
   filteredEmptyProps: () => ({ activeFilterCount: 0 }),
 }));
 const mockFilters = {
@@ -108,6 +109,7 @@ async function renderList(rows: ReturnType<typeof row>[]) {
     data: { items: rows, pagination: { total_count: 1, limit: 20, offset: 0, has_more: false, unit: 'receipt' } },
   } as never);
   await render(grnListElement());
+  await showClosedGrnCards();
 }
 
 afterEach(() => {

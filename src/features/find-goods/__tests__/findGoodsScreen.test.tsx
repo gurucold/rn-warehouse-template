@@ -233,14 +233,14 @@ describe('G3 and G4: the switch, and when it is not there', () => {
     await loadCopy();
     await render(<Tab />);
     expect(await screen.findByTestId('grn-view-switch')).toBeOnTheScreen();
-    expect(await screen.findByTestId('grn-card-g-B1')).toBeOnTheScreen();
+    expect(await screen.findByTestId('grn-item-lines-g-B1')).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: 'GRN', selected: true })).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: 'Find goods', selected: false })).toBeOnTheScreen();
     await userEvent.press(screen.getByTestId('grn-view-switch-find-goods'));
     expect(screen.getByRole('tab', { name: 'Find goods', selected: true })).toBeOnTheScreen();
-    expect(screen.queryByTestId('grn-card-g-B1')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-item-lines-g-B1')).not.toBeOnTheScreen();
     await userEvent.press(screen.getByTestId('grn-view-switch-grn'));
-    expect(await screen.findByTestId('grn-card-g-B1')).toBeOnTheScreen();
+    expect(await screen.findByTestId('grn-item-lines-g-B1')).toBeOnTheScreen();
   });
 
   it('G3: the feature off: no switch, the GRN list as today, and Find goods never asked', async () => {
@@ -293,7 +293,7 @@ describe('S1: arriving', () => {
     expect(intro).toHaveTextContent('Type any part of a mark, rack, item, customer or GRN number.', { exact: false });
     expect(rowsOnScreen()).toEqual([]);
     expect(screen.queryByTestId('find-goods-count')).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('grn-card-g-B1')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-item-lines-g-B1')).not.toBeOnTheScreen();
   });
 
   it('Gujarati: the switch, placeholder and intro word for word', async () => {
@@ -655,7 +655,7 @@ describe('S8: sign-out and facility switch', () => {
     await engine.stopPhoneCopy();
     await loadCopy();
     await render(<Tab />);
-    expect(await screen.findByTestId('grn-card-g-B1')).toBeOnTheScreen();
+    expect(await screen.findByTestId('grn-item-lines-g-B1')).toBeOnTheScreen();
     expect(screen.queryByTestId('find-goods-search')).not.toBeOnTheScreen();
     await userEvent.press(screen.getByTestId('grn-view-switch-find-goods'));
     expect(await screen.findByTestId('find-goods-search')).toHaveProp('value', '');

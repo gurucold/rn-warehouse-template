@@ -27,6 +27,7 @@ import type { CopyReader } from '@/features/phone-copy/readRoute';
 import { readItemSearch } from '@/features/phone-copy/reads/pickers';
 import { readActiveItems, readItem, readItemList } from '@/features/phone-copy/reads/items';
 import { readGrnEditForm } from '@/features/phone-copy/reads/grnEditForm';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 type TrackWeightFormData = ItemFormData & { track_weight?: boolean };
 type TrackWeightGrnItemData = GRNItemData & { track_weight?: boolean };
@@ -121,7 +122,7 @@ jest.mock('@/features/grn/services/imageUploadService', () => ({
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: () => null,
+  FilteredListHeader: require('@/tests/helpers/grnCards').HeaderStepButton,
   filteredEmptyProps: () => ({}),
 }));
 jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn(), printFailureMessage: jest.fn() }));
@@ -527,6 +528,7 @@ describe('WH-605: GRN List collapsed card (GRNListFiori.tsx)', () => {
     } as never);
 
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-grn-egg-only');
 
     expect(screen.queryByText(/\b0\s*kg\b/i)).not.toBeOnTheScreen();

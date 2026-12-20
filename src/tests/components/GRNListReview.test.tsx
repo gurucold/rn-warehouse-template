@@ -106,8 +106,20 @@ const answer = (items: Line[], more = false, unit: 'line' | 'receipt' = 'receipt
 });
 const failure = { success: false, message: 'Network unavailable', data: null };
 
+/**
+ * The list starts at one line per item (WH-673, section 24). The cards these cases are about are two taps away
+ * (lines with details, then cards open); closed here by hand, as a person closes them.
+ */
 async function renderList() {
   await render(grnListElement());
+  await showCards();
+  for (const node of screen.queryAllByTestId(/^grn-card-toggle-/)) {
+    if (node.props.accessibilityState.expanded) await press(node);
+  }
+}
+async function showCards() {
+  await act(async () => header().props.expand.onToggle());
+  await act(async () => header().props.expand.onToggle());
 }
 
 beforeEach(() => {
@@ -189,9 +201,9 @@ describe('actions by role', () => {
     mockPermissions = { canCreate: false, canUpdate: false, role: 'customer' };
     mockState = { ...mockState, auth: { userProfile: { ...mockState.auth.userProfile, role: 'customer' } } };
     jest.mocked(getAssignedCustomerGRNItems).mockResolvedValue(answer(receipt(1)) as never);
-    await renderList();
+    await render(grnListElement());
 
-    // A customer account starts at one line per item (WH-650): nothing to swipe and no Print or Edit there either.
+    // The list starts at one line per item (WH-650, WH-673): nothing to swipe and no Print or Edit there either.
     present('grn-item-lines-g1');
     absent('grn-card-g1');
     expect(swipeableCount()).toBe(0);
@@ -489,9 +501,9 @@ describe('a filter on lines (code review 2026-10-18, R1-02)', () => {
   it('a customer, date or GRN number filter keeps whole GRNs and adds no note', async () => {
     mockFilters = { ...mockFilters, request: { ...mockFilters.request, p_filters: { customer_ids: ['customer-fictional-1'], gr_no_from: 'RV1' } } };
     jest.mocked(getAllGRNItems).mockResolvedValue(answer(receipt(1, 3)) as never);
-    await renderList();
+    await render(grnListElement());
 
-    // With a customer in the filter the list starts at one line per item (WH-650): every line, and no note.
+    // The list starts at one line per item (WH-650, WH-673): every line, and no note.
     expect([0, 1, 2].map((n) => screen.queryByTestId(`grn-item-line-g1-line-${n}`) !== null)).toEqual([true, true, true]);
     absent('grn-item-lines-filtered-note');
     // Its third step is the cards, open; closed by hand they read as before.
@@ -524,9 +536,10 @@ describe('open cards', () => {
   it('Expand all opens every card, also those loaded later; one can then be closed on its own', async () => {
     jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer([...receipt(1), ...receipt(2)], true) as never);
     jest.mocked(getAllGRNItems).mockResolvedValueOnce(answer(receipt(3)) as never);
-    await renderList();
+    await render(grnListElement());
 
-    await act(async () => header().props.expand.onToggle());
+    // Step 3 (two taps) is what "Expand all" was: every card open.
+    await showCards();
     expect(header().props.expand.expanded).toBe(true);
     await endReached();
     expect([1, 2, 3].map((n) => isOpen(n))).toEqual([true, true, true]);
@@ -693,6 +706,7 @@ describe('WH-499: GRN status pill, unified Show/Hide items footer, and Reduce Mo
     mockReduceMotion = false;
     await screen.unmount();
     await renderList();
+    configureSpy.mockClear(); // closing the card to get there animates too
     await press(toggle(1));
     expect(configureSpy).toHaveBeenCalledTimes(1);
   });

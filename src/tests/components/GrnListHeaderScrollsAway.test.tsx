@@ -10,6 +10,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import GRNListFiori from '@/components/GRNListFiori';
 import { getGRNListPage } from '@/services/grn-service';
 import { space, touchTarget as D } from '@/theme/tokens';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 const mockState = { listFilters: { lists: {} }, theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', name: 'Asha Fictional', role: 'admin' } } };
 jest.mock('@/store/hooks', () => ({
@@ -28,13 +29,15 @@ jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   // As the real header: the title row, then the rows that fold, told whether the search field has the cursor.
-  FilteredListHeader: ({ scrollAway }: { scrollAway: import('@/features/filters/useHeaderScrollAway').HeaderScrollAway }) => {
+  FilteredListHeader: ({ scrollAway, expand }: { scrollAway: import('@/features/filters/useHeaderScrollAway').HeaderScrollAway; expand?: import('@/tests/helpers/grnCards').StepExpand }) => {
     const { Text, View } = require('react-native');
+    const { HeaderStepButton } = require('@/tests/helpers/grnCards');
     const { ScrollAwayRows } = require('@/features/filters/components/ScrollAwayHeader');
     return (
       <>
         <View onLayout={scrollAway.onTitleLayout}>
           <Text>GRN list title</Text>
+          <HeaderStepButton expand={expand} />
         </View>
         <ScrollAwayRows scrollAway={scrollAway}>
           <Text>GRN list header</Text>
@@ -73,6 +76,7 @@ const open = async () => {
     data: { items: [row('g-1')], pagination: { total: 1, limit: 20, offset: 0, unit: 'receipt', has_more: false } },
   } as never);
   await render(<GRNListFiori />);
+  await showClosedGrnCards();
   await screen.findByTestId('grn-card-g-1');
 };
 

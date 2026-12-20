@@ -1426,14 +1426,14 @@ describe("the customer's name on a band (design section 19)", () => {
     ['light', 'orange'],
     ['dark', 'orange'],
     ['light', 'sample-teal'],
-  ] as const)('stands the name on the light brand colour, edge to edge, in semibold (%s, %s)', async (preference, brand) => {
+  ] as const)('stands the name on the group fill colour, edge to edge, in semibold (%s, %s)', async (preference, brand) => {
     mockTheme = { preference, brand };
     mockStore = makeStore();
     const tokens = getTokens(brand, preference);
     await draw();
 
     for (const id of ['d1', 'd2']) {
-      expect(styleOf(bandOf(id))).toMatchObject({ backgroundColor: tokens.brand.subtle, paddingHorizontal: space.md, paddingVertical: space.xs });
+      expect(styleOf(bandOf(id))).toMatchObject({ backgroundColor: tokens.table.groupFill, paddingHorizontal: space.md, paddingVertical: space.xs });
       expect(styleOf(bandOf(id)).borderRadius).toBeUndefined();
       expect(sideInsets(bandOf(id))).toEqual({ left: 0, right: 0 });
       expect(styleOf(nameNode(id))).toMatchObject({ ...typography.subhead, fontWeight: fontWeight.semibold, color: tokens.text.primary });
@@ -1455,7 +1455,7 @@ describe("the customer's name on a band (design section 19)", () => {
   it('is there for a customer account with several customers, and not for one with a single customer', async () => {
     signIn('customer', [ORCHARD, MILLS]);
     await draw();
-    expect(styleOf(bandOf('d1')).backgroundColor).toBe(getTokens('orange', 'light').brand.subtle);
+    expect(styleOf(bandOf('d1')).backgroundColor).toBe(getTokens('orange', 'light').table.groupFill);
     await screen.unmount();
 
     advanceSessionGeneration();
@@ -1491,7 +1491,7 @@ describe('the date of a dispatch when sorted by number (design section 20)', () 
     ] as const) {
       expect(textsIn(bandOf(id))).toEqual([name, date]);
       expect(dateNode(id)!.parent).toBe(bandOf(id));
-      expect(styleOf(bandOf(id))).toMatchObject({ flexDirection: 'row', backgroundColor: tokens.brand.subtle });
+      expect(styleOf(bandOf(id))).toMatchObject({ flexDirection: 'row', backgroundColor: tokens.table.groupFill });
       // The name takes the width the date leaves; the date is never cut.
       expect(styleOf(nameNode(id))).toMatchObject({ flex: 1, minWidth: 0 });
       expect(dateNode(id)!.props.numberOfLines).toBeUndefined();
@@ -1518,7 +1518,7 @@ describe('the date of a dispatch when sorted by number (design section 20)', () 
     expect(styleOf(date)).toMatchObject({ ...typography.footnote, color: tokens.text.secondary, paddingHorizontal: space.md, paddingTop: space.sm, fontVariant: ['tabular-nums'] });
     expect(styleOf(date).textAlign).toBeUndefined();
     expect(styleOf(date).backgroundColor).toBeUndefined();
-    expect(styleOf(date.parent!).backgroundColor).not.toBe(tokens.brand.subtle);
+    expect(styleOf(date.parent!).backgroundColor).not.toBe(tokens.table.groupFill);
   });
 
   it('comes before the first line of its dispatch', async () => {

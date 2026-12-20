@@ -307,7 +307,7 @@ describe('the lines of a customer account', () => {
     const date = screen.getByTestId('grn-item-lines-g1-date', hidden);
 
     expect(StyleSheet.flatten(name.props.style)).toMatchObject({ ...typography.subhead, fontWeight: fontWeight.semibold, color: tokens.text.primary, flex: 1, minWidth: 0 });
-    expect(StyleSheet.flatten(band.props.style)).toMatchObject({ backgroundColor: tokens.brand.subtle, paddingHorizontal: space.md, paddingVertical: space.xs, flexDirection: 'row' });
+    expect(StyleSheet.flatten(band.props.style)).toMatchObject({ backgroundColor: tokens.table.groupFill, paddingHorizontal: space.md, paddingVertical: space.xs, flexDirection: 'row' });
     expect(band.parent).toBe(screen.getByTestId('grn-item-lines-g1', hidden));
     expect(date.parent).toBe(band);
     expect(textsIn(band)).toEqual(['Fictional Orchard', '1 Oct 26']);
@@ -345,7 +345,7 @@ describe('the lines of a customer account', () => {
     await draw();
     const band = screen.getByTestId('grn-item-lines-customer-g1', hidden).parent!;
 
-    expect(StyleSheet.flatten(band.props.style).backgroundColor).toBe(getTokens('orange', 'light').brand.subtle);
+    expect(StyleSheet.flatten(band.props.style).backgroundColor).toBe(getTokens('orange', 'light').table.groupFill);
     expect(textsIn(band)).toEqual(['Fictional Orchard']);
     expect(band).toHaveProp('accessible', false);
     expect(screen.queryByTestId(/^grn-item-lines-g\d+-date$/, hidden)).not.toBeOnTheScreen();
@@ -371,20 +371,26 @@ describe('the lines of a customer account', () => {
 describe.each(['admin', 'supervisor', 'staff'])('a %s account', (role) => {
   beforeEach(() => signIn(role));
 
-  it('has the cards, unchanged, with no customer in the filter, also with a name in the search', async () => {
+  // WH-673, section 24: one line per item is the list's own view for every role.
+  it('has the lines, with every customer named, with no customer in the filter, also with a name in the search', async () => {
     mockSearch = 'Fictional Orchard';
     await draw();
 
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(screen.getByTestId('grn-item-lines-heading')).toBeOnTheScreen();
+    expect(screen.getByTestId('grn-item-lines-customer-g1', hidden)).toHaveTextContent('Fictional Orchard');
+    expect(screen.getByTestId('grn-item-lines-customer-g2', hidden)).toHaveTextContent('Fictional Mills');
+    expect(swipeables()).toBe(0);
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    await tapStep();
+    expect(look()).toEqual({ label: CARDS, icon: ['view-agenda-outline'], expanded: true });
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    await tapStep();
+    expect(look()).toEqual({ label: LINES, icon: ['view-list-outline'], expanded: true });
     expect(view()).toEqual({ lines: 0, cards: 2 });
+    expect(openCards(1, 2)).toEqual([true, true]);
     expect(screen.queryByTestId('grn-item-lines-heading')).toBeNull();
     expect(swipeables()).toBe(2);
-    expect(look()).toEqual({ label: 'Expand all GRNs', icon: ['unfold-more-horizontal'], expanded: false });
-    await tapStep();
-    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: true });
-    expect(openCards(1, 2)).toEqual([true, true]);
-    await tapStep();
-    expect(look()).toEqual({ label: 'Collapse all GRNs', icon: ['unfold-less-horizontal'], expanded: true });
-    expect(view()).toEqual({ lines: 0, cards: 2 });
   });
 
   it('has the lines with a customer in the filter, without the name for one and with it for two', async () => {
@@ -490,26 +496,40 @@ describe('the toggle in the one-line view', () => {
 describe('the Customer filter set, changed and taken off', () => {
   beforeEach(() => signIn('staff'));
 
-  it.each([[0], [1], [2]])('starts at one line per item when chosen at card step %s, and goes back to closed cards when taken off', async (taps) => {
+  // WH-673, section 24.2: the step stays when a customer is chosen, changed or taken out.
+  /** What is drawn at each step: lines, lines with their details, or open cards. */
+  const expectStep = (taps: number) => {
+    if (taps === 2) {
+      expect(view()).toEqual({ lines: 0, cards: 2 });
+      expect(openCards(1, 2)).toEqual([true, true]);
+    } else {
+      expect(view()).toEqual({ lines: 2, cards: 0 });
+      expect(lineDetails('a', 'b', 'c')).toEqual([taps === 1, taps === 1, taps === 1]);
+    }
+  };
+
+  it.each([
+    [0, DETAILS],
+    [1, CARDS],
+    [2, LINES],
+  ])('stays at step %s when a customer is chosen and taken out', async (taps, name) => {
     await draw();
     for (let tap = 0; tap < taps; tap++) await tapStep();
 
     await setCustomers('customer-fictional-1');
-    expect(view()).toEqual({ lines: 2, cards: 0 });
-    expect(label()).toBe(DETAILS);
-    expect(lineDetails('a', 'b', 'c')).toEqual([false, false, false]);
+    expect(label()).toBe(name);
+    expectStep(taps);
 
     await setCustomers();
-    expect(view()).toEqual({ lines: 0, cards: 2 });
-    expect(label()).toBe('Expand all GRNs');
-    expect(openCards(1, 2)).toEqual([false, false]);
+    expect(label()).toBe(name);
+    expectStep(taps);
   });
 
   it.each([
     [0, DETAILS],
     [1, CARDS],
     [2, LINES],
-  ])('keeps step %s when the customer or the sort changes, and starts again after it is taken off', async (taps, name) => {
+  ])('keeps step %s when the customer or the sort changes, also after it is taken off', async (taps, name) => {
     filterBy('customer-fictional-1');
     await draw();
     for (let tap = 0; tap < taps; tap++) await tapStep();
@@ -521,10 +541,11 @@ describe('the Customer filter set, changed and taken off', () => {
     expect(label()).toBe(name);
 
     await setCustomers();
-    expect(view()).toEqual({ lines: 0, cards: 2 });
-    expect(openCards(1, 2)).toEqual([false, false]);
+    expect(label()).toBe(name);
+    expectStep(taps);
     await setCustomers('customer-fictional-1');
-    expect(label()).toBe(DETAILS);
+    expect(label()).toBe(name);
+    expectStep(taps);
   });
 
   it('changes the rows with the filter\'s answer, not before it', async () => {
@@ -532,10 +553,13 @@ describe('the Customer filter set, changed and taken off', () => {
     let finish!: (value: unknown) => void;
     jest.mocked(getAllGRNItems).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }) as never);
     await setCustomers('customer-fictional-1');
-    expect(view()).toEqual({ lines: 0, cards: 2 });
-
-    await act(async () => { finish(answer(ROWS)); });
+    // The rows on screen still answer no customer: both names stay.
     expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(there(/^grn-item-lines-customer-/)).toBe(2);
+
+    await act(async () => { finish(answer([RICE, POTATO])); });
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(there(/^grn-item-lines-customer-/)).toBe(0);
   });
 });
 
@@ -768,10 +792,8 @@ describe('the smaller stock pill and the open item\'s details (WH-651)', () => {
   ])('leaves the GRN card\'s pill at 17/22 with 8 at the sides: %s', async (_name, steps) => {
     if (!steps) mockFilters = byNumber();
     await draw();
-    if (steps) {
-      await tapStep();
-      await tapStep();
-    }
+    await tapStep();
+    await tapStep();
 
     const pill = within(screen.getByTestId('grn-card-stock-g1', hidden)).getByText('9,999', hidden).parent as Host;
     expect(styleOf(pill)).toMatchObject({ paddingHorizontal: 8, paddingVertical: 2 });

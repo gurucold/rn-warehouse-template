@@ -389,8 +389,8 @@ describe('WH-561: the GRN list\'s quiet re-read keeps the scope of the load it r
       return feedRpc(name, args);
     };
     await render(<Tab />);
-    // A customer account sees one line per item (WH-650), staff the cards.
-    await screen.findByTestId(role === 'customer' ? 'grn-item-lines-g-B1' : 'grn-card-g-B1');
+    // Every role sees one line per item (WH-673).
+    await screen.findByTestId('grn-item-lines-g-B1');
     await wait(50);
     names.length = 0;
   }
