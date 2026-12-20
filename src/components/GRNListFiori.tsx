@@ -10,7 +10,7 @@
  */
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo } from 'react';
-import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
   type FlattenedItem,
@@ -60,6 +60,7 @@ import {
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { ListSkeleton } from '@/components/skeletons';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
+import { HeldDayHeading, useHeldDayTrack } from '@/components/lists/HeldDayHeading';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
@@ -189,6 +190,8 @@ const showsLines = (open: OpenState) => open.view === 'lines' && open.step !== '
 const allDetailsOpen = (open: OpenState) => (open.view === 'lines' ? open.step === 'lineDetails' : open.step === 'details');
 /** What a closed card is given for its open lines, so a line opening draws only the open cards again. */
 const NO_LINES: ReadonlySet<string> = new Set();
+/** No day heading is held. */
+const NO_DAYS: readonly number[] = [];
 
 /** Where a search matched inside a collapsed card: item, package or rack names. */
 function hiddenMatches(group: GRNGroupData, words: string[]): string[] {
@@ -1563,6 +1566,18 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     return flattenSections(sections, (group) => `${group.grnId}_${group.grNo}`);
   }, [dataItems, sortedByNumber]);
 
+  // The one-line view sorted by date holds the heading of the day at the top under the header (WH-673, section 23);
+  // not the cards, and sorted by number there are no headings.
+  const dayIndices = useMemo((): readonly number[] => {
+    if (!linesShown || sortedByNumber) return NO_DAYS;
+    const indices: number[] = [];
+    flattenedData.forEach((item, index) => {
+      if (item.type === 'header') indices.push(index);
+    });
+    return indices;
+  }, [flattenedData, linesShown, sortedByNumber]);
+  const dayTrack = useHeldDayTrack(listRef, dayIndices);
+
   const handleRetry = useCallback(() => {
     setLoadError(false);
     void fetchGRNItems();
@@ -1588,20 +1603,24 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     [linesShown]
   );
 
+  // A day's heading, in the list and held under the header (WH-673). While more pages remain the count is a lower
+  // bound ("20+"), never the day's size.
+  const renderDayHeading = useCallback(
+    (title: string, count: number) => (
+      <SectionHeader
+        title={title}
+        count={count}
+        countText={hasMore ? translate('lists.section.countMore', { count: formatNumber(count) }) : formatNumber(count)}
+        countLabel={hasMore ? translate('lists.section.moreThanGrns', { count: formatNumber(count) }) : formatCount(count, 'GRN')}
+        style={styles.sectionHeader}
+      />
+    ),
+    [hasMore, styles]
+  );
+
   // Render functions
   const renderItem = useCallback(({ item }: { item: FlattenedItem<GRNGroupData> }) => {
-    if (item.type === 'header') {
-      // While more pages remain the count is a lower bound ("20+"), never the day's size.
-      return (
-        <SectionHeader
-          title={item.title}
-          count={item.count}
-          countText={hasMore ? translate('lists.section.countMore', { count: formatNumber(item.count) }) : formatNumber(item.count)}
-          countLabel={hasMore ? translate('lists.section.moreThanGrns', { count: formatNumber(item.count) }) : formatCount(item.count, 'GRN')}
-          style={styles.sectionHeader}
-        />
-      );
-    }
+    if (item.type === 'header') return renderDayHeading(item.title, item.count);
 
     if (linesShown) {
       return (
@@ -1640,7 +1659,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         />
       </View>
     );
-  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames, sortedByNumber]);
+  }, [renderDayHeading, handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames, sortedByNumber]);
 
   const renderFooter = useCallback(() => {
     if (loadMoreFailed && !loadingMore) {
@@ -1704,6 +1723,28 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const reloading = loading && !refreshing && (data !== null || searchPending);
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
+  const { onScroll: scrollAwayOnScroll } = scrollAway;
+  const { onScroll: dayTrackOnScroll, measure: measureDays } = dayTrack;
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollAwayOnScroll(event);
+      dayTrackOnScroll(event);
+    },
+    [scrollAwayOnScroll, dayTrackOnScroll]
+  );
+  const handleLayoutCommitted = useCallback(() => {
+    showSettledRows();
+    measureDays();
+  }, [showSettledRows, measureDays]);
+  // The held day heading goes with the rows: not while they are covered (WH-673, section 21, point 7).
+  const rowsCovered = searchPending || settling === 'covered';
+  const renderHeldDay = useCallback(
+    (day: number) => {
+      const item = flattenedData[dayIndices[day] ?? -1];
+      return item?.type === 'header' ? renderDayHeading(item.title, item.count) : null;
+    },
+    [flattenedData, dayIndices, renderDayHeading]
+  );
 
   // The expand button's step: in the one-line view, its icon and label are what the next tap shows (WH-650).
   const expandLook =
@@ -1781,9 +1822,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           // the rows in view where they are.
           maintainVisibleContentPosition={{ disabled: !anchored }}
           {...quiet.scrollHandlers}
-          onScroll={scrollAway.onScroll}
+          onScroll={handleScroll}
           renderItem={renderItem}
-          onCommitLayoutEffect={showSettledRows}
+          onCommitLayoutEffect={handleLayoutCommitted}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
           getItemType={itemTypeOf}
           extraData={listExtraData}
@@ -1805,6 +1846,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           showsVerticalScrollIndicator={false}
         />
+        {dayIndices.length > 0 && !rowsCovered ? <HeldDayHeading track={dayTrack} scrollAway={scrollAway} renderHeading={renderHeldDay} /> : null}
       </View>
     );
   } else if (showsLoadError) {

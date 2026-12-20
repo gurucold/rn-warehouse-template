@@ -1,6 +1,6 @@
 /**
- * The day heading held under the header of a list sorted by date (WH-673, the Dispatches list's one-line view; design
- * product/design/dispatch-list-one-line.md section 21).
+ * The day heading held under the header of a list sorted by date (WH-673, the one-line view of the Dispatches and GRN
+ * lists; design product/design/dispatch-list-one-line.md sections 21 and 23).
  *
  * The heading of the day whose lines are at the top stays directly under the header that lies over the list (title row,
  * the rows that fold, the strips and the column headings), and moves with it while it folds or comes back. The next
