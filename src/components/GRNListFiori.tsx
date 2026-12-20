@@ -1169,7 +1169,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const [answeredRequest, setAnsweredRequest] = useState<string | null>(null);
   /** The request that was answered when a name was tapped: until the tap is answered or taken back, that is a search too. */
   const [tappedFrom, setTappedFrom] = useState<string | null>(null);
-  // A tap on a name puts it in its filter, in place of what that filter held, and takes out the typed words it answered.
+  // A tap on a name adds it to its filter and takes out the typed words it answered.
   const { take: takeSearchText } = suggestions.binding;
   const pickName = useCallback(
     (name: GrnSearchName, text: string) => {
@@ -1393,7 +1393,10 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
             smartAnswer = { requestKey, correction };
           }
         } else if (correction.outcome === 'several') {
-          smartAnswer = { requestKey, similar: correction.names };
+          // A name already in its filter is not offered (design 2.6).
+          const { customer_ids: customers, item_ids: items } = request.p_filters ?? {};
+          const similar = correction.names.filter(name => !(name.kind === 'customer' ? customers : items)?.includes(name.id));
+          smartAnswer = { requestKey, similar };
         }
       }
 

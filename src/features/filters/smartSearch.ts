@@ -48,13 +48,16 @@ export function withoutTypedWords(search: string, replaces: readonly string[]): 
 }
 
 /**
- * The list's filters after a tap on a name: the name in its filter, in place of what that filter held, and the words it
- * answered out of the search. Other filters stay; the sort is not part of the values.
+ * The list's filters after a tap on a name: the name added at the end of its filter, never twice (WH-663), and the
+ * words it answered out of the search. Other filters stay; the sort is not part of the values.
  */
 export function valuesWithName(values: FilterValues, search: string, name: GrnSearchName): FilterValues {
+  const key = nameFilterKey(name);
+  const held = values[key];
+  const chosen = Array.isArray(held) ? held : [];
   return {
     ...values,
-    [nameFilterKey(name)]: [pickedName(name)],
+    [key]: chosen.some(option => option.id === name.id) ? chosen : [...chosen, pickedName(name)],
     [SEARCH_KEY]: withoutTypedWords(search, name.replaces),
     [SEARCH_LITERAL_KEY]: undefined,
   };
