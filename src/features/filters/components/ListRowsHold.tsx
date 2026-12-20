@@ -1,5 +1,5 @@
 /**
- * The area of a list's rows while they are not the answer to what the search field and the filters say (WH-652,
+ * The area of a list's rows while they are not the answer to what the search field and the filters say (WH-652, WH-671,
  * design product/design/smart-search-grn-list.md section 2.3). While a text is typed or its search loads, an empty
  * area covers them; they stay mounted underneath, at their scroll place. A filter or sort changed with no text only
  * greys them.
@@ -11,14 +11,16 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Animated, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { t as translate } from '@/i18n';
 import { layout, motion, space, typography, type ThemeTokens } from '@/theme/tokens';
+import { smartSearchText, type SmartSearchList } from '../smartSearch';
 import type { SearchSuggestionsChannel } from './SmartSearchNames';
 
 /** A search answered sooner than this shows no placeholder rows. */
 const PLACEHOLDER_AFTER_MS = 1000;
 
 export interface ListRowsHoldProps {
+  /** The list whose rows these are: the hint names it. */
+  list: SmartSearchList;
   channel: SearchSuggestionsChannel;
   /** The rows answer an earlier filter or sort than the one now asked for, with no search text. */
   greyed: boolean;
@@ -37,7 +39,7 @@ const makeStyles = (t: ThemeTokens) => ({
   hint: { ...typography.subhead, color: t.text.secondary, paddingHorizontal: layout.marginCompact, paddingTop: space.lg },
 });
 
-export function ListRowsHold({ channel, greyed, pendingSearch, placeholder, top, children }: ListRowsHoldProps) {
+export function ListRowsHold({ list, channel, greyed, pendingSearch, placeholder, top, children }: ListRowsHoldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const reduceMotion = useReducedMotion();
@@ -82,7 +84,7 @@ export function ListRowsHold({ channel, greyed, pendingSearch, placeholder, top,
       {covered ? (
         // A tap puts the keyboard away, which enters the search.
         <Pressable style={[styles.cover, { top }]} onPress={() => Keyboard.dismiss()} accessible={false} testID="list-rows-cover">
-          {hintDue ? <Text style={styles.hint}>{translate('filters.search.smart.pressSearch')}</Text> : null}
+          {hintDue ? <Text style={styles.hint}>{smartSearchText(list, 'pressSearch')}</Text> : null}
           {late ? <View style={StyleSheet.absoluteFill}>{placeholder}</View> : null}
         </Pressable>
       ) : null}

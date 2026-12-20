@@ -22,8 +22,10 @@ export const filters = {
     // Says what it finds; it must fit the field on one line (docs/I18N.md).
     grn: { title: 'Filter GRNs', search: 'GRN no., customer or item' },
     grnActivity: { search: 'GRN no., customer or item' },
-    dispatch: { title: 'Filter dispatches', search: 'Search dispatches' },
+    dispatch: { title: 'Filter dispatches', search: 'Dispatch no., customer or item' },
+    dispatchActivity: { search: 'Search dispatches' },
     invoice: { title: 'Filter invoices', search: 'Search invoices' },
+    invoiceHistory: { search: 'Search invoices' },
     order: { title: 'Filter orders', search: 'Search orders' },
     queue: { title: 'Filter the queue', search: 'Search the queue' },
     price: { title: 'Filter prices' },
@@ -152,6 +154,12 @@ export const filters = {
       namesToChoose: { one: '1 name to choose', other: '{{count}} names to choose from' },
       nameHint: 'Shows the GRNs of this name',
       pressSearch: 'Press Search on the keyboard to find GRNs.',
+      /** The same on Dispatches (WH-671, design smart-search-dispatches-invoices.md). */
+      dispatch: {
+        similarAnnounced: 'No dispatches match "{{search}}". {{count}} similar names.',
+        nameHint: 'Shows the dispatches of this name',
+        pressSearch: 'Press Search on the keyboard to find dispatches.',
+      },
     },
   },
   sheet: {

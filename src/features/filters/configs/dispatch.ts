@@ -11,12 +11,13 @@ import {
   getDispatchListWithItems,
   type GetDispatchListWithItemsParams,
 } from '@/services/dispatch-service';
+import { searchService } from '@/services/search-service';
 import { t } from '@/i18n';
 import { resolveDateRange } from '../datePresets';
 import { currentSort, readSearch } from '../filterModel';
 import { customerSource, itemSource } from '../pickerSources';
 import type { DateRangeValue, FilterListConfig, NumberRangeValue, TextRangeValue } from '../types';
-import { customerFilterVisible, documentRange, endOfDay, ids, startOfDay } from './shared';
+import { customerFilterVisible, documentRange, endOfDay, ids, startOfDay, withCorrectedSearch } from './shared';
 
 export interface DispatchListRequest {
   p_sort_by: 'dispatch_date' | 'disp_no';
@@ -29,7 +30,9 @@ export const DISPATCH_FILTERS: FilterListConfig<DispatchListRequest> = {
   // Labels are getters so they follow the app's language (see FieldBase in ../types).
   get title() { return t('filters.list.dispatch.title'); },
   noun: ['dispatch', 'dispatches'],
-  search: { get placeholder() { return t('filters.list.dispatch.search'); }, dates: true, range: 'document', dateField: 'date', rangeField: 'numberRange' },
+  // Dispatch number, customer, vehicle, item, package mark and rack; a typed date is ordinary text, dates only through the
+  // Date filter (WH-671).
+  search: { get placeholder() { return t('filters.list.dispatch.search'); }, dates: false, range: 'document', rangeField: 'numberRange' },
   sort: {
     options: [
       { field: 'dispatch_date', get label() { return t('common.date'); }, kind: 'date' },
@@ -90,10 +93,18 @@ export const DISPATCH_FILTERS: FilterListConfig<DispatchListRequest> = {
   },
 
   async fetchCount(request, ctx) {
-    const response = ctx.isWarehouseRole
-      ? await getDispatchListWithItems({ ...request, p_limit: 1, offset: 0, p_include_items: false })
-      : await getAssignedCustomerDispatchList(ctx.assignedCustomers.map(customer => customer.id), { ...request, p_limit: 1, offset: 0 });
-    if (!response.success) throw new Error(response.message || 'Count failed');
-    return response.data.pagination.total_count;
+    const count = async (asked: DispatchListRequest): Promise<number> => {
+      const response = ctx.isWarehouseRole
+        ? await getDispatchListWithItems({ ...asked, p_limit: 1, offset: 0, p_include_items: false })
+        : await getAssignedCustomerDispatchList(ctx.assignedCustomers.map(customer => customer.id), { ...asked, p_limit: 1, offset: 0 });
+      if (!response.success) throw new Error(response.message || 'Count failed');
+      return response.data.pagination.total_count;
+    };
+    const exact = await count(request);
+    // Nothing found: the count is that of the one clear match, as the list shows it (WH-671, as on the GRN list).
+    const search = request.p_filters?.search;
+    if (exact > 0 || typeof search !== 'string' || search === '') return exact;
+    const correction = await searchService.correctGrnSearch(search);
+    return correction.outcome === 'one' ? count(withCorrectedSearch(request, correction.correctedSearch)) : exact;
   },
 };

@@ -11,7 +11,7 @@ import { t } from '@/i18n';
 import { resolveDateRange } from '../datePresets';
 import { currentSort, readSearch } from '../filterModel';
 import { customerSource, itemSource } from '../pickerSources';
-import { customerFilterVisible, documentRange, endOfDay, ids, startOfDay } from './shared';
+import { customerFilterVisible, documentRange, endOfDay, ids, startOfDay, withCorrectedSearch } from './shared';
 import type {
   DateRangeValue,
   FilterListConfig,
@@ -41,9 +41,7 @@ export function grnLinesHidden(request: Pick<GrnListRequest, 'p_filters'>): bool
 }
 
 /** The same request with the search the server corrected it to (WH-652): paging, refresh and the count use it. */
-export function withCorrectedSearch<T extends Pick<GRNListParams, 'p_filters'>>(request: T, correctedSearch: string): T {
-  return { ...request, p_filters: { ...request.p_filters, search: correctedSearch } };
-}
+export { withCorrectedSearch };
 
 export const GRN_FILTERS: FilterListConfig<GrnListRequest> = {
   listKey: 'grn-list',

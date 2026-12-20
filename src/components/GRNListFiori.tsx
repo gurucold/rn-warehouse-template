@@ -10,7 +10,7 @@
  */
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo } from 'react';
-import { AccessibilityInfo, View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
   type FlattenedItem,
@@ -91,15 +91,12 @@ import type { IconName } from '@/types/icon.types';
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
 import { grnLinesHidden, withCorrectedSearch, type GrnListRequest } from '@/features/filters/configs/grn';
-import { ids } from '@/features/filters/configs/shared';
-import { nameFilterKey, valuesWithName, withoutTypedWords } from '@/features/filters/smartSearch';
-import { SearchSuggestions, SimilarNamesBlock, useSearchSuggestionsChannel } from '@/features/filters/components/SmartSearchNames';
+import { SearchSuggestions, SimilarNamesBlock } from '@/features/filters/components/SmartSearchNames';
 import { ListRowsHold } from '@/features/filters/components/ListRowsHold';
-import { searchService, type GrnLookupTiming, type GrnSearchCorrection, type GrnSearchName } from '@/services/search-service';
+import { answerWithCorrection, useSearchCover, useSmartSearch, type SmartAnswer } from '@/features/filters/useSmartSearch';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
-import type { RevealPill } from '@/features/filters/components/FilterBar';
 import {
   FIRST_ITEM_LINES_STEP,
   ITEM_LINES_STEPS,
@@ -125,16 +122,12 @@ import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { markerText, onceSentLabel, UnsentFootnote, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 const logger = createLogger('GRNListFiori');
-/** A digit in any script the server reads: such a search is asked for its correction only after the exact search. */
-const HAS_DIGIT = /\p{Nd}/u;
 
 /** From this font scale a card's stock column moves under its main text (WH-495). */
 const STACK_FONT_SCALE = 1.5;
 /** Receipts on the first page and on each later one. A facility that pages lines gets 20, then 80 lines. */
 const PAGE_SIZE = 20;
 const LINE_PAGE_SIZE = 80;
-/** The longest the rows of a newly chosen name are held back while the list places them (WH-662, design 2.5). */
-const SETTLE_LIMIT_MS = 100;
 /** The records of the phone copy the list's rows are made of (WH-299). */
 const LIST_KINDS: ReadonlySet<EntityName> = new Set<EntityName>(['goodsreceived', 'goodsreceived_trl', 'grn_lock']);
 /** When the rows of an answer were true: the phone copy's own time, or now for the server's. */
@@ -1068,16 +1061,6 @@ const ITEM_LINES_SKELETON_ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 // ============================================================================
 // MAIN COMPONENT
 // ============================================================================
-/**
- * What the smart search added to the rows on screen (WH-652): the one clear match the list shows in place of an empty
- * exact answer, or the close names offered instead of "no match". Kept with the request it answered.
- */
-interface SmartAnswer {
-  requestKey: string;
-  correction?: Extract<GrnSearchCorrection, { outcome: 'one' }>;
-  similar?: GrnSearchName[];
-}
-
 /** An exact answer with no GRNs from the server or the phone copy: the moment to look for close names (WH-652). */
 const exactAnswerEmpty = (result: GRNListResponse): boolean =>
   result.success && !result.fromCache && !result.copyRestart && !result.invoiceFilterWaiting && (result.data?.items.length ?? 0) === 0;
@@ -1136,9 +1119,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const { request, sort } = filters;
   const sortedByNumber = sort?.field === 'gr_no';
   const linesHidden = useMemo(() => grnLinesHidden(request), [request]);
-  // The smart search's part in the rows on screen (WH-652); `shownSmart` is the same for loading more and re-reads.
-  const [smart, setSmart] = useState<SmartAnswer | null>(null);
-  const shownSmart = useRef<SmartAnswer | null>(null);
+  // The smart search (WH-652): names while typing, a tapped name, one clear match or close names; shared with Dispatches.
+  const smartSearch = useSmartSearch(filters, { isOffline });
+  const { suggestions, loadLocalNames, loadNames, pickName, revealPill, smart, shownSmart, showSmartAnswer, correctionLine, setAnsweredRequest } = smartSearch;
   const correctedSearch = smart?.correction?.correctedSearch;
 
   // A corrected search is bold as the server sent it ("hari Potatoes").
@@ -1146,53 +1129,6 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     () => searchWords(correctedSearch ?? readSearch(GRN_FILTERS, filters.values).text),
     [filters.values, correctedSearch]
   );
-  // The filters as they are, for the names asked and the one tapped.
-  const { values: filterValues, apply: applyListValues } = filters;
-  // Names while typing (design 2.1, 2.4): the phone copy's at once, else the server's, for every role; a name already in
-  // its filter is not offered. What is typed goes to the dropdown alone: a letter does not draw this screen again. The
-  // connection is the one this screen follows, not asked of the phone at every letter.
-  const loadLocalNames = useCallback(
-    (text: string) =>
-      searchService.suggestGrnNamesFromCopy(text, { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) }),
-    [filterValues]
-  );
-  const loadNames = useCallback(
-    (text: string, timing: GrnLookupTiming) =>
-      searchService.suggestGrnNames(
-        text,
-        { customerIds: ids(filterValues.customers), itemIds: ids(filterValues.items) },
-        { offline: isOffline, timing }
-      ),
-    [filterValues, isOffline]
-  );
-  const suggestions = useSearchSuggestionsChannel();
-  /** The request the rows on screen (or the state in their place) answer, for the draw (WH-652, 2.3). */
-  const [answeredRequest, setAnsweredRequest] = useState<string | null>(null);
-  /** The request that was answered when a name was tapped: until the tap is answered or taken back, that is a search too. */
-  const [tappedFrom, setTappedFrom] = useState<string | null>(null);
-  /** The name added last, whose pill the filter bar brings into view (WH-663). */
-  const [revealPill, setRevealPill] = useState<RevealPill | null>(null);
-  // A tap on a name adds it to its filter and takes out the typed words it answered.
-  const { take: takeSearchText } = suggestions.binding;
-  const pickName = useCallback(
-    (name: GrnSearchName, text: string) => {
-      setTappedFrom(answeredRequest);
-      setRevealPill({ field: nameFilterKey(name), id: name.id });
-      applyListValues(valuesWithName(filterValues, text, name));
-      takeSearchText(withoutTypedWords(text, name.replaces));
-    },
-    [answeredRequest, applyListValues, filterValues, takeSearchText]
-  );
-  // One clear match: a line above the list says what was typed and what is shown; spoken once, politely.
-  const correctionLine = smart?.correction
-    ? translate('filters.search.smart.showing', {
-        search: smart.correction.typed,
-        name: smart.correction.names.map(name => name.name).join(', '),
-      })
-    : null;
-  useEffect(() => {
-    if (correctionLine) AccessibilityInfo.announceForAccessibilityWithOptions(correctionLine, { queue: true });
-  }, [correctionLine]);
   // Offline the phone holds no invoices (WH-381, Design 2.10a): a warehouse role's Invoicing filter waits for the connection.
   const invoiceFilterWaits = useNeedsConnection() && !isCustomerAccount && request.p_filters?.invoiced !== undefined;
   const listRef = useRef<FlashListRef<FlattenedItem<GRNGroupData>>>(null);
@@ -1261,12 +1197,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       setData(null);
       setCurrentOffset(0);
       shownRequest.current = null;
-      shownSmart.current = null;
-      setSmart(null);
+      showSmartAnswer(null);
       setLoadError(true);
       setAnsweredRequest(requestKey);
     }
-  }, []);
+  }, [showSmartAnswer, setAnsweredRequest]);
 
   // Fetch a page. A newer request (the user kept typing, or changed a filter)
   // replaces an older one: late answers to old questions are dropped.
@@ -1371,38 +1306,22 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       // More rows of a corrected search come from the corrected search; a new first page asks the exact search first.
       const params = withReceiptPages({ ...(append ? shownSearchOf(shownSmart.current, request) : request), p_limit: limit, p_offset: offset });
       const scope = isCustomerAccount ? assignedCustomerIds : null;
-      const searched = append ? undefined : request.p_filters?.search;
-      // A search with no digit asks for its correction beside the exact search, not after it; the correction is used
-      // only when the exact search finds nothing. A search with a digit asks only then (WH-652).
-      const startedAt = Date.now();
-      const correctionBeside = searched && !HAS_DIGIT.test(searched) ? searchService.correctGrnSearch(searched) : null;
-      let result = await getGRNListPage(params, scope);
-      if (requestId !== latestRequest.current) return;
-      const exactMs = Date.now() - startedAt;
-
-      // The exact search found nothing: the server looks for close names (WH-652). One clear match shows its GRNs;
-      // several are offered to tap; none, a failure or no GRNs of the match is today's "no match". Loading stays on
-      // until this is known, so "no match" never flashes first.
-      let smartAnswer: SmartAnswer | null = null;
-      if (searched && exactAnswerEmpty(result)) {
-        const correction = await (correctionBeside ?? searchService.correctGrnSearch(searched));
-        if (requestId !== latestRequest.current) return;
-        // Development builds: durations and counts only, never the text.
-        if (__DEV__) logger.debug('search timing', { exactMs, correctionMs: Date.now() - startedAt, beside: correctionBeside !== null, outcome: correction.outcome });
-        if (correction.outcome === 'one') {
-          const corrected = await getGRNListPage(withCorrectedSearch(params, correction.correctedSearch), scope);
-          if (requestId !== latestRequest.current) return;
-          if (corrected.success && !corrected.fromCache && !corrected.copyRestart && !corrected.invoiceFilterWaiting && (corrected.data?.items.length ?? 0) > 0) {
-            result = corrected;
-            smartAnswer = { requestKey, correction };
-          }
-        } else if (correction.outcome === 'several') {
-          // A name already in its filter is not offered (design 2.6).
-          const { customer_ids: customers, item_ids: items } = request.p_filters ?? {};
-          const similar = correction.names.filter(name => !(name.kind === 'customer' ? customers : items)?.includes(name.id));
-          smartAnswer = { requestKey, similar };
-        }
-      }
+      // The exact search, then close names when it found nothing (WH-652). One clear match shows its GRNs; several are
+      // offered to tap; none, a failure or no GRNs of the match is today's "no match". Loading stays on until this is
+      // known, so "no match" never flashes first. More rows of a corrected search come from the corrected search.
+      const answer = await answerWithCorrection({
+        searched: append ? undefined : request.p_filters?.search,
+        requestKey,
+        exact: () => getGRNListPage(params, scope),
+        foundNothing: exactAnswerEmpty,
+        corrected: correctedSearch => getGRNListPage(withCorrectedSearch(params, correctedSearch), scope),
+        hasRows: corrected =>
+          corrected.success && !corrected.fromCache && !corrected.copyRestart && !corrected.invoiceFilterWaiting && (corrected.data?.items.length ?? 0) > 0,
+        chosen: { customers: request.p_filters?.customer_ids, items: request.p_filters?.item_ids },
+        current: () => requestId === latestRequest.current,
+      });
+      if (!answer) return;
+      const { result, smartAnswer } = answer;
 
       // The next page would come from somewhere else than the first (phone copy or server): drop the pages and ask
       // for the first again, with no error (WH-299, one source per screen).
@@ -1449,8 +1368,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           setCurrentOffset(prev => prev + advance);
         } else {
           setData(result.data);
-          shownSmart.current = smartAnswer;
-          setSmart(smartAnswer);
+          showSmartAnswer(smartAnswer);
           setAnsweredCustomers(request.p_filters?.customer_ids?.length ?? 0);
           setCurrentOffset(advance);
           setLoadError(false);
@@ -1488,7 +1406,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         setLoadingMore(false);
       }
     }
-  }, [assignedCustomerIds, request, isCustomerAccount, noLinkedCustomer, showLoadFailure, quiet]);
+  }, [assignedCustomerIds, request, isCustomerAccount, noLinkedCustomer, showLoadFailure, quiet, shownSmart, showSmartAnswer, setAnsweredRequest]);
   useLayoutEffect(() => {
     fetchGRNItemsRef.current = fetchGRNItems;
   });
@@ -1823,37 +1741,14 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // The rows answer an earlier search, filter or sort than the one now asked for (WH-652, 2.3). For a search (a text
   // in the field now or in the answer on screen, or a tapped name) they are not seen until the answer; a filter or
   // sort changed with no text only greys them.
-  const outdated = answeredRequest !== requestKey;
-  const hasSearchText = filters.search.trim() !== '';
-  const [answeredWithText, setAnsweredWithText] = useState(false);
-  // The rows of an answer for other customers or items stay covered, or greyed, until the list has placed them: one
-  // change (WH-662, design 2.5). Read before the two states below forget what the rows answered before.
-  const chosenNames = JSON.stringify([request.p_filters?.customer_ids ?? [], request.p_filters?.item_ids ?? []]);
-  const [answeredNames, setAnsweredNames] = useState<string | null>(null);
-  const [settling, setSettling] = useState<'covered' | 'greyed' | null>(null);
-  if (outdated) {
-    if (settling !== null) setSettling(null);
-  } else if (answeredNames !== chosenNames) {
-    setAnsweredNames(chosenNames);
-    // Not for the first answer, and not with no rows to place (no match, an error).
-    if (answeredNames !== null && showsRows) {
-      setSettling(hasSearchText || answeredWithText || tappedFrom !== null ? 'covered' : 'greyed');
-    }
-  }
-  // State that follows the answer, set while rendering.
-  if (!outdated && answeredWithText !== hasSearchText) setAnsweredWithText(hasSearchText);
-  // A tapped name is over once the rows answer what is asked: answered, or taken back before the answer.
-  if (!outdated && tappedFrom !== null) setTappedFrom(null);
-  const searchPending = outdated && answeredRequest !== null && (hasSearchText || answeredWithText || tappedFrom === answeredRequest);
+  const { outdated, searchPending, settling, showSettledRows } = useSearchCover(smartSearch, {
+    requestKey,
+    hasSearchText: filters.search.trim() !== '',
+    showsRows,
+    chosenNames: JSON.stringify([request.p_filters?.customer_ids ?? [], request.p_filters?.item_ids ?? []]),
+  });
   // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area.
   const reloading = loading && !refreshing && (data !== null || searchPending);
-  // The list says when it has placed its rows; if it does not, the limit shows them as they are.
-  const showSettledRows = useCallback(() => setSettling(null), []);
-  useLayoutEffect(() => {
-    if (settling === null) return undefined;
-    const timer = setTimeout(showSettledRows, SETTLE_LIMIT_MS);
-    return () => clearTimeout(timer);
-  }, [settling, showSettledRows]);
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
 
@@ -1965,7 +1860,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (smart?.similar && smart.similar.length > 0 && smart.requestKey === requestKey && filters.search.trim()) {
     // Several close names: offered to tap in place of the centred "no match" (WH-652).
     const search = filters.search.trim();
-    content = <SimilarNamesBlock search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
+    content = <SimilarNamesBlock list="grn" search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
   } else {
     content = (
       <ListEmptyState
@@ -2008,6 +1903,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
       {/* The rows are cleared while they are not the search result, greyed while a new filter or sort loads (WH-652). */}
       <ListRowsHold
+        list="grn"
         channel={suggestions}
         greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
         pendingSearch={searchPending || settling === 'covered' ? requestKey : null}
@@ -2023,7 +1919,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       )}
 
       {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
-      <SearchSuggestions channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
+      <SearchSuggestions list="grn" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
 
       {/* Print dialog */}
       <PrintRangeDialog

@@ -23,8 +23,10 @@ export const filters: Translation<typeof source> = {
     // Draft for the owner's wording review (GRN list review 2026-10-18).
     grn: { title: 'આવક પાવતી ફિલ્ટર કરો', search: 'આવક નં., વેપારી કે આઇટમ' },
     grnActivity: { search: 'આવક નં., વેપારી કે આઇટમ' },
-    dispatch: { title: 'જાવક ફિલ્ટર કરો', search: 'જાવક શોધો' },
+    dispatch: { title: 'જાવક ફિલ્ટર કરો', search: 'જાવક નં., વેપારી કે આઇટમ' },
+    dispatchActivity: { search: 'જાવક શોધો' },
     invoice: { title: 'ઇન્વૉઇસ ફિલ્ટર કરો', search: 'ઇન્વૉઇસ શોધો' },
+    invoiceHistory: { search: 'ઇન્વૉઇસ શોધો' },
     order: { title: 'ઑર્ડર ફિલ્ટર કરો', search: 'ઑર્ડર શોધો' },
     queue: { title: 'કતાર ફિલ્ટર કરો', search: 'કતારમાં શોધો' },
     price: { title: 'દર ફિલ્ટર કરો' },
@@ -150,6 +152,11 @@ export const filters: Translation<typeof source> = {
       namesToChoose: { one: 'પસંદ કરવા માટે ૧ નામ', other: 'પસંદ કરવા માટે {{count}} નામ' },
       nameHint: 'આ નામની આવક પાવતી બતાવે છે',
       pressSearch: 'આવક પાવતી શોધવા કીબોર્ડ પર "શોધો" દબાવો.',
+      dispatch: {
+        similarAnnounced: '"{{search}}" સાથે કોઈ જાવક મળતી નથી. {{count}} મળતાં આવતાં નામ.',
+        nameHint: 'આ નામની જાવક બતાવે છે',
+        pressSearch: 'જાવક શોધવા કીબોર્ડ પર "શોધો" દબાવો.',
+      },
     },
   },
   sheet: {

@@ -48,6 +48,7 @@ import {
   getAssignedCustomerDispatchList,
   CUSTOMER_DISPATCH_MAX,
   type Dispatch,
+  type DispatchListResponseNew,
 } from '@/services/dispatch-service';
 
 // Components
@@ -77,6 +78,11 @@ import { useOpenNewDispatchForm } from '@/features/dispatch/hooks/useOpenNewDisp
 
 // Filters, search and sort
 import { DISPATCH_FILTERS } from '@/features/filters/configs';
+import type { DispatchListRequest } from '@/features/filters/configs/dispatch';
+import { withCorrectedSearch } from '@/features/filters/configs/shared';
+import { SearchSuggestions, SimilarNamesBlock } from '@/features/filters/components/SmartSearchNames';
+import { ListRowsHold } from '@/features/filters/components/ListRowsHold';
+import { answerWithCorrection, useSearchCover, useSmartSearch, type SmartAnswer } from '@/features/filters/useSmartSearch';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
@@ -123,6 +129,16 @@ interface OpenState {
 }
 const isOpen = (open: OpenState, dispatchId: string) => (open.step !== 'closed') !== open.flipped.has(dispatchId);
 
+/** The request as the rows on screen answer it: with the corrected search when they are a one clear match (WH-671). */
+/** The search and the chosen customers and items of a request, as `toRequest` put them in its `p_filters`. */
+const searchOf = (asked: DispatchListRequest): string | undefined => (typeof asked.p_filters?.search === 'string' ? asked.p_filters.search : undefined);
+const idsOf = (value: unknown): string[] | undefined =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : undefined;
+
+function shownSearchOf(shown: SmartAnswer | null, asked: DispatchListRequest, askedKey: string): DispatchListRequest {
+  return shown?.correction && shown.requestKey === askedKey ? withCorrectedSearch(asked, shown.correction.correctedSearch) : asked;
+}
+
 // Section header: footnote, capitals, text.secondary (style guide §13.6)
 const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, updatedAt }) => {
   const styles = useThemedStyles(makeStyles);
@@ -168,7 +184,16 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const filters = useListFilters(DISPATCH_FILTERS);
   const { request, sort } = filters;
   const sortedByNumber = sort?.field === 'disp_no';
-  const words = useMemo(() => searchWords(readSearch(DISPATCH_FILTERS, filters.values).text), [filters.values]);
+  const isOffline = useIsOffline();
+  // The smart search, as on the GRN list (WH-671): names while typing, a tapped name, one clear match or close names.
+  const smartSearch = useSmartSearch(filters, { isOffline });
+  const { suggestions, loadLocalNames, loadNames, pickName, revealPill, smart, shownSmart, showSmartAnswer, correctionLine, setAnsweredRequest } = smartSearch;
+  const correctedSearch = smart?.correction?.correctedSearch;
+  // A corrected search is bold as the server sent it.
+  const words = useMemo(
+    () => searchWords(correctedSearch ?? readSearch(DISPATCH_FILTERS, filters.values).text),
+    [filters.values, correctedSearch]
+  );
 
   // List state
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
@@ -187,9 +212,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const [fromSavedCopy, setFromSavedCopy] = useState(false);
   /** A customer account's history is capped: a lasting fact about the list, not an event. */
   const [historyLimited, setHistoryLimited] = useState(false);
-  const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  // The room comes back as the keyboard starts to go, so rows do not move once they are seen (WH-662, WH-671).
+  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift({ releaseOnWillHide: true });
   const reduceMotion = useReducedMotion();
   /** The request the rows on screen answer, so a failed refresh of it keeps them and a failed new filter does not. */
   const shownRequest = useRef<string | null>(null);
@@ -236,10 +261,12 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       setDispatches([]);
       setHasMore(false);
       shownRequest.current = null;
+      showSmartAnswer(null);
       setRefreshError(false);
       setLoadError(true);
+      setAnsweredRequest(requestKey);
     }
-  }, []);
+  }, [showSmartAnswer, setAnsweredRequest]);
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
   const fetchDispatches = useCallback(async (offset = 0, append = false, fresh = false) => {
@@ -258,13 +285,28 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       if (append) setIsLoadingMore(true);
       else setIsLoading(true);
 
-      const params = { ...request, p_limit: 20, offset };
       // The all-customers list is for warehouse roles; customer accounts read
       // their assigned customers' dispatches.
-      const response = isWarehouseRole
-        ? await getDispatchListWithItems({ ...params, p_customer_id: customerId })
-        : await getAssignedCustomerDispatchList(customerId ? [customerId] : assignedCustomerIds, { ...params, p_fresh: fresh });
-      if (!isMountedRef.current || requestId !== latestRequest.current) return;
+      const load = (asked: DispatchListRequest): Promise<DispatchListResponseNew> => {
+        const params = { ...asked, p_limit: 20, offset };
+        return isWarehouseRole
+          ? getDispatchListWithItems({ ...params, p_customer_id: customerId })
+          : getAssignedCustomerDispatchList(customerId ? [customerId] : assignedCustomerIds, { ...params, p_fresh: fresh });
+      };
+      // The exact search, then close names when it found nothing (WH-671, as on the GRN list). Loading stays on until
+      // this is known, so "no match" never flashes first. More rows of a corrected search come from the corrected search.
+      const answer = await answerWithCorrection({
+        searched: append ? undefined : searchOf(request),
+        requestKey,
+        exact: () => load(append ? shownSearchOf(shownSmart.current, request, requestKey) : request),
+        foundNothing: result => result.success && !result.fromCache && result.data.dispatches.length === 0,
+        corrected: search => load(withCorrectedSearch(request, search)),
+        hasRows: result => result.success && !result.fromCache && result.data.dispatches.length > 0,
+        chosen: { customers: idsOf(request.p_filters?.customer_ids), items: idsOf(request.p_filters?.item_ids) },
+        current: () => isMountedRef.current && requestId === latestRequest.current,
+      });
+      if (!answer) return;
+      const { result: response, smartAnswer } = answer;
 
       if (!response.success) {
         throw new Error(response.message || 'Failed to load dispatches');
@@ -284,6 +326,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         });
       } else {
         setDispatches(newDispatches);
+        showSmartAnswer(smartAnswer);
         setLoadError(false);
         setRefreshError(false);
         setLoadMoreFailed(false);
@@ -292,6 +335,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         setFromSavedCopy(Boolean(response.fromCache));
         setHistoryLimited(Boolean(pagination.history_limit_reached));
         shownRequest.current = requestKey;
+        setAnsweredRequest(requestKey);
         listRef.current?.scrollToOffset({ offset: 0, animated: false });
       }
       setHasMore(pagination.has_more);
@@ -308,7 +352,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         setIsLoadingMore(false);
       }
     }
-  }, [customerId, request, isWarehouseRole, assignedCustomerIds, noLinkedCustomer, showLoadFailure]);
+  }, [customerId, request, isWarehouseRole, assignedCustomerIds, noLinkedCustomer, showLoadFailure, shownSmart, showSmartAnswer, setAnsweredRequest]);
 
   // One owner for loading the first page. The newest request is kept in a ref so the
   // focus callback below never changes identity: expo-router reruns a focus effect
@@ -521,11 +565,17 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
 
   // The top of the list: in a flat list (sorted by number, so no headings), the offline line.
   const flat = flattenedData.length > 0 && flattenedData[0].type === 'card';
+  // Above the headings, one clear match of a misspelled search (WH-671, GRN design 4.1).
   const listHeader = useMemo(() => {
     const updated = flat ? offlineUpdatedAt : undefined;
-    if (updated === undefined) return null;
-    return <LastUpdatedLine at={updated} top withDate testID="dispatch-last-updated" />;
-  }, [flat, offlineUpdatedAt]);
+    if (updated === undefined && !correctionLine) return null;
+    return (
+      <>
+        {updated !== undefined ? <LastUpdatedLine at={updated} top withDate testID="dispatch-last-updated" /> : null}
+        {correctionLine ? <Text style={styles.searchNote} testID="dispatch-smart-search-line">{correctionLine}</Text> : null}
+      </>
+    );
+  }, [flat, offlineUpdatedAt, correctionLine, styles]);
 
   // The capped-history footnote while it applies, above the list or the empty state, so it also shows with no rows:
   // "no match" would otherwise read as covering the whole history (§14.9).
@@ -543,6 +593,15 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const showsRows = !showsSkeleton && dispatches.length > 0;
   const showsLoadError = !showsSkeleton && dispatches.length === 0 && loadError;
   useReloadWhenVerified(showsLoadError, handleRefresh);
+  // The rows are covered while they are not the answer to a search, greyed while a filter or sort loads, and held until
+  // the list has placed those of newly chosen names (WH-671, GRN design 2.3, 2.5).
+  const requestKey = JSON.stringify([request, customerId ?? null]);
+  const { outdated, searchPending, settling, showSettledRows } = useSearchCover(smartSearch, {
+    requestKey,
+    hasSearchText: filters.search.trim() !== '',
+    showsRows,
+    chosenNames: JSON.stringify([idsOf(request.p_filters?.customer_ids) ?? [], idsOf(request.p_filters?.item_ids) ?? []]),
+  });
   // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
 
@@ -563,6 +622,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         disabled: dispatches.length === 0,
       }}
       scrollAway={scrollAway}
+      searchSuggestions={suggestions.binding}
+      searchOnEnter
+      revealPill={revealPill}
     />
   );
   // Under the header, in view while it is away: the capped-history note (also over the empty state), and a failed
@@ -598,6 +660,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           // Re-sorted lists must not stay anchored on the row that was on top before.
           maintainVisibleContentPosition={{ disabled: true }}
           renderItem={renderItem}
+          onCommitLayoutEffect={showSettledRows}
           keyExtractor={keyExtractor}
           getItemType={getItemType}
           extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber }}
@@ -631,6 +694,10 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         onRetry={handleRefresh}
       />
     );
+  } else if (smart?.similar && smart.similar.length > 0 && smart.requestKey === requestKey && filters.search.trim()) {
+    // Several close names: offered to tap in place of the centred "no match" (WH-671, GRN design 4.2).
+    const search = filters.search.trim();
+    content = <SimilarNamesBlock list="dispatch" search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
   } else {
     content = (
       <ListEmptyState
@@ -653,7 +720,17 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       overlays={<PrintJobsBottomSheet ref={printJobsSheetRef} />}
     >
       <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
-      {content}
+      {/* The rows are cleared while they are not the search result, greyed while a new filter or sort loads (WH-671). */}
+      <ListRowsHold
+        list="dispatch"
+        channel={suggestions}
+        greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
+        pendingSearch={searchPending || settling === 'covered' ? requestKey : null}
+        placeholder={<ListSkeleton count={5} metricsCount={3} />}
+        top={scrollAway.inset}
+      >
+        {content}
+      </ListRowsHold>
 
       {/* Print dialog; its jobs sheet is among the overlays */}
       <PrintRangeDialog
@@ -669,6 +746,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           printJobsSheetRef.current?.open();
         }}
       />
+
+      {/* Names to choose under the search field while typing (WH-671), over the filter bar and the list. */}
+      <SearchSuggestions list="dispatch" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
     </SheetScreen>
   );
 };
@@ -729,6 +809,13 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   // A lasting fact about the list (§14.9): footnote, text.secondary, inside the list's padding
   listHold: { flex: 1 },
+  // One clear match of a misspelled search (GRN design 4.1): footnote, text.secondary, left, at the sides of the headings.
+  searchNote: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: layout.marginCompact,
+    paddingBottom: space.xs,
+  },
   historyNote: {
     ...typography.footnote,
     color: t.text.secondary,

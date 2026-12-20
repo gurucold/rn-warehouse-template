@@ -1,13 +1,37 @@
 /**
- * The GRN list's smart search on the phone's side (WH-652, design product/design/smart-search-grn-list.md): what a name
- * the server offered puts in a filter, and what it takes out of the search. The phone never compares names itself.
+ * A list's smart search on the phone's side (WH-652 on the GRN list, WH-671 on Dispatches; design
+ * product/design/smart-search-grn-list.md, smart-search-dispatches-invoices.md): what a name the server offered puts in a
+ * filter, what it takes out of the search, and the texts that name the list. The phone never compares names itself.
  */
-import { t } from '@/i18n';
+import { t, type TranslationKey, type TranslationParams } from '@/i18n';
 import type { GrnSearchName } from '@/services/search-service';
 import { itemWithPackaging } from '@/utils/packagingWord';
 import { SEARCH_KEY, SEARCH_LITERAL_KEY, type FilterValues, type PickedOption } from './types';
 
-/** The filter a name goes into: the GRN list's Customer or Item picker. */
+/** The lists with the smart search. Each has a Customer filter `customers` and an Item filter `items`. */
+export type SmartSearchList = 'grn' | 'dispatch';
+
+/** The texts that name the list (design smart-search-dispatches-invoices.md, section 4); all others are shared. */
+const LIST_TEXTS: Record<SmartSearchList, Record<'similarAnnounced' | 'nameHint' | 'pressSearch' | 'noMatch', TranslationKey>> = {
+  grn: {
+    similarAnnounced: 'filters.search.smart.similarAnnounced',
+    nameHint: 'filters.search.smart.nameHint',
+    pressSearch: 'filters.search.smart.pressSearch',
+    noMatch: 'filters.empty.noMatchSearch.grn',
+  },
+  dispatch: {
+    similarAnnounced: 'filters.search.smart.dispatch.similarAnnounced',
+    nameHint: 'filters.search.smart.dispatch.nameHint',
+    pressSearch: 'filters.search.smart.dispatch.pressSearch',
+    noMatch: 'filters.empty.noMatchSearch.dispatch',
+  },
+};
+
+/** The list's own text: spoken with several close names, the hint of a name, the cleared area's hint, "no match". */
+export const smartSearchText = (list: SmartSearchList, text: keyof (typeof LIST_TEXTS)['grn'], params?: TranslationParams): string =>
+  t(LIST_TEXTS[list][text], params);
+
+/** The filter a name goes into: the list's Customer or Item picker. */
 export const nameFilterKey = (name: GrnSearchName): 'customers' | 'items' => (name.kind === 'customer' ? 'customers' : 'items');
 
 /** The name as the filter shows it: a customer with its city, an item with its packing word ("Egg · Trey"). */

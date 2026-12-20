@@ -1334,7 +1334,7 @@ Every list with filters uses the parts in `src/features/filters` and one configu
 
 ### 14.6 Search
 
-- Search fields search as the user types, after 300 ms, with at least two characters. The GRN list waits until the search is entered.
+- Search fields search as the user types, after 300 ms, with at least two characters. The GRN and dispatch lists wait until the search is entered.
 - Recent searches show when the field is empty.
 - Results highlight the match in bold.
 - Server search shows a spinner in the field and a clear message when offline.
@@ -1344,6 +1344,7 @@ Every list with filters uses the parts in `src/features/filters` and one configu
 - When nothing matches, GRN's Select sender and Select customer offer "Add new customer" to those who may add one, staff included; the new customer is then chosen (owner, 2026-12-19).
 - When a customer picker finds no match, it lists up to five customers with similar names under "Similar names". None is chosen by itself, and a number search never gets them (owner, 2026-12-19).
 - The GRN list searches GRN number, customer and item, not dates. When nothing matches, the server looks for close names: one clear match is shown with a line that says so; several are offered to tap. While typing, up to five customers and items show in a dropdown under the field; a tap adds one to the filter. The list itself searches when the search is entered, not while typing (owner, 2026-12-19).
+- Dispatches searches as the GRN list does (owner, 2026-12-20): dispatch number, customer, vehicle, item, package mark and rack, not dates; the dropdown and the close names are customers and items.
 
 ### 14.7 Master–detail on tablets
 

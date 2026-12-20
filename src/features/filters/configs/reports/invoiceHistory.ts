@@ -5,8 +5,8 @@
 import { t } from '@/i18n';
 import type { CustomerInvoiceSummary, InvoiceHistoryRecord } from '@/types/report.types';
 import { todayInIST } from '@/utils/formatters';
-import { matchesSearch } from '../../searchMatch';
-import type { FilterListConfig } from '../../types';
+import { matchesSearch } from '@/features/filters/searchMatch';
+import type { FilterListConfig } from '@/features/filters/types';
 import { invoicePayment } from './invoicePayment';
 import { PERIOD_FIELD, reportPeriod, reportView, sortRows, type PeriodReportRequest, type ReportView } from './shared';
 
@@ -58,7 +58,7 @@ export const INVOICE_HISTORY_CUSTOMER: FilterListConfig<InvoiceRecordsRequest> =
   listKey: 'report-invoice-history-customer',
   get title() { return t('reports.titles.invoiceHistory'); },
   noun: ['invoice', 'invoices'],
-  search: { get placeholder() { return t('filters.list.invoice.search'); }, dates: false, range: null },
+  search: { get placeholder() { return t('filters.list.invoiceHistory.search'); }, dates: false, range: null },
   sort: {
     options: [
       { field: 'date', get label() { return t('common.date'); }, kind: 'date' },

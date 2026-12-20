@@ -1,5 +1,6 @@
 /**
- * The names of the GRN list's smart search (WH-652, design product/design/smart-search-grn-list.md sections 4.2, 4.3):
+ * The names of a list's smart search (WH-652 on the GRN list, WH-671 on Dispatches; design
+ * product/design/smart-search-grn-list.md sections 4.2, 4.3):
  *
  * - `SimilarNamesBlock`: several close names in place of the centred "no match" (4.2).
  * - `useSearchSuggestionsChannel` and `SearchSuggestions`: up to five customers and items under the search field while
@@ -20,7 +21,7 @@ import type { GrnLookupTiming, GrnSearchName } from '@/services/search-service';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import type { ViewRef } from '@/types/nativeRefs';
 import { createLogger } from '@/utils/logger';
-import { nameKindLine, nameSpoken, nameTitle } from '../smartSearch';
+import { nameKindLine, nameSpoken, nameTitle, smartSearchText, type SmartSearchList } from '../smartSearch';
 import { HighlightedText, searchWords } from './HighlightedText';
 
 // Durations and counts only: never a name or what is typed.
@@ -86,11 +87,13 @@ interface NameRowProps {
   words: string[];
   onPress: (name: GrnSearchName) => void;
   styles: Styles;
+  /** The list it filters: its screen-reader hint names it. */
+  list: SmartSearchList;
   inDropdown?: boolean;
 }
 
 /** One name: icon, the name in full, Customer or Item under it. One button for a screen reader. */
-function NameRow({ name, words, onPress, styles, inDropdown = false }: NameRowProps) {
+function NameRow({ name, words, onPress, styles, list, inDropdown = false }: NameRowProps) {
   const t = useTokens();
   return (
     <Pressable
@@ -98,7 +101,7 @@ function NameRow({ name, words, onPress, styles, inDropdown = false }: NameRowPr
       onPress={() => onPress(name)}
       accessibilityRole="button"
       accessibilityLabel={nameSpoken(name)}
-      accessibilityHint={translate('filters.search.smart.nameHint')}
+      accessibilityHint={smartSearchText(list, 'nameHint')}
     >
       <Icon name={name.kind === 'customer' ? 'account-outline' : 'package-variant'} size={iconSize.md} color={t.icon.secondary} />
       <View style={styles.rowText}>
@@ -111,6 +114,7 @@ function NameRow({ name, words, onPress, styles, inDropdown = false }: NameRowPr
 }
 
 export interface SimilarNamesBlockProps {
+  list: SmartSearchList;
   /** The whole search, for the title. */
   search: string;
   names: GrnSearchName[];
@@ -118,20 +122,20 @@ export interface SimilarNamesBlockProps {
   onClear: () => void;
 }
 
-/** Several close names: no GRNs, "Similar names" and the names to tap, in place of the centred "no match" (4.2). */
-export function SimilarNamesBlock({ search, names, onPick, onClear }: SimilarNamesBlockProps) {
+/** Several close names: no rows, "Similar names" and the names to tap, in place of the centred "no match" (4.2). */
+export function SimilarNamesBlock({ list, search, names, onPick, onClear }: SimilarNamesBlockProps) {
   const styles = useThemedStyles(makeStyles);
   // Spoken once, politely, when the names appear; focus and keyboard do not move.
-  const spoken = translate('filters.search.smart.similarAnnounced', { search, count: names.length });
+  const spoken = smartSearchText(list, 'similarAnnounced', { search, count: names.length });
   useEffect(() => {
     AccessibilityInfo.announceForAccessibilityWithOptions(spoken, { queue: true });
   }, [spoken]);
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.block} testID="grn-similar-names">
-      <Text style={styles.blockTitle}>{translate('filters.empty.noMatchSearch.grn', { search })}</Text>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.block} testID={`${list}-similar-names`}>
+      <Text style={styles.blockTitle}>{smartSearchText(list, 'noMatch', { search })}</Text>
       <Text style={styles.heading} accessibilityRole="header">{translate('customers.search.similar')}</Text>
       {names.map(name => (
-        <NameRow key={`${name.kind}:${name.id}`} name={name} words={NO_WORDS} onPress={onPick} styles={styles} />
+        <NameRow key={`${name.kind}:${name.id}`} name={name} words={NO_WORDS} onPress={onPick} styles={styles} list={list} />
       ))}
       <View style={styles.clear}>
         <Button type="tertiary" onPress={onClear} accessibilityLabel={translate('filters.empty.clearSearchAndFilters')}>
@@ -275,13 +279,15 @@ export interface SearchSuggestionsProps {
   load: (text: string, timing: GrnLookupTiming) => Promise<GrnSearchName[]>;
   /** A name was tapped: `text` is the text the names answered. */
   onPick: (name: GrnSearchName, text: string) => void;
+  /** The list it filters, for the names' screen-reader hint; the GRN list when left out. */
+  list?: SmartSearchList;
 }
 
 /**
  * The dropdown under a list's search field (design 2.1, 4.3), with its own state: what is typed, the focus and the
  * names. Place it last in the screen's area, which ends above the keyboard.
  */
-export function SearchSuggestions({ channel, loadLocal, load, onPick }: SearchSuggestionsProps) {
+export function SearchSuggestions({ channel, loadLocal, load, onPick, list = 'grn' }: SearchSuggestionsProps) {
   const [typed, setTyped] = useState('');
   const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
@@ -403,7 +409,7 @@ export function SearchSuggestions({ channel, loadLocal, load, onPick }: SearchSu
     },
     [answer]
   );
-  return <SearchSuggestionsOverlay dropdown={dropdown} onPick={pick} onDismiss={close} />;
+  return <SearchSuggestionsOverlay dropdown={dropdown} onPick={pick} onDismiss={close} list={list} />;
 }
 
 interface SearchSuggestionsOverlayProps {
@@ -411,6 +417,7 @@ interface SearchSuggestionsOverlayProps {
   onPick: (name: GrnSearchName) => void;
   /** A tap outside the dropdown: it closes, and the tap does nothing else. */
   onDismiss: () => void;
+  list: SmartSearchList;
 }
 
 interface Area {
@@ -424,7 +431,7 @@ interface Area {
  * as wide as it, over the filter bar and the list, which do not move. Never taller than the room above the keyboard;
  * it scrolls inside.
  */
-function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggestionsOverlayProps) {
+function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss, list }: SearchSuggestionsOverlayProps) {
   const styles = useThemedStyles(makeStyles);
   const areaRef = useRef<ViewRef | null>(null);
   const [area, setArea] = useState<Area | null>(null);
@@ -506,11 +513,11 @@ function SearchSuggestionsOverlay({ dropdown, onPick, onDismiss }: SearchSuggest
                 </Text>
               ) : null}
               {groups.similar.map(name => (
-                <NameRow key={`s:${name.kind}:${name.id}`} name={name} words={NO_WORDS} onPress={onPick} styles={styles} inDropdown />
+                <NameRow key={`s:${name.kind}:${name.id}`} name={name} words={NO_WORDS} onPress={onPick} styles={styles} list={list} inDropdown />
               ))}
               {groups.similar.length > 0 && groups.byLetters.length > 0 ? <View style={styles.groupLine} /> : null}
               {groups.byLetters.map(name => (
-                <NameRow key={`w:${name.kind}:${name.id}`} name={name} words={groups.words} onPress={onPick} styles={styles} inDropdown />
+                <NameRow key={`w:${name.kind}:${name.id}`} name={name} words={groups.words} onPress={onPick} styles={styles} list={list} inDropdown />
               ))}
             </ScrollView>
           </View>
