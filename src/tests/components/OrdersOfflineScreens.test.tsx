@@ -69,8 +69,15 @@ jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'orde
 jest.mock('@/features/filters/components/FilteredListHeader', () => {
   const React = require('react');
   const { View } = require('react-native');
+  // The real search field, which draws the list's create button beside it (WH-674).
+  const { ListSearchField } = require('@/features/filters/components/ListSearchField');
   return {
-    FilteredListHeader: () => React.createElement(View, { testID: 'mock-filtered-list-header' }),
+    FilteredListHeader: ({ createAction }: { createAction?: unknown }) =>
+      React.createElement(
+        View,
+        { testID: 'mock-filtered-list-header' },
+        React.createElement(ListSearchField, { listKey: 'order-list', value: '', onSearch: () => {}, placeholder: 'Search orders', createAction })
+      ),
     filteredEmptyProps: () => ({ activeFilterCount: 0 }),
   };
 });
