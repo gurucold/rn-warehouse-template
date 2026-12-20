@@ -297,18 +297,57 @@ describe('the lines of a customer account', () => {
     expect(screen.getByTestId('grn-item-lines-customer-g2', hidden)).toHaveTextContent('Fictional Mills');
   });
 
-  // The Dispatches list's band and date (WH-673, Dispatches design sections 19 and 20) are its own.
-  it('keeps the plain name, with no band and no date, also when sorted by number', async () => {
+  // WH-673, Dispatches design section 22: the Dispatches list's band and date, on the GRN list too.
+  it('puts the name on a band, with the date at its right and spoken with it, when sorted by number', async () => {
     signIn('customer', ['customer-fictional-1', 'customer-fictional-2']);
     await draw();
     const tokens = getTokens('orange', 'light');
     const name = screen.getByTestId('grn-item-lines-customer-g1', hidden);
+    const band = name.parent!;
+    const date = screen.getByTestId('grn-item-lines-g1-date', hidden);
 
-    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ ...typography.footnote, color: tokens.text.secondary });
-    expect(StyleSheet.flatten(name.props.style).fontWeight).not.toBe(fontWeight.semibold);
-    // The name stands in its GRN's lines, on nothing of its own.
-    expect(name.parent).toBe(screen.getByTestId('grn-item-lines-g1', hidden));
-    expect(StyleSheet.flatten(name.parent!.props.style)?.backgroundColor).not.toBe(tokens.brand.subtle);
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ ...typography.subhead, fontWeight: fontWeight.semibold, color: tokens.text.primary, flex: 1, minWidth: 0 });
+    expect(StyleSheet.flatten(band.props.style)).toMatchObject({ backgroundColor: tokens.brand.subtle, paddingHorizontal: space.md, paddingVertical: space.xs, flexDirection: 'row' });
+    expect(band.parent).toBe(screen.getByTestId('grn-item-lines-g1', hidden));
+    expect(date.parent).toBe(band);
+    expect(textsIn(band)).toEqual(['Fictional Orchard', '1 Oct 26']);
+    expect(StyleSheet.flatten(date.props.style)).toMatchObject({ ...typography.footnote, color: tokens.text.primary });
+    expect(band).toHaveProp('accessible', true);
+    expect(band).toHaveProp('accessibilityLabel', 'Fictional Orchard, 1 Oct 2026');
+  });
+
+  it('puts the date under the name at large text', async () => {
+    signIn('customer', ['customer-fictional-1', 'customer-fictional-2']);
+    mockFontScale = 2;
+    await draw();
+    const band = screen.getByTestId('grn-item-lines-customer-g1', hidden).parent!;
+
+    expect(textsIn(band)).toEqual(['Fictional Orchard', '1 Oct 26']);
+    expect(StyleSheet.flatten(band.props.style).flexDirection).not.toBe('row');
+  });
+
+  it('has the date alone above the lines, with no band, for one customer sorted by number', async () => {
+    await draw();
+    const tokens = getTokens('orange', 'light');
+    const date = screen.getByTestId('grn-item-lines-g1-date', hidden);
+
+    expect(there(/^grn-item-lines-customer-/)).toBe(0);
+    expect(date).toHaveTextContent('1 Oct 26');
+    expect(date).toHaveProp('accessibilityLabel', '1 Oct 2026');
+    expect(date.parent).toBe(screen.getByTestId('grn-item-lines-g1', hidden));
+    expect(StyleSheet.flatten(date.props.style)).toMatchObject({ ...typography.footnote, color: tokens.text.secondary });
+    expect(StyleSheet.flatten(date.props.style).backgroundColor).toBeUndefined();
+  });
+
+  it('has the name alone on its band, with no date and no stop of its own, when sorted by date', async () => {
+    signIn('customer', ['customer-fictional-1', 'customer-fictional-2']);
+    mockFilters = { ...mockFilters, request: { p_sort_by: 'date', p_sort_order: 'desc' }, sort: { field: 'date', order: 'desc' } };
+    await draw();
+    const band = screen.getByTestId('grn-item-lines-customer-g1', hidden).parent!;
+
+    expect(StyleSheet.flatten(band.props.style).backgroundColor).toBe(getTokens('orange', 'light').brand.subtle);
+    expect(textsIn(band)).toEqual(['Fictional Orchard']);
+    expect(band).toHaveProp('accessible', false);
     expect(screen.queryByTestId(/^grn-item-lines-g\d+-date$/, hidden)).not.toBeOnTheScreen();
   });
 
@@ -871,7 +910,8 @@ describe('the GRN lines from edge to edge (WH-673, Dispatches design section 17)
 
     expect(screen.queryByText(t('common.total'), hidden)).not.toBeOnTheScreen();
     expect(textsIn(screen.getByTestId('grn-item-lines-g1'))).toEqual([
-      '0161', 'Fictional Rice', '100', '50', '100', '9,999', 'Fictional Potatoes', '400', '—', '0', '9,999',
+      // Sorted by number: the GRN's date stands above its lines (WH-673, design section 22).
+      '1 Oct 26', '0161', 'Fictional Rice', '100', '50', '100', '9,999', 'Fictional Potatoes', '400', '—', '0', '9,999',
     ]);
   });
 });
