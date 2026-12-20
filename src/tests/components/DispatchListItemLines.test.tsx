@@ -1,0 +1,566 @@
+/**
+ * WH-673 (product/design/dispatch-list-one-line.md): for a customer account, and for warehouse roles while the Customer
+ * filter holds a customer, the Dispatches list shows one line per item; its toggle goes on to every item's details and
+ * then to the dispatch cards. The real list, header, filter hook, filter store and dispatch service: only the server's
+ * reply to each rpc is made up. All names and numbers are fictional.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
+import { configureStore } from '@reduxjs/toolkit';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { router } from 'expo-router';
+import DispatchFlashList from '@/components/lists/DispatchFlashList';
+import { advanceSessionGeneration } from '@/config/sessionLifecycle';
+import { forgetRecentSearches } from '@/features/filters/components/ListSearchField';
+import listFilterReducer, { applyListFilters } from '@/store/slices/listFilterSlice';
+import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
+import { setLanguage, t } from '@/i18n';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
+// The shared stand-in hands its props to the host element, ref included; drop the ref, the list scrolls through it.
+jest.mock('@shopify/flash-list', () => {
+  const mock = require('@/tests/helpers/windowedFlashListMock');
+  return { ...mock, FlashList: ({ ref: _ref, ...props }: { ref?: unknown }) => mock.FlashList(props) };
+});
+jest.mock('react-native-reanimated', () => ({ __esModule: true, ...jest.requireActual('react-native-reanimated'), useReducedMotion: () => true }));
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
+jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/hooks/useCanPrint', () => ({ useCanPrint: () => true }));
+jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true, type: 'wifi' }) }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: jest.fn(async () => ({ isConnected: true, isInternetReachable: true, type: 'wifi' })), addEventListener: jest.fn(() => jest.fn()), configure: jest.fn() },
+}));
+// The server: every rpc the list, its filters and its search send.
+const mockRpc = jest.fn();
+jest.mock('@/config/supabaseConfig', () => ({
+  getAuthenticatedClient: jest.fn(async () => ({ rpc: mockRpc })),
+  getSupabaseClient: jest.fn(),
+}));
+jest.mock('@/config/backendFeatures', () => ({
+  ...jest.requireActual('@/config/backendFeatures'),
+  backendHasFeature: (feature: string) => feature === 'smartSearch' || feature === 'searchNamesByKind',
+}));
+let mockRole = 'staff';
+let mockLinked: string[] = [];
+jest.mock('@/hooks/usePermissions', () => ({
+  usePermissions: () => ({ canCreate: mockRole !== 'customer', canUpdate: mockRole !== 'customer', isCustomer: mockRole === 'customer' }),
+}));
+jest.mock('@/hooks/useRoleBasedAccess', () => ({
+  useRoleBasedAccess: () => ({ canManageOrders: mockRole !== 'customer', isCustomerAccount: mockRole === 'customer', assignedCustomerIds: mockLinked }),
+}));
+let mockFontScale = 1;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 392, height: 780, scale: 3, fontScale: mockFontScale }),
+}));
+const makeStore = () =>
+  configureStore({
+    reducer: {
+      listFilters: listFilterReducer,
+      auth: (state: unknown = { userProfile: { id: 'profile-fictional', name: 'Asha Fictional', role: mockRole, assignedCustomers: mockLinked.map((id) => ({ id, name: `Fictional ${id}` })) } }) => state,
+      theme: (state: unknown = { preference: 'light', brand: 'orange' }) => state,
+    },
+  });
+let mockStore: ReturnType<typeof makeStore>;
+jest.mock('@/store/hooks', () => {
+  const { useRef, useSyncExternalStore } = jest.requireActual('react');
+  return {
+    useAppDispatch: () => mockStore.dispatch,
+    useAppSelector: (selector: (state: unknown) => unknown) => {
+      const last = useRef(null);
+      const read = () => {
+        const state = mockStore.getState();
+        if (!last.current || last.current.state !== state || last.current.selector !== selector) {
+          last.current = { state, selector, value: selector(state) };
+        }
+        return last.current.value;
+      };
+      return useSyncExternalStore(mockStore.subscribe, read);
+    },
+  };
+});
+
+const ORCHARD = 'customer-fictional-1';
+const MILLS = 'customer-fictional-2';
+
+/** A line of a dispatch as the server sends it. */
+const item = (lot: string, item_name: string, over: Record<string, unknown> = {}) => ({
+  item_id: `item-${lot}`,
+  item_name,
+  disp_qty: 20,
+  grn_qty: 100,
+  grn_item_id: lot,
+  grn_id: `grn-${lot}` as string | null,
+  gr_no: '0161',
+  weight: 50 as number | null,
+  packaging: 'Bag',
+  rack: null as string | null,
+  package_mark: null as string | null,
+  grn_customer_id: ORCHARD,
+  grn_customer_name: 'Fictional Orchard',
+  can_open_grn: true,
+  ...over,
+});
+const dispatchOf = (id: string, disp_no: string, items: ReturnType<typeof item>[], over: Record<string, unknown> = {}) => ({
+  id,
+  disp_no,
+  disp_date: '2026-10-01',
+  customer_id: ORCHARD,
+  customer_name: 'Fictional Orchard',
+  registration: 'GJ01AB1234',
+  items,
+  ...over,
+});
+type Row = ReturnType<typeof dispatchOf>;
+
+const RICE = item('a', 'Fictional Rice');
+const POTATO = item('b', 'Fictional Potatoes', { disp_qty: 100, gr_no: '0158', weight: null });
+const WHEAT = item('c', 'Fictional Wheat', { disp_qty: 45, gr_no: '0158', grn_customer_id: MILLS, grn_customer_name: 'Fictional Mills' });
+const D1 = dispatchOf('d1', '0412', [RICE, POTATO]);
+const D2 = dispatchOf('d2', '0409', [WHEAT], { customer_id: MILLS, customer_name: 'Fictional Mills', disp_date: '2026-09-28' });
+
+const A = 'd1-item-a-0';
+const B = 'd1-item-b-1';
+const C = 'd2-item-c-0';
+
+let mockRows: Row[] = [];
+type ListArgs = { p_customer_id: string | null; p_filters?: { customer_ids?: string[] }; p_page: number };
+/** The two list reads, answered as the server shapes them; the name lookup finds nothing. */
+async function server(fn: string, args: unknown): Promise<{ data: unknown; error: null }> {
+  if (fn === 'get_dispatch_list_with_items') {
+    const { p_filters, p_page } = args as ListArgs;
+    const rows = mockRows.filter(row => !p_filters?.customer_ids || p_filters.customer_ids.includes(row.customer_id));
+    return { data: { success: true, message: '', data: { dispatches: rows, pagination: { total_count: rows.length, current_page: p_page, total_pages: 1 } } }, error: null };
+  }
+  if (fn === 'get_customer_dispatch_list') {
+    const rows = mockRows.filter(row => row.customer_id === (args as ListArgs).p_customer_id);
+    return { data: { success: true, message: '', data: { dispatches: rows, pagination: { total_count: rows.length, has_more: false } } }, error: null };
+  }
+  const { p_mode } = args as { p_mode: string };
+  return { data: p_mode === 'suggest' ? { names: [] } : { outcome: 'none' }, error: null };
+}
+
+const hidden = { includeHiddenElements: true };
+type Host = ReturnType<typeof screen.getByTestId>;
+const textsIn = (node: Host) =>
+  within(node).queryAllByText(/^/, hidden).map((found) =>
+    [found.props.children].flat(Infinity).filter((child) => typeof child === 'string' || typeof child === 'number').join('').replace(/\u00a0/g, ' ')
+  );
+const iconsIn = (node: Host) => node.queryAll((n) => typeof n.props.name === 'string').map((n) => n.props.name as string);
+const there = (testID: string | RegExp) => screen.queryAllByTestId(testID, hidden).length;
+const lineNode = (rowId: string) => screen.getByTestId(`dispatch-item-line-${rowId}`, hidden);
+const actionsOf = (rowId: string) => (lineNode(rowId).props.accessibilityActions as { label: string }[]).map((a) => a.label);
+const spoken = (rowId: string) => (lineNode(rowId).props.accessibilityLabel as string).replace(/\u00a0/g, ' ');
+const heading = () => screen.getByTestId('dispatch-item-lines-heading').children as Host[];
+const headingNames = () => heading().map((child) => child.props.accessibilityLabel as string);
+
+/** Which view is on screen: dispatches drawn as lines, or as cards. */
+const view = () => ({ lines: there(/^dispatch-item-lines-d\d$/), cards: there(/^dispatch-card-d\d$/) });
+const LINES_OF_TWO = { lines: 2, cards: 0 };
+const CARDS_OF_TWO = { lines: 0, cards: 2 };
+const EXPAND = 'Expand all dispatches';
+const DETAILS = 'Show the item details of all dispatches';
+const CARDS = 'Show dispatches as cards';
+const LINES = 'Show one line for each item';
+const COLLAPSE = 'Collapse all dispatches';
+const stepButton = () => screen.getByRole('button', { name: new RegExp(`^(${EXPAND}|${DETAILS}|${CARDS}|${LINES}|${COLLAPSE})$`) });
+const look = () => {
+  const node = stepButton();
+  return { label: node.props.accessibilityLabel as string, icon: iconsIn(node), expanded: node.props.accessibilityState.expanded as boolean };
+};
+const tapStep = () => userEvent.press(stepButton());
+const lineDetails = (...rowIds: string[]) => rowIds.map((rowId) => there(`dispatch-item-line-sub-${rowId}`) === 1);
+const openCards = (...ids: string[]) => ids.map((id) => screen.getByTestId(`dispatch-card-toggle-${id}`).props.accessibilityState.expanded as boolean);
+const list = () => screen.root!.queryAll((node) => (node.type as unknown) === 'FlashList')[0];
+
+const settle = () => act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+const draw = async () => {
+  await render(<GestureHandlerRootView><DispatchFlashList /></GestureHandlerRootView>);
+  await settle();
+};
+const apply = async (values: Record<string, unknown>, sort?: { field: string; order: 'asc' | 'desc' }) => {
+  await act(async () => {
+    mockStore.dispatch(applyListFilters({ key: 'dispatch-list', values: values as never, sort }));
+  });
+  await settle();
+};
+const chosen = (...ids: string[]) =>
+  ids.length ? { customers: ids.map((id) => ({ id, label: id === ORCHARD ? 'Fictional Orchard' : 'Fictional Mills' })) } : {};
+const filterBy = (...ids: string[]) => apply(chosen(...ids));
+const signIn = (role: string, linked: string[] = []) => {
+  mockRole = role;
+  mockLinked = linked;
+  mockStore = makeStore();
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  // A new session: nothing collected for a customer account in an earlier test answers this one.
+  advanceSessionGeneration();
+  forgetRecentSearches();
+  resetFlashListWindow();
+  mockRows = [D1, D2];
+  mockRpc.mockReset();
+  mockRpc.mockImplementation(server);
+  signIn('customer', [ORCHARD]);
+});
+afterEach(() => {
+  setLanguage('en');
+  mockFontScale = 1;
+});
+
+describe('the lines of a customer account', () => {
+  beforeEach(() => {
+    mockRows = [D1];
+  });
+
+  it('heads the columns Dispatch, Item, GRN, Kg each and the packing word, with no card, vehicle or customer name', async () => {
+    await draw();
+
+    expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN', 'Kg each', 'Bags']);
+    expect(heading().map(iconsIn)).toEqual([
+      ['truck-fast-outline'], ['package-variant-closed'], ['receipt-text-outline'], ['weight-kilogram'], ['package-up'],
+    ]);
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(screen.queryByText('GJ01AB1234', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByText('Fictional Orchard', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('dispatch-item-lines-customer-d1', hidden)).not.toBeOnTheScreen();
+  });
+
+  it('draws one line per item, the dispatch number on the first, a dash for no weight', async () => {
+    await draw();
+
+    expect(textsIn(lineNode(A))).toEqual(['0412', 'Fictional Rice', '0161', '50', '20']);
+    expect(textsIn(lineNode(B))).toEqual(['Fictional Potatoes', '0158', '—', '100']);
+  });
+
+  it('keeps a dispatch with no items, with its number and a dash, and still opens it', async () => {
+    mockRows = [dispatchOf('d1', '0412', [])];
+    await draw();
+
+    expect(textsIn(lineNode('d1-none'))).toEqual(['0412', '—']);
+    await userEvent.press(screen.getByText('0412'));
+    expect(router.push).toHaveBeenCalledWith('/dispatch-details/d1');
+  });
+
+  it('speaks a line as one stop, the dispatch first, and offers its actions', async () => {
+    await draw();
+
+    expect(lineNode(A)).toHaveProp('accessible', true);
+    expect(spoken(A)).toBe('Dispatch 0412, Fictional Rice, 50 kg each, GRN 0161, 20 dispatched');
+    expect(actionsOf(A)).toEqual(['Open dispatch 0412', 'Open GRN 0161', 'Show more']);
+
+    await fireEvent(lineNode(A), 'accessibilityAction', { nativeEvent: { actionName: 'openDispatch' } });
+    expect(router.push).toHaveBeenLastCalledWith('/dispatch-details/d1');
+    await fireEvent(lineNode(A), 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
+    expect(jest.mocked(router.push).mock.calls.at(-1)![0]).toEqual(expect.stringContaining('/grn-details/grn-a'));
+  });
+
+  it('opens the dispatch from its number, and the item section, with View to the GRN, from the rest of the line', async () => {
+    mockRows = [dispatchOf('d1', '0412', [item('a', 'Fictional Rice', { rack: 'R4' })])];
+    await draw();
+
+    await userEvent.press(screen.getByText('0412'));
+    expect(router.push).toHaveBeenCalledWith('/dispatch-details/d1');
+    expect(lineDetails(A)).toEqual([false]);
+
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    expect(lineDetails(A)).toEqual([true]);
+    expect(textsIn(screen.getByTestId(`dispatch-item-line-sub-${A}`, hidden))).toEqual(['R4', 'View']);
+    await userEvent.press(screen.getByTestId(`dispatch-item-line-view-${A}`, hidden));
+    expect(jest.mocked(router.push).mock.calls.at(-1)![0]).toEqual(expect.stringContaining('/grn-details/grn-a'));
+    expect(router.push).toHaveBeenCalledTimes(2);
+
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    expect(lineDetails(A)).toEqual([false]);
+  });
+
+  it("gives no GRN button for another customer's lot, and names its owner only where the card does, in speech", async () => {
+    // As the server answers a customer account for a lot of another customer's GRN: no received quantity, not openable.
+    mockRows = [dispatchOf('d1', '0412', [
+      item('a', 'Fictional Rice', { rack: 'R4', grn_qty: undefined, can_open_grn: false, grn_customer_id: MILLS, grn_customer_name: 'Fictional Mills' }),
+    ])];
+    await draw();
+    const goodsOf = t('dispatch.items.goodsOfSpoken', { owner: 'Fictional Mills' });
+
+    expect(textsIn(lineNode(A))).toEqual(['0412', 'Fictional Rice', '0161', '50', '20']);
+    expect(screen.queryByText(/Fictional Mills/, hidden)).not.toBeOnTheScreen();
+    expect(spoken(A)).toBe(`Dispatch 0412, Fictional Rice, ${goodsOf}, rack R4, 50 kg each, GRN 0161, 20 dispatched`);
+    expect(actionsOf(A)).toEqual(['Open dispatch 0412', 'Show more']);
+
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    expect(textsIn(screen.getByTestId(`dispatch-item-line-sub-${A}`, hidden))).toEqual(['R4']);
+    expect(screen.queryByTestId(`dispatch-item-line-view-${A}`, hidden)).not.toBeOnTheScreen();
+  });
+
+  it('has nothing to open on a line with no rack or mark whose GRN may not be opened', async () => {
+    mockRows = [dispatchOf('d1', '0412', [item('a', 'Fictional Rice', { can_open_grn: false })])];
+    await draw();
+
+    expect(actionsOf(A)).toEqual(['Open dispatch 0412']);
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    expect(lineDetails(A)).toEqual([false]);
+    expect(screen.queryByTestId(`dispatch-item-line-view-${A}`, hidden)).not.toBeOnTheScreen();
+  });
+
+  it('shows the name above each dispatch with two linked customers, and none once filtered to one', async () => {
+    signIn('customer', [ORCHARD, MILLS]);
+    mockRows = [D1, D2];
+    await draw();
+
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(screen.getByTestId('dispatch-item-lines-customer-d1', hidden)).toHaveTextContent('Fictional Orchard');
+    expect(screen.getByTestId('dispatch-item-lines-customer-d2', hidden)).toHaveTextContent('Fictional Mills');
+
+    await filterBy(ORCHARD);
+
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(0);
+  });
+
+  it('shows placeholder lines on the first load', async () => {
+    mockRpc.mockImplementation(() => new Promise(() => {}));
+    await draw();
+
+    expect(screen.getByTestId('dispatch-item-lines-skeleton')).toHaveProp('accessibilityState', { busy: true });
+  });
+});
+
+describe.each(['admin', 'supervisor', 'staff'])('a %s account', (role) => {
+  beforeEach(() => signIn(role));
+
+  it('has the cards, with their three steps of before, with no customer in the filter', async () => {
+    await draw();
+
+    expect(view()).toEqual(CARDS_OF_TWO);
+    expect(screen.queryByTestId('dispatch-item-lines-heading')).not.toBeOnTheScreen();
+    expect(look()).toEqual({ label: EXPAND, icon: ['unfold-more-horizontal'], expanded: false });
+    await tapStep();
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: true });
+    await tapStep();
+    expect(look()).toEqual({ label: COLLAPSE, icon: ['unfold-less-horizontal'], expanded: true });
+    expect(view()).toEqual(CARDS_OF_TWO);
+  });
+
+  it('has the lines with one customer in the filter without the name, and with two shows the names', async () => {
+    await draw();
+    await filterBy(ORCHARD);
+
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(look().label).toBe(DETAILS);
+    expect(there(/^dispatch-item-lines-customer-/)).toBe(0);
+
+    await filterBy(ORCHARD, MILLS);
+
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(screen.getByTestId('dispatch-item-lines-customer-d2', hidden)).toHaveTextContent('Fictional Mills');
+  });
+});
+
+describe('the Customer filter for a warehouse role', () => {
+  beforeEach(() => signIn('staff'));
+
+  it('does not count a name typed in the search and not tapped', async () => {
+    await draw();
+    const box = screen.getByPlaceholderText('Dispatch no., customer or item');
+
+    await fireEvent(box, 'focus');
+    await fireEvent.changeText(box, 'Fictional Orchard');
+    await fireEvent(box, 'submitEditing');
+    await settle();
+
+    expect(mockRpc).toHaveBeenCalledWith('get_dispatch_list_with_items', expect.objectContaining({ p_filters: { search: 'Fictional Orchard' } }));
+    expect(view()).toEqual(CARDS_OF_TWO);
+    expect(screen.queryByTestId('dispatch-item-lines-heading')).not.toBeOnTheScreen();
+  });
+
+  it("changes to lines with the filter's answer, not before it", async () => {
+    await draw();
+    let answer: () => void = () => {};
+    mockRpc.mockImplementation((fn: string, args: unknown) => new Promise((resolve) => { answer = () => resolve(server(fn, args)); }));
+
+    await filterBy(ORCHARD);
+    expect(view()).toEqual(CARDS_OF_TWO);
+
+    await act(async () => answer());
+    await settle();
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+  });
+
+  it.each([[0], [1], [2]])('starts at one line per item when chosen at card step %s, and goes back to closed cards when taken off', async (taps) => {
+    await draw();
+    for (let tap = 0; tap < taps; tap++) await tapStep();
+
+    await filterBy(ORCHARD);
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    expect(lineDetails(A, B)).toEqual([false, false]);
+
+    await filterBy();
+    expect(view()).toEqual(CARDS_OF_TWO);
+    expect(look().label).toBe(EXPAND);
+    expect(openCards('d1', 'd2')).toEqual([false, false]);
+  });
+
+  it('keeps the step when a second customer is added and when the sort changes', async () => {
+    await draw();
+    await filterBy(ORCHARD);
+    await tapStep();
+
+    await filterBy(ORCHARD, MILLS);
+    expect(look().label).toBe(CARDS);
+    expect(lineDetails(A, C)).toEqual([true, true]);
+
+    await apply(chosen(ORCHARD, MILLS), { field: 'disp_no', order: 'asc' });
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(look().label).toBe(CARDS);
+    expect(lineDetails(A, C)).toEqual([true, true]);
+  });
+});
+
+describe('the toggle in the one-line view', () => {
+  beforeEach(() => {
+    signIn('customer', [ORCHARD, MILLS]);
+    // Every line has something to open: a rack.
+    mockRows = [
+      dispatchOf('d1', '0412', [{ ...RICE, rack: 'R1' }, { ...POTATO, rack: 'R2' }]),
+      { ...D2, items: [{ ...WHEAT, rack: 'R3' }] },
+    ];
+  });
+
+  it('goes lines, lines with details, cards open with their items, and lines again, each step naming the next tap', async () => {
+    await draw();
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    expect(lineDetails(A, B, C)).toEqual([false, false, false]);
+
+    await tapStep();
+    expect(look()).toEqual({ label: CARDS, icon: ['view-agenda-outline'], expanded: true });
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(lineDetails(A, B, C)).toEqual([true, true, true]);
+
+    await tapStep();
+    expect(look()).toEqual({ label: LINES, icon: ['view-list-outline'], expanded: true });
+    expect(view()).toEqual(CARDS_OF_TWO);
+    expect(screen.queryByTestId('dispatch-item-lines-heading')).not.toBeOnTheScreen();
+    expect(openCards('d1', 'd2')).toEqual([true, true]);
+    expect(there(/^dispatch-line-sub-/)).toBe(0);
+
+    await tapStep();
+    expect(look()).toEqual({ label: DETAILS, icon: ['chevron-double-down'], expanded: false });
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(lineDetails(A, B, C)).toEqual([false, false, false]);
+  });
+
+  it('clears on the next tap what was opened or closed by hand', async () => {
+    await draw();
+    await userEvent.press(screen.getByText('Fictional Rice'));
+    expect(lineDetails(A, B)).toEqual([true, false]);
+    await tapStep();
+    expect(lineDetails(A, B, C)).toEqual([true, true, true]);
+
+    await userEvent.press(screen.getByText('Fictional Wheat'));
+    expect(lineDetails(A, B, C)).toEqual([true, true, false]);
+    await tapStep();
+    expect(openCards('d1', 'd2')).toEqual([true, true]);
+
+    await userEvent.press(screen.getByTestId('dispatch-card-toggle-d2'));
+    await tapStep();
+    expect(lineDetails(A, B, C)).toEqual([false, false, false]);
+    await tapStep();
+    await tapStep();
+    expect(openCards('d1', 'd2')).toEqual([true, true]);
+  });
+
+  it('offers Print on the cards of the last step only', async () => {
+    signIn('staff');
+    await draw();
+    await filterBy(ORCHARD);
+    const printing = () => screen.queryAllByRole('button', { name: /^Print/, ...hidden }).length;
+    const cardActions = () => screen.root!.queryAll((node) => ((node.props.accessibilityActions ?? []) as { name: string }[]).some((a) => a.name === 'print')).length;
+
+    expect([printing(), cardActions()]).toEqual([0, 0]);
+    await tapStep();
+    expect([printing(), cardActions()]).toEqual([0, 0]);
+    await tapStep();
+    expect(cardActions()).toBeGreaterThan(0);
+  });
+
+  it.each([[0], [1]])('a dispatch sent again on the next page is drawn once, and new ones follow step %s', async (taps) => {
+    signIn('staff');
+    const later = dispatchOf('d3', '0400', [item('d', 'Fictional Jeera', { rack: 'R9' })]);
+    // The first read of the filtered list says there is a second page; the next one sends the first dispatch again.
+    let filtered = 0;
+    mockRpc.mockImplementation(async (fn: string, args: unknown) => {
+      if (fn !== 'get_dispatch_list_with_items' || !(args as ListArgs).p_filters?.customer_ids) return server(fn, args);
+      const first = ++filtered === 1;
+      return { data: { success: true, message: '', data: { dispatches: first ? [D1] : [D1, later], pagination: { total_count: 2, current_page: first ? 1 : 2, total_pages: 2 } } }, error: null };
+    });
+    await draw();
+    await filterBy(ORCHARD);
+    for (let tap = 0; tap < taps; tap++) await tapStep();
+
+    await act(async () => { await list().props.onEndReached(); });
+    await settle();
+
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(screen.getAllByText('0412', hidden)).toHaveLength(1);
+    expect(lineDetails('d3-item-d-0')).toEqual([taps === 1]);
+  });
+});
+
+describe('order, size and language', () => {
+  beforeEach(() => signIn('customer', [ORCHARD, MILLS]));
+
+  /** The dispatch numbers and day headings, top to bottom. */
+  const order = () => screen.getAllByText(/^(0412|0409)$/, hidden).map((node) => node.props.children);
+
+  it('keeps the day headings when sorted by date, and has none sorted by number, under one heading row', async () => {
+    await draw();
+    expect(screen.getAllByRole('header', { name: /dispatch/i })).not.toHaveLength(0);
+    expect(screen.getAllByRole('header', { name: /1 dispatch$/ })).toHaveLength(2);
+    expect(there('dispatch-item-lines-heading')).toBe(1);
+
+    await apply({}, { field: 'disp_no', order: 'asc' });
+
+    expect(screen.queryAllByRole('header', { name: /1 dispatch$/ })).toHaveLength(0);
+    expect(order()).toEqual(['0409', '0412']);
+    expect(there('dispatch-item-lines-heading')).toBe(1);
+  });
+
+  it.each([
+    [2, ['Item', 'GRN', 'Bags'], ['0412', 'Fictional Rice', '50 kg each', '0161', '20']],
+    [3, ['Item', 'Bags'], ['0412', 'Fictional Rice', '50 kg each', 'GRN 0161', '20']],
+  ])('at font scale %s moves the number above and Kg each, then the GRN, under the item, the quantity last', async (scale, names, texts) => {
+    mockFontScale = scale;
+    mockRows = [D1];
+    signIn('customer', [ORCHARD]);
+    await draw();
+
+    expect(headingNames()).toEqual(names);
+    expect(textsIn(lineNode(A))).toEqual(texts);
+  });
+
+  it('cuts a long item name on a closed line and shows it in full when open', async () => {
+    const long = 'Fictional Premium Long Grain Basmati Rice of the Second Harvest';
+    mockRows = [dispatchOf('d1', '0412', [item('a', long)])];
+    await draw();
+
+    expect(screen.getByText(long)).toHaveProp('numberOfLines', 1);
+    await userEvent.press(screen.getByText(long));
+    expect(screen.getByText(long).props.numberOfLines).toBeUndefined();
+  });
+
+  it('reads the columns and the steps in Gujarati, identifiers in 0-9', async () => {
+    setLanguage('gu');
+    mockRows = [D1];
+    await draw();
+
+    expect(headingNames()).toEqual([t('common.dispatch'), t('common.item'), t('common.grn'), t('lists.card.colKgEach'), 'નંગ']);
+    expect(textsIn(lineNode(A))).toEqual(['0412', 'Fictional Rice', '0161', '૫૦', '૨૦']);
+    await userEvent.press(screen.getByRole('button', { name: 'બધી જાવકની આઇટમની વિગતો ખોલો' }));
+    await userEvent.press(screen.getByRole('button', { name: 'જાવક કાર્ડમાં બતાવો' }));
+    expect(screen.getByRole('button', { name: 'દરેક આઇટમ એક લીટીમાં બતાવો' })).toBeOnTheScreen();
+  });
+});

@@ -139,6 +139,8 @@ const LISTS = [
     nameHint: 'Shows the dispatches of this name',
     gujarati: { placeholder: 'જાવક નં., વેપારી કે આઇટમ', hint: 'જાવક શોધવા કીબોર્ડ પર "શોધો" દબાવો.' },
     rowId: (id: string) => `dispatch-card-${id}`,
+    // With a chosen customer, or for a customer account, the Dispatches list draws the dispatch as lines, not a card (WH-673).
+    linesId: (id: string) => `dispatch-item-lines-${id}`,
     kind: {} as Record<string, string>,
     /** The first page and every next one answer with rows, unless the search is the misspelled one. */
     serve: () => {
@@ -162,6 +164,7 @@ const LISTS = [
     nameHint: 'Shows the invoices of this name',
     gujarati: { placeholder: 'ઇન્વૉઇસ નં., વેપારી કે આવક નં.', hint: 'ઇન્વૉઇસ શોધવા કીબોર્ડ પર "શોધો" દબાવો.' },
     rowId: (id: string) => `invoice-card-${id}`,
+    linesId: (id: string) => `invoice-card-${id}`,
     kind: { p_kind: 'customer' } as Record<string, string>,
     serve: () => {
       const read = (params: InvoiceParams) => invoiceAnswer(params.p_search === 'potatos' ? [] : ['d1']);
@@ -236,6 +239,8 @@ const removers = () => screen
   .queryAllByRole('button', { name: /^Remove filter/ })
   .map(node => node.props.accessibilityLabel as string);
 const row = (list: ListCase, id = 'd1') => screen.queryByTestId(list.rowId(id));
+/** The row of a list that is filtered to a customer, or read by a customer account. */
+const filteredRow = (list: ListCase, id = 'd1') => screen.queryByTestId(list.linesId(id));
 const filterBy = (list: ListCase, values: Record<string, unknown>) => act(async () => {
   mockStore.dispatch(applyListFilters({ key: list.listKey, values: values as never }));
 });
@@ -398,7 +403,7 @@ describe.each(LISTS)('$name', list => {
     await press(/^Fictional Mills/);
 
     expect(list.asked()).toEqual([expect.objectContaining({ search: undefined, customers: ['c-mills'] })]);
-    expect(row(list)).toBeOnTheScreen();
+    expect(filteredRow(list)).toBeOnTheScreen();
   });
 
   it('searches as typed, with no names and no error, for a role that may not call the lookup', async () => {
@@ -460,7 +465,7 @@ describe.each(LISTS)('$name', list => {
       await submit();
 
       expect(list.askedOfAccount()).toEqual([{ ids: ['c-hari'], asked: expect.objectContaining({ search: 'gur' }) }]);
-      expect(row(list)).toBeOnTheScreen();
+      expect(filteredRow(list)).toBeOnTheScreen();
     });
   });
 
@@ -472,6 +477,7 @@ describe.each(LISTS)('$name', list => {
     await add('mills', MILLS.name);
 
     expect(row(list)).not.toBeOnTheScreen();
+    expect(filteredRow(list)).not.toBeOnTheScreen();
     expect(removers()).toEqual(['Remove filter Customer Fictional Mills']);
     expect(screen.getByText(t(`filters.empty.noMatchFilters.${list.list}`))).toBeOnTheScreen();
     expect(screen.queryByTestId('list-rows-cover')).not.toBeOnTheScreen();
@@ -487,7 +493,7 @@ describe.each(LISTS)('$name', list => {
     await add('mills', MILLS.name);
 
     expect(list.asked().at(-1)).toEqual(expect.objectContaining({ customers: ['c-hari', 'c-mills'] }));
-    expect(row(list)).toBeOnTheScreen();
+    expect(filteredRow(list)).toBeOnTheScreen();
   });
 });
 
