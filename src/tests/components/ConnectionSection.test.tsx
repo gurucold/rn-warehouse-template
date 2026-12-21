@@ -3,7 +3,7 @@
  * kept, "Check now" in each of its outcomes, and the last check.
  */
 import React from 'react';
-import { Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setLanguage } from '@/i18n';
@@ -26,6 +26,12 @@ const LAN = 'http://192.168.1.20:8080';
 const facility = { origin: PUBLIC, instanceId: 'instance-north', displayName: 'North', companyName: 'North Cold Store' };
 const originalFetch = global.fetch;
 const originalPlatform = Platform.OS;
+const IPHONE_SENTENCE =
+  'If the address and Wi-Fi are right, this iPhone may be blocking the app. Open its settings and turn on Local Network.';
+const ANDROID_SENTENCE = 'If the phone asks whether to stay on a Wi-Fi with no internet, choose to stay connected.';
+const NOBODY = 'Nothing answered at this address. Check the address, and that this phone is on the warehouse Wi-Fi.';
+const AUTO_NOTE = 'The phone checks this address by itself. If your server gets a new address, the phone gets it too.';
+const SETTINGS = 'Open iPhone settings';
 
 type Net = { public: boolean; lan: 'up' | 'down' | 'refused' | 'other' | 'wrong-instance' | 'hang' };
 const net: Net = { public: true, lan: 'up' };
@@ -274,8 +280,9 @@ describe('Check now', () => {
     expect(readAs('Reachable').length).toBeGreaterThan(0);
   });
 
+  // Design 10: the Android sentence only where nothing answered; a refusal or another device is not the Wi-Fi's fault.
   it.each([
-    ['down', 'Nothing answered at this address. Check the address, and that this phone is on the warehouse Wi-Fi.'],
+    ['down', `${NOBODY} ${ANDROID_SENTENCE}`],
     ['refused', "Your server does not accept this phone's Wi-Fi address."],
     ['other', 'Another device answered at this address.'],
     ['wrong-instance', 'Another device answered at this address.'],
@@ -289,19 +296,107 @@ describe('Check now', () => {
     expectNotShown('Reachable');
     // The word and its reason are announced together.
     expect(screen.queryAllByLabelText(`Not reachable. ${detail}`).length).toBeGreaterThan(0);
+    // No iPhone sentence or button on Android.
+    expectNotShown(/iPhone/);
+    noButton(SETTINGS);
   });
 
-  it('on iPhone an address nobody answers also says where to allow the Local Network', async () => {
+  it('on iPhone an address nobody answers also says the iPhone may be blocking the app, with a way to its settings', async () => {
     Platform.OS = 'ios';
     net.lan = 'down';
     await mount();
+    noButton(SETTINGS);
     await press('Check now');
-    expectShown(/On iPhone, also open Settings, Privacy & Security, Local Network, and allow this app\./);
+    expect(screen.getByLabelText(`Not reachable. ${NOBODY} ${IPHONE_SENTENCE}`)).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: SETTINGS })).toHaveLength(1);
+    expect(button(SETTINGS).props.accessibilityHint).toBe('leaves the app');
+    expectNotShown(/choose to stay connected/);
+    expectNotShown(/Privacy & Security/);
     await screen.unmount();
     Platform.OS = 'android';
     await mount();
     await press('Check now');
-    expectNotShown(/On iPhone/);
+    expectNotShown(/iPhone/);
+    noButton(SETTINGS);
+  });
+
+  it('on iPhone the sentence and button also show for a last check that found nothing, with no tap', async () => {
+    Platform.OS = 'ios';
+    net.lan = 'down';
+    await act(async () => { await checkLanNow('daily'); });
+    await mount();
+    expect(await screen.findByRole('button', { name: SETTINGS })).toBeOnTheScreen();
+    expect(screen.getByText(IPHONE_SENTENCE)).toBeOnTheScreen();
+  });
+
+  it.each(['refused', 'other', 'wrong-instance', 'up'] as const)(
+    'on iPhone, LAN %s: no blocking sentence and no settings button',
+    async state => {
+      Platform.OS = 'ios';
+      net.lan = state;
+      await mount();
+      await press('Check now');
+      expectShown(/^Last checked /);
+      expectNotShown(/blocking the app/);
+      noButton(SETTINGS);
+    }
+  );
+
+  describe('back from the iPhone settings', () => {
+    let listeners: ((state: string) => void)[];
+    const comeBack = async () => {
+      await act(async () => { for (const listener of [...listeners]) listener('active'); });
+    };
+    beforeEach(() => {
+      Platform.OS = 'ios';
+      net.lan = 'down';
+      listeners = [];
+      jest.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, listener: (state: string) => void) => {
+        listeners.push(listener);
+        return {
+          remove: () => {
+            listeners = listeners.filter(one => one !== listener);
+          },
+        };
+      }) as never);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('opens the settings, and checks again by itself on the way back, once', async () => {
+      const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+      await mount();
+      await press('Check now');
+      await press(SETTINGS);
+      expect(open).toHaveBeenCalledTimes(1);
+      net.lan = 'up';
+      await comeBack();
+      expectShown('Reachable');
+      expectNotShown('Not reachable');
+      noButton(SETTINGS);
+      jest.mocked(global.fetch).mockClear();
+      await comeBack();
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('coming back without having opened them from here checks nothing', async () => {
+      await mount();
+      await press('Check now');
+      jest.mocked(global.fetch).mockClear();
+      await comeBack();
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('settings that do not open show nothing and leave nothing to come back from', async () => {
+      jest.spyOn(Linking, 'openSettings').mockRejectedValue(new Error('no settings'));
+      await mount();
+      await press('Check now');
+      await press(SETTINGS);
+      expectShown('Not reachable');
+      expect(screen.getByLabelText(`Not reachable. ${NOBODY} ${IPHONE_SENTENCE}`)).toBeOnTheScreen();
+      jest.mocked(global.fetch).mockClear();
+      await comeBack();
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
   });
 
   it('on a network that cannot hold the address it says so, asks nothing and keeps nothing', async () => {
@@ -310,6 +405,7 @@ describe('Check now', () => {
     await press('Check now');
     expectShown('Not on the warehouse Wi-Fi');
     expectShown('Connect this phone to the warehouse Wi-Fi, then check again.');
+    expectNotShown(/choose to stay connected/);
     expectNotShown('Not reachable');
     expect(jest.mocked(global.fetch)).not.toHaveBeenCalled();
     expectShown('Not checked yet');
@@ -352,7 +448,31 @@ describe('Check now', () => {
 
   it('says when the phone checks by itself', async () => {
     await mount();
-    expectShown('The phone checks this address once a day while it is on the warehouse Wi-Fi and the internet works, and again every hour until it is reachable.');
+    expectShown(AUTO_NOTE);
+    expectNotShown(/once a day|every hour/);
+  });
+
+  it('says it for a typed address too, and not at all with no address', async () => {
+    await mount();
+    await press('Change address');
+    await typeAddress('http://192.168.1.99:8080');
+    await press('Save address');
+    expectShown(AUTO_NOTE);
+    await screen.unmount();
+    await clearOperatorServer();
+    await saveOperatorServer(facility, false);
+    await mount();
+    expectShown('Not set');
+    expectNotShown(AUTO_NOTE);
+  });
+
+  it('on Android, off the warehouse Wi-Fi, also says to stay connected to a Wi-Fi with no internet', async () => {
+    Platform.OS = 'android';
+    noteNetworkState(HOME_WIFI);
+    await mount();
+    await press('Check now');
+    const detail = `Connect this phone to the warehouse Wi-Fi, then check again. ${ANDROID_SENTENCE}`;
+    expect(screen.getByLabelText(`Not on the warehouse Wi-Fi. ${detail}`)).toBeOnTheScreen();
   });
 });
 
@@ -364,6 +484,26 @@ describe('in Gujarati', () => {
     expectShown(LAN);
     await press('હમણાં તપાસો');
     expectShown('પહોંચી શકાય છે');
+    expectShown('ફોન આ સરનામું જાતે તપાસે છે. તમારા સર્વરનું સરનામું બદલાય તો ફોનને નવું સરનામું જાતે મળે છે.');
+  });
+
+  it('words the iPhone sentence and its button as the design does', async () => {
+    setLanguage('gu');
+    Platform.OS = 'ios';
+    net.lan = 'down';
+    await mount();
+    await press('હમણાં તપાસો');
+    expectShown(/સરનામું અને Wi-Fi બરાબર હોય તો આ iPhone ઍપને રોકતો હોઈ શકે\. તેના સેટિંગમાં જઈને લોકલ નેટવર્ક ચાલુ કરો\./);
+    expect(button('iPhone ના સેટિંગ ખોલો').props.accessibilityHint).toBe('ઍપની બહાર લઈ જાય છે');
+  });
+
+  it('words the Android sentence as the design does', async () => {
+    setLanguage('gu');
+    Platform.OS = 'android';
+    net.lan = 'down';
+    await mount();
+    await press('હમણાં તપાસો');
+    expectShown(/ઇન્ટરનેટ વગરના Wi-Fi પર રહેવું છે કે નહીં તે ફોન પૂછે, તો જોડાયેલા રહેવાનું પસંદ કરો\./);
   });
 });
 

@@ -39,6 +39,10 @@ type Options = {
   key?: string;
   /** Leave these URLs unsigned. */
   skip?: (url: string) => boolean;
+  /** How far the server's clock is ahead of the phone's, in seconds (WH-700). */
+  clockAheadSec?: () => number;
+  /** Sign a 403 too: the server's own refusal (`lan_time`), not the listener's unsigned one. */
+  signRefusals?: boolean;
 };
 
 export type SignedFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -52,11 +56,11 @@ export function signingLan(route: SignedFetch, lan: string, options: Options = {
     const sent = lowerHeaders(init);
     const challenge = sent['x-lan-challenge'];
     const requestId = sent['x-lan-request-id'];
-    if ((!challenge && !requestId) || response.status === 403 || response.headers.get('x-warehouse-path') !== 'lan') return response;
+    if ((!challenge && !requestId) || (response.status === 403 && !options.signRefusals) || response.headers.get('x-warehouse-path') !== 'lan') return response;
     const original = response.headers;
     const raw = await response.clone().json();
     const bytes = new TextEncoder().encode(JSON.stringify(raw));
-    const serverTime = String(Math.floor(Date.now() / 1000));
+    const serverTime = String(Math.floor(Date.now() / 1000) + (options.clockAheadSec?.() ?? 0));
     const added: Record<string, string> = { 'x-lan-server-time': serverTime };
     const bodyHash = sha(bytes);
     const keyId = sent['x-lan-key-id'] ?? LAN_KEY_ID;

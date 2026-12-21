@@ -1,6 +1,6 @@
 import NetInfo from '@react-native-community/netinfo';
 import { getActiveOperatorServer, onOperatorServerChange } from '../operatorServer';
-import { noteNetworkState, notePublicUnreachable } from '../lanTransport';
+import { noteNetworkState, notePublicReachable, notePublicUnreachable } from '../lanTransport';
 import { getNetInfoGeneration } from '../netInfoGeneration';
 import {
   applyNetReachability,
@@ -23,6 +23,7 @@ jest.mock('../operatorServer', () => ({
 jest.mock('../lanTransport', () => ({
   ...jest.requireActual('../lanTransport'),
   notePublicUnreachable: jest.fn(),
+  notePublicReachable: jest.fn(),
   noteNetworkState: jest.fn(),
 }));
 
@@ -160,6 +161,14 @@ describe('the transport is told as soon as NetInfo finds the internet unreachabl
   it('on a connection whose probe failed', () => {
     netInfoListener({ isConnected: true, isInternetReachable: false });
     expect(notePublicUnreachable).toHaveBeenCalledTimes(1);
+  });
+
+  it('that the facility answers again, only when it does (WH-700)', () => {
+    netInfoListener({ isConnected: true, isInternetReachable: null });
+    netInfoListener({ isConnected: true, isInternetReachable: false });
+    expect(notePublicReachable).not.toHaveBeenCalled();
+    netInfoListener({ isConnected: true, isInternetReachable: true });
+    expect(notePublicReachable).toHaveBeenCalledTimes(1);
   });
 
   it.each([
