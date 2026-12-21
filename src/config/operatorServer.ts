@@ -55,6 +55,17 @@ export function onOperatorServerChange(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
+/**
+ * Every read or write of STORAGE_KEY runs here, one at a time, and reads `activeServer` inside its turn, so what is on
+ * disk and what is in memory cannot disagree. A turn that fails rejects its own caller only.
+ */
+let storageTurns: Promise<unknown> = Promise.resolve();
+function inStorageTurn<T>(turn: () => Promise<T>): Promise<T> {
+  const result = storageTurns.then(turn);
+  storageTurns = result.catch(() => undefined);
+  return result;
+}
+
 /** The LAN address the transport falls back to: the one typed in Settings, else the server's; null when there is none. */
 export function lanAddressOf(server: OperatorServer | null | undefined): string | null {
   return server?.lanTyped?.address ?? server?.lan ?? null;
@@ -228,24 +239,26 @@ export async function discoverOperator(input: string): Promise<{ server: Operato
   };
 }
 
-export async function loadOperatorServer(): Promise<OperatorServer | null> {
-  const raw = await AsyncStorage.getItem(STORAGE_KEY);
-  if (!raw) { activeServer = null; syncLanContext(null); return null; }
-  try {
-    const saved = JSON.parse(raw) as OperatorServer;
-    if (parseOperatorOrigin(saved.origin) !== saved.origin || !saved.instanceId || !saved.displayName)
-      throw new Error('Invalid saved server');
-    activeServer = withValidLanFields(saved);
-    // A local facility needs its placeholder origin and an address on the warehouse network: without them it is damaged.
-    if (saved.kind === 'local' && activeServer.kind !== 'local') throw new Error('Invalid saved local facility');
-    syncLanContext(activeServer);
-    return activeServer;
-  } catch {
-    await AsyncStorage.removeItem(STORAGE_KEY);
-    activeServer = null;
-    syncLanContext(null);
-    return null;
-  }
+export function loadOperatorServer(): Promise<OperatorServer | null> {
+  return inStorageTurn(async () => {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    if (!raw) { activeServer = null; syncLanContext(null); return null; }
+    try {
+      const saved = JSON.parse(raw) as OperatorServer;
+      if (parseOperatorOrigin(saved.origin) !== saved.origin || !saved.instanceId || !saved.displayName)
+        throw new Error('Invalid saved server');
+      activeServer = withValidLanFields(saved);
+      // A local facility needs its placeholder origin and an address on the warehouse network: without them it is damaged.
+      if (saved.kind === 'local' && activeServer.kind !== 'local') throw new Error('Invalid saved local facility');
+      syncLanContext(activeServer);
+      return activeServer;
+    } catch {
+      await AsyncStorage.removeItem(STORAGE_KEY);
+      activeServer = null;
+      syncLanContext(null);
+      return null;
+    }
+  });
 }
 
 export function getActiveOperatorServer(): OperatorServer | null { return activeServer; }
@@ -254,24 +267,30 @@ export function getActiveOperatorOrigin(): string {
   return activeServer.origin;
 }
 
-export async function saveOperatorServer(server: OperatorServer, notify = true): Promise<void> {
-  // A discovery answer carries no LAN address (it is public); the same server keeps the one it had.
-  const previous = activeServer;
-  const sameServer = previous?.origin === server.origin && previous.instanceId === server.instanceId;
-  const next = sameServer && server.lan === undefined && server.lanTyped === undefined
-    ? withValidLanFields({
-        ...server,
-        ...(previous.lan ? { lan: previous.lan } : {}),
-        ...(previous.lanTyped ? { lanTyped: previous.lanTyped } : {}),
-        ...(previous.lanFound ? { lanFound: previous.lanFound } : {}),
-        ...(previous.kind ? { kind: previous.kind } : {}),
-      })
-    : withValidLanFields(server);
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  activeServer = next;
-  syncLanContext(next);
-  if (next.lan) void rememberFacilityLan(next.origin, next.instanceId, lanAddressOf(next));
-  if (notify) for (const listener of listeners) listener();
+export function saveOperatorServer(server: OperatorServer, notify = true): Promise<void> {
+  return inStorageTurn(async () => {
+    // A discovery answer carries no LAN address (it is public); the same server keeps the one it had.
+    const previous = activeServer;
+    const sameServer = previous?.origin === server.origin && previous.instanceId === server.instanceId;
+    const next = sameServer && server.lan === undefined && server.lanTyped === undefined
+      ? withValidLanFields({
+          ...server,
+          ...(previous.lan ? { lan: previous.lan } : {}),
+          ...(previous.lanTyped ? { lanTyped: previous.lanTyped } : {}),
+          ...(previous.lanFound ? { lanFound: previous.lanFound } : {}),
+          ...(previous.kind ? { kind: previous.kind } : {}),
+        })
+      : withValidLanFields(server);
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    activeServer = next;
+    syncLanContext(next);
+    if (next.lan) void rememberFacilityLan(next.origin, next.instanceId, lanAddressOf(next));
+    if (notify) for (const listener of listeners) listener();
+  });
+}
+
+function isSameServer(a: OperatorServer, b: OperatorServer): boolean {
+  return a.origin === b.origin && a.instanceId === b.instanceId;
 }
 
 /**
@@ -285,26 +304,29 @@ export async function saveOperatorServer(server: OperatorServer, notify = true):
  *
  * Nothing is announced to `onOperatorServerChange`: a new address is not a new server.
  */
-export async function recordServerLanAddress(origin: string, value: unknown): Promise<void> {
-  const current = activeServer;
-  if (current?.origin !== origin) return;
-  // A local facility's address is its only path and is changed by pairing or by the person (Change address), never by an answer.
-  if (current.kind === 'local') return;
-  const offered = parseLanOrigin(value);
-  const { lanTyped } = current;
-  const rest = withoutLanFields(current);
-  const typedStays = Boolean(offered && lanTyped?.serverValue === offered && isHostPartChange(offered, lanTyped.address));
-  const next: OperatorServer = {
-    ...rest,
-    ...(offered ? { lan: offered } : {}),
-    ...(typedStays && lanTyped ? { lanTyped } : {}),
-  };
-  void rememberFacilityLan(next.origin, next.instanceId, lanAddressOf(next));
-  if (JSON.stringify(next) === JSON.stringify(current)) return;
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  if (activeServer !== current) return; // the selected server changed while saving
-  activeServer = next;
-  syncLanContext(next);
+export function recordServerLanAddress(origin: string, value: unknown): Promise<void> {
+  const asked = activeServer;
+  if (asked?.origin !== origin) return Promise.resolve();
+  return inStorageTurn(async () => {
+    const current = activeServer;
+    if (!current || !isSameServer(current, asked)) return; // the selected server changed before this turn
+    // A local facility's address is its only path and is changed by pairing or by the person (Change address), never by an answer.
+    if (current.kind === 'local') return;
+    const offered = parseLanOrigin(value);
+    const { lanTyped } = current;
+    const rest = withoutLanFields(current);
+    const typedStays = Boolean(offered && lanTyped?.serverValue === offered && isHostPartChange(offered, lanTyped.address));
+    const next: OperatorServer = {
+      ...rest,
+      ...(offered ? { lan: offered } : {}),
+      ...(typedStays && lanTyped ? { lanTyped } : {}),
+    };
+    void rememberFacilityLan(next.origin, next.instanceId, lanAddressOf(next));
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    activeServer = next;
+    syncLanContext(next);
+  });
 }
 
 /**
@@ -312,17 +334,20 @@ export async function recordServerLanAddress(origin: string, value: unknown): Pr
  * proof succeeded there, for the server that was selected when the search began. It replaces the saved address and any
  * typed one, and is kept for the next outage until the server sends its own value. Returns whether it was saved.
  */
-export async function recordFoundLanAddress(origin: string, instanceId: string, address: string): Promise<boolean> {
+export function recordFoundLanAddress(origin: string, instanceId: string, address: string): Promise<boolean> {
   const current = activeServer;
   const found = parseLanOrigin(address);
-  if (!current || !found || current.origin !== origin || current.instanceId !== instanceId) return false;
-  const next: OperatorServer = { ...withoutLanFields(current), lan: found, lanFound: true };
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  if (activeServer !== current) return false; // the selected server changed while saving
-  activeServer = next;
-  syncLanContext(next);
-  void rememberFacilityLan(next.origin, next.instanceId, found);
-  return true;
+  if (!current || !found || current.origin !== origin || current.instanceId !== instanceId) return Promise.resolve(false);
+  return inStorageTurn(async () => {
+    // Anything saved since the call is newer than what the search began from.
+    if (activeServer !== current) return false;
+    const next: OperatorServer = { ...withoutLanFields(current), lan: found, lanFound: true };
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    activeServer = next;
+    syncLanContext(next);
+    void rememberFacilityLan(next.origin, next.instanceId, found);
+    return true;
+  });
 }
 
 /**
@@ -331,21 +356,24 @@ export async function recordFoundLanAddress(origin: string, instanceId: string, 
  * last number>:<port>` (a DHCP change moves the server inside its network). Anything else is refused. Returns
  * whether it was saved.
  */
-export async function setTypedLanAddress(text: string): Promise<boolean> {
-  const current = activeServer;
-  if (!current) return false;
-  const rest: OperatorServer = { ...current };
-  delete rest.lanTyped;
-  const blank = text.trim() === '';
-  const typed = blank ? null : parseLanOrigin(text);
-  if (!blank && (!typed || !current.lan || !isHostPartChange(current.lan, typed))) return false;
-  const next: OperatorServer = { ...rest, ...(typed ? { lanTyped: { address: typed, serverValue: current.lan ?? null } } : {}) };
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  if (activeServer !== current) return false;
-  activeServer = next;
-  syncLanContext(next);
-  void rememberFacilityLan(next.origin, next.instanceId, lanAddressOf(next));
-  return true;
+export function setTypedLanAddress(text: string): Promise<boolean> {
+  const asked = activeServer;
+  if (!asked) return Promise.resolve(false);
+  return inStorageTurn(async () => {
+    const current = activeServer;
+    if (!current || !isSameServer(current, asked)) return false; // the selected server changed before this turn
+    const rest: OperatorServer = { ...current };
+    delete rest.lanTyped;
+    const blank = text.trim() === '';
+    const typed = blank ? null : parseLanOrigin(text);
+    if (!blank && (!typed || !current.lan || !isHostPartChange(current.lan, typed))) return false;
+    const next: OperatorServer = { ...rest, ...(typed ? { lanTyped: { address: typed, serverValue: current.lan ?? null } } : {}) };
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    activeServer = next;
+    syncLanContext(next);
+    void rememberFacilityLan(next.origin, next.instanceId, lanAddressOf(next));
+    return true;
+  });
 }
 
 export async function stageOperatorServer(server: OperatorServer): Promise<void> {
@@ -361,11 +389,13 @@ export async function commitStagedOperatorServer(server: OperatorServer): Promis
  * Forget the selected server (central login: leaving a facility for "My
  * facilities"). The caller has ended that facility's session first.
  */
-export async function clearOperatorServer(): Promise<void> {
-  await AsyncStorage.multiRemove([STORAGE_KEY, STAGED_KEY]);
-  activeServer = null;
-  syncLanContext(null);
-  for (const listener of listeners) listener();
+export function clearOperatorServer(): Promise<void> {
+  return inStorageTurn(async () => {
+    await AsyncStorage.multiRemove([STORAGE_KEY, STAGED_KEY]);
+    activeServer = null;
+    syncLanContext(null);
+    for (const listener of listeners) listener();
+  });
 }
 
 // A change of server ends the notice about the facility the phone has left (a session change does too: upgradeNotice.ts).
