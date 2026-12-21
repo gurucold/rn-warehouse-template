@@ -8,7 +8,9 @@
  * - Gone only by the person's own delete, the server's acceptance of its GRN (by whichever path it was saved; never at the
  *   Save itself, spec step 15), 14 days after the first refusal by the server's clock as the phone last saw it
  *   (`serverTime.ts`), whoever is signed in, or the deletion of the person's account (with their activity).
- * - Photo files move to `unsent-work/drafts/`, which the start-up sweep of `photos/` never lists.
+ * - Photo files are copied to `unsent-work/drafts/` before the step and the queue's own files removed only after it, so an app
+ *   killed in between loses no photo (Test's review of WH-693, Medium): the queue item and its files are still there, and the
+ *   copies, named by no draft, are removed by the start-up sweep of the drafts folder.
  * - `first_request_key` is the key of the draft's first refused request; a resend names it in `p_replaces_request_key`, also
  *   after a second refusal (Test's review, WH-698). `last_request_key` is the latest refused one.
  *
@@ -26,7 +28,7 @@ import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
 import { addActivity, deleteActivityInTx, pruneActivity, recordAcceptedHeld } from './syncActivity';
 import { draftPhotoDirectory, getUnsentDb, type UnsentDb } from './unsentDb';
-import { announceUnsentChange, removePhotoFile, type ItemRow, type PhotoRow } from './unsentRows';
+import { announceUnsentChange, removePhotoFile, withFormFileGuard, type ItemRow, type PhotoRow } from './unsentRows';
 
 const logger = createLogger('[clash-drafts]');
 
@@ -164,16 +166,6 @@ function fileExists(uri: string): boolean {
   }
 }
 
-/** Moves files back after a failed step; one that cannot be moved back stays in the drafts folder (named by nothing). */
-async function moveBack(moved: readonly { from: string; to: string }[]): Promise<void> {
-  for (const entry of moved) {
-    try {
-      await new File(entry.to).move(new File(entry.from));
-    } catch {
-      logger.warn('A photo file could not be put back after a failed draft step');
-    }
-  }
-}
 
 /** The request key the draft is known by: the one a resend named (its first refused key), else the refused request's own. */
 function firstKeyOf(body: unknown, requestKey: string): string {
@@ -250,11 +242,17 @@ async function foldLotChanges(
 /**
  * Turns the refused `newGrn` item `record` (and the photos items that follow it) into a draft, in one transaction: the draft and
  * its photo rows are written, the items and their photo rows deleted, and the "Not saved" activity entry written. The photo files
- * move to the drafts folder first and move back when anything fails, so a failure changes nothing (the engine then tries again;
+ * are copied to the drafts folder first, and the queue's files removed once the step has committed; when anything fails the
+ * copies are removed, so a failure changes nothing (the engine then tries again;
  * the server answers the same refusal for the same request key). The person's quick changes of its lots go with the draft
  * (`foldLotChanges`). A draft refused again keeps its first refusal's time.
  */
-export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
+export function toDraft(record: ItemRow, answer: Fields): Promise<void> {
+  // Under the form-file guard, as a form save: the start-up sweep never lists the drafts folder while copies are being made.
+  return withFormFileGuard(() => toDraftGuarded(record, answer));
+}
+
+async function toDraftGuarded(record: ItemRow, answer: Fields): Promise<void> {
   const facility = facilityOfScope(record.scope);
   if (facility === null) throw new Error('The item has no facility');
   const db = await getUnsentDb();
@@ -273,7 +271,7 @@ export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
   const refusedOrLater = refusedAt ?? Math.max(known ?? 0, Date.now());
   const firstRefusedAt = serverMs(answer.first_refused_at) ?? refusedOrLater;
 
-  const moved: { from: string; to: string }[] = [];
+  const copied: { from: string; to: string }[] = [];
   const kept: { file: string; origin: string | null; clientPhotoId: string; role: string; lineRef: string | null; missing: boolean }[] = [];
   let superseded: string[] = [];
   const draftId = Crypto.randomUUID();
@@ -288,8 +286,8 @@ export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
       draftPhotoDirectory().create({ intermediates: true, idempotent: true });
       // The draft's id in the name: a file of an earlier draft of the same photo never stands in the way.
       const target = new File(draftPhotoDirectory(), `${draftId}-${photo.file.slice(photo.file.lastIndexOf('/') + 1)}`);
-      await new File(photo.file).move(target);
-      moved.push({ from: photo.file, to: target.uri });
+      await new File(photo.file).copy(target);
+      copied.push({ from: photo.file, to: target.uri });
       kept.push({ file: toStored(target.uri), origin, clientPhotoId: photo.client_photo_id, role: photo.role, lineRef: photo.line_ref, missing: false });
     }
     await db.transaction(async tx => {
@@ -359,10 +357,12 @@ export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
       });
     });
   } catch (error) {
-    await moveBack(moved);
+    for (const entry of copied) removePhotoFile(entry.to);
     throw error;
   }
-  const now = new Set(moved.map(entry => entry.to));
+  // The step has committed: the queue's own files are named by nothing now.
+  for (const entry of copied) removePhotoFile(entry.from);
+  const now = new Set(copied.map(entry => entry.to));
   for (const uri of superseded) if (!now.has(uri)) removePhotoFile(uri);
   await announceUnsentChange();
 }

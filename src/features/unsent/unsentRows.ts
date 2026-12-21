@@ -6,7 +6,7 @@
 import { File } from 'expo-file-system';
 import { createLogger, loggableError } from '@/utils/logger';
 import { fileOfStored, formFiles, formTextFromStored, formTextToStored, ownFilesInText, toStored } from './storedPath';
-import { getUnsentDb, unsentPhotoDirectory, type SqlValue, type UnsentDb } from './unsentDb';
+import { draftPhotoDirectory, getUnsentDb, unsentPhotoDirectory, type SqlValue, type UnsentDb } from './unsentDb';
 
 /** A photo row as read: its `file` is the full current address, whatever way it was stored (see storedPath.ts). */
 const readPhoto = <T extends { file: string }>(row: T): T => ({ ...row, file: fileOfStored(row.file) });
@@ -544,8 +544,9 @@ export async function deleteItems(scope: string, ids: string[], untriedOnly = fa
 
 /**
  * At start-up (no form is open yet): removes the `form-*` files of the unsent folder that no photo row, no unfinished form,
- * no kept `form_row` and no clash draft (WH-693) names, such as a photo given back with no saved form when the app was then closed. Never touches any other
- * file or a file a row names. Never throws.
+ * no kept `form_row` and no clash draft (WH-693) names, such as a photo given back with no saved form when the app was then closed, and
+ * the files of the drafts folder that no draft names (a draft's copy whose step never committed). Never touches any other file or a
+ * file a row names. Never throws.
  *
  * WH-390: it runs under `withFormFileGuard`, which a form save also holds from copying its files to committing its row, so the
  * sweep sees a save wholly before (files and row both there) or wholly after it. In addition a file changed since this run began is
@@ -601,11 +602,20 @@ async function sweepOrphanFormFilesGuarded(): Promise<void> {
       for (const file of formFiles(kept.photos)) named.add(file);
     }
     const folder = unsentPhotoDirectory();
-    if (!folder.exists) return;
-    for (const entry of folder.list()) {
-      if (!(entry instanceof File) || !entry.name.startsWith('form-') || named.has(entry.uri)) continue;
-      if ((entry.lastModified ?? 0) >= RUN_STARTED_AT) continue;
-      removePhotoFile(entry.uri);
+    if (folder.exists) {
+      for (const entry of folder.list()) {
+        if (!(entry instanceof File) || !entry.name.startsWith('form-') || named.has(entry.uri)) continue;
+        if ((entry.lastModified ?? 0) >= RUN_STARTED_AT) continue;
+        removePhotoFile(entry.uri);
+      }
+    }
+    // WH-693 (Test's review, Medium): a copy made for a draft whose step never committed (the app was killed) is named by no
+    // draft. A draft's step holds this guard from its first copy to its commit, so none is being made now.
+    const drafts = draftPhotoDirectory();
+    if (drafts.exists) {
+      for (const entry of drafts.list()) {
+        if (entry instanceof File && !named.has(entry.uri)) removePhotoFile(entry.uri);
+      }
     }
   } catch (error) {
     logger.warn('The unsent folder could not be swept', loggableError(error));
