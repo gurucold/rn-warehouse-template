@@ -77,7 +77,6 @@ import {
   nestedRowWidth,
   numberColumnWidth,
   rowWidth,
-  TABLE_OUTLINE,
   useTableLayout,
   type TableLayout,
 } from '@/components/common/DetailTable';
@@ -86,7 +85,7 @@ import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
 import { animateExpand } from '@/utils/layoutMotion';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, singleLineText, space, typography } from '@/theme/tokens';
+import { iconSize, singleLineText, space } from '@/theme/tokens';
 
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
@@ -203,7 +202,7 @@ const lineHelper = createAppColumnHelper<GRNItem>();
 const BAGS_WIDTH = 48;
 const STOCK_WIDTH = 52;
 
-/** The widest stock a pill is sized for (WH-608): all pills are as wide as this number needs. */
+/** The widest stock a card's pill is sized for (WH-608): all pills are as wide as this number needs. */
 const STOCK_PILL_SIZING_NUMBER = 9999;
 
 /**
@@ -765,7 +764,7 @@ interface ItemLinesFit {
   grnWidth: number;
   bagsWidth: number;
   kgWidth: number;
-  /** The stock pill's column: as wide as the widest pill in view (at least 9,999's). */
+  /** As wide as the widest stock in view, and at least the heading icon (WH-678). */
   stockWidth: number;
   /** From font scale 1.5 the GRN number has a line of its own above the item. */
   grnAbove: boolean;
@@ -792,15 +791,8 @@ function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[]): Ite
   const grnWidth = Math.max(numberColumnWidth(screen, 0, [], groups.map(group => grnNumberText(group.grNo))), iconSize.lg);
   const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
   const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
-  // The pill's text (semibold, the card's size), its padding and its border on both sides.
-  const pillText = numberColumnWidth(
-    screen,
-    0,
-    [],
-    [formatNumber(STOCK_PILL_SIZING_NUMBER), ...items.map(item => formatNumber(item.stock || 0))],
-    typography.subhead.fontSize
-  );
-  const stockWidth = Math.max(pillText + 2 * space.s6 + 2 * TABLE_OUTLINE, iconSize.lg);
+  // The stock is semibold, so it is measured as a strong value.
+  const stockWidth = Math.max(numberColumnWidth(screen, 0, [], items.map(item => formatNumber(item.stock || 0))), iconSize.lg);
   // What stacks is decided as for a table inside the cards' margins: the width the lines gain at the edges is the item's.
   const row = rowWidth(screen);
   const lead = grnAbove ? [] : [grnWidth + space.xs];
@@ -821,7 +813,7 @@ const GRNItemLinesHeading = memo<{ fit: ItemLinesFit }>(({ fit }) => {
     { id: 'item', icon: 'package-variant-closed', label: translate('common.item'), width: 'grow' },
     ...(fit.bagsUnder ? [] : [{ id: 'received', icon: 'package-down' as const, label: translate('grn.stock.received'), width: fit.bagsWidth + space.xs }]),
     ...(fit.kgUnder ? [] : [{ id: 'kgEach', icon: 'weight-kilogram' as const, label: translate('lists.card.colKgEach'), width: fit.kgWidth + space.xs }]),
-    // 'auto': the stock's heading alone at the row's end when the pill goes under the item.
+    // 'auto': the stock's heading alone at the row's end when the stock goes under the item.
     { id: 'stock', icon: 'warehouse', label: translate('common.stock'), width: fit.stockUnder ? 'auto' : fit.stockWidth },
   ];
   return <ItemLinesHeading columns={columns} testID="grn-item-lines-heading" />;
@@ -829,25 +821,20 @@ const GRNItemLinesHeading = memo<{ fit: ItemLinesFit }>(({ fit }) => {
 
 GRNItemLinesHeading.displayName = 'GRNItemLinesHeading';
 
-/** A line's stock: the number in a level-coloured pill, a little smaller than the GRN card's, every pill as wide as 9,999 needs. */
-const ItemStockPill: React.FC<{ item: GRNItem; styles: GRNListStyles }> = ({ item, styles }) => {
+/** A line's stock: the number alone, in its level's colour (WH-678). */
+const ItemStock: React.FC<{ item: GRNItem; styles: GRNListStyles }> = ({ item, styles }) => {
   const t = useTokens();
   const level = getStockValueLevel(item.stock || 0, item.qty || 0);
-  const colors = getStatusColors(level, t);
   return (
-    // The line's own label says the stock and its level, so the pill adds no stop for a screen reader.
-    <View
-      style={[styles.itemLinePill, { backgroundColor: t.status[level].background, borderColor: colors.border }]}
+    // The line's own label says the stock and its level, so the number adds no stop for a screen reader.
+    <Text
+      style={[styles.itemLineStockText, { color: t.status[level].text }]}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
+      {...singleLineText()}
     >
-      <Text style={[styles.itemLinePillText, { color: t.status[level].text }]} {...singleLineText()}>
-        {formatNumber(item.stock || 0)}
-      </Text>
-      <Text style={[styles.itemLinePillText, styles.stockPillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
-        {formatNumber(STOCK_PILL_SIZING_NUMBER)}
-      </Text>
-    </View>
+      {formatNumber(item.stock || 0)}
+    </Text>
   );
 };
 
@@ -957,7 +944,7 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
                 {fit.bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
                 {fit.stockUnder ? (
                   <View style={styles.itemLineStockUnder}>
-                    <ItemStockPill item={item} styles={styles} />
+                    <ItemStock item={item} styles={styles} />
                   </View>
                 ) : null}
               </>
@@ -972,7 +959,7 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
                 )}
                 {fit.stockUnder ? null : (
                   <View style={[styles.itemLineStock, { width: fit.stockWidth }]}>
-                    <ItemStockPill item={item} styles={styles} />
+                    <ItemStock item={item} styles={styles} />
                   </View>
                 )}
               </>
