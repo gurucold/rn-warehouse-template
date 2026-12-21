@@ -24,7 +24,7 @@ interface ServerIdentity {
   instanceId: string;
 }
 
-const NAMES: readonly CapabilityName[] = ['printing', 'sensors', 'realtime', 'customerDocuments', 'payments', 'sync'];
+const NAMES: readonly CapabilityName[] = ['printing', 'sensors', 'realtime', 'customerDocuments', 'payments', 'sync', 'registerPhoto'];
 
 const byServer = new Map<string, FacilityCapabilities>();
 const listeners = new Set<() => void>();

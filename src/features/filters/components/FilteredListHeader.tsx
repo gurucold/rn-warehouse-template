@@ -70,6 +70,10 @@ export interface FilteredListHeaderProps {
   };
   /** The list's create button beside the search field (WH-674). Leave out for who may not create. */
   createAction?: CreateAction;
+  /** A camera button before the create button (WH-706): only the GRN list, where the facility reads register pages. */
+  photoAction?: CreateAction;
+  /** The search field's hint in place of the list's own: a shorter one beside two buttons (WH-706). */
+  searchPlaceholder?: string;
   /** Extra buttons in the title row, before the profile. */
   actions?: React.ReactNode;
   /** The list's refresh: offered to screen readers as a "Refresh" action on the title, which every state shows (WH-220). */
@@ -115,7 +119,7 @@ const makeStyles = (t: ThemeTokens) => ({
   busy: { position: 'absolute' as const, left: 0, right: 0, bottom: 0 },
 });
 
-export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, scrollAway, searchSuggestions, searchOnEnter, revealPill, createAction }: FilteredListHeaderProps) {
+export function FilteredListHeader({ title, config, filters, loading, busy = false, expand, actions, onRefresh, children, scrollAway, searchSuggestions, searchOnEnter, revealPill, createAction, photoAction, searchPlaceholder }: FilteredListHeaderProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const countable = FILTER_CONFIGS[config.listKey];
@@ -163,12 +167,13 @@ export function FilteredListHeader({ title, config, filters, loading, busy = fal
           listKey={config.listKey}
           value={filters.search}
           onSearch={filters.setSearch}
-          placeholder={config.search.placeholder}
+          placeholder={searchPlaceholder ?? config.search.placeholder}
           loading={loading}
           onFocusChange={scrollAway?.onSearchFocusChange}
           suggestions={searchSuggestions}
           searchOnEnter={searchOnEnter}
           createAction={createAction}
+          photoAction={photoAction}
         />
       ) : null}
       {hasBar && countable ? (

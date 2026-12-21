@@ -38,6 +38,7 @@ import type { EntityName } from '@/features/phone-copy/copySchema';
 import { useRoleBasedAccess } from '@/hooks/useRoleBasedAccess';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCanPrint } from '@/hooks/useCanPrint';
+import { useCapability } from '@/hooks/useCapability';
 import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { useKeyboardCoverLift } from '@/hooks/useKeyboardCoverLift';
 import { useReloadWhenVerified } from '@/hooks/useReloadWhenVerified';
@@ -123,6 +124,7 @@ import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWei
 
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { refuseAtLimit } from '@/features/unsent/limitDialog';
+import { useRegisterPhotoEntry } from '@/features/grn/register-photo/useRegisterPhotoEntry';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { markerText, onceSentLabel, UnsentFootnote, useNewDocumentActions, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 const logger = createLogger('GRNListFiori');
@@ -1167,6 +1169,9 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // Permissions - use centralized permission system
   const { canCreate, canUpdate } = usePermissions();
   const canCreateGRN = canCreate;
+  // A GRN from a photo of the register page (WH-706), where the facility's server reads pages.
+  const canPhotographPage = useCapability('registerPhoto') && canCreateGRN;
+  const openPageCamera = useRegisterPhotoEntry();
   const canPrint = useCanPrint();
   const canEdit = canUpdate;
 
@@ -1813,6 +1818,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       searchOnEnter
       revealPill={revealPill}
       createAction={canCreateGRN ? { label: translate('lists.grn.create'), onPress: handleCreateGRN } : undefined}
+      photoAction={canPhotographPage ? { label: translate('grn.pagePhoto.scan'), onPress: openPageCamera } : undefined}
+      searchPlaceholder={canPhotographPage ? translate('grn.pagePhoto.searchShort') : undefined}
     >
       {subHeader}
     </FilteredListHeader>
