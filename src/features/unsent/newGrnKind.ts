@@ -12,8 +12,11 @@ import { emptyAnswerAsError, withHttpStatus } from '@/utils/serverText';
 import { outcomeOfAnswer } from './newRecordAnswer';
 // Keeps the phone's numbering row ready for the number box's mode (loaded with the kinds at start).
 import './numberingCache';
-import { registerSendKind, type SendKind, type SendOutcome } from './sendKinds';
-import type { ItemState } from './unsentRows';
+import { answerCodeOf } from './refusalAnswer';
+import { saveWaitLeft } from './saveWait';
+import { formWaitLeft } from './sendEngine';
+import { registerSendKind, type SendContext, type SendKind, type SendOutcome } from './sendKinds';
+import { itemById, type ItemState } from './unsentRows';
 
 /**
  * `p_replaces_request_key` (WH-693): set only on a clash draft sent again, the FIRST refused request key of that draft (also after
@@ -47,16 +50,38 @@ async function deviceNameArg(): Promise<{ p_device_name?: string }> {
   }
 }
 
-async function sendNewGrn(body: NewGrnBody, requestKey: string): Promise<SendOutcome> {
-  if (!isNewGrnBody(body)) return { kind: 'refused', reason: 'newGrn: unreadable body' };
+async function callSaveGrn(body: NewGrnBody, requestKey: string, keepsDraft: boolean): Promise<SendOutcome> {
   const client = await getAuthenticatedClient({ quietWrite: true });
-  // WH-693: this app keeps a GRN refused for its number as a draft (`p_keeps_draft`), so the server refuses it without holding
+  // WH-693: `p_keeps_draft` says this app keeps a GRN refused for its number as a draft, so the server refuses it without holding
   // it and writes its clash notice. Added at send, so a GRN queued by an earlier version carries it too; neither argument is
   // part of the request digest, so a resend of the same request stays the same request.
-  const answer = await client.rpc('save_grn', { ...body.args, p_keeps_draft: true, ...(await deviceNameArg()), p_idempotency_key: requestKey });
+  const marker = keepsDraft ? { p_keeps_draft: true, ...(await deviceNameArg()) } : {};
+  const answer = await client.rpc('save_grn', { ...body.args, ...marker, p_idempotency_key: requestKey });
   // An unreadable or empty HTTP 200 and a gateway's 502 / 504 are a LOST answer (the record may be saved), not a transient one.
   const error = answer.error ?? emptyAnswerAsError({ data: answer.data, error: answer.error, status: answer.status });
   return outcomeOfAnswer(answer.data, error ? withHttpStatus(error, answer.status) : null);
+}
+
+const isNumberRefusal = (outcome: SendOutcome): outcome is Extract<SendOutcome, { kind: 'refused' }> =>
+  outcome.kind === 'refused' && answerCodeOf(outcome.answer) === 'NUMBER_TAKEN';
+
+/**
+ * Sends a queued GRN. While a form waits for this item (its Save wait), the request goes WITHOUT the draft marker: a refusal
+ * then goes back to that form as today, and the server writes no clash notice and keeps nothing (Product Q5). When the wait
+ * has closed by the time a number refusal comes back, nobody will take it to the form, so the same request is sent again at
+ * once with the marker: the server then writes its notice and the refusal becomes a draft (the server stored nothing of the
+ * first refusal, so the second is judged afresh).
+ */
+async function sendNewGrn(body: NewGrnBody, ctx: SendContext): Promise<SendOutcome> {
+  if (!isNewGrnBody(body)) return { kind: 'refused', reason: 'newGrn: unreadable body' };
+  const row = await itemById(ctx.itemId);
+  const formWaits = row === null ? saveWaitLeft(ctx.itemId) > 0 : formWaitLeft(row) > 0;
+  if (!formWaits) return callSaveGrn(body, ctx.requestKey, true);
+  const outcome = await callSaveGrn(body, ctx.requestKey, false);
+  if (!isNumberRefusal(outcome)) return outcome;
+  if (saveWaitLeft(ctx.itemId) === 0) return callSaveGrn(body, ctx.requestKey, true);
+  // Kept for the engine: if the form's wait closes before the form reads it, the item is sent again with the marker.
+  return { ...outcome, noDraftMarker: true };
 }
 
 /** The row an unsent GRN shows in lists and details, and its lots at stock = qty (6, 17.4). */
@@ -106,7 +131,7 @@ function overlayOf(body: NewGrnBody, state: ItemState, item?: { id: string; reco
 
 const newGrnKind: SendKind = {
   lane: 'record',
-  send: (body, ctx) => sendNewGrn(body, ctx.requestKey),
+  send: (body, ctx) => sendNewGrn(body, ctx),
   outcomeOf: answer => outcomeOfAnswer(answer),
   overlay: overlayOf,
 };

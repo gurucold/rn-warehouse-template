@@ -142,6 +142,17 @@ async function settleClashDrafts(pass: Pass): Promise<void> {
   if (pass.stop) return;
   for (const row of await itemsOfScope(pass.scope)) {
     if (pass.signal.aborted) return;
+    if (isUnmarkedNumberRow(row) && saveWaitLeft(row.id) === 0) {
+      try {
+        await resendWithMarker(row);
+        // Sent by the next pass, with the marker: the form's wait is over.
+        deferPass(pass, 0);
+      } catch (error) {
+        logger.warn('A refused GRN could not be queued again', loggableError(error));
+        holdItem(row.id, pass.signal);
+      }
+      continue;
+    }
     const answer = keptAnswerOf(row);
     if (!isClashRow(row) || !isClashDraftAnswer(answer) || waits(pass, row.id)) continue;
     const left = formWaitLeft(row);
@@ -211,16 +222,16 @@ const dependsOnRefusedReason = (): string => DEPENDS_ON_REFUSED;
 
 /** What a refused item keeps, as `{ code, answer }`: the code when the kind found one and the server's whole answer. */
 function refusalResult(outcome: Extract<SendOutcome, { kind: 'refused' }>): string | null {
-  const { code, answer } = outcome;
+  const { code, answer, noDraftMarker } = outcome;
   if (!code && answer === undefined) return null;
-  return JSON.stringify({ ...(code ? { code } : {}), ...(answer !== undefined ? { answer } : {}) });
+  return JSON.stringify({ ...(code ? { code } : {}), ...(answer !== undefined ? { answer } : {}), ...(noDraftMarker ? { noDraftMarker } : {}) });
 }
 
 /**
  * How long a form may still be waiting for this record's answer (WH-161: its Save wait, or the first 8 s after a form saved it):
  * a refusal then goes back to that form as today (WH-693, Product Q5), never to a draft.
  */
-function formWaitLeft(row: ItemRow): number {
+export function formWaitLeft(row: ItemRow): number {
   const byRow = (row.form_row ?? null) !== null ? SAVE_WAIT_MS - (Date.now() - row.recorded_at) : 0;
   return Math.max(0, byRow, saveWaitLeft(row.id));
 }
@@ -235,6 +246,44 @@ function keptAnswerOf(row: ItemRow): unknown {
   } catch {
     return null;
   }
+}
+
+/**
+ * A new GRN refused for its number while a form waited for it, sent without the draft marker (WH-693, Product Q5), which no
+ * form took back (its wait closed first). It is sent again with the marker, never handed to the holding list.
+ */
+export function isUnmarkedNumberRow(row: ItemRow): boolean {
+  if (row.kind !== 'newGrn' || row.state !== 'refused' || (row.held_id ?? null) !== null) return false;
+  try {
+    const kept = parse(row.result);
+    return isFields(kept) && kept.noDraftMarker === true && answerCodeOf(kept.answer) === 'NUMBER_TAKEN';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Puts an unmarked number refusal back in the queue with its own request key (the server kept nothing of it), with the items
+ * that were refused only because it was, in one step.
+ */
+async function resendWithMarker(row: ItemRow): Promise<void> {
+  const db = await getUnsentDb();
+  await db.transaction(async tx => {
+    const done = await tx.run('UPDATE items SET state = ?, last_error = NULL, result = NULL WHERE id = ? AND scope = ? AND state = ?', ['saved', row.id, row.scope, 'refused']);
+    if (done.changes === 0) return;
+    let next = [row.id];
+    while (next.length > 0) {
+      const found: string[] = [];
+      for (const parent of next) {
+        const rows = await tx.all<{ id: string }>('SELECT id FROM items WHERE scope = ? AND depends_on = ? AND state = ? AND last_error = ?', [row.scope, parent, 'refused', DEPENDS_ON_REFUSED]);
+        for (const dependant of rows) {
+          await tx.run('UPDATE items SET state = ?, last_error = NULL WHERE id = ?', ['saved', dependant.id]);
+          found.push(dependant.id);
+        }
+      }
+      next = found;
+    }
+  });
 }
 
 /** A new GRN refused for its number with the server's `draft: true` (WH-693): it becomes a clash draft, never a held item. */

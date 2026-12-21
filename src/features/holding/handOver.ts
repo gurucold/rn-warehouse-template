@@ -17,7 +17,7 @@ import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { phoneDisplayName } from '@/features/users/phoneDisplayName';
 import { SAVE_WAIT_MS, saveWaitLeft } from '@/features/unsent/saveWait';
 import { answerFiguresOf, answerCodeOf } from '@/features/unsent/refusalAnswer';
-import { classify, DEPENDS_ON_REFUSED, isClashRow } from '@/features/unsent/sendEngine';
+import { classify, DEPENDS_ON_REFUSED, isClashRow, isUnmarkedNumberRow } from '@/features/unsent/sendEngine';
 import { recordActivity } from '@/features/unsent/syncActivity';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
@@ -266,9 +266,11 @@ export async function handOverRefused(
     }
     // WH-693: a new GRN refused for its number becomes a clash draft with its photos (the engine does it before each hand-over);
     // neither ever goes to the holding list, also while its form still waits or the draft could not be made yet.
+    // One refused while its form waited, without the marker, and not taken back by that form, is sent again with it (Product Q5).
+    const toDraft = (row: ItemRow): boolean => isClashRow(row) || isUnmarkedNumberRow(row);
     const clash = (row: ItemRow): boolean => {
       const before = row.depends_on === null ? undefined : byId.get(row.depends_on);
-      return isClashRow(row) || (row.kind === 'photos' && before !== undefined && isClashRow(before));
+      return toDraft(row) || (row.kind === 'photos' && before !== undefined && toDraft(before));
     };
     const candidate = (row: ItemRow): boolean =>
       row.state === 'refused' && (row.held_id ?? null) === null && !barred.has(row.id) && !refusedForGood.has(row.request_key) && !clash(row);

@@ -10,7 +10,17 @@ export type SendOutcome =
    * `answer`: the server's whole refusal as it came, kept in the item's result so a screen can show its figures (WH-303) and the
    * form that waits for the item gives it to today's refusal alert (WH-161).
    */
-  | { kind: 'refused'; reason: string; code?: string; answer?: unknown }
+  | {
+      kind: 'refused';
+      reason: string;
+      code?: string;
+      answer?: unknown;
+      /**
+       * `newGrn` (WH-693): the request went without the draft marker because a form was waiting for it, so the server kept
+       * nothing of a refusal. Once no form waits, a number refusal is sent again with the marker and becomes a draft.
+       */
+      noDraftMarker?: true;
+    }
   | { kind: 'lost' }
   | { kind: 'transient' }
   /** The session ended or was refused (401): the pass ends. */
