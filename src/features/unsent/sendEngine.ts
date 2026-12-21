@@ -286,6 +286,31 @@ async function resendWithMarker(row: ItemRow): Promise<void> {
   });
 }
 
+/**
+ * A quick change of a lot of the person's own new GRN that was refused for its number (WH-693, spec criterion 16): it goes with
+ * the draft when the draft is made, so it is never sent alone or handed to the holding list meanwhile.
+ */
+export function followsClashGrn(row: ItemRow, rows: readonly ItemRow[]): boolean {
+  if (row.kind !== 'lotChange') return false;
+  let grnId: unknown;
+  try {
+    const body = parse(row.body);
+    grnId = isFields(body) ? body.grnId : undefined;
+  } catch {
+    return false;
+  }
+  if (typeof grnId !== 'string') return false;
+  return rows.some(other => {
+    if (other.scope !== row.scope || !(isClashRow(other) || isUnmarkedNumberRow(other))) return false;
+    try {
+      const body = parse(other.body);
+      return isFields(body) && body.localId === grnId;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** A new GRN refused for its number with the server's `draft: true` (WH-693): it becomes a clash draft, never a held item. */
 export function isClashRow(row: ItemRow): boolean {
   return row.kind === 'newGrn' && row.state === 'refused' && (row.held_id ?? null) === null && isClashDraftAnswer(keptAnswerOf(row));
@@ -585,6 +610,8 @@ async function nextRecord(pass: Pass): Promise<{ row: ItemRow; byId: Map<string,
       return null;
     }
     if (kind.lane !== 'record') continue;
+    // A change of a GRN that is becoming a clash draft waits for the draft, which takes it (WH-693).
+    if (followsClashGrn(row, rows)) continue;
     const verdict = settle(row, byId);
     if (verdict === 'refused') {
       // A dependant goes with what it depended on (contract section 3).

@@ -188,12 +188,62 @@ function originsOf(formRow: string | null): Map<string, string> {
   return origins;
 }
 
+type LotField = 'rack' | 'package_mark';
+const LOT_FIELDS: readonly LotField[] = ['rack', 'package_mark'];
+
+/**
+ * Folds the person's quick changes of the refused GRN's lots into the draft (WH-693, spec criterion 16, Product's ruling): the
+ * draft shows the GRN as last left, and the change leaves the queue; it is never sent alone or held. A change is folded only
+ * when the server cannot have applied it (`saved`, or refused and not held) and when both the queued body and the kept form
+ * name its line; any other stays in the queue as before. Gives back the body and form texts to keep and the ids to delete.
+ */
+async function foldLotChanges(
+  tx: UnsentDb,
+  record: ItemRow,
+  bodyText: string,
+  formRowText: string | null
+): Promise<{ body: string; formRow: string | null; folded: string[] }> {
+  const body = parse(bodyText);
+  if (!isFields(body) || typeof body.localId !== 'string' || !Array.isArray(body.lotLocalIds) || !isFields(body.args) || !Array.isArray(body.args.p_items)) {
+    return { body: bodyText, formRow: formRowText, folded: [] };
+  }
+  const localId = body.localId;
+  const lotIds = body.lotLocalIds as unknown[];
+  const lines = body.args.p_items as unknown[];
+  const kept = parse(formRowText);
+  const state = isFields(kept) && typeof kept.state === 'string' ? parse(kept.state) : null;
+  const formLines = isFields(state) && Array.isArray(state.items) ? (state.items as unknown[]) : null;
+  const changes = await tx.all<ItemRow>("SELECT * FROM items WHERE scope = ? AND kind = 'lotChange' ORDER BY seq", [record.scope]);
+  const folded: string[] = [];
+  for (const change of changes) {
+    const changeBody = parse(change.body);
+    if (!isFields(changeBody) || changeBody.grnId !== localId || !isFields(changeBody.changes)) continue;
+    // Only a change the server cannot hold: not in doubt, not held, not sent.
+    const open = change.state === 'saved' || (change.state === 'refused' && (change.held_id ?? null) === null);
+    if (!open) continue;
+    const index = lotIds.indexOf(changeBody.lotId);
+    const line = index < 0 ? undefined : lines[index];
+    const formLine = index < 0 || formLines === null ? undefined : formLines[index];
+    if (!isFields(line) || !isFields(formLine)) continue;
+    for (const field of LOT_FIELDS) {
+      const value = changeBody.changes[field];
+      if (!isFields(value) || !('to' in value)) continue;
+      const to = typeof value.to === 'string' && value.to !== '' ? value.to : null;
+      line[field] = to;
+      formLine[field] = to ?? '';
+    }
+    folded.push(change.id);
+  }
+  if (folded.length === 0 || !isFields(kept) || !isFields(state)) return { body: bodyText, formRow: formRowText, folded };
+  return { body: JSON.stringify(body), formRow: JSON.stringify({ ...kept, state: JSON.stringify(state) }), folded };
+}
+
 /**
  * Turns the refused `newGrn` item `record` (and the photos items that follow it) into a draft, in one transaction: the draft and
  * its photo rows are written, the items and their photo rows deleted, and the "Not saved" activity entry written. The photo files
  * move to the drafts folder first and move back when anything fails, so a failure changes nothing (the engine then tries again;
- * the server answers the same refusal for the same request key). Other items that follow the record (a change made to it) stay
- * in the queue as today. A draft refused again keeps its first refusal's time.
+ * the server answers the same refusal for the same request key). The person's quick changes of its lots go with the draft
+ * (`foldLotChanges`). A draft refused again keeps its first refusal's time.
  */
 export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
   const facility = facilityOfScope(record.scope);
@@ -245,6 +295,7 @@ export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
       }
       const first = Math.min(firstRefusedAt, older?.first_refused_at ?? firstRefusedAt);
       const number = numberOf(answer, body);
+      const fold = await foldLotChanges(tx, current, current.body, current.form_row ?? null);
       await tx.run(
         `INSERT INTO drafts (id, scope, facility, kind, body, form_row, what, customer, number, first_request_key, last_request_key,
            first_notice_id, notice_id, first_refused_at, refused_at, holder, recorded_at, drafted_at, opened)
@@ -254,8 +305,8 @@ export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
           current.scope,
           facility,
           current.kind,
-          current.body,
-          current.form_row ?? null,
+          fold.body,
+          fold.formRow,
           current.what,
           current.customer,
           number,
@@ -281,7 +332,7 @@ export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
           photo.missing ? 1 : 0,
         ]);
       }
-      for (const id of ids) {
+      for (const id of [...ids, ...fold.folded]) {
         await tx.run('DELETE FROM item_photos WHERE item_id = ?', [id]);
         await tx.run('DELETE FROM items WHERE id = ?', [id]);
       }
