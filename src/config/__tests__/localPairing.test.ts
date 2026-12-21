@@ -8,6 +8,7 @@ import { getStoredToken, pairedSignIn } from '../supabaseConfig';
 import { switchOperatorServer } from '@/store/operatorSwitch';
 import { openPairingAnswer } from '../pairingCrypto';
 import { pairWithFacility } from '../localPairing';
+import { localFetch } from '../wifiNetwork';
 import { asPhone, SIGN_IN_PHONES } from '@/tests/helpers/phoneKind';
 
 let mockContext: unknown = null;
@@ -28,6 +29,9 @@ jest.mock('../pairingCrypto', () => {
 });
 jest.mock('../facilityCapabilities', () => ({ setFacilityCapabilities: jest.fn() }));
 jest.mock('../backendTooOld', () => ({ noteBackendRelease: jest.fn() }));
+jest.mock('../wifiNetwork', () => ({
+  localFetch: jest.fn((input: RequestInfo | URL, init?: RequestInit) => (global.fetch as typeof fetch)(input, init)),
+}));
 
 const payload = { addr: 'http://192.168.1.50:18200', instanceId: 'inst-new', code: '123456', secret: 'secret' } as never;
 const current = { canonical: 'https://current.example.test', lan: 'http://192.168.1.10:18200', instanceId: 'inst-old', localOnly: false };
@@ -100,4 +104,14 @@ describe('WH-411: the phone names itself when it redeems a pairing code', () => 
       restore();
     }
   });
+});
+
+it('WH-700 M7: redeems the pairing code through localFetch so Android mobile data routes over Wi-Fi', async () => {
+  const result = await pairWithFacility(payload, dispatch, async () => true);
+  expect(result).toEqual({ ok: true, userProfile: { id: 'u1' } });
+  expect(localFetch).toHaveBeenCalledTimes(1);
+  expect(localFetch).toHaveBeenCalledWith(
+    'http://192.168.1.50:18200/functions/v1/pairing-redeem',
+    expect.objectContaining({ method: 'POST', redirect: 'error' })
+  );
 });

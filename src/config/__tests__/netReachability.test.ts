@@ -1,6 +1,7 @@
 import NetInfo from '@react-native-community/netinfo';
 import { getActiveOperatorServer, onOperatorServerChange } from '../operatorServer';
-import { noteNetworkState, notePublicReachable, notePublicUnreachable } from '../lanTransport';
+import { getNetworkSnapshot, noteNetworkState, notePublicReachable, notePublicUnreachable } from '../lanTransport';
+import { subscribeWifiNetwork, withWifiAside } from '../wifiNetwork';
 import { getNetInfoGeneration } from '../netInfoGeneration';
 import {
   applyNetReachability,
@@ -22,9 +23,14 @@ jest.mock('../operatorServer', () => ({
 }));
 jest.mock('../lanTransport', () => ({
   ...jest.requireActual('../lanTransport'),
+  getNetworkSnapshot: jest.fn(() => null),
   notePublicUnreachable: jest.fn(),
   notePublicReachable: jest.fn(),
   noteNetworkState: jest.fn(),
+}));
+jest.mock('../wifiNetwork', () => ({
+  subscribeWifiNetwork: jest.fn(),
+  withWifiAside: jest.fn((reported: unknown) => reported),
 }));
 
 const A = 'https://warehouse-a.example.test';
@@ -32,7 +38,9 @@ const B = 'https://warehouse-b.example.test';
 let serverListener: () => void;
 const stopServer = jest.fn();
 const stopNetInfo = jest.fn();
+const stopWifi = jest.fn();
 let netInfoListener: (state: unknown) => void;
+let wifiListener: () => void;
 
 const select = (origin: string | null) => {
   jest.mocked(getActiveOperatorServer).mockReturnValue(origin ? ({ origin } as never) : null);
@@ -51,6 +59,12 @@ beforeEach(() => {
     netInfoListener = listener as (state: unknown) => void;
     return stopNetInfo;
   });
+  jest.mocked(subscribeWifiNetwork).mockImplementation(listener => {
+    wifiListener = listener;
+    return stopWifi;
+  });
+  jest.mocked(withWifiAside).mockImplementation(reported => reported);
+  jest.mocked(getNetworkSnapshot).mockReturnValue(null);
 });
 afterAll(() => resetNetReachability());
 
@@ -261,5 +275,55 @@ describe('a request that fails with a network failure', () => {
     expect(() => noteRequestNetworkFailure(500_000)).not.toThrow();
     jest.mocked(NetInfo.refresh).mockImplementationOnce(() => { throw new Error('sync'); });
     expect(() => noteRequestNetworkFailure(600_000)).not.toThrow();
+  });
+});
+
+describe('WarehouseWifi changes while NetInfo stays on the same network (WH-700, M6)', () => {
+  const wifiSnapshot = { connected: true, type: 'wifi' as const, ipAddress: '192.168.1.40', subnet: '255.255.255.0' };
+  let trackedSnapshot: ReturnType<typeof getNetworkSnapshot>;
+
+  beforeEach(() => {
+    trackedSnapshot = null;
+    jest.mocked(getNetworkSnapshot).mockImplementation(() => trackedSnapshot);
+    jest.mocked(noteNetworkState).mockImplementation(next => {
+      trackedSnapshot = next;
+    });
+    select(A);
+    installNetReachability();
+  });
+
+  it.each([
+    ['cellular', { type: 'cellular', isConnected: true, isInternetReachable: false, details: null }],
+    ['none', { type: 'none', isConnected: false, isInternetReachable: false, details: null }],
+  ])('re-calls notePublicUnreachable when last NetInfo state was offline %s and Wi-Fi joins', (_kind, state) => {
+    netInfoListener(state);
+    jest.mocked(noteNetworkState).mockClear();
+    jest.mocked(notePublicUnreachable).mockClear();
+
+    jest.mocked(withWifiAside).mockReturnValueOnce(wifiSnapshot);
+    wifiListener();
+
+    expect(noteNetworkState).toHaveBeenCalledWith(wifiSnapshot);
+    expect(notePublicUnreachable).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['reachable', true],
+    ['unknown', null],
+  ])('does not call notePublicUnreachable on Wi-Fi join when isInternetReachable is %s', (_label, reachable) => {
+    netInfoListener({ type: 'cellular', isConnected: true, isInternetReachable: reachable, details: null });
+    jest.mocked(notePublicUnreachable).mockClear();
+
+    jest.mocked(withWifiAside).mockReturnValueOnce(wifiSnapshot);
+    wifiListener();
+
+    expect(noteNetworkState).toHaveBeenCalledWith(wifiSnapshot);
+    expect(notePublicUnreachable).not.toHaveBeenCalled();
+  });
+
+  it('unsubscribes the Wi-Fi listener on resetNetReachability', () => {
+    expect(stopWifi).not.toHaveBeenCalled();
+    resetNetReachability();
+    expect(stopWifi).toHaveBeenCalledTimes(1);
   });
 });
