@@ -4,6 +4,7 @@
  * phone last saw it, and shown only to its person in its facility. Never logged, never sent, never part of diagnostics.
  */
 import * as Crypto from 'expo-crypto';
+import type { HeldCopyRow } from '@/features/holding/heldRows';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { allServerTimes, facilityOfScope } from './serverTime';
@@ -17,9 +18,10 @@ export const ACTIVITY_KEEP_MS = 240 * 24 * 60 * 60 * 1000;
 
 /**
  * What happened (Design 2.4 tags): `sent`, `notSaved` (refused for its number, kept as a draft), `held` (the holding list has
- * it), `draftSent`, `deleted` (a draft the person deleted), `cleared` (a draft cleared after 14 days).
+ * it), `accepted` (a held item a supervisor accepted, Design 10.5), `draftSent`, `deleted` (a draft the person deleted),
+ * `cleared` (a draft cleared after 14 days).
  */
-export type ActivityEvent = 'sent' | 'notSaved' | 'held' | 'draftSent' | 'deleted' | 'cleared';
+export type ActivityEvent = 'sent' | 'notSaved' | 'held' | 'accepted' | 'draftSent' | 'deleted' | 'cleared';
 
 export interface ActivityInput {
   scope: string;
@@ -39,6 +41,8 @@ export interface ActivityInput {
   draftKey?: string | null;
   /** When it happened on this phone (ms); now when left out. */
   at?: number;
+  /** The entry's own id, for an entry that must be written once only (an acceptance, by its held item); a new one when left out. */
+  id?: string;
 }
 
 export interface ActivityEntry {
@@ -77,10 +81,11 @@ export async function addActivity(db: WriteDb, input: ActivityInput): Promise<vo
   const facility = facilityOfScope(input.scope);
   if (facility === null) return;
   await db.run(
-    `INSERT INTO activity (id, scope, facility, at, event, item_kind, what, customer, number, reason, details, draft_key)
+    // An entry with its own id is written once: a second write of it changes nothing.
+    `INSERT OR IGNORE INTO activity (id, scope, facility, at, event, item_kind, what, customer, number, reason, details, draft_key)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      Crypto.randomUUID(),
+      input.id ?? Crypto.randomUUID(),
       input.scope,
       facility,
       input.at ?? Date.now(),
@@ -109,6 +114,50 @@ export async function recordActivity(input: ActivityInput): Promise<void> {
     await announceUnsentChange();
   } catch (error) {
     logger.warn('An activity entry could not be kept', loggableError(error));
+  }
+}
+
+const textOf = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+
+/**
+ * Writes an "Accepted" entry for each of the person's held items a supervisor accepted (Design 10.5: it must not vanish without a
+ * word), once per held item, dated when it was decided: `rows` are the copy's held items as last read, `scope` the person's. A
+ * photos item that follows another goes with it and gets none. Never throws.
+ */
+export async function recordAcceptedHeld(scope: string, rows: readonly HeldCopyRow[]): Promise<void> {
+  try {
+    const accepted = rows.filter(row => row.own && row.state === 'accepted' && row.kind !== 'photos');
+    if (accepted.length === 0) return;
+    const facility = facilityOfScope(scope);
+    if (facility === null) return;
+    const db = await getUnsentDb();
+    let written = 0;
+    for (const row of accepted) {
+      const raw = row.raw;
+      const result = typeof raw.result === 'object' && raw.result !== null ? (raw.result as Record<string, unknown>) : {};
+      const grnId = textOf(result.grn_id);
+      const decidedAt = Date.parse(textOf(raw.decided_at) ?? '');
+      const done = await db.run(
+        `INSERT OR IGNORE INTO activity (id, scope, facility, at, event, item_kind, what, customer, number, reason, details, draft_key)
+           VALUES (?, ?, ?, ?, 'accepted', ?, ?, ?, ?, NULL, ?, NULL)`,
+        [
+          `accepted:${scope}:${row.id}`,
+          scope,
+          facility,
+          Number.isNaN(decidedAt) ? Date.now() : decidedAt,
+          row.kind,
+          // The held item's words are kept as the server has them (a key and values) and read in the person's language when shown.
+          '',
+          textOf(raw.customer_name),
+          textOf(result.gr_no),
+          JSON.stringify({ ...(grnId === null ? {} : { grnId }), heldWhat: raw.what ?? null }),
+        ]
+      );
+      written += done.changes;
+    }
+    if (written > 0) await announceUnsentChange();
+  } catch (error) {
+    logger.warn('The accepted entries could not be kept', loggableError(error));
   }
 }
 

@@ -156,7 +156,7 @@ function activityOpens(entry: ActivityEntry, drafts: readonly DraftView[]): bool
     const draft = entry.draftKey === null ? undefined : drafts.find(own => own.firstRequestKey === entry.draftKey);
     return draft !== undefined && draftOpens(draft);
   }
-  if (entry.event !== 'sent' && entry.event !== 'draftSent') return false;
+  if (entry.event !== 'sent' && entry.event !== 'draftSent' && entry.event !== 'accepted') return false;
   const details = entry.details;
   return typeof details === 'object' && details !== null && typeof (details as { grnId?: unknown }).grnId === 'string';
 }
@@ -279,8 +279,8 @@ export function UnsentItemsScreen() {
       openLocked(draft.lock);
       return;
     }
-    // A draft that cannot be put in the form says so; a gone one has left the list already.
-    if ((await openClashDraft(draft.id)) === 'unopenable') showToast(tr('common.somethingWentWrong'));
+    // A draft that cannot be put in the form says so (Design 10.7); a gone one has left the list already.
+    if ((await openClashDraft(draft.id)) === 'unopenable') showToast(tr('offline.drafts.openFailed'));
   }, []);
 
   const openActivity = useCallback((entry: ActivityEntry) => {

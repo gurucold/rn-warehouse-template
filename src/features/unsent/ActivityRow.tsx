@@ -1,13 +1,15 @@
 /**
  * One row of the Activity section of Sync activity (WH-693; product/design/grn-number-offline-clash-draft.md 2.4, 4): what the
  * work was, the time and, for a refusal, the reason sentence, with its tag at the right. A compact cell; a chevron only when it
- * opens something. One stop for a screen reader: title, tag, time, reason.
+ * opens something. One stop for a screen reader: title, tag, time, reason, and on a "Sent" entry whose photo file was missing, the
+ * missing-photo sentence on a line of its own (Design 12).
  */
 import React, { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { StatusTag, type StatusKind } from '@/components/ui/StatusTag';
 import { describeReason } from '@/features/holding/heldReason';
+import { heldWhatText } from '@/features/holding/heldWhat';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { formatIdentifier, t as tr } from '@/i18n';
 import { iconSize, layout, space, typography } from '@/theme/tokens';
@@ -32,6 +34,9 @@ const makeStyles = (t: ThemeTokens) => ({
   main: { flex: 1, gap: space.xxs },
   title: { ...typography.subhead, color: t.text.primary },
   footnote: { ...typography.footnote, color: t.text.secondary },
+  // The look of the problem line of an unsent row (`UnsentRow`), for a sent record: the negative tone.
+  problem: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: space.xs },
+  problemText: { ...typography.footnote, flex: 1, color: t.status.negative.text },
   stack: { alignItems: 'flex-end' as const, flexShrink: 1, maxWidth: '45%' as const },
   chevron: { alignSelf: 'center' as const },
 });
@@ -40,6 +45,7 @@ const TAG_STATUS: Record<ActivityEvent, StatusKind> = {
   sent: 'positive',
   notSaved: 'critical',
   held: 'critical',
+  accepted: 'positive',
   draftSent: 'positive',
   deleted: 'neutral',
   cleared: 'neutral',
@@ -56,6 +62,9 @@ function tagOf(entry: ActivityEntry): string {
       return tr('offline.activity.tagNotSaved');
     case 'held':
       return tr('offline.activity.tagHeld');
+    case 'accepted':
+      // Today's tag of an accepted held item (Design 10.5): "Accepted · GRN 311"; with no number known, "Sent".
+      return entry.number === null ? tr('offline.activity.tagSent') : tr('offline.holding.acceptedGrn', { number: formatIdentifier(entry.number) });
     case 'draftSent':
       return entry.number === null ? tr('offline.activity.tagSent') : tr('offline.activity.tagDraftSent', { number: formatIdentifier(entry.number) });
     case 'deleted':
@@ -80,11 +89,23 @@ function reasonOf(entry: ActivityEntry): string | null {
       return words.sentence ?? tr('offline.holding.sentence.other');
     }
     case 'sent':
+    case 'accepted':
     case 'draftSent':
     case 'deleted':
       return null;
   }
 }
+
+/** What the entry was: an accepted held item's words are read from the server's key and values in the person's language. */
+function titleOf(entry: ActivityEntry): string {
+  if (entry.event === 'accepted' && isFields(entry.details) && entry.details.heldWhat !== undefined && entry.details.heldWhat !== null) {
+    return heldWhatText(entry.details.heldWhat);
+  }
+  return entry.what;
+}
+
+/** A "Sent" entry whose photo file was missing on the phone: the record went without it (Design 12), stored with the entry. */
+const photoMissingOf = (entry: ActivityEntry): boolean => entry.event === 'sent' && isFields(entry.details) && entry.details.photoMissing === true;
 
 export interface ActivityRowProps {
   entry: ActivityEntry;
@@ -97,10 +118,12 @@ export const ActivityRow = memo(function ActivityRow({ entry, divider, onOpen }:
   const styles = useThemedStyles(makeStyles);
   const tokens = useTokens();
   const tag = tagOf(entry);
+  const title = titleOf(entry);
   const time = formatTime(new Date(entry.at));
   const reason = reasonOf(entry);
   const footnote = reason === null ? time : `${time} · ${reason}`;
-  const label = [entry.what, tag, time, reason].filter(Boolean).join(', ');
+  const photoMissing = photoMissingOf(entry) ? tr('offline.unsent.photoMissing') : null;
+  const label = [title, tag, time, reason, photoMissing].filter(Boolean).join(', ');
   const opens = onOpen !== undefined;
   return (
     <View>
@@ -113,8 +136,16 @@ export const ActivityRow = memo(function ActivityRow({ entry, divider, onOpen }:
         accessibilityLabel={label}
       >
         <View style={styles.main}>
-          <Text style={styles.title}>{entry.what}</Text>
+          <Text style={styles.title}>{title}</Text>
           <Text style={styles.footnote}>{footnote}</Text>
+          {photoMissing ? (
+            <View style={styles.problem}>
+              <Icon name="alert-circle" size={iconSize.sm} color={tokens.status.negative.text} importantForAccessibility="no" />
+              <Text testID={`activity-row-photo-missing-${entry.id}`} style={styles.problemText}>
+                {photoMissing}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <View style={styles.stack} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <StatusTag testID={`activity-row-tag-${entry.id}`} status={TAG_STATUS[entry.event]} label={tag} wrap />

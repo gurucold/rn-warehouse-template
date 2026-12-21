@@ -19,11 +19,12 @@ import { File } from 'expo-file-system';
 import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
+import { heldCopyRows } from '@/features/holding/heldRows';
 import { readDraftLocks, type DraftLock } from './draftLocks';
 import { answerCodeOf } from './refusalAnswer';
 import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
-import { addActivity, deleteActivityInTx, pruneActivity } from './syncActivity';
+import { addActivity, deleteActivityInTx, pruneActivity, recordAcceptedHeld } from './syncActivity';
 import { draftPhotoDirectory, getUnsentDb, type UnsentDb } from './unsentDb';
 import { announceUnsentChange, removePhotoFile, type ItemRow, type PhotoRow } from './unsentRows';
 
@@ -635,15 +636,26 @@ export async function removeDraftsAcceptedOnHold(): Promise<void> {
   }
 }
 
+/** The "Accepted" entries of the signed-in person's held items a supervisor accepted (Design 10.5). Never throws. */
+async function noteAcceptedHeld(): Promise<void> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (scope) await recordAcceptedHeld(scope, heldCopyRows());
+  } catch (error) {
+    logger.warn('The accepted entries could not be kept', loggableError(error));
+  }
+}
+
 /**
  * The housekeeping of the drafts and the activity (WH-693, build plan "14 days"): keeps the latest sync's server time, removes
- * the drafts whose held resend was accepted, then clears the drafts past their 14 days and the activity entries past their
+ * the drafts whose held resend was accepted, writes an "Accepted" entry per accepted held item, then clears the drafts past their 14 days and the activity entries past their
  * 240. At app start, at the end of each sync run, when the copy's held items are read again, and when Sync activity opens
  * (A4). Never throws.
  */
 export async function keepDraftsInTime(): Promise<void> {
   await noteSyncServerTime(getSyncSnapshot().asOf);
   await removeDraftsAcceptedOnHold();
+  await noteAcceptedHeld();
   await clearExpiredDrafts();
   await pruneActivity();
 }

@@ -345,14 +345,19 @@ async function removeSentDraft(row: ItemRow): Promise<void> {
   if (replaces !== null) await removeAcceptedDraft(row.scope, { firstRequestKey: replaces });
 }
 
-/** What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). */
-async function noteSent(row: ItemRow, result: unknown): Promise<void> {
+/**
+ * What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). An item
+ * sent with a photo file missing on the phone keeps that fact with its entry (`photoMissing`, Design 12), so the sentence stays
+ * after the item is gone.
+ */
+async function noteSent(row: ItemRow, result: unknown, photoMissing: boolean): Promise<void> {
   const replaces = replacesKeyOf(row);
   const number = isFields(result) && typeof result.gr_no === 'string' ? result.gr_no : null;
   // The record a tap on the entry opens (Design 2.4): the GRN the server saved, else the one the change was made to.
   const grnId = isFields(result) && typeof result.grn_id === 'string' && result.grn_id !== '' ? result.grn_id : targetGrnOf(row);
+  const details = { ...(grnId === null ? {} : { grnId }), ...(photoMissing ? { photoMissing: true } : {}) };
   await recordActivity({
-    ...(grnId === null ? {} : { details: { grnId } }),
+    ...(Object.keys(details).length === 0 ? {} : { details }),
     scope: row.scope,
     event: replaces === null ? 'sent' : 'draftSent',
     itemKind: row.kind,
@@ -366,14 +371,16 @@ async function noteSent(row: ItemRow, result: unknown): Promise<void> {
 /** The outcome of one send, written to the item. */
 async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promise<void> {
   switch (outcome.kind) {
-    case 'sent':
+    case 'sent': {
       engine.sentAny = true;
       await setLastSentAt(Date.now()).catch(error => logger.warn('The time of the last send was not kept', loggableError(error)));
       await updateItem(row.id, { state: 'sent', result: JSON.stringify(outcome.result ?? null), sent_day: businessDate(Date.now()), last_error: null });
-      for (const photo of await photosOf(row.id)) removePhotoFile(photo.file);
+      const photos = await photosOf(row.id);
+      for (const photo of photos) removePhotoFile(photo.file);
       await removeSentDraft(row);
-      await noteSent(row, outcome.result);
+      await noteSent(row, outcome.result, photos.some(photo => photo.missing === 1));
       return;
+    }
     case 'refused':
       // WH-693: refused for its number and no form waits for it: a clash draft, in one step. A draft that cannot be made now
       // changes nothing; the item is kept refused below, and the next hand-over makes the draft (never the holding list).

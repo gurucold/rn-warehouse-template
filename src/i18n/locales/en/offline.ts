@@ -267,6 +267,7 @@ export const offline = {
     lockedSending: 'Saved again as GRN {{number}}, waiting to be sent. Cleared on {{date}}.',
     lockedHeld: 'Sent as GRN {{number}} and held for a supervisor. Cleared on {{date}}.',
     lockedStrip: "This GRN was already saved again as GRN {{number}}. It can't be saved twice.",
+    openFailed: "Couldn't open this draft. Try again.",
     staySignOut: {
       one: '1 draft GRN stays on this phone until {{date}}. You can open it when you sign in again.',
       other: '{{count}} draft GRNs stay on this phone, the first until {{date}}. You can open them when you sign in again.',
@@ -284,7 +285,7 @@ export const offline = {
     notSavedReason: 'Number {{number}} was already used by another GRN.',
     clearedReason: 'Cleared after 14 days.',
   },
-  barHint: 'Opens Unsent items',
+  barHint: 'opens Sync activity',
   unfinishedWillGo: {
     one: '1 unfinished form on this phone will be deleted.',
     other: '{{count}} unfinished forms on this phone will be deleted.',
