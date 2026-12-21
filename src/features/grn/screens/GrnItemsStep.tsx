@@ -295,15 +295,15 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
 
   // WH-702: every way back from Review (Back, the swipe or the phone's Back, "Edit" on the items) puts the cursor
   // straight in Item with the row at its start, where the form would give Item the cursor on a fresh step. Set only
-  // when Review is opened, so closing a dialog or the photo screen keeps today's behaviour.
+  // when Review is opened, so closing a dialog or the photo screen keeps today's behaviour. The form is always empty then
+  // (Review closes the open item first), so Item is never locked; on a GRN that takes no new line there is no Item to focus.
   const backFromReview = useRef(false);
-  const itemMayTakeCursor = !newLineNotice && !itemLocked;
   useFocusEffect(
     useCallback(() => {
       if (!backFromReview.current) return;
       backFromReview.current = false;
-      if (itemMayTakeCursor) formRef.current?.startNextLine();
-    }, [itemMayTakeCursor])
+      formRef.current?.startNextLine();
+    }, [])
   );
 
   useFocusEffect(
