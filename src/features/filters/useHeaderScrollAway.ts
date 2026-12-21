@@ -128,6 +128,9 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
     } else if (mode === 'overlay' || !canHide) {
       cancelAnimation(offset);
       offset.set(0);
+    } else if (mode === 'top') {
+      // The rows shrank (pills hidden) while stopped partway: keep the offset within the new height.
+      offset.set(Math.min(offset.get(), rowsHeightPx));
     }
     return () => cancelAnimation(offset);
   }, [listShown, canHide, mode, rowsHeightPx, reduceMotion, offset, settleReturn]);
