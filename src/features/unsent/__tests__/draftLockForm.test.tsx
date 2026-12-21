@@ -228,17 +228,78 @@ describe('moving on from a step', () => {
   });
 });
 
+async function save(beforeConfirm: () => Promise<void> = async () => undefined) {
+  await render(<GrnReviewStep mode="create" />);
+  await settle();
+  await pressNext();
+  await beforeConfirm();
+  await user().press(screen.getByRole('button', { name: 'Confirm' }));
+  await settle();
+}
+/** What reached the facility's direct save, and what was put in the queue for this form. */
+const saves = async () =>
+  jest.mocked(createGRN).mock.calls.length + (await rawRows<{ id: string }>('items')).filter(item => item.id !== 'resend-1').length;
+
+describe('a lock with no number, and a lock that cannot be read (Design 13 point 5)', () => {
+  const NO_NUMBER = "This GRN was already saved again. It can't be saved twice.";
+  const UNKNOWN = "Couldn't check whether this GRN was already saved again. Try again.";
+
+  it('a resend that names no number: the sentence without one, on step 1 and at Save, and nothing is saved', async () => {
+    await phoneHolds({ resent: true });
+    await rawRun(`UPDATE items SET body = '${JSON.stringify({ localId: 'local-1', args: { p_replaces_request_key: 'key-first' } })}'`);
+    await render(<GrnHeaderStep mode="create" />);
+    await settle();
+
+    expect(screen.getByTestId('grn-clash-draft-locked-strip')).toHaveAccessibleName(NO_NUMBER);
+    await screen.unmount();
+
+    await save();
+    expect(dialogTitles()).toEqual([NO_NUMBER]);
+    expect(await saves()).toBe(0);
+  });
+
+  it('the lock cannot be read at Save: says it could not be checked, and nothing is saved', async () => {
+    await phoneHolds({ resent: false });
+
+    await save(() => rawRun('ALTER TABLE items RENAME TO items_away'));
+    await rawRun('ALTER TABLE items_away RENAME TO items');
+
+    expect(dialogTitles()).toEqual([UNKNOWN]);
+    expect(await saves()).toBe(0);
+  });
+});
+
+describe('the quick changes that could not be put into the draft (Design 14)', () => {
+  const change = (field: string, from: string | null, to: string | null, fromKnown = true) =>
+    ({ lotId: 'lot-gone', item: 'Peas', field, from, fromKnown, to });
+  const notApplied = (changes: unknown[]) => rawRun(`UPDATE drafts SET not_applied = '${JSON.stringify(changes)}'`);
+
+  it.each([
+    ['step 1', 'grn-clash-draft-not-applied', () => <GrnHeaderStep mode="create" />],
+    ['the last step', 'grn-review-not-applied', () => <GrnReviewStep mode="create" />],
+  ])('are listed on %s, the title then one line per change, read with "from … to …"', async (_step, testID, ui) => {
+    await phoneHolds({ resent: false });
+    await notApplied([change('rack', '12', '15'), change('package_mark', null, 'M9', false)]);
+    await render(ui());
+    await settle();
+
+    const title = '2 changes made earlier are not in this draft. Make them here if they are still right.';
+    const strip = screen.getByTestId(testID);
+    expect(strip).toHaveTextContent(`${title} Peas: Rack 12 → 15 Peas: Mark M9`);
+    expect(strip.props.accessibilityLabel).toBe(`${title}\nPeas: Rack from 12 to 15\nPeas: Mark M9`);
+  });
+
+  it('are not mentioned on a draft that has none', async () => {
+    await phoneHolds({ resent: false });
+    await render(<GrnHeaderStep mode="create" />);
+    await settle();
+
+    expect(screen.getByTestId('grn-clash-draft-strip')).toBeOnTheScreen();
+    expect(screen.queryByTestId('grn-clash-draft-not-applied')).not.toBeOnTheScreen();
+  });
+});
+
 describe('Save on the last step', () => {
-  async function save() {
-    await render(<GrnReviewStep mode="create" />);
-    await settle();
-    await pressNext();
-    await user().press(screen.getByRole('button', { name: 'Confirm' }));
-    await settle();
-  }
-  /** What reached the facility's direct save, and what was put in the queue for this form. */
-  const saves = async () =>
-    jest.mocked(createGRN).mock.calls.length + (await rawRows<{ id: string }>('items')).filter(item => item.id !== 'resend-1').length;
 
   it('a draft saved again: the sentence in a dialog, and nothing is saved', async () => {
     await phoneHolds({ resent: true });

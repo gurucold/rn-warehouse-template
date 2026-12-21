@@ -124,7 +124,12 @@ async function resendHeld() {
 }
 
 /** A sync that brings the phone the recorder's held item in `state`. */
-async function syncHeld(phone: NewRecordPhone, body: Body, state: 'held' | 'accepted' | 'rejected') {
+async function syncHeld(
+  phone: NewRecordPhone,
+  body: Body,
+  state: 'held' | 'accepted' | 'rejected',
+  acceptedAs: { grn_id: string; gr_no: string } | null = { grn_id: 'grn-server-9', gr_no: 'A-8' }
+) {
   const row = {
     id: 'held-1',
     kind: 'newGrn',
@@ -134,7 +139,7 @@ async function syncHeld(phone: NewRecordPhone, body: Body, state: 'held' | 'acce
     what: { key: 'offline.unsent.whatNewGrn' },
     customer_name: 'asha Traders',
     decided_at: state === 'held' ? null : '2026-11-27T08:00:00+05:30',
-    result: state === 'accepted' ? { grn_id: 'grn-server-9', gr_no: 'A-8' } : null,
+    result: state === 'accepted' ? acceptedAs : null,
     seen_at: null,
   };
   env.feed.changeAnswers.push({
@@ -245,6 +250,74 @@ describe('a draft with a resend on its way is locked, and every outcome frees or
   });
 });
 
+describe("a held resend's lock stays with the draft (Test's check of 11ded96d3)", () => {
+  /** A resend held for a supervisor whose own item has left the phone for the copy. */
+  async function heldInCopy() {
+    const held = await resendHeld();
+    await syncHeld(held.phone, held.body, 'held');
+    expect(await itemRows()).toEqual([]);
+    return held;
+  }
+
+  it('while the copy cannot be read the draft stays locked; a rejection read later frees it, and it stays free', async () => {
+    const { draft, body } = await heldInCopy();
+
+    // The app is opened again and the copy is not ready yet: it holds no held rows, which says nothing.
+    const reopened = await bootNewRecords({ withCopy: false });
+    await jest.advanceTimersByTimeAsync(2_000);
+    await drafts().keepDraftsInTime();
+    await expectLocked(draft.id, 'held');
+
+    await reopened.phone.engine.startPhoneCopy();
+    await syncHeld(reopened, body, 'rejected');
+    expect(await lockOf()).toBeNull();
+
+    // Opened again with the copy not ready: the lock does not come back.
+    await bootNewRecords({ withCopy: false });
+    await jest.advanceTimersByTimeAsync(2_000);
+    await expectFree(draft.id);
+  });
+});
+
+describe('the app is killed while an accepted resend is being marked sent', () => {
+  it('leaves no free draft: the item is not marked sent without the draft going with it', async () => {
+    const { phone, draft } = await resendQueued();
+    // The draft's removal never happens: the step is cut off there.
+    await rawRun("CREATE TRIGGER cut BEFORE DELETE ON drafts BEGIN SELECT RAISE(ABORT, 'cut off'); END");
+    server.answers.save_grn = () => grnSaved('A-8');
+    await phone.online();
+    await phone.pass();
+
+    expect((await itemRows()).map(item => item.state)).not.toContain('sent');
+    await expectLocked(draft.id, 'sending');
+
+    // Opened again: the server says what became of that request, and the draft goes with it.
+    await rawRun('DROP TRIGGER cut');
+    server.answers.get_submission_result = () => ({ data: { found: true, response: grnSaved('A-8').data }, error: null });
+    const reopened = await bootNewRecords({ withCopy: false });
+    await jest.advanceTimersByTimeAsync(2_000);
+    await reopened.pass();
+
+    expect(await draftRows()).toEqual([]);
+    expect((await itemRows()).map(item => item.state)).toEqual(['sent']);
+    // One GRN was asked for.
+    expect(callsOf('save_grn')).toHaveLength(1);
+  });
+});
+
+describe('an accepted held item with no number', () => {
+  it('reads "Accepted" in Activity, never "Sent" (Design 13)', async () => {
+    const { phone, body } = await resendHeld();
+
+    await syncHeld(phone, body, 'accepted', null);
+
+    const screen = await showActivity();
+    // With no GRN to open the entry is no button.
+    expect(screen.getByLabelText('New GRN, Accepted, 8:00 am')).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/New GRN, Sent,/)).not.toBeOnTheScreen();
+  });
+});
+
 /** "Sync activity" on this phone, loaded from the same fresh modules as the phone. */
 async function showActivity() {
   require('@testing-library/react-native/dist/matchers/extend-expect');
@@ -300,6 +373,18 @@ describe('Sync activity shows the draft as it is', () => {
 
     await press(screen, row);
     expect(router().push).toHaveBeenCalledWith({ pathname: '/held-item/[id]', params: { id: 'held-1', own: '1' } });
+  });
+
+  it('a locked one whose number is not known says so with no blank in the sentence (Design 13)', async () => {
+    const { draft } = await resendQueued();
+    const [item] = await itemRows();
+    const body = JSON.parse(item!.body) as Body;
+    delete body.args.p_gr_no;
+    await rawRun(`UPDATE items SET body = '${JSON.stringify(body)}'`);
+    const screen = await showActivity();
+
+    expect(screen.getByRole('button', { name: /This GRN was already saved again\. It can't be saved twice\., Being sent$/ })).toBeOnTheScreen();
+    expect(screen.getByTestId(`draft-row-tag-${draft.id}`, hidden)).toHaveTextContent('Being sent');
   });
 
   it('a draft that cannot be put in the form says it could not be opened', async () => {

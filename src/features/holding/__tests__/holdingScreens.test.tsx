@@ -1601,8 +1601,26 @@ describe('WH-693: the number clashes of the Holding list, read only', () => {
     await openClash({ recorded_by: null });
 
     expect(await screen.findByRole('button', { name: 'View GRN A-7' })).toBeOnTheScreen();
-    expect(screen.queryByTestId('clash-page-text')).not.toBeOnTheScreen();
+    // Design 13 point 2: the sentence is always shown, here in the words that name no recorder.
+    expect(screen.getByTestId('clash-page-text')).toHaveTextContent(
+      'This GRN was recorded with no connection and refused at send, because GRN A-7 already had the number. It is kept as a draft on the phone it was recorded on; nothing here needs a decision.'
+    );
     expect(screen.queryByTestId('clash-fact-recordedBy')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('clash-view-saved-grn')).not.toBeOnTheScreen();
+  });
+
+  it('a clash saved later says as which number, with "View GRN" for it too, under the title "Number clash"', async () => {
+    mockHeader.options = undefined;
+    await openClash({ saved: { grn_id: 'g-new', gr_no: 'A-12' } });
+
+    expect(await screen.findByTestId('clash-page-text')).toHaveTextContent(
+      'This GRN was recorded with no connection and refused at send, because GRN A-7 already had the number. It was saved later as GRN A-12; nothing here needs a decision.'
+    );
+    expect(mockHeader.options).toMatchObject({ title: 'Number clash' });
+    expect(screen.getByRole('button', { name: 'View GRN A-7' })).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'View GRN A-12' }));
+    expect(mockRouter.push).toHaveBeenCalledWith('/grn-details/g-new');
   });
 
   it('offline: the needs-connection state, and the clashes are not asked for', async () => {

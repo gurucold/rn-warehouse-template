@@ -9,7 +9,7 @@
  */
 import { eraseEverything, resetEnv } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
-import { rawRows, server } from '@/tests/unsent/unsentPhone';
+import { rawRows, rawRun, server } from '@/tests/unsent/unsentPhone';
 import { bootNewRecords, callsOf, grnPayload, grnSaved, refusal } from '@/tests/unsent/newRecordPhone';
 
 const FIRST_REFUSED = '2026-11-27T04:00:00+00:00';
@@ -140,6 +140,83 @@ describe('a draft sent again', () => {
 
     expect(await draftRows()).toEqual([]);
     expect((await activity()).find(entry => entry.event === 'draftSent')).toMatchObject({ number: 'A-9' });
+  });
+});
+
+describe('quick changes of a refused GRN go with its draft (criterion 16; Design 14)', () => {
+  const service = () => require('@/features/quick-change/lotChangeService') as typeof import('@/features/quick-change/lotChangeService');
+  type Queued = { localId: string; lotLocalIds: string[] };
+  /** The new GRN waiting on the phone, as queued. */
+  const queuedGrn = async () => JSON.parse((await rawRows<{ body: string }>('items', "WHERE kind = 'newGrn'"))[0]!.body) as Queued;
+  async function quickChange(lotId: string, grnId: string, copy: { rack: string; package_mark: string }, to: { rack?: string; package_mark?: string }) {
+    await service().saveLotChange({ lotId, grnId, grnNumber: 'A-7', copy, ...to });
+    await jest.advanceTimersByTimeAsync(100);
+  }
+  const notApplied = async () => (await drafts().listOwnDrafts())[0]!.notApplied;
+  const lineRack = async () => (JSON.parse((await rawRows<{ body: string }>('drafts'))[0]!.body) as { args: { p_items: { rack: string }[] } }).args.p_items[0]!.rack;
+
+  /** A new GRN A-7 waiting with no connection, its one line named by the kept form. */
+  async function waiting() {
+    require('@/features/unsent/lotChangeKind');
+    const phone = await bootNewRecords();
+    await phone.offline();
+    await save();
+    return { phone, grn: await queuedGrn() };
+  }
+  async function refuse(phone: Awaited<ReturnType<typeof bootNewRecords>>, refusedAt: string) {
+    server.answers.save_grn = () => taken(refusedAt);
+    await phone.online();
+    await phone.pass();
+  }
+  const keepForm = (items: unknown[]) =>
+    rawRun(`UPDATE items SET form_row = '${JSON.stringify({ state: JSON.stringify({ items }) })}' WHERE kind = 'newGrn'`);
+
+  it('a change of a line goes into the draft, leaves the queue and is not listed as not applied', async () => {
+    const { phone, grn } = await waiting();
+    await keepForm([{ rack: 'A-1', package_mark: 'M1' }]);
+    await quickChange(grn.lotLocalIds[0]!, grn.localId, { rack: 'A-1', package_mark: 'M1' }, { rack: 'B-2' });
+
+    await refuse(phone, FIRST_REFUSED);
+
+    expect(await lineRack()).toBe('B-2');
+    expect(await notApplied()).toEqual([]);
+    expect(await items()).toEqual([]);
+    expect(callsOf('set_lot_rack_and_mark')).toEqual([]);
+  });
+
+  it('one that cannot be put into a line stays with the draft as not applied, never sent alone or held', async () => {
+    const { phone, grn } = await waiting();
+    await keepForm([]);
+    await quickChange(grn.lotLocalIds[0]!, grn.localId, { rack: '12', package_mark: 'M1' }, { rack: '15' });
+
+    await refuse(phone, FIRST_REFUSED);
+    await phone.pass();
+
+    expect(await notApplied()).toEqual([{ lotId: grn.lotLocalIds[0], item: 'Peas', field: 'rack', from: '12', fromKnown: true, to: '15' }]);
+    expect(await items()).toEqual([]);
+    expect(callsOf('set_lot_rack_and_mark')).toEqual([]);
+    expect(callsOf('hold_items')).toEqual([]);
+  });
+
+  it('refused again: the earlier ones are kept, one line per lot and field with the first value before and the latest new one', async () => {
+    const { phone, grn } = await waiting();
+    await quickChange('lot-gone', grn.localId, { rack: '12', package_mark: 'M1' }, { rack: '15' });
+    await refuse(phone, FIRST_REFUSED);
+    const [first] = await draftRows();
+
+    await phone.offline();
+    await save({ clashDraft: { id: first!.id, firstRequestKey: first!.first_request_key } });
+    const again = await queuedGrn();
+    await quickChange('lot-gone', again.localId, { rack: '15', package_mark: 'M1' }, { rack: '18', package_mark: 'M9' });
+    await refuse(phone, SECOND_REFUSED);
+
+    expect(await draftRows()).toHaveLength(1);
+    expect(await notApplied()).toEqual([
+      { lotId: 'lot-gone', item: null, field: 'rack', from: '12', fromKnown: true, to: '18' },
+      { lotId: 'lot-gone', item: null, field: 'package_mark', from: 'M1', fromKnown: true, to: 'M9' },
+    ]);
+    expect(await items()).toEqual([]);
+    expect(callsOf('set_lot_rack_and_mark')).toEqual([]);
   });
 });
 
