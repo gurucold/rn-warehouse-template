@@ -8,7 +8,7 @@
  */
 
 import { useState, useEffect, useSyncExternalStore } from 'react';
-import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { t } from '@/i18n';
 import { AppError } from '@/utils/appError';
 import { getLanStatus } from '@/config/lanTransport';
@@ -96,7 +96,8 @@ export function useNetworkStatus(): NetworkStatus {
  * warehouse network path to the same server (src/config/lanTransport.ts), the server is
  * reachable and the phone is not offline: the banner stays away and saves are not refused. Not
  * while that path answers REST calls with the old keys of a key change (`failure`): the server is
- * not usable over it, and the banner says why.
+ * not usable over it, and the banner says why. While the LAN address is being tried after the public one stopped
+ * answering (`trying`, at most 5 s; WH-700, design §8), the phone is not called offline yet, so the bar does not flash.
  */
 export function useIsOffline(): boolean {
   const { isConnected, isInternetReachable, isLoading } = useNetworkStatus();
@@ -111,7 +112,7 @@ export function useIsOffline(): boolean {
 
   // If connected but the facility's server is not reachable over the internet, offline unless
   // the warehouse network reaches it.
-  if (isConnected && isInternetReachable === false) return !onWarehouseNetwork;
+  if (isConnected && isInternetReachable === false) return !(onWarehouseNetwork || lan.trying === true);
 
   return false;
 }

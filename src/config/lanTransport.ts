@@ -98,6 +98,11 @@ export const PUBLIC_PROBE_INTERVAL_MS = 10 * 60 * 1000;
  */
 export const PROBE_BACKOFF_MS = 15 * 1000;
 /**
+ * When NetInfo finds the public address down and the LAN address is usable here, the offline bar waits this long at
+ * most while the LAN address is tried (WH-700, design §8), so it does not flash before the switch.
+ */
+export const LAN_TRY_GRACE_MS = 5000;
+/**
  * A cold start asks the server before NetInfo has said where the phone is (its first reading takes a moment). A
  * failure of that first request waits this long for the reading before it decides there is no LAN path to try.
  */
@@ -135,6 +140,11 @@ export interface LanStatus {
   lan: string | null;
   /** An answer on the warehouse network was unsigned or changed on the way and was discarded; kept until a check succeeds. */
   answerChanged: boolean;
+  /**
+   * The public address stopped answering and the LAN address is being tried: the offline bar waits (design §8). Absent
+   * when not, so a status without it reads as before.
+   */
+  trying?: true;
 }
 
 /**
@@ -200,17 +210,23 @@ const lastFoundWorkingAt: Record<ConnectionPath, number> = { public: 0, lan: 0 }
 let clockOffsetSec: number | null = null;
 let clockOffsetAt = 0;
 let answerChanged = false;
+/** The LAN address is being tried after NetInfo found the public one down; at most `LAN_TRY_GRACE_MS`. */
+let trying = false;
+let tryTimer: ReturnType<typeof setTimeout> | undefined;
+/** The wait was given for this stretch without the public address: one per stretch, so the bar does follow. */
+let graceSpent = false;
 
 let status: LanStatus = { path: 'public', failure: null, lan: null, answerChanged: false };
 const listeners = new Set<() => void>();
 
 function publish(): void {
-  const next: LanStatus = { path, failure, lan: context?.lan ?? null, answerChanged };
+  const next: LanStatus = { path, failure, lan: context?.lan ?? null, answerChanged, ...(trying ? { trying: true } : {}) };
   if (
     next.path === status.path &&
     next.failure === status.failure &&
     next.lan === status.lan &&
-    next.answerChanged === status.answerChanged
+    next.answerChanged === status.answerChanged &&
+    next.trying === status.trying
   )
     return;
   status = next;
@@ -245,6 +261,22 @@ function resetPath(): void {
   lastFoundWorkingAt.public = lastFoundWorkingAt.lan = 0;
   decision = null;
   stopReturnTimer();
+  // A new network or facility is a new stretch: its first failure may wait for the LAN address again.
+  stopTrying();
+  graceSpent = false;
+}
+
+function stopTrying(): void {
+  if (tryTimer) clearTimeout(tryTimer);
+  tryTimer = undefined;
+  trying = false;
+}
+
+function setTrying(next: boolean): void {
+  if (!next) stopTrying();
+  if (trying === next) return;
+  trying = next;
+  publish();
 }
 
 /**
@@ -750,7 +782,26 @@ async function returnToPublicIfDue(): Promise<void> {
  * (a single lost probe must not move the phone), then the LAN address, and uses it when it answers.
  */
 export function notePublicUnreachable(): void {
-  if (context?.lan && path === 'public') void failOver('public', 'netinfo', false);
+  if (!context?.lan || path !== 'public') return;
+  const run = failOver('public', 'netinfo', false);
+  // Design §8: with a LAN address usable here, the offline bar waits until it was tried, `LAN_TRY_GRACE_MS` at most.
+  // Once per stretch without the public address, so a NetInfo that keeps reporting "unreachable" does not hold it off.
+  if (graceSpent || !lanUsableHere()) return;
+  graceSpent = true;
+  const started = generation;
+  setTrying(true);
+  tryTimer = setTimeout(() => setTrying(false), LAN_TRY_GRACE_MS);
+  (tryTimer as { unref?: () => void }).unref?.();
+  const done = () => {
+    if (generation === started) setTrying(false);
+  };
+  void run.then(done, done);
+}
+
+/** NetInfo found the public address answering again: the next stretch without it may wait for the LAN address again. */
+export function notePublicReachable(): void {
+  graceSpent = false;
+  setTrying(false);
 }
 
 function endUpload(): void {

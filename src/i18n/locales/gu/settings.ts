@@ -212,7 +212,11 @@ export const settings: Translation<typeof source> = {
     statusUnreachable: 'પહોંચી શકાતું નથી',
     statusOtherNetwork: 'વખારના Wi-Fi પર નથી',
     detailUnreachable: 'આ સરનામે કોઈએ જવાબ આપ્યો નહીં. સરનામું અને ફોન વખારના Wi-Fi પર છે કે નહીં તે તપાસો.',
-    detailUnreachableIos: 'iPhone પર સેટિંગ્સ, પ્રાઇવસી અને સિક્યોરિટી, લોકલ નેટવર્કમાં જઈને આ ઍપને મંજૂરી આપો.',
+    detailUnreachableIos:
+      'સરનામું અને Wi-Fi બરાબર હોય તો આ iPhone ઍપને રોકતો હોઈ શકે. તેના સેટિંગમાં જઈને લોકલ નેટવર્ક ચાલુ કરો.',
+    openPhoneSettings: 'iPhone ના સેટિંગ ખોલો',
+    openPhoneSettingsHint: 'ઍપની બહાર લઈ જાય છે',
+    androidStayConnected: 'ઇન્ટરનેટ વગરના Wi-Fi પર રહેવું છે કે નહીં તે ફોન પૂછે, તો જોડાયેલા રહેવાનું પસંદ કરો.',
     detailRefused: 'તમારું સર્વર આ ફોનનું Wi-Fi સરનામું સ્વીકારતું નથી.',
     detailWrongServer: 'આ સરનામે બીજા ઉપકરણે જવાબ આપ્યો.',
     detailOtherNetwork: 'આ ફોનને વખારના Wi-Fi સાથે જોડો, પછી ફરી તપાસો.',
@@ -227,8 +231,7 @@ export const settings: Translation<typeof source> = {
     resultNotSet: 'તપાસવા માટે કોઈ સરનામું નથી',
     lastChecked: 'છેલ્લે તપાસ્યું {{when}}: {{result}}',
     neverChecked: 'હજુ તપાસ્યું નથી',
-    dailyNote:
-      'ફોન વખારના Wi-Fi પર હોય અને ઇન્ટરનેટ ચાલતું હોય ત્યારે આ સરનામું દિવસમાં એક વાર તપાસે છે, અને પહોંચી શકાય ત્યાં સુધી દર કલાકે ફરી તપાસે છે.',
+    autoNote: 'ફોન આ સરનામું જાતે તપાસે છે. તમારા સર્વરનું સરનામું બદલાય તો ફોનને નવું સરનામું જાતે મળે છે.',
   },
   // Settings > Warehouse tools > Accountant export (WH-158, backend migration 203): the ledger names the pack uses in Tally.
   accountantExport: {

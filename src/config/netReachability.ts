@@ -28,7 +28,7 @@
  */
 import NetInfo, { type NetInfoConfiguration, type NetInfoState } from '@react-native-community/netinfo';
 import { getActiveOperatorServer, onOperatorServerChange } from './operatorServer';
-import { noteNetworkState, notePublicUnreachable, publicAnswered, type NetworkSnapshot } from './lanTransport';
+import { noteNetworkState, notePublicReachable, notePublicUnreachable, publicAnswered, type NetworkSnapshot } from './lanTransport';
 import { bumpNetInfoGeneration } from './netInfoGeneration';
 import { noteNetInfoState } from './connectionHistory';
 
@@ -70,6 +70,8 @@ function listenToNetInfo(): void {
     // The connection history reads the same event (WH-177); it adds no listener and no check of its own.
     noteNetInfoState(state);
     if (state.isConnected && state.isInternetReachable === false) notePublicUnreachable();
+    // The public address answers again: a later outage may hold the offline bar while the LAN address is tried (WH-700).
+    else if (state.isInternetReachable === true) notePublicReachable();
   });
 }
 
@@ -106,7 +108,7 @@ export function noteRequestNetworkFailure(now: number = Date.now()): void {
   if (now - lastRecheckAt < RECHECK_MIN_INTERVAL_MS) return;
   lastRecheckAt = now;
   try {
-    Promise.resolve(NetInfo.refresh()).catch(() => {});
+    Promise.resolve(NetInfo.refresh()).catch(() => undefined);
   } catch {
     // The re-check is an improvement; without it the banner follows at NetInfo's next check.
   }
@@ -114,7 +116,7 @@ export function noteRequestNetworkFailure(now: number = Date.now()): void {
 
 /** Called once from `bootstrapApp`; safe to call again. */
 export function installNetReachability(): void {
-  if (!stopServerListener) stopServerListener = onOperatorServerChange(applyNetReachability);
+  stopServerListener ??= onOperatorServerChange(applyNetReachability);
   applyNetReachability();
 }
 

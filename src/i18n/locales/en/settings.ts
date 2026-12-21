@@ -230,7 +230,13 @@ export const settings = {
     statusUnreachable: 'Not reachable',
     statusOtherNetwork: 'Not on the warehouse Wi-Fi',
     detailUnreachable: 'Nothing answered at this address. Check the address, and that this phone is on the warehouse Wi-Fi.',
-    detailUnreachableIos: 'On iPhone, also open Settings, Privacy & Security, Local Network, and allow this app.',
+    // iOS does not tell the app whether Local Network is off (WH-700): the sentence must not say it was refused.
+    detailUnreachableIos:
+      'If the address and Wi-Fi are right, this iPhone may be blocking the app. Open its settings and turn on Local Network.',
+    openPhoneSettings: 'Open iPhone settings',
+    openPhoneSettingsHint: 'leaves the app',
+    // Android only, after "Not on the warehouse Wi-Fi" and "Not reachable" (WH-700).
+    androidStayConnected: 'If the phone asks whether to stay on a Wi-Fi with no internet, choose to stay connected.',
     detailRefused: "Your server does not accept this phone's Wi-Fi address.",
     detailWrongServer: 'Another device answered at this address.',
     detailOtherNetwork: 'Connect this phone to the warehouse Wi-Fi, then check again.',
@@ -245,8 +251,8 @@ export const settings = {
     resultNotSet: 'No address to check',
     lastChecked: 'Last checked {{when}}: {{result}}',
     neverChecked: 'Not checked yet',
-    dailyNote:
-      'The phone checks this address once a day while it is on the warehouse Wi-Fi and the internet works, and again every hour until it is reachable.',
+    // Shown while there is an address, a typed one included (WH-700): it names no times.
+    autoNote: 'The phone checks this address by itself. If your server gets a new address, the phone gets it too.',
   },
   // Settings > Warehouse tools > Accountant export (WH-158, backend migration 203): the ledger names the pack uses in Tally.
   accountantExport: {
