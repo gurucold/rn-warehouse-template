@@ -363,6 +363,28 @@ describe('offline work off: the draft is saved directly', () => {
     expect(await deleteOwnDraft(id)).toBe(true);
   }
 
+  it.each([
+    ['deleted', 'deleted', async (id: string) => {
+      expect(await deleteOwnDraft(id)).toBe(true);
+    }],
+    ['cleared after its 14 days', 'cleared', async (_id: string) => {
+      await noteSyncServerTime(Date.parse('2026-11-27T04:00:00+00:00') + 15 * 24 * 60 * 60 * 1000);
+      await keepDraftsInTime();
+    }],
+  ])('a draft %s while its form is open: Create GRN still sends and saves', async (_how, event, remove) => {
+    const id = await formOfDraftWithOfflineOff();
+    await remove(id);
+    expect(await drafts()).toEqual([]);
+    expect(await events()).toContain(event);
+    server.answers.save_grn = () => grnSaved('A-8');
+
+    await save();
+
+    expect(server.calls.filter(call => call.name === 'save_grn').map(call => call.args.p_gr_no)).toEqual(['A-8']);
+    expect(screen.getByText('Saved GRN A-8')).toBeOnTheScreen();
+    expect(dialogs()).toEqual([]);
+  });
+
   it('it is locked while the request is out, and goes with "Draft sent" once the server accepts it', async () => {
     const id = await formOfDraftWithOfflineOff();
     let answer: (value: RpcAnswer) => void = () => undefined;
