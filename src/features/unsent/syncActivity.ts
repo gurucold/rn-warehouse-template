@@ -96,6 +96,11 @@ export async function addActivity(db: WriteDb, input: ActivityInput): Promise<vo
   );
 }
 
+/** Deletes every entry of `scope` (one person in one facility) in the caller's transaction (Delete my account). */
+export async function deleteActivityInTx(db: WriteDb, scope: string): Promise<void> {
+  await db.run('DELETE FROM activity WHERE scope = ?', [scope]);
+}
+
 /** Writes one entry on its own. Never throws: a lost entry must not stop the work it describes. */
 export async function recordActivity(input: ActivityInput): Promise<void> {
   try {

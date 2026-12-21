@@ -2,7 +2,7 @@
  * Opens a clash draft in the "Create GRN" form (WH-693; product/design/grn-number-offline-clash-draft.md 2.5; build plan
  * "Resend"): the draft's form, every value and photo, at step 1, with the refused number. The draft's own files in
  * `unsent-work/drafts/` are never used by the form: each is copied to the address the saved form names, so the draft stays as it
- * was until its resend is saved (then it leaves in the same step) or the person deletes it. Discarding the form keeps the draft.
+ * was until the server accepts its resend or the person deletes it (spec step 15). Discarding the form keeps the draft.
  *
  * Nothing of a draft is ever logged.
  */

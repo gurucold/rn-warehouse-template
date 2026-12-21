@@ -19,7 +19,7 @@ import { checkSubmission, isAbortError, isLostAnswer } from '@/utils/lostAnswer'
 import { createLogger, loggableError } from '@/utils/logger';
 import { handOverRefused } from '@/features/holding/handOver';
 import { answerCodeOf } from './refusalAnswer';
-import { isClashDraftAnswer, keepDraftsInTime, toDraft } from './clashDrafts';
+import { isClashDraftAnswer, keepDraftsInTime, removeAcceptedDraft, toDraft } from './clashDrafts';
 import { SAVE_WAIT_MS, saveWaitLeft } from './saveWait';
 import { recordActivity } from './syncActivity';
 import { getSendKind, type SendContext, type SendKind, type SendOutcome } from './sendKinds';
@@ -327,16 +327,27 @@ function targetGrnOf(row: ItemRow): string | null {
   }
 }
 
-/** What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). */
-async function noteSent(row: ItemRow, result: unknown): Promise<void> {
+/** The first refused request key of the clash draft a new GRN was resent from (WH-693), or null. */
+function replacesKeyOf(row: ItemRow): string | null {
   let body: unknown = null;
   try {
     body = row.kind === 'newGrn' ? parse(row.body) : null;
   } catch {
-    // An unreadable body was refused before it was sent; the entry is "Sent" with no draft.
+    // An unreadable body was refused before it was sent: no draft.
   }
   const args = isFields(body) && isFields(body.args) ? body.args : {};
-  const replaces = typeof args.p_replaces_request_key === 'string' && args.p_replaces_request_key !== '' ? args.p_replaces_request_key : null;
+  return typeof args.p_replaces_request_key === 'string' && args.p_replaces_request_key !== '' ? args.p_replaces_request_key : null;
+}
+
+/** The server accepted a resent clash draft's GRN: only now does the draft go (WH-693, spec step 15). Never throws. */
+async function removeSentDraft(row: ItemRow): Promise<void> {
+  const replaces = replacesKeyOf(row);
+  if (replaces !== null) await removeAcceptedDraft(row.scope, { firstRequestKey: replaces });
+}
+
+/** What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). */
+async function noteSent(row: ItemRow, result: unknown): Promise<void> {
+  const replaces = replacesKeyOf(row);
   const number = isFields(result) && typeof result.gr_no === 'string' ? result.gr_no : null;
   // The record a tap on the entry opens (Design 2.4): the GRN the server saved, else the one the change was made to.
   const grnId = isFields(result) && typeof result.grn_id === 'string' && result.grn_id !== '' ? result.grn_id : targetGrnOf(row);
@@ -360,6 +371,7 @@ async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promi
       await setLastSentAt(Date.now()).catch(error => logger.warn('The time of the last send was not kept', loggableError(error)));
       await updateItem(row.id, { state: 'sent', result: JSON.stringify(outcome.result ?? null), sent_day: businessDate(Date.now()), last_error: null });
       for (const photo of await photosOf(row.id)) removePhotoFile(photo.file);
+      await removeSentDraft(row);
       await noteSent(row, outcome.result);
       return;
     case 'refused':

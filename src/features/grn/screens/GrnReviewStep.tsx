@@ -149,6 +149,8 @@ import { getFormNumberMode } from '@/features/unsent/formNumberMode';
 import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
 import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
 import { offlineNewOn } from '@/features/unsent/offlineNew';
+import { removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
+import { getOpenDraftLink } from '@/features/unsent/openDraftLink';
 import { noteSavedGrnNumber } from '@/features/unsent/savedNumbers';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
 import { keepFailedPhotos } from '@/features/unsent/keepFailedPhotos';
@@ -987,6 +989,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       };
 
       // On the queue (offline, an older entry unsent, or no rates on the phone): the same Save, kept on the phone (WH-161).
+      // The clash draft this form was opened from (WH-693), read before the Save can reset the form.
+      const openDraft = getOpenDraftLink();
       const queued = await runQueuedGrnSave(request, { ratesNotOnPhone: ratesOffline }, createGRN);
       if (formLeft()) return;
       if (queued.kind === 'alert') {
@@ -1013,6 +1017,10 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       );
       // The form was left while the answer was being checked: nothing more to do here.
       if (!result) return;
+
+      // Saved directly (offline work off) and accepted: the draft it came from goes (WH-693). A queued Save's draft goes when
+      // the send engine marks the item sent.
+      if (result.success && result.data && openDraft !== null && queued.kind === 'not-queued') await removeOwnAcceptedDraft(openDraft.id, result.data.gr_no);
 
       // A GRN saved here counts for the next number made on the phone at once, also before the copy has it (WH-693).
       if (result.success && result.data && offlineNewOn()) await noteSavedGrnNumber(result.data.gr_no);

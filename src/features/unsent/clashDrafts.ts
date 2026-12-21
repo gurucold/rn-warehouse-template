@@ -5,8 +5,9 @@
  *
  * - Not unsent work: not counted for the bar, the 2-hour rule or the account refusals; never handed to the holding list.
  * - Kept in the unsent-work file, so a sign-out, a reload of the copy and a facility switch erase nothing (Product, Q8, Q9).
- * - Gone only by the person's own delete, a successful resend (A5), or 14 days after the first refusal by the server's clock as
- *   the phone last saw it (`serverTime.ts`), whoever is signed in.
+ * - Gone only by the person's own delete, the server's acceptance of its GRN (by whichever path it was saved; never at the
+ *   Save itself, spec step 15), 14 days after the first refusal by the server's clock as the phone last saw it
+ *   (`serverTime.ts`), whoever is signed in, or the deletion of the person's account (with their activity).
  * - Photo files move to `unsent-work/drafts/`, which the start-up sweep of `photos/` never lists.
  * - `first_request_key` is the key of the draft's first refused request; a resend names it in `p_replaces_request_key`, also
  *   after a second refusal (Test's review, WH-698). `last_request_key` is the latest refused one.
@@ -21,7 +22,7 @@ import { createLogger, loggableError } from '@/utils/logger';
 import { answerCodeOf } from './refusalAnswer';
 import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
-import { addActivity, pruneActivity } from './syncActivity';
+import { addActivity, deleteActivityInTx, pruneActivity } from './syncActivity';
 import { draftPhotoDirectory, getUnsentDb, type UnsentDb } from './unsentDb';
 import { announceUnsentChange, removePhotoFile, type ItemRow, type PhotoRow } from './unsentRows';
 
@@ -467,6 +468,71 @@ export async function deleteOwnDraft(id: string): Promise<boolean> {
   } catch (error) {
     logger.warn('A draft could not be deleted', loggableError(error));
     return false;
+  }
+}
+
+/**
+ * Removes the draft whose GRN the server has accepted (WH-693, spec step 15, Product's ruling 2): named by its first refused
+ * request key (a queued resend, `p_replaces_request_key`) or by its id (a direct save, offline work off). Only a draft of `scope`.
+ * With `number`, the "Draft sent" entry is written in the same step (the queued path writes its own when the item is sent).
+ * Never throws: a draft that could not be removed stays until the person deletes it or its 14 days end.
+ */
+export async function removeAcceptedDraft(scope: string, match: { id: string } | { firstRequestKey: string }, number?: string | null): Promise<void> {
+  try {
+    const db = await getUnsentDb();
+    const removed = await db.transaction(async tx => {
+      const rows =
+        'id' in match
+          ? await tx.all<{ id: string }>('SELECT id FROM drafts WHERE scope = ? AND id = ?', [scope, match.id])
+          : await tx.all<{ id: string }>('SELECT id FROM drafts WHERE scope = ? AND first_request_key = ?', [scope, match.firstRequestKey]);
+      const files: string[] = [];
+      for (const row of rows) {
+        const gone = number === undefined ? await removeDraftInTx(tx, scope, row.id) : await removeDraftInTx(tx, scope, row.id, 'draftSent', number);
+        if (gone !== null) files.push(...gone);
+      }
+      return { count: rows.length, files };
+    });
+    for (const uri of removed.files) removePhotoFile(uri);
+    if (removed.count > 0) await announceUnsentChange();
+  } catch (error) {
+    logger.warn('An accepted draft could not be removed', loggableError(error));
+  }
+}
+
+/**
+ * A GRN opened from the signed-in person's draft `id` was saved directly and the server accepted it as `number` (offline work
+ * off, WH-693 Product's ruling 2): the draft goes, with its "Draft sent" entry. Never throws.
+ */
+export async function removeOwnAcceptedDraft(id: string, number: string | null): Promise<void> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (scope) await removeAcceptedDraft(scope, { id }, number);
+  } catch (error) {
+    logger.warn('An accepted draft could not be removed', loggableError(error));
+  }
+}
+
+/**
+ * Deletes every draft of `scope` (one person in one facility), its photo rows and files, and that scope's sync activity, in one
+ * step (Delete my account: the dialog promises it). `scope` is read before the account is deleted; without one nothing is
+ * deleted, so no other person's or facility's work is touched. Never throws.
+ */
+export async function deleteOwnDraftsAndActivity(scope: string | null): Promise<void> {
+  if (!scope) return;
+  try {
+    const db = await getUnsentDb();
+    const files = await db.transaction(async tx => {
+      const gone: string[] = [];
+      for (const row of await tx.all<{ id: string }>('SELECT id FROM drafts WHERE scope = ?', [scope])) {
+        gone.push(...((await removeDraftInTx(tx, scope, row.id)) ?? []));
+      }
+      await deleteActivityInTx(tx, scope);
+      return gone;
+    });
+    for (const uri of files) removePhotoFile(uri);
+    await announceUnsentChange();
+  } catch (error) {
+    logger.warn('The drafts and activity could not be deleted', loggableError(error));
   }
 }
 

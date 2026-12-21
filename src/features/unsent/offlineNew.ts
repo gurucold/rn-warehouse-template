@@ -23,8 +23,7 @@ import { sendNow } from './sendEngine';
 import { getSendKind } from './sendKinds';
 import { enqueueAll, returnToForm, type EnqueueAllInput } from './unsentQueue';
 import { closeSaveWait, openSaveWait, SAVE_WAIT_MS, SAVE_WAIT_SAFETY_MS } from './saveWait';
-import { removeDraftInTx } from './clashDrafts';
-import { itemById, onUnsentChange, removePhotoFile, type ItemRow } from './unsentRows';
+import { itemById, onUnsentChange, type ItemRow } from './unsentRows';
 import { ownUnsentRows } from './unsentStore';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
@@ -53,8 +52,8 @@ export interface NewRecordForm {
   warnDuplicate?: boolean;
   /**
    * The form was opened from a clash draft (WH-693, build plan "Resend"): it always goes by the queue, so `save_grn` gets the
-   * item's request key and `p_replaces_request_key` (the draft's FIRST refused key), and the draft leaves in the same step as
-   * the item is saved.
+   * item's request key and `p_replaces_request_key` (the draft's FIRST refused key). The draft stays until the server accepts
+   * the GRN (the send engine removes it then, spec step 15): a refusal, also one inside the Save wait, never loses it.
    */
   clashDraft?: { id: string; firstRequestKey: string };
 }
@@ -152,23 +151,12 @@ async function outcomeOf(row: ItemRow): Promise<SaveAnswer> {
 
 /**
  * Saves the inputs, then (the phone being reachable) waits for the record's outcome; offline it is saved at once. A clash
- * draft's resend removes the draft in the same step (WH-693); its photo files go once that step has been written (the form's
- * own copies are what was saved).
+ * draft's resend leaves the draft as it is (WH-693, spec step 15): the send engine removes it once the server accepts the GRN.
  */
-async function saveAndWait(inputs: EnqueueAllInput[], formKind: DocType, localId: string, draftId?: string): Promise<SaveAnswer> {
+async function saveAndWait(inputs: EnqueueAllInput[], formKind: DocType, localId: string): Promise<SaveAnswer> {
   const wasOffline = isCopyOffline();
-  let draftFiles: string[] = [];
-  const [record] = await enqueueAll(
-    inputs,
-    { kind: formKind },
-    draftId === undefined
-      ? undefined
-      : async (tx, scope) => {
-          draftFiles = (await removeDraftInTx(tx, scope, draftId)) ?? [];
-        }
-  );
+  const [record] = await enqueueAll(inputs, { kind: formKind });
   if (!record) throw new Error('Nothing was saved');
-  for (const uri of draftFiles) removePhotoFile(uri);
   if (wasOffline) return { path: 'saved', itemId: record.id, localId };
   // The answer within 8 s, or the end of the send pass without one (lost, not sent yet, behind an older item): saved on the phone.
   const wait = waitForItem(record.id, SAVE_WAIT_MS);
@@ -238,8 +226,7 @@ export function saveNewGrn(payload: CreateGRNPayload, form: NewRecordForm): Prom
         ...photoInput('grn', form.photos, t('offline.unsent.whatPhotosNewGrn', { count }), customer),
       ],
       'grn',
-      localId,
-      form.clashDraft?.id
+      localId
     );
     // Kept on the phone or sent: the number counts for the next one made here at once (WH-693).
     if (number && (answer.path === 'saved' || answer.path === 'sent')) await noteSavedGrnNumber(number);

@@ -34,7 +34,7 @@ import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { normalizeDigits, t } from '@/i18n';
 import { showAlert } from '@/utils/alert';
 import { getSessionCacheScope } from '@/utils/cacheManager';
-import { listOwnDrafts } from '@/features/unsent/clashDrafts';
+import { deleteOwnDraftsAndActivity, listOwnDrafts } from '@/features/unsent/clashDrafts';
 import { countOwnForms, deleteOwnForms } from '@/features/unsent/formDrafts';
 import { formatDate } from '@/utils/formatters';
 import { refuseIfUnsent, refusedSubtitle } from '@/features/unsent/refuseAccountAction';
@@ -432,8 +432,12 @@ export function useAccountActions(): {
         // The profile at this facility is deleted; the route guard returns to My facilities.
         const outcome = await deleteFacilityAccount(dispatch);
         setDeleteStep(null);
-        // The server deleted the account (or only the phone's own clean-up failed): the forms go with it.
-        if (outcome === 'left' || outcome === 'failed' || outcome === 'busy_deleted') await deleteOwnForms(formScope);
+        // The server deleted the account (or only the phone's own clean-up failed): the forms, the GRN drafts with their photos
+        // and the sync activity of this person at this facility go with it (WH-693).
+        if (outcome === 'left' || outcome === 'failed' || outcome === 'busy_deleted') {
+          await deleteOwnForms(formScope);
+          await deleteOwnDraftsAndActivity(formScope);
+        }
         // 'reported': the failure was published on My facilities, where the person now is.
         const where = facilityName || t('central.leave.thisFacility');
         const deletedText = t('settings.deleteAccount.deleted', { facility: where });
@@ -448,6 +452,7 @@ export function useAccountActions(): {
       }
       await dispatch(deleteAccountThunk()).unwrap();
       await deleteOwnForms(formScope);
+      await deleteOwnDraftsAndActivity(formScope);
       setDeleteStep(null);
       router.replace('/login');
       showToast(t('settings.deleteAccount.deletedNoName'));
