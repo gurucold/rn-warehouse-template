@@ -7,6 +7,8 @@
  *   the date where the list gives one), a divider after
  * - `ItemLineNumberLink`: the document's number, a link the height of the line
  * - `ItemLine`: one line, one stop for a screen reader; a tap opens or closes the item's details
+ * - `ItemLinesDivider`: the thin line between two items of one document
+ * - `ItemLinesMatchedVehicle`: why a search found the document, when the word is in its vehicle number
  * - `ItemLinesTotal`: the grey strip of a document's total under its items
  * - `ItemLinesSkeleton`: first load, placeholder lines as tall as a line
  * - `useCutNames`: which names their one line cuts, as `ItemLine` measures them
@@ -19,11 +21,11 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { HighlightedText } from '@/features/filters/components/HighlightedText';
+import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
 import { BOXED_SIDE, makeTableStyles, TABLE_OUTLINE } from '@/components/common/DetailTable';
 import { SkeletonBox } from '@/components/skeletons/SkeletonBox';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { t as translate } from '@/i18n';
+import { formatIdentifier, t as translate } from '@/i18n';
 import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import type { IconName } from '@/types/icon.types';
 
@@ -43,13 +45,13 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     justifyContent: 'flex-end' as const,
   },
-  /** The lines of one document, the divider after them (none between its items). */
+  /** The lines of one document, the divider after them (thin lines between its items: `itemDivider`). */
   group: {
     backgroundColor: t.surface.card,
     borderBottomWidth: 1,
     borderBottomColor: t.border.separator,
   },
-  /** Between two documents with bands: the screen's background shows above the second band (WH-679, Dispatches). */
+  /** Between two documents with bands: the screen's background shows above the second band (WH-679, WH-696). */
   spaceAbove: {
     height: space.sm,
     backgroundColor: t.background.base,
@@ -175,6 +177,18 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
   /** A plain number that is the line's main figure, in semibold (the Dispatches list's quantity). */
   strongNumber: {
     fontWeight: fontWeight.semibold,
+  },
+  /** A thin line between the items of one document, from the start of the item column to the screen's edge (WH-679, WH-696). */
+  itemDivider: {
+    height: 1,
+    backgroundColor: t.border.divider,
+  },
+  /** Why a search found the document, when the word is in its vehicle number (WH-679, WH-696): above its lines. */
+  matched: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
   },
   skeleton: {
     marginTop: space.sm,
@@ -332,6 +346,23 @@ export const ItemLinesGroup: React.FC<{
       {children}
     </View>
   );
+};
+
+/** The thin line above every item of a document but its first, from `indent` (the item column's start) to the screen's edge. */
+export const ItemLinesDivider: React.FC<{ indent: number }> = ({ indent }) => {
+  const styles = useThemedStyles(makeItemLineStyles);
+  return <View style={[styles.itemDivider, { marginLeft: indent }]} />;
+};
+
+/**
+ * "Matched" with the vehicle number, when a searched word is in it: the lines do not show the vehicle, so this says
+ * why the document was found. Nothing otherwise.
+ */
+export const ItemLinesMatchedVehicle: React.FC<{ registration: string | null | undefined; words: string[]; testID: string }> = ({ registration, words, testID }) => {
+  const styles = useThemedStyles(makeItemLineStyles);
+  const vehicle = registration?.trim() ? formatIdentifier(registration) : null;
+  if (vehicle === null || !matchesAnyWord(vehicle, words)) return null;
+  return <HighlightedText style={styles.matched} text={translate('lists.card.matched', { matches: vehicle })} words={words} testID={testID} />;
 };
 
 /** The document's number on its first line: a link the height of the line. */

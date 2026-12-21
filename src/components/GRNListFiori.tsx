@@ -66,7 +66,19 @@ import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
 import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
-import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesSkeleton, ItemLinesTotal, makeItemLineStyles, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
+import {
+  ItemLine,
+  ItemLineNumberLink,
+  ItemLinesDivider,
+  ItemLinesGroup,
+  ItemLinesHeading,
+  ItemLinesMatchedVehicle,
+  ItemLinesSkeleton,
+  ItemLinesTotal,
+  makeItemLineStyles,
+  useCutNames,
+  type ItemLinesHeadingColumn,
+} from '@/components/table/ItemLines';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
@@ -855,6 +867,8 @@ interface GRNItemLinesProps {
   words: string[];
   /** More than one customer in view: the customer's name above the GRN. */
   showCustomer: boolean;
+  /** Another GRN comes right before this one (no day heading between them): a gap above the customer's band. */
+  followsGrn?: boolean;
   /** Sorted by number, so no day headings: the GRN's date above its lines. */
   showDate: boolean;
   /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
@@ -873,7 +887,7 @@ interface GRNItemLinesProps {
  * line opens or closes the item's details (the open card's, with the button to the item's dispatches). Each line is
  * one stop for a screen reader, with its GRN number, and offers Open GRN and View dispatches as actions.
  */
-const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, showDate, openLines, allLinesOpen, onToggleLine, onOpen, linesHidden, styles }) => {
+const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, followsGrn = false, showDate, openLines, allLinesOpen, onToggleLine, onOpen, linesHidden, styles }) => {
   const t = useTokens();
   const table = useThemedStyles(makeTableStyles);
   const lineStyles = useThemedStyles(makeItemLineStyles);
@@ -892,6 +906,8 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   const lastIndex = group.items.length - 1;
   // An open line's details start under the item's name: past the GRN column and the row's gap, when the row has them.
   const detailsIndent = fit.grnAbove ? 0 : fit.grnWidth + space.xs + space.sm;
+  // Where the item column starts: the thin lines between the items run from there to the screen's edge (WH-696).
+  const itemStart = space.md + detailsIndent;
 
   const grnLink = <ItemLineNumberLink text={number} words={words} label={openLabel} onPress={() => onOpen(group)} testID={`grn-item-lines-open-${group.grnId}`} />;
 
@@ -938,11 +954,14 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   return (
     <ItemLinesGroup
       customerName={showCustomer ? group.customerName ?? '' : null}
+      spaceAbove={showCustomer && followsGrn}
       date={showDate ? { text: formatCardDate(group.date), spoken: formatSpokenDate(group.date), under: fit.grnAbove } : null}
       words={words}
       testID={`grn-item-lines-${group.grnId}`}
       customerTestID={`grn-item-lines-customer-${group.grnId}`}
     >
+      {/* A searched word in the vehicle number, which the lines do not show: said above them (WH-696). */}
+      <ItemLinesMatchedVehicle registration={group.registration} words={words} testID={`grn-item-lines-matched-${group.grnId}`} />
       {group.items.map((item, index) => {
         const rowId = lineRowId(item, index);
         const cutKey = `${rowId}|${item.item_name ?? ''}|${words.join(' ')}|${fit.row}|${fit.grnWidth}|${fit.bagsWidth}|${fit.kgWidth}|${fit.stockWidth}|${fit.bagsUnder}|${fit.stockUnder}|${fit.reservesChevron}`;
@@ -966,73 +985,75 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
           else if (name === 'toggleLine' && opens) toggle();
         };
         return (
-          <ItemLine
-            key={rowId}
-            accessibilityLabel={[
-              title,
-              item.item_name,
-              item.package_mark,
-              item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
-              translate('grn.stock.receivedCount', { quantity: formatPackages(item.qty || 0, item.packaging) }),
-              formatWeightEach(kgEachOf(item)),
-              translate('lists.grn.itemStock', { stock: formatNumber(item.stock || 0), status: status.label }),
-              index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null,
-            ].filter(Boolean).join(', ')}
-            actions={actions}
-            onAction={runAction}
-            open={open}
-            opens={opens}
-            onToggle={toggle}
-            lead={index === 0 ? grnLink : null}
-            leadWidth={fit.grnWidth + space.xs}
-            leadAbove={fit.grnAbove}
-            name={item.item_name ?? ''}
-            words={words}
-            nameWraps={fit.kgUnder}
-            nameCut={nameCut}
-            reservesChevron={fit.reservesChevron || cut === true}
-            somethingUnder={fit.kgUnder || fit.bagsUnder || fit.stockUnder}
-            under={
-              <>
-                {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
-                {fit.bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
-                {fit.stockUnder ? (
-                  <View style={styles.itemLineStockUnder}>
-                    <ItemStock item={item} styles={styles} />
-                  </View>
-                ) : null}
-              </>
-            }
-            columns={
-              <>
-                {fit.bagsUnder ? null : (
-                  <Text style={[table.number, { width: fit.bagsWidth + space.xs }]} numberOfLines={1}>{formatNumber(item.qty || 0)}</Text>
-                )}
-                {fit.kgUnder ? null : (
-                  <Text style={[table.number, { width: fit.kgWidth + space.xs }]} numberOfLines={1}>{kgText(item)}</Text>
-                )}
-                {fit.stockUnder ? null : (
-                  <View style={[styles.itemLineStock, { width: fit.stockWidth }]}>
-                    <ItemStock item={item} styles={styles} />
-                  </View>
-                )}
-              </>
-            }
-            renderDetails={() => (
-              <LineDetails
-                line={item}
-                words={words}
-                rowId={rowId}
-                testIDPrefix="grn-item-line"
-                indent={detailsIndent}
-                // Until the line is measured the name is shown: it may be cut.
-                fullName={cut === false ? undefined : item.item_name ?? undefined}
-                action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-item-line-dispatches-${rowId}`} /> : undefined}
-              />
-            )}
-            testID={`grn-item-line-${rowId}`}
-            toggleTestID={`grn-item-line-toggle-${rowId}`}
-          />
+          <React.Fragment key={rowId}>
+            {index > 0 ? <ItemLinesDivider indent={itemStart} /> : null}
+            <ItemLine
+              accessibilityLabel={[
+                title,
+                item.item_name,
+                item.package_mark,
+                item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
+                translate('grn.stock.receivedCount', { quantity: formatPackages(item.qty || 0, item.packaging) }),
+                formatWeightEach(kgEachOf(item)),
+                translate('lists.grn.itemStock', { stock: formatNumber(item.stock || 0), status: status.label }),
+                index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null,
+              ].filter(Boolean).join(', ')}
+              actions={actions}
+              onAction={runAction}
+              open={open}
+              opens={opens}
+              onToggle={toggle}
+              lead={index === 0 ? grnLink : null}
+              leadWidth={fit.grnWidth + space.xs}
+              leadAbove={fit.grnAbove}
+              name={item.item_name ?? ''}
+              words={words}
+              nameWraps={fit.kgUnder}
+              nameCut={nameCut}
+              reservesChevron={fit.reservesChevron || cut === true}
+              somethingUnder={fit.kgUnder || fit.bagsUnder || fit.stockUnder}
+              under={
+                <>
+                  {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
+                  {fit.bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
+                  {fit.stockUnder ? (
+                    <View style={styles.itemLineStockUnder}>
+                      <ItemStock item={item} styles={styles} />
+                    </View>
+                  ) : null}
+                </>
+              }
+              columns={
+                <>
+                  {fit.bagsUnder ? null : (
+                    <Text style={[table.number, { width: fit.bagsWidth + space.xs }]} numberOfLines={1}>{formatNumber(item.qty || 0)}</Text>
+                  )}
+                  {fit.kgUnder ? null : (
+                    <Text style={[table.number, { width: fit.kgWidth + space.xs }]} numberOfLines={1}>{kgText(item)}</Text>
+                  )}
+                  {fit.stockUnder ? null : (
+                    <View style={[styles.itemLineStock, { width: fit.stockWidth }]}>
+                      <ItemStock item={item} styles={styles} />
+                    </View>
+                  )}
+                </>
+              }
+              renderDetails={() => (
+                <LineDetails
+                  line={item}
+                  words={words}
+                  rowId={rowId}
+                  testIDPrefix="grn-item-line"
+                  indent={detailsIndent}
+                  // Until the line is measured the name is shown: it may be cut.
+                  fullName={cut === false ? undefined : item.item_name ?? undefined}
+                  action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-item-line-dispatches-${rowId}`} /> : undefined}
+                />
+              )}
+              testID={`grn-item-line-${rowId}`}
+              toggleTestID={`grn-item-line-toggle-${rowId}`}
+            />
+          </React.Fragment>
         );
       })}
       {total}
@@ -1634,13 +1655,14 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         countText={hasMore ? translate('lists.section.countMore', { count: formatNumber(count) }) : formatNumber(count)}
         countLabel={hasMore ? translate('lists.section.moreThanGrns', { count: formatNumber(count) }) : formatCount(count, 'GRN')}
         style={styles.sectionHeader}
+        dayHeading
       />
     ),
     [hasMore, styles]
   );
 
   // Render functions
-  const renderItem = useCallback(({ item }: { item: FlattenedItem<GRNGroupData> }) => {
+  const renderItem = useCallback(({ item, index }: { item: FlattenedItem<GRNGroupData>; index: number }) => {
     if (item.type === 'header') return renderDayHeading(item.title, item.count);
 
     if (linesShown) {
@@ -1650,6 +1672,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           fit={linesFit}
           words={words}
           showCustomer={showCustomerNames}
+          followsGrn={flattenedData[index - 1]?.type === 'card'}
           showDate={sortedByNumber}
           openLines={openLines}
           allLinesOpen={linesAllOpen}
@@ -1681,7 +1704,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         />
       </View>
     );
-  }, [renderDayHeading, handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames, sortedByNumber]);
+  }, [renderDayHeading, handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames, sortedByNumber, flattenedData]);
 
   const renderFooter = useCallback(() => {
     if (loadMoreFailed && !loadingMore) {

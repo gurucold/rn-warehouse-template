@@ -7,7 +7,18 @@
 
 import React, { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesTotal, makeItemLineStyles, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
+import {
+  ItemLine,
+  ItemLineNumberLink,
+  ItemLinesDivider,
+  ItemLinesGroup,
+  ItemLinesHeading,
+  ItemLinesMatchedVehicle,
+  ItemLinesTotal,
+  makeItemLineStyles,
+  useCutNames,
+  type ItemLinesHeadingColumn,
+} from '@/components/table/ItemLines';
 import { isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
 import { crowded, makeTableStyles, nb, numberColumnWidth, rowWidth, type TableLayout } from '@/components/common/DetailTable';
@@ -27,14 +38,14 @@ import {
 import { StatusTag } from '@/components/ui/StatusTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
 import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
-import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
+import { HighlightedText } from '@/features/filters/components/HighlightedText';
 import { markerText, UnsentFootnote, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import type { Dispatch } from '@/services/dispatch-service';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { formatIdentifier, t as translate } from '@/i18n';
 import { formatCardDate, formatNumber, formatSpokenDate, formatWeightEach } from '@/utils/formatters';
 import { formatPackages, MIXED_PACKAGING, packNoun, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { fontWeight, iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import { fontWeight, iconSize, layout, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
 
 /** The widths and the stacking of the columns: the same for every dispatch in view, so they line up. */
 export interface DispatchLinesFit {
@@ -124,18 +135,6 @@ const makeStyles = (t: ThemeTokens) => ({
     flexWrap: 'wrap' as const,
     justifyContent: 'flex-end' as const,
   },
-  /** A thin line between the items of one dispatch, from the start of the item column to the screen's edge. */
-  itemDivider: {
-    height: 1,
-    backgroundColor: t.border.divider,
-  },
-  /** Why a search found the dispatch, when the word is in its vehicle number (WH-679): above its lines. */
-  matched: {
-    ...typography.footnote,
-    color: t.text.secondary,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-  },
   /** The dash and the received number beside a linked GRN number: not part of the link's look. */
   received: {
     color: t.text.secondary,
@@ -210,9 +209,6 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
           spoken: statusConfig.label,
           under: fit.numberAbove,
         };
-  // A searched word in the vehicle number, which the lines do not show: said above them (WH-679).
-  const vehicle = dispatch.registration?.trim() ? formatIdentifier(dispatch.registration) : null;
-  const matchedVehicle = vehicle !== null && matchesAnyWord(vehicle, words) ? translate('lists.card.matched', { matches: vehicle }) : null;
   // "Total bags": the packing word the lines share; mixed packing, "Total" alone (WH-679).
   const packing = sharedPackaging(items.map(item => item.packaging));
   const totalLabel = packing === undefined || packing === MIXED_PACKAGING ? translate('common.total') : translate('lists.dispatch.totalUnit', { unit: packNoun(packing) });
@@ -267,7 +263,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
         };
         return (
           <React.Fragment key={rowId}>
-            {index > 0 ? <View style={[styles.itemDivider, { marginLeft: itemStart }]} /> : null}
+            {index > 0 ? <ItemLinesDivider indent={itemStart} /> : null}
             <ItemLine
               accessibilityLabel={[title, lineLabel(item, owner, true), index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null]
                 .filter(Boolean)
@@ -367,9 +363,8 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
       testID={`dispatch-item-lines-${dispatchId}`}
       customerTestID={`dispatch-item-lines-customer-${dispatchId}`}
     >
-      {matchedVehicle !== null ? (
-        <HighlightedText style={styles.matched} text={matchedVehicle} words={words} testID={`dispatch-item-lines-matched-${dispatchId}`} />
-      ) : null}
+      {/* A searched word in the vehicle number, which the lines do not show: said above them (WH-679). */}
+      <ItemLinesMatchedVehicle registration={dispatch.registration} words={words} testID={`dispatch-item-lines-matched-${dispatchId}`} />
       {lines}
       {hasTotal(items) ? (
         // One stop for a screen reader, with the dispatch it belongs to. No control: a tap does nothing.
