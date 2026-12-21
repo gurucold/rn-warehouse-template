@@ -219,7 +219,8 @@ describe('WH-442: GrnItemsStep keyboard bar & untouched line behaviour', () => {
     expect(screen.getByTestId('grn-items-add')).toBeOnTheScreen();
   });
 
-  it('drops an untouched new line silently on Review (after saving a line with pre-filled rack), and refuses when none is saved', async () => {
+  // WH-681: the next new item starts with a blank rack, floor and chamber (it used to carry the saved line's rack).
+  it('drops an untouched new line, its rack blank, silently on Review (after saving a line), and refuses when none is saved', async () => {
     // 0 saved lines -> "Add at least one item to this GRN."
     await mountStep('create');
     await user().press(screen.getByRole('button', { name: 'Review' }));
@@ -227,7 +228,7 @@ describe('WH-442: GrnItemsStep keyboard bar & untouched line behaviour', () => {
     expect(router.push).not.toHaveBeenCalled();
     await screen.unmount();
 
-    // 1 saved line -> untouched new line inherits rack, Review drops it silently
+    // 1 saved line -> the new line is blank, Review drops it silently
     alertSpy.mockClear();
     mockStore = makeStore();
     await mountStep('create');
@@ -235,7 +236,12 @@ describe('WH-442: GrnItemsStep keyboard bar & untouched line behaviour', () => {
     await user().press(screen.getByRole('button', { name: 'Save receipt item' }));
     await flushMicrotasks();
     expect(mockStore.getState().grnForm.items).toHaveLength(1);
-    expect(screen.getByLabelText('Rack')).toHaveDisplayValue('20B');
+    // What was saved kept its rack, floor and chamber; the next item has none of the three.
+    expect(mockStore.getState().grnForm.items[0]).toMatchObject({ rack: '20B/F1/C4' });
+    expect(screen.getByLabelText('Rack')).toHaveDisplayValue('');
+    await fireEvent(screen.getByLabelText('Rack'), 'focus', {});
+    expect(screen.getByRole('button', { name: /^Floor,/ })).toHaveAccessibleName('Floor, not chosen');
+    expect(screen.getByRole('button', { name: /^Chamber,/ })).toHaveAccessibleName('Chamber, not chosen');
 
     await user().press(screen.getByRole('button', { name: 'Review' }));
     expect(alertSpy).not.toHaveBeenCalled();
@@ -285,12 +291,21 @@ describe('WH-442: GrnItemsStep keyboard bar & untouched line behaviour', () => {
     expect(mockStore.getState().grnForm.items).toHaveLength(1);
     expect(focusedLabels()).toContain('Search items');
 
-    // Line 2 inherits Rack (20B/F1/C4) from line 1; fill Item, Quantity, Weight and Mark.
+    // WH-681: line 2 starts with no rack, floor or chamber. Without them it is not saved and step 3 does not open.
     await fillValidItem({ skipFloor: true, skipChamber: true, rackText: '' });
     await fireEvent(screen.getByLabelText('Mark'), 'focus', {});
     await user().press(screen.getByTestId('grn-strip-review'));
     await flushMicrotasks();
+    expect(mockStore.getState().grnForm.items).toHaveLength(1);
+    expect(router.push).not.toHaveBeenCalled();
+
+    // Its own rack, floor and chamber entered, the same strip button saves it and opens step 3.
+    await fillValidItem({ skipWeight: true, skipMark: true });
+    await fireEvent(screen.getByLabelText('Mark'), 'focus', {});
+    await user().press(screen.getByTestId('grn-strip-review'));
+    await flushMicrotasks();
     expect(mockStore.getState().grnForm.items).toHaveLength(2);
+    expect(mockStore.getState().grnForm.items[1]).toMatchObject({ rack: '20B/F1/C4' });
     expect(router.push).toHaveBeenCalledWith('/grn-form/step3');
   });
 });
