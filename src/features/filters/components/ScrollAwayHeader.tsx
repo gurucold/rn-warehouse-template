@@ -12,7 +12,7 @@
  * the list's area while the list starts `inset` lower inside.
  */
 import React from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useThemedStyles } from '@/hooks/useTheme';
 import type { ThemeTokens } from '@/theme/tokens';
@@ -63,20 +63,6 @@ export function ScrollAwayRows({ scrollAway, children }: { scrollAway: HeaderScr
       </View>
     </Animated.View>
   );
-}
-
-/**
- * The list's scroll bar props (WH-679, design dispatch-list-one-line.md section 27, point 6): on iOS it shows while
- * scrolling and starts under the header and under what is held below it (`heldHeight`); Android has none.
- */
-export function listScrollBar(scrollAway: HeaderScrollAway, heldHeight = 0) {
-  if (Platform.OS !== 'ios') return { showsVerticalScrollIndicator: false };
-  return {
-    showsVerticalScrollIndicator: true,
-    // The header's height is the whole inset: iOS adds none of its own.
-    automaticallyAdjustsScrollIndicatorInsets: false,
-    scrollIndicatorInsets: { top: scrollAway.indicatorTop + heldHeight },
-  };
 }
 
 export function ScrollAwayHeader({ scrollAway, header, between }: ScrollAwayHeaderProps) {

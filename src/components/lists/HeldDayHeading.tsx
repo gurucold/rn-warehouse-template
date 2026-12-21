@@ -29,10 +29,6 @@ export interface HeldDayTrack {
   scrollY: SharedValue<number>;
   /** After the list commits a layout: reads where its headings are now. */
   measure: () => void;
-  /** Height of the heading held now, 0 while none is; it changes when a hold starts or ends, not with each scroll. */
-  height: number;
-  /** For `HeldDayHeading`. */
-  onHeight: (height: number) => void;
   /**
    * A `ref` for the view that holds the list, mounted with each new list instance: a new list is at its top and
    * reports no scroll, so the offset of the one before it is dropped.
@@ -50,7 +46,6 @@ export function useHeldDayTrack<T>(listRef: RefObject<FlashListRef<T> | null>, h
   const tops = useSharedValue<number[]>([]);
   const scrollY = useSharedValue(0);
   const last = useRef<number[]>([]);
-  const [heldHeight, setHeldHeight] = useState(0);
 
   const measure = useCallback(() => {
     const list = listRef.current;
@@ -85,7 +80,7 @@ export function useHeldDayTrack<T>(listRef: RefObject<FlashListRef<T> | null>, h
     scrollY.set(0);
   }, [scrollY]);
 
-  return { tops, scrollY, measure, height: heldHeight, onHeight: setHeldHeight, onListMount, onScroll };
+  return { tops, scrollY, measure, onListMount, onScroll };
 }
 
 /** The day whose heading has reached the line under the header (-1: none yet, at the top of the list). */
@@ -122,7 +117,7 @@ export interface HeldDayHeadingProps {
 /** Drawn in the list's area after the list, under the header that lies over it. */
 export function HeldDayHeading({ track, scrollAway, renderHeading }: HeldDayHeadingProps) {
   const styles = useThemedStyles(makeStyles);
-  const { tops, scrollY, onHeight } = track;
+  const { tops, scrollY } = track;
   const { offset, inset } = scrollAway;
   const height = useSharedValue(0);
   // The day this heading shows once it is on screen (-1: none yet); only that day is ever shown.
@@ -155,17 +150,9 @@ export function HeldDayHeading({ track, scrollAway, renderHeading }: HeldDayHead
     (event: LayoutChangeEvent) => {
       height.set(event.nativeEvent.layout.height);
       shown.set(day);
-      onHeight(event.nativeEvent.layout.height);
     },
-    [day, height, shown, onHeight]
+    [day, height, shown]
   );
-
-  // No longer holding, or gone with the rows: the scroll bar starts under the header again.
-  const holding = day >= 0;
-  useLayoutEffect(() => {
-    if (!holding) return undefined;
-    return () => onHeight(0);
-  }, [holding, onHeight]);
 
   if (day < 0) return null;
   return (

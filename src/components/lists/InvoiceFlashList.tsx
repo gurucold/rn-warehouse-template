@@ -76,7 +76,7 @@ import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
-import { listScrollBar, ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 import { formatCount, formatNumber, formatSectionDate, formatTime } from '@/utils/formatters';
@@ -596,7 +596,7 @@ const InvoiceFlashListOnline: React.FC<InvoiceFlashListProps> = ({ onItemPress }
           onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
           ListHeaderComponent={listHeader}
           ListFooterComponent={ListFooter}
-          {...listScrollBar(scrollAway)}
+          showsVerticalScrollIndicator={false}
         />
       </View>
     );

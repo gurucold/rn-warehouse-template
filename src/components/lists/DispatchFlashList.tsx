@@ -96,7 +96,7 @@ import {
   type ItemLinesStep,
 } from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
-import { listScrollBar, ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 import { formatSectionDate } from '@/utils/formatters';
@@ -796,7 +796,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
           ListHeaderComponent={listHeader}
           ListFooterComponent={ListFooter}
-          {...listScrollBar(scrollAway, dayTrack.height)}
+          showsVerticalScrollIndicator={false}
         />
         {dayIndices.length > 0 && !rowsCovered ? <HeldDayHeading track={dayTrack} scrollAway={scrollAway} renderHeading={renderHeldDay} /> : null}
       </View>

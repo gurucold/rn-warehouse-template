@@ -61,7 +61,7 @@ import { ORDER_FILTERS } from '@/features/filters/configs';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
-import { listScrollBar, ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { searchWords } from '@/features/filters/components/HighlightedText';
 
@@ -694,7 +694,7 @@ const OrderFlashListOnline: React.FC<OrderFlashListProps> = ({
             ListFooterComponent={warehouse ? <>{ListFooter}{recentDispatched}</> : ListFooter}
             onEndReached={onRetryLoadMore}
             onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
-            {...listScrollBar(scrollAway)}
+            showsVerticalScrollIndicator={false}
           />
         </View>
       </>

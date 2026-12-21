@@ -98,7 +98,7 @@ import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
 import { FIRST_ITEM_LINES_STEP, ITEM_LINES_STEPS, type ItemLinesStep } from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
-import { listScrollBar, ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
+import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
 import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters/components/HighlightedText';
 
@@ -1808,7 +1808,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           onEndReachedThreshold={DEFAULT_LIST_CONFIG.onEndReachedThreshold}
           // While the header lies over the cards they start that much lower inside, so none moves.
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
-          {...listScrollBar(scrollAway, dayTrack.height)}
+          showsVerticalScrollIndicator={false}
         />
         {dayIndices.length > 0 && !rowsCovered ? <HeldDayHeading track={dayTrack} scrollAway={scrollAway} renderHeading={renderHeldDay} /> : null}
       </View>
