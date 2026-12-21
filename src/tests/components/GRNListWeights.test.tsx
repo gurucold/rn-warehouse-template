@@ -416,3 +416,44 @@ describe('GRN card figures, marks and stock text (phone run GL, 2026-10-18)', ()
     expect(stock).toContain('9,999\u00a0bags');
   });
 });
+
+// WH-680 (Design, 2026-12-21): a heading may be up to 1 dp wider than its column (the heading is then shrunk by about 2%,
+// which is not seen and cuts nothing); more than that is a fault in the width.
+// The widths are of the fonts themselves, not of the app's estimate: each word's width in em, measured with HarfBuzz from
+// Android's Roboto at weight 600 (Latin) and Noto Sans Gujarati Bold (Gujarati), the heading being `footnote` semibold.
+const HEADING_EM: Record<string, number> = {
+  Received: 4.172,
+  'Kg each': 3.717,
+  Stock: 2.601,
+  'આવક': 2.394,
+  'દરેકના kg': 3.84,
+  'સ્ટોક': 1.815,
+};
+
+describe('the number columns of an open card hold their heading words (WH-680)', () => {
+  for (const language of ['en', 'gu'] as const) {
+    for (const width of [360, 392]) {
+      // 2 is the largest text size: the columns that still stand beside the item there are checked too.
+      for (const scale of [1, 1.3, 2]) {
+        it(`in ${language} on ${width} dp at text size ${scale}`, async () => {
+          setLanguage(language);
+          mockWidth = width;
+          mockFontScale = scale;
+          // One-figure numbers, so the word and not the figure decides the width.
+          await renderList([row('line-1', 'Potato', 5, 9)]);
+          await expand();
+
+          const words = table().header.slice(1);
+          const { widths } = drawn(width);
+          expect(widths.length).toBeGreaterThan(0);
+          widths.forEach((drawnWidth, column) => {
+            const word = words[column]!;
+            const needs = Math.ceil(HEADING_EM[word]! * typography.footnote.fontSize! * scale * 10) / 10;
+            // A failure names the word and how many dp it is past the allowed 1 dp.
+            expect({ word, past: Math.max(0, needs - drawnWidth - 1) }).toEqual({ word, past: 0 });
+          });
+        });
+      }
+    }
+  }
+});
