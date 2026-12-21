@@ -23,6 +23,7 @@ import { localOnlyOrigin } from './localFacility';
 import { discoverOperator, getActiveOperatorServer } from './operatorServer';
 import { newPairingNonce, openPairingAnswer, PairingAnswerError, type PairingPayload } from './pairingCrypto';
 import { deviceNameField } from './sessionDeviceName';
+import { localFetch } from './wifiNetwork';
 import { getStoredToken, initializeSupabase, pairedSignIn } from './supabaseConfig';
 import type { UserProfile } from '@/types/user.types';
 
@@ -52,7 +53,8 @@ async function redeem(payload: PairingPayload, nonce: string): Promise<{ data: u
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REDEEM_TIMEOUT_MS);
   try {
-    const response = await fetch(`${payload.addr}/functions/v1/pairing-redeem`, {
+    // Over the Wi-Fi on Android also when mobile data is the phone's default network (WH-700, src/config/wifiNetwork.ts).
+    const response = await localFetch(`${payload.addr}/functions/v1/pairing-redeem`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ code: payload.code, nonce, ...(await deviceNameField()) }),
@@ -75,7 +77,7 @@ async function redeem(payload: PairingPayload, nonce: string): Promise<{ data: u
 /** Pairs with the facility of `payload`. Never throws. `dispatch` is the store's. */
 export async function pairWithFacility(
   payload: PairingPayload,
-  dispatch: (action: any) => any,
+  dispatch: Parameters<typeof switchOperatorServer>[1],
   /** Asked once, after the address has proved to be the QR's facility and before the code is redeemed, and only when another facility's session exists. */
   confirmSwitch?: (names: { next: string; current: string }) => Promise<boolean>
 ): Promise<PairResult> {

@@ -28,7 +28,14 @@
  */
 import NetInfo, { type NetInfoConfiguration, type NetInfoState } from '@react-native-community/netinfo';
 import { getActiveOperatorServer, onOperatorServerChange } from './operatorServer';
-import { noteNetworkState, notePublicReachable, notePublicUnreachable, publicAnswered, type NetworkSnapshot } from './lanTransport';
+import {
+  getNetworkSnapshot,
+  noteNetworkState,
+  notePublicReachable,
+  notePublicUnreachable,
+  publicAnswered,
+  type NetworkSnapshot,
+} from './lanTransport';
 import { bumpNetInfoGeneration } from './netInfoGeneration';
 import { noteNetInfoState } from './connectionHistory';
 import { subscribeWifiNetwork, withWifiAside } from './wifiNetwork';
@@ -71,8 +78,26 @@ let lastState: NetInfoState | null = null;
  * Tells the transport the phone's network: NetInfo's, or on Android the Wi-Fi the phone is still joined to when NetInfo
  * reports mobile data (WH-700, spec step 11a, src/config/wifiNetwork.ts).
  */
-function tellNetwork(): void {
-  if (lastState) noteNetworkState(withWifiAside(networkOf(lastState)));
+function tellNetwork(): NetworkSnapshot | null {
+  if (!lastState) return null;
+  const told = withWifiAside(networkOf(lastState));
+  noteNetworkState(told);
+  return told;
+}
+
+/** NetInfo's last word is that the public address does not answer, on a network the transport was told is connected. */
+const publicDownOn = (state: NetInfoState, told: NetworkSnapshot | null): boolean =>
+  state.isInternetReachable === false && told?.connected === true;
+
+/**
+ * The Wi-Fi the module sees changed while NetInfo did not. A new network forgets that the public address was down
+ * (`resetPath`), and NetInfo, which tells only a change, does not say it again: it is told again here from NetInfo's last
+ * word, so the LAN address is tried and the offline bar waits for it as on any other outage (WH-700).
+ */
+function onWifiChange(): void {
+  const before = getNetworkSnapshot();
+  const told = tellNetwork();
+  if (lastState && getNetworkSnapshot() !== before && publicDownOn(lastState, told)) notePublicUnreachable();
 }
 
 function listenToNetInfo(): void {
@@ -80,10 +105,10 @@ function listenToNetInfo(): void {
   stopNetInfoListener = NetInfo.addEventListener(state => {
     lastState = state;
     // The network first: a change puts the phone back on the public path before the check below asks anything.
-    tellNetwork();
+    const told = tellNetwork();
     // The connection history reads the same event (WH-177); it adds no listener and no check of its own.
     noteNetInfoState(state);
-    if (state.isConnected && state.isInternetReachable === false) notePublicUnreachable();
+    if (publicDownOn(state, told)) notePublicUnreachable();
     // The public address answers again: a later outage may hold the offline bar while the LAN address is tried (WH-700).
     else if (state.isInternetReachable === true) notePublicReachable();
   });
@@ -131,7 +156,7 @@ export function noteRequestNetworkFailure(now: number = Date.now()): void {
 /** Called once from `bootstrapApp`; safe to call again. */
 export function installNetReachability(): void {
   stopServerListener ??= onOperatorServerChange(applyNetReachability);
-  stopWifiListener ??= subscribeWifiNetwork(tellNetwork);
+  stopWifiListener ??= subscribeWifiNetwork(onWifiChange);
   applyNetReachability();
 }
 

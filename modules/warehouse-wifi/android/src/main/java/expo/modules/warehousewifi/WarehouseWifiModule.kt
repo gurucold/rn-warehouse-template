@@ -18,6 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONArray
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -38,15 +39,29 @@ import java.util.concurrent.TimeUnit
  * Limits: http only, the host an RFC 1918 IPv4 literal inside the subnet of a Wi-Fi or Ethernet network the phone has,
  * port 1024 to 65535 (as `parseLanOrigin` in src/config/lanAddress.ts). No redirect is followed, no cookie is kept or sent,
  * no proxy is used. Nothing here logs an address.
+ *
+ * Everything that comes back is treated as hostile until the app has checked it: a body larger than `MAX_BODY_BYTES` is
+ * refused without being read into memory, and no text of the answer reaches JavaScript as a string or an object key (the
+ * Expo bridge reads strings that start with its own marker as references to native objects): the headers travel as
+ * UTF-8 bytes of a JSON array of [name, value] pairs, the body as bytes, the status as a number.
  */
 class WarehouseWifiModule : Module() {
   private class Seen(val transport: String, val link: LinkProperties?)
 
+  /** Guards `networks`, `waiting`, `calls`, `running`, `lostWhileStarting` and `lastSent` together. */
+  private val lock = Any()
   private val networks = ConcurrentHashMap<Network, Seen>()
   private val clients = ConcurrentHashMap<Network, OkHttpClient>()
-  private val calls = ConcurrentHashMap<String, Call>()
-  /** Requests JavaScript stopped before they were handed to OkHttp: they are never sent. */
-  private val stoppedEarly: MutableSet<String> = ConcurrentHashMap.newKeySet()
+  private val calls = HashMap<String, Call>()
+  /**
+   * Requests JavaScript announced (`open`) and `request` has not handed to OkHttp yet, with whether JavaScript stopped
+   * them meanwhile. An id leaves when its request starts or is refused, so the map holds only requests on their way in.
+   */
+  private val waiting = HashMap<String, Boolean>()
+  /** False once the module is destroyed: nothing starts after that, and no late network callback is kept. */
+  private var running = true
+  /** Networks lost while `start()` reads the ones already there, so that reading never brings a lost one back. */
+  private var lostWhileStarting: MutableSet<Network>? = null
   private var callback: ConnectivityManager.NetworkCallback? = null
   private var lastSent: Map<String, String>? = null
 
@@ -80,18 +95,24 @@ class WarehouseWifiModule : Module() {
       snapshot()
     }
 
+    /** Announces a request before `request` is called, so a `cancel` that comes first is never lost. False once destroyed. */
+    Function("open") { id: String ->
+      synchronized(lock) {
+        if (running) waiting[id] = false
+        running
+      }
+    }
+
     AsyncFunction("request") { id: String, url: String, method: String, headers: Map<String, String>, body: ByteArray?, promise: Promise ->
       send(id, url, method, headers, body, promise)
     }
 
     Function("cancel") { id: String ->
-      val call = calls.remove(id)
-      if (call != null) {
-        call.cancel()
-      } else {
-        // Not started yet (or already over): make sure it never starts. Bounded, as an id that already ended stays here.
-        if (stoppedEarly.size > 256) stoppedEarly.clear()
-        stoppedEarly.add(id)
+      synchronized(lock) {
+        val call = calls.remove(id)
+        if (call != null) call.cancel()
+        // Not handed to OkHttp yet: it never will be. An id that is neither waiting nor running is over already.
+        else if (waiting.containsKey(id)) waiting[id] = true
       }
       Unit
     }
@@ -135,46 +156,71 @@ class WarehouseWifiModule : Module() {
         forget(network)
       }
     }
+    synchronized(lock) {
+      if (!running) return
+      lostWhileStarting = HashSet()
+    }
     try {
       manager.registerNetworkCallback(request, listener)
       callback = listener
     } catch (ignored: RuntimeException) {
       // Too many callbacks or no service: without the callback no request is sent here (`networkFor` finds none).
+      synchronized(lock) { lostWhileStarting = null }
       return
     }
-    // The networks there already, so the first question gets an answer before the first callback arrives.
+    // The networks there already, so the first question gets an answer before the first callback arrives. A network
+    // the callback has seen (or lost) in the meantime keeps what the callback said.
     @Suppress("DEPRECATION")
     val present: Array<Network> = try { manager.allNetworks } catch (ignored: RuntimeException) { emptyArray() }
-    for (network in present) {
-      val transport = transportOf(manager.getNetworkCapabilities(network)) ?: continue
-      networks.putIfAbsent(network, Seen(transport, manager.getLinkProperties(network)))
+    val found = present.mapNotNull { network ->
+      val transport = transportOf(manager.getNetworkCapabilities(network)) ?: return@mapNotNull null
+      network to Seen(transport, manager.getLinkProperties(network))
     }
-    publish()
+    synchronized(lock) {
+      val lost = lostWhileStarting.orEmpty()
+      lostWhileStarting = null
+      if (!running) return
+      for ((network, seen) in found) if (network !in lost) networks.putIfAbsent(network, seen)
+      publishLocked()
+    }
   }
 
   private fun stop() {
-    val listener = callback ?: return
-    callback = null
+    val listener: ConnectivityManager.NetworkCallback?
+    synchronized(lock) {
+      running = false
+      listener = callback
+      callback = null
+      // A request on its way in is refused when it arrives; one already sent is ended.
+      waiting.clear()
+      for (call in calls.values) call.cancel()
+      calls.clear()
+      networks.clear()
+      clients.clear()
+    }
+    if (listener == null) return
     try {
       connectivity()?.unregisterNetworkCallback(listener)
     } catch (ignored: RuntimeException) {
       // Already gone.
     }
-    for (call in calls.values) call.cancel()
-    calls.clear()
-    networks.clear()
-    clients.clear()
   }
 
   private fun note(network: Network, transport: String, link: LinkProperties?) {
-    networks[network] = Seen(transport, link)
-    publish()
+    synchronized(lock) {
+      if (!running) return
+      networks[network] = Seen(transport, link)
+      publishLocked()
+    }
   }
 
   private fun forget(network: Network) {
-    networks.remove(network)
-    clients.remove(network)
-    publish()
+    synchronized(lock) {
+      lostWhileStarting?.add(network)
+      networks.remove(network)
+      clients.remove(network)
+      if (running) publishLocked()
+    }
   }
 
   /** The first private IPv4 address of a network with its prefix, or null. */
@@ -197,8 +243,8 @@ class WarehouseWifiModule : Module() {
     return null
   }
 
-  @Synchronized
-  private fun publish() {
+  /** Tells JavaScript the network when it changed; called with `lock` held. */
+  private fun publishLocked() {
     val now = snapshot()
     if (now == lastSent) return
     lastSent = now
@@ -234,17 +280,58 @@ class WarehouseWifiModule : Module() {
   // ---------------------------------------------------------------------------------------------------------------
 
   private fun send(id: String, url: String, method: String, headers: Map<String, String>, body: ByteArray?, promise: Promise) {
+    val call = try {
+      prepare(url, method, headers, body)
+    } catch (refused: Refused) {
+      synchronized(lock) { waiting.remove(id) }
+      promise.reject(refused.code, refused.message, null)
+      return
+    }
+    synchronized(lock) {
+      // Not announced, stopped by JavaScript meanwhile, or the module is gone: it is never sent.
+      if (waiting.remove(id) != false || !running) {
+        promise.reject("ERR_ABORTED", "Aborted", null)
+        return
+      }
+      calls[id] = call
+    }
+    call.enqueue(object : Callback {
+      override fun onFailure(call: Call, e: IOException) {
+        synchronized(lock) { calls.remove(id) }
+        promise.reject(if (call.isCanceled()) "ERR_ABORTED" else "ERR_NETWORK", "Network request failed", null)
+      }
+
+      override fun onResponse(call: Call, response: Response) {
+        try {
+          response.use {
+            val bytes = boundedBody(it)
+            if (bytes == null) {
+              synchronized(lock) { calls.remove(id) }
+              promise.reject("ERR_TOO_LARGE", "Network request failed", null)
+              return
+            }
+            val pairs = JSONArray()
+            for (i in 0 until it.headers.size) pairs.put(JSONArray().put(it.headers.name(i)).put(it.headers.value(i)))
+            synchronized(lock) { calls.remove(id) }
+            promise.resolve(mapOf("status" to it.code, "headers" to pairs.toString().toByteArray(Charsets.UTF_8), "body" to bytes))
+          }
+        } catch (e: IOException) {
+          synchronized(lock) { calls.remove(id) }
+          promise.reject(if (call.isCanceled()) "ERR_ABORTED" else "ERR_NETWORK", "Network request failed", null)
+        }
+      }
+    })
+  }
+
+  private class Refused(val code: String, override val message: String) : Exception(message)
+
+  /** The OkHttp call for a request the module may send, or `Refused`. */
+  private fun prepare(url: String, method: String, headers: Map<String, String>, body: ByteArray?): Call {
     val target = url.toHttpUrlOrNull()
     val host = target?.let { literalIPv4(it.host) }
-    if (target == null || target.scheme != "http" || host == null || !isPrivate(host) || target.port !in 1024..65535) {
-      promise.reject("ERR_NOT_LOCAL", "Only a private address is sent over the Wi-Fi network", null)
-      return
-    }
-    val network = networkFor(host)
-    if (network == null) {
-      promise.reject("ERR_NO_WIFI", "No Wi-Fi network holds this address", null)
-      return
-    }
+    if (target == null || target.scheme != "http" || host == null || !isPrivate(host) || target.port !in 1024..65535)
+      throw Refused("ERR_NOT_LOCAL", "Only a private address is sent over the Wi-Fi network")
+    val network = synchronized(lock) { networkFor(host) } ?: throw Refused("ERR_NO_WIFI", "No Wi-Fi network holds this address")
     val verb = method.uppercase()
     val request = try {
       val builder = Headers.Builder()
@@ -258,41 +345,30 @@ class WarehouseWifiModule : Module() {
       }
       Request.Builder().url(target).headers(builder.build()).method(verb, payload).build()
     } catch (error: IllegalArgumentException) {
-      promise.reject("ERR_REQUEST", error.message, null)
-      return
+      throw Refused("ERR_REQUEST", error.message ?: "Bad request")
     }
-    val call = clientFor(network).newCall(request)
-    calls[id] = call
-    if (stoppedEarly.remove(id)) {
-      calls.remove(id)
-      promise.reject("ERR_ABORTED", "Aborted", null)
-      return
-    }
-    call.enqueue(object : Callback {
-      override fun onFailure(call: Call, e: IOException) {
-        calls.remove(id)
-        promise.reject(if (call.isCanceled()) "ERR_ABORTED" else "ERR_NETWORK", "Network request failed", null)
-      }
+    return clientFor(network).newCall(request)
+  }
 
-      override fun onResponse(call: Call, response: Response) {
-        try {
-          response.use {
-            val bytes = it.body?.bytes() ?: ByteArray(0)
-            val names = it.headers.names()
-            val answer = HashMap<String, String>(names.size)
-            for (name in names) answer[name.lowercase()] = it.headers.values(name).joinToString(", ")
-            calls.remove(id)
-            promise.resolve(mapOf("status" to it.code, "headers" to answer, "body" to bytes))
-          }
-        } catch (e: IOException) {
-          calls.remove(id)
-          promise.reject(if (call.isCanceled()) "ERR_ABORTED" else "ERR_NETWORK", "Network request failed", null)
-        }
-      }
-    })
+  /**
+   * The whole body, or null when it is larger than `MAX_BODY_BYTES`. A declared length over the limit is refused before
+   * anything is read; otherwise at most one byte more than the limit is ever held, whatever the server sends.
+   */
+  private fun boundedBody(response: Response): ByteArray? {
+    val body = response.body ?: return ByteArray(0)
+    if (body.contentLength() > MAX_BODY_BYTES) return null
+    val source = body.source()
+    if (source.request(MAX_BODY_BYTES + 1)) return null
+    return source.readByteArray()
   }
 
   companion object {
+    /**
+     * The largest answer read into memory: the app's own limit for a document or photo fetched on the warehouse network
+     * (MAX_SHARED_DOCUMENT_BYTES in src/utils/shareDocument.ts, MAX_PHOTO_BYTES in src/config/lanPhotos.ts).
+     */
+    const val MAX_BODY_BYTES: Long = 25L * 1024 * 1024
+
     private val DOTTED = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
 
     /** The four bytes of a dotted IPv4 literal written the usual way (no leading zeros), or null. Never a name lookup. */

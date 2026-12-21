@@ -18,6 +18,7 @@
  */
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule, type EventSubscription } from 'expo';
+import { File, Paths } from 'expo-file-system';
 import { parseLanOrigin } from './lanAddress';
 import type { NetworkSnapshot } from './lanTransport';
 
@@ -28,14 +29,20 @@ export interface WifiNetwork {
   subnet: string;
 }
 
+/**
+ * What the module answers. Nothing of the server's answer comes as a string or an object key: the headers are the UTF-8
+ * bytes of a JSON array of [name, value] pairs and the body is bytes (see the module). Checked before use.
+ */
 interface NativeAnswer {
-  status: number;
-  headers: Record<string, string>;
-  body: Uint8Array;
+  status: unknown;
+  headers: unknown;
+  body: unknown;
 }
 
 interface WarehouseWifiModule {
   current(): WifiNetwork | null;
+  /** Announces a request before `request`, so a `cancel` that comes first is never lost. False when the module is gone. */
+  open(id: string): boolean;
   request(id: string, url: string, method: string, headers: Record<string, string>, body: Uint8Array | null): Promise<NativeAnswer>;
   cancel(id: string): void;
   addListener(event: 'onChange', listener: (event: { network: WifiNetwork | null }) => void): EventSubscription;
@@ -154,6 +161,89 @@ function methodOf(input: RequestInfo | URL, init: RequestInit | undefined): stri
   return (own === undefined || own === '' ? 'GET' : own).toUpperCase();
 }
 
+/** The header pairs of an answer, or null when they are not a JSON array of [string, string]. */
+function headerPairsOf(bytes: Uint8Array): [string, string][] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const pairs: [string, string][] = [];
+  for (const pair of parsed as unknown[]) {
+    if (!Array.isArray(pair) || pair.length !== 2) return null;
+    const [name, value] = pair as unknown[];
+    if (typeof name !== 'string' || typeof value !== 'string') return null;
+    pairs.push([name, value]);
+  }
+  return pairs;
+}
+
+/**
+ * The body as a Blob, as `fetch` gives it. React Native cannot make a Blob from bytes in JavaScript, so the bytes go
+ * through a file in the cache directory that `fetch` reads back (as a photo is read for an upload); the file is removed
+ * at once.
+ */
+async function blobOf(bytes: ArrayBuffer): Promise<Blob> {
+  nextId += 1;
+  const file = new File(Paths.cache, `wifi-body-${nextId}-${Date.now()}`);
+  try {
+    if (!file.exists) file.create();
+    await file.write(new Uint8Array(bytes));
+    const read = await fetch(file.uri);
+    return await read.blob();
+  } finally {
+    try {
+      if (file.exists) file.delete();
+    } catch {
+      // Removed with the cache directory at the latest.
+    }
+  }
+}
+
+/**
+ * The Response `fetch` would give for the module's answer. React Native's `Response` made from bytes reads `text()` and
+ * `json()` as Latin-1 and cannot make `blob()` (whatwg-fetch 3.6 and React Native's Blob): here `text()` and `json()`
+ * read the bytes as UTF-8, as `fetch` does (its FileReader reads a body as UTF-8), `blob()` gives a real Blob, and
+ * `clone()` another Response like this one. `arrayBuffer()`, `bodyUsed`, the status and the headers are `Response`'s own.
+ */
+function wifiResponse(base: Response): Response {
+  const arrayBuffer = base.arrayBuffer.bind(base);
+  const clone = base.clone.bind(base);
+  const text = async (): Promise<string> => new TextDecoder('utf-8', { ignoreBOM: true }).decode(await arrayBuffer());
+  return Object.assign(base, {
+    text,
+    json: async (): Promise<unknown> => JSON.parse(await text()) as unknown,
+    blob: async (): Promise<Blob> => blobOf(await arrayBuffer()),
+    clone: (): Response => wifiResponse(clone()),
+  });
+}
+
+/** A Response like the one `fetch` gives (status, headers, body, url), so every caller reads it as before. */
+function responseOf(answer: NativeAnswer, url: string): Response {
+  const { status, headers, body } = answer;
+  if (typeof status !== 'number' || !(headers instanceof Uint8Array) || !(body instanceof Uint8Array)) throw requestFailed();
+  const pairs = headerPairsOf(headers);
+  if (pairs === null) throw requestFailed();
+  // As React Native's fetch reads the headers of an answer: a header it cannot hold is left out.
+  const received = new Headers();
+  for (const [name, value] of pairs) {
+    try {
+      received.append(name, value);
+    } catch {
+      // Left out.
+    }
+  }
+  try {
+    const init: ResponseInit & { url: string } = { status, headers: received, url };
+    return wifiResponse(new Response(body.slice().buffer, init));
+  } catch {
+    // A status a Response cannot carry (below 200 or above 599): as if no answer came.
+    throw requestFailed();
+  }
+}
+
 async function viaModule(module: WarehouseWifiModule, url: string, input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> {
   const signal = init?.signal ?? undefined;
   if (signal?.aborted) throw abortError();
@@ -165,6 +255,7 @@ async function viaModule(module: WarehouseWifiModule, url: string, input: Reques
   if (signal?.aborted) throw abortError();
   nextId += 1;
   const id = `wifi-${nextId}`;
+  if (!module.open(id)) throw requestFailed();
   let onAbort: () => void = () => undefined;
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => {
@@ -184,20 +275,7 @@ async function viaModule(module: WarehouseWifiModule, url: string, input: Reques
       }),
       aborted,
     ]);
-    try {
-      // A Response like the one `fetch` gives (status, headers, body, url), so every caller reads it as before.
-      const init: ResponseInit & { url: string } = { status: answer.status, headers: answer.headers, url };
-      const bytes = answer.body;
-      // The module's bytes as they are when they fill their buffer; a copy only when they do not.
-      const whole =
-        bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-          ? bytes.buffer
-          : bytes.slice().buffer;
-      return new Response(whole, init);
-    } catch {
-      // A status a Response cannot carry (below 200 or above 599): as if no answer came.
-      throw requestFailed();
-    }
+    return responseOf(answer, url);
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
