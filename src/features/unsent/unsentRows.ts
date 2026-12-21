@@ -5,7 +5,7 @@
  */
 import { File } from 'expo-file-system';
 import { createLogger, loggableError } from '@/utils/logger';
-import { fileOfStored, formFiles, formTextFromStored, formTextToStored, ownFilesInText, toStored } from './storedPath';
+import { fileOfStored, formFiles, formTextFromStored, formTextToStored, ownFilesInText, toStored, toStoredOrNull } from './storedPath';
 import { draftPhotoDirectory, getUnsentDb, unsentPhotoDirectory, type SqlValue, type UnsentDb } from './unsentDb';
 
 /** A photo row as read: its `file` is the full current address, whatever way it was stored (see storedPath.ts). */
@@ -247,11 +247,14 @@ export async function giveBackForm(db: UnsentDb, scope: string, recordId: string
     for (const photo of photos) {
       const name = photo.file.slice(photo.file.lastIndexOf('/') + 1).replace(/^[0-9a-f-]{36}-/, '');
       const origin = taken?.find(entry => entry.to === photo.file)?.from;
-      // No form was saved for it: the photo goes back where it came from.
       const inFolder = new File(unsentPhotoDirectory(), `form-${name}`);
       const source = new File(photo.file);
       if (!source.exists) continue;
-      let target = !form.hadForm && origin ? new File(origin) : inFolder;
+      // WH-693: the photo goes back to the address the open form names (the form on screen is not reloaded, and its "Save
+      // anyway" or next Save uses that address): where it came from when no form was saved, or a saved form's own file of the
+      // unsent folder (a form opened from a clash draft or resumed). A photo picked into the cache goes to the saved form's copy.
+      const ownOrigin = origin !== undefined && toStoredOrNull(origin) !== null;
+      let target = origin && (!form.hadForm || ownOrigin) ? new File(origin) : inFolder;
       try {
         await source.move(target);
       } catch (error) {
@@ -263,6 +266,14 @@ export async function giveBackForm(db: UnsentDb, scope: string, recordId: string
       }
       moved.push({ from: photo.file, to: target.uri });
       back.push(target.uri);
+      // The open form names the cache file it was picked to: a copy goes back there too (the saved form keeps its own copy).
+      if (form.hadForm && origin && !ownOrigin && target === inFolder) {
+        try {
+          if (!new File(origin).exists) await target.copy(new File(origin));
+        } catch {
+          logger.warn('A photo could not be put back where the open form names it');
+        }
+      }
       // The cache file the form first named is no longer there: the form names the moved file instead.
       const first = taken?.find(entry => entry.to === photo.file);
       if (first) state = state.split(first.from).join(target.uri);

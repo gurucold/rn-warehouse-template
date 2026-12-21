@@ -14,7 +14,7 @@ import { askAlert } from '@/utils/alert';
 import { createLogger, loggableError } from '@/utils/logger';
 import { markDraftOpened, ownDraftDetail, type DraftDetail } from './clashDrafts';
 import { endFormDraft, loadFormDraft, saveFormDraft } from './formDrafts';
-import { formTextFromStored, fromStored, toStoredOrNull } from './storedPath';
+import { formTextFromStored, fromStored, ownFilesInText, toStoredOrNull } from './storedPath';
 import { unsentPhotoDirectory } from './unsentDb';
 import { removePhotoFile } from './unsentRows';
 import { requestContinue } from './useFormDraft';
@@ -75,6 +75,35 @@ async function formStateOf(draft: DraftDetail, copies: string[]): Promise<Fields
   return { ...state, header: { ...state.header, gr_no: draft.number }, grNoTyped: true, clashDraft: link };
 }
 
+/** A copy's name with every `form-` and the draft's `<id>-` taken off its front: the picked file's name. */
+function bareName(draftId: string, file: string): string {
+  let name = file.slice(file.lastIndexOf('/') + 1);
+  for (;;) {
+    if (name.startsWith('form-')) name = name.slice('form-'.length);
+    else if (name.startsWith(`${draftId}-`)) name = name.slice(draftId.length + 1);
+    else return name;
+  }
+}
+
+/**
+ * The form already open from this draft names a photo copy that is not on the phone (WH-693: before the fix of `giveBackForm`
+ * a refused or possibly duplicate resend put the photo back under another name): the draft's file is copied there again.
+ * Never throws.
+ */
+async function restoreMissingCopies(draft: DraftDetail, openState: unknown): Promise<void> {
+  try {
+    const named = ownFilesInText(JSON.stringify(openState ?? null)).filter(file => !new File(file).exists);
+    for (const file of named) {
+      const name = bareName(draft.id, file);
+      const photo = draft.photos.find(entry => !entry.missing && entry.file !== '' && pickedName(draft.id, entry.clientPhotoId, entry.file) === name);
+      if (photo === undefined || !new File(photo.file).exists) continue;
+      await new File(photo.file).copy(new File(file));
+    }
+  } catch (error) {
+    logger.warn('A photo of the open draft could not be put back', loggableError(error));
+  }
+}
+
 /** Today's discard question for the unfinished new GRN form that would be replaced (Design 4.3 words). */
 async function discardUnfinishedGrn(): Promise<boolean> {
   const answer = await askAlert<'keep' | 'discard'>(
@@ -113,6 +142,8 @@ export async function openClashDraft(id: string): Promise<OpenDraftResult> {
       if (!(await saveFormDraft({ kind: 'grn', state, customer }))) throw new Error('The draft could not be put in the form');
       // The form keeps its own copies now (saveFormDraft lists them); none is removed below.
       copies.length = 0;
+    } else {
+      await restoreMissingCopies(draft, openState);
     }
     await markDraftOpened(id);
     requestContinue('grn', null);
