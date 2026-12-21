@@ -31,6 +31,7 @@ import { getActiveOperatorServer, onOperatorServerChange } from './operatorServe
 import { noteNetworkState, notePublicReachable, notePublicUnreachable, publicAnswered, type NetworkSnapshot } from './lanTransport';
 import { bumpNetInfoGeneration } from './netInfoGeneration';
 import { noteNetInfoState } from './connectionHistory';
+import { subscribeWifiNetwork, withWifiAside } from './wifiNetwork';
 
 export const REACHABILITY_PATH = '/functions/v1/hello';
 
@@ -50,6 +51,7 @@ export function reachabilityConfiguration(origin: string): Partial<NetInfoConfig
 let applied: string | null | undefined;
 let stopServerListener: (() => void) | undefined;
 let stopNetInfoListener: (() => void) | undefined;
+let stopWifiListener: (() => void) | undefined;
 
 /** The part of a NetInfo state the transport needs; the addresses are those of Wi-Fi and Ethernet only. */
 export function networkOf(state: NetInfoState): NetworkSnapshot {
@@ -62,11 +64,23 @@ export function networkOf(state: NetInfoState): NetworkSnapshot {
   };
 }
 
+/** NetInfo's last state: the Wi-Fi module's changes are told together with it. */
+let lastState: NetInfoState | null = null;
+
+/**
+ * Tells the transport the phone's network: NetInfo's, or on Android the Wi-Fi the phone is still joined to when NetInfo
+ * reports mobile data (WH-700, spec step 11a, src/config/wifiNetwork.ts).
+ */
+function tellNetwork(): void {
+  if (lastState) noteNetworkState(withWifiAside(networkOf(lastState)));
+}
+
 function listenToNetInfo(): void {
   stopNetInfoListener?.();
   stopNetInfoListener = NetInfo.addEventListener(state => {
+    lastState = state;
     // The network first: a change puts the phone back on the public path before the check below asks anything.
-    noteNetworkState(networkOf(state));
+    tellNetwork();
     // The connection history reads the same event (WH-177); it adds no listener and no check of its own.
     noteNetInfoState(state);
     if (state.isConnected && state.isInternetReachable === false) notePublicUnreachable();
@@ -117,6 +131,7 @@ export function noteRequestNetworkFailure(now: number = Date.now()): void {
 /** Called once from `bootstrapApp`; safe to call again. */
 export function installNetReachability(): void {
   stopServerListener ??= onOperatorServerChange(applyNetReachability);
+  stopWifiListener ??= subscribeWifiNetwork(tellNetwork);
   applyNetReachability();
 }
 
@@ -124,6 +139,9 @@ export function installNetReachability(): void {
 export function resetNetReachability(): void {
   stopServerListener?.();
   stopServerListener = undefined;
+  stopWifiListener?.();
+  stopWifiListener = undefined;
+  lastState = null;
   stopNetInfoListener?.();
   stopNetInfoListener = undefined;
   applied = undefined;

@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.warehousewifi'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.warehousewifi"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // The same OkHttp React Native and expo-file-system already ship (react-native gradle/libs.versions.toml): no new library.
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+}

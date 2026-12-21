@@ -9,6 +9,10 @@ web-build/
 # Native builds (regenerate with: npx expo prebuild)
 ios/
 android/
+# Local Expo modules keep their native source; their build output stays out.
+!/modules/*/android/
+/modules/*/android/build/
+/modules/*/android/.cxx/
 
 # Environment files — NEVER commit these
 .env

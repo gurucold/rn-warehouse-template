@@ -1,0 +1,7 @@
+{
+  "name": "warehouse-wifi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android only: sends the app's requests to the warehouse server's private address over the Wi-Fi network, also when mobile data is the phone's default network (WH-700).",
+  "license": "MIT"
+}

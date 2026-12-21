@@ -16,7 +16,9 @@
  * Where the LAN path may be used (review H1, owner decision 2026-10-26): ONLY while the phone is on Wi-Fi or
  * Ethernet AND the LAN address lies inside the phone's own subnet (NetInfo's `ipAddress` and `subnet` mask,
  * fed by `noteNetworkState` from src/config/netReachability.ts). When the subnet cannot be determined the
- * LAN path is not used: nothing is probed and nothing is sent to it. Every change of network (type, address
+ * LAN path is not used: nothing is probed and nothing is sent to it. On Android the Wi-Fi the phone is still joined to
+ * counts when mobile data has become its default network, and requests to the LAN address go over that Wi-Fi only
+ * (WH-700, spec step 11a, src/config/wifiNetwork.ts). Every change of network (type, address
  * or subnet) puts the phone back on the public path and forgets what was found, so the identity check below
  * runs again before a credential goes to the LAN address on the new network.
  *
@@ -79,6 +81,7 @@ import { isGatewayKeyRejection } from './gatewayRejection';
 import { lanAddressInSubnet, parseIPv4, parseLanOrigin, subnetPrefixLength } from './lanAddress';
 import { lanKeyFor, loadLanKey, type LanKey } from './lanKey';
 import { HEX64, SECONDS, randomHex, sha256Hex, signRequest, verifyAnswerSignature, verifyProof, EMPTY_BODY_HASH, SIGNED_REQUEST_HEADERS } from './lanSigner';
+import { localFetch } from './wifiNetwork';
 
 export type ConnectionPath = 'public' | 'lan';
 /** `old-configuration`: the LAN listener answered a REST call with the gateway's key-rejection 401. */
@@ -550,7 +553,7 @@ async function timedFetch(url: string, ms: number, headers?: Record<string, stri
   try {
     // The race ends the wait even when the platform's fetch does not settle on abort.
     return await Promise.race([
-      fetch(url, { method: 'GET', signal: controller.signal, ...(headers ? { headers } : {}) }),
+      localFetch(url, { method: 'GET', signal: controller.signal, ...(headers ? { headers } : {}) }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort();
@@ -588,7 +591,7 @@ export async function askBareHello(address: string, signal: AbortSignal): Promis
   signal.addEventListener('abort', stop, { once: true });
   try {
     const response = await Promise.race([
-      fetch(`${lan}${HELLO_PATH}`, { method: 'GET', credentials: 'omit', redirect: 'manual', headers: { 'User-Agent': '' }, signal: controller.signal }),
+      localFetch(`${lan}${HELLO_PATH}`, { method: 'GET', credentials: 'omit', redirect: 'manual', headers: { 'User-Agent': '' }, signal: controller.signal }),
       ended,
     ]);
     dropBody(response);
@@ -1212,7 +1215,9 @@ async function send(
   const forward = () => own.abort();
   if (outer?.aborted) own.abort();
   else outer?.addEventListener('abort', forward, { once: true });
-  const request = fetch(sending.input, { ...sending.init, signal: own.signal });
+  // On Android a request to the warehouse network address goes over the Wi-Fi network, also when mobile data is the
+  // phone's default network (WH-700, spec step 11a; src/config/wifiNetwork.ts). Any other address is a plain `fetch`.
+  const request = localFetch(sending.input, { ...sending.init, signal: own.signal });
   const outcome = request.then(
     response => ({ response }),
     (error: unknown) => ({ error })
