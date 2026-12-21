@@ -19,6 +19,7 @@ export const lists: Translation<typeof source> = {
     vehicle: 'વાહન {{number}}',
     grnRef: 'આવક પાવતી {{number}}',
     colKgEach: 'દરેકના kg',
+    colReceived: 'આવક',
     colQty: 'નંગ',
     colGrnReceived: 'આવક પાવતી/આવક',
   },
