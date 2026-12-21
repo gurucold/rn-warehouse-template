@@ -18,6 +18,7 @@
  */
 import * as Crypto from 'expo-crypto';
 import { File } from 'expo-file-system';
+import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
@@ -699,6 +700,12 @@ export async function lockDraftForDirectSave(id: string, save: { nonce: string; 
  * `settleDirectDraftLocks` leaves them alone (it might free a draft whose request the form is about to send again).
  */
 const directSavesRunning = new Set<string>();
+// Emptied when the session is torn down (sign-out, server switch): the forms that ran those saves are gone with it, so a
+// lock they left is the later check's. Not on every change of session generation: a token refresh during a save must not
+// free a draft whose form may still send its request again.
+registerSessionScoped('clash-drafts-direct-saves', () => {
+  directSavesRunning.clear();
+});
 
 /** The form's direct save of draft `id` has ended (answered, given up or failed): a lock it left is the later check's. */
 export function endDirectSave(id: string): void {
