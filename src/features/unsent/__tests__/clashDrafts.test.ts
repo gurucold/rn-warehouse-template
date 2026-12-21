@@ -141,6 +141,25 @@ describe('a draft sent again', () => {
     expect(await draftRows()).toEqual([]);
     expect((await activity()).find(entry => entry.event === 'draftSent')).toMatchObject({ number: 'A-9' });
   });
+
+  it('a lock held by an open form is left alone until the session is torn down by a facility switch', async () => {
+    const { draft } = await phoneWithDraft();
+    const locked = async () => (await rawRows<{ direct_lock: string | null }>('drafts'))[0]!.direct_lock !== null;
+    const { clearSessionScopedState } = require('@/store/sessionScopedState') as typeof import('@/store/sessionScopedState');
+    const { advanceSessionGeneration } = require('@/config/sessionLifecycle') as typeof import('@/config/sessionLifecycle');
+
+    expect(await drafts().lockDraftForDirectSave(draft.id, { nonce: 'form-nonce-1', number: 'A-8' })).toBeNull();
+    // A token refresh does not end the form: its save may still be sent again.
+    advanceSessionGeneration();
+    await drafts().settleDirectDraftLocks();
+    expect(await locked()).toBe(true);
+
+    await clearSessionScopedState(jest.fn() as never, { keepFacility: true });
+    await drafts().settleDirectDraftLocks();
+
+    // Nothing was ever sent, so once no form holds the lock the draft is free again.
+    expect(await locked()).toBe(false);
+  });
 });
 
 describe('quick changes of a refused GRN go with its draft (criterion 16; Design 14)', () => {

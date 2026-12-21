@@ -371,9 +371,11 @@ describe('a request that gets no response headers', () => {
       ended = true;
     });
     const settled = expect(pending).rejects.toThrow('Aborted');
-    await jest.advanceTimersByTimeAsync(PUBLIC_HEADERS_TIMEOUT_MS + PROBE_TIMEOUT_MS - 1);
+    // Once the LAN address has answered, the public hello is waited for only until 4.75 s after the save, so the phone
+    // is on the LAN path within 5 s (spec criterion 17).
+    await jest.advanceTimersByTimeAsync(4749);
     expect(getConnectionPath()).toBe('public');
-    await jest.advanceTimersByTimeAsync(1001);
+    await jest.advanceTimersByTimeAsync(1);
     // The background check found the LAN address; the write itself is still waiting for its own answer.
     expect(getConnectionPath()).toBe('lan');
     expect(ended).toBe(false);

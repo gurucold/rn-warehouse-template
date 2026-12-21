@@ -160,6 +160,18 @@ describe('an app left open on the public path', () => {
     expect(configAsks).toBe(4);
   });
 
+  it('still asks when the 4-minute tick fires 1 ms early', async () => {
+    await openApp();
+    await jest.advanceTimersByTimeAsync(CONFIG_REFRESH_MS - DAILY_CHECK_START_DELAY_MS);
+    expect(configAsks).toBe(1);
+    offered = MOVED;
+    // The clock falls 1 ms behind the timer, so the next tick comes 1 ms short of a full period after the last ask.
+    jest.setSystemTime(Date.now() - 1);
+    await jest.advanceTimersByTimeAsync(CONFIG_REFRESH_MS);
+    expect(configAsks).toBe(2);
+    expect(await savedLan()).toBe(MOVED);
+  });
+
   it('asks on the return to the front when that long has passed, and not sooner', async () => {
     await openApp();
     // Past the configuration's own 60 s cache, so that what is counted is what the refresh asks.
