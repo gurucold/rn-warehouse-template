@@ -162,10 +162,22 @@ class WarehouseWifiModule : Module() {
     }
     try {
       manager.registerNetworkCallback(request, listener)
-      callback = listener
     } catch (ignored: RuntimeException) {
       // Too many callbacks or no service: without the callback no request is sent here (`networkFor` finds none).
       synchronized(lock) { lostWhileStarting = null }
+      return
+    }
+    // `stop()` may have run since the check above: then it saw no callback, and this one is taken off here.
+    val kept = synchronized(lock) {
+      if (running) callback = listener
+      running
+    }
+    if (!kept) {
+      try {
+        manager.unregisterNetworkCallback(listener)
+      } catch (ignored: RuntimeException) {
+        // Already gone.
+      }
       return
     }
     // The networks there already, so the first question gets an answer before the first callback arrives. A network
@@ -331,7 +343,9 @@ class WarehouseWifiModule : Module() {
     val host = target?.let { literalIPv4(it.host) }
     if (target == null || target.scheme != "http" || host == null || !isPrivate(host) || target.port !in 1024..65535)
       throw Refused("ERR_NOT_LOCAL", "Only a private address is sent over the Wi-Fi network")
-    val network = synchronized(lock) { networkFor(host) } ?: throw Refused("ERR_NO_WIFI", "No Wi-Fi network holds this address")
+    // Found and given its client in one step, so `forget()` or `stop()` cannot leave a client for a removed network.
+    val client = synchronized(lock) { networkFor(host)?.let { clientFor(it) } }
+      ?: throw Refused("ERR_NO_WIFI", "No Wi-Fi network holds this address")
     val verb = method.uppercase()
     val request = try {
       val builder = Headers.Builder()
@@ -347,7 +361,7 @@ class WarehouseWifiModule : Module() {
     } catch (error: IllegalArgumentException) {
       throw Refused("ERR_REQUEST", error.message ?: "Bad request")
     }
-    return clientFor(network).newCall(request)
+    return client.newCall(request)
   }
 
   /**

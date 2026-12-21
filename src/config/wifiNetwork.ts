@@ -211,7 +211,7 @@ async function blobOf(bytes: ArrayBuffer): Promise<Blob> {
 function wifiResponse(base: Response): Response {
   const arrayBuffer = base.arrayBuffer.bind(base);
   const clone = base.clone.bind(base);
-  const text = async (): Promise<string> => new TextDecoder('utf-8', { ignoreBOM: true }).decode(await arrayBuffer());
+  const text = async (): Promise<string> => new TextDecoder('utf-8').decode(await arrayBuffer());
   return Object.assign(base, {
     text,
     json: async (): Promise<unknown> => JSON.parse(await text()) as unknown,
@@ -237,7 +237,9 @@ function responseOf(answer: NativeAnswer, url: string): Response {
   }
   try {
     const init: ResponseInit & { url: string } = { status, headers: received, url };
-    return wifiResponse(new Response(body.slice().buffer, init));
+    // A status that never has a body takes none, or `Response` may refuse it.
+    const content = status === 204 || status === 205 || status === 304 ? null : body.slice().buffer;
+    return wifiResponse(new Response(content, init));
   } catch {
     // A status a Response cannot carry (below 200 or above 599): as if no answer came.
     throw requestFailed();
