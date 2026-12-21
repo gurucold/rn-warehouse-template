@@ -1,11 +1,13 @@
 /**
  * WH-454: a new GRN form that cannot get its first number. With offline new records on and the server issuing the numbers,
- * a number request that gets no answer within 8 s, or fails to reach the server, turns the box into "Given when sent" (mode
- * `pending`) with no alert; a late answer is dropped. A refusal by the server keeps the alert. With the feature off, or the
- * store typing its own numbers, the request is awaited as before (product/tech/app-offline-new-records.md section 4).
+ * a number request that gets no answer within 8 s, or fails to reach the server, takes the next number made on the phone
+ * (mode `typed`, WH-693) with no alert, or "No number yet" (`noSettings`) when the phone holds no GRN rule; a late answer is
+ * dropped. A refusal by the server keeps the alert. With the feature off, or the store typing its own numbers, the request is
+ * awaited as before (product/tech/app-offline-new-records.md section 4; spec grn-number-offline-clash-draft.md step 1).
  *
  * Real: useGRNForm, getNextGRNNumber, documentNumberingService, formNumberMode, the Redux slice. Faked at the edge: the
- * supabase rpc answer, and the two facts the phone decides from (offline new records on, the numbering row's server_issues).
+ * supabase rpc answer, and what the phone decides from (offline new records on, the numbering row's server_issues and GRN
+ * rule, and the next number made from the copy).
  */
 import { act, renderHook } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
@@ -37,8 +39,17 @@ const mockServer = { origin: 'https://one.example.test', instanceId: 'instance-0
 jest.mock('@/config/operatorServer', () => ({ getActiveOperatorServer: () => mockServer }));
 
 // What the phone knows when the form opens: offline new records on or off, and whether the server issues the GRN numbers.
-const mockPhone = { on: true, serverIssues: true as boolean | null };
-jest.mock('@/features/unsent/numberingCache', () => ({ serverIssues: () => mockPhone.serverIssues }));
+const mockPhone = { on: true, serverIssues: true as boolean | null, hasRule: true };
+/** The number the phone makes from its copy: not the server's, so a case tells which of the two filled the box. */
+const PHONE_NUMBER = 'A0237';
+jest.mock('@/features/unsent/numberingCache', () => ({
+  serverIssues: () => mockPhone.serverIssues,
+  grnRule: () => (mockPhone.hasRule ? { scheme: 'letters' } : null),
+}));
+jest.mock('@/features/unsent/nextNumber', () => ({
+  nextGrnNumber: async () => (mockPhone.hasRule ? { number: 'A0237', hint: 'A####', reason: null } : null),
+  nextGrnNumberForNewDate: async () => null,
+}));
 jest.mock('@/features/unsent/offlineNew', () => ({
   ...jest.requireActual('@/features/unsent/offlineNew'),
   offlineNewOn: () => mockPhone.on,
@@ -75,6 +86,7 @@ beforeEach(() => {
   mockGetClient.mockReset().mockImplementation(async () => ({ rpc: mockRpc }));
   mockPhone.on = true;
   mockPhone.serverIssues = true;
+  mockPhone.hasRule = true;
   setFormNumberMode('grn', 'online');
   resetFacilityRelease();
   setFacilityRelease(mockServer, { backendRelease: 'v0.7.0', schemaHead: `${String(127).padStart(14, '0')}_x` });
@@ -88,7 +100,7 @@ afterEach(() => {
 });
 
 describe('offline new records on, the server issues the numbers, the request gets no answer', () => {
-  it('keeps waiting until 8 s, then the box is "Given when sent": no alert, no longer busy, no number', async () => {
+  it('keeps waiting until 8 s, then the box holds the number made on the phone: no alert, no longer busy', async () => {
     pendingRequest();
     const { form, number, unmount } = await openForm();
     await wait(7_999);
@@ -96,9 +108,9 @@ describe('offline new records on, the server issues the numbers, the request get
     expect(form().isGeneratingNumber).toBe(true);
 
     await wait(1);
-    expect(getFormNumberMode('grn')).toBe('pending');
+    expect(getFormNumberMode('grn')).toBe('typed');
     expect(form().isGeneratingNumber).toBe(false);
-    expect(number()).toBe('');
+    expect(number()).toBe(PHONE_NUMBER);
     expect(showAlert).not.toHaveBeenCalled();
     await unmount();
   });
@@ -107,12 +119,12 @@ describe('offline new records on, the server issues the numbers, the request get
     const request = pendingRequest();
     const { number, unmount } = await openForm();
     await wait(8_000);
-    expect(getFormNumberMode('grn')).toBe('pending');
+    expect(getFormNumberMode('grn')).toBe('typed');
 
     await act(async () => { request.settle(answer('A0042')); });
     await wait(1_000);
-    expect(number()).toBe('');
-    expect(getFormNumberMode('grn')).toBe('pending');
+    expect(number()).toBe(PHONE_NUMBER);
+    expect(getFormNumberMode('grn')).toBe('typed');
     expect(showAlert).not.toHaveBeenCalled();
     await unmount();
   });
@@ -125,8 +137,8 @@ describe('offline new records on, the server issues the numbers, the request get
     await act(async () => { request.settle(failure({ message: 'permission denied', code: '42501' })); });
     await wait(1_000);
     expect(showAlert).not.toHaveBeenCalled();
-    expect(getFormNumberMode('grn')).toBe('pending');
-    expect(number()).toBe('');
+    expect(getFormNumberMode('grn')).toBe('typed');
+    expect(number()).toBe(PHONE_NUMBER);
     await unmount();
   });
 
@@ -153,7 +165,24 @@ describe('offline new records on, the server issues the numbers, the connection 
   ])('changes the box at once, with no alert: %s', async (_name, fail) => {
     fail();
     const { form, number, unmount } = await openForm();
-    expect(getFormNumberMode('grn')).toBe('pending');
+    expect(getFormNumberMode('grn')).toBe('typed');
+    expect(form().isGeneratingNumber).toBe(false);
+    expect(number()).toBe(PHONE_NUMBER);
+    expect(showAlert).not.toHaveBeenCalled();
+    await unmount();
+  });
+});
+
+describe('the server\'s number does not come and the phone holds no GRN rule', () => {
+  it.each([
+    ['no answer in 8 s', () => { pendingRequest(); }, 8_000],
+    ['the connection fails', () => { mockRpc.mockResolvedValue(failure({ message: 'TypeError: Network request failed' })); }, 0],
+  ])('"No number yet", with no number and no alert: %s', async (_name, fail, ms) => {
+    mockPhone.hasRule = false;
+    fail();
+    const { form, number, unmount } = await openForm();
+    await wait(ms);
+    expect(getFormNumberMode('grn')).toBe('noSettings');
     expect(form().isGeneratingNumber).toBe(false);
     expect(number()).toBe('');
     expect(showAlert).not.toHaveBeenCalled();
@@ -198,9 +227,9 @@ describe.each([
   ])('changes the box with no alert when %s', async (_name, fail) => {
     fail();
     const { form, number, unmount } = await openForm();
-    expect(getFormNumberMode('grn')).toBe('pending');
+    expect(getFormNumberMode('grn')).toBe('typed');
     expect(form().isGeneratingNumber).toBe(false);
-    expect(number()).toBe('');
+    expect(number()).toBe(PHONE_NUMBER);
     expect(showAlert).not.toHaveBeenCalled();
     await unmount();
   });

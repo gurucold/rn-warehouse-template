@@ -1,7 +1,7 @@
 /**
- * WH-161 N5 (product/tech/app-offline-new-records.md section 4, Design 10.8): an unfinished GRN or dispatch form keeps the number
- * mode it was opened with. The mode goes into the kept form, and "Continue" after the phone is reachable again keeps "Given when
- * sent" (`pending`) or a typed number (`typed`) rather than switching to a number from the server.
+ * WH-161 N5, changed by WH-693 (spec grn-number-offline-clash-draft.md step 4a, Design 9): an unfinished GRN form's number mode
+ * goes into the kept form, but "Continue" decides it again from the connection and unsent work at that moment, never from what
+ * was saved.
  *
  * Real: useFormDraft, formDrafts, formNumberMode, offlineNew's mode decision, the unsent store, the phone copy, the Redux store.
  * Faked at the edge: the server's answers, expo-sqlite, files, NetInfo, AppState, the signed-in person (newRecordPhone.ts), and the
@@ -10,7 +10,7 @@
 import { eraseEverything, resetEnv } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { server } from '@/tests/unsent/unsentPhone';
-import { bootNewRecords } from '@/tests/unsent/newRecordPhone';
+import { bootNewRecords, LETTERS_RULE } from '@/tests/unsent/newRecordPhone';
 
 jest.mock('@/store/hooks', () => ({
   useAppStore: () => require('@/store').store,
@@ -51,12 +51,12 @@ afterEach(async () => {
   await eraseEverything();
 });
 
-describe('N5: an unfinished form keeps its number mode across a reconnect', () => {
-  it('offline, the mode decided at open (pending) is written with the kept form', async () => {
-    const phone = await bootNewRecords();
+describe('N5: a continued form decides its number mode again (WH-693)', () => {
+  it('offline, the mode decided at open (typed: the phone numbers the GRN) is written with the kept form', async () => {
+    const phone = await bootNewRecords({ rule: LETTERS_RULE });
     await phone.offline();
     const { rtl, modes, drafts, useFormDraft, store, grnSlice } = load();
-    expect(await modes.decideFormNumberMode('grn')).toBe('pending');
+    expect(await modes.decideFormNumberMode('grn')).toBe('typed');
 
     const hook = await rtl.renderHook(() => useFormDraft('grn', null, true, () => true));
     await rtl.act(async () => {
@@ -67,16 +67,20 @@ describe('N5: an unfinished form keeps its number mode across a reconnect', () =
 
     const kept = await drafts.loadFormDraft('grn', null);
     expect(kept).not.toBeNull();
-    expect((kept!.state as { numberMode?: string }).numberMode).toBe('pending');
+    expect((kept!.state as { numberMode?: string }).numberMode).toBe('typed');
   });
 
-  it.each(['pending', 'typed'] as const)('Continue when reachable again keeps %s; a fresh open would be online', async saved => {
-    const phone = await bootNewRecords();
+  it.each([
+    ['pending', 'reachable', 'online'],
+    ['typed', 'reachable', 'online'],
+    ['pending', 'offline', 'typed'],
+    ['online', 'offline', 'typed'],
+  ] as const)('a form kept as %s and continued %s is %s', async (saved, connection, decided) => {
+    const phone = await bootNewRecords({ rule: LETTERS_RULE });
     const { rtl, modes, drafts, useFormDraft, store, grnSlice } = load();
-    // The form was kept offline with its mode; the phone is reachable now with nothing unsent.
     const filled = grnSlice.default(undefined, grnSlice.updateHeader({ customer_id: 'c1', customer_name: 'asha Traders' }));
     expect(await drafts.saveFormDraft({ kind: 'grn', grnId: null, state: { ...filled, numberMode: saved }, customer: 'asha Traders' })).toBe(true);
-    await phone.online();
+    if (connection === 'offline') await phone.offline();
 
     const hook = await rtl.renderHook(() => useFormDraft('grn', null, true, () => true));
     await rtl.act(async () => {
@@ -85,12 +89,16 @@ describe('N5: an unfinished form keeps its number mode across a reconnect', () =
     expect(hook.result.current.ready).toBe(true);
     expect(store.getState().grnForm.header.customer_name).toBe('asha Traders');
 
-    // The form's open decision runs now: the restored mode stands, though the phone would issue a number online.
-    expect(await modes.decideFormNumberMode('grn')).toBe(saved);
-    expect(modes.getFormNumberMode('grn')).toBe(saved);
+    // Decided from the connection and unsent work now, never taken from what was saved (spec step 4a).
+    expect(modes.getFormNumberMode('grn')).toBe(decided);
+    // The form's open decision runs now: the mode "Continue" decided stands, even when the connection changes (rule 4).
+    if (connection === 'offline') await phone.online();
+    else await phone.offline();
+    expect(await modes.decideFormNumberMode('grn')).toBe(decided);
+    expect(modes.getFormNumberMode('grn')).toBe(decided);
 
     // Once the form closes, the next open decides afresh.
     await hook.unmount();
-    expect(await modes.decideFormNumberMode('grn')).toBe('online');
+    expect(await modes.decideFormNumberMode('grn')).toBe(connection === 'offline' ? 'online' : 'typed');
   });
 });

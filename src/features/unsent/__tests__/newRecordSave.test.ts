@@ -23,7 +23,7 @@
 import { eraseEverything, resetEnv } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { addPhoto, rawRows, server } from '@/tests/unsent/unsentPhone';
-import { bootNewRecords, callsOf, duplicateWarning, grnPayload, grnSaved, rateFailure, refusal } from '@/tests/unsent/newRecordPhone';
+import { bootNewRecords, callsOf, duplicateWarning, grnPayload, grnSaved, LETTERS_RULE, rateFailure, refusal } from '@/tests/unsent/newRecordPhone';
 import type { RpcAnswer } from '@/tests/unsent/unsentPhone';
 
 type Saved = { path: string; result?: any; itemId?: string; answer?: any; warning?: unknown };
@@ -61,14 +61,14 @@ async function saving<T>(work: Promise<T>, ms = 0): Promise<T> {
 }
 
 describe('K2: what the kind sends for each number mode', () => {
-  it('pending: a blank number and issue on, recorded time and the duplicate warning on, no source order', async () => {
+  it('a number made on the phone: sent as shown with issue off, recorded time and the duplicate warning on, no source order', async () => {
     const phone = await bootNewRecords();
     await phone.offline();
-    const saved = await offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' });
+    const saved = await offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), { numberMode: 'typed' });
     expect(saved.path).toBe('saved');
     const [row] = await items();
     const { args } = bodyOf(row);
-    expect(args).toMatchObject({ p_gr_no: '', p_issue_number: true, p_warn_duplicate: true, p_customer_id: 'c1' });
+    expect(args).toMatchObject({ p_gr_no: 'A-7', p_issue_number: false, p_warn_duplicate: true, p_customer_id: 'c1' });
     expect(typeof args.p_recorded_at).toBe('string');
     expect(args).not.toHaveProperty('p_idempotency_key');
   });
@@ -80,10 +80,10 @@ describe('K2: what the kind sends for each number mode', () => {
     expect(bodyOf((await items())[0]).args).toMatchObject({ p_gr_no: 'G-501', p_issue_number: false });
   });
 
-  it('an online form that ends in the queue (an own item is unsent): the suggested number is not sent, a changed one is', async () => {
+  it('an online form that ends in the queue (an own item is unsent): the number shown is sent, the suggestion and a changed one alike', async () => {
     const phone = await bootNewRecords();
     await phone.offline();
-    await offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' }); // an own record item is unsent
+    await offlineNew().saveNewGrn(grnPayload({ number: 'A-6' }), { numberMode: 'typed' }); // an own record item is unsent
     await phone.online();
     server.answers[GRN_RPC] = () => new Promise(() => undefined); // the older item stays unsent, so both saves go to the queue (section 3)
     const unchanged = offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), { numberMode: 'online', suggestedNumber: 'A-7' });
@@ -91,7 +91,7 @@ describe('K2: what the kind sends for each number mode', () => {
     const changed = offlineNew().saveNewGrn(grnPayload({ number: 'A-9' }), { numberMode: 'online', suggestedNumber: 'A-7' });
     expect((await saving(changed, 8_500)).path).toBe('saved');
     const rows = await items();
-    expect(bodyOf(rows[1]).args).toMatchObject({ p_gr_no: '', p_issue_number: true });
+    expect(bodyOf(rows[1]).args).toMatchObject({ p_gr_no: 'A-7', p_issue_number: false });
     expect(bodyOf(rows[2]).args).toMatchObject({ p_gr_no: 'A-9', p_issue_number: false });
   });
 });
@@ -260,15 +260,15 @@ describe('P9: a GRN form with the rates footnote (PQ1)', () => {
 });
 
 describe('N6: the number box when an own record-lane item is unsent (PQ6)', () => {
-  it('reachable with an unsent record, the server issues: pending, and still pending once the older one is sent', async () => {
-    const phone = await bootNewRecords();
+  it('reachable with an unsent record, the server issues: the phone numbers the GRN until the older one is sent', async () => {
+    const phone = await bootNewRecords({ rule: LETTERS_RULE });
     expect(offlineNew().numberMode('grn')).toBe('online');
     await phone.offline();
-    await offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' });
+    await offlineNew().saveNewGrn(grnPayload({ number: 'A-6' }), { numberMode: 'typed' });
     await phone.online();
     server.answers[GRN_RPC] = () => new Promise(() => undefined);
-    expect(offlineNew().numberMode('grn')).toBe('pending');
-    // the form was opened pending: the mode is kept in the form, so asking again after the send changes nothing for it
+    expect(offlineNew().numberMode('grn')).toBe('typed');
+    // an open form keeps the mode it was opened with (formNumberMode), so asking again after the send changes nothing for it
     server.answers[GRN_RPC] = () => grnSaved('312');
     await phone.pass();
     expect((await items())[0].state).toBe('sent');
@@ -276,13 +276,13 @@ describe('N6: the number box when an own record-lane item is unsent (PQ6)', () =
   });
 
   it('a lot quick change counts as an unsent record-lane item', async () => {
-    const phone = await bootNewRecords();
+    const phone = await bootNewRecords({ rule: LETTERS_RULE });
     await phone.offline();
     require('@/features/unsent/lotChangeKind');
     const service = require('@/features/quick-change/lotChangeService');
     await service.saveLotChange({ lotId: 'l06', grnId: 'g-B1', grnNumber: 'B1', customer: 'asha Traders', copy: { rack: 'D-4', package_mark: 'pk-99' }, rack: 'D-5' });
     await phone.online();
-    expect(offlineNew().numberMode('grn')).toBe('pending');
+    expect(offlineNew().numberMode('grn')).toBe('typed');
   });
 
   it('a store that types its numbers stays editable, and the number is sent as typed', async () => {

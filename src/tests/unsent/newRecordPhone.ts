@@ -20,13 +20,16 @@ export type NewRecordPhone = UnsentPhone & {
   pass(ms?: number): Promise<void>;
 };
 
-const numberingRow = (scheme: Scheme) => ({
-  grn: { scheme, server_issues: scheme !== 'free' },
+/** The GRN rule as a phone receives it whole (`grnRule`), for a case that needs the phone to make a number (WH-693). */
+export const LETTERS_RULE = { width: 4, first_letter: 'A', per_letter: 9999 };
+
+const numberingRow = (scheme: Scheme, rule: Record<string, unknown>) => ({
+  grn: { scheme, server_issues: scheme !== 'free', ...rule },
   dispatch: { scheme, server_issues: scheme !== 'free' },
   invoice: { scheme: 'sequence', server_issues: true },
 });
 
-export async function bootNewRecords({ scheme = 'letters', withCopy = true }: { scheme?: Scheme; withCopy?: boolean } = {}): Promise<NewRecordPhone> {
+export async function bootNewRecords({ scheme = 'letters', withCopy = true, rule = {} }: { scheme?: Scheme; withCopy?: boolean; rule?: Record<string, unknown> } = {}): Promise<NewRecordPhone> {
   // jest.setup's expo-crypto stand-in has no digestStringAsync, which the direct createGRN / createDispatch save uses for the request key.
   jest.doMock('expo-crypto', () => {
     const nodeCrypto = require('node:crypto');
@@ -42,7 +45,7 @@ export async function bootNewRecords({ scheme = 'letters', withCopy = true }: { 
     };
   });
   seedWarehouse();
-  env.feed.rows.settings.push({ id: 'numbering', row: numberingRow(scheme) });
+  env.feed.rows.settings.push({ id: 'numbering', row: numberingRow(scheme, rule) });
   const phone = await bootUnsent();
   // The sync calls go to the fake feed, every other call to the facility's answers (`server`).
   const supabase = require('@/config/supabaseConfig') as Record<string, unknown>;

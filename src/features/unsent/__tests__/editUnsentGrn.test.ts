@@ -9,7 +9,7 @@
  */
 import { eraseEverything, resetEnv } from '@/tests/phoneCopy/phoneEnv';
 import { DOCUMENT_DIRECTORY, files } from '@/tests/phoneCopy/fakeFiles';
-import { addPhoto, GATEWAY_TIMEOUT, keptPhotoFiles, NO_NETWORK, rawRows, server } from '@/tests/unsent/unsentPhone';
+import { addPhoto, GATEWAY_TIMEOUT, keptPhotoFiles, NO_NETWORK, rawRows, rawRun, server } from '@/tests/unsent/unsentPhone';
 import { bootNewRecords, grnPayload, type NewRecordPhone } from '@/tests/unsent/newRecordPhone';
 
 type EditModule = typeof import('@/features/unsent/editUnsentGrn');
@@ -35,13 +35,14 @@ afterEach(async () => {
 });
 
 /** Offline, a new GRN with two header photos is saved on this phone; returns its localId and the item row. */
-async function savedOfflineGrn(phone: NewRecordPhone) {
+async function savedOfflineGrn(phone: NewRecordPhone, number?: string) {
   await phone.offline();
   const first = addPhoto('front.jpg');
   const second = addPhoto('back.jpg');
-  const payload = { ...grnPayload(), header: { ...grnPayload().header, gr_images: [image(first), image(second)] } };
+  const base = grnPayload(number ? { number } : {});
+  const payload = { ...base, header: { ...base.header, gr_images: [image(first), image(second)] } };
   const saved = await offlineNew().saveNewGrn(payload as never, {
-    numberMode: 'pending',
+    numberMode: number ? 'typed' : 'pending',
     photos: [{ file: first, role: 'header' }, { file: second, role: 'header' }],
   });
   expect(saved.path).toBe('saved');
@@ -50,18 +51,37 @@ async function savedOfflineGrn(phone: NewRecordPhone) {
   return { localId: JSON.parse(record.body).localId as string, record };
 }
 
+/**
+ * The same GRN as an earlier version of the app queued it: no number, with `p_issue_number` on. This version never queues that
+ * (WH-693: a queued GRN carries the number shown), so the stored body is rewritten to it.
+ */
+async function savedLegacyGrn(phone: NewRecordPhone) {
+  const { localId } = await savedOfflineGrn(phone);
+  await rawRun(`UPDATE items SET body = replace(body, '"p_issue_number":false', '"p_issue_number":true') WHERE kind = 'newGrn'`);
+  await store().refreshUnsent();
+  const record = (await items()).find(row => row.kind === 'newGrn')!;
+  expect(JSON.parse(record.body).args).toMatchObject({ p_gr_no: '', p_issue_number: true });
+  return { localId, record };
+}
+
+/** The two bodies Edit can meet: this version's numbered one, and an earlier version's with the number still to be given. */
+const QUEUED = [
+  ['a GRN numbered on this phone', (phone: NewRecordPhone) => savedOfflineGrn(phone, 'A-7'), 'A-7', 'typed', false],
+  ['a GRN queued by an earlier version with no number', savedLegacyGrn, '', 'pending', true],
+] as const;
+
 describe('S6: loading an unsent GRN for Edit', () => {
-  it('fills the form from the queued item with no server call: number given when sent, the lot ids and the kept photos', async () => {
+  it.each(QUEUED)('fills the form from the queued item with no server call: %s', async (_name, save, number, mode) => {
     const phone = await bootNewRecords();
-    const { localId, record } = await savedOfflineGrn(phone);
+    const { localId, record } = await save(phone);
     const callsBefore = server.calls.length;
 
     const loaded = await edit().loadUnsentGrnForEdit(localId);
 
     expect(loaded.kind).toBe('loaded');
     if (loaded.kind !== 'loaded') return;
-    expect(loaded.data.numberMode).toBe('pending');
-    expect(loaded.data.header).toMatchObject({ gr_no: '', customer_id: 'c1', customer_name: 'asha Traders', date: '2026-11-27' });
+    expect(loaded.data.numberMode).toBe(mode);
+    expect(loaded.data.header).toMatchObject({ gr_no: number, customer_id: 'c1', customer_name: 'asha Traders', date: '2026-11-27' });
     expect(loaded.data.items).toHaveLength(1);
     expect(loaded.data.items[0]).toMatchObject({ item_name: 'Peas', packaging: 'Bag', qty: 40, weight: 25, rack: 'A-1' });
     expect(loaded.data.items[0].grn_trl_id).toBe(JSON.parse(record.body).lotLocalIds[0]);
@@ -78,15 +98,16 @@ describe('S6: loading an unsent GRN for Edit', () => {
 });
 
 describe('S6: saving the edited GRN in place', () => {
-  it('keeps the item, localId, request_key, lot id and recorded time; changes the lines; keeps one photo, adds one, removes one', async () => {
+  it.each(QUEUED)('keeps the item, localId, request_key, number, lot id and recorded time; changes the lines; keeps one photo, adds one, removes one: %s', async (_name, save, number, _mode, issue) => {
     const phone = await bootNewRecords();
-    const { localId, record } = await savedOfflineGrn(phone);
+    const { localId, record } = await save(phone);
     const before = JSON.parse(record.body);
     const [keptFront, droppedBack] = keptPhotoFiles();
     const added = addPhoto('side.jpg');
     const callsBefore = server.calls.length;
 
-    const base = grnPayload();
+    // The form holds the number it was loaded with.
+    const base = grnPayload(number ? { number } : {});
     const edited = {
       ...base,
       header: { ...base.header, gr_images: [image(keptFront), image(added)] },
@@ -102,7 +123,7 @@ describe('S6: saving the edited GRN in place', () => {
     const after = JSON.parse(grnRows[0].body);
     expect(after.localId).toBe(localId);
     expect(after.lotLocalIds).toEqual(before.lotLocalIds);
-    expect(after.args).toMatchObject({ p_gr_no: '', p_issue_number: true, p_recorded_at: before.args.p_recorded_at });
+    expect(after.args).toMatchObject({ p_gr_no: number, p_issue_number: issue, p_recorded_at: before.args.p_recorded_at });
     expect(after.args.p_items[0].qty).toBe(55);
 
     const photosItem = rows.filter(row => row.kind === 'photos');
