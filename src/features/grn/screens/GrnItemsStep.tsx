@@ -3,6 +3,7 @@ import {
   View,
   Vibration,
   Platform,
+  Keyboard,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
@@ -290,6 +291,19 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     useCallback(() => {
       setIsNavigating(false);
     }, [])
+  );
+
+  // WH-702: every way back from Review (Back, the swipe or the phone's Back, "Edit" on the items) puts the cursor
+  // straight in Item with the row at its start, where the form would give Item the cursor on a fresh step. Set only
+  // when Review is opened, so closing a dialog or the photo screen keeps today's behaviour.
+  const backFromReview = useRef(false);
+  const itemMayTakeCursor = !newLineNotice && !itemLocked;
+  useFocusEffect(
+    useCallback(() => {
+      if (!backFromReview.current) return;
+      backFromReview.current = false;
+      if (itemMayTakeCursor) formRef.current?.startNextLine();
+    }, [itemMayTakeCursor])
   );
 
   useFocusEffect(
@@ -678,12 +692,16 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     dispatch(setCurrentStep(3));
     setIsNavigating(true);
 
-    // On the next frame, so the button shows "Opening review…" first.
+    // On the next frame, so the button shows "Opening review…" first. The field in use (Mark, Rack…) gives up the
+    // cursor before Review opens, so coming back does not bring it back there first (WH-702).
     const open = (go: () => void) => {
       requestAnimationFrame(() => {
         try {
+          Keyboard.dismiss();
+          backFromReview.current = true;
           go();
         } catch (error) {
+          backFromReview.current = false;
           log.error('Navigation error', loggableError(error));
           setIsNavigating(false);
         }
