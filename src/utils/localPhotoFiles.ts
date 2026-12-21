@@ -51,6 +51,8 @@ export const LOCAL_PHOTO_OWNERS = {
   camera: 'camera',
   grnForm: 'grn-form',
   dispatchForm: 'dispatch-form',
+  /** A register page being read (WH-706): its shot and its copies, until the person leaves the scan or the GRN is saved. */
+  registerPage: 'register-page',
 } as const;
 
 /** One AsyncStorage key per file, so registrations never overwrite each other. */
