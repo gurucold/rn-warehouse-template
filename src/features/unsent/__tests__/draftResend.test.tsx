@@ -8,6 +8,8 @@
  *  - A draft opened again after a photo copy of its form went missing gets the copy back.
  *  - With offline work off the draft is locked while its direct save runs, goes when the server accepts it and is free when the
  *    server refuses it.
+ *  - A direct save whose answer the form never got (app killed, form left) is settled later from the server, by the request
+ *    codes kept in the lock, never by sending it again (rework 4).
  *
  * Real: `GrnReviewStep`, `createGRN`, the queued Save, the queue, the send engine, the drafts and their lock, the unfinished
  * form, the unsent-work file, i18n. Faked at the edge: the server's answers, expo-sqlite, files, NetInfo, the dialog, the
@@ -20,7 +22,7 @@ import { setCopyOffline } from '@/features/phone-copy/syncEngine';
 import { updateSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { GrnReviewStep } from '@/features/grn/screens/GrnReviewStep';
 import { buildSaveGrnArgs } from '@/features/grn/services/saveGrnArgs';
-import { countOwnDrafts, deleteOwnDraft, listOwnDrafts, lockDraftForDirectSave } from '@/features/unsent/clashDrafts';
+import { countOwnDrafts, deleteOwnDraft, endDirectSave, keepDraftsInTime, listOwnDrafts, lockDraftForDirectSave, noteDirectSaveKey, noteSyncServerTime } from '@/features/unsent/clashDrafts';
 import { loadFormDraft, saveFormDraft } from '@/features/unsent/formDrafts';
 import { saveNewGrn } from '@/features/unsent/offlineNew';
 import { openClashDraft } from '@/features/unsent/openClashDraft';
@@ -33,7 +35,7 @@ import themeReducer from '@/store/slices/themeSlice';
 import { askAlert, showAlert } from '@/utils/alert';
 import { env, setReachable } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
-import { addPhoto, rawRows, rawRun, server, type RpcAnswer } from '@/tests/unsent/unsentPhone';
+import { addPhoto, GATEWAY_TIMEOUT, NO_NETWORK, rawRows, rawRun, server, type RpcAnswer } from '@/tests/unsent/unsentPhone';
 import { duplicateWarning, grnSaved, refusal } from '@/tests/unsent/newRecordPhone';
 import { justSynced, resetPhone, SERVER, settle, startPhone, stopPhone } from '@/tests/unsent/entryPointScreen';
 
@@ -416,5 +418,244 @@ describe('offline work off: the draft is saved directly', () => {
     await save();
 
     await expectFree(id);
+  });
+});
+
+describe('offline work off: a direct save whose answer the form never got', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  /** The server time of the draft's first refusal: its 14 days are counted from here. */
+  const REFUSED = Date.parse('2026-11-27T04:00:00+00:00');
+  const found = (): RpcAnswer => ({ data: { found: true, response: grnSaved('A-8').data }, error: null });
+  const notFound = (): RpcAnswer => ({ data: { found: false }, error: null });
+  const sent = (name: string) => server.calls.filter(call => call.name === name);
+  const directLock = async () => (await drafts())[0]?.direct_lock ?? null;
+
+  // The server's time as last seen only goes up and outlives a case: each starts with none, or an earlier one's counts.
+  beforeEach(async () => {
+    await rawRun("DELETE FROM meta WHERE key LIKE 'server_time:%'");
+  });
+
+  async function formOfDraft() {
+    const id = await phoneWithDraft();
+    await openInForm(id);
+    setFacilityCapabilities(SERVER, { sync: false });
+    return id;
+  }
+  /** Create GRN pressed and the request out with no answer yet. */
+  async function saveWithNoAnswer() {
+    const id = await formOfDraft();
+    server.answers.save_grn = () => new Promise<RpcAnswer>(() => undefined);
+    const view = await render(<GrnReviewStep mode="create" />);
+    await settle();
+    await createGrn();
+    expect(sent('save_grn')).toHaveLength(1);
+    return { id, view };
+  }
+  /** The phone's clock `ms` ahead from here on. */
+  function later(ms: number) {
+    const now = Date.now.bind(Date);
+    jest.spyOn(Date, 'now').mockImplementation(() => now() + ms);
+  }
+  const again = async () => {
+    await keepDraftsInTime();
+    await settle();
+  };
+  /**
+   * The app is killed and opened again: the phone's file is as the dead run left it, the new run knows of no save still running
+   * (`endDirectSave` is all the old run's memory there is), and the drafts' housekeeping runs as at app start.
+   */
+  async function reopen(id: string) {
+    endDirectSave(id);
+    await again();
+  }
+  async function killAndRestart(id: string, view: { unmount(): unknown }, after: number) {
+    await view.unmount();
+    later(after);
+    await reopen(id);
+  }
+  /** The draft is still there, under its lock, and none of the person's actions reach it. */
+  async function expectStillLocked(id: string) {
+    expect((await drafts()).map(row => row.id)).toEqual([id]);
+    expect(await directLock()).not.toBeNull();
+    expect((await listOwnDrafts())[0]!.lock).toMatchObject({ kind: 'sending', number: 'A-8' });
+    expect(await deleteOwnDraft(id)).toBe(false);
+    expect(await openClashDraft(id)).toBe('locked');
+    expect(await events()).not.toContain('draftSent');
+  }
+  async function expectFreeDraft(id: string) {
+    expect((await drafts()).map(row => [row.id, row.direct_lock])).toEqual([[id, null]]);
+    expect((await listOwnDrafts())[0]!.lock).toBeNull();
+    expect(await events()).not.toContain('draftSent');
+    expect(await openClashDraft(id)).toBe('opened');
+  }
+  async function expectGoneAsSent() {
+    expect(await drafts()).toEqual([]);
+    expect((await events()).filter(event => event === 'draftSent')).toHaveLength(1);
+    expect(await events()).not.toContain('cleared');
+    expect(draftPhotoFiles()).toEqual([]);
+  }
+
+  it('app killed and the server saved it: the draft goes with "Draft sent", asked by the code that was sent, nothing sent again', async () => {
+    const { id, view } = await saveWithNoAnswer();
+    const code = sent('save_grn')[0]!.args.p_idempotency_key;
+    server.answers.get_submission_result = found;
+
+    await killAndRestart(id, view, 1_000);
+
+    await expectGoneAsSent();
+    expect(sent('get_submission_result')[0]!.args).toEqual({ p_key: code });
+    expect(sent('save_grn')).toHaveLength(1);
+  });
+
+  it('app killed and the server did not save it: the draft is free again, nothing sent by itself', async () => {
+    const { id, view } = await saveWithNoAnswer();
+    server.answers.get_submission_result = notFound;
+
+    await killAndRestart(id, view, 60_000);
+
+    await expectFreeDraft(id);
+    expect(sent('save_grn')).toHaveLength(1);
+  });
+
+  it('"not found" for a request that may still be running keeps the draft locked', async () => {
+    const { id, view } = await saveWithNoAnswer();
+    server.answers.get_submission_result = notFound;
+
+    await killAndRestart(id, view, 5_000);
+
+    await expectStillLocked(id);
+  });
+
+  it('"not found" after the server no longer keeps the answer keeps the draft locked', async () => {
+    const { id, view } = await saveWithNoAnswer();
+    server.answers.get_submission_result = notFound;
+
+    await killAndRestart(id, view, 7 * DAY);
+
+    await expectStillLocked(id);
+  });
+
+  it.each([
+    ['saved it', found, async (_id: string) => expectGoneAsSent()],
+    ['did not save it', notFound, expectFreeDraft],
+  ])('server unreachable: stays locked, and settles once it answers that it %s', async (_what, answer, expectSettled) => {
+    const { id, view } = await saveWithNoAnswer();
+    server.answers.get_submission_result = () => NO_NETWORK;
+
+    await killAndRestart(id, view, 60_000);
+    await expectStillLocked(id);
+
+    server.answers.get_submission_result = answer;
+    await again();
+
+    await expectSettled(id);
+    expect(sent('save_grn')).toHaveLength(1);
+  });
+
+  it('a form still saving is left alone: the server is not asked and its own answer settles the draft', async () => {
+    const id = await formOfDraft();
+    let answer: (value: RpcAnswer) => void = () => undefined;
+    server.answers.save_grn = () => new Promise<RpcAnswer>(resolve => { answer = resolve; });
+    server.answers.get_submission_result = notFound;
+    await render(<GrnReviewStep mode="create" />);
+    await settle();
+    await createGrn();
+    later(60_000);
+
+    await again();
+
+    expect(sent('get_submission_result')).toEqual([]);
+    await expectStillLocked(id);
+
+    await act(async () => answer(grnSaved('A-8')));
+    await settle();
+    await expectGoneAsSent();
+  });
+
+  it('the form left while the answer was being checked: the draft is settled later from the server', async () => {
+    const id = await formOfDraft();
+    server.answers.save_grn = () => GATEWAY_TIMEOUT;
+    server.answers.get_submission_result = () => NO_NETWORK;
+    const view = await render(<GrnReviewStep mode="create" />);
+    await settle();
+    await createGrn();
+    await view.unmount();
+    await settle();
+    await expectStillLocked(id);
+
+    server.answers.get_submission_result = found;
+    await again();
+
+    await expectGoneAsSent();
+    expect(sent('save_grn')).toHaveLength(1);
+  });
+
+  it('when the code cannot be written into the lock nothing is sent, and the draft stays free', async () => {
+    const id = await formOfDraft();
+    server.answers.save_grn = () => grnSaved('A-8');
+    await rawRun("CREATE TRIGGER no_code BEFORE UPDATE ON drafts WHEN NEW.direct_lock LIKE '%sentAt%' BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    try {
+      await render(<GrnReviewStep mode="create" />);
+      await settle();
+      await createGrn();
+    } finally {
+      await rawRun('DROP TRIGGER no_code');
+    }
+
+    expect(sent('save_grn')).toEqual([]);
+    await expectFreeDraft(id);
+  });
+
+  it('killed before any request code was written: free again, with no question to the server', async () => {
+    const id = await phoneWithDraft();
+    await lockDraftForDirectSave(id, { nonce: 'form-nonce-1', number: 'A-8' });
+
+    await reopen(id);
+
+    await expectFreeDraft(id);
+    expect(sent('get_submission_result')).toEqual([]);
+    expect(sent('save_grn')).toEqual([]);
+  });
+
+  it('two codes, one not answered for: stays locked', async () => {
+    const id = await phoneWithDraft();
+    await lockDraftForDirectSave(id, { nonce: 'form-nonce-1', number: 'A-8' });
+    await noteDirectSaveKey(id, 'code-1', Date.now() - 60_000);
+    await noteDirectSaveKey(id, 'code-2', Date.now() - 60_000);
+    server.answers.get_submission_result = args => (args.p_key === 'code-1' ? notFound() : NO_NETWORK);
+
+    await reopen(id);
+
+    await expectStillLocked(id);
+  });
+
+  it('saved and already past its 14 days: it goes as "Draft sent", not "Cleared"', async () => {
+    const { id, view } = await saveWithNoAnswer();
+    server.answers.get_submission_result = found;
+    await view.unmount();
+    await noteSyncServerTime(REFUSED + 15 * DAY);
+
+    await reopen(id);
+
+    await expectGoneAsSent();
+  });
+
+  it('an old lock with no code stays locked, unasked, until day 14 clears the draft', async () => {
+    const id = await phoneWithDraft();
+    await rawRun(`UPDATE drafts SET direct_lock = '{"nonce":"form-nonce-1","number":"A-8"}'`);
+    server.answers.get_submission_result = notFound;
+    await noteSyncServerTime(REFUSED + 13 * DAY);
+
+    await reopen(id);
+
+    await expectStillLocked(id);
+    expect(sent('get_submission_result')).toEqual([]);
+
+    await noteSyncServerTime(REFUSED + 14 * DAY);
+    await again();
+
+    expect(await drafts()).toEqual([]);
+    expect(await events()).toContain('cleared');
+    expect(await events()).not.toContain('draftSent');
   });
 });
