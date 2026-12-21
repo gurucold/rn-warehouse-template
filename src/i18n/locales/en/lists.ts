@@ -18,8 +18,6 @@ export const lists = {
     vehicle: 'Vehicle {{number}}',
     grnRef: 'GRN {{number}}',
     colKgEach: 'Kg each',
-    // The heading over the received quantities of an open GRN card's lines (WH-680).
-    colReceived: 'Received',
     colQty: 'Qty',
     colGrnReceived: 'GRN/Received',
   },
