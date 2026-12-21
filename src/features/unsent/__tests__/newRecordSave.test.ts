@@ -128,21 +128,27 @@ describe('P1, P2, P3: which path Save takes', () => {
   });
 });
 
+/**
+ * A Save that goes by the queue while the phone is reachable with nothing unsent: the rates footnote sends it that way (P9). Since
+ * WH-693 the phone numbers the GRN itself, so a "pending" number no longer does.
+ */
+const QUEUED = { numberMode: 'typed', ratesNotOnPhone: true };
+
 describe('P4: reachable with a pending number waits for this item', () => {
   it('an item sent within 8 s ends in the success path with the issued number', async () => {
     await bootNewRecords();
     server.answers[GRN_RPC] = () => grnSaved('312');
-    const saved = await saving(offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' }), 100);
+    const saved = await saving(offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), QUEUED), 100);
     expect(saved.path).toBe('sent');
     expect(saved.result).toMatchObject({ grn_id: 'grn-server-1', gr_no: '312' });
     expect((await items())[0].state).toBe('sent');
-    expect(callsOf(GRN_RPC)[0].args).toMatchObject({ p_gr_no: '', p_issue_number: true, p_idempotency_key: (await items())[0].request_key });
+    expect(callsOf(GRN_RPC)[0].args).toMatchObject({ p_gr_no: 'A-7', p_issue_number: false, p_idempotency_key: (await items())[0].request_key });
   });
 
   it('no answer in 8 s: "Saved on this phone", and the item goes on by itself', async () => {
     await bootNewRecords();
     server.answers[GRN_RPC] = () => new Promise(() => undefined); // never answers
-    const saved = await saving(offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' }), 8_500);
+    const saved = await saving(offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), QUEUED), 8_500);
     expect(saved.path).toBe('saved');
     expect((await items())).toHaveLength(1);
   });
@@ -150,8 +156,8 @@ describe('P4: reachable with a pending number waits for this item', () => {
   it('a second tap while it waits makes no second item', async () => {
     await bootNewRecords();
     server.answers[GRN_RPC] = () => grnSaved('312');
-    const first = offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' });
-    const second = offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' });
+    const first = offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), QUEUED);
+    const second = offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), QUEUED);
     await saving(Promise.all([first, second]), 100);
     expect(await items()).toHaveLength(1);
     expect(callsOf(GRN_RPC)).toHaveLength(1);
@@ -215,14 +221,14 @@ describe('P8: a possible duplicate within the wait', () => {
   it('asks today\'s duplicate question and keeps nothing; confirming saves again as a new item with the warning off and a new key', async () => {
     await bootNewRecords();
     server.answers[GRN_RPC] = () => warning();
-    const asked = await saving(offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' }), 100);
+    const asked = await saving(offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), QUEUED), 100);
     expect(asked.path).toBe('duplicate');
     expect(asked.warning).toMatchObject({ reason: 'POSSIBLE_DUPLICATE', existing_number: 'A-3', existing_id: 'grn-existing-1', kind: 'grn', window_minutes: 30 });
     expect(await items()).toHaveLength(0);
     const firstKey = callsOf(GRN_RPC)[0].args.p_idempotency_key;
 
     server.answers[GRN_RPC] = args => (args.p_warn_duplicate === false ? grnSaved('313') : warning());
-    const saved = await saving(offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending', warnDuplicate: false }), 100);
+    const saved = await saving(offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), { ...QUEUED, warnDuplicate: false }), 100);
     expect(saved.path).toBe('sent');
     const second = callsOf(GRN_RPC)[1].args;
     expect(second.p_warn_duplicate).toBe(false);
@@ -233,7 +239,7 @@ describe('P8: a possible duplicate within the wait', () => {
   it('cancelling leaves no item', async () => {
     await bootNewRecords();
     server.answers[GRN_RPC] = () => warning();
-    expect((await saving(offlineNew().saveNewGrn(grnPayload(), { numberMode: 'pending' }), 100)).path).toBe('duplicate');
+    expect((await saving(offlineNew().saveNewGrn(grnPayload({ number: 'A-7' }), QUEUED), 100)).path).toBe('duplicate');
     expect(await items()).toHaveLength(0);
     expect(callsOf(GRN_RPC)).toHaveLength(1);
   });

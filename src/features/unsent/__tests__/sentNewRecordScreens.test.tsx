@@ -124,7 +124,8 @@ describe('S3: an open details page follows the record to its server id', () => {
     jest.setSystemTime(Date.now() + 60_000);
     env.feed.rpc = () => new Promise(() => undefined);
     server.answers[GRN_RPC] = () => grnSaved('312');
-    const saving = m.offlineNew.saveNewGrn(grnPayload() as never, { numberMode: 'pending' });
+    // By the queue while reachable: the rates footnote sends it that way (since WH-693 the phone numbers the GRN itself).
+    const saving = m.offlineNew.saveNewGrn(grnPayload({ number: 'A-7' }) as never, { numberMode: 'typed', ratesNotOnPhone: true });
     await jest.advanceTimersByTimeAsync(100);
     expect((await saving).path).toBe('sent');
 
