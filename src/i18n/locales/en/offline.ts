@@ -222,6 +222,9 @@ export const offline = {
     numberNoSettings: "Connect once to get this store's GRN numbers. Then you can record GRNs with no connection.",
     numberNone: 'No number yet',
     savedDraftNote: 'If someone has used this number meanwhile, it is kept as a draft for you.',
+    /** WH-693 (product/design/grn-number-offline-clash-draft.md 9): "Continue" found the form's number used meanwhile. */
+    continueNumberChanged: 'GRN number {{number}} has been used on another GRN. This GRN now has number {{next}}.',
+    continueNumberUsed: 'GRN number {{number}} has been used on another GRN. Choose another number.',
     savedTitle: 'Saved on this phone',
     savedGrn: 'The GRN for {{customer}} will be sent when you reconnect and gets its number then. You can print and share it once it is sent.',
     savedGrnTyped: 'GRN {{number}} for {{customer}} will be sent when you reconnect. You can print and share it once it is sent.',
@@ -240,6 +243,10 @@ export const offline = {
       NUMBER_NOT_EXPECTED: "This store's {{document}} numbers are given automatically, and this one came with {{number}}.",
       REQUEST_KEY_REUSED: 'The server could not tell this entry apart from an earlier one.',
     },
+  },
+  /** A GRN whose number was used by another GRN (WH-693; product/design/grn-number-offline-clash-draft.md 8 and 9). */
+  drafts: {
+    useNext: 'Use number {{number}}',
   },
   barHint: 'Opens Unsent items',
   unfinishedWillGo: {

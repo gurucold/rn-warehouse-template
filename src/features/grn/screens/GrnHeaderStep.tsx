@@ -42,13 +42,25 @@ import type { TextInputRef } from '@/types/nativeRefs';
 
 import { StatusTag } from '@/components/ui';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
-import { normalizeDigits, t as tr } from '@/i18n';
+import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
+import { Button } from '@/components/ui/Button';
+import { useContinueNumberNotice, type ContinueNumberNotice } from '@/features/unsent/formNumberMode';
 // Some component tests mock expo-router without useFocusEffect; fall back to a stable no-op at module load.
 const useScreenFocusEffect: typeof useFocusEffect =
   typeof useFocusEffect === 'function' ? useFocusEffect : () => undefined;
 
 interface GrnHeaderStepProps {
   mode: 'create' | 'edit';
+}
+
+/** The words of the strip about a continued form's number (WH-693, product/design/grn-number-offline-clash-draft.md 9). */
+function continueNoticeText(notice: ContinueNumberNotice): string {
+  switch (notice.kind) {
+    case 'changed':
+      return tr('offline.offlineNew.continueNumberChanged', { number: formatIdentifier(notice.number), next: formatIdentifier(notice.next) });
+    case 'used':
+      return tr('offline.offlineNew.continueNumberUsed', { number: formatIdentifier(notice.number) });
+  }
 }
 
 
@@ -71,6 +83,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     updateHeaderField,
     updateHeaderFields,
     handleGrNoChange,
+    takeOfferedNumber,
     navigateToStep,
     resetFormState,
   } = useGRNForm({
@@ -91,6 +104,15 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   useEffect(() => {
     openDatePickerRef.current = numberDate.openDatePicker;
   });
+
+  // "Continue" found the number used meanwhile (WH-693, Design 9): a strip at the top of the step, read out when it appears.
+  const continueNotice = useContinueNumberNotice();
+  const shownNotice = isCreateMode && continueNotice?.shown === header.gr_no ? continueNotice : null;
+  const continueText = shownNotice ? continueNoticeText(shownNotice) : null;
+  const continueNext = shownNotice?.kind === 'used' ? shownNotice.next : null;
+  useEffect(() => {
+    if (continueText) AccessibilityInfo.announceForAccessibility(continueText);
+  }, [continueText]);
 
   // Items still needed for dispatched check
   const items = useAppSelector(selectGRNFormItems);
@@ -479,6 +501,26 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
           </View>
         ) : null}
 
+        {continueText ? (
+          <View style={styles.noNumberStrip}>
+            <InlineValidation
+              variant="warning"
+              icon="alert-circle-outline"
+              plainLabel
+              message={continueText}
+              testID="grn-continue-number-strip"
+            >
+              {continueNext ? (
+                <View style={styles.continueActions}>
+                  <Button type="tertiary" onPress={() => takeOfferedNumber(continueNext)} testID="grn-continue-number-use-next">
+                    {tr('offline.drafts.useNext', { number: formatIdentifier(continueNext) })}
+                  </Button>
+                </View>
+              ) : undefined}
+            </InlineValidation>
+          </View>
+        ) : null}
+
         {hasDispatchedItems && (
           <View style={styles.warningBanner} accessible accessibilityRole="alert">
             <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
@@ -862,6 +904,11 @@ const makeStyles = (t: ThemeTokens) => ({
   optionalToggleText: { ...typography.callout, color: t.brand.tint },
   noNumberStrip: {
     marginBottom: space.lg,
+  },
+  continueActions: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
   },
   warningBanner: {
     flexDirection: 'row' as const,

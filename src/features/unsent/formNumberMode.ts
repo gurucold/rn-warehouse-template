@@ -20,11 +20,34 @@ const generation: Record<DocType, number> = { grn: 0 };
 const restoredForOpen: Record<DocType, boolean> = { grn: false };
 // How many times "Continue" decided a form's mode: a number asked for before it is out of date (useGRNForm).
 const resumes = { count: 0 };
+// The open decision of the form with this GRN form session (`currentGrnFormSession`): every step of one form shares it, so
+// the mode is decided once when the form opens and a later step's mount does not change it (WH-693).
+const deciding: Record<DocType, { session: number; done: Promise<void> } | null> = { grn: null };
 const listeners = new Set<() => void>();
+
+/**
+ * What "Continue" found about the number of the form it put back (WH-693, Design 9): `changed` when an untouched suggestion
+ * had been used and the next free one took its place, `used` when a number the person typed had been used (`next` is the
+ * number the strip's button offers, null when none can be made). `shown` is the number in the box the notice is about: the
+ * notice goes once the box holds another number.
+ */
+export type ContinueNumberNotice =
+  | { kind: 'changed'; number: string; next: string; shown: string }
+  | { kind: 'used'; number: string; next: string | null; shown: string };
+let notice: ContinueNumberNotice | null = null;
+const noticeListeners = new Set<() => void>();
+function putNotice(next: ContinueNumberNotice | null): void {
+  if (notice === next) return;
+  notice = next;
+  for (const listener of [...noticeListeners]) listener();
+}
+
 registerSessionScoped('form-number-mode', () => {
   modes.grn = 'online';
   restoredForOpen.grn = false;
   resumes.count = 0;
+  deciding.grn = null;
+  putNotice(null);
   for (const listener of [...listeners]) listener();
 });
 const subscribe = (listener: () => void): (() => void) => {
@@ -48,8 +71,30 @@ function applyMode(type: DocType, mode: NumberMode): void {
 
 export function setFormNumberMode(type: DocType, mode: NumberMode): void {
   restoredForOpen[type] = false;
+  deciding[type] = null;
+  putNotice(null);
   applyMode(type, mode);
 }
+
+/** Shows the strip about a continued form's number, or takes it away (null). */
+export const setContinueNumberNotice = (next: ContinueNumberNotice | null): void => putNotice(next);
+
+/** The strip about a continued form's number, drawn again when it changes. */
+export function useContinueNumberNotice(): ContinueNumberNotice | null {
+  return useSyncExternalStore(
+    listener => {
+      noticeListeners.add(listener);
+      return () => {
+        noticeListeners.delete(listener);
+      };
+    },
+    () => notice,
+    () => notice
+  );
+}
+
+/** The strip about a continued form's number as it stands now. */
+export const getContinueNumberNotice = (): ContinueNumberNotice | null => notice;
 
 /** Goes up each time "Continue" on an unfinished form starts deciding its mode. */
 export const formResumeCount = (): number => resumes.count;
@@ -63,6 +108,7 @@ export const formResumeCount = (): number => resumes.count;
 export async function resumeFormNumberMode(type: DocType): Promise<void> {
   restoredForOpen[type] = true;
   resumes.count += 1;
+  putNotice(null);
   const resume = resumes.count;
   const mode = await openNumberMode();
   if (!restoredForOpen[type] || resumes.count !== resume) return;
@@ -84,14 +130,33 @@ export function clearRestoredFormNumberMode(type: DocType): void {
   restoredForOpen[type] = false;
 }
 
-/** Decides the mode for a form that opens now, keeps it, and gives it back. */
-export async function decideFormNumberMode(type: DocType): Promise<NumberMode> {
+/**
+ * Decides the mode for a form that opens now, keeps it, and gives it back. With the form's `session` it is decided once for
+ * that form: a step that mounts later gets the mode already decided (or waits for the decision still running).
+ */
+export async function decideFormNumberMode(type: DocType, session?: number): Promise<NumberMode> {
   if (restoredForOpen[type]) return modes[type];
+  const running = deciding[type];
+  if (session !== undefined && running?.session === session) {
+    await running.done;
+    return modes[type];
+  }
+  // A form that opens afresh: a strip left by an earlier form's "Continue" is not about it.
+  putNotice(null);
   const gen = generation[type];
-  const mode = await openNumberMode();
-  if (restoredForOpen[type] || generation[type] !== gen) return modes[type];
-  applyMode(type, mode);
-  return mode;
+  const done = openNumberMode().then(mode => {
+    if (!restoredForOpen[type] && generation[type] === gen) applyMode(type, mode);
+  });
+  const entry = session === undefined ? null : { session, done };
+  if (entry) deciding[type] = entry;
+  try {
+    await done;
+  } catch (error) {
+    // A decision that failed is made again by the next step that opens.
+    if (entry && deciding[type] === entry) deciding[type] = null;
+    throw error;
+  }
+  return modes[type];
 }
 
 /** The mode of the open form of this kind, drawn again when it changes. */

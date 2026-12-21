@@ -224,6 +224,9 @@ export const offline: Translation<typeof source> = {
     numberNoSettings: 'આ કોલ્ડ સ્ટોરેજના આવક પાવતી નંબર મેળવવા એક વાર કનેક્ટ કરો. પછી કનેક્શન વગર આવક પાવતી નોંધી શકશો.',
     numberNone: 'હજુ નંબર નથી',
     savedDraftNote: 'ત્યાં સુધીમાં કોઈએ આ નંબર વાપર્યો હશે તો તે તમારા માટે ડ્રાફ્ટ તરીકે રહેશે.',
+    /** WH-693 (product/design/grn-number-offline-clash-draft.md 9). */
+    continueNumberChanged: 'આવક પાવતી નંબર {{number}} બીજી આવક પાવતીમાં વપરાઈ ગયો છે. આ આવક પાવતીનો નંબર હવે {{next}} છે.',
+    continueNumberUsed: 'આવક પાવતી નંબર {{number}} બીજી આવક પાવતીમાં વપરાઈ ગયો છે. બીજો નંબર પસંદ કરો.',
     savedTitle: 'આ ફોનમાં સાચવ્યું',
     savedGrn: '{{customer}} ની આવક પાવતી ફરી જોડાશો ત્યારે મોકલાશે અને ત્યારે તેનો નંબર મળશે. મોકલાયા પછી પ્રિન્ટ અને શેર કરી શકશો.',
     savedGrnTyped: '{{customer}} ની આવક પાવતી {{number}} ફરી જોડાશો ત્યારે મોકલાશે. મોકલાયા પછી પ્રિન્ટ અને શેર કરી શકશો.',
@@ -242,6 +245,9 @@ export const offline: Translation<typeof source> = {
       NUMBER_NOT_EXPECTED: 'આ કોલ્ડ સ્ટોરેજમાં {{document}} નંબર આપમેળે મળે છે, પણ આમાં {{number}} લખેલો છે.',
       REQUEST_KEY_REUSED: 'સર્વર આ એન્ટ્રીને પહેલાંની એન્ટ્રીથી અલગ ઓળખી શક્યું નથી.',
     },
+  },
+  drafts: {
+    useNext: 'નંબર {{number}} વાપરો',
   },
   barHint: 'મોકલવાની બાકી એન્ટ્રી ખોલે છે',
   unfinishedWillGo: {

@@ -74,7 +74,16 @@ import {
   type GRNImageData,
 } from '@/store/slices/grnFormSlice';
 import { checkGrnForm } from '@/features/grn/utils/checkGrnForm';
-import { decideFormNumberMode, formResumeCount, getFormNumberMode, setFormNumberMode, subscribeFormNumberMode, typedNumberUsed } from '@/features/unsent/formNumberMode';
+import {
+  decideFormNumberMode,
+  formResumeCount,
+  getContinueNumberNotice,
+  getFormNumberMode,
+  setContinueNumberNotice,
+  setFormNumberMode,
+  subscribeFormNumberMode,
+  typedNumberUsed,
+} from '@/features/unsent/formNumberMode';
 import { getNextGRNNumber, checkGrnExists } from '@/features/grn/services/grnFormService';
 import { generateTempGRNId } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
@@ -175,6 +184,8 @@ export interface UseGRNFormReturn {
   updateHeaderField: (field: keyof GRNHeaderData, value: unknown) => void;
   updateHeaderFields: (updates: Partial<GRNHeaderData>) => void;
   handleGrNoChange: (newGrNo: string) => void;
+  /** Puts the number the "Continue" strip offers in the box (WH-693, Design 9). */
+  takeOfferedNumber: (number: string) => void;
 
   // Item actions
   addFormItem: (item: GRNItemData) => void;
@@ -309,6 +320,9 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
   useLayoutEffect(() => {
     grNoTypedRef.current = grNoTyped;
     boxRef.current = { number: header.gr_no, date: header.date };
+    // The strip about a continued form's number goes once the box holds another number (WH-693, Design 9 rule 5).
+    const notice = getContinueNumberNotice();
+    if (notice && notice.shown !== header.gr_no) setContinueNumberNotice(null);
   }, [grNoTyped, header.gr_no, header.date]);
 
   /**
@@ -363,9 +377,10 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
    * Puts the next number in the box (WH-693): from the server (`online`), or from the phone's rule (`typed`). `replacing` is
    * the number the box holds and that may be replaced: '' for an empty box, or an untouched suggestion that was used
    * meanwhile. A number the person typed, or one put in meanwhile, is never replaced (findings 4 and 5), and an answer
-   * asked for before a "Continue" or for an earlier form changes nothing.
+   * asked for before a "Continue" or for an earlier form changes nothing. `onFilled` hears the number put in ('' when the box
+   * is emptied for the person to type), just before it is.
    */
-  const fillNumber = useCallback((fromServer: boolean, replacing = ''): Promise<void> => {
+  const fillNumber = useCallback((fromServer: boolean, replacing = '', onFilled?: (number: string) => void): Promise<void> => {
     const session = currentGrnFormSession();
     const resume = formResumeCount();
     const key = `${session}:${resume}:${fromServer ? 'server' : 'phone'}`;
@@ -402,6 +417,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
       numberYear.current = date ? calculateFinancialYear(date) : null;
       // '' is no suggestion (free text, a full series): the box is emptied for the person to type.
       if (number || replacing) {
+        onFilled?.(number);
         dispatch(updateHeader({ gr_no: number }));
         appliedRequest.current = request;
       }
@@ -410,18 +426,33 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     return fill;
   }, [dispatch, serverNumber, whileGenerating]);
 
+  /** The next number the form could take, without putting it in the box: null when none can be made or the ask failed. */
+  const offeredNumber = useCallback(async (fromServer: boolean, date: string | null | undefined): Promise<string | null> => {
+    try {
+      const next = fromServer ? await getNextGRNNumber(date) : ((await nextGrnNumber(date))?.number ?? null);
+      // '' is no suggestion (free text, a full series): nothing to offer.
+      return next === '' ? null : next;
+    } catch (error) {
+      log.error('Could not get the next GRN number for a continued form', loggableError(error));
+      return null;
+    }
+  }, []);
+
   /**
-   * After "Continue" (WH-693 rules 2 and 3, findings 1, 2, 6 and 8): the mode was decided again. A number the person typed is
-   * kept. An empty box gets the next number, from the server when connected, from the phone when not. An untouched
-   * suggestion is kept unless it was used meanwhile; it then gets the next free one.
+   * After "Continue" (WH-693 rules 2 and 3, findings 1, 2, 6 and 8; Design 9): the mode was decided again. An empty box gets
+   * the next number, from the server when connected, from the phone when not, and nothing is said. A number still free is
+   * kept and nothing is said. An untouched suggestion that was used meanwhile gets the next free one, and the strip says so.
+   * A number the person typed that was used stays, and the strip says so with the next number to take.
    */
   const checkResumedNumber = useCallback(async () => {
     const session = currentGrnFormSession();
     const resume = formResumeCount();
     const mode = getFormNumberMode('grn');
     const { number, date } = boxRef.current;
+    const typed = grNoTypedRef.current;
     numberYear.current = number && date ? calculateFinancialYear(date) : null;
-    if (grNoTypedRef.current || (mode !== 'online' && mode !== 'typed')) return;
+    if ((typed && !number) || (mode !== 'online' && mode !== 'typed')) return;
+    const stale = () => currentGrnFormSession() !== session || formResumeCount() !== resume || getFormNumberMode('grn') !== mode || boxRef.current.number !== number;
     if (number) {
       let used: boolean;
       try {
@@ -435,10 +466,24 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
         log.error('Could not check the GRN number of a continued form', loggableError(error));
         return;
       }
-      if (!used || currentGrnFormSession() !== session || formResumeCount() !== resume || getFormNumberMode('grn') !== mode) return;
+      if (!used || stale()) return;
+      if (typed) {
+        // The person's own number stays (Design 9 case 3): the strip at once, its "Use number" button once the next is known.
+        setContinueNumberNotice({ kind: 'used', number, next: null, shown: number });
+        const next = await offeredNumber(mode === 'online', date);
+        const shown = getContinueNumberNotice();
+        if (!next || next === number || stale() || shown?.kind !== 'used' || shown.number !== number) return;
+        setContinueNumberNotice({ ...shown, next });
+        return;
+      }
     }
-    await fillNumber(mode === 'online', number);
-  }, [fillNumber]);
+    await fillNumber(mode === 'online', number, filled => {
+      // An empty box that gets its first number: nothing is said (Design 9 rule 7). No next number to take: the box is emptied
+      // and the person chooses one.
+      if (!number) return;
+      setContinueNumberNotice(filled ? { kind: 'changed', number, next: filled, shown: filled } : { kind: 'used', number, next: null, shown: '' });
+    });
+  }, [fillNumber, offeredNumber]);
 
   useEffect(() => {
     if (!isCreateMode) return undefined;
@@ -490,7 +535,8 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     log.debug('initializeForm started with session:', currentSessionId);
 
     // How the number box works for this form: today's fetch, or a number made on the phone (WH-161, WH-693).
-    const numberMode = await decideFormNumberMode('grn');
+    // Decided once for the form: a later step that mounts gets the same mode.
+    const numberMode = await decideFormNumberMode('grn', currentSessionId);
     if (currentGrnFormSession() !== currentSessionId) return;
 
     // The first number: from the server, or made on the phone. Also when the mode was already `typed` before this form
@@ -535,6 +581,18 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
       return next;
     });
   }, []);
+
+  /** The strip's "Use number" (Design 9 case 3): the number offered goes in the box as a suggestion. */
+  const takeOfferedNumber = useCallback((number: string) => {
+    grNoChangeAbortRef.current?.abort();
+    const date = boxRef.current.date;
+    numberYear.current = date ? calculateFinancialYear(date) : null;
+    dispatch(updateHeader({ gr_no: number }));
+    dispatch(setGrNoTyped(false));
+    dispatch(clearValidationError('gr_no'));
+    dispatch(setTakenNumberError(null));
+    clearLocalErrors(['gr_no']);
+  }, [dispatch, clearLocalErrors]);
 
   /**
    * The date moved to another financial year (1 April): under a financial-year rule the number the form fetched belonged
@@ -788,6 +846,8 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     if (!canNavigate) return false;
 
     dispatch(setCurrentStep(step));
+    // The strip saying the number was changed on "Continue" goes with the step (Design 9 rule 5).
+    if (getContinueNumberNotice()?.kind === 'changed') setContinueNumberNotice(null);
 
     // Determine route based on mode. In edit mode the route's own id: the form's id is only what was last loaded.
     const baseRoute = isCreateMode ? '/grn-form' : `/grn-edit/${grnIdParam ?? grnId}`;
@@ -877,6 +937,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     updateHeaderField,
     updateHeaderFields,
     handleGrNoChange,
+    takeOfferedNumber,
 
     // Item actions
     addFormItem,
