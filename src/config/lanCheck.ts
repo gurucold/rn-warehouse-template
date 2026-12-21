@@ -16,6 +16,10 @@
  *    then in use anyway). While the last check did not find the address reachable it is repeated after
  *    `RECHECK_INTERVAL_MS`, because a first check can fail while iOS is asking for the Local Network
  *    permission. The server's configuration is refreshed first, so a changed address is the one asked.
+ *  - `refreshServerConfigIfDue` (WH-700, spec step 7): while the app is open on the public path with the internet
+ *    working, the server's configuration is asked every `CONFIG_REFRESH_MS`, and again when the app comes back to the
+ *    front after that long, so an address the server moved to is on the phone, and saved for the next outage, within
+ *    5 minutes of the move. Only an answer over the internet changes the saved address (configService.ts).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
@@ -25,7 +29,7 @@ import { getConnectionPath, getLanContext, lanUsableHere, probeLan, subscribeLan
 
 export type LanCheckOutcome = 'reachable' | 'unreachable' | 'refused' | 'wrong-server';
 
-export type LanCheckRecord = {
+export interface LanCheckRecord {
   /** When the check ended (epoch ms). */
   at: number;
   /** The address that was asked: a record about another address is not shown. */
@@ -50,6 +54,8 @@ export const RECHECK_INTERVAL_MS = 55 * 60 * 1000;
 export const DAILY_CHECK_POLL_MS = 15 * 60 * 1000;
 /** After the app starts, the first look waits this long so it does not compete with the start. */
 export const DAILY_CHECK_START_DELAY_MS = 20 * 1000;
+/** How often an open app on the public path asks the server's configuration (spec step 7: the new address within 5 minutes). */
+export const CONFIG_REFRESH_MS = 4 * 60 * 1000;
 
 const OUTCOMES: LanCheckOutcome[] = ['reachable', 'unreachable', 'refused', 'wrong-server'];
 const storageKey = (canonical: string) => `lan_check_v1:${canonical}`;
@@ -69,8 +75,7 @@ export async function readLastLanCheck(): Promise<LanCheckRecord | null> {
   try {
     const record = JSON.parse((await AsyncStorage.getItem(storageKey(context.canonical))) ?? 'null') as LanCheckRecord | null;
     if (
-      !record ||
-      record.address !== context.lan ||
+      record?.address !== context.lan ||
       !OUTCOMES.includes(record.outcome) ||
       !Number.isFinite(record.at) ||
       (record.trigger !== 'daily' && record.trigger !== 'manual')
@@ -137,7 +142,8 @@ export async function runDailyLanCheckIfDue(now = Date.now()): Promise<LanCheckA
   if (last && now - last.at < wait && last.at <= now) return null;
   try {
     const state = await NetInfo.fetch();
-    if (!state.isConnected || state.type !== 'wifi' || state.isInternetReachable !== true) return null;
+    const type: string = state.type;
+    if (!state.isConnected || type !== 'wifi' || state.isInternetReachable !== true) return null;
   } catch {
     return null;
   }
@@ -151,18 +157,52 @@ export async function runDailyLanCheckIfDue(now = Date.now()): Promise<LanCheckA
   return checkLanNow('daily');
 }
 
-/** Starts the daily check for as long as the app runs; returns the function that stops it. Safe to call again. */
+let lastConfigRefreshAt = 0;
+
+/**
+ * Asks the server's configuration when `CONFIG_REFRESH_MS` has passed since the last time, the app is in front, a
+ * facility is selected that is reached over the internet, and NetInfo says the facility answers there. True when it asked.
+ */
+export async function refreshServerConfigIfDue(now = Date.now()): Promise<boolean> {
+  const context = getLanContext();
+  if (!context || context.localOnly || getConnectionPath() !== 'public' || AppState.currentState !== 'active') return false;
+  if (lastConfigRefreshAt <= now && now - lastConfigRefreshAt < CONFIG_REFRESH_MS) return false;
+  try {
+    const state = await NetInfo.fetch();
+    if (!state.isConnected || state.isInternetReachable !== true) return false;
+  } catch {
+    return false;
+  }
+  lastConfigRefreshAt = now;
+  try {
+    await ConfigService.getFullConfig();
+  } catch {
+    // The next refresh asks again; the phone keeps the address it has.
+  }
+  return true;
+}
+
+/**
+ * Starts the daily check and the configuration refresh for as long as the app runs; returns the function that stops
+ * them. Safe to call again.
+ */
 let running: (() => void) | undefined;
 export function startDailyLanCheck(): () => void {
   if (running) return running;
   const look = () => {
     void runDailyLanCheckIfDue().catch(() => undefined);
   };
+  const refresh = () => {
+    void refreshServerConfigIfDue().catch(() => undefined);
+  };
   const first = setTimeout(look, DAILY_CHECK_START_DELAY_MS);
   const poll = setInterval(look, DAILY_CHECK_POLL_MS);
-  for (const timer of [first, poll]) (timer as { unref?: () => void }).unref?.();
+  const configPoll = setInterval(refresh, CONFIG_REFRESH_MS);
+  for (const timer of [first, poll, configPoll]) (timer as { unref?: () => void }).unref?.();
   const appState = AppState.addEventListener('change', state => {
-    if (state === 'active') look();
+    if (state !== 'active') return;
+    refresh();
+    look();
   });
   // An address that arrives after the start (the first sign-in on this phone) is looked at too.
   let known = getLanContext()?.lan ?? null;
@@ -174,6 +214,7 @@ export function startDailyLanCheck(): () => void {
   const stop = () => {
     clearTimeout(first);
     clearInterval(poll);
+    clearInterval(configPoll);
     appState.remove();
     status();
     running = undefined;

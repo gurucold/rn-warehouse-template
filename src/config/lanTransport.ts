@@ -29,13 +29,18 @@
  *    the facility's own answer and is no failure. On the LAN path it also fails when the answer is not the
  *    fallback listener's own (no `X-Warehouse-Path: lan`), is a 403 of the listener (this phone's address
  *    is outside the allowed range), or is the gateway's key rejection 401.
- *  - A slow WRITE never starts a path check: it waits for its own answer. Only a read that is slow, or a
- *    request that was rejected, asks. While a photo upload is going out over the public path, a failed
- *    probe of NetInfo or a slow read starts no check either (the upload may be what makes the probe slow).
+ *  - A slow WRITE is never sent again: it waits for its own answer. On the public path it starts a check of the
+ *    other path in the background (WH-700, spec step 11d), so the next request goes the right way. A read that is
+ *    slow, or a request that was rejected, asks before it goes on. While a photo upload is going out over the
+ *    public path, a failed probe of NetInfo or a slow request starts no check (the upload may be what makes the
+ *    probe slow).
  *  - When the failure did not prove the path down (a slow or rejected request), the app first asks the
  *    current path's own `hello`; if that answers, the request was at fault, not the path, and the app
  *    stays, having sent nothing to the other address. Otherwise it asks `GET /functions/v1/hello` of the
- *    other path (`PROBE_TIMEOUT_MS`, 3 s). Before it sends any credential to the LAN address it also
+ *    other path (`PROBE_TIMEOUT_MS`, 3 s). For a SLOW request on the public path both are asked at the same
+ *    time (WH-700, spec step 11d: the switch must not take the two probe times one after the other); the app
+ *    still switches only when the public `hello` fails, and the LAN address is asked only with the challenge
+ *    below, never with a credential. Before it sends any credential to the LAN address it also
  *    checks, without credentials, that the address belongs to this warehouse (`get-public-config`:
  *    header `X-Warehouse-Path: lan` and the saved `instanceId`). If the other path answers, the app
  *    switches and sticks to it for `LAN_STICK_MS` (10 min).
@@ -47,6 +52,9 @@
  *  - The failed READ is sent once more on the new path. A WRITE is never sent again, here or anywhere
  *    below this module: it ends as a lost answer and the screen re-asks through the lost-answer rule
  *    (src/utils/lostAnswer.ts).
+ *  - A signed 403 `lan_time` (the phone's or the server's clock moved; WH-700, spec step 11e) is the server's own
+ *    answer, so the phone stays on the LAN path: the answer's signed `X-Lan-Server-Time` has set the clock again, a
+ *    READ is signed anew and sent once more, and a WRITE ends as a lost answer, never sent again.
  *  - On the LAN path the app returns to the public path only after the stick has expired, by asking the
  *    public `hello`, at most once per `PUBLIC_PROBE_INTERVAL_MS` (10 min).
  *  - A 401 with the gateway's key-rejection body that arrives over the LAN path never ends the session: a
@@ -105,7 +113,7 @@ const STORAGE_REQUEST = /^\/storage\/v1(?:[/?#]|$)/;
 /** The gateway checks the key on REST only. */
 const REST_PATH = /^\/rest\/v1(?:[/?#]|$)/;
 
-export type LanContext = {
+export interface LanContext {
   /** The facility's public origin: identity, token store key and caches use it. */
   canonical: string;
   /** The LAN address to fall back to (`http://192.168.1.20:8080`), or null when the server offers none. */
@@ -117,9 +125,9 @@ export type LanContext = {
    * network is the only path: every request goes there, signed, with no public probe and no switching.
    */
   localOnly?: boolean;
-};
+}
 
-export type LanStatus = {
+export interface LanStatus {
   /** The path requests go over now. */
   path: ConnectionPath;
   failure: LanFailure;
@@ -127,7 +135,7 @@ export type LanStatus = {
   lan: string | null;
   /** An answer on the warehouse network was unsigned or changed on the way and was discarded; kept until a check succeeds. */
   answerChanged: boolean;
-};
+}
 
 /**
  * `other-network`: the phone is not on Wi-Fi or Ethernet, or the address is outside its subnet. `network-unknown`:
@@ -139,12 +147,12 @@ export type LanProbeResult =
   | { ok: false; reason: 'not-set' | 'other-network' | 'network-unknown' | 'no-key' | 'unreachable' | 'refused' | 'wrong-server' };
 
 /** What the app knows of the phone's network (NetInfo, src/config/netReachability.ts). */
-export type NetworkSnapshot = {
+export interface NetworkSnapshot {
   connected: boolean | null;
   type: string | null;
   ipAddress: string | null;
   subnet: string | null;
-};
+}
 
 /** `tunnel`: Cloudflare or the tunnel answered (a 530, or a 5xx without the gateway's header), not the facility. */
 type FailureReason =
@@ -153,6 +161,8 @@ type FailureReason =
   | 'tunnel'
   | 'lan-key'
   | 'lan-refused'
+  /** The server's own signed refusal for the request's time (`lan_time`): the clock is read again, not the path left. */
+  | 'lan-time'
   | 'lan-other-device'
   | 'lan-changed'
   | 'unsignable'
@@ -169,7 +179,7 @@ let context: LanContext | null = null;
 /** The phone's network as last reported; null until NetInfo has said (then the LAN path is not used). */
 let network: NetworkSnapshot | null = null;
 let networkKey: string | null = null;
-let networkWaiters: Array<() => void> = [];
+let networkWaiters: (() => void)[] = [];
 /** Bumped by every change of facility, address or network: a question asked before it is about something else. */
 let generation = 0;
 /** Photo uploads going out over the public path now. */
@@ -311,7 +321,7 @@ export function lanUsableHere(): boolean {
 export function lanUnusableReason(): 'other-network' | 'network-unknown' | null {
   const lan = context?.lan;
   if (!lan) return 'other-network'; // no address to use: nothing to say about the network
-  if (!network || network.connected === null) return 'network-unknown';
+  if (network?.connected == null) return 'network-unknown'; // not told yet, or not classified
   if (network.connected !== true || (network.type !== 'wifi' && network.type !== 'ethernet')) return 'other-network';
   // On Wi-Fi or Ethernet but the platform did not tell the address or the mask (a mask of /32 or 0.0.0.0 is "unknown" too).
   if (parseIPv4(network.ipAddress) === null || subnetPrefixLength(network.subnet) === null) return 'network-unknown';
@@ -385,13 +395,15 @@ function swapOrigin(url: string, from: string, to: string): string | null {
 function urlOf(input: RequestInfo | URL): string {
   if (typeof input === 'string') return input;
   if (typeof input === 'object' && input !== null && 'url' in input && typeof input.url === 'string') return input.url;
-  return String(input);
+  // A URL object; anything else names no facility address.
+  if (typeof input === 'object' && 'href' in input && typeof input.href === 'string') return input.href;
+  return '';
 }
 
 function retarget(input: RequestInfo | URL, target: string): RequestInfo | URL {
   if (typeof input === 'string' || typeof input !== 'object' || input === null || !('url' in input)) return target;
   try {
-    return new Request(target, input as Request);
+    return new Request(target, input);
   } catch {
     return target;
   }
@@ -449,7 +461,7 @@ export const publicAnswered = (response: StatusAndHeaders): boolean =>
 
 function dropBody(response: Response): void {
   try {
-    void Promise.resolve(response.body?.cancel?.()).catch(() => {});
+    void Promise.resolve(response.body?.cancel?.()).catch(() => undefined);
   } catch {
     // Nothing to release.
   }
@@ -603,17 +615,14 @@ function failOver(from: ConnectionPath, why: FailureReason, keylessOk: boolean):
   // request, or NetInfo's probe having failed once, may be the request's or the moment's fault.
   const definitive = why !== 'rejected' && why !== 'slow' && why !== 'netinfo';
   const started = generation;
-  let run: Promise<boolean> | undefined;
-  run = (async () => {
-    try {
-      return from === 'public'
-        ? await decideFromPublic(why, definitive, started, keylessOk)
-        : await decideFromLan(why, started);
-    } finally {
-      if (decision === run) decision = null;
-    }
-  })();
+  const run =
+    from === 'public' ? decideFromPublic(why, definitive, started, keylessOk) : decideFromLan(why, started);
   decision = run;
+  // Registered first, so the decision is forgotten before anyone who waits on it goes on.
+  const forget = () => {
+    if (decision === run) decision = null;
+  };
+  void run.then(forget, forget);
   return run;
 }
 
@@ -644,8 +653,12 @@ async function decideFromPublic(
   const now = Date.now();
   if (now - lastProbeFailureAt.lan < PROBE_BACKOFF_MS) return false;
   if (!definitive && now - lastFoundWorkingAt.public < PROBE_BACKOFF_MS) return false;
-  // The path in use is asked first, unless the failure already proved it down. While it works nothing is sent
-  // to the LAN address: a slow request must not make the phone probe the warehouse network.
+  // The path in use is asked first, unless the failure already proved it down; while it works the phone stays. A
+  // slow request asks both at the same time (spec step 11d), the LAN address with the challenge only, no credential.
+  const askedTogether =
+    why === 'slow'
+      ? probeLan({ keyless: !currentKey() }).catch((): LanProbeResult => ({ ok: false, reason: 'unreachable' }))
+      : null;
   if (!definitive) {
     const publicWorks = await probePublic();
     // The network or the selected facility changed while the probe was out: its answer is about something else.
@@ -655,7 +668,7 @@ async function decideFromPublic(
       return false;
     }
   }
-  const lan = await probeLan({ keyless: !currentKey() });
+  const lan = await (askedTogether ?? probeLan({ keyless: !currentKey() }));
   if (generation !== started) return false;
   if (!lan.ok) {
     lastProbeFailureAt.lan = Date.now();
@@ -760,6 +773,16 @@ const networkFailure = (why: FailureReason): Error => {
   return error;
 };
 
+/** The `code` of a refusal's JSON body (`{"message", "code"}`), or null. */
+async function refusalCode(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.clone().json()) as { code?: unknown } | null;
+    return typeof body?.code === 'string' ? body.code : null;
+  } catch {
+    return null;
+  }
+}
+
 async function refusesKey(response: Response): Promise<boolean> {
   try {
     return isGatewayKeyRejection(await response.clone().json());
@@ -772,7 +795,11 @@ async function refusesKey(response: Response): Promise<boolean> {
 // Signing (WH-133)
 // -----------------------------------------------------------------------------
 
-type SignedRequest = { keyId: string; key: string; requestId: string };
+interface SignedRequest {
+  keyId: string;
+  key: string;
+  requestId: string;
+}
 
 /** Requests the listener takes without a signature: method and target exactly, no query (backend contract item 7). */
 const UNSIGNED_REQUESTS = new Set([
@@ -788,7 +815,8 @@ const CANONICAL_TARGET = /^\/[A-Za-z0-9\-._~!$&()*+,;=:@/?]*(?:%[0-9A-Fa-f]{2}[A
 
 function methodOf(input: RequestInfo | URL, init: RequestInit | undefined): string {
   const own = init?.method ?? (typeof input === 'object' && input !== null && 'method' in input ? input.method : undefined);
-  return (own || 'GET').toUpperCase();
+  const method = own ?? '';
+  return (method === '' ? 'GET' : method).toUpperCase();
 }
 
 /** The part of a URL after the origin, without a fragment. */
@@ -837,7 +865,8 @@ async function prepareLanRequest(
   url: string,
   ctx: LanContext
 ): Promise<Prepared> {
-  const lan = ctx.lan as string;
+  const lan = ctx.lan;
+  if (!lan) return { ok: false, why: 'unsignable' };
   const target = targetOf(url, ctx.canonical);
   if (isUnsignedRequest(input, init, url, ctx.canonical)) {
     return { ok: true, input: retarget(input, `${lan}${target}`), init, signed: null };
@@ -870,7 +899,7 @@ async function prepareLanRequest(
   const headers: Record<string, string> = {};
   for (const name of SIGNED_REQUEST_HEADERS) if (given[name] !== undefined) headers[name] = given[name];
   // Set what a platform would add itself, so the signature covers what is sent.
-  if (headers.accept === undefined) headers.accept = '*/*';
+  headers.accept ??= '*/*';
   if (bytes.length > 0 && headers['content-type'] === undefined)
     headers['content-type'] = typeof init?.body === 'string' ? 'text/plain;charset=UTF-8' : 'application/octet-stream';
   const requestId = await randomHex(16);
@@ -950,8 +979,10 @@ async function classify(
     return { ok: false, why: response.status === 403 ? 'lan-refused' : 'lan-changed' };
   }
   if (response.status === 403) {
+    // A signed `lan_time` refusal is the server's own and has told the phone its time (`answerIsServers`).
+    const why: FailureReason = signed && (await refusalCode(response)) === 'lan_time' ? 'lan-time' : 'lan-refused';
     dropBody(response);
-    return { ok: false, why: 'lan-refused' };
+    return { ok: false, why };
   }
   if (response.status === 401 && (await refusesKey(response))) {
     // H1: the listener still holds the old keys. This is NOT a reason to end the session.
@@ -1004,8 +1035,13 @@ async function send(
     if (result === 'slow') {
       // A slow WRITE is no evidence that the path is down (a photo on a slow tunnel takes longer than 4 s): it
       // waits for its own answer, and only a rejected write or a tunnel failure judges the path.
-      if (!mayFailOver || !read) result = await outcome;
-      else {
+      if (!mayFailOver) result = await outcome;
+      else if (!read) {
+        // Never sent again (spec step 11d): on the public path the other one is checked in the background, so the
+        // next request goes the right way, and this one ends by its own answer or as a lost answer.
+        if (on === 'public') void failOver(on, 'slow', exemptRequest);
+        result = await outcome;
+      } else {
         // No headers yet. The path is judged in the background; this read is not given up until the verdict is in.
         const winner = await Promise.race([
           outcome.then(value => ({ value }) as const),
@@ -1032,7 +1068,7 @@ async function send(
 
 function giveUp(attempt: Extract<Attempt, { ok: false }>): Response {
   if (attempt.response) return attempt.response; // Cloudflare's 530 reaches the callers as it always did
-  if (attempt.error !== undefined) throw attempt.error;
+  if ('error' in attempt) throw attempt.error;
   throw networkFailure(attempt.why);
 }
 
@@ -1061,7 +1097,14 @@ async function localOnlyFetch(
   await loadLanKey();
   if (!isUnsignedRequest(input, init, url, ctx.canonical) && !currentKey()) throw networkFailure('lan-key');
   const attempt = await send('lan', input, url, init, ctx, read, false);
-  return attempt.ok ? attempt.response : giveUp(attempt);
+  if (attempt.ok) return attempt.response;
+  // The server's clock refusal has told the phone its time: a read is signed anew and sent once more (spec step 11e).
+  if (attempt.why === 'lan-time' && read && context === ctx) {
+    const again = await send('lan', input, url, init, ctx, read, false);
+    if (again.ok) return again.response;
+    return giveUp(again);
+  }
+  return giveUp(attempt);
 }
 
 /**
@@ -1094,6 +1137,17 @@ export async function transportFetch(
   try {
     const first = await send(started, input, url, init, ctx, options.read, true);
     if (first.ok) return first.response;
+    if (first.why === 'lan-time') {
+      // The server's own refusal for the time (spec step 11e): the phone stays on the LAN path. Its signed time is
+      // known now, so a READ is signed anew and sent once more; a WRITE is never sent again.
+      if (!options.read || context !== ctx || path !== 'lan') return giveUp(first);
+      const again = await send('lan', input, url, init, ctx, true, false);
+      if (again.ok) return again.response;
+      // Refused for its time once more: the clock cannot be agreed, so the LAN path is left like any refusal.
+      if (again.why === 'lan-time') leaveLan();
+      else await failOver('lan', again.why, exempt);
+      return giveUp(again);
+    }
     const switched = first.switched ?? (await failOver(started, first.why, exempt));
     if (switched && options.read && context === ctx) {
       const second = await send(path, input, url, init, ctx, options.read, false);
