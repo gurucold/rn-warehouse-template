@@ -19,7 +19,8 @@
  *
  * Bounded: when nothing is found the next automatic search waits `SEARCH_BACKOFF_FIRST_MS`, doubling up to
  * `SEARCH_BACKOFF_MAX_MS`; a new network or facility starts the wait again from nothing. "Check now" in Help
- * (lanCheck.ts) runs the same search without the wait. No address is logged anywhere.
+ * (lanCheck.ts) runs the same search without the wait, on the LAN path too. A found address counts as a check of it
+ * (`subscribeLanFound`). No address is logged anywhere.
  */
 import { AppState, type AppStateStatus } from 'react-native';
 import { lanHostOctets, lanPortOf, parseIPv4, searchAddresses } from './lanAddress';
@@ -70,11 +71,14 @@ interface Plan {
   addresses: string[];
 }
 
-/** What to ask, or null when a condition of the search does not hold. */
-function plan(): Plan | null {
+/**
+ * What to ask, or null when a condition of the search does not hold. `manual` ("Check now") searches on the LAN path too:
+ * the saved address has just failed to answer there, so the server may have moved (design section 12, ruling 2).
+ */
+function plan(manual: boolean): Plan | null {
   const ctx = getLanContext();
   if (!ctx?.lan || AppState.currentState !== 'active' || !hasLanKey()) return null;
-  if (!ctx.localOnly && getConnectionPath() === 'lan') return null;
+  if (!manual && !ctx.localOnly && getConnectionPath() === 'lan') return null;
   const network = getNetworkSnapshot();
   if (network?.connected !== true || network.type !== 'wifi') return null;
   const phone = parseIPv4(network.ipAddress);
@@ -89,9 +93,9 @@ function plan(): Plan | null {
 const NOT_WANTED: LanSearchOutcome = { found: null, why: 'not-wanted' };
 const CANCELLED: LanSearchOutcome = { found: null, why: 'cancelled' };
 
-async function search(savedFailed: boolean): Promise<LanSearchOutcome> {
+async function search(savedFailed: boolean, manual: boolean): Promise<LanSearchOutcome> {
   await loadLanKey();
-  const first = plan();
+  const first = plan(manual);
   if (!first) return NOT_WANTED;
   const { ctx } = first;
   const epoch = getSearchEpoch();
@@ -110,7 +114,7 @@ async function search(savedFailed: boolean): Promise<LanSearchOutcome> {
     if (saved.reason !== 'unreachable' && saved.reason !== 'wrong-server') return NOT_WANTED;
   }
   // The network may have been told again meanwhile: ask the addresses of the network the phone is on now.
-  const now = plan();
+  const now = plan(manual);
   if (now?.ctx !== ctx) return CANCELLED;
   const controller = new AbortController();
   const appState = AppState.addEventListener('change', next => {
@@ -127,6 +131,8 @@ async function search(savedFailed: boolean): Promise<LanSearchOutcome> {
         const proof = await proveFoundLan(batch[index]);
         if (!proof.ok || !wanted()) continue;
         if (!(await recordFoundLanAddress(ctx.canonical, ctx.instanceId, batch[index]))) return CANCELLED;
+        // The proof is a check of the new address (design section 12, ruling 1): Help shows it as the last check.
+        for (const listener of [...foundListeners]) listener({ canonical: ctx.canonical, address: batch[index], ms: proof.ms });
         // The transport now holds the new address on the public path: it asks it again and switches (a local-only
         // facility is on it already).
         if (!ctx.localOnly) notePublicUnreachable();
@@ -140,13 +146,30 @@ async function search(savedFailed: boolean): Promise<LanSearchOutcome> {
   }
 }
 
+/** An address the search proved and saved: the facility, the address and how long its `hello` took. */
+export interface LanFound {
+  canonical: string;
+  address: string;
+  ms: number;
+}
+
+const foundListeners = new Set<(found: LanFound) => void>();
+
+/** Told each time the search proves and saves an address (src/config/lanCheck.ts keeps it as the last check). */
+export function subscribeLanFound(listener: (found: LanFound) => void): () => void {
+  foundListeners.add(listener);
+  return () => {
+    foundListeners.delete(listener);
+  };
+}
+
 /**
  * Searches now, sharing a search already under way. `savedFailed`: the caller has just found the saved address not
- * answering as this warehouse, so it is not asked again.
+ * answering as this warehouse, so it is not asked again. `manual`: "Check now", which searches on the LAN path too.
  */
-export function searchLanNow(savedFailed: boolean): Promise<LanSearchOutcome> {
+export function searchLanNow(savedFailed: boolean, manual = false): Promise<LanSearchOutcome> {
   if (state.running) return state.running;
-  const run = search(savedFailed)
+  const run = search(savedFailed, manual)
     .catch((): LanSearchOutcome => CANCELLED)
     .finally(() => {
       if (state.running === run) state.running = null;

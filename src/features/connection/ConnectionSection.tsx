@@ -13,6 +13,8 @@
  *    answering (a Check now or the last check), a sentence that the iPhone may be blocking the app and a button to its
  *    settings page, where Local Network is; coming back from there checks again. On Android, after "Not on the
  *    warehouse Wi-Fi" or "Not reachable", a sentence to stay connected to a Wi-Fi without internet.
+ *  - A check's result, its sentence and "Open iPhone settings" belong to the address checked: they go as soon as the
+ *    address in use changes; an address the phone found shows as "Last checked …: Reachable" (design section 12).
  *
  * Built from the style guide's grouped list (§14.12): `HelpSection`, cells on `surface.card`, `StatusTag` for
  * every status (§3.5), `ui/Input` and `ui/Button`. A label with its value reads as one element (§11.3).
@@ -27,6 +29,7 @@ import { HelpSection } from '@/components/HelpSection';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { useLanStatus } from '@/hooks/useLanStatus';
 import { getActiveOperatorServer, setTypedLanAddress } from '@/config/operatorServer';
+import { getLanStatus } from '@/config/lanTransport';
 import { LAN_ADDRESS_EXAMPLE } from '@/config/lanAddress';
 import {
   checkLanNow,
@@ -133,11 +136,12 @@ export function ConnectionSection() {
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState<LanCheckAnswer | null>(null);
-  const [last, setLast] = useState<LanCheckRecord | null>(null);
+  // A check's answer with the address it asked: shown only while that address is the one in use (design section 12).
+  const [checked, setChecked] = useState<{ answer: LanCheckAnswer; address: string | null } | null>(null);
+  const [lastRead, setLastRead] = useState<LanCheckRecord | null>(null);
 
   const refreshLast = useCallback(() => {
-    void readLastLanCheck().then(setLast);
+    void readLastLanCheck().then(setLastRead);
   }, []);
   useEffect(() => {
     refreshLast();
@@ -146,6 +150,9 @@ export function ConnectionSection() {
   }, [refreshLast, lan.lan, saves]);
 
   const address = lan.lan;
+  // When the address changes (the search, the server or typing), the older result, its sentence and the settings button go.
+  const result = checked?.address === address ? checked.answer : null;
+  const last = lastRead?.address === address ? lastRead : null;
   const openEditor = () => {
     setDraft(address ?? '');
     setProblem(null);
@@ -164,7 +171,7 @@ export function ConnectionSection() {
     }
     setEditing(false);
     setProblem(null);
-    setResult(null);
+    setChecked(null);
     setSaves(count => count + 1);
     showToast(t('settings.connection.addressSaved'));
   };
@@ -172,15 +179,18 @@ export function ConnectionSection() {
     if (await setTypedLanAddress('')) {
       setEditing(false);
       setProblem(null);
-      setResult(null);
+      setChecked(null);
       setSaves(count => count + 1);
     }
   };
   const check = useCallback(async () => {
     setChecking(true);
-    setResult(null);
+    setChecked(null);
+    const asked = getLanStatus().lan;
     try {
-      setResult(await checkLanNow('manual'));
+      const answer = await checkLanNow('manual');
+      // A kept answer names its address (a found one included); the others are about the address asked.
+      setChecked({ answer, address: 'address' in answer ? answer.address : asked });
     } finally {
       setChecking(false);
     }

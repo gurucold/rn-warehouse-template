@@ -4,7 +4,9 @@
  *
  * - Opening (and the facility having the feature): open the copy, then sync.
  * - Foreground: sync. Background: the request in flight is dropped, a local write ends, nothing runs until active.
- * - Reconnecting: sync at once. Offline: no tick, and the copy is not current.
+ * - Reconnecting: sync at once. Offline: no tick, and the copy is not current. Online follows the warehouse network path
+ *   too (`isOfflineState`): the phone moving to it, which NetInfo does not tell, counts as reconnecting, so an update that
+ *   failed before the switch is tried again by itself (WH-700, design section 12).
  * - While mounted, the engine's interval (45 s after a full sync) and its waits after a failure run.
  * - The facility without the feature: no copy on the phone.
  * - The facility's settings not read yet: nothing is started and nothing erased (WH-355).
@@ -15,7 +17,7 @@ import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { getKnownCapabilitiesOf, subscribeFacilityCapabilities } from '@/config/facilityCapabilities';
 import { getActiveOperatorServer } from '@/config/operatorServer';
 import { getSessionCacheScope } from '@/utils/cacheManager';
-import { getLanStatus } from '@/config/lanTransport';
+import { getLanStatus, subscribeLanStatus, type ConnectionPath } from '@/config/lanTransport';
 import { getNetInfoGeneration, subscribeNetInfoGeneration } from '@/config/netInfoGeneration';
 import { isOfflineState } from '@/config/netOffline';
 import { FormDraftHost } from '@/features/unsent/FormDraftHost';
@@ -70,13 +72,32 @@ export function PhoneCopyLifecycle() {
       }
     };
 
-    const onNet = (state: NetInfoState | undefined) => {
-      const now = isOfflineState(state, getLanStatus());
-      const was = offline;
+    // NetInfo's last state, and the path at the last look: the warehouse network path changes without a NetInfo event.
+    let net: NetInfoState | undefined;
+    let lastPath: ConnectionPath = getLanStatus().path;
+    // Offline leaving aside the few seconds the LAN address is tried (`trying`): reconnecting is judged on this.
+    let reached: boolean | null = null;
+    const evaluate = () => {
+      const lan = getLanStatus();
+      const now = isOfflineState(net, lan);
       offline = now;
       setCopyOffline(now);
+      const wasCut = reached === false;
+      reached = !isOfflineState(net, { path: lan.path, failure: lan.failure });
+      const toLan = lan.path === 'lan' && lastPath !== 'lan';
+      lastPath = lan.path;
+      const reconnected = (wasCut && reached) || (toLan && !now);
       // The unsent work is sent on reconnecting whatever the facility's feature says (the engine hears the copy's offline flag).
-      if (live && enabled && foreground && was === true && !now) void syncNow('reconnect');
+      if (live && enabled && foreground && reconnected) void syncNow('reconnect');
+    };
+    const onNet = (state: NetInfoState | undefined) => {
+      net = state;
+      evaluate();
+    };
+    const onLanStatus = () => {
+      // Before NetInfo's first word the connection is not followed yet.
+      if (offline === null) lastPath = getLanStatus().path;
+      else evaluate();
     };
 
     const onAppState = (state: string) => {
@@ -107,6 +128,8 @@ export function PhoneCopyLifecycle() {
       stopNet?.();
       stopNet = null;
       offline = null;
+      reached = null;
+      net = undefined;
     }
     const stopGeneration = subscribeNetInfoGeneration(() => {
       if (stopNet && getNetInfoGeneration() !== generation) listenToNet();
@@ -115,6 +138,7 @@ export function PhoneCopyLifecycle() {
     startHeldPhotos();
     startPhotoReports();
     const appState = AppState.addEventListener('change', onAppState);
+    const stopLanStatus = subscribeLanStatus(onLanStatus);
     const stopCapabilities = subscribeFacilityCapabilities(() => void applyCapability());
     setCopyForeground(foreground);
     // The unsent work does not depend on the phone copy (WH-301): it is opened and sent for any signed-in warehouse session,
@@ -131,6 +155,7 @@ export function PhoneCopyLifecycle() {
       stopListening();
       stopGeneration();
       appState.remove();
+      stopLanStatus();
       stopMoneyRefresh();
       stopHeldPhotos();
       stopPhotoReports();

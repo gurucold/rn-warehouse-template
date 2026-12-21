@@ -18,7 +18,10 @@
  *    permission. The server's configuration is refreshed first, so a changed address is the one asked.
  *  - "Check now" also looks for the server on the phone's Wi-Fi when the saved address does not answer as this
  *    warehouse, by the same steps and conditions as the automatic search (src/config/lanSearch.ts; WH-700, spec step
- *    15). A found address is kept, and the result is about it.
+ *    15), on the LAN path too. A found address is kept, and the result is about it. An address the automatic search
+ *    found is kept as a reachable check of it (`found`), so Help does not show an older check of another address.
+ *  - Back in front, the transport asks the LAN address again when NetInfo last found the public one down
+ *    (`noteAppForeground`, lanTransport.ts): NetInfo does not say the same thing twice.
  *  - `refreshServerConfigIfDue` (WH-700, spec step 7): while the app is open on the public path with the internet
  *    working, the server's configuration is asked every `CONFIG_REFRESH_MS`, and again when the app comes back to the
  *    front after that long, so an address the server moved to is on the phone, and saved for the next outage, within
@@ -28,8 +31,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
 import ConfigService from '@/services/configService';
-import { getConnectionPath, getLanContext, lanUsableHere, probeLan, subscribeLanStatus } from './lanTransport';
-import { noteLanSearchAppState, searchLanNow, startLanSearch } from './lanSearch';
+import { getConnectionPath, getLanContext, lanUsableHere, noteAppForeground, probeLan, subscribeLanStatus } from './lanTransport';
+import { noteLanSearchAppState, searchLanNow, startLanSearch, subscribeLanFound } from './lanSearch';
 
 export type LanCheckOutcome = 'reachable' | 'unreachable' | 'refused' | 'wrong-server';
 
@@ -41,7 +44,8 @@ export interface LanCheckRecord {
   outcome: LanCheckOutcome;
   /** How long `hello` took, for a reachable address. */
   ms?: number;
-  trigger: 'daily' | 'manual';
+  /** `found`: the search proved and saved this address (WH-700, design section 12): that proof is a check. */
+  trigger: 'daily' | 'manual' | 'found';
 };
 
 /**
@@ -87,7 +91,7 @@ export async function readLastLanCheck(): Promise<LanCheckRecord | null> {
       record?.address !== context.lan ||
       !OUTCOMES.includes(record.outcome) ||
       !Number.isFinite(record.at) ||
-      (record.trigger !== 'daily' && record.trigger !== 'manual')
+      (record.trigger !== 'daily' && record.trigger !== 'manual' && record.trigger !== 'found')
     )
       return null;
     return record;
@@ -96,10 +100,21 @@ export async function readLastLanCheck(): Promise<LanCheckRecord | null> {
   }
 }
 
+/** Keeps a check of the facility's address in use (none when the facility or its address changed meanwhile) and tells Help. */
+async function keepRecord(canonical: string, record: LanCheckRecord): Promise<void> {
+  if (getLanContext()?.canonical !== canonical || getLanContext()?.lan !== record.address) return;
+  try {
+    await AsyncStorage.setItem(storageKey(canonical), JSON.stringify(record));
+  } catch {
+    // Showing the result matters more than keeping it.
+  }
+  for (const listener of [...listeners]) listener();
+}
+
 let checking: Promise<LanCheckAnswer> | null = null;
 
 /** Asks the LAN address now and keeps the answer. Several callers at once share one question. */
-export function checkLanNow(trigger: LanCheckRecord['trigger'] = 'manual'): Promise<LanCheckAnswer> {
+export function checkLanNow(trigger: 'daily' | 'manual' = 'manual'): Promise<LanCheckAnswer> {
   if (checking) return checking;
   checking = (async (): Promise<LanCheckAnswer> => {
     const context = getLanContext();
@@ -118,7 +133,7 @@ export function checkLanNow(trigger: LanCheckRecord['trigger'] = 'manual'): Prom
       outcome = probe.reason;
       // "Check now" runs the automatic steps: the server may have moved on this Wi-Fi (the button shows "Checking…" meanwhile).
       if (trigger === 'manual' && (outcome === 'unreachable' || outcome === 'wrong-server')) {
-        const search = await searchLanNow(true);
+        const search = await searchLanNow(true, true);
         if (search.found !== null) {
           outcome = 'reachable';
           address = search.found;
@@ -133,14 +148,7 @@ export function checkLanNow(trigger: LanCheckRecord['trigger'] = 'manual'): Prom
       trigger,
     };
     // The facility selected may have changed while the question was out: that answer is about another server.
-    if (getLanContext()?.canonical === context.canonical && getLanContext()?.lan === address) {
-      try {
-        await AsyncStorage.setItem(storageKey(context.canonical), JSON.stringify(record));
-      } catch {
-        // Showing the result matters more than keeping it.
-      }
-      for (const listener of [...listeners]) listener();
-    }
+    await keepRecord(context.canonical, record);
     return record;
   })().finally(() => {
     checking = null;
@@ -220,11 +228,17 @@ export function startDailyLanCheck(): () => void {
   const appState = AppState.addEventListener('change', state => {
     noteLanSearchAppState(state);
     if (state !== 'active') return;
+    // Back in front with the internet gone: the LAN address is asked again without a tap (WH-700, criterion 17).
+    noteAppForeground();
     refresh();
     look();
   });
   // The search for a moved server during an outage (src/config/lanSearch.ts) runs as long as these checks do.
   const stopSearch = startLanSearch();
+  // An address the search found was proved a moment ago: Help shows it as checked and reachable (design section 12).
+  const stopFound = subscribeLanFound(found => {
+    void keepRecord(found.canonical, { at: Date.now(), address: found.address, outcome: 'reachable', ms: found.ms, trigger: 'found' });
+  });
   // An address that arrives after the start (the first sign-in on this phone) is looked at too.
   let known = getLanContext()?.lan ?? null;
   const status = subscribeLanStatus(() => {
@@ -239,6 +253,7 @@ export function startDailyLanCheck(): () => void {
     appState.remove();
     status();
     stopSearch();
+    stopFound();
     running = undefined;
   };
   running = stop;

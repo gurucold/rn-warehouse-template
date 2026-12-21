@@ -223,6 +223,8 @@ let trying = false;
 let tryTimer: ReturnType<typeof setTimeout> | undefined;
 /** The wait was given for this stretch without the public address: one per stretch, so the bar does follow. */
 let graceSpent = false;
+/** NetInfo's last word was that the public address does not answer (it tells only a change, never the same word again). */
+let publicDownSeen = false;
 /**
  * Bumped whenever what a search on the warehouse Wi-Fi was started for stops holding (src/config/lanSearch.ts): a new
  * network or facility, the public address answering again, or the phone working over the LAN path.
@@ -405,6 +407,7 @@ export function resetLanTransport(): void {
   netInfoCheckSkipped = false;
   resetPath();
   returning = false;
+  publicDownSeen = false;
   answerChanged = false;
   clockOffsetSec = null;
   clockOffsetAt = 0;
@@ -901,6 +904,7 @@ async function returnToPublicIfDue(): Promise<void> {
  * (a single lost probe must not move the phone), then the LAN address, and uses it when it answers.
  */
 export function notePublicUnreachable(): void {
+  publicDownSeen = true;
   if (!context?.lan || path !== 'public') return;
   const run = failOver('public', 'netinfo', false);
   // Design §8: with a LAN address usable here, the offline bar waits until it was tried, `LAN_TRY_GRACE_MS` at most.
@@ -919,9 +923,24 @@ export function notePublicUnreachable(): void {
 
 /** NetInfo found the public address answering again: the next stretch without it may wait for the LAN address again. */
 export function notePublicReachable(): void {
+  publicDownSeen = false;
   searchEpoch += 1;
   graceSpent = false;
   setTrying(false);
+}
+
+/**
+ * The app came back to the front (src/config/lanCheck.ts). NetInfo tells only a change, so when its last word was that the
+ * public address does not answer, nothing asks again by itself: a LAN probe that failed while the app was away (Android may
+ * freeze a background app with the question out) left the phone on the public path behind the offline bar until a tap
+ * (WH-700, criterion 17). It is asked again now, as at the start of an outage: the failure from the background does not
+ * hold it back, and the offline bar waits for it (`LAN_TRY_GRACE_MS`).
+ */
+export function noteAppForeground(): void {
+  if (!publicDownSeen || path !== 'public' || !context?.lan || context.localOnly) return;
+  lastProbeFailureAt.lan = 0;
+  graceSpent = false;
+  notePublicUnreachable();
 }
 
 function endUpload(): void {
