@@ -39,7 +39,7 @@ export function grnPhotosOf(request: CreateGRNPayload): SavePhoto[] {
 
 export async function runQueuedGrnSave(
   request: CreateGRNPayload,
-  context: { ratesNotOnPhone: boolean; numberTyped: boolean },
+  context: { ratesNotOnPhone: boolean },
   replay: (payload: CreateGRNPayload) => ReturnType<typeof createGRN>
 ): Promise<QueuedGrnOutcome> {
   const numberMode = getFormNumberMode('grn');
@@ -47,7 +47,6 @@ export async function runQueuedGrnSave(
   const typedNumber = request.header.gr_no ?? '';
   const answer = await saveNewGrn(request, {
     numberMode,
-    ...(context.numberTyped || typedNumber === '' ? {} : { suggestedNumber: typedNumber }),
     photos: grnPhotosOf(request),
     ratesNotOnPhone: context.ratesNotOnPhone,
     ...(request.warnDuplicate === undefined ? {} : { warnDuplicate: request.warnDuplicate }),

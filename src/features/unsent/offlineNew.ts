@@ -17,7 +17,8 @@ import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { t, formatIdentifier } from '@/i18n';
 import type { NewGrnBody, SaveGrnArgs } from './newGrnKind';
 import { refusalCodeOf } from './newRecordAnswer';
-import { grnRule, refreshNumbering, serverIssues } from './numberingCache';
+import { grnRule, refreshNumbering } from './numberingCache';
+import { noteSavedGrnNumber } from './savedNumbers';
 import { sendNow } from './sendEngine';
 import { getSendKind } from './sendKinds';
 import { enqueueAll, returnToForm, type EnqueueAllInput } from './unsentQueue';
@@ -30,7 +31,8 @@ export { SAVE_WAIT_MS };
 
 /**
  * `noSettings` (WH-693, Design 8 Q12): the queue would be used but the phone holds no GRN rule, so no number can be made and
- * step 1 does not go on. Only with `clashDraftsOn()`; never kept with an unfinished form.
+ * step 1 does not go on. `pending` ("Given when sent") is only an unsent GRN queued by an earlier version without a number
+ * (`editUnsentGrn`); a new form never has it.
  */
 export type NumberMode = 'online' | 'pending' | 'typed' | 'noSettings';
 type DocType = 'grn';
@@ -43,8 +45,6 @@ export interface SavePhoto {
 
 export interface NewRecordForm {
   numberMode: NumberMode;
-  /** The number the form was given online; one the person did not change is issued at send instead. */
-  suggestedNumber?: string;
   photos?: SavePhoto[];
   /** The Review step shows the rates footnote (PQ1): the GRN goes by the queue and carries no `p_rates`. */
   ratesNotOnPhone?: boolean;
@@ -66,14 +66,9 @@ export function offlineNewOn(): boolean {
 }
 
 /**
- * True when a queued new GRN keeps the number shown at Save (WH-693): offline new records on and a backend with the clash
- * notice. Off (an older backend, offline work off): every path is WH-161's, "Given when sent" included.
+ * The number mode of a form that saves by the queue (WH-693): a number from the phone's rule, never `pending`. Every backend
+ * the app works with has the clash notice (migration 287 is the floor, `MIN_BACKEND_MIGRATION`).
  */
-export function clashDraftsOn(): boolean {
-  return offlineNewOn() && backendHasFeature('grnClashDrafts');
-}
-
-/** The number mode of a form that saves by the queue while `clashDraftsOn()`: a number from the rule, never `pending`. */
 export function queuedNumberMode(): NumberMode {
   return grnRule() === null ? 'noSettings' : 'typed';
 }
@@ -84,39 +79,22 @@ export function hasOwnUnsentRecord(): boolean {
 }
 
 /** The number box's mode, decided once when a form opens (4). `online` is today's fetch and box. */
-export function numberMode(type: DocType): NumberMode {
+export function numberMode(): NumberMode {
   if (!offlineNewOn()) return 'online';
   if (!isCopyOffline() && !hasOwnUnsentRecord()) return 'online';
-  if (clashDraftsOn()) return queuedNumberMode();
-  const issues = serverIssues(type);
-  if (issues === null) return 'online';
-  return issues ? 'pending' : 'typed';
+  return queuedNumberMode();
 }
 
 /** `numberMode`, after the numbering row is read from the copy (the form asks this when it opens). */
-export async function openNumberMode(type: DocType): Promise<NumberMode> {
+export async function openNumberMode(): Promise<NumberMode> {
   await refreshNumbering();
-  return numberMode(type);
+  return numberMode();
 }
 
 /** True when this Save goes by the queue and not by today's direct save (3). */
 export function savesByQueue(form: Pick<NewRecordForm, 'numberMode' | 'ratesNotOnPhone'>): boolean {
   if (!offlineNewOn()) return false;
-  return isCopyOffline() || hasOwnUnsentRecord() || form.numberMode === 'pending' || form.ratesNotOnPhone === true;
-}
-
-/**
- * The number and the issue flag a queued body carries (4 and 17.1). With `clashDraftsOn()` the number shown at Save (WH-693
- * spec step 4): the server never gives a queued GRN another one. A form still in `pending` (opened before the backend had the
- * feature) has no number to keep and stays issued at send.
- */
-function numberFor(type: DocType, typed: string, form: NewRecordForm): { number: string; issue: boolean } {
-  if (form.numberMode === 'pending') return { number: '', issue: true };
-  if (clashDraftsOn()) return { number: typed, issue: false };
-  if (form.numberMode === 'online' && form.suggestedNumber !== undefined && typed === form.suggestedNumber && serverIssues(type) === true) {
-    return { number: '', issue: true };
-  }
-  return { number: typed, issue: false };
+  return isCopyOffline() || hasOwnUnsentRecord() || form.ratesNotOnPhone === true;
 }
 
 /** Waits for the item to be sent or refused; `cancel` ends the wait early. Null when it ended with no outcome. */
@@ -206,9 +184,10 @@ export function saveNewGrn(payload: CreateGRNPayload, form: NewRecordForm): Prom
     await refreshNumbering();
     const withWarning = { ...payload, ...(form.warnDuplicate === undefined ? {} : { warnDuplicate: form.warnDuplicate }) };
     if (!savesByQueue(form)) return { path: 'direct', result: await createGRN(withWarning) };
-    const { number, issue } = numberFor('grn', payload.header.gr_no ?? '', form);
+    // The number shown at Save (WH-693 spec step 4): the server never gives a queued GRN another one.
+    const number = payload.header.gr_no ?? '';
     // No rates are sent when the footnote shows: the server checks them at send (P9).
-    const args: SaveGrnArgs = { ...buildSaveGrnArgs(form.ratesNotOnPhone ? { ...withWarning, rates: undefined } : withWarning, number), p_issue_number: issue, p_recorded_at: new Date().toISOString() };
+    const args: SaveGrnArgs = { ...buildSaveGrnArgs(form.ratesNotOnPhone ? { ...withWarning, rates: undefined } : withWarning, number), p_issue_number: false, p_recorded_at: new Date().toISOString() };
     const localId = Crypto.randomUUID();
     const lotLocalIds = args.p_items.map(() => Crypto.randomUUID());
     const body: NewGrnBody = {
@@ -220,7 +199,7 @@ export function saveNewGrn(payload: CreateGRNPayload, form: NewRecordForm): Prom
     };
     const customer = payload.header.customer_name;
     const count = form.photos?.length ?? 0;
-    return saveAndWait(
+    const answer = await saveAndWait(
       [
         {
           kind: 'newGrn',
@@ -234,5 +213,8 @@ export function saveNewGrn(payload: CreateGRNPayload, form: NewRecordForm): Prom
       'grn',
       localId
     );
+    // Kept on the phone or sent: the number counts for the next one made here at once (WH-693).
+    if (number && (answer.path === 'saved' || answer.path === 'sent')) await noteSavedGrnNumber(number);
+    return answer;
   });
 }

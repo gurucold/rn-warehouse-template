@@ -9,19 +9,22 @@ import { getUnsentOverlay } from '@/features/phone-copy/unsentOverlay';
 import { useCopyOffline } from '@/features/phone-copy/useCopyOffline';
 import { t } from '@/i18n';
 import { subscribeNumbering } from './numberingCache';
-import { clashDraftsOn, numberMode, openNumberMode, queuedNumberMode, type NumberMode } from './offlineNew';
+import { numberMode, openNumberMode, type NumberMode } from './offlineNew';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
 type DocType = 'grn';
 
 const modes: Record<DocType, NumberMode> = { grn: 'online' };
 const generation: Record<DocType, number> = { grn: 0 };
-// True when an unfinished form restored its saved mode (N5): a fresh open's decision does not overwrite it.
+// True when "Continue" on an unfinished form decided the mode (WH-693): a fresh open's decision does not overwrite it.
 const restoredForOpen: Record<DocType, boolean> = { grn: false };
+// How many times "Continue" decided a form's mode: a number asked for before it is out of date (useGRNForm).
+const resumes = { count: 0 };
 const listeners = new Set<() => void>();
 registerSessionScoped('form-number-mode', () => {
   modes.grn = 'online';
   restoredForOpen.grn = false;
+  resumes.count = 0;
   for (const listener of [...listeners]) listener();
 });
 const subscribe = (listener: () => void): (() => void) => {
@@ -30,10 +33,6 @@ const subscribe = (listener: () => void): (() => void) => {
     listeners.delete(listener);
   };
 };
-
-/** A mode an unfinished form may keep (`noSettings` is decided again when the form opens). */
-export const isNumberMode = (value: unknown): value is NumberMode =>
-  value === 'online' || value === 'pending' || value === 'typed';
 
 export const getFormNumberMode = (type: DocType): NumberMode => modes[type];
 
@@ -52,20 +51,31 @@ export function setFormNumberMode(type: DocType, mode: NumberMode): void {
   applyMode(type, mode);
 }
 
+/** Goes up each time "Continue" on an unfinished form starts deciding its mode. */
+export const formResumeCount = (): number => resumes.count;
+
 /**
- * Restores the number mode saved with an unfinished form (WH-161, N5). With `clashDraftsOn()` a form saved as "Given when
- * sent" takes a number from the rule instead (WH-693: never `pending`).
+ * "Continue" on an unfinished form, called right after the form's state is put back (WH-693 rules 2 and 5): the mode is
+ * decided again from the connection and unsent work now, never taken from what was saved, "Given when sent" included. The
+ * listeners are told even when the mode is the same: the GRN form then puts a number in an empty box, or the next free one
+ * in place of an untouched suggestion that was used meanwhile (useGRNForm). Nothing changes when the form closed meanwhile.
  */
-export function restoreFormNumberMode(type: DocType, mode: NumberMode): void {
+export async function resumeFormNumberMode(type: DocType): Promise<void> {
   restoredForOpen[type] = true;
-  applyMode(type, mode === 'pending' && clashDraftsOn() ? queuedNumberMode() : mode);
+  resumes.count += 1;
+  const resume = resumes.count;
+  const mode = await openNumberMode();
+  if (!restoredForOpen[type] || resumes.count !== resume) return;
+  generation[type] += 1;
+  modes[type] = mode;
+  for (const listener of [...listeners]) listener();
 }
 
 // The GRN rule reached the phone while a form showed "No number yet" (WH-693, Design 8 Q12): the form's mode is decided again.
 // Some tests mock the numbering cache without the subscription.
 if (typeof subscribeNumbering === 'function') subscribeNumbering(() => {
   if (modes.grn !== 'noSettings') return;
-  const next = numberMode('grn');
+  const next = numberMode();
   if (next !== 'noSettings') applyMode('grn', next);
 });
 
@@ -78,7 +88,7 @@ export function clearRestoredFormNumberMode(type: DocType): void {
 export async function decideFormNumberMode(type: DocType): Promise<NumberMode> {
   if (restoredForOpen[type]) return modes[type];
   const gen = generation[type];
-  const mode = await openNumberMode(type);
+  const mode = await openNumberMode();
   if (restoredForOpen[type] || generation[type] !== gen) return modes[type];
   applyMode(type, mode);
   return mode;
@@ -90,25 +100,28 @@ export function useFormNumberMode(type: DocType): NumberMode {
 }
 
 /**
- * The helper line under the number box for the mode (Design 10.1, 10.8): null in `online` mode. With `clashDraftsOn()` the
- * typed mode's line is `numberCheckedHelp` (WH-693 Design 2.1, the dialog's note per section 8); `noSettings` has none (the
- * step's strip says it).
+ * The helper line under the number box for the mode (Design 10.1, 10.8): null in `online` mode. The typed mode's line is
+ * `numberCheckedHelp` (WH-693 Design 2.1, the dialog's note per section 8); `noSettings` has none (the step's strip says it);
+ * `pending` is only an unsent GRN queued without a number by an earlier version.
  */
 export function useNumberModeHelp(type: DocType): string | null {
   const mode = useFormNumberMode(type);
   const offline = useCopyOffline();
-  if (mode === 'typed') return t(clashDraftsOn() ? 'offline.offlineNew.numberCheckedHelp' : 'offline.offlineNew.typedNumberHelp');
+  if (mode === 'typed') return t('offline.offlineNew.numberCheckedHelp');
   if (mode !== 'pending') return null;
   return t(offline ? 'offline.offlineNew.numberPendingHelpGrn' : 'offline.offlineNew.numberPendingQueuedGrn');
 }
 
 /**
  * Whether a number the person typed is already used, on the phone only (Product PQ4): in the copy, or in one of this person's own
- * new documents not sent yet. Passing promises nothing: the server decides at send.
+ * new documents not sent yet. `ownId` is the GRN being edited (an unsent or held one): its own number is not "used" (WH-693
+ * finding 12). Passing promises nothing: the server decides at send.
  */
-export async function typedNumberUsed(type: DocType, number: string): Promise<boolean> {
-  const own = getUnsentOverlay().newDocuments(type).some(doc => doc.number === number);
+export async function typedNumberUsed(type: DocType, number: string, ownId: string | null = null): Promise<boolean> {
+  const own = getUnsentOverlay().newDocuments(type).some(doc => doc.number === number && (ownId === null || doc.localId !== ownId));
   if (own) return true;
-  const found = await readCopyOnly(q => q.get<{ id: string }>('SELECT id FROM goodsreceived WHERE gr_no = ? AND deleted_at IS NULL', [number]));
+  const found = await readCopyOnly(q =>
+    q.get<{ id: string }>('SELECT id FROM goodsreceived WHERE gr_no = ? AND deleted_at IS NULL AND id IS NOT ?', [number, ownId])
+  );
   return found.kind === 'answer' && found.answer.value !== null;
 }

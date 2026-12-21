@@ -152,7 +152,7 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
         let taken: string | null = null;
         if (getFormNumberMode('grn') !== 'online') {
           // No connection, or older entries still unsent: the phone's copy answers.
-          if (await typedNumberUsed('grn', number)) taken = tr('grn.form.numberTaken', { number: formatIdentifier(number) });
+          if (await typedNumberUsed('grn', number, isCreateMode ? null : (id ?? null))) taken = tr('grn.form.numberTaken', { number: formatIdentifier(number) });
         } else {
           const result = await checkGrnExists(number);
           const state = documentNumberState({ exists: result.exists, id: result.grnId, error: result.error }, isCreateMode ? null : (id ?? null));

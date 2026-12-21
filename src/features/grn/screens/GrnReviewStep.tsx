@@ -147,7 +147,6 @@ import { diffGrnEdit, isGrnEditBody } from '@/features/grn/offline-edit/grnEditC
 import { saveEditedUnsentGrn, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { getFormNumberMode } from '@/features/unsent/formNumberMode';
 import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
-import { clashDraftsOn } from '@/features/unsent/offlineNew';
 import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
 import { keepFailedPhotos } from '@/features/unsent/keepFailedPhotos';
@@ -290,7 +289,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
   const [showSuccessDialog, setShowSuccessDialog] = useState(false);
   const [successDialogData, setSuccessDialogData] = useState<DocumentData | null>(null);
   // A new GRN kept on the phone and not sent (WH-161): the dialog that says so.
-  const [offlineSaved, setOfflineSaved] = useState<{ localId: string; customer: string; number: string | undefined; afterEarlierEntries: boolean; draftNote: boolean } | null>(null);
+  const [offlineSaved, setOfflineSaved] = useState<{ localId: string; customer: string; number: string | undefined; afterEarlierEntries: boolean } | null>(null);
   const [isShareLoading, setIsShareLoading] = useState(false);
   const [showImageOverlay, setShowImageOverlay] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
@@ -986,7 +985,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       };
 
       // On the queue (offline, an older entry unsent, or no rates on the phone): the same Save, kept on the phone (WH-161).
-      const queued = await runQueuedGrnSave(request, { ratesNotOnPhone: ratesOffline, numberTyped: grNoTyped }, createGRN);
+      const queued = await runQueuedGrnSave(request, { ratesNotOnPhone: ratesOffline }, createGRN);
       if (formLeft()) return;
       if (queued.kind === 'alert') {
         void triggerError();
@@ -997,7 +996,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
         createdRef.current = true;
         void triggerSuccess();
         resetFormState();
-        setOfflineSaved({ localId: queued.localId, customer: header.customer_name || tr('common.unknown'), number: queued.number, afterEarlierEntries: queued.afterEarlierEntries, draftNote: clashDraftsOn() });
+        setOfflineSaved({ localId: queued.localId, customer: header.customer_name || tr('common.unknown'), number: queued.number, afterEarlierEntries: queued.afterEarlierEntries });
         return;
       }
 
@@ -1955,7 +1954,6 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
         customer={offlineSaved?.customer ?? ''}
         number={offlineSaved?.number}
         afterEarlierEntries={offlineSaved?.afterEarlierEntries ?? false}
-        draftNote={offlineSaved?.draftNote ?? false}
         onView={() => {
           const localId = offlineSaved?.localId;
           setOfflineSaved(null);

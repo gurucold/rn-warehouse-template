@@ -36,7 +36,7 @@
  *
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { router } from 'expo-router';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
@@ -53,7 +53,6 @@ import {
   clearValidationError,
   setCurrentStep,
   setTempGrnId,
-  setIsSaving,
   resetForm,
   addHeaderImage,
   removeHeaderImage,
@@ -70,17 +69,17 @@ import {
   setTakenNumberError,
   setGrNoTyped,
   markDateChosen,
-  GRNHeaderData,
-  GRNItemData,
-  GRNImageData,
+  type GRNHeaderData,
+  type GRNItemData,
+  type GRNImageData,
 } from '@/store/slices/grnFormSlice';
 import { checkGrnForm } from '@/features/grn/utils/checkGrnForm';
-import { decideFormNumberMode, getFormNumberMode, setFormNumberMode, subscribeFormNumberMode, typedNumberUsed } from '@/features/unsent/formNumberMode';
+import { decideFormNumberMode, formResumeCount, getFormNumberMode, setFormNumberMode, subscribeFormNumberMode, typedNumberUsed } from '@/features/unsent/formNumberMode';
 import { getNextGRNNumber, checkGrnExists } from '@/features/grn/services/grnFormService';
 import { generateTempGRNId } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
 
-import { clashDraftsOn, offlineNewOn, queuedNumberMode } from '@/features/unsent/offlineNew';
+import { offlineNewOn, queuedNumberMode } from '@/features/unsent/offlineNew';
 import { nextGrnNumber, nextGrnNumberForNewDate } from '@/features/unsent/nextNumber';
 import { serverIssues } from '@/features/unsent/numberingCache';
 import { showAlert } from '@/utils/alert';
@@ -88,6 +87,7 @@ import { getAppErrorCode } from '@/utils/appError';
 import { toCalendarDay, formatDate } from '@/utils/formatters';
 import { t, formatIdentifier } from '@/i18n';
 import { documentNumberState } from '@/utils/documentNumberCheck';
+import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 /** Plain-language list of validation messages for an alert (never raw field keys). */
 function describeValidationErrors(errors: Record<string, string>): string {
   const messages = Array.from(new Set(Object.values(errors).filter(Boolean)));
@@ -97,7 +97,7 @@ function describeValidationErrors(errors: Record<string, string>): string {
 
 const log = createLogger('useGRNForm');
 
-/** How long the form waits for the first number before it gives it at send (WH-454; the wait section P5 uses). */
+/** How long the form waits for the server's first number before it makes one on the phone (WH-454; the wait section P5 uses). */
 const NUMBER_WAIT_MS = 8000;
 const NUMBER_WAITED = Symbol('number-wait-over');
 
@@ -109,19 +109,25 @@ const isUnreachable = (error: unknown): boolean => {
 };
 
 /**
- * Offline new records on and the server issuing the numbers: the open form's box becomes "Given when sent" and the GRN
- * saves by the unsent queue (WH-454). With `clashDraftsOn()` the box takes the next number made on the phone instead, or
- * "No number yet" when the phone holds no rule (WH-693). False (nothing changed) when this does not hold, so the caller keeps
- * today's alert.
+ * Offline new records on and the server issuing the numbers, and the server's first number did not come: the open form takes
+ * the next number made on the phone, or "No number yet" when the phone holds no rule, and the GRN saves by the unsent queue
+ * (WH-454, WH-693). False (nothing changed) when this does not hold, so the caller keeps today's alert.
  */
-function giveNumberAtSend(): boolean {
+function numberFromPhoneInstead(): boolean {
   if (!offlineNewOn() || serverIssues('grn') !== true) return false;
-  setFormNumberMode('grn', clashDraftsOn() ? queuedNumberMode() : 'pending');
+  setFormNumberMode('grn', queuedNumberMode());
   return true;
 }
 
-// The form session whose number was put in by the mode change below (WH-693): one fill per form, whichever step's hook sees it.
-const numberFill = { session: -1 };
+// The fill of the number box that runs now, per form session, "Continue" and source (WH-693): the three steps' hooks share it.
+const numberFills = new Map<string, Promise<void>>();
+// The last "Continue" whose number was looked at: one step's hook does it.
+const resumeSeen = { count: 0 };
+// A new session starts with none running; `formNumberMode` counts its "Continue"s from 0 again at the same time.
+registerSessionScoped('grn-form-number-fills', () => {
+  numberFills.clear();
+  resumeSeen.count = 0;
+});
 
 /**
  * The form is being reset or discarded: the photo files the app wrote for it
@@ -244,14 +250,39 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     };
   }, []);
 
-  // The 8 s wait for the first number (WH-454): cleared when the request ends and when the form goes away.
-  const numberWaitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The 8 s waits for the server's first number (WH-454): each ends when its request ends, and all when the form goes away
+  // (an answer then changes nothing: `mounted`).
+  const mounted = useRef(true);
+  const numberWaits = useRef(new Set<() => void>());
   useEffect(() => {
+    mounted.current = true;
+    const waits = numberWaits.current;
     return () => {
-      if (numberWaitTimer.current !== null) clearTimeout(numberWaitTimer.current);
-      numberWaitTimer.current = null;
+      mounted.current = false;
+      for (const end of [...waits]) end();
     };
   }, []);
+
+  // The fills of this hook that still count: the box says "Getting number" while one runs, so the number dialog does not
+  // open before the number is there (WH-693 finding 10). One of an earlier form or before a "Continue" does not count.
+  const fillsRunning = useRef(new Set<{ session: number; resume: number }>());
+  const showGenerating = useCallback(() => {
+    if (!mounted.current) return;
+    const session = currentGrnFormSession();
+    const resume = formResumeCount();
+    setIsGeneratingNumber([...fillsRunning.current].some(fill => fill.session === session && fill.resume === resume));
+  }, []);
+  const whileGenerating = useCallback(async (work: () => Promise<void>) => {
+    const fill = { session: currentGrnFormSession(), resume: formResumeCount() };
+    fillsRunning.current.add(fill);
+    showGenerating();
+    try {
+      await work();
+    } finally {
+      fillsRunning.current.delete(fill);
+      showGenerating();
+    }
+  }, [showGenerating]);
 
   // The form's photos as last rendered, for the reset paths below (a ref, so
   // resetFormState keeps its identity while the form changes).
@@ -271,43 +302,143 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
   // that starts with a number holds one for its date. A request that fails leaves it, so the next date change asks again.
   const numberYear = useRef<string | null>(isCreateMode && header.gr_no && header.date ? calculateFinancialYear(header.date) : null);
 
-  // Whether the number was typed by the person, as the last render saw it.
+  // Whether the number was typed by the person, and the number and date in the box, as the last render saw them.
   const grNoTyped = useAppSelector(selectGRNGrNoTyped);
   const grNoTypedRef = useRef(grNoTyped);
-  grNoTypedRef.current = grNoTyped;
+  const boxRef = useRef({ number: header.gr_no, date: header.date });
+  useLayoutEffect(() => {
+    grNoTypedRef.current = grNoTyped;
+    boxRef.current = { number: header.gr_no, date: header.date };
+  }, [grNoTyped, header.gr_no, header.date]);
 
   /**
-   * Puts the next number in an empty box when the form's mode changed to one that has a number (WH-693): from the phone's
-   * rule (`typed`), or from the server when the rule arrived with a connection (`online` after "No number yet"). A number the
-   * person typed, or one already in the box, is never replaced.
+   * The server's first number for the box, with the 8 s rule (WH-454): '' when it offers none (the person types it), null when
+   * the form took a number made on the phone instead, or the answer no longer counts (`counts`).
    */
-  const fillNumber = useCallback(async (fromServer: boolean) => {
-    const session = currentGrnFormSession();
-    if (numberFill.session === session || formPhotosRef.current.header.gr_no || grNoTypedRef.current) return;
-    numberFill.session = session;
-    const request = ++dateNumberRequest.current;
-    const answered: { offer: NumberOffer | null } = { offer: null };
+  const serverNumber = useCallback(async (date: string | null | undefined, answered: { offer: NumberOffer | null }, counts: () => boolean): Promise<string | null> => {
+    const numberRequest = getNextGRNNumber(date, offer => { answered.offer = offer; });
+    let endWait = (): void => undefined;
     try {
-      const date = formPhotosRef.current.header.date;
-      let number: string | null;
-      if (fromServer) {
-        number = await getNextGRNNumber(date, offer => { answered.offer = offer; });
-      } else {
-        const next = await nextGrnNumber(date);
-        if (next) answered.offer = { hint: next.hint, reason: next.reason };
-        number = next?.number ?? null;
+      // The 8 s rule applies only when the box could take a number made on the phone; otherwise the request is awaited as before.
+      let got: string | typeof NUMBER_WAITED = await (offlineNewOn() && serverIssues('grn') === true
+        ? Promise.race([
+            numberRequest,
+            new Promise<typeof NUMBER_WAITED>(resolve => {
+              const timer = setTimeout(() => resolve(NUMBER_WAITED), NUMBER_WAIT_MS);
+              endWait = () => {
+                clearTimeout(timer);
+                numberWaits.current.delete(endWait);
+                resolve(NUMBER_WAITED);
+              };
+              numberWaits.current.add(endWait);
+            }),
+          ])
+        : numberRequest);
+      if (got === NUMBER_WAITED) {
+        // The request is abandoned when the box changed meanwhile (a number put back by "Continue" or typed, the form left,
+        // WH-693 finding 5) or the form takes the phone's number: its late answer is dropped and a late failure is not an
+        // unhandled rejection.
+        if (!counts() || getFormNumberMode('grn') !== 'online' || numberFromPhoneInstead()) {
+          numberRequest.catch(() => undefined);
+          return null;
+        }
+        // The box cannot change (state moved meanwhile): wait for the request as today.
+        got = await numberRequest;
       }
-      if (currentGrnFormSession() !== session || request <= appliedRequest.current || formPhotosRef.current.header.gr_no || grNoTypedRef.current) return;
-      if (answered.offer) setNumberOffer(answered.offer);
-      if (date) numberYear.current = calculateFinancialYear(date);
-      if (number) {
+      return got;
+    } catch (error) {
+      log.error('Could not get the GRN number', loggableError(error));
+      // A form that already left the online mode (an answer that came late, a "Continue") shows no alert. A connection
+      // failure is told from the server's refusal by the class the service keeps (isUnreachable).
+      if (counts() && getFormNumberMode('grn') === 'online' && !(isUnreachable(error) && numberFromPhoneInstead())) {
+        showAlert(t('errors.grn.form.numberFailedTitle'), t('common.checkConnection'));
+      }
+      return null;
+    } finally {
+      endWait();
+    }
+  }, []);
+
+  /**
+   * Puts the next number in the box (WH-693): from the server (`online`), or from the phone's rule (`typed`). `replacing` is
+   * the number the box holds and that may be replaced: '' for an empty box, or an untouched suggestion that was used
+   * meanwhile. A number the person typed, or one put in meanwhile, is never replaced (findings 4 and 5), and an answer
+   * asked for before a "Continue" or for an earlier form changes nothing.
+   */
+  const fillNumber = useCallback((fromServer: boolean, replacing = ''): Promise<void> => {
+    const session = currentGrnFormSession();
+    const resume = formResumeCount();
+    const key = `${session}:${resume}:${fromServer ? 'server' : 'phone'}`;
+    const running = numberFills.get(key);
+    if (running) return running;
+    if (grNoTypedRef.current || boxRef.current.number !== replacing) return Promise.resolve();
+    const request = ++dateNumberRequest.current;
+    const counts = () =>
+      mounted.current &&
+      currentGrnFormSession() === session &&
+      formResumeCount() === resume &&
+      request > appliedRequest.current &&
+      request > supersededUpTo.current &&
+      !grNoTypedRef.current &&
+      boxRef.current.number === replacing;
+    const fill = whileGenerating(async () => {
+      const date = boxRef.current.date;
+      const answered: { offer: NumberOffer | null } = { offer: null };
+      let number: string | null;
+      try {
+        if (fromServer) {
+          number = await serverNumber(date, answered, counts);
+        } else {
+          const next = await nextGrnNumber(date);
+          if (next) answered.offer = { hint: next.hint, reason: next.reason };
+          number = next ? (next.number ?? '') : null;
+        }
+      } catch (error) {
+        log.error('Could not make the GRN number', loggableError(error));
+        return;
+      }
+      if (number === null || !counts() || getFormNumberMode('grn') !== (fromServer ? 'online' : 'typed')) return;
+      setNumberOffer(answered.offer);
+      numberYear.current = date ? calculateFinancialYear(date) : null;
+      // '' is no suggestion (free text, a full series): the box is emptied for the person to type.
+      if (number || replacing) {
         dispatch(updateHeader({ gr_no: number }));
         appliedRequest.current = request;
       }
-    } catch (error) {
-      log.error('Could not make the GRN number', loggableError(error));
+    }).finally(() => numberFills.delete(key));
+    numberFills.set(key, fill);
+    return fill;
+  }, [dispatch, serverNumber, whileGenerating]);
+
+  /**
+   * After "Continue" (WH-693 rules 2 and 3, findings 1, 2, 6 and 8): the mode was decided again. A number the person typed is
+   * kept. An empty box gets the next number, from the server when connected, from the phone when not. An untouched
+   * suggestion is kept unless it was used meanwhile; it then gets the next free one.
+   */
+  const checkResumedNumber = useCallback(async () => {
+    const session = currentGrnFormSession();
+    const resume = formResumeCount();
+    const mode = getFormNumberMode('grn');
+    const { number, date } = boxRef.current;
+    numberYear.current = number && date ? calculateFinancialYear(date) : null;
+    if (grNoTypedRef.current || (mode !== 'online' && mode !== 'typed')) return;
+    if (number) {
+      let used: boolean;
+      try {
+        if (mode === 'typed') {
+          used = await typedNumberUsed('grn', number);
+        } else {
+          const result = await checkGrnExists(number);
+          used = documentNumberState({ exists: result.exists, id: result.grnId, error: result.error }) === 'taken';
+        }
+      } catch (error) {
+        log.error('Could not check the GRN number of a continued form', loggableError(error));
+        return;
+      }
+      if (!used || currentGrnFormSession() !== session || formResumeCount() !== resume || getFormNumberMode('grn') !== mode) return;
     }
-  }, [dispatch]);
+    await fillNumber(mode === 'online', number);
+  }, [fillNumber]);
 
   useEffect(() => {
     if (!isCreateMode) return undefined;
@@ -316,11 +447,18 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
       const now = getFormNumberMode('grn');
       const was = before;
       before = now;
-      if (was === now || !clashDraftsOn()) return;
+      // A fill asked for before a "Continue" no longer shows "Getting number".
+      showGenerating();
+      if (resumeSeen.count !== formResumeCount()) {
+        resumeSeen.count = formResumeCount();
+        void checkResumedNumber();
+        return;
+      }
+      if (was === now) return;
       if (now === 'typed') void fillNumber(false);
       else if (now === 'online' && was === 'noSettings') void fillNumber(true);
     });
-  }, [isCreateMode, fillNumber]);
+  }, [isCreateMode, fillNumber, checkResumedNumber, showGenerating]);
 
   // Refs to prevent duplicate operations
   const hasInitialized = useRef(false);
@@ -335,88 +473,34 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
    * - Sets default supervisor
    */
   const initializeForm = useCallback(async () => {
-    console.log('[useGRNForm] initializeForm called:', {
+    log.debug('initializeForm called:', {
       isCreateMode,
       hasInitialized: hasInitialized.current,
       globalSessionId: currentGrnFormSession(),
     });
 
     if (!isCreateMode || hasInitialized.current) {
-      console.log('[useGRNForm] initializeForm skipped - not create mode or already initialized');
+      log.debug('initializeForm skipped - not create mode or already initialized');
       return;
     }
     hasInitialized.current = true;
 
     // Capture global session ID at start of operation
     const currentSessionId = currentGrnFormSession();
-    console.log('[useGRNForm] initializeForm started with session:', currentSessionId);
+    log.debug('initializeForm started with session:', currentSessionId);
 
-    // How the number box works for this form: today's fetch, or none when it is given at send (WH-161).
+    // How the number box works for this form: today's fetch, or a number made on the phone (WH-161, WH-693).
     const numberMode = await decideFormNumberMode('grn');
     if (currentGrnFormSession() !== currentSessionId) return;
 
-    // Generate GRN number
-    if (!header.gr_no && !hasGeneratedGRN.current && numberMode === 'online') {
+    // The first number: from the server, or made on the phone. Also when the mode was already `typed` before this form
+    // (no change for the listener to see, WH-693 finding 3). A form put back by "Continue" is looked at by its own check.
+    if (!header.gr_no && !hasGeneratedGRN.current && (numberMode === 'online' || numberMode === 'typed')) {
       hasGeneratedGRN.current = true;
-      setIsGeneratingNumber(true);
-      const request = ++dateNumberRequest.current;
-      const answered: { offer: NumberOffer | null } = { offer: null };
-      try {
-        // WH-454: with offline new records on and the server issuing the numbers, a number request that fails to
-        // reach the server or gets no answer within NUMBER_WAIT_MS turns the box into "Given when sent".
-        const numberRequest = getNextGRNNumber(header.date, offer => { answered.offer = offer; });
-        // The 8 s rule applies only when the box could become "Given when sent"; otherwise the request is awaited as before.
-        let grNumber: string | typeof NUMBER_WAITED = await (offlineNewOn() && serverIssues('grn') === true
-          ? Promise.race([
-              numberRequest,
-              new Promise<typeof NUMBER_WAITED>(resolve => {
-                numberWaitTimer.current = setTimeout(() => resolve(NUMBER_WAITED), NUMBER_WAIT_MS);
-              }),
-            ])
-          : numberRequest);
-        if (grNumber === NUMBER_WAITED) {
-          if (currentGrnFormSession() === currentSessionId && getFormNumberMode('grn') === 'online' && giveNumberAtSend()) {
-            // The request is abandoned: its late answer is dropped and a late failure is not an unhandled rejection.
-            numberRequest.catch(() => undefined);
-          } else {
-            // The box cannot change (state moved meanwhile): wait for the request as today.
-            grNumber = await numberRequest;
-          }
-        }
-        if (grNumber === NUMBER_WAITED) {
-          // Box now "Given when sent": nothing to put in it.
-        } else if (currentGrnFormSession() !== currentSessionId) {
-          // Check if session changed before updating state (prevents stale updates after navigation)
-          log.debug('GRN number generation cancelled: the form session changed', { from: currentSessionId, to: currentGrnFormSession() });
-          return;
-        } else if (request <= appliedRequest.current || request <= supersededUpTo.current || getFormNumberMode('grn') !== 'online') {
-          // A newer request put a number in the box meanwhile, or the date went back to the year of the number held,
-          // or a resumed draft put the form back in pending/typed mode (WH-161, N5).
-        } else {
-          setNumberOffer(answered.offer);
-          if (header.date) numberYear.current = calculateFinancialYear(header.date);
-          // '' is no suggestion (free text, a full series): the box stays empty for the person to type.
-          if (grNumber) {
-            dispatch(updateHeader({ gr_no: grNumber }));
-            appliedRequest.current = request;
-          }
-        }
-      } catch (error) {
-        console.error('[useGRNForm] Failed to generate GRN number:', error);
-        // A form that already left the online mode (an answer that came late, a resumed draft) shows no alert.
-        if (currentGrnFormSession() === currentSessionId && getFormNumberMode('grn') === 'online') {
-          // A connection failure is told from the server's refusal by the class the service keeps (isUnreachable).
-          if (!(isUnreachable(error) && giveNumberAtSend())) {
-            showAlert(t('errors.grn.form.numberFailedTitle'), t('common.checkConnection'));
-          }
-        }
-      } finally {
-        if (numberWaitTimer.current !== null) clearTimeout(numberWaitTimer.current);
-        numberWaitTimer.current = null;
-        setIsGeneratingNumber(false);
-      }
+      const fill = fillNumber(numberMode === 'online');
+      await whileGenerating(() => fill);
     } else {
-      setIsGeneratingNumber(false);
+      showGenerating();
     }
 
     // Check session again before continuing
@@ -440,7 +524,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
         supervisor_name: userProfile.name,
       }));
     }
-  }, [isCreateMode, header.gr_no, header.supervisor_id, grnId, tempGrnId, userProfile, dispatch]);
+  }, [isCreateMode, header.gr_no, header.supervisor_id, grnId, tempGrnId, userProfile, dispatch, fillNumber, whileGenerating, showGenerating]);
 
   // The screens read the local copy of the errors, so a changed field has to be cleared there too.
   const clearLocalErrors = useCallback((fields: string[]) => {
@@ -460,7 +544,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
    */
   const askNumberForDate = useCallback(async (newDate: unknown) => {
     // A number made on the phone (WH-693) follows the date the same way, from the phone's rule.
-    const onPhone = getFormNumberMode('grn') === 'typed' && clashDraftsOn();
+    const onPhone = getFormNumberMode('grn') === 'typed';
     if (!isCreateMode || typeof newDate !== 'string' || !newDate || grNoTypedRef.current || (getFormNumberMode('grn') !== 'online' && !onPhone)) return;
     const year = calculateFinancialYear(newDate);
     if (numberYear.current === year) {
@@ -470,12 +554,13 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     }
     const request = ++dateNumberRequest.current;
     const session = currentGrnFormSession();
+    const resume = formResumeCount();
     const answered: { offer: NumberOffer | null } = { offer: null };
     try {
       const number = onPhone
         ? await nextGrnNumberForNewDate(newDate, offer => { answered.offer = offer; })
         : await numberForNewDate('grn', newDate, offer => { answered.offer = offer; });
-      if (currentGrnFormSession() !== session || request <= appliedRequest.current || request <= supersededUpTo.current) return;
+      if (currentGrnFormSession() !== session || formResumeCount() !== resume || request <= appliedRequest.current || request <= supersededUpTo.current) return;
       if (answered.offer) setNumberOffer(answered.offer);
       if (grNoTypedRef.current) return;
       if (number === null) {
@@ -542,7 +627,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     clearLocalErrors(['gr_no']);
 
     // Start async operation
-    (async () => {
+    void (async () => {
       // Skip check if < 5 chars
       if (newGrNo.length < 5) {
         log.debug('Number check skipped: fewer than 5 characters');
@@ -558,7 +643,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
 
       // No connection, or older entries still unsent (WH-161): the phone's copy answers, and the server decides at send.
       if (getFormNumberMode('grn') !== 'online') {
-        if ((await typedNumberUsed('grn', newGrNo)) && !signal.aborted) {
+        if ((await typedNumberUsed('grn', newGrNo, mode === 'edit' ? (grnIdParam ?? null) : null)) && !signal.aborted) {
           const used = t('grn.form.numberTaken', { number: formatIdentifier(newGrNo) });
           dispatch(setTakenNumberError(used));
           setLocalValidationErrors((prev) => ({ ...prev, gr_no: used }));
@@ -584,7 +669,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
       log.debug('Number check result', { state });
       if (state !== 'taken') return;
 
-      const takenNumber = result.grNo || newGrNo;
+      const takenNumber = result.grNo ?? newGrNo;
       const message = result.customerName
         ? t('grn.form.numberTakenFor', { number: formatIdentifier(takenNumber), customer: result.customerName })
         : t('grn.form.numberTaken', { number: formatIdentifier(takenNumber) });
@@ -729,14 +814,14 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
    * because they are component-scoped - when we navigate, a new component with fresh refs is created.
    */
   const resetFormState = useCallback(() => {
-    console.log('[useGRNForm] resetFormState called');
+    log.debug('resetFormState called');
 
     // Cancel any pending GRN number change operation
     grNoChangeAbortRef.current?.abort();
 
     // Increment GLOBAL session ID to invalidate any pending async operations across all hook instances
     nextGrnFormSession();
-    console.log('[useGRNForm] Global session incremented to:', currentGrnFormSession());
+    log.debug('Global session incremented to:', currentGrnFormSession());
 
     setFormNumberMode('grn', 'online');
     setLocalValidationErrors({});
@@ -750,10 +835,10 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
   // We do NOT reset instance refs because that would trigger re-initialization race conditions.
   useEffect(() => {
     if (previousModeRef.current !== null && previousModeRef.current !== mode) {
-      console.log('[useGRNForm] Mode changed from', previousModeRef.current, 'to', mode, '- incrementing session');
+      log.debug('Mode changed from', previousModeRef.current, 'to', mode, '- incrementing session');
       // Increment session to invalidate any pending operations from the old mode
       nextGrnFormSession();
-      console.log('[useGRNForm] Global session incremented to:', currentGrnFormSession(), 'due to mode change');
+      log.debug('Global session incremented to:', currentGrnFormSession(), 'due to mode change');
       // DO NOT reset instance refs - let the new mode's useEffect handle initialization
     }
     previousModeRef.current = mode;
@@ -761,14 +846,14 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
 
   // Auto-initialize for create mode
   useEffect(() => {
-    console.log('[useGRNForm] Auto-init effect running:', {
+    log.debug('Auto-init effect running:', {
       isCreateMode,
       hasInitialized: hasInitialized.current,
     });
 
     if (isCreateMode && !hasInitialized.current) {
-      console.log('[useGRNForm] Auto-init calling initializeForm()');
-      initializeForm();
+      log.debug('Auto-init calling initializeForm()');
+      void initializeForm();
     }
   }, [isCreateMode, initializeForm]);
 

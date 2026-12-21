@@ -17,8 +17,6 @@ export interface OfflineSavedDialogProps {
   number?: string | undefined;
   /** True when the phone is reachable and older entries are still being sent (Design 10.8). */
   afterEarlierEntries: boolean;
-  /** The number is checked at send and a clash is kept as a draft (WH-693 Design 8): the message ends with `savedDraftNote`. */
-  draftNote?: boolean;
   onView: () => void;
   onCreateAnother: () => void;
 }
@@ -28,10 +26,11 @@ export function savedMessageKey(typed: boolean, afterEarlierEntries: boolean): T
   return `offline.offlineNew.savedGrn${typed ? 'Typed' : ''}${afterEarlierEntries ? 'Queued' : ''}` as TranslationKey;
 }
 
-export function OfflineSavedDialog({ isVisible, document, customer, number, afterEarlierEntries, draftNote = false, onView, onCreateAnother }: OfflineSavedDialogProps) {
+export function OfflineSavedDialog({ isVisible, document, customer, number, afterEarlierEntries, onView, onCreateAnother }: OfflineSavedDialogProps) {
   const typed = number !== undefined && number !== '';
   const saved = t(savedMessageKey(typed, afterEarlierEntries), { customer, ...(typed ? { number } : {}) });
-  const message = draftNote && typed ? `${saved} ${t('offline.offlineNew.savedDraftNote')}` : saved;
+  // The number is checked at send and a clash is kept as a draft (WH-693 Design 8).
+  const message = typed ? `${saved} ${t('offline.offlineNew.savedDraftNote')}` : saved;
   const title = t('offline.offlineNew.savedTitle');
   return (
     <Modal visible={isVisible} transparent animationType="fade" onRequestClose={onView}>

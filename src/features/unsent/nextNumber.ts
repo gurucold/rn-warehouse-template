@@ -1,13 +1,15 @@
 /**
  * The next GRN number made on the phone (WH-693, spec `grn-number-offline-clash-draft` step 2): the server's own suggestion
  * rule (`warehouse_security.document_number_suggestion` and `letter_series`, backend migration 127) applied to every GRN in the
- * phone copy, deleted ones included as on the server, plus this person's own unsent new GRNs. A suggestion reserves nothing:
+ * phone copy, deleted ones included as on the server, plus this person's own unsent new GRNs and the numbers this phone
+ * saved (`savedNumbers`). A suggestion reserves nothing:
  * the server checks the number again at send.
  */
 import { readCopyOnly } from '@/features/phone-copy/readRoute';
 import { getUnsentOverlay } from '@/features/phone-copy/unsentOverlay';
 import { indiaDay } from '@/utils/formatters';
 import { grnRule, type GrnNumberingRule } from './numberingCache';
+import { savedGrnNumbers } from './savedNumbers';
 
 export interface NextNumber {
   /** The next number; null when the rule offers none (see `reason`). */
@@ -170,7 +172,9 @@ export async function nextGrnNumber(date: string | null | undefined): Promise<Ne
     .newDocuments('grn')
     .map(doc => doc.number)
     .filter((number): number is string => typeof number === 'string' && number !== '');
-  return suggestGrnNumber(rule, day, withNumbers(rule, day, inCopy, own));
+  // A GRN saved on this phone counts at once, also before the copy has it (Design's ruling on the all-paths check).
+  const saved = await savedGrnNumbers();
+  return suggestGrnNumber(rule, day, withNumbers(rule, day, inCopy, [...own, ...saved]));
 }
 
 /**
