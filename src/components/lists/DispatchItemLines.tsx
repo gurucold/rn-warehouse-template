@@ -118,7 +118,7 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     justifyContent: 'center' as const,
   },
-  // "Total" and the number at the end of the row, so the number is under the quantities. At large text "Total" takes a
+  // The grey strip: "Total" and the number at the end of the row, so the number is under the quantities. At large text "Total" takes a
   // line of its own before the number is cut.
   total: {
     flexDirection: 'row' as const,
@@ -127,18 +127,19 @@ const makeStyles = (t: ThemeTokens) => ({
     alignItems: 'baseline' as const,
     columnGap: space.sm,
     paddingHorizontal: space.md,
-    paddingTop: space.xs,
-    paddingBottom: space.sm,
+    paddingVertical: space.sm,
+    backgroundColor: t.table.insetFill,
+  },
+  /** The total's number: a size above the lines' figures, tabular, on the strip (WH-679). */
+  totalNumber: {
+    ...typography.headline,
+    color: t.text.primary,
+    fontVariant: ['tabular-nums' as const],
   },
   /** A thin line between the items of one dispatch, from the start of the item column to the screen's edge. */
   itemDivider: {
     height: 1,
     backgroundColor: t.border.divider,
-  },
-  /** The line above "Total", over the same width. */
-  totalRule: {
-    height: 1,
-    backgroundColor: t.border.separator,
   },
   /** Why a search found the dispatch, when the word is in its vehicle number (WH-679): above its lines. */
   matched: {
@@ -382,7 +383,6 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
         <HighlightedText style={styles.matched} text={matchedVehicle} words={words} testID={`dispatch-item-lines-matched-${dispatchId}`} />
       ) : null}
       {lines}
-      {hasTotal(items) ? <View style={[styles.totalRule, { marginLeft: itemStart }]} /> : null}
       {hasTotal(items) ? (
         // One stop for a screen reader, with the dispatch it belongs to. No control: a tap does nothing.
         <View
@@ -392,7 +392,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
           testID={`dispatch-item-lines-total-${dispatchId}`}
         >
           <Text style={table.primary}>{totalLabel}</Text>
-          <Text style={[table.number, lineStyles.strongNumber]}>{formatNumber(totalOf(items))}</Text>
+          <Text style={styles.totalNumber}>{formatNumber(totalOf(items))}</Text>
         </View>
       ) : null}
       <UnsentFootnote saidByRow marker={unsentMarker} testID={`dispatch-item-lines-unsent-${dispatchId}`} />
