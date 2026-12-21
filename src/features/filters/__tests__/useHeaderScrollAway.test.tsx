@@ -170,6 +170,19 @@ describe('1:1 top tracking, clip geometry, and pointerEvents', () => {
     expect(headerShown()).toBe(true);
   });
 
+  it('keeps the offset within the rows when they shrink while stopped partway in the top band (WH-682)', async () => {
+    await mount();
+    await scrollTo(80); // partway: 0 < 80 < HEADER_HEIGHT, still 1:1 top tracking
+    expect(currentOffset()).toBe(80);
+    expect(headerShown()).toBe(true);
+
+    // The filter pills go: the rows under the title row are now shorter than the offset.
+    const shrunk = 50;
+    await measure(headerWrapper(), shrunk);
+    expect(currentOffset()).toBe(shrunk);
+    expect(clipStyle()).toMatchObject({ overflow: 'hidden', height: 0 });
+  });
+
   it('is out of the accessibility tree while away, though still drawn', async () => {
     await mount();
     expect(screen.getByText('Orders header', { includeHiddenElements: false })).toBeOnTheScreen();
