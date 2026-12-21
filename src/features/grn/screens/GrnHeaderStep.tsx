@@ -8,6 +8,7 @@ import {
   Switch,
   LayoutAnimation,
   Keyboard,
+  AccessibilityInfo,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
@@ -40,6 +41,7 @@ import { isVehicleChip } from '@/features/dispatch/services/recentVehiclesServic
 import type { TextInputRef } from '@/types/nativeRefs';
 
 import { StatusTag } from '@/components/ui';
+import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { normalizeDigits, t as tr } from '@/i18n';
 // Some component tests mock expo-router without useFocusEffect; fall back to a stable no-op at module load.
 const useScreenFocusEffect: typeof useFocusEffect =
@@ -269,6 +271,13 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
 
   // Navigation - simplified with hook
   const handleNext = async () => {
+    // No GRN rule on the phone (WH-693, Design 8 Q12): the step does not go on; the strip at its top says why.
+    if (numberDate.numberNone) {
+      Keyboard.dismiss();
+      scrollRef.current?.scrollToPosition(0, 0, true);
+      AccessibilityInfo.announceForAccessibility(tr('offline.offlineNew.numberNoSettings'));
+      return;
+    }
     // Keep the keyboard up while advancing to Step 2 so Item takes focus immediately;
     // only dismiss if Step 1 validation fails and the error alert opens.
     const moved = await navigateToStep(STEP_NUMBERS.ITEMS);
@@ -458,6 +467,18 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="none"
       >
+        {numberDate.numberNone ? (
+          <View style={styles.noNumberStrip}>
+            <InlineValidation
+              variant="warning"
+              icon="alert-circle-outline"
+              plainLabel
+              message={tr('offline.offlineNew.numberNoSettings')}
+              testID="grn-number-no-settings"
+            />
+          </View>
+        ) : null}
+
         {hasDispatchedItems && (
           <View style={styles.warningBanner} accessible accessibilityRole="alert">
             <Icon name="alert" size={iconSize.md} color={t.status.critical.text} />
@@ -839,6 +860,9 @@ const makeStyles = (t: ThemeTokens) => ({
   optionalTogglePressed: { backgroundColor: t.brand.subtle },
   optionalToggleLeft: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
   optionalToggleText: { ...typography.callout, color: t.brand.tint },
+  noNumberStrip: {
+    marginBottom: space.lg,
+  },
   warningBanner: {
     flexDirection: 'row' as const,
     alignItems: 'flex-start' as const,

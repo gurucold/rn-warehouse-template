@@ -217,6 +217,11 @@ export const offline = {
     numberPendingHelpGrn: 'No connection. The GRN number is given when this GRN is sent.',
     numberPendingQueuedGrn: 'Your earlier entries are still being sent. The GRN number is given when this GRN is sent.',
     typedNumberHelp: 'Checked when sent. If it is already used, this waits for a supervisor.',
+    /** WH-693 (product/design/grn-number-offline-clash-draft.md 2.1, 2.2 and 8): a queued GRN keeps the number shown at Save. */
+    numberCheckedHelp: 'Checked when sent. If someone has used this number meanwhile, this GRN is kept as a draft for you.',
+    numberNoSettings: "Connect once to get this store's GRN numbers. Then you can record GRNs with no connection.",
+    numberNone: 'No number yet',
+    savedDraftNote: 'If someone has used this number meanwhile, it is kept as a draft for you.',
     savedTitle: 'Saved on this phone',
     savedGrn: 'The GRN for {{customer}} will be sent when you reconnect and gets its number then. You can print and share it once it is sent.',
     savedGrnTyped: 'GRN {{number}} for {{customer}} will be sent when you reconnect. You can print and share it once it is sent.',

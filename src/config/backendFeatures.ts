@@ -99,6 +99,8 @@ export const INTRODUCED_BY_MIGRATION = {
   smartSearch: 283,
   /** `p_kind` on `search_grn_names`: customer names only, for the Invoices search (WH-671; topic "search_names_by_kind"). */
   searchNamesByKind: 285,
+  /** `p_keeps_draft`, the clash notice and `get_grn_number_clashes`, and the GRN numbering rule on a staff phone: a queued new GRN keeps the number shown at Save (WH-693; topic "grn_number_clash_notice"). */
+  grnClashDrafts: 287,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

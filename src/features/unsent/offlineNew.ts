@@ -17,7 +17,7 @@ import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { t, formatIdentifier } from '@/i18n';
 import type { NewGrnBody, SaveGrnArgs } from './newGrnKind';
 import { refusalCodeOf } from './newRecordAnswer';
-import { refreshNumbering, serverIssues } from './numberingCache';
+import { grnRule, refreshNumbering, serverIssues } from './numberingCache';
 import { sendNow } from './sendEngine';
 import { getSendKind } from './sendKinds';
 import { enqueueAll, returnToForm, type EnqueueAllInput } from './unsentQueue';
@@ -28,7 +28,11 @@ import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
 export { SAVE_WAIT_MS };
 
-export type NumberMode = 'online' | 'pending' | 'typed';
+/**
+ * `noSettings` (WH-693, Design 8 Q12): the queue would be used but the phone holds no GRN rule, so no number can be made and
+ * step 1 does not go on. Only with `clashDraftsOn()`; never kept with an unfinished form.
+ */
+export type NumberMode = 'online' | 'pending' | 'typed' | 'noSettings';
 type DocType = 'grn';
 
 export interface SavePhoto {
@@ -61,6 +65,19 @@ export function offlineNewOn(): boolean {
   return hasCapability('sync') && backendHasFeature('offlineNewRecords') && copyRoute('stage1') === 'copy';
 }
 
+/**
+ * True when a queued new GRN keeps the number shown at Save (WH-693): offline new records on and a backend with the clash
+ * notice. Off (an older backend, offline work off): every path is WH-161's, "Given when sent" included.
+ */
+export function clashDraftsOn(): boolean {
+  return offlineNewOn() && backendHasFeature('grnClashDrafts');
+}
+
+/** The number mode of a form that saves by the queue while `clashDraftsOn()`: a number from the rule, never `pending`. */
+export function queuedNumberMode(): NumberMode {
+  return grnRule() === null ? 'noSettings' : 'typed';
+}
+
 /** True while this person has a record-lane item (a new record, a quick change, a GRN edit) waiting to be sent. */
 export function hasOwnUnsentRecord(): boolean {
   return ownUnsentRows().some(row => (row.state === 'saved' || row.state === 'sending') && getSendKind(row.kind)?.lane === 'record');
@@ -70,6 +87,7 @@ export function hasOwnUnsentRecord(): boolean {
 export function numberMode(type: DocType): NumberMode {
   if (!offlineNewOn()) return 'online';
   if (!isCopyOffline() && !hasOwnUnsentRecord()) return 'online';
+  if (clashDraftsOn()) return queuedNumberMode();
   const issues = serverIssues(type);
   if (issues === null) return 'online';
   return issues ? 'pending' : 'typed';
@@ -87,9 +105,14 @@ export function savesByQueue(form: Pick<NewRecordForm, 'numberMode' | 'ratesNotO
   return isCopyOffline() || hasOwnUnsentRecord() || form.numberMode === 'pending' || form.ratesNotOnPhone === true;
 }
 
-/** The number and the issue flag a queued body carries (4 and 17.1). */
+/**
+ * The number and the issue flag a queued body carries (4 and 17.1). With `clashDraftsOn()` the number shown at Save (WH-693
+ * spec step 4): the server never gives a queued GRN another one. A form still in `pending` (opened before the backend had the
+ * feature) has no number to keep and stays issued at send.
+ */
 function numberFor(type: DocType, typed: string, form: NewRecordForm): { number: string; issue: boolean } {
   if (form.numberMode === 'pending') return { number: '', issue: true };
+  if (clashDraftsOn()) return { number: typed, issue: false };
   if (form.numberMode === 'online' && form.suggestedNumber !== undefined && typed === form.suggestedNumber && serverIssues(type) === true) {
     return { number: '', issue: true };
   }

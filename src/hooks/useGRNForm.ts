@@ -75,12 +75,13 @@ import {
   GRNImageData,
 } from '@/store/slices/grnFormSlice';
 import { checkGrnForm } from '@/features/grn/utils/checkGrnForm';
-import { decideFormNumberMode, getFormNumberMode, setFormNumberMode, typedNumberUsed } from '@/features/unsent/formNumberMode';
+import { decideFormNumberMode, getFormNumberMode, setFormNumberMode, subscribeFormNumberMode, typedNumberUsed } from '@/features/unsent/formNumberMode';
 import { getNextGRNNumber, checkGrnExists } from '@/features/grn/services/grnFormService';
 import { generateTempGRNId } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
 
-import { offlineNewOn } from '@/features/unsent/offlineNew';
+import { clashDraftsOn, offlineNewOn, queuedNumberMode } from '@/features/unsent/offlineNew';
+import { nextGrnNumber, nextGrnNumberForNewDate } from '@/features/unsent/nextNumber';
 import { serverIssues } from '@/features/unsent/numberingCache';
 import { showAlert } from '@/utils/alert';
 import { getAppErrorCode } from '@/utils/appError';
@@ -109,13 +110,18 @@ const isUnreachable = (error: unknown): boolean => {
 
 /**
  * Offline new records on and the server issuing the numbers: the open form's box becomes "Given when sent" and the GRN
- * saves by the unsent queue (WH-454). False (nothing changed) when this does not hold, so the caller keeps today's alert.
+ * saves by the unsent queue (WH-454). With `clashDraftsOn()` the box takes the next number made on the phone instead, or
+ * "No number yet" when the phone holds no rule (WH-693). False (nothing changed) when this does not hold, so the caller keeps
+ * today's alert.
  */
 function giveNumberAtSend(): boolean {
   if (!offlineNewOn() || serverIssues('grn') !== true) return false;
-  setFormNumberMode('grn', 'pending');
+  setFormNumberMode('grn', clashDraftsOn() ? queuedNumberMode() : 'pending');
   return true;
 }
+
+// The form session whose number was put in by the mode change below (WH-693): one fill per form, whichever step's hook sees it.
+const numberFill = { session: -1 };
 
 /**
  * The form is being reset or discarded: the photo files the app wrote for it
@@ -265,6 +271,57 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
   // that starts with a number holds one for its date. A request that fails leaves it, so the next date change asks again.
   const numberYear = useRef<string | null>(isCreateMode && header.gr_no && header.date ? calculateFinancialYear(header.date) : null);
 
+  // Whether the number was typed by the person, as the last render saw it.
+  const grNoTyped = useAppSelector(selectGRNGrNoTyped);
+  const grNoTypedRef = useRef(grNoTyped);
+  grNoTypedRef.current = grNoTyped;
+
+  /**
+   * Puts the next number in an empty box when the form's mode changed to one that has a number (WH-693): from the phone's
+   * rule (`typed`), or from the server when the rule arrived with a connection (`online` after "No number yet"). A number the
+   * person typed, or one already in the box, is never replaced.
+   */
+  const fillNumber = useCallback(async (fromServer: boolean) => {
+    const session = currentGrnFormSession();
+    if (numberFill.session === session || formPhotosRef.current.header.gr_no || grNoTypedRef.current) return;
+    numberFill.session = session;
+    const request = ++dateNumberRequest.current;
+    const answered: { offer: NumberOffer | null } = { offer: null };
+    try {
+      const date = formPhotosRef.current.header.date;
+      let number: string | null;
+      if (fromServer) {
+        number = await getNextGRNNumber(date, offer => { answered.offer = offer; });
+      } else {
+        const next = await nextGrnNumber(date);
+        if (next) answered.offer = { hint: next.hint, reason: next.reason };
+        number = next?.number ?? null;
+      }
+      if (currentGrnFormSession() !== session || request <= appliedRequest.current || formPhotosRef.current.header.gr_no || grNoTypedRef.current) return;
+      if (answered.offer) setNumberOffer(answered.offer);
+      if (date) numberYear.current = calculateFinancialYear(date);
+      if (number) {
+        dispatch(updateHeader({ gr_no: number }));
+        appliedRequest.current = request;
+      }
+    } catch (error) {
+      log.error('Could not make the GRN number', loggableError(error));
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (!isCreateMode) return undefined;
+    let before = getFormNumberMode('grn');
+    return subscribeFormNumberMode(() => {
+      const now = getFormNumberMode('grn');
+      const was = before;
+      before = now;
+      if (was === now || !clashDraftsOn()) return;
+      if (now === 'typed') void fillNumber(false);
+      else if (now === 'online' && was === 'noSettings') void fillNumber(true);
+    });
+  }, [isCreateMode, fillNumber]);
+
   // Refs to prevent duplicate operations
   const hasInitialized = useRef(false);
   const hasGeneratedGRN = useRef(false);
@@ -395,11 +452,6 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     });
   }, []);
 
-  // Whether the number was typed by the person, as the last render saw it.
-  const grNoTyped = useAppSelector(selectGRNGrNoTyped);
-  const grNoTypedRef = useRef(grNoTyped);
-  grNoTypedRef.current = grNoTyped;
-
   /**
    * The date moved to another financial year (1 April): under a financial-year rule the number the form fetched belonged
    * to the year before, so the suggestion is asked again for the new date. A number the person typed is never replaced,
@@ -407,7 +459,9 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
    * form's number was fetched for, not the previous date: a request that failed is asked again on the next change.
    */
   const askNumberForDate = useCallback(async (newDate: unknown) => {
-    if (!isCreateMode || typeof newDate !== 'string' || !newDate || grNoTypedRef.current || getFormNumberMode('grn') !== 'online') return;
+    // A number made on the phone (WH-693) follows the date the same way, from the phone's rule.
+    const onPhone = getFormNumberMode('grn') === 'typed' && clashDraftsOn();
+    if (!isCreateMode || typeof newDate !== 'string' || !newDate || grNoTypedRef.current || (getFormNumberMode('grn') !== 'online' && !onPhone)) return;
     const year = calculateFinancialYear(newDate);
     if (numberYear.current === year) {
       // The number the form holds is right for this date: an answer still on its way for another year is out of date.
@@ -418,7 +472,9 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     const session = currentGrnFormSession();
     const answered: { offer: NumberOffer | null } = { offer: null };
     try {
-      const number = await numberForNewDate('grn', newDate, offer => { answered.offer = offer; });
+      const number = onPhone
+        ? await nextGrnNumberForNewDate(newDate, offer => { answered.offer = offer; })
+        : await numberForNewDate('grn', newDate, offer => { answered.offer = offer; });
       if (currentGrnFormSession() !== session || request <= appliedRequest.current || request <= supersededUpTo.current) return;
       if (answered.offer) setNumberOffer(answered.offer);
       if (grNoTypedRef.current) return;

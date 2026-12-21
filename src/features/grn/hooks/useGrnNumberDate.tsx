@@ -75,7 +75,9 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   // A held GRN being corrected (WH-304) is edited like an unsent one: no GRN of this id is on the server.
   const editingUnsent = !isCreateMode && (unsentEditState !== 'not-new' || heldIdOfRoute(typeof id === 'string' ? id : null) !== null);
   const numberPending = (isCreateMode || editingUnsent) && numberMode === 'pending';
-  const canEditNumber = (isCreateMode || (editingUnsent && numberMode === 'typed')) && !numberPending;
+  // No GRN rule on the phone (WH-693, Design 8 Q12): "No number yet", not pressable; step 1 says why in its strip.
+  const numberNone = isCreateMode && numberMode === 'noSettings';
+  const canEditNumber = (isCreateMode || (editingUnsent && numberMode === 'typed')) && !numberPending && !numberNone;
   const modeHelp = useNumberModeHelp('grn');
 
   // Edit only (get_grn_edit_state): the date of a GRN that is on an invoice is locked (D23), and a GRN is not dated after
@@ -189,6 +191,8 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   let numberPart: Pick<StepHeaderIdLineProps, 'numberText' | 'onNumberPress' | 'numberLabel' | 'numberLoadingLabel' | 'numberLocked' | 'numberHint'>;
   if (numberPending) {
     numberPart = { numberText: tr('offline.offlineNew.numberPending') };
+  } else if (numberNone) {
+    numberPart = { numberText: tr('offline.offlineNew.numberNone') };
   } else if (isCreateMode && isGeneratingNumber) {
     numberPart = { numberLoadingLabel: tr('grn.header.gettingNumber') };
   } else if (!number) {
@@ -212,6 +216,8 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   return {
     numberDialogOpen,
     dateLocked,
+    /** True while the phone holds no GRN rule and the queue would be used: step 1 shows its strip and does not go on. */
+    numberNone,
     /** Opens the date picker (not for a locked date). */
     openDatePicker: () => {
       if (!dateLocked) setShowDatePicker(true);

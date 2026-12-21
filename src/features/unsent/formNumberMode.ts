@@ -8,7 +8,8 @@ import { readCopyOnly } from '@/features/phone-copy/readRoute';
 import { getUnsentOverlay } from '@/features/phone-copy/unsentOverlay';
 import { useCopyOffline } from '@/features/phone-copy/useCopyOffline';
 import { t } from '@/i18n';
-import { openNumberMode, type NumberMode } from './offlineNew';
+import { subscribeNumbering } from './numberingCache';
+import { clashDraftsOn, numberMode, openNumberMode, queuedNumberMode, type NumberMode } from './offlineNew';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
 type DocType = 'grn';
@@ -30,10 +31,14 @@ const subscribe = (listener: () => void): (() => void) => {
   };
 };
 
+/** A mode an unfinished form may keep (`noSettings` is decided again when the form opens). */
 export const isNumberMode = (value: unknown): value is NumberMode =>
   value === 'online' || value === 'pending' || value === 'typed';
 
 export const getFormNumberMode = (type: DocType): NumberMode => modes[type];
+
+/** Called after each change of the form's mode (the GRN form puts a number in when one can be made, WH-693). */
+export const subscribeFormNumberMode = subscribe;
 
 function applyMode(type: DocType, mode: NumberMode): void {
   generation[type] += 1;
@@ -47,11 +52,22 @@ export function setFormNumberMode(type: DocType, mode: NumberMode): void {
   applyMode(type, mode);
 }
 
-/** Restores the number mode saved with an unfinished form (WH-161, N5). */
+/**
+ * Restores the number mode saved with an unfinished form (WH-161, N5). With `clashDraftsOn()` a form saved as "Given when
+ * sent" takes a number from the rule instead (WH-693: never `pending`).
+ */
 export function restoreFormNumberMode(type: DocType, mode: NumberMode): void {
   restoredForOpen[type] = true;
-  applyMode(type, mode);
+  applyMode(type, mode === 'pending' && clashDraftsOn() ? queuedNumberMode() : mode);
 }
+
+// The GRN rule reached the phone while a form showed "No number yet" (WH-693, Design 8 Q12): the form's mode is decided again.
+// Some tests mock the numbering cache without the subscription.
+if (typeof subscribeNumbering === 'function') subscribeNumbering(() => {
+  if (modes.grn !== 'noSettings') return;
+  const next = numberMode('grn');
+  if (next !== 'noSettings') applyMode('grn', next);
+});
 
 /** Clears the restored-draft pin when the form closes or starts new. */
 export function clearRestoredFormNumberMode(type: DocType): void {
@@ -73,11 +89,15 @@ export function useFormNumberMode(type: DocType): NumberMode {
   return useSyncExternalStore(subscribe, () => modes[type], () => modes[type]);
 }
 
-/** The helper line under the number box for the mode (Design 10.1, 10.8): null in `online` mode. */
+/**
+ * The helper line under the number box for the mode (Design 10.1, 10.8): null in `online` mode. With `clashDraftsOn()` the
+ * typed mode's line is `numberCheckedHelp` (WH-693 Design 2.1, the dialog's note per section 8); `noSettings` has none (the
+ * step's strip says it).
+ */
 export function useNumberModeHelp(type: DocType): string | null {
   const mode = useFormNumberMode(type);
   const offline = useCopyOffline();
-  if (mode === 'typed') return t('offline.offlineNew.typedNumberHelp');
+  if (mode === 'typed') return t(clashDraftsOn() ? 'offline.offlineNew.numberCheckedHelp' : 'offline.offlineNew.typedNumberHelp');
   if (mode !== 'pending') return null;
   return t(offline ? 'offline.offlineNew.numberPendingHelpGrn' : 'offline.offlineNew.numberPendingQueuedGrn');
 }
