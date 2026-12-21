@@ -1036,15 +1036,17 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
           if (stop === null) await freeDirectDraftLock(directDraft.id);
           return;
         }
-        if (stop !== null) {
+        if (stop !== null && stop !== 'noDraft') {
           showAlert(draftLockDialogText(stop), undefined, [{ text: tr('common.ok') }]);
           return;
         }
-        lockedForDirectSave = directDraft.id;
+        // A draft deleted or cleared while its form was open has no lock to write codes into: a normal save.
+        if (stop === null) lockedForDirectSave = directDraft.id;
       }
       // Each request code goes into the draft's lock before its request leaves: a save whose answer this form never gets is
       // settled later from the server (`settleDirectDraftLocks`), never by sending it again.
-      const onRequestKey = directDraft === null ? undefined : (key: string, sentAt: number) => noteDirectSaveKey(directDraft.id, key, sentAt);
+      const lockedId = lockedForDirectSave;
+      const onRequestKey = lockedId === null ? undefined : (key: string, sentAt: number) => noteDirectSaveKey(lockedId, key, sentAt);
 
       const result = await sendUntilAnswered(
         (resend, storedAnswer) =>

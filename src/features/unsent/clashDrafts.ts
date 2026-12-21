@@ -662,18 +662,19 @@ async function forgetRejectedHeldLocks(): Promise<void> {
 /**
  * Locks the signed-in person's free draft `id` before its GRN is saved directly (offline work off; Test's rework 3), in one step
  * with the check that it is free: an app killed, a form left or a removal failed after the server accepted it never leaves the
- * draft free to be saved a second time. Gives back null once locked (or when the draft is gone), the lock that stops the save,
- * or `unknown` when it could not be checked or written: nothing is saved then.
+ * draft free to be saved a second time. Gives back null once locked, `noDraft` when the draft is gone (deleted or cleared while
+ * its form was open: no lock is written, the save is a normal one), the lock that stops the save, or `unknown` when it could not
+ * be checked or written: nothing is saved then.
  */
-export async function lockDraftForDirectSave(id: string, save: { nonce: string; number: string }): Promise<OwnDraftLock | null> {
+export async function lockDraftForDirectSave(id: string, save: { nonce: string; number: string }): Promise<OwnDraftLock | 'noDraft' | null> {
   try {
     const scope = await getSessionCacheScope();
-    if (!scope) return null;
+    if (!scope) return 'noDraft';
     const facility = facilityOfScope(scope);
     const db = await getUnsentDb();
     const stop = await db.transaction(async tx => {
       const [row] = await tx.all<{ first_request_key: string }>('SELECT first_request_key FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
-      if (!row) return null;
+      if (!row) return 'noDraft' as const;
       const lock = (await readDraftLocks(tx, scope)).locks.get(row.first_request_key);
       if (lock) return lock;
       const serverAt = facility === null ? null : await serverTimeOf(tx, facility);
