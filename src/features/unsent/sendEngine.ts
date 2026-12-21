@@ -18,6 +18,7 @@ import { getSessionCacheScope } from '@/utils/cacheManager';
 import { checkSubmission, isAbortError, isLostAnswer } from '@/utils/lostAnswer';
 import { createLogger, loggableError } from '@/utils/logger';
 import { handOverRefused } from '@/features/holding/handOver';
+import { formatIdentifier, t } from '@/i18n';
 import { answerCodeOf } from './refusalAnswer';
 import { isClashDraftAnswer, keepDraftsInTime, markSentWithDraft, toDraft } from './clashDrafts';
 import { SAVE_WAIT_MS, saveWaitLeft } from './saveWait';
@@ -340,11 +341,29 @@ function replacesKeyOf(row: ItemRow): string | null {
 }
 
 /**
+ * The words of a sent item's activity entry. Photos saved with a new GRN were named "the new GRN"; once that GRN is sent the
+ * entry names it by the number the server gave it (WH-693, Design), as the unsent list does. Anything else keeps its words.
+ */
+async function sentWhatOf(row: ItemRow, photoCount: number): Promise<string> {
+  if (row.kind !== 'photos' || row.depends_on === null || photoCount === 0) return row.what;
+  const parent = await itemById(row.depends_on);
+  if (parent?.kind !== 'newGrn' || parent.state !== 'sent') return row.what;
+  let result: unknown;
+  try {
+    result = parse(parent.result);
+  } catch {
+    return row.what;
+  }
+  const number = isFields(result) && typeof result.gr_no === 'string' && result.gr_no !== '' ? result.gr_no : null;
+  return number === null ? row.what : t('offline.unsent.whatPhotos', { count: photoCount, number: formatIdentifier(number) });
+}
+
+/**
  * What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). An item
  * sent with a photo file missing on the phone keeps that fact with its entry (`photoMissing`, Design 12), so the sentence stays
  * after the item is gone.
  */
-async function noteSent(row: ItemRow, result: unknown, photoMissing: boolean): Promise<void> {
+async function noteSent(row: ItemRow, result: unknown, photoMissing: boolean, photoCount: number): Promise<void> {
   const replaces = replacesKeyOf(row);
   const number = isFields(result) && typeof result.gr_no === 'string' ? result.gr_no : null;
   // The record a tap on the entry opens (Design 2.4): the GRN the server saved, else the one the change was made to.
@@ -355,7 +374,7 @@ async function noteSent(row: ItemRow, result: unknown, photoMissing: boolean): P
     scope: row.scope,
     event: replaces === null ? 'sent' : 'draftSent',
     itemKind: row.kind,
-    what: row.what,
+    what: await sentWhatOf(row, photoCount),
     customer: row.customer,
     number,
     draftKey: replaces,
@@ -372,7 +391,7 @@ async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promi
       await markSentWithDraft(row.id, row.scope, { result: JSON.stringify(outcome.result ?? null), sentDay: businessDate(Date.now()) }, replacesKeyOf(row));
       const photos = await photosOf(row.id);
       for (const photo of photos) removePhotoFile(photo.file);
-      await noteSent(row, outcome.result, photos.some(photo => photo.missing === 1));
+      await noteSent(row, outcome.result, photos.some(photo => photo.missing === 1), photos.length);
       return;
     }
     case 'refused':
