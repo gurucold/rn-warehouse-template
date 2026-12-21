@@ -17,6 +17,7 @@ import { resetFlashListWindow } from '@/tests/helpers/windowedFlashListMock';
 import { setLanguage, t } from '@/i18n';
 import { fontWeight, getTokens, space, touchTarget, typography } from '@/theme/tokens';
 import { formatCardDate, formatSpokenDate } from '@/utils/formatters';
+import { packNoun } from '@/utils/packagingWord';
 import { sideInsets, sidePadding } from '@/tests/helpers/sideInsets';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -474,47 +475,59 @@ describe('GRN/Received on a line', () => {
     expect(router.push).toHaveBeenLastCalledWith(GRN_B);
   });
 
-  /** The width of the item column, as the heading and a line under it have it. */
-  const itemWidths = () => [
-    flat(heading()[1]!.props.style).width as number,
-    lineNode(A).queryAll((node) => typeof flat(node.props.style).width === 'number').map((node) => flat(node.props.style).width as number)[1]!,
-  ];
+  // WH-679 (design section 26): GRN/Received takes its measured width and the item all that is left.
+  /** GRN/Received's width in the heading; the item's heading has no width of its own and takes the rest. */
+  const grnColumn = () => {
+    expect(flat(heading()[1]!.props.style)).toMatchObject({ flex: 1 });
+    expect(flat(heading()[1]!.props.style).width).toBeUndefined();
+    return flat(heading()[2]!.props.style).width as number;
+  };
+  /** The GRN's tap area on a line: the column and the gap on its right only, so the gap before it stays the item's. */
+  const grnArea = (rowId: string) => flat(grnLink(rowId)!.props.style);
+  const expectLineMatches = (rowId: string, width: number) => {
+    expect(grnArea(rowId)).toMatchObject({ width: width + space.sm, marginRight: -space.sm, paddingRight: space.sm });
+    for (const key of ['marginLeft', 'marginHorizontal', 'paddingLeft', 'paddingHorizontal']) expect(grnArea(rowId)[key]).toBeUndefined();
+  };
+  const widthFor = async (grn: Record<string, unknown>) => {
+    mockRows = twoItems(grn);
+    await draw();
+    const width = grnColumn();
+    expectLineMatches(B, width);
+    await screen.unmount();
+    advanceSessionGeneration();
+    signIn('customer', [ORCHARD]);
+    return width;
+  };
 
-  it('keeps the item column 40 % narrower, with all four figures on the line for a four-figure received quantity', async () => {
+  it('gives the item all the width the other columns leave, with all four figures on the line for a four-figure received quantity', async () => {
     mockRows = twoItems({ grn_qty: 4000 });
     await draw();
 
-    // 392 pt wide: the item had about 158 pt beside a bare GRN number; 60 % of that is about 95, and the 32 pt gained
-    // by going to the screen's edges are all its own (design section 15).
-    const [head, line] = itemWidths();
-    expect(head).toBeGreaterThanOrEqual(122);
-    expect(head).toBeLessThanOrEqual(132);
-    expect(line).toBe(head);
+    const width = grnColumn();
+    expectLineMatches(A, width);
+    expectLineMatches(B, width);
     expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN/Received', 'Kg each', 'Bags']);
     expect(textsIn(lineNode(B))).toEqual(['Fictional Potatoes', '0158', '-', '4,000', '—', '100']);
     // The received column is as wide on the line with 100 as on the one with 4,000, so the dashes line up.
     expect(flat(textOn(A, '100').props.style).minWidth).toBe(flat(textOn(B, '4,000').props.style).minWidth);
   });
 
-  it.each([[100], [null]])('does not give the item the room that a short received quantity (%s) leaves over', async (grn_qty) => {
-    mockRows = [dispatchOf('d1', '0412', [item('a', 'Fictional Rice', { grn_qty })])];
-    await draw();
+  it.each([[100], [null]])('gives the item the room that a short received quantity (%s) leaves over', async (grn_qty) => {
+    // The first line's own received quantity (100) holds the column for 100; a four-figure one widens it.
+    const short = await widthFor({ grn_qty });
+    const long = await widthFor({ grn_qty: 4000 });
 
-    const [head, line] = itemWidths();
-    expect(head).toBeGreaterThanOrEqual(122);
-    expect(head).toBeLessThanOrEqual(132);
-    expect(line).toBe(head);
+    expect(short).toBeLessThan(long);
   });
 
-  it('gives more of the item column to a long GRN number before anything moves under the item', async () => {
+  it('widens GRN/Received for a long GRN number before anything moves under the item', async () => {
+    const short = await widthFor({ grn_qty: 9999 });
     mockRows = twoItems({ gr_no: '8884/21', grn_qty: 9999 });
     await draw();
 
-    const [head, line] = itemWidths();
-    // Narrower than with short numbers, and never under a fifth of the row, plus the 32 pt of the edges.
-    expect(head).toBeLessThanOrEqual(107);
-    expect(head).toBeGreaterThanOrEqual(98);
-    expect(line).toBe(head);
+    const long = grnColumn();
+    expect(long).toBeGreaterThan(short);
+    expectLineMatches(B, long);
     expect(headingNames()).toEqual(['Dispatch', 'Item', 'GRN/Received', 'Kg each', 'Bags']);
   });
 });
@@ -1242,10 +1255,10 @@ describe('the total of a dispatch (design section 16)', () => {
     signIn('customer', [ORCHARD, MILLS]);
     await draw();
 
-    expect(totalTexts('d1')).toEqual(['Total', '120']);
+    expect(totalTexts('d1')).toEqual(['Total bags','120']);
     expect(rows('d1')).toEqual([LINE_A, LINE_B, 'dispatch-item-lines-total-d1']);
     expect(totalNode('d2')).not.toBeOnTheScreen();
-    expect(screen.getAllByText('Total', hidden)).toHaveLength(1);
+    expect(screen.getAllByText(/^Total/, hidden)).toHaveLength(1);
   });
 
   it('is not there for a dispatch with no items', async () => {
@@ -1253,7 +1266,7 @@ describe('the total of a dispatch (design section 16)', () => {
     await draw();
 
     expect(totalNode('d1')).not.toBeOnTheScreen();
-    expect(screen.queryByText('Total', hidden)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/^Total/, hidden)).not.toBeOnTheScreen();
   });
 
   it.each([
@@ -1264,7 +1277,7 @@ describe('the total of a dispatch (design section 16)', () => {
     mockRows = [dispatchOf('d1', '0412', quantities.map((disp_qty, i) => item('abc'[i]!, `Fictional Item ${i}`, { disp_qty })))];
     await draw();
 
-    expect(totalTexts('d1')).toEqual(['Total', sum]);
+    expect(totalTexts('d1')).toEqual(['Total bags',sum]);
   });
 
   it('is one stop for a screen reader, with the dispatch and the packing word, and no control', async () => {
@@ -1287,6 +1300,8 @@ describe('the total of a dispatch (design section 16)', () => {
     await draw();
 
     expect(totalSpoken('d1')).toBe('Dispatch 0412, Total, 120 units');
+    // Mixed packing: the word on the strip is "Total" alone (WH-679).
+    expect(textsIn(screen.getByTestId('dispatch-item-lines-total-d1', hidden))).toEqual(['Total', '120']);
   });
 
   it('stays in the details step, under an opened last line, and leaves with the cards', async () => {
@@ -1296,14 +1311,14 @@ describe('the total of a dispatch (design section 16)', () => {
     await tapStep();
     expect(lineDetails(A, B)).toEqual([true, true]);
     expect(rows('d1')).toEqual([LINE_A, LINE_B, 'dispatch-item-lines-total-d1']);
-    expect(totalTexts('d1')).toEqual(['Total', '120']);
+    expect(totalTexts('d1')).toEqual(['Total bags','120']);
 
     await tapStep();
     expect(view()).toEqual({ lines: 0, cards: 1 });
     expect(totalNode('d1')).not.toBeOnTheScreen();
 
     await tapStep();
-    expect(totalTexts('d1')).toEqual(['Total', '120']);
+    expect(totalTexts('d1')).toEqual(['Total bags','120']);
   });
 
   it('comes before the note of a change not sent', async () => {
@@ -1319,7 +1334,7 @@ describe('the total of a dispatch (design section 16)', () => {
     mockRows = [dispatchOf('d1', '0412', three)];
     await draw();
     await filterBy(ORCHARD);
-    expect(totalTexts('d1')).toEqual(['Total', '127']);
+    expect(totalTexts('d1')).toEqual(['Total bags','127']);
 
     // The server answers an Items filter with the matching lines: two of the three, then one.
     const items = [{ id: 'item-a', label: 'Fictional Rice' }];
@@ -1327,7 +1342,7 @@ describe('the total of a dispatch (design section 16)', () => {
     await apply({ ...chosen(ORCHARD), items });
 
     expect(mockRpc).toHaveBeenLastCalledWith('get_dispatch_list_with_items', expect.objectContaining({ p_filters: expect.objectContaining({ item_ids: ['item-a'] }) }));
-    expect(totalTexts('d1')).toEqual(['Total', '27']);
+    expect(totalTexts('d1')).toEqual(['Total bags','27']);
 
     mockRows = [dispatchOf('d1', '0412', [RICE])];
     await apply({ ...chosen(ORCHARD), items: [...items, { id: 'item-z', label: 'Fictional Salt' }] });
@@ -1351,12 +1366,13 @@ describe('the total of a dispatch (design section 16)', () => {
     await act(async () => { await list().props.onEndReached(); });
     await settle();
 
-    expect(totalTexts('d1')).toEqual(['Total', '120']);
-    expect(totalTexts('d3')).toEqual(['Total', '7']);
-    expect(screen.getAllByText('Total', hidden)).toHaveLength(2);
+    expect(totalTexts('d1')).toEqual(['Total bags','120']);
+    expect(totalTexts('d3')).toEqual(['Total bags','7']);
+    expect(screen.getAllByText('Total bags', hidden)).toHaveLength(2);
   });
 
-  it('puts the number at the end of the row, under the quantities, in their weight', async () => {
+  // Design section 28: the total is a larger number on a full-width grey strip.
+  it('puts the number at the end of the row, under the quantities, larger than them, on the grey strip', async () => {
     await draw();
     const total = screen.getByTestId('dispatch-item-lines-total-d1', hidden);
     const line = screen.getByTestId(`dispatch-item-line-toggle-${A}`, hidden);
@@ -1366,12 +1382,13 @@ describe('the total of a dispatch (design section 16)', () => {
     expect(total).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' });
     const number = within(total).getByText('120');
     const quantity = within(line).getByText('20');
-    const look = (node: Host) => {
-      const { fontSize, fontWeight, textAlign } = StyleSheet.flatten(node.props.style) as Record<string, unknown>;
-      return { fontSize, fontWeight, textAlign };
-    };
-    expect(look(number)).toEqual(look(quantity));
-    expect(look(number).fontWeight).toBe('600');
+    const look = (node: Host) => StyleSheet.flatten(node.props.style) as Record<string, unknown>;
+    const tokens = getTokens('orange', 'light');
+    expect(total).toHaveStyle({ backgroundColor: tokens.table.insetFill, paddingVertical: space.sm });
+    expect(look(total).borderTopWidth).toBeUndefined();
+    expect(look(number)).toMatchObject({ ...typography.headline, color: tokens.text.primary, fontVariant: ['tabular-nums'] });
+    expect(look(number).fontSize).toBeGreaterThan(look(quantity).fontSize as number);
+    expect(look(quantity).fontWeight).toBe('600');
   });
 
   it('widens the quantity column for a total longer than every quantity', async () => {
@@ -1387,7 +1404,7 @@ describe('the total of a dispatch (design section 16)', () => {
     mockRows = [dispatchOf('d1', '0412', big)];
     await draw();
 
-    expect(totalTexts('d1')).toEqual(['Total', '1,20,000']);
+    expect(totalTexts('d1')).toEqual(['Total bags','1,20,000']);
     expect(columnWidth()).toBeGreaterThan(without);
     expect(StyleSheet.flatten(within(lineNode(A)).getByText('60,000').props.style)).toMatchObject({ width: columnWidth() });
   });
@@ -1396,7 +1413,7 @@ describe('the total of a dispatch (design section 16)', () => {
     mockFontScale = 3;
     await draw();
 
-    expect(totalTexts('d1')).toEqual(['Total', '120']);
+    expect(totalTexts('d1')).toEqual(['Total bags','120']);
     expect(within(screen.getByTestId('dispatch-item-lines-total-d1', hidden)).getByText('120').props.numberOfLines).toBeUndefined();
   });
 
@@ -1405,7 +1422,10 @@ describe('the total of a dispatch (design section 16)', () => {
     await draw();
 
     expect(t('common.total')).not.toBe('Total');
-    expect(totalTexts('d1')).toEqual([t('common.total'), '૧૨૦']);
+    // "Total" and the packing word, both Gujarati (WH-679).
+    const strip = t('lists.dispatch.totalUnit', { unit: packNoun('Bag') });
+    expect(strip).toMatch(/^[\u0A80-\u0AFF]+ [\u0A80-\u0AFF]+$/);
+    expect(totalTexts('d1')).toEqual([strip, '૧૨૦']);
     expect(totalSpoken('d1')).toContain(`${t('common.total')}, ૧૨૦ `);
     expect(totalSpoken('d1')).toContain('0412');
   });
@@ -1631,5 +1651,80 @@ describe('the placeholder at each step (design section 18, point 7)', () => {
       jest.runOnlyPendingTimers();
       jest.useRealTimers();
     }
+  });
+});
+
+describe('status, thin lines, the gap and the matched vehicle (WH-679, design sections 26 and 27)', () => {
+  const tokens = getTokens('orange', 'light');
+  const group = (id: string) => screen.getByTestId(`dispatch-item-lines-${id}`, hidden);
+  const statusOf = (id: string) => screen.queryByTestId(`dispatch-item-lines-${id}-status`, hidden);
+  const dividersOf = (id: string) =>
+    group(id).queryAll((node) => {
+      const style = (StyleSheet.flatten(node.props.style) ?? {}) as Record<string, unknown>;
+      return style.height === 1 && style.backgroundColor === tokens.border.divider;
+    });
+  const gapOf = (id: string) => screen.queryByTestId(`dispatch-item-lines-${id}-space`, hidden);
+  const matched = (id: string) => screen.queryByTestId(`dispatch-item-lines-matched-${id}`, hidden);
+
+  it('shows the status above the lines of a dispatch that is not Complete, and none above a Complete one', async () => {
+    signIn('customer', [ORCHARD, MILLS]);
+    // Pending is a dispatch with nothing dispatched yet; D2 is Complete.
+    mockRows = [dispatchOf('d1', '0412', [{ ...RICE, disp_qty: 0 }]), D2];
+    await draw();
+
+    expect(textsIn(statusOf('d1')!)).toEqual([t('common.pending')]);
+    expect(statusOf('d2')).not.toBeOnTheScreen();
+    expect(screen.queryByText(t('lists.dispatch.statusComplete'), hidden)).not.toBeOnTheScreen();
+  });
+
+  it('draws a thin line between the items of one dispatch, from the item column, and none above the first or the total', async () => {
+    await draw();
+
+    const lines = dividersOf('d1');
+    expect(lines).toHaveLength(1);
+    const row = StyleSheet.flatten(screen.getByTestId(`dispatch-item-line-toggle-${A}`, hidden).props.style) as { paddingHorizontal: number };
+    expect((StyleSheet.flatten(lines[0]!.props.style) as { marginLeft: number }).marginLeft).toBeGreaterThan(row.paddingHorizontal);
+
+    mockRows = [dispatchOf('d1', '0412', [RICE])];
+    await screen.unmount();
+    advanceSessionGeneration();
+    signIn('customer', [ORCHARD]);
+    await draw();
+    expect(dividersOf('d1')).toHaveLength(0);
+  });
+
+  it("leaves a gap above a customer's band that follows another dispatch, not under a day heading or the first", async () => {
+    signIn('customer', [ORCHARD, MILLS]);
+    await draw();
+    // Sorted by date: each dispatch stands under its own day heading.
+    expect(gapOf('d1')).not.toBeOnTheScreen();
+    expect(gapOf('d2')).not.toBeOnTheScreen();
+
+    // Sorted by number, no day headings: 0409 comes first, and 0412 follows it.
+    await apply({}, { field: 'disp_no', order: 'asc' });
+    expect(gapOf('d2')).not.toBeOnTheScreen();
+    expect(gapOf('d1')).toHaveStyle({ height: space.sm, backgroundColor: tokens.background.base });
+  });
+
+  it('has no gap between dispatches that have no band', async () => {
+    mockRows = [D1, dispatchOf('d2', '0409', [WHEAT])];
+    await draw();
+    await apply({}, { field: 'disp_no', order: 'asc' });
+
+    expect(view()).toEqual(LINES_OF_TWO);
+    expect(gapOf('d2')).not.toBeOnTheScreen();
+  });
+
+  it('names the vehicle above the lines when a searched word is in its number, the match bold', async () => {
+    mockRows = [D1, { ...D2, registration: 'GJ05ZZ9999' }];
+    await draw();
+    expect(matched('d1')).not.toBeOnTheScreen();
+
+    await apply({ search: 'ab1234' });
+
+    expect(matched('d1')).toHaveTextContent('Matched GJ01AB1234');
+    expect(matched('d1')).toHaveStyle({ ...typography.footnote, color: tokens.text.secondary });
+    expect(within(matched('d1')!).getByText('AB1234', hidden)).toHaveStyle({ fontWeight: fontWeight.bold });
+    expect(matched('d2')).not.toBeOnTheScreen();
   });
 });
