@@ -148,6 +148,8 @@ import { saveEditedUnsentGrn, useUnsentGrnEditState } from '@/features/unsent/ed
 import { getFormNumberMode } from '@/features/unsent/formNumberMode';
 import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
 import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
+import { offlineNewOn } from '@/features/unsent/offlineNew';
+import { noteSavedGrnNumber } from '@/features/unsent/savedNumbers';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
 import { keepFailedPhotos } from '@/features/unsent/keepFailedPhotos';
 
@@ -1011,6 +1013,9 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       );
       // The form was left while the answer was being checked: nothing more to do here.
       if (!result) return;
+
+      // A GRN saved here counts for the next number made on the phone at once, also before the copy has it (WH-693).
+      if (result.success && result.data && offlineNewOn()) await noteSavedGrnNumber(result.data.gr_no);
 
       if (formLeft()) {
         if (result.success && result.data) reportSavedAfterLeaving(result.data.gr_no, result.data.photos);
