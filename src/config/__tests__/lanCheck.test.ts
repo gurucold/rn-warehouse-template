@@ -15,6 +15,7 @@ import {
   subscribeLanCheck,
 } from '../lanCheck';
 import { noteNetworkState, resetLanTransport, setLanContext, transportFetch } from '../lanTransport';
+import { getActiveOperatorServer, saveOperatorServer, clearOperatorServer } from '../operatorServer';
 import { installLanKey, removeLanKey, signingLan } from '@/tests/helpers/lanSigning';
 
 jest.mock('@react-native-community/netinfo', () => ({ __esModule: true, default: { fetch: jest.fn() } }));
@@ -125,6 +126,68 @@ describe('checkLanNow', () => {
     setLanContext({ canonical: PUBLIC, lan: 'http://192.168.1.77:8080', instanceId: 'instance-0001' });
     await pending;
     expect(await AsyncStorage.getItem(key)).toBeNull();
+  });
+
+  it('runs the Wi-Fi search when the saved address fails with unreachable, saves the proven address, and finishes reachable', async () => {
+    const MOVED = 'http://192.168.1.22:8080';
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      await clearOperatorServer();
+      await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
+      publicUp = false;
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+          if (url.startsWith(MOVED)) {
+            return url.endsWith('/get-public-config')
+              ? reply(200, 'lan', { success: true, data: { instanceId: 'instance-0001' } })
+              : reply(200, 'lan');
+          }
+          throw new TypeError('Network request failed');
+        }, MOVED)
+      ) as unknown as typeof fetch;
+
+      const answer = await checkLanNow('manual');
+      expect(answer).toMatchObject({ address: MOVED, outcome: 'reachable', trigger: 'manual' });
+      expect(getActiveOperatorServer()?.lan).toBe(MOVED);
+      expect(getActiveOperatorServer()?.lanFound).toBe(true);
+      expect(await readLastLanCheck()).toMatchObject({ address: MOVED, outcome: 'reachable' });
+    } finally {
+      AppState.currentState = originalCurrentState;
+      await clearOperatorServer();
+    }
+  });
+
+  it('runs the Wi-Fi search when the saved address returns wrong-server, and reports failure without saving if nothing is found', async () => {
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      await clearOperatorServer();
+      await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
+      publicUp = false;
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+          if (url.startsWith(LAN)) {
+            return url.endsWith('/get-public-config')
+              ? reply(200, 'lan', { success: true, data: { instanceId: 'instance-other' } })
+              : reply(200, 'lan');
+          }
+          throw new TypeError('Network request failed');
+        }, LAN)
+      ) as unknown as typeof fetch;
+
+      const answer = await checkLanNow('manual');
+      expect(answer).toMatchObject({ address: LAN, outcome: 'wrong-server', trigger: 'manual' });
+      expect(getActiveOperatorServer()?.lan).toBe(LAN);
+      expect(getActiveOperatorServer()?.lanFound).toBeUndefined();
+    } finally {
+      AppState.currentState = originalCurrentState;
+      await clearOperatorServer();
+    }
   });
 });
 

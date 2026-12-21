@@ -135,6 +135,7 @@ describe('the places the host is rewritten', () => {
         // the association service, not a facility
         'src/config/centralSession.ts: const response = await fetch(`${config.origin}${path}`, {',
         // the transport itself
+        "src/config/lanTransport.ts: fetch(`${lan}${HELLO_PATH}`, { method: 'GET', credentials: 'omit', redirect: 'manual', headers: { 'User-Agent': '' }, signal: controller.signal }),", // WH-700 bare search hello (no cookie, empty User-Agent, no redirect)
         "src/config/lanTransport.ts: fetch(url, { method: 'GET', signal: controller.signal, ...(headers ? { headers } : {}) }),",
         'src/config/lanTransport.ts: const request = fetch(sending.input, { ...sending.init, signal: own.signal });',
         'src/config/lanTransport.ts: return fetch(input, init);',

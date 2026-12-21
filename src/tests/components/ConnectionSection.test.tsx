@@ -249,6 +249,25 @@ describe('the address', () => {
     expect(getActiveOperatorServer()?.lanTyped).toBeUndefined();
   });
 
+  it('shows Found on this Wi-Fi when server.lanFound is true, and Typed by you still wins when lanTyped is set', async () => {
+    await clearOperatorServer();
+    await saveOperatorServer({ ...facility, lan: 'http://192.168.1.25:8080', lanFound: true }, false);
+    await mount();
+    expectShown('Found on this Wi-Fi');
+    expectNotShown('From your server');
+    expect(readAs('Warehouse network address, http://192.168.1.25:8080. Found on this Wi-Fi').length).toBeGreaterThan(0);
+
+    await screen.unmount();
+    await clearOperatorServer();
+    await saveOperatorServer(
+      { ...facility, lan: 'http://192.168.1.25:8080', lanFound: true, lanTyped: { address: 'http://192.168.1.33:8080', serverValue: 'http://192.168.1.25:8080' } },
+      false
+    );
+    await mount();
+    expectShown('Typed by you');
+    expectNotShown('Found on this Wi-Fi');
+  });
+
   it('Cancel leaves the address as it was', async () => {
     await mount();
     await press('Change address');
@@ -495,6 +514,15 @@ describe('in Gujarati', () => {
     await press('હમણાં તપાસો');
     expectShown(/સરનામું અને Wi-Fi બરાબર હોય તો આ iPhone ઍપને રોકતો હોઈ શકે\. તેના સેટિંગમાં જઈને લોકલ નેટવર્ક ચાલુ કરો\./);
     expect(button('iPhone ના સેટિંગ ખોલો').props.accessibilityHint).toBe('ઍપની બહાર લઈ જાય છે');
+  });
+
+  it('shows Found on this Wi-Fi in Gujarati when server.lanFound is true', async () => {
+    setLanguage('gu');
+    await clearOperatorServer();
+    await saveOperatorServer({ ...facility, lan: 'http://192.168.1.25:8080', lanFound: true }, false);
+    await mount();
+    expectShown('આ Wi-Fi પર મળ્યું');
+    expectNotShown('તમારા સર્વર તરફથી');
   });
 
   it('words the Android sentence as the design does', async () => {
