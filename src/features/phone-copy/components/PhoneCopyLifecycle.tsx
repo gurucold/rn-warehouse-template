@@ -19,6 +19,11 @@ import { getLanStatus } from '@/config/lanTransport';
 import { getNetInfoGeneration, subscribeNetInfoGeneration } from '@/config/netInfoGeneration';
 import { isOfflineState } from '@/config/netOffline';
 import { FormDraftHost } from '@/features/unsent/FormDraftHost';
+// Every send kind registers when its module loads: loaded here, where the send engine starts, so a pass after a cold start
+// knows them all before the first screen that uses them opens (WH-693). Not from unsentStore or sendEngine: both kinds
+// import those, which would make a cycle. `lotChange` and `photos` are loaded by unsentStore.
+import '@/features/unsent/newGrnKind';
+import '@/features/grn/offline-edit/grnEditKind';
 import { initUnsent } from '@/features/unsent/unsentStore';
 import { sendNow } from '@/features/unsent/sendEngine';
 import { createLogger, loggableError } from '@/utils/logger';

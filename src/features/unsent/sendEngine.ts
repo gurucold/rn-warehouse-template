@@ -619,8 +619,10 @@ async function nextRecord(pass: Pass): Promise<{ row: ItemRow; byId: Map<string,
     if (row.state !== 'saved' && row.state !== 'sending') continue;
     const kind = getSendKind(row.kind);
     if (!kind) {
-      logger.warn('An item of an unknown kind is waiting; the lane stops here');
-      return null;
+      // Not sent and not thrown away: it waits, shown in the unsent list. What depends on it waits with it (`settle`); the
+      // others go on, as past an item that waits for another (WH-693: a kind not loaded at a cold start stopped them all).
+      logger.warn('An item of an unknown kind is waiting; it is skipped', { kind: row.kind });
+      continue;
     }
     if (kind.lane !== 'record') continue;
     // A change of a GRN that is becoming a clash draft waits for the draft, which takes it (WH-693).
