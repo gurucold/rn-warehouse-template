@@ -1385,4 +1385,76 @@ describe('noteAppForeground (WH-700 criterion 17)', () => {
     expect(trying()).toBe(false);
     expect(calls).toEqual([]);
   });
+
+  it('clears the previous tryTimer when resuming inside an active grace window so grace does not end early', async () => {
+    net.public = 'hang';
+    net.lan = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+
+    // Resume at t=4000 ms (1000 ms before the original grace timer would fire at t=5000 ms).
+    // Note: the hanging probe itself runs sequentially (probePublic 3 s + probeLan 3 s = 6 s total).
+    await jest.advanceTimersByTimeAsync(4000);
+    expect(trying()).toBe(true);
+    noteAppForeground();
+
+    // Past the original t=5000 ms tryTimer expiry (now t=5500 ms, while the 6 s probe is still running),
+    // trying must still be true (the old timer was cleared).
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(trying()).toBe(true);
+
+    // At t=6000 ms the hanging probe settles and ends trying.
+    await jest.advanceTimersByTimeAsync(500);
+    expect(trying()).toBe(false);
+  });
+
+  it('is a no-op after a facility switch (setLanContext clears publicDownSeen) until a new outage is reported', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(trying()).toBe(false);
+
+    // Switch to another facility via setLanContext: resetPath() must clear publicDownSeen.
+    setLanContext({ canonical: 'https://other-facility.example.test', lan: 'http://192.168.1.25:8080', instanceId: 'instance-0002' });
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+
+    // Once the new facility sees an outage, grace/probe runs again.
+    net.public = 'hang';
+    net.lan = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+  });
+
+  it('is a no-op after a network change (noteNetworkState clears publicDownSeen) until a new outage is reported', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(trying()).toBe(false);
+
+    // Move to another Wi-Fi/IP: resetPath() must clear publicDownSeen.
+    noteNetworkState({ ...WAREHOUSE_WIFI, ipAddress: '192.168.1.88' });
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+
+    // Once the new network sees an outage, grace/probe runs again.
+    net.public = 'hang';
+    net.lan = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+  });
 });

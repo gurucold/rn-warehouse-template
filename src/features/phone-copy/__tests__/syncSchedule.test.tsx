@@ -204,7 +204,7 @@ describe('WH-700 rework 4: moving to the LAN path counts as reconnecting', () =>
 
   it('does not trigger a stray sync when moving public -> lan while backgrounded, before NetInfo reports, or when lan.failure keeps it offline', async () => {
     await loadedPhone();
-    await mountLifecycle();
+    const firstView = await mountLifecycle();
     const afterOpen = changeCalls();
 
     // 1. Backgrounded: moving public -> lan must not sync.
@@ -225,6 +225,7 @@ describe('WH-700 rework 4: moving to the LAN path counts as reconnecting', () =>
     expect(changeCalls()).toBe(beforeFail);
 
     // 3. Before NetInfo's first event on a fresh mount: path change updates lastPath only and does not sync.
+    await firstView.unmount();
     await engine.stopPhoneCopy();
     const view = await render(<PhoneCopyLifecycle />);
     // Only test the lanStatus notification before the async NetInfo.fetch resolves.

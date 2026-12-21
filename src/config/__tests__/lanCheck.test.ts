@@ -280,6 +280,53 @@ describe('checkLanNow', () => {
       expect(manualAnswer).toMatchObject({ address: MOVED, outcome: 'reachable', trigger: 'manual' });
       expect(getActiveOperatorServer()?.lan).toBe(MOVED);
       expect(getActiveOperatorServer()?.lanFound).toBe(true);
+      expect(await readLastLanCheck()).toMatchObject({ address: MOVED, outcome: 'reachable', trigger: 'manual' });
+    } finally {
+      AppState.currentState = originalCurrentState;
+      await clearOperatorServer();
+    }
+  });
+
+  it('on the LAN path, checkLanNow("manual") refuses to search when probePublic() answers 200', async () => {
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      await clearOperatorServer();
+      await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
+      publicUp = false;
+      net('wifi', true, false);
+      let lanDown = false;
+      const requested: string[] = [];
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          requested.push(url);
+          if (url.startsWith(PUBLIC)) {
+            if (!publicUp) throw new TypeError('Network request failed');
+            return reply(200, 'public');
+          }
+          if (!lanDown && url.startsWith(LAN)) {
+            return url.endsWith('/get-public-config')
+              ? reply(200, 'lan', { success: true, data: { instanceId: 'instance-0001' } })
+              : reply(200, 'lan');
+          }
+          throw new TypeError('Network request failed');
+        }, LAN)
+      ) as unknown as typeof fetch;
+
+      await transportFetch(`${PUBLIC}/rest/v1/items`, undefined, { read: true });
+      expect(getConnectionPath()).toBe('lan');
+
+      // Now LAN stops answering while public answers 200: checkLanNow('manual') must NOT sweep /24.
+      lanDown = true;
+      publicUp = true;
+      requested.length = 0;
+      const answer = await checkLanNow('manual');
+      expect(answer).toMatchObject({ address: LAN, outcome: 'unreachable', trigger: 'manual' });
+      const otherLanHellos = requested.filter(
+        url => url.startsWith('http://192.168.1.') && !url.startsWith(LAN) && url.endsWith('/functions/v1/hello')
+      );
+      expect(otherLanHellos).toEqual([]);
     } finally {
       AppState.currentState = originalCurrentState;
       await clearOperatorServer();

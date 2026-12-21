@@ -11,7 +11,8 @@ import { ConnectionSection, LAN_ADDRESS_EXAMPLE, checkPresentation } from '@/fea
 import { clearOperatorServer, getActiveOperatorServer, recordFoundLanAddress, saveOperatorServer } from '@/config/operatorServer';
 import { noteNetworkState, resetLanTransport, transportFetch } from '@/config/lanTransport';
 import { HOME_WIFI, WIFI_UNKNOWN_SUBNET, onWarehouseWifi } from '@/tests/helpers/lanNetwork';
-import { checkLanNow } from '@/config/lanCheck';
+import { checkLanNow, startDailyLanCheck } from '@/config/lanCheck';
+import { searchLanNow } from '@/config/lanSearch';
 import { installLanKey, removeLanKey, signingLan } from '@/tests/helpers/lanSigning';
 
 jest.mock('@/store/hooks', () => ({
@@ -20,6 +21,12 @@ jest.mock('@/store/hooks', () => ({
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: {
+    fetch: jest.fn(async () => ({ type: 'wifi', isConnected: true, isInternetReachable: false, details: null })),
+  },
+}));
 
 const PUBLIC = 'https://north-cold.example.test';
 const LAN = 'http://192.168.1.20:8080';
@@ -503,31 +510,46 @@ describe('Check now', () => {
     expectShown('Not checked yet');
   });
 
-  it('filters lastRead by address and shows a trigger: "found" reachable record for the new address', async () => {
+  it('filters lastRead by address and live-updates via subscribeLanFound -> keepRecord -> subscribeLanCheck', async () => {
     const MOVED = 'http://192.168.1.40:8080';
-    // Old check record for .20.
-    net.lan = 'down';
-    await act(async () => { await checkLanNow('daily'); });
-    await mount();
-    expectShown(/^Last checked .+: Not reachable$/);
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    const stopDaily = startDailyLanCheck();
+    try {
+      // Old check record for .20.
+      net.lan = 'down';
+      await act(async () => { await checkLanNow('daily'); });
+      await mount();
+      expectShown(/^Last checked .+: Not reachable$/);
 
-    // Move to .40 and write a `found` reachable record for .40 (as startDailyLanCheck does).
-    await act(async () => {
-      await recordFoundLanAddress(PUBLIC, facility.instanceId, MOVED);
-    });
-    expectNotShown(/^Last checked .+: Not reachable$/);
-    expectShown('Not checked yet');
+      // Server moves to .40 and public is down; searchLanNow triggers subscribeLanFound -> keepRecord -> subscribeLanCheck.
+      net.public = false;
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+          if (url.startsWith(MOVED)) {
+            if (url.endsWith('/hello')) return answer(200, 'lan');
+            if (url.endsWith('/get-public-config')) return answer(200, 'lan', { success: true, data: { instanceId: 'instance-north' } });
+          }
+          throw new TypeError('Network request failed');
+        }, MOVED)
+      ) as unknown as typeof fetch;
 
-    await act(async () => {
-      await AsyncStorage.setItem(
-        `lan_check_v1:${PUBLIC}`,
-        JSON.stringify({ at: Date.now(), address: MOVED, outcome: 'reachable', ms: 9, trigger: 'found' })
-      );
-    });
-    await screen.unmount();
-    await mount();
-    expectShown(/^Last checked .+: Reachable$/);
-    expectNotShown('Not checked yet');
+      await act(async () => {
+        expect(await searchLanNow(true)).toEqual({ found: MOVED });
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      expectShown(MOVED);
+      expectShown('Found on this Wi-Fi');
+      expectShown(/^Last checked .+: Reachable$/);
+      expectNotShown(/^Last checked .+: Not reachable$/);
+      expectNotShown('Not checked yet');
+    } finally {
+      stopDaily();
+      AppState.currentState = originalCurrentState;
+    }
   });
 
   it('says when the phone checks by itself', async () => {

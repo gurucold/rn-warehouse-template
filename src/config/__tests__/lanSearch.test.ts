@@ -587,9 +587,42 @@ describe('manual search on LAN path and subscribeLanFound (WH-700 rework 4)', ()
 
     // Manual "Check now" search discovers, proves and saves the moved server even while on the LAN path.
     const outcome = await searchLanNow(true, true);
+    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(100);
     expect(outcome).toEqual({ found: MOVED_LAN });
     expect(getActiveOperatorServer()?.lan).toBe(MOVED_LAN);
     expect(getActiveOperatorServer()?.lanFound).toBe(true);
+    expect(getConnectionPath()).toBe('lan');
+    expect(getActiveOperatorServer()?.lan).toBe(MOVED_LAN);
+  });
+
+  it('manual searchLanNow(true, true) on path === lan refuses to search when probePublic() answers 200', async () => {
+    let publicUp = false;
+    const requested: string[] = [];
+    const route = async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      requested.push(url);
+      if (url.startsWith(PUBLIC)) {
+        if (!publicUp) throw new TypeError('Network request failed');
+        return makeResponse(200, 'public', 'Hello');
+      }
+      if (url.startsWith(OLD_LAN)) {
+        return url.endsWith('/get-public-config')
+          ? makeResponse(200, 'lan', { success: true, data: { instanceId: INSTANCE_ID } })
+          : makeResponse(200, 'lan', 'Hello');
+      }
+      throw new TypeError('Network request failed');
+    };
+    global.fetch = jest.fn(signingLan(route, OLD_LAN)) as unknown as typeof fetch;
+
+    await transportFetch(`${PUBLIC}/rest/v1/items`, undefined, { read: true });
+    expect(getConnectionPath()).toBe('lan');
+
+    // Public internet answers 200 again: manual search must refuse with zero /24 bare hellos.
+    publicUp = true;
+    requested.length = 0;
+    expect(await searchLanNow(true, true)).toEqual({ found: null, why: 'not-wanted' });
+    expect(requested.filter(url => url.startsWith('http://192.168.1.') && url.endsWith('/functions/v1/hello'))).toEqual([]);
   });
 
   it('notifies subscribeLanFound with { canonical, address, ms } only after proof and save succeed, and honors unsubscribe', async () => {
