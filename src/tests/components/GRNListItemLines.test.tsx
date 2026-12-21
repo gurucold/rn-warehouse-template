@@ -1019,3 +1019,181 @@ describe('a name cut on a GRN line (WH-673, design section 17)', () => {
     expect(fullName('a')).not.toBeOnTheScreen();
   });
 });
+
+describe('the total under a GRN (WH-695)', () => {
+  const tokens = getTokens('orange', 'light');
+  const totalOf = (grn: string) => screen.queryByTestId(`grn-item-lines-total-${grn}`, hidden);
+  const figure = (text: string) => within(totalOf('g1')!).getByText(text, hidden);
+  const two = (stockA: number, stockB: number, over: Record<string, unknown> = {}) => [
+    line(1, 'a', 'Fictional Rice', { stock: stockA }),
+    line(1, 'b', 'Fictional Potatoes', { stock: stockB, ...over }),
+  ];
+
+  // 200 received; positive from 80 % left, critical from 20 %, negative under that and below zero.
+  it.each([
+    ['all left', 100, 100, '200', 'positive'],
+    ['80 % left', 100, 60, '160', 'positive'],
+    ['under 80 % left', 100, 59, '159', 'critical'],
+    ['20 % left', 40, 0, '40', 'critical'],
+    ['under 20 % left', 39, 0, '39', 'negative'],
+    ['none left', 0, 0, '0', 'negative'],
+    ['less than none', 10, -30, '-20', 'negative'],
+  ] as const)('has the stock in the colour of its level and Received in the text colour, with %s', async (_name, a, b, total, level) => {
+    serve(two(a, b));
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total bags', '200', total]);
+    // Received comes first and the stock last (with all left, both read 200).
+    const receivedFigure = within(totalOf('g1')!).getAllByText('200', hidden)[0]!;
+    const stockFigure = within(totalOf('g1')!).getAllByText(total, hidden).at(-1)!;
+    expect(receivedFigure).toHaveStyle({ ...typography.headline, color: tokens.text.primary });
+    expect(stockFigure).toHaveStyle({ ...typography.headline, color: tokens.status[level].text });
+    for (const node of [receivedFigure, stockFigure]) {
+      expect(node.props.numberOfLines).toBe(1);
+      expect(node.props.adjustsFontSizeToFit).toBeUndefined();
+    }
+  });
+
+  it('stands on the grey strip, one stop for a screen reader in the words the lines use, with no control', async () => {
+    serve(two(100, 20));
+    await draw();
+
+    const total = totalOf('g1')!;
+    expect(total).toHaveStyle({ backgroundColor: tokens.table.insetFill, paddingVertical: space.sm });
+    expect(total.props.accessible).toBe(true);
+    expect(total.props.accessibilityLabel).toMatch(/^GRN 0161, Total, 200 bags received, 120 in stock, [A-Z][a-z ]+$/);
+    expect(total.props.accessibilityRole).toBeUndefined();
+    expect(total.props.onPress).toBeUndefined();
+    expect(total.props.onClick).toBeUndefined();
+    expect(total.props.accessibilityActions).toBeUndefined();
+  });
+
+  it('is headed "Total" alone when the items are packed differently', async () => {
+    serve(two(100, 100, { packaging: 'Box' }));
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total', '200', '200']);
+  });
+
+  it('names the packing its items share', async () => {
+    serve(two(100, 100).map((item) => ({ ...item, packaging: 'Box' })));
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total boxes', '200', '200']);
+    expect(totalOf('g1')!.props.accessibilityLabel).toContain('200 boxes received');
+  });
+
+  it('is not there when a filter hides some of the items: it would read as the whole GRN\'s', async () => {
+    mockFilters = { ...mockFilters, request: { p_sort_by: 'gr_no', p_sort_order: 'desc', p_filters: { stock_status: 'in_stock' } } };
+    serve(two(100, 100));
+    await draw();
+
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(totalOf('g1')).not.toBeOnTheScreen();
+  });
+
+  it('keeps totals wider than any line whole, in the same columns as the lines and the other GRNs', async () => {
+    serve([
+      line(1, 'a', 'Fictional Rice', { qty: 6000, stock: 6000 }),
+      line(1, 'b', 'Fictional Potatoes', { qty: 6000, stock: 6000 }),
+      line(2, 'c', 'Fictional Wheat'),
+    ]);
+    await draw();
+
+    const widthOf = (node: Host) => (StyleSheet.flatten(node.props.style) as { width?: number }).width!;
+    const received = widthOf(within(totalOf('g1')!).getAllByText('12,000', hidden)[0]!);
+    const cellsOfC = within(lineNode('c')).getAllByText('100', hidden);
+    // Received: measured with the total, at its size, for every line of the list.
+    expect(received).toBeGreaterThanOrEqual(numberColumnWidth({ scale: 1, numberWidth: (b) => b }, 0, [], ['12,000'], typography.headline.fontSize));
+    expect(widthOf(cellsOfC[0]!)).toBe(received);
+  });
+
+  it('takes its figures under the label at large text, where the lines take theirs under the item', async () => {
+    mockFontScale = 2;
+    serve([line(1, 'a', 'Fictional Rice', { qty: 9999999, stock: 9999999 }), line(1, 'b', 'Fictional Potatoes')]);
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total bags', '1,00,00,099\u00A0bags', '1,00,00,099']);
+    const label = figure('Total bags');
+    expect(within(label.parent!).getByText('1,00,00,099\u00A0bags', hidden)).toBeOnTheScreen();
+  });
+
+  it('is in Gujarati with Gujarati digits, the GRN number in 0-9', async () => {
+    setLanguage('gu');
+    serve(two(100, 20));
+    await draw();
+
+    const total = totalOf('g1')!;
+    expect(textsIn(total)).toEqual([expect.stringMatching(/^કુલ [\u0A80-\u0AFF]+$/), '૨૦૦', '૧૨૦']);
+    expect(total.props.accessibilityLabel).toContain(' 0161, ');
+    expect(total.props.accessibilityLabel).toContain('૨૦૦');
+    expect(total.props.accessibilityLabel).not.toMatch(/Total|received|in stock/);
+  });
+});
+
+describe('thin lines, the gap, the matched vehicle and the day heading (WH-696)', () => {
+  const tokens = getTokens('orange', 'light');
+  const dividersOf = (grn: string) =>
+    screen.getByTestId(`grn-item-lines-${grn}`, hidden).queryAll((node) => {
+      const style = (StyleSheet.flatten(node.props.style) ?? {}) as Record<string, unknown>;
+      return style.height === 1 && style.backgroundColor === tokens.border.divider;
+    });
+  const gapOf = (grn: string) => screen.queryByTestId(`grn-item-lines-${grn}-space`, hidden);
+  const matched = (grn: string) => screen.queryByTestId(`grn-item-lines-matched-${grn}`, hidden);
+
+  it('draws one thin line between two items, starting at the item column, and none in a GRN of one', async () => {
+    await draw();
+
+    const lines = dividersOf('g1');
+    expect(lines).toHaveLength(1);
+    const inset = (StyleSheet.flatten(lines[0]!.props.style) as { marginLeft: number }).marginLeft;
+    // Past the edge and the GRN column.
+    expect(inset).toBeGreaterThan(space.md + space.sm);
+    expect(dividersOf('g2')).toHaveLength(0);
+  });
+
+  it("leaves a gap above a customer's band that follows another GRN, and none above the first", async () => {
+    signIn('admin');
+    await draw();
+
+    expect(gapOf('g1')).not.toBeOnTheScreen();
+    expect(gapOf('g2')).toHaveStyle({ height: space.sm, backgroundColor: tokens.background.base });
+  });
+
+  it('has no gap between GRNs with no band', async () => {
+    await draw();
+
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(gapOf('g2')).not.toBeOnTheScreen();
+  });
+
+  it('names the vehicle above the lines of the GRN whose number holds a searched word, the match bold', async () => {
+    mockSearch = 'ab1234';
+    serve([RICE, POTATO, line(2, 'c', 'Fictional Wheat', { registration: 'GJ05ZZ9999' })]);
+    await draw();
+
+    expect(matched('g1')).toHaveTextContent('Matched GJ01AB1234');
+    expect(matched('g1')).toHaveStyle({ ...typography.footnote, color: tokens.text.secondary });
+    expect(within(matched('g1')!).getByText('AB1234', hidden)).toHaveStyle({ fontWeight: fontWeight.bold });
+    expect(matched('g2')).not.toBeOnTheScreen();
+  });
+
+  it('names no vehicle without a search', async () => {
+    await draw();
+
+    expect(matched('g1')).not.toBeOnTheScreen();
+  });
+
+  it('has the day heading in the day heading colours', async () => {
+    mockFilters = { ...mockFilters, request: { p_sort_by: 'date', p_sort_order: 'desc' }, sort: { field: 'date', order: 'desc' } };
+    await draw();
+
+    // The day's date in the text colour and its count on the neutral fill, not the brand's as other section headings.
+    const heading = screen.getByLabelText(/, 2 GRNs$/, hidden);
+    const date = (heading.props.accessibilityLabel as string).replace(/, 2 GRNs$/, '').toUpperCase();
+    expect(within(heading).getByText(date, hidden)).toHaveStyle({ color: tokens.text.primary });
+    const count = within(heading).getByText('2', hidden);
+    expect(count).toHaveStyle({ color: tokens.status.neutral.text });
+    expect(count.parent!).toHaveStyle({ backgroundColor: tokens.status.neutral.background });
+  });
+});
