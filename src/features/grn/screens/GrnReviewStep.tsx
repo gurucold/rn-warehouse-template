@@ -149,7 +149,7 @@ import { getFormNumberMode } from '@/features/unsent/formNumberMode';
 import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
 import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
 import { offlineNewOn } from '@/features/unsent/offlineNew';
-import { freeDirectDraftLock, lockDraftForDirectSave, ownDraftLock, removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
+import { endDirectSave, freeDirectDraftLock, lockDraftForDirectSave, noteDirectSaveKey, ownDraftLock, removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
 import { draftLockDialogText } from '@/features/unsent/draftLockText';
 import { NotAppliedStrip } from '@/features/unsent/NotAppliedStrip';
 import { getOpenDraftLink } from '@/features/unsent/openDraftLink';
@@ -939,6 +939,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     // Set when the form must stay locked after this call (see showNumberMaybeSaved).
     let keepLocked = false;
     let possibleDuplicate: { duplicate: PossibleDuplicate; grNo: string; nonce: string } | undefined;
+    // The clash draft this call locked for a direct save: handed to the later check when the call ends (rework 4).
+    let lockedForDirectSave: string | null = null;
     setIsSubmitting(true);
     dispatch(setIsSaving(true));
     try {
@@ -1038,12 +1040,17 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
           showAlert(draftLockDialogText(stop), undefined, [{ text: tr('common.ok') }]);
           return;
         }
+        lockedForDirectSave = directDraft.id;
       }
+      // Each request code goes into the draft's lock before its request leaves: a save whose answer this form never gets is
+      // settled later from the server (`settleDirectDraftLocks`), never by sending it again.
+      const onRequestKey = directDraft === null ? undefined : (key: string, sentAt: number) => noteDirectSaveKey(directDraft.id, key, sentAt);
 
       const result = await sendUntilAnswered(
         (resend, storedAnswer) =>
           queued.kind === 'result' ? Promise.resolve(queued.result) : createGRN({
             ...request,
+            ...(onRequestKey ? { onRequestKey } : {}),
             ...(storedAnswer === undefined ? {} : { storedAnswer }),
             ...(resend ? { resend } : {}),
           }),
@@ -1051,7 +1058,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       );
 
       // The draft of a direct save: accepted, it goes with its lock in one step; refused, it is free again. An outcome not known
-      // (the form left while the answer was checked, the number maybe saved, an error) keeps it locked.
+      // (the form left while the answer was checked, the number maybe saved, an error) keeps it locked until the server is asked.
       if (directDraft !== null && result) {
         if (result.success && result.data) await removeOwnAcceptedDraft(directDraft.id, result.data.gr_no);
         else if (!result.numberMaybeSaved) await freeDirectDraftLock(directDraft.id);
@@ -1118,6 +1125,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       log.error('Submission error', loggableError(error));
       showAlert(saveFailedTitle(), connectionHint());
     } finally {
+      if (lockedForDirectSave !== null) endDirectSave(lockedForDirectSave);
       if (!keepLocked) {
         setIsSubmitting(false);
         // A form that was left (or reset by this very save) already has its own saving flag.

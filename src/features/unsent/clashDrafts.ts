@@ -22,7 +22,8 @@ import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { heldCopyReady, heldCopyRows } from '@/features/holding/heldRows';
-import { directLockText, keptLockOf, readDraftLocks, type DraftLock } from './draftLocks';
+import { askSubmission, LOST_ANSWER_MIN_WAIT_MS } from '@/utils/lostAnswer';
+import { directLockOf, directLockText, keptLockOf, readDraftLocks, type DirectLock, type DraftLock } from './draftLocks';
 import type { OwnDraftLock } from './draftLockText';
 import type { LotField } from './lotChangeKind';
 import { answerCodeOf } from './refusalAnswer';
@@ -668,16 +669,20 @@ export async function lockDraftForDirectSave(id: string, save: { nonce: string; 
   try {
     const scope = await getSessionCacheScope();
     if (!scope) return null;
+    const facility = facilityOfScope(scope);
     const db = await getUnsentDb();
     const stop = await db.transaction(async tx => {
       const [row] = await tx.all<{ first_request_key: string }>('SELECT first_request_key FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
       if (!row) return null;
       const lock = (await readDraftLocks(tx, scope)).locks.get(row.first_request_key);
       if (lock) return lock;
-      await tx.run('UPDATE drafts SET direct_lock = ? WHERE id = ? AND scope = ?', [directLockText(save), id, scope]);
+      const serverAt = facility === null ? null : await serverTimeOf(tx, facility);
+      await tx.run('UPDATE drafts SET direct_lock = ? WHERE id = ? AND scope = ?', [directLockText({ ...save, serverAt, keys: [] }), id, scope]);
       return 'locked' as const;
     });
     if (stop === 'locked') {
+      // The form that locked it settles it; the later check leaves it alone until `endDirectSave`.
+      directSavesRunning.add(id);
       await announceUnsentChange();
       return null;
     }
@@ -685,6 +690,112 @@ export async function lockDraftForDirectSave(id: string, save: { nonce: string; 
   } catch (error) {
     logger.warn('A draft could not be locked before its save', loggableError(error));
     return { kind: 'unknown' };
+  }
+}
+
+/**
+ * Draft ids whose direct save a form of this run of the app is still running: their lock is that form's to settle, so
+ * `settleDirectDraftLocks` leaves them alone (it might free a draft whose request the form is about to send again).
+ */
+const directSavesRunning = new Set<string>();
+
+/** The form's direct save of draft `id` has ended (answered, given up or failed): a lock it left is the later check's. */
+export function endDirectSave(id: string): void {
+  directSavesRunning.delete(id);
+}
+
+/**
+ * Adds the request code `key`, about to be sent at `sentAt`, to the direct lock of the signed-in person's draft `id` (rework 4):
+ * written before the request leaves, so an app killed or a form left with the answer lost can be settled later from the server.
+ * Throws when it cannot be written, or the lock is gone: then the request is not sent.
+ */
+export async function noteDirectSaveKey(id: string, key: string, sentAt: number): Promise<void> {
+  const scope = await getSessionCacheScope();
+  if (!scope) throw new Error('No session for the draft lock');
+  const db = await getUnsentDb();
+  const written = await db.transaction(async tx => {
+    const [row] = await tx.all<{ direct_lock: string | null }>('SELECT direct_lock FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
+    const lock = directLockOf(row?.direct_lock);
+    const keys = lock?.keys ?? null;
+    if (lock === null || keys === null) return false;
+    if (keys.some(entry => entry.key === key)) return true;
+    const next = directLockText({ ...lock, keys: [...keys, { key, sentAt }] });
+    await tx.run('UPDATE drafts SET direct_lock = ? WHERE id = ? AND scope = ?', [next, id, scope]);
+    return true;
+  });
+  if (!written) throw new Error('The draft lock is not there');
+}
+
+/** How long the server keeps a save's answer for `get_submission_result` (`save_grn`: 7 days), less a day for clock drift. */
+const DIRECT_ANSWER_TRUSTED_MS = 6 * 24 * 60 * 60 * 1000;
+/** A request younger than this may still be running on the server, so "not found" says nothing yet (as the start-up check). */
+const DIRECT_ASK_AFTER_MS = LOST_ANSWER_MIN_WAIT_MS + 20_000;
+
+type DirectOutcome = { kind: 'saved'; number: string | null } | { kind: 'notSaved' } | { kind: 'unknown' };
+
+/** The GRN number in a stored `save_grn` success answer; undefined when the answer is not one. */
+function savedNumberOf(response: unknown): string | null | undefined {
+  if (!isFields(response) || response.success !== true || !isFields(response.data)) return undefined;
+  return textOrNull(response.data.gr_no);
+}
+
+/**
+ * What became of a direct save, asked of the server by each of its request codes (`get_submission_result`, one question each,
+ * no retry). Saved: a code has a stored success answer (its GRN exists). Not saved: no code was sent, or every code was asked
+ * and the server has none, each old enough to be finished and young enough that its answer would still be kept. Anything else,
+ * an unreadable lock, a lock with no codes kept, or a question with no answer, is not known.
+ */
+async function directSaveOutcome(lock: DirectLock | null, now: number, serverNow: number | null): Promise<DirectOutcome> {
+  const keys = lock?.keys ?? null;
+  if (lock === null || keys === null) return { kind: 'unknown' };
+  if (keys.length === 0) return { kind: 'notSaved' };
+  let known = true;
+  for (const entry of keys) {
+    const answer = await askSubmission(entry.key);
+    if (answer === undefined) {
+      known = false;
+      continue;
+    }
+    if (!answer.found) continue;
+    const number = savedNumberOf(answer.response);
+    if (number !== undefined) return { kind: 'saved', number };
+    known = false;
+  }
+  if (!known) return { kind: 'unknown' };
+  const inWindow = keys.every(entry => now - entry.sentAt >= DIRECT_ASK_AFTER_MS && now - entry.sentAt <= DIRECT_ANSWER_TRUSTED_MS);
+  const serverInWindow = lock.serverAt === null || serverNow === null || serverNow - lock.serverAt <= DIRECT_ANSWER_TRUSTED_MS;
+  return inWindow && serverInWindow ? { kind: 'notSaved' } : { kind: 'unknown' };
+}
+
+/**
+ * Settles the signed-in person's drafts left locked by a direct save whose form never got the answer (offline work off; the app
+ * killed, the form left, a lost answer, a failure; Test's rework 4). Asks the server, never sends anything: saved, the draft goes
+ * with its lock and a "Draft sent" entry in one step; known not saved, it is free again; not known, it stays locked. A save still
+ * running in this run of the app is its form's. Never throws.
+ */
+export async function settleDirectDraftLocks(): Promise<void> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return;
+    const facility = facilityOfScope(scope);
+    const db = await getUnsentDb();
+    const rows = await db.all<{ id: string; direct_lock: string }>('SELECT id, direct_lock FROM drafts WHERE scope = ? AND direct_lock IS NOT NULL', [scope]);
+    if (rows.length === 0) return;
+    const serverNow = facility === null ? null : await serverTimeOf(db, facility);
+    let freed = 0;
+    for (const row of rows) {
+      if (directSavesRunning.has(row.id)) continue;
+      const outcome = await directSaveOutcome(directLockOf(row.direct_lock), Date.now(), serverNow);
+      if (outcome.kind === 'saved') await removeAcceptedDraft(scope, { id: row.id }, outcome.number);
+      else if (outcome.kind === 'notSaved') {
+        // Only the lock that was asked about: one written since by another save is that save's.
+        const done = await db.run('UPDATE drafts SET direct_lock = NULL WHERE id = ? AND scope = ? AND direct_lock = ?', [row.id, scope, row.direct_lock]);
+        freed += done.changes;
+      }
+    }
+    if (freed > 0) await announceUnsentChange();
+  } catch (error) {
+    logger.warn('The locks of direct saves could not be settled', loggableError(error));
   }
 }
 
@@ -824,6 +935,8 @@ export async function keepDraftsInTime(): Promise<void> {
   await noteSyncServerTime(getSyncSnapshot().asOf);
   await removeDraftsAcceptedOnHold();
   await forgetRejectedHeldLocks();
+  // Before the 14 days are counted: a draft whose GRN was saved goes as "Draft sent", not "Cleared".
+  await settleDirectDraftLocks();
   await noteAcceptedHeld();
   await clearExpiredDrafts();
   await pruneActivity();

@@ -103,6 +103,11 @@ interface CreateGRNPayload {
    * not the server's answer leaves the attempt unsettled (`lostAnswer` again).
    */
   resend?: GRNLostAnswer;
+  /**
+   * Called with each new request code, and when it goes out, before that request is sent (a clash draft saved directly keeps
+   * them with its lock, WH-693 rework 4, so what became of the save can be asked later). When it throws, nothing is sent.
+   */
+  onRequestKey?: (key: string, sentAt: number) => Promise<void>;
 }
 
 interface UpdateGRNPayload {
@@ -436,6 +441,7 @@ export const createGRN = async (payload: CreateGRNPayload) => {
       const callSave = async (body: typeof rpcPayload) => {
         const key = await submissionIdempotencyKey('grn', payload.nonce ? { ...body, nonce: payload.nonce } : body);
         const args = { ...body, p_idempotency_key: key };
+        await payload.onRequestKey?.(key, Date.now());
         // Written down before the request goes out: if the app dies with the answer still lost, the next start asks
         // the server about this code.
         written.add(key);

@@ -12,7 +12,8 @@
  * body that was handed over) and from the lock kept with the draft (`drafts.held_lock`, written when the held resend's item
  * leaves the file for the copy). A kept lock frees the draft only when a copy that could be read says the resend was rejected:
  * while the copy cannot be read, what is not known stays locked (Test's check of `11ded96d3`). A draft whose GRN is being saved
- * directly (offline work off, `drafts.direct_lock`, Test's rework 3) is locked too, until the answer removes or frees it. Nothing
+ * directly (offline work off, `drafts.direct_lock`, Test's rework 3) is locked too, until the answer removes or frees it, or,
+ * when the form never got one, the server says later what became of its request codes (rework 4, `settleDirectDraftLocks`). Nothing
  * of a draft is ever logged.
  */
 import { heldCopyReady, heldCopyRows, type HeldCopyRow } from '@/features/holding/heldRows';
@@ -145,11 +146,57 @@ export async function readDraftLocks(db: Pick<UnsentDb, 'all'>, scope: string): 
   );
   for (const row of direct) {
     if (found.locks.has(row.first_request_key)) continue;
-    const kept = parse(row.direct_lock);
-    found.locks.set(row.first_request_key, { kind: 'sending', number: isFields(kept) ? textOrNull(kept.number) ?? '' : '', localId: null });
+    found.locks.set(row.first_request_key, { kind: 'sending', number: directLockOf(row.direct_lock)?.number ?? '', localId: null });
   }
   return found;
 }
 
-/** The `direct_lock` text written before a draft's GRN is saved directly: the form's request code parts and its number. */
-export const directLockText = (save: { nonce: string; number: string }): string => JSON.stringify({ nonce: save.nonce, number: save.number });
+/** A request code a draft's direct save went out under, with when it went (phone clock, ms). */
+export interface DirectSaveKey {
+  key: string;
+  sentAt: number;
+}
+
+/** What a `direct_lock` holds: the form's id and number, the server's time as last seen when it was written, and its request codes. */
+export interface DirectLock {
+  nonce: string;
+  number: string;
+  /** The facility's server time as last seen when the lock was written (ms); null when not known. */
+  serverAt: number | null;
+  /** Every request code the save went out under, written before each request left; null in a lock written before they were kept. */
+  keys: DirectSaveKey[] | null;
+}
+
+/**
+ * The `direct_lock` text written before a draft's GRN is saved directly (offline work off, rework 3 and 4): the form's id and
+ * number, the server time as last seen, and the request codes, none yet (`noteDirectSaveKey` adds each before it is sent).
+ */
+export const directLockText = (lock: DirectLock): string => JSON.stringify(lock);
+
+const keyOf = (value: unknown): DirectSaveKey | null => {
+  if (!isFields(value)) return null;
+  const key = textOrNull(value.key);
+  return key !== null && typeof value.sentAt === 'number' && Number.isFinite(value.sentAt) ? { key, sentAt: value.sentAt } : null;
+};
+
+/** The lock a `direct_lock` text names, or null when it cannot be read (then nothing about the save is known). */
+export function directLockOf(text: string | null | undefined): DirectLock | null {
+  const kept = parse(text);
+  if (!isFields(kept)) return null;
+  let keys: DirectSaveKey[] | null = null;
+  if (Array.isArray(kept.keys)) {
+    keys = [];
+    for (const entry of kept.keys as unknown[]) {
+      const key = keyOf(entry);
+      // A code that cannot be read: what it saved is not known.
+      if (key === null) return null;
+      keys.push(key);
+    }
+  }
+  return {
+    nonce: textOrNull(kept.nonce) ?? '',
+    number: textOrNull(kept.number) ?? '',
+    serverAt: typeof kept.serverAt === 'number' && Number.isFinite(kept.serverAt) ? kept.serverAt : null,
+    keys,
+  };
+}
