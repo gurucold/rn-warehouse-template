@@ -274,6 +274,15 @@ export const offline: Translation<typeof source> = {
       other: '{{count}} ડ્રાફ્ટ આવક પાવતી આ ફોનમાં રહેશે, પહેલી {{date}} સુધી. ફરી લૉગિન કરશો ત્યારે ખોલી શકશો.',
     },
   },
+  clashes: {
+    section: 'નંબર ટકરાયા',
+    rowTitle: 'આવક પાવતી {{number}} · નંબર વપરાયેલો',
+    rowFootnote: '{{name}}, {{phone}}, {{time}}',
+    tagDraft: 'તેમના ફોનમાં',
+    tagSent: '{{number}} તરીકે સચવાઈ',
+    pageText: 'આ આવક પાવતી કનેક્શન વગર નોંધાઈ હતી અને મોકલતી વખતે નકારાઈ, કારણ કે આવક પાવતી {{number}} માં આ નંબર પહેલેથી હતો. તે {{name}} ના ફોનમાં ડ્રાફ્ટ તરીકે છે; અહીં કોઈ નિર્ણય જરૂરી નથી.',
+    loadFailed: 'ટકરાયેલા નંબર લોડ થઈ શક્યા નથી.',
+  },
   activity: {
     section: 'વિગત',
     tagSent: 'મોકલાઈ ગયું',

@@ -273,6 +273,16 @@ export const offline = {
       other: '{{count}} draft GRNs stay on this phone, the first until {{date}}. You can open them when you sign in again.',
     },
   },
+  /** The Holding list's read-only number clashes (WH-693; product/design/grn-number-offline-clash-draft.md 2.6, 8 Q13). */
+  clashes: {
+    section: 'Number clashes',
+    rowTitle: 'GRN {{number}} · number used',
+    rowFootnote: '{{name}}, {{phone}}, {{time}}',
+    tagDraft: 'On their phone',
+    tagSent: 'Saved as {{number}}',
+    pageText: "This GRN was recorded with no connection and refused at send, because GRN {{number}} already had the number. It is kept as a draft on {{name}}'s phone; nothing here needs a decision.",
+    loadFailed: "Couldn't load the number clashes.",
+  },
   /** The person's sync activity (WH-693; product/design/grn-number-offline-clash-draft.md 2.4). */
   activity: {
     section: 'Activity',

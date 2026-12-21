@@ -176,6 +176,8 @@ export const queryKeys = {
     all: ['holding'] as const,
     list: () => [...queryKeys.holding.all, 'list'] as const,
     detail: (id: string) => [...queryKeys.holding.all, 'detail', id] as const,
+    /** The number clashes of the last 14 days (WH-693), read only. */
+    clashes: () => [...queryKeys.holding.all, 'clashes'] as const,
   },
 };
 
