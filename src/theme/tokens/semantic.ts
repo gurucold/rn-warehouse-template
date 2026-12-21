@@ -198,6 +198,11 @@ export interface ThemeTokens {
      * group pricing). Text and icons keep 4.5:1 on it; the dark heading fill is too light for labels.
      */
     insetFill: string;
+    /**
+     * The name of a group above its lines: the customer's band in the one-line views (WH-673). Not the opened line's
+     * tint, the heading fill or a status background; the same for every brand. `text.primary` keeps 4.5:1 on it.
+     */
+    groupFill: string;
     /** The bar at the start of an open row and its details, and the open row's chevron. */
     accent: string;
   };
@@ -347,6 +352,7 @@ export function buildTokens(brand: Brand, mode: Mode): ThemeTokens {
           separator: h.toolbarSeparator,
           // Not the page colour (#F5F6F7): an open panel in a white card must not read as a hole.
           insetFill: '#F0F3F6',
+          groupFill: '#DCE8F5',
           accent: brandGroup(brand, mode).tint,
         }
       : {
@@ -356,6 +362,7 @@ export function buildTokens(brand: Brand, mode: Mode): ThemeTokens {
           divider: h.toolbarSeparator,
           separator: '#4A5868',
           insetFill: h.fieldReadOnly,
+          groupFill: '#22384F',
           accent: brandGroup(brand, mode).tint,
         },
     shadow: shadows(mode),

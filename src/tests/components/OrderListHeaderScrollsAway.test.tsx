@@ -1,12 +1,13 @@
 /**
- * The Orders list's header scrolls away (WH-441, style guide §14.5): the real list, the real header and the real
- * hook, with the list itself a stand-in that keeps its props; scrolled with scroll events. The distance is
+ * The Orders list's title row stays and the rows under it fold away (WH-441, WH-660, style guide §14.5): the real list,
+ * the real header and the real hook, with the list itself a stand-in that keeps its props; scrolled with scroll events. The distance is
  * `touchTarget`. The hook's own cases are in src/features/filters/__tests__/useHeaderScrollAway.test.tsx.
  */
 import React from 'react';
-import { StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { Keyboard, StyleSheet, TextInput } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import OrderFlashList from '@/components/lists/OrderFlashList';
+import { SEARCH_DEBOUNCE_MS } from '@/features/filters/components/ListSearchField';
 import { OrderService } from '@/services/order-service';
 import type { Order, OrderServiceResponse } from '@/types/order.types';
 import { touchTarget as D } from '@/theme/tokens';
@@ -44,7 +45,6 @@ jest.mock('@/services/order-service', () => ({ OrderService: { getOrdersList: je
 
 const getOrdersList = jest.mocked(OrderService.getOrdersList);
 const orders = [{ id: 'fictional-order', customer_id: 'fictional-customer', status: 'OPEN', item_count: 1 }] as Order[];
-const user = userEvent.setup({ delay: 0 });
 
 // The stand-in draws as a host element named "FlashList" that keeps the list's props.
 const list = () => (screen.root ? [screen.root, ...screen.root.queryAll(() => true)] : []).filter(node => (node.type as unknown) === 'FlashList')[0];
@@ -57,8 +57,11 @@ const headerShown = () => screen.queryByLabelText('Search orders') !== null;
 const paddingTop = () => StyleSheet.flatten(list().props.contentContainerStyle).paddingTop as number;
 const refreshOffset = () => list().props.refreshControl.props.progressViewOffset as number;
 
+// The title row stays; `HEADER` is the height of the rows under it, which fold (WH-660).
+const TITLE = 56;
 const HEADER = 100;
 const BETWEEN = 40;
+const title = () => screen.queryByRole('header', { name: 'Orders' });
 
 const headerWrapper = () => {
   let node: ReturnType<typeof searchBox> | null = searchBox();
@@ -69,7 +72,15 @@ const headerWrapper = () => {
 const clipBox = () => headerWrapper().parent!;
 const clipHeight = () => (clipBox().props.jestAnimatedStyle as { value?: { height?: unknown } } | undefined)?.value?.height;
 
+const titleWrapper = () => {
+  let node: ReturnType<typeof searchBox> | null = screen.getByRole('header', { name: 'Orders' });
+  while (node && !node.props.onLayout) node = node.parent as typeof node | null;
+  if (!node) throw new Error('no layout wrapper above the title row');
+  return node;
+};
+
 const measureHeader = async (height = HEADER) => {
+  await fireEvent(titleWrapper(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: TITLE } } });
   await fireEvent(headerWrapper(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
 };
 
@@ -84,12 +95,16 @@ beforeEach(() => {
   getOrdersList.mockReset();
   getOrdersList.mockResolvedValue({ success: true, data: orders } as OrderServiceResponse<Order[]>);
 });
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 it('tracks 1:1 from the top, clips with pointerEvents none when away, passes progressViewOffset, and returns mid-list or at top', async () => {
   await render(<OrderFlashList />);
   await measureHeader();
-  expect(paddingTop()).toBe(HEADER);
-  expect(refreshOffset()).toBe(HEADER);
+  expect(paddingTop()).toBe(TITLE + HEADER);
+  expect(refreshOffset()).toBe(TITLE + HEADER);
 
   // Inside 0..HEADER: moves 1:1, still open and tappable.
   await scrollTo(30);
@@ -106,7 +121,10 @@ it('tracks 1:1 from the top, clips with pointerEvents none when away, passes pro
 
   await scrollTo(10 * D);
   expect(headerShown()).toBe(false);
-  expect(paddingTop()).toBe(HEADER);
+  expect(paddingTop()).toBe(TITLE + HEADER);
+  // The title row and its button stay.
+  expect(title()).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Tools and settings' })).toBeOnTheScreen();
 
   // Mid-list return after touchTarget up, not less.
   await scrollTo(9 * D + 1);
@@ -129,8 +147,8 @@ it('keeps the failed-refresh strip in view and non-translated while the header i
   const stripBox = betweenWrapper("Couldn't refresh orders.");
   await fireEvent(stripBox, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: BETWEEN } } });
 
-  expect(paddingTop()).toBe(HEADER + BETWEEN);
-  expect(refreshOffset()).toBe(HEADER + BETWEEN);
+  expect(paddingTop()).toBe(TITLE + HEADER + BETWEEN);
+  expect(refreshOffset()).toBe(TITLE + HEADER + BETWEEN);
 
   await scrollTo(10 * D);
   expect(headerShown()).toBe(false);
@@ -151,11 +169,50 @@ it('stays while the search has the focus, and goes on hiding when it lets go', a
   expect(headerShown()).toBe(false);
 });
 
-it('stays while the search holds text', async () => {
+const settle = () => act(async () => { await jest.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS * 4); });
+
+it('folds with a text in the search once the cursor is gone, and a small pull shows the text again', async () => {
   await render(<OrderFlashList />);
   await measureHeader();
-  await user.type(searchBox(), 'on');
+  await fireEvent(searchBox(), 'focus');
+  await fireEvent.changeText(searchBox(), 'on');
   await fireEvent(searchBox(), 'blur');
+
   await scrollTo(10 * D);
+  expect(headerShown()).toBe(false);
+  await scrollTo(9 * D);
   expect(headerShown()).toBe(true);
+  expect(screen.getByLabelText('Search orders')).toHaveDisplayValue('on');
+});
+
+it('lets go of the cursor when the keyboard is put away, which would otherwise keep the rows', async () => {
+  const hide: (() => void)[] = [];
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: () => void) => {
+    if (name === 'keyboardDidHide') hide.push(handler);
+    return { remove: jest.fn() };
+  }) as never);
+  const blur = jest.spyOn(TextInput.prototype, 'blur').mockImplementation(() => undefined);
+  jest.spyOn(TextInput.prototype, 'isFocused').mockReturnValue(true);
+  await render(<OrderFlashList />);
+  blur.mockClear();
+  await act(async () => { hide.forEach(handler => handler()); });
+  expect(blur).toHaveBeenCalledTimes(1);
+});
+
+it('folding and coming back loads nothing', async () => {
+  jest.useFakeTimers();
+  await render(<OrderFlashList />);
+  await measureHeader();
+  await settle();
+  expect(getOrdersList).toHaveBeenCalledTimes(1);
+
+  await scrollTo(10 * D);
+  expect(headerShown()).toBe(false);
+  await scrollTo(9 * D);
+  expect(headerShown()).toBe(true);
+  await scrollTo(20 * D);
+  expect(headerShown()).toBe(false);
+  await scrollTo(0);
+  await settle();
+  expect(getOrdersList).toHaveBeenCalledTimes(1);
 });

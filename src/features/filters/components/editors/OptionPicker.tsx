@@ -7,12 +7,12 @@
  * (docs/STYLE_GUIDE.md §14.6).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { normalizeDigits, t as translate } from '@/i18n';
 import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
-import type { FilterContext, PickedOption, PickerField } from '../../types';
+import type { FilterContext, PickedOption, PickerField } from '@/features/filters/types';
 import { HighlightedText, searchWords } from '../HighlightedText';
 
 const SEARCH_DELAY_MS = 300;
@@ -53,7 +53,22 @@ export interface OptionPickerProps {
   ctx: FilterContext;
 }
 
-type Row = { type: 'heading'; title: string } | { type: 'option'; option: PickedOption; selected: boolean };
+type Row =
+  | { type: 'heading'; title: string }
+  | { type: 'message'; text: string }
+  /** `plain`: a similar name (WH-647), shown without bold: nothing in it matched the search. */
+  | { type: 'option'; option: PickedOption; selected: boolean; plain?: boolean };
+
+/** What a search (or the first page) answered, and for which text: an answer for another text is never shown. */
+interface Answer {
+  key: string;
+  options: PickedOption[];
+  /** Options with similar names, only when a search found none (WH-647). */
+  similar: PickedOption[];
+  failed: boolean;
+}
+const NO_OPTIONS: PickedOption[] = [];
+const NO_WORDS: string[] = [];
 
 const makeStyles = (t: ThemeTokens) => ({
   wrap: { flex: 1 },
@@ -89,38 +104,52 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [query, setQuery] = useState('');
-  const [options, setOptions] = useState<PickedOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const latest = useRef(0);
+  // The options chosen when an answer arrives: similar names already chosen are not announced.
+  const chosen = useRef(value);
+  useEffect(() => {
+    chosen.current = value;
+  }, [value]);
+
+  // ૦-૯ and 0-9 mean the same to the search (docs/I18N.md rule 6).
+  const trimmed = normalizeDigits(query).trim();
+  const searching = trimmed.length >= SEARCH_MIN_LENGTH;
+  const key = searching ? `search:${trimmed}` : 'first';
+  // Loading until the answer for this text is in, similar names included (WH-647), so "No match" never shows first.
+  const loading = answer?.key !== key;
+  const options = answer?.options ?? NO_OPTIONS;
+  const failed = !loading && answer.failed;
 
   useEffect(() => {
-    // ૦-૯ and 0-9 mean the same to the search (docs/I18N.md rule 6).
-    const trimmed = normalizeDigits(query).trim();
-    const searching = trimmed.length >= SEARCH_MIN_LENGTH;
     const request = ++latest.current;
-    setLoading(true);
+    const { search, initial, similar } = field.source;
     const timer = setTimeout(
       () => {
-        (searching ? field.source.search(trimmed, ctx) : field.source.initial(ctx))
-          .then(found => {
+        void (async () => {
+          try {
+            const found = await (searching ? search(trimmed, ctx) : initial(ctx));
             if (request !== latest.current) return;
-            setOptions(found);
-            setFailed(false);
-          })
-          .catch(() => {
+            const alike = searching && found.length === 0 && similar ? await similar(trimmed, ctx) : NO_OPTIONS;
             if (request !== latest.current) return;
-            setOptions([]);
-            setFailed(true);
-          })
-          .finally(() => {
-            if (request === latest.current) setLoading(false);
-          });
+            setAnswer({ key, options: found, similar: alike, failed: false });
+            const shown = alike.filter(option => !chosen.current.some(entry => entry.id === option.id)).length;
+            if (shown > 0) {
+              AccessibilityInfo.announceForAccessibilityWithOptions(
+                translate('customers.search.similarAnnounced', { search: trimmed, count: shown }),
+                { queue: true }
+              );
+            }
+          } catch {
+            if (request !== latest.current) return;
+            setAnswer({ key, options: NO_OPTIONS, similar: NO_OPTIONS, failed: true });
+          }
+        })();
       },
       searching ? SEARCH_DELAY_MS : 0
     );
     return () => clearTimeout(timer);
-  }, [query, field, ctx]);
+  }, [key, searching, trimmed, field, ctx]);
 
   const selectedIds = useMemo(() => new Set(value.map(option => option.id)), [value]);
   const rows = useMemo(() => {
@@ -134,8 +163,15 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
       if (value.length > 0) result.push({ type: 'heading', title: query.trim().length >= SEARCH_MIN_LENGTH ? translate('filters.picker.matches') : translate('common.all') });
       rest.forEach(option => result.push({ type: 'option', option, selected: false }));
     }
+    // No match, but similar names (WH-647): the no-match message, then "Similar names", then those not chosen already.
+    const similarRest = loading || failed || options.length > 0 ? NO_OPTIONS : (answer?.similar ?? NO_OPTIONS).filter(option => !selectedIds.has(option.id));
+    if (similarRest.length > 0) {
+      result.push({ type: 'message', text: pickerText(field.noun, 'noMatch', query.trim()) });
+      result.push({ type: 'heading', title: translate('customers.search.similar') });
+      similarRest.forEach(option => result.push({ type: 'option', option, selected: false, plain: true }));
+    }
     return result;
-  }, [value, options, selectedIds, query]);
+  }, [value, options, selectedIds, query, loading, failed, answer, field.noun]);
 
   const toggle = (option: PickedOption) =>
     onChange(selectedIds.has(option.id) ? value.filter(entry => entry.id !== option.id) : [...value, option]);
@@ -170,11 +206,13 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
       <FlatList
         style={styles.list}
         data={rows}
-        keyExtractor={(row, index) => (row.type === 'heading' ? `heading-${index}` : `${row.selected ? 's' : 'o'}-${row.option.id}`)}
+        keyExtractor={(row, index) => (row.type === 'option' ? `${row.selected ? 's' : 'o'}-${row.option.id}` : `${row.type}-${index}`)}
         keyboardShouldPersistTaps="handled"
         renderItem={({ item: row }) =>
           row.type === 'heading' ? (
             <Text style={styles.heading} accessibilityRole="header">{row.title}</Text>
+          ) : row.type === 'message' ? (
+            <Text style={styles.message}>{row.text}</Text>
           ) : (
             <Pressable
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
@@ -189,7 +227,7 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
                 color={row.selected ? t.brand.tint : t.icon.secondary}
               />
               <View style={styles.rowText}>
-                <HighlightedText style={styles.name} text={row.option.label} words={words} numberOfLines={2} />
+                <HighlightedText style={styles.name} text={row.option.label} words={row.plain ? NO_WORDS : words} numberOfLines={2} />
                 {row.option.detail ? <Text style={styles.detail} numberOfLines={1}>{row.option.detail}</Text> : null}
               </View>
             </Pressable>

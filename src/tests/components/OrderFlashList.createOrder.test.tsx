@@ -29,10 +29,16 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/hooks/useOrderLiveUpdates', () => ({ useOrderLiveUpdates: () => {} }));
 jest.mock('@/config/sessionLifecycle', () => ({ getSessionGeneration: () => 1, onSessionChange: () => () => undefined }));
 jest.mock('@/features/filters/configs', () => ({ ORDER_FILTERS: { listKey: 'order-list' } }));
-jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: () => null,
-  filteredEmptyProps: () => ({ activeFilterCount: 0 }),
-}));
+// The real search field, which draws the list's "Create order" button beside it (WH-674).
+jest.mock('@/features/filters/components/FilteredListHeader', () => {
+  const React = require('react');
+  const { ListSearchField } = require('@/features/filters/components/ListSearchField');
+  return {
+    FilteredListHeader: ({ createAction }: { createAction?: unknown }) =>
+      React.createElement(ListSearchField, { listKey: 'order-list', value: '', onSearch: () => {}, placeholder: 'Search orders', createAction }),
+    filteredEmptyProps: () => ({ activeFilterCount: 0 }),
+  };
+});
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => ({ request: {}, values: {} }) }));
 let mockProfile: Record<string, unknown> = {};
 jest.mock('@/store/hooks', () => ({

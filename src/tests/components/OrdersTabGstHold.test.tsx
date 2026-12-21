@@ -293,15 +293,17 @@ describe('offline', () => {
   });
 });
 
+// WH-674 (design add-button-beside-search, point 5): beside the search field it covers nothing, so the keyboard no
+// longer hides it.
 describe('"Create order" and the keyboard', () => {
-  it('is hidden while the keyboard is up and comes back when it hides', async () => {
+  it('stays beside the search field while the keyboard is up and after it hides', async () => {
     mockRpc.mockResolvedValue({ data: { success: true, ...SAVED }, error: null });
     await render(<OrdersTab />);
     expect(await screen.findByText('Fictional Traders')).toBeOnTheScreen();
     expect(create()).toHaveLength(1);
 
     await act(async () => { listeners.keyboardDidShow?.({}); });
-    expect(create()).toHaveLength(0);
+    expect(create()).toHaveLength(1);
 
     await act(async () => { listeners.keyboardDidHide?.(); });
     expect(create()).toHaveLength(1);

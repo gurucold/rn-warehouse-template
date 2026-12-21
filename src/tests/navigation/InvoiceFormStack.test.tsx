@@ -64,7 +64,7 @@ jest.mock('@/store/hooks', () => {
 });
 
 jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate: true }) }));
-jest.mock('@/components/lists', () => ({ InvoiceFlashList: () => null }));
+// The real Invoices list: "Create invoice" is the button beside its search field (WH-674).
 jest.mock('@/features/invoice/services/invoiceFormService', () => ({
   getNextInvoiceNumber: jest.fn(),
   loadInvoiceFormData: jest.fn(),

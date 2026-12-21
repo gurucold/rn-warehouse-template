@@ -5,8 +5,8 @@
 import { t } from '@/i18n';
 import type { CustomerDispatchRow, DispatchActivityRecord } from '@/types/report.types';
 import { todayInIST } from '@/utils/formatters';
-import { matchesSearch } from '../../searchMatch';
-import type { FilterListConfig } from '../../types';
+import { matchesSearch } from '@/features/filters/searchMatch';
+import type { FilterListConfig } from '@/features/filters/types';
 import { PERIOD_FIELD, reportPeriod, reportView, sortRows, type PeriodReportRequest, type ReportView } from './shared';
 
 export type DispatchCustomersRequest = PeriodReportRequest;
@@ -63,7 +63,7 @@ export const DISPATCH_ACTIVITY_CUSTOMER: FilterListConfig<DispatchRecordsRequest
   // Labels are getters so they follow the app's language (see FieldBase in ../../types).
   get title() { return t('reports.titles.dispatchActivity'); },
   noun: ['dispatch', 'dispatches'],
-  search: { get placeholder() { return t('filters.list.dispatch.search'); }, dates: false, range: null },
+  search: { get placeholder() { return t('filters.list.dispatchActivity.search'); }, dates: false, range: null },
   sort: {
     options: [
       { field: 'date', get label() { return t('common.date'); }, kind: 'date' },

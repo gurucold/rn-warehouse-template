@@ -15,6 +15,7 @@ import GRNListFiori from '@/components/GRNListFiori';
 import { getGRNListPage } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 import { dialogs, justSynced, limitReached, noCopy, noCopyOffline, resetPhone, seedUnsent, startPhone, stopPhone, updatedDialog, WORDS } from '@/tests/unsent/entryPointScreen';
 
 jest.mock('react-redux', () => ({ useSelector: () => undefined, useDispatch: () => () => undefined }));
@@ -54,7 +55,22 @@ jest.mock('@/hooks/useCanPrint', () => ({ useCanPrint: () => true }));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true, type: 'wifi' }) }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/features/filters/components/FilteredListHeader', () => ({ FilteredListHeader: () => null, filteredEmptyProps: () => ({}) }));
+// The header's step button, and the create button the real search field draws.
+jest.mock('@/features/filters/components/FilteredListHeader', () => {
+  const React = require('react');
+  const { HeaderStepButton } = require('@/tests/helpers/grnCards');
+  const { ListSearchField } = require('@/features/filters/components/ListSearchField');
+  return {
+    FilteredListHeader: ({ expand, createAction }: any) =>
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(HeaderStepButton, { expand }),
+        React.createElement(ListSearchField, { listKey: 'grn-list', value: '', onSearch: () => {}, placeholder: 'Search GRNs', createAction })
+      ),
+    filteredEmptyProps: () => ({}),
+  };
+});
 jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn(), printFailureMessage: jest.fn() }));
 jest.mock('@shopify/flash-list', () => ({
   FlashList: ({ data, renderItem, keyExtractor }: any) =>
@@ -78,6 +94,7 @@ const openList = async () => {
     data: { items: [ROW], pagination: { total: 1, limit: 20, offset: 0, unit: 'receipt', has_more: false } },
   } as never);
   await render(<GRNListFiori />);
+  await showClosedGrnCards();
   await screen.findByTestId('grn-card-grn-0001');
 };
 const pressCreate = async (label = 'Create GRN') => userEvent.press(screen.getByRole('button', { name: label }));

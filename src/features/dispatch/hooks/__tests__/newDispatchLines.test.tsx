@@ -6,6 +6,8 @@ import React from 'react';
 import { render, renderHook, screen, userEvent } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import dispatchFormReducer, { addItems, resetForm } from '@/store/slices/dispatchFormSlice';
+import listFilterReducer from '@/store/slices/listFilterSlice';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 import type { DispatchItemData } from '@/types/dispatch.types';
 import { registerDispatchForm } from '@/features/dispatch/utils/openDispatchForms';
 import { reviewLine } from '@/tests/helpers/dispatchReviewFixtures';
@@ -16,6 +18,8 @@ function makeStore() {
   return configureStore({
     reducer: {
       dispatchForm: dispatchFormReducer,
+      // Read by the Dispatches list, which holds the create button (WH-674).
+      listFilters: listFilterReducer,
       auth: () => ({ userProfile: { role: 'admin' } }),
       theme: () => ({ preference: 'light', brand: 'orange' }),
     },
@@ -50,7 +54,19 @@ jest.mock('@/features/dispatch/services/dispatchFormService', () => ({
 }));
 jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate: true }) }));
 jest.mock('@/features/phone-copy/useNeedsConnection', () => ({ useNeedsConnection: () => false }));
-jest.mock('@/components/lists', () => ({ DispatchFlashList: () => null }));
+// The real Dispatches list: "Create dispatch" is the button beside its search field (WH-674). Its own reads are never
+// answered; the button is there while it loads.
+jest.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }));
+jest.mock('@/config/supabaseConfig', () => ({
+  getAuthenticatedClient: jest.fn(async () => ({ rpc: () => new Promise(() => {}) })),
+  getSupabaseClient: jest.fn(),
+}));
+jest.mock('@/hooks/useRoleBasedAccess', () => {
+  const access = { canManageOrders: true, isCustomerAccount: false, assignedCustomerIds: [], role: 'admin' };
+  return { useRoleBasedAccess: () => access };
+});
+jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true }) }));
+jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/list/ListErrorBoundary', () => ({ ListErrorBoundary: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -98,7 +114,7 @@ describe('a new dispatch after an earlier form was left', () => {
     mockStore.dispatch(addItems([line(1), line(2)]));
     registerDispatchForm({ kind: 'create' })();
 
-    await render(<DispatchTab />);
+    await render(<DispatchTab />, withGestures);
     await userEvent.press(screen.getByRole('button', { name: 'Create dispatch' }));
     expect(mockPush).toHaveBeenCalledWith('/dispatch-form/step1');
     expect(mockStore.getState().dispatchForm.items).toHaveLength(0);
@@ -112,7 +128,7 @@ describe('a new dispatch after an earlier form was left', () => {
     mockStore.dispatch(addItems([line(1), line(2)]));
     mockStore.dispatch(resetForm()); // Discard
 
-    await render(<DispatchTab />);
+    await render(<DispatchTab />, withGestures);
     await userEvent.press(screen.getByRole('button', { name: 'Create dispatch' }));
 
     await addOneLine();

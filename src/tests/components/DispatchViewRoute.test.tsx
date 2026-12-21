@@ -32,10 +32,18 @@ jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, defaul
 jest.mock('@/features/filters/configs', () => ({ DISPATCH_FILTERS: { listKey: 'dispatch-list' } }));
 jest.mock('@/features/filters/filterModel', () => ({ readSearch: () => ({ text: '' }) }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: () => null,
+  // Only the list's toggle, to go from the lines to the cards (design section 18).
+  FilteredListHeader: ({ expand }: { expand: { onToggle: () => void } }) => {
+    const { Pressable, Text } = require('react-native');
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel="Next view" onPress={expand.onToggle}>
+        <Text>Next view</Text>
+      </Pressable>
+    );
+  },
   filteredEmptyProps: () => ({ activeFilterCount: 0 }),
 }));
-const mockFilters = { request: { p_sort_field: 'disp_no', p_sort_direction: 'desc' }, sort: { field: 'disp_no', order: 'desc' }, values: {} };
+const mockFilters = { request: { p_sort_field: 'disp_no', p_sort_direction: 'desc' }, sort: { field: 'disp_no', order: 'desc' }, values: {}, search: '' };
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
 jest.mock('@/services/dispatch-service', () => ({
   CUSTOMER_DISPATCH_MAX: 500,
@@ -107,11 +115,26 @@ describe.each([
   it('Dispatch list: View and "Open GRN" open the GRN at this dispatch', async () => {
     jest.mocked(getDispatchListWithItems).mockResolvedValue(answer(extra));
     await render(<DispatchFlashList />);
-    await screen.findByTestId('dispatch-card-toggle-disp-7');
-    await user.press(screen.getByTestId('dispatch-card-toggle-disp-7'));
+    await screen.findByTestId('dispatch-item-lines-disp-7');
+    // Lines, lines with details, then the cards, which come open.
+    await user.press(screen.getByRole('button', { name: 'Next view' }));
+    await user.press(screen.getByRole('button', { name: 'Next view' }));
     await user.press(screen.getByTestId(/^dispatch-line-toggle-/));
 
     await viewBothWays();
+
+    expect(jest.mocked(router.push).mock.calls).toEqual([[route], [route]]);
+  });
+
+  it('Dispatch list, one line for each item: the same', async () => {
+    jest.mocked(getDispatchListWithItems).mockResolvedValue(answer(extra));
+    await render(<DispatchFlashList />);
+    await user.press(await screen.findByTestId(/^dispatch-item-line-toggle-/));
+
+    await user.press(screen.getByTestId(/^dispatch-item-line-view-/, { includeHiddenElements: true }));
+    const rows = screen.root!.queryAll((node) => Boolean(node.props.accessibilityActions?.some((a: { name: string }) => a.name === 'openGrn')));
+    expect(rows).toHaveLength(1);
+    await fireEvent(rows[0], 'accessibilityAction', { nativeEvent: { actionName: 'openGrn' } });
 
     expect(jest.mocked(router.push).mock.calls).toEqual([[route], [route]]);
   });

@@ -16,7 +16,7 @@
  * customer page (edit) or replaces the form with the new customer's page
  * (add), so the Customers list is never on the stack twice (G-16).
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,8 +49,12 @@ import {
   type CustomerFormFields,
 } from '@/features/customer/schemas/customerValidation';
 import { useCustomerEditor } from '@/features/customer/useCustomerEditor';
+import { handBackCustomer, startFieldsFor, takeCustomerAdd, waitingCustomerAdd } from '@/features/customer/addCustomerHandoff';
+import { customerDetail } from '@/utils/customerDetail';
 import { CustomerStatePicker, type CustomerStatePickerHandle } from '@/features/gst/CustomerStatePicker';
 import { backendHasFeature } from '@/config/backendFeatures';
+import { canOpenScreen } from '@/config/roles';
+import { useAppSelector } from '@/store/hooks';
 
 /** Top to bottom: the order errors are scrolled to. */
 const FIELD_ORDER: (keyof CustomerFormFields)[] = [
@@ -75,7 +79,15 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   const insets = useSafeAreaInsets();
-  const editor = useCustomerEditor(customerId);
+  // Staff may add a customer but not open a customer's page (WH-643). A missing role is left to the route guard.
+  const role = useAppSelector((state) => state.auth?.userProfile?.role);
+  const opensCustomerPage = role == null || canOpenScreen(role, 'masterData');
+  // Add opened from a picker (WH-642): it starts with the searched text and goes back there after the save.
+  const [addRequest] = useState(() => (customerId ? null : waitingCustomerAdd()));
+  useEffect(() => {
+    if (addRequest) takeCustomerAdd(addRequest);
+  }, [addRequest]);
+  const editor = useCustomerEditor(customerId, addRequest ? startFieldsFor(addRequest.search) : undefined);
   const { fields, setField, isCreate, retry } = editor;
   const [errors, setErrors] = useState<CustomerValidationErrors>({});
   const [saving, setSaving] = useState(false);
@@ -116,14 +128,15 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
     AccessibilityInfo.announceForAccessibility(message);
   }, []);
 
-  /** A deactivated customer already has this name: open it (to activate it again) or use a different name. */
+  /** A deactivated customer already has this name: open it (to activate it again, where the role may) or use a different name. */
   const showDeactivatedName = useCallback((id: string | undefined, name: string) => {
-    showAlert(tr('customers.form.deactivatedTitle', { name }), tr('customers.form.deactivatedNameMessage'), [
+    const message = tr(opensCustomerPage ? 'customers.form.deactivatedNameMessage' : 'customers.form.deactivatedNameMessageNoOpen');
+    showAlert(tr('customers.form.deactivatedTitle', { name }), message, [
       { text: tr('common.cancel'), style: 'cancel' },
-      ...(id ? [{ text: tr('customers.form.openExisting'), onPress: () => router.replace({ pathname: '/customer/[id]', params: { id } }) }] : []),
+      ...(id && opensCustomerPage ? [{ text: tr('customers.form.openExisting'), onPress: () => router.replace({ pathname: '/customer/[id]', params: { id } }) }] : []),
       { text: tr('customers.form.useDifferentName'), onPress: () => inputs.current.name?.focus() },
     ]);
-  }, []);
+  }, [opensCustomerPage]);
 
   /** The last Edit save ended in a timeout (it may have been saved): a following STALE_CUSTOMER is then probably our own save. */
   const lastSaveTimedOut = useRef(false);
@@ -247,8 +260,17 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
         } else {
           showToast(tr('customers.save.addedToast', { name: trimmed.name }));
           const newId = result.data?.id;
+          if (addRequest && newId) {
+            handBackCustomer(addRequest, {
+              value: newId,
+              label: trimmed.name,
+              detail: customerDetail(trimmed.address, trimmed.city),
+              city: trimmed.city || undefined,
+              mobile: formatMobile(trimmed.mobile),
+            });
+          }
           leaveWithoutAsking(() => {
-            if (newId) router.replace({ pathname: '/customer/[id]', params: { id: newId } });
+            if (newId && !addRequest && opensCustomerPage) router.replace({ pathname: '/customer/[id]', params: { id: newId } });
             else router.back();
           });
         }
@@ -260,7 +282,7 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
         setSaving(false);
       }
     },
-    [fields, customerId, editor.base, editor.customer, leaveWithoutAsking, showRefusal]
+    [fields, customerId, editor.base, editor.customer, leaveWithoutAsking, showRefusal, addRequest, opensCustomerPage]
   );
 
   /**
@@ -294,10 +316,9 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
       const deactivatedOwner = found.find(customer => !customer.deleted && !customer.active && sameMobile(customer));
       const match = sameName ?? deactivatedOwner;
       if (!match) return false;
-      const open = {
-        text: tr('customers.form.openExisting'),
-        onPress: () => router.replace({ pathname: '/customer/[id]', params: { id: match.id } }),
-      };
+      const open = opensCustomerPage
+        ? [{ text: tr('customers.form.openExisting'), onPress: () => router.replace({ pathname: '/customer/[id]', params: { id: match.id } }) }]
+        : [];
       if (!match.active) {
         // The name constraint covers deactivated customers: a name match cannot be added again, a number match can.
         const nameTaken = match === sameName;
@@ -307,22 +328,24 @@ export function CustomerForm({ customerId }: { customerId?: string }) {
         }
         showAlert(
           tr('customers.form.deactivatedTitle', { name: match.name }),
-          tr('customers.form.deactivatedMessage'),
-          [{ text: tr('common.cancel'), style: 'cancel' }, open, { text: tr('customers.form.addNew'), onPress: () => void submit() }]
+          tr(opensCustomerPage ? 'customers.form.deactivatedMessage' : 'customers.form.deactivatedMessageNoOpen'),
+          [{ text: tr('common.cancel'), style: 'cancel' }, ...open, { text: tr('customers.form.addNew'), onPress: () => void submit() }]
         );
         return true;
       }
       showAlert(
         tr('customers.form.duplicateTitle', { name: match.name }),
-        tr('customers.form.duplicateNameMessage', { mobile: formatMobileDisplay(match.mobile) }),
-        [{ text: tr('common.cancel'), style: 'cancel' }, open]
+        tr(opensCustomerPage ? 'customers.form.duplicateNameMessage' : 'customers.form.duplicateNameMessageNoOpen', {
+          mobile: formatMobileDisplay(match.mobile),
+        }),
+        [{ text: tr('common.cancel'), style: 'cancel' }, ...open]
       );
       return true;
     } catch {
       // A failed search never blocks the save.
       return false;
     }
-  }, [fields.name, fields.mobile, submit, refuseField, showDeactivatedName]);
+  }, [fields.name, fields.mobile, submit, refuseField, showDeactivatedName, opensCustomerPage]);
 
   const runSave = useCallback(async () => {
     if (!isCreate && !editor.hasChanges) {

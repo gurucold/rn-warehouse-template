@@ -19,7 +19,7 @@
 
 import { createLogger } from '@/utils/logger';
 import React, { useState, useEffect, useCallback, useLayoutEffect, useRef, useMemo } from 'react';
-import { View, Text, RefreshControl } from 'react-native';
+import { View, Text, RefreshControl, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { ActivityIndicator } from 'react-native-paper';
@@ -48,10 +48,15 @@ import {
   getAssignedCustomerDispatchList,
   CUSTOMER_DISPATCH_MAX,
   type Dispatch,
+  type DispatchListResponseNew,
 } from '@/services/dispatch-service';
 
 // Components
 import { MemoizedDispatchItem } from '@/components/list-items';
+import { ItemLinesSkeleton } from '@/components/table/ItemLines';
+import { useTableLayout } from '@/components/common/DetailTable';
+import { DispatchItemLines, DispatchItemLinesHeading, dispatchLinesFit } from './DispatchItemLines';
+import { HeldDayHeading, useHeldDayTrack } from './HeldDayHeading';
 import { openGrnAtDispatch } from '@/navigation/openGrnAtDispatch';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { ErrorStateView } from '@/components/ErrorBoundary';
@@ -77,9 +82,19 @@ import { useOpenNewDispatchForm } from '@/features/dispatch/hooks/useOpenNewDisp
 
 // Filters, search and sort
 import { DISPATCH_FILTERS } from '@/features/filters/configs';
+import type { DispatchListRequest } from '@/features/filters/configs/dispatch';
+import { withCorrectedSearch } from '@/features/filters/configs/shared';
+import { SearchSuggestions, SimilarNamesBlock } from '@/features/filters/components/SmartSearchNames';
+import { ListRowsHold } from '@/features/filters/components/ListRowsHold';
+import { answerWithCorrection, useSearchCover, useSmartSearch, type SmartAnswer } from '@/features/filters/useSmartSearch';
 import { readSearch } from '@/features/filters/filterModel';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import {
+  FIRST_ITEM_LINES_STEP,
+  ITEM_LINES_STEPS,
+  type ItemLinesStep,
+} from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
@@ -91,10 +106,11 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { fontWeight, layout, radius, space, typography, trackedText } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 
-import { FAB_CLEARANCE } from '@/components/ui/Fab';
 import { animateExpand } from '@/utils/layoutMotion';
 
 const logger = createLogger('DispatchList');
+/** Dispatches in one page. */
+const PAGE_SIZE = 20;
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -111,19 +127,36 @@ export interface DispatchFlashListProps {
 interface SectionHeaderProps {
   title: string;
   count: number;
+  /** Not while customers are chosen in the filter or for a customer account: the date alone, on screen and spoken (WH-673). */
+  showCount: boolean;
   /** Offline: when the rows were loaded, shown under the heading (§14.9). */
   updatedAt?: number;
 }
 
-/** Which cards show their items: all of them, except those flipped (so a page loaded later follows "Expand all"). */
+/**
+ * The header button's step (one line per item, the same with every item's details open, the cards open with their items;
+ * WH-673), which a page loaded later follows, and the cards flipped by hand.
+ */
 interface OpenState {
-  all: boolean;
+  step: ItemLinesStep;
   flipped: ReadonlySet<string>;
 }
-const isOpen = (open: OpenState, dispatchId: string) => open.all !== open.flipped.has(dispatchId);
+const isOpen = (open: OpenState, dispatchId: string) => (open.step === 'cards') !== open.flipped.has(dispatchId);
+/** No day heading is held. */
+const NO_DAYS: readonly number[] = [];
+
+/** The request as the rows on screen answer it: with the corrected search when they are a one clear match (WH-671). */
+/** The search and the chosen customers and items of a request, as `toRequest` put them in its `p_filters`. */
+const searchOf = (asked: DispatchListRequest): string | undefined => (typeof asked.p_filters?.search === 'string' ? asked.p_filters.search : undefined);
+const idsOf = (value: unknown): string[] | undefined =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : undefined;
+
+function shownSearchOf(shown: SmartAnswer | null, asked: DispatchListRequest, askedKey: string): DispatchListRequest {
+  return shown?.correction && shown.requestKey === askedKey ? withCorrectedSearch(asked, shown.correction.correctedSearch) : asked;
+}
 
 // Section header: footnote, capitals, text.secondary (style guide §13.6)
-const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, updatedAt }) => {
+const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, showCount, updatedAt }) => {
   const styles = useThemedStyles(makeStyles);
   return (
     <>
@@ -131,12 +164,14 @@ const SectionHeader = React.memo<SectionHeaderProps>(({ title, count, updatedAt 
         style={styles.sectionHeader}
         accessible
         accessibilityRole="header"
-        accessibilityLabel={translate('lists.section.label', { title, countText: formatCount(count, 'dispatch', 'dispatches') })}
+        accessibilityLabel={showCount ? translate('lists.section.label', { title, countText: formatCount(count, 'dispatch', 'dispatches') }) : title}
       >
         <Text style={styles.sectionTitle}>{title}</Text>
-        <View style={styles.sectionBadge}>
-          <Text style={styles.sectionCount} maxFontSizeMultiplier={1.6}>{formatNumber(count)}</Text>
-        </View>
+        {showCount ? (
+          <View style={styles.sectionBadge}>
+            <Text style={styles.sectionCount} maxFontSizeMultiplier={1.6}>{formatNumber(count)}</Text>
+          </View>
+        ) : null}
       </View>
       {updatedAt !== undefined ? <LastUpdatedLine at={updatedAt} withDate testID="dispatch-last-updated" /> : null}
     </>
@@ -167,7 +202,16 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const filters = useListFilters(DISPATCH_FILTERS);
   const { request, sort } = filters;
   const sortedByNumber = sort?.field === 'disp_no';
-  const words = useMemo(() => searchWords(readSearch(DISPATCH_FILTERS, filters.values).text), [filters.values]);
+  const isOffline = useIsOffline();
+  // The smart search, as on the GRN list (WH-671): names while typing, a tapped name, one clear match or close names.
+  const smartSearch = useSmartSearch(filters, { isOffline });
+  const { suggestions, loadLocalNames, loadNames, pickName, revealPill, smart, shownSmart, showSmartAnswer, correctionLine, setAnsweredRequest } = smartSearch;
+  const correctedSearch = smart?.correction?.correctedSearch;
+  // A corrected search is bold as the server sent it.
+  const words = useMemo(
+    () => searchWords(correctedSearch ?? readSearch(DISPATCH_FILTERS, filters.values).text),
+    [filters.values, correctedSearch]
+  );
 
   // List state
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
@@ -186,17 +230,29 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const [fromSavedCopy, setFromSavedCopy] = useState(false);
   /** A customer account's history is capped: a lasting fact about the list, not an event. */
   const [historyLimited, setHistoryLimited] = useState(false);
-  const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  // The room comes back as the keyboard starts to go, so rows do not move once they are seen (WH-662, WH-671).
+  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift({ releaseOnWillHide: true });
   const reduceMotion = useReducedMotion();
   /** The request the rows on screen answer, so a failed refresh of it keeps them and a failed new filter does not. */
   const shownRequest = useRef<string | null>(null);
 
-  // Open cards are kept here, not in the cards: FlashList reuses a cell for another dispatch.
-  const [open, setOpen] = useState<OpenState>({ all: false, flipped: new Set() });
-  // The same for the lines whose mark and rack are open (keys of the lines table: the dispatch and the line).
+  // How many customers the Customer filter held in the request the rows on screen answer: names and counts change with
+  // the filter's answer, not before it (WH-673).
+  const [answeredCustomers, setAnsweredCustomers] = useState(0);
+  // Customer names above the dispatches whenever more than one customer can be in view (WH-673).
+  const customersInView =
+    answeredCustomers > 0 ? answeredCustomers : customerId ? 1 : isCustomerAccount ? assignedCustomerIds.length : Number.POSITIVE_INFINITY;
+  const showCustomerNames = customersInView > 1;
+  // The count beside a date is left out for a customer: chosen in the filter, or a customer account (WH-673).
+  const showDayCount = !isCustomerAccount && answeredCustomers === 0;
+
+  // Open cards are kept here, not in the cards: FlashList reuses a cell for another dispatch. The step stays when the
+  // customer, another filter or the sort changes.
+  const [open, setOpen] = useState<OpenState>(() => ({ step: FIRST_ITEM_LINES_STEP, flipped: new Set() }));
+  // The same for the lines whose mark and rack were opened or closed by hand (keys of the lines table: the dispatch and the line).
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
+  const linesShown = open.step !== 'cards';
   const handleToggleLine = useCallback((lineKey: string) => {
     setOpenLines(previous => {
       const next = new Set(previous);
@@ -235,13 +291,20 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       setDispatches([]);
       setHasMore(false);
       shownRequest.current = null;
+      showSmartAnswer(null);
       setRefreshError(false);
       setLoadError(true);
+      setAnsweredRequest(requestKey);
     }
-  }, []);
+  }, [showSmartAnswer, setAnsweredRequest]);
+  /** How many rows are loaded, for the read on a return to the screen. */
+  const loadedCount = useRef(0);
   // `fresh`: pull to refresh and a return to the screen read the server again;
   // a customer account's next page, sort and search use the history kept for it.
-  const fetchDispatches = useCallback(async (offset = 0, append = false, fresh = false) => {
+  // `keepPlace`: the screen came back into view (WH-673, as the GRN list). If the request is the one the rows on screen
+  // answer, they stay until the answer with no loading sign, the list is not scrolled, and it asks for as many rows as
+  // are loaded (at least a first page), so the answer replaces them all. A customer account's read gives 100 at most.
+  const fetchDispatches = useCallback(async (offset = 0, append = false, fresh = false, keepPlace = false) => {
     if (noLinkedCustomer) {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -253,17 +316,34 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     }
     const requestId = append ? latestRequest.current : ++latestRequest.current;
     const requestKey = JSON.stringify([request, customerId ?? null]);
+    const quiet = keepPlace && shownRequest.current === requestKey;
     try {
       if (append) setIsLoadingMore(true);
-      else setIsLoading(true);
+      else if (!quiet) setIsLoading(true);
+      const limit = quiet ? Math.max(PAGE_SIZE, loadedCount.current) : PAGE_SIZE;
 
-      const params = { ...request, p_limit: 20, offset };
       // The all-customers list is for warehouse roles; customer accounts read
       // their assigned customers' dispatches.
-      const response = isWarehouseRole
-        ? await getDispatchListWithItems({ ...params, p_customer_id: customerId })
-        : await getAssignedCustomerDispatchList(customerId ? [customerId] : assignedCustomerIds, { ...params, p_fresh: fresh });
-      if (!isMountedRef.current || requestId !== latestRequest.current) return;
+      const load = (asked: DispatchListRequest): Promise<DispatchListResponseNew> => {
+        const params = { ...asked, p_limit: limit, offset };
+        return isWarehouseRole
+          ? getDispatchListWithItems({ ...params, p_customer_id: customerId })
+          : getAssignedCustomerDispatchList(customerId ? [customerId] : assignedCustomerIds, { ...params, p_fresh: fresh });
+      };
+      // The exact search, then close names when it found nothing (WH-671, as on the GRN list). Loading stays on until
+      // this is known, so "no match" never flashes first. More rows of a corrected search come from the corrected search.
+      const answer = await answerWithCorrection({
+        searched: append ? undefined : searchOf(request),
+        requestKey,
+        exact: () => load(append ? shownSearchOf(shownSmart.current, request, requestKey) : request),
+        foundNothing: result => result.success && !result.fromCache && result.data.dispatches.length === 0,
+        corrected: search => load(withCorrectedSearch(request, search)),
+        hasRows: result => result.success && !result.fromCache && result.data.dispatches.length > 0,
+        chosen: { customers: idsOf(request.p_filters?.customer_ids), items: idsOf(request.p_filters?.item_ids) },
+        current: () => isMountedRef.current && requestId === latestRequest.current,
+      });
+      if (!answer) return;
+      const { result: response, smartAnswer } = answer;
 
       if (!response.success) {
         throw new Error(response.message || 'Failed to load dispatches');
@@ -283,6 +363,8 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         });
       } else {
         setDispatches(newDispatches);
+        showSmartAnswer(smartAnswer);
+        setAnsweredCustomers(idsOf(request.p_filters?.customer_ids)?.length ?? 0);
         setLoadError(false);
         setRefreshError(false);
         setLoadMoreFailed(false);
@@ -291,7 +373,8 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         setFromSavedCopy(Boolean(response.fromCache));
         setHistoryLimited(Boolean(pagination.history_limit_reached));
         shownRequest.current = requestKey;
-        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        setAnsweredRequest(requestKey);
+        if (!quiet) listRef.current?.scrollToOffset({ offset: 0, animated: false });
       }
       setHasMore(pagination.has_more);
       setCurrentOffset(offset + newDispatches.length);
@@ -307,7 +390,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         setIsLoadingMore(false);
       }
     }
-  }, [customerId, request, isWarehouseRole, assignedCustomerIds, noLinkedCustomer, showLoadFailure]);
+  }, [customerId, request, isWarehouseRole, assignedCustomerIds, noLinkedCustomer, showLoadFailure, shownSmart, showSmartAnswer, setAnsweredRequest]);
 
   // One owner for loading the first page. The newest request is kept in a ref so the
   // focus callback below never changes identity: expo-router reruns a focus effect
@@ -316,6 +399,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const fetchDispatchesRef = useRef(fetchDispatches);
   useLayoutEffect(() => {
     fetchDispatchesRef.current = fetchDispatches;
+    loadedCount.current = currentOffset;
   });
   // The list is mounted by its screen, so it starts focused; a blur says otherwise.
   const screenFocusedRef = useRef(true);
@@ -345,7 +429,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         const fresh = !changedWhileHiddenRef.current;
         blurredRef.current = false;
         changedWhileHiddenRef.current = false;
-        if (!noLinkedCustomer) void fetchDispatchesRef.current(0, false, fresh);
+        if (!noLinkedCustomer) void fetchDispatchesRef.current(0, false, fresh, true);
       }
       return () => {
         screenFocusedRef.current = false;
@@ -391,7 +475,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       const flipped = new Set(previous.flipped);
       if (flipped.has(dispatchId)) flipped.delete(dispatchId);
       else flipped.add(dispatchId);
-      return { all: previous.all, flipped };
+      return { ...previous, flipped };
     });
   }, []);
   const handleCardToggle = useCallback((dispatchId: string) => {
@@ -399,9 +483,11 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     handleToggle(dispatchId);
   }, [reduceMotion, handleToggle]);
 
-  // Open or close every card, also those loaded later. Not animated: it changes the whole list (§9).
+  // The next step for every card and item, also those loaded later; what was flipped by hand is cleared. Not
+  // animated: it changes the whole list (§9).
   const handleToggleAllExpanded = useCallback(() => {
-    setOpen(previous => ({ all: !previous.all, flipped: new Set() }));
+    setOpen(previous => ({ step: ITEM_LINES_STEPS[previous.step].next, flipped: new Set() }));
+    setOpenLines(new Set());
   }, []);
 
   // ============================================================================
@@ -439,6 +525,18 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
     return flattenSections(sections, (dispatch) => dispatch.dispatch_id || dispatch.id);
   }, [dispatches, sortedByNumber]);
 
+  // The one-line view sorted by date holds the heading of the day at the top under the header (WH-673, section 21);
+  // not the cards, and sorted by number there are no headings.
+  const dayIndices = useMemo((): readonly number[] => {
+    if (!linesShown || sortedByNumber) return NO_DAYS;
+    const indices: number[] = [];
+    flattenedData.forEach((item, index) => {
+      if (item.type === 'header') indices.push(index);
+    });
+    return indices;
+  }, [flattenedData, linesShown, sortedByNumber]);
+  const dayTrack = useHeldDayTrack(listRef, dayIndices);
+
   // Print: the same dialog as the GRN list. A job sent is a short confirmation; a failure is thrown, so the dialog stays open
   // and shows it; an unconfirmed job closes the dialog with a dialog of its own (never sent again on a guess).
   const [showPrintDialog, setShowPrintDialog] = useState(false);
@@ -469,13 +567,40 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
 
   const keyExtractor = useCallback((item: FlattenedItem<Dispatch>) => item.key, []);
 
+  // The one-line view's columns, sized over every dispatch in view.
+  const tableScreen = useTableLayout();
+  const linesFit = useMemo(() => dispatchLinesFit(tableScreen, dispatches), [tableScreen, dispatches]);
+  const linesAllOpen = open.step === 'lineDetails';
+  // Lines and cards never share a recycled cell.
+  const itemTypeOf = useCallback(
+    (item: FlattenedItem<Dispatch>) => (item.type === 'card' && linesShown ? 'itemLines' : getItemType(item)),
+    [linesShown]
+  );
+
   // Offline with no failed refresh: the first heading (or, with no headings, the top of the list) says when the
   // cards were loaded (§14.9). A failed refresh says it in its strip instead.
   const offlineUpdatedAt = (isOffline || fromSavedCopy) && !refreshError ? loadedAt : undefined;
 
   const renderItem = useCallback(({ item, index }: { item: FlattenedItem<Dispatch>; index: number }) => {
     if (item.type === 'header') {
-      return <SectionHeader title={item.title} count={item.count} updatedAt={index === 0 ? offlineUpdatedAt : undefined} />;
+      return <SectionHeader title={item.title} count={item.count} showCount={showDayCount} updatedAt={index === 0 ? offlineUpdatedAt : undefined} />;
+    }
+
+    if (linesShown) {
+      return (
+        <DispatchItemLines
+          dispatch={item.data}
+          fit={linesFit}
+          words={words}
+          showCustomer={showCustomerNames}
+          showDate={sortedByNumber}
+          openLines={openLines}
+          allLinesOpen={linesAllOpen}
+          onToggleLine={handleToggleLine}
+          onOpen={handleDispatchPress}
+          onViewGRN={openGrnAtDispatch}
+        />
+      );
     }
 
     return (
@@ -487,13 +612,14 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         expanded={isOpen(open, item.key)}
         onToggle={handleCardToggle}
         openLines={openLines}
+        allLinesOpen={linesAllOpen}
         onToggleLine={handleToggleLine}
         words={words}
         onViewGRN={openGrnAtDispatch}
         showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber]);
+  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesShown, linesFit, linesAllOpen, showCustomerNames]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {
@@ -517,11 +643,17 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
 
   // The top of the list: in a flat list (sorted by number, so no headings), the offline line.
   const flat = flattenedData.length > 0 && flattenedData[0].type === 'card';
+  // Above the headings, one clear match of a misspelled search (WH-671, GRN design 4.1).
   const listHeader = useMemo(() => {
     const updated = flat ? offlineUpdatedAt : undefined;
-    if (updated === undefined) return null;
-    return <LastUpdatedLine at={updated} top withDate testID="dispatch-last-updated" />;
-  }, [flat, offlineUpdatedAt]);
+    if (updated === undefined && !correctionLine) return null;
+    return (
+      <>
+        {updated !== undefined ? <LastUpdatedLine at={updated} top withDate testID="dispatch-last-updated" /> : null}
+        {correctionLine ? <Text style={styles.searchNote} testID="dispatch-smart-search-line">{correctionLine}</Text> : null}
+      </>
+    );
+  }, [flat, offlineUpdatedAt, correctionLine, styles]);
 
   // The capped-history footnote while it applies, above the list or the empty state, so it also shows with no rows:
   // "no match" would otherwise read as covering the whole history (§14.9).
@@ -539,8 +671,45 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   const showsRows = !showsSkeleton && dispatches.length > 0;
   const showsLoadError = !showsSkeleton && dispatches.length === 0 && loadError;
   useReloadWhenVerified(showsLoadError, handleRefresh);
-  // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441).
-  const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: isLoading });
+  // The rows are covered while they are not the answer to a search, greyed while a filter or sort loads, and held until
+  // the list has placed those of newly chosen names (WH-671, GRN design 2.3, 2.5).
+  const requestKey = JSON.stringify([request, customerId ?? null]);
+  const { outdated, searchPending, settling, namesCover, showSettledRows } = useSearchCover(smartSearch, {
+    requestKey,
+    hasSearchText: filters.search.trim() !== '',
+    showsRows,
+    chosenNames: JSON.stringify([idsOf(request.p_filters?.customer_ids) ?? [], idsOf(request.p_filters?.item_ids) ?? []]),
+    // Other customers or items clear the list and show a spinner until their answer (WH-673).
+    coverNameChanges: true,
+  });
+  // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area: the
+  // header's thin line says so, as on the GRN list. Not while a change of customer or item has its own spinner (WH-673).
+  const reloading = isLoading && !isRefreshing && ((smartSearch.answeredRequest !== null && !loadError) || searchPending);
+  // Over the cards the header scrolls away; while a search, filter or sort loads it stays (WH-441), not during a
+  // pull to refresh (as on the GRN list).
+  const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
+  const { onScroll: scrollAwayOnScroll } = scrollAway;
+  const { onScroll: dayTrackOnScroll, measure: measureDays, onListMount: onDayListMount } = dayTrack;
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollAwayOnScroll(event);
+      dayTrackOnScroll(event);
+    },
+    [scrollAwayOnScroll, dayTrackOnScroll]
+  );
+  const handleLayoutCommitted = useCallback(() => {
+    showSettledRows();
+    measureDays();
+  }, [showSettledRows, measureDays]);
+  // The held day heading goes with the rows: not while they are covered (WH-673, section 21, point 7).
+  const rowsCovered = searchPending || namesCover !== null || settling === 'covered';
+  const renderHeldDay = useCallback(
+    (day: number) => {
+      const item = flattenedData[dayIndices[day] ?? -1];
+      return item?.type === 'header' ? <SectionHeader title={item.title} count={item.count} showCount={showDayCount} /> : null;
+    },
+    [flattenedData, dayIndices, showDayCount]
+  );
 
   // The header, search field and filter bar are shown in every state, so a
   // search or filter can always be changed or cleared.
@@ -551,17 +720,28 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       filters={filters}
       loading={isLoading}
       onRefresh={handleRefresh}
+      busy={reloading && namesCover === null}
       expand={{
-        expanded: open.all,
+        // The button's icon and label are what the next tap shows (WH-673).
+        expanded: ITEM_LINES_STEPS[open.step].expanded,
+        look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].labels.dispatch) },
         onToggle: handleToggleAllExpanded,
         nounPlural: 'dispatches',
         disabled: dispatches.length === 0,
       }}
-      onSearchInUseChange={scrollAway.onSearchInUseChange}
+      scrollAway={scrollAway}
+      searchSuggestions={suggestions.binding}
+      searchOnEnter
+      revealPill={revealPill}
+      createAction={
+        canCreateDispatch
+          ? { label: translate('lists.dispatch.create'), onPress: handleCreateDispatch, testID: 'create-dispatch-fab' }
+          : undefined
+      }
     />
   );
-  // Under the header, in view while it is away: the capped-history note (also over the empty state), and a failed
-  // refresh of the dispatches on screen.
+  // Under the header, in view while it is away: the capped-history note (also over the empty state), a failed
+  // refresh of the dispatches on screen and, last, the one-line view's heading row (WH-673).
   const between = (
     <>
       {!showsSkeleton && !showsLoadError ? historyNote : null}
@@ -576,6 +756,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           testID="dispatch-stale-strip"
         />
       ) : null}
+      {showsRows && linesShown ? <DispatchItemLinesHeading fit={linesFit} /> : null}
     </>
   );
 
@@ -583,22 +764,23 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
   if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
-    content = <ListSkeleton count={5} metricsCount={3} />;
+    content = linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
-      <View style={styles.listHold}>
+      <View ref={onDayListMount} style={styles.listHold}>
         <FlashList
           ref={listRef}
           data={flattenedData}
           // Re-sorted lists must not stay anchored on the row that was on top before.
           maintainVisibleContentPosition={{ disabled: true }}
           renderItem={renderItem}
+          onCommitLayoutEffect={handleLayoutCommitted}
           keyExtractor={keyExtractor}
-          getItemType={getItemType}
-          extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber }}
+          getItemType={itemTypeOf}
+          extraData={{ canPrint, handlePrint, handleDispatchPress, open, openLines, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesFit, showCustomerNames }}
           // While the header lies over the cards they start that much lower inside, so none moves.
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
-          onScroll={scrollAway.onScroll}
+          onScroll={handleScroll}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
@@ -615,6 +797,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           ListFooterComponent={ListFooter}
           showsVerticalScrollIndicator={false}
         />
+        {dayIndices.length > 0 && !rowsCovered ? <HeldDayHeading track={dayTrack} scrollAway={scrollAway} renderHeading={renderHeldDay} /> : null}
       </View>
     );
   } else if (showsLoadError) {
@@ -626,6 +809,10 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         onRetry={handleRefresh}
       />
     );
+  } else if (smart?.similar && smart.similar.length > 0 && smart.requestKey === requestKey && filters.search.trim()) {
+    // Several close names: offered to tap in place of the centred "no match" (WH-671, GRN design 4.2).
+    const search = filters.search.trim();
+    content = <SimilarNamesBlock list="dispatch" search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
   } else {
     content = (
       <ListEmptyState
@@ -648,7 +835,19 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
       overlays={<PrintJobsBottomSheet ref={printJobsSheetRef} />}
     >
       <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
-      {content}
+      {/* The rows are cleared while they are not the search result or the chosen names, greyed while a new date or sort
+          loads (WH-671, WH-673). */}
+      <ListRowsHold
+        list="dispatch"
+        channel={suggestions}
+        greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
+        pendingSearch={searchPending || namesCover !== null || settling === 'covered' ? requestKey : null}
+        namesCover={namesCover}
+        placeholder={linesShown ? <ItemLinesSkeleton testID="dispatch-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
+        top={scrollAway.inset}
+      >
+        {content}
+      </ListRowsHold>
 
       {/* Print dialog; its jobs sheet is among the overlays */}
       <PrintRangeDialog
@@ -664,6 +863,9 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           printJobsSheetRef.current?.open();
         }}
       />
+
+      {/* Names to choose under the search field while typing (WH-671), over the filter bar and the list. */}
+      <SearchSuggestions list="dispatch" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
     </SheetScreen>
   );
 };
@@ -679,8 +881,7 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   listContent: {
     paddingTop: space.sm,
-    // Room for the floating create button on the tab screen
-    paddingBottom: FAB_CLEARANCE,
+    paddingBottom: space.lg,
   },
   // Section header: footnote, capitals, text.secondary, letter spacing 0.5 (§4, §13.6)
   sectionHeader: {
@@ -724,6 +925,13 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   // A lasting fact about the list (§14.9): footnote, text.secondary, inside the list's padding
   listHold: { flex: 1 },
+  // One clear match of a misspelled search (GRN design 4.1): footnote, text.secondary, left, at the sides of the headings.
+  searchNote: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: layout.marginCompact,
+    paddingBottom: space.xs,
+  },
   historyNote: {
     ...typography.footnote,
     color: t.text.secondary,

@@ -98,6 +98,8 @@ export interface MemoizedDispatchItemProps {
   openLines?: ReadonlySet<string>;
   /** A line's item cell was pressed; the owner flips that key. */
   onToggleLine?: (lineKey: string) => void;
+  /** Every line shows its details, unless its key is in `openLines`, which then closes it (WH-649). */
+  allLinesOpen?: boolean;
 }
 
 // ============================================================================
@@ -144,6 +146,17 @@ const makeStyles = (t: ThemeTokens) => ({
   },
   mainContent: {
     flex: 1,
+  },
+  // From large text nothing is beside the main text, which keeps its right gap.
+  mainContentStacked: {
+    marginRight: space.md,
+  },
+  headRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+  },
+  headText: {
+    flex: 1,
     marginRight: space.md,
   },
   titleText: {
@@ -158,16 +171,26 @@ const makeStyles = (t: ThemeTokens) => ({
   footerRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
-    flexWrap: 'wrap' as const,
     columnGap: space.sm,
+  },
+  // From large text the date and vehicle may take two lines.
+  footerRowWraps: {
+    flexWrap: 'wrap' as const,
     rowGap: space.xxs,
   },
-  // One fact (icon and text): it never shrinks, so the row wraps between facts, never inside one.
+  // One fact (icon and text): it never shrinks, so a date never breaks inside itself.
   footerItem: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.xs,
     flexShrink: 0,
+  },
+  // The vehicle, below large text: cut with "…" only when the full width is too small (WH-648).
+  footerItemShrinks: {
+    flexShrink: 1,
+  },
+  footerTextShrinks: {
+    flexShrink: 1,
   },
   footerDot: {
     width: 3,
@@ -356,12 +379,12 @@ const GRN_WIDTH = 56;
 const QTY_WIDTH = 36;
 
 /** Whole kilograms of one bag, as the column shows them. */
-const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
+export const kgEachOf = (item: DispatchLine) => Math.round(Number(shownWeight(item.weight, item.track_weight)) || 0);
 const hasReceived = (item: DispatchLine) => item.grn_qty !== null && item.grn_qty !== undefined;
 /** What was received, as the column shows it; nothing when the backend sent no received quantity. */
-const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
+export const receivedText = (item: DispatchLine) => (hasReceived(item) ? formatNumber(item.grn_qty) : '');
 /** " - 5" under the item, as the column reads; the number and its dash do not break apart. */
-const dashReceivedText = (item: DispatchLine) => (hasReceived(item) ? `\u00a0- ${receivedText(item)}` : '');
+export const dashReceivedText = (item: DispatchLine) => (hasReceived(item) ? `\u00a0- ${receivedText(item)}` : '');
 
 /** The widths of the three parts of a card's GRN/Received column: the GRN number, the dash, the received number. */
 interface GrnParts {
@@ -373,8 +396,9 @@ interface GrnParts {
 /**
  * The GRN text, plain. In its own column (`parts`) it is three parts on one line, the GRN number, a dash and the received number right-aligned;
  * under the item it is one text allowed to wrap, because that column is not sized for it and "WMWM8881/9,999" would
- * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6). */
-const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnParts }> = ({ item, words, parts }) => {
+ * otherwise be cut with "…" (R6-1). Only the GR number is searched, so the searched words are bold there and the quantity stays plain (§14.6).
+ * `link`: in its own column the number is drawn as a link, where the whole column opens the GRN (WH-673). */
+export const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnParts; link?: boolean }> = ({ item, words, parts, link }) => {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const number = matchesAnyWord(item.gr_no, words) ? <HighlightedText text={item.gr_no ?? ''} words={words} /> : null;
@@ -388,7 +412,7 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnPa
   }
   return (
     <View style={styles.grnParts}>
-      <Text style={[table.primary, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
+      <Text style={[link ? table.link : table.primary, styles.grnPart, hasReceived(item) ? { minWidth: parts.prefix } : null]} numberOfLines={1}>
         {number ?? item.gr_no ?? ''}
       </Text>
       {hasReceived(item) ? (
@@ -405,27 +429,37 @@ const GrnLineText: React.FC<{ item: DispatchLine; words: string[]; parts?: GrnPa
 };
 
 /** The GRN a line's View button opens: none for a line without a GRN id, or one the caller may not open. */
-const grnToOpen = (item: DispatchLine) => (item.can_open_grn === false ? null : item.grn_id ?? null);
+export const grnToOpen = (item: DispatchLine) => (item.can_open_grn === false ? null : item.grn_id ?? null);
 /** A line opens to show its details, or the button to its GRN (`linked`: the screen can open a GRN). */
-const lineOpens = (item: DispatchLine, linked: boolean) => hasDetails(item) || (linked && Boolean(grnToOpen(item)));
+export const lineOpens = (item: DispatchLine, linked: boolean) => hasDetails(item) || (linked && Boolean(grnToOpen(item)));
 
-/** What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one. */
-function lineLabel(item: DispatchLine, owner: string | null): string {
+/** A line's row id: the dispatch and the line. The card's table and the one-line view (WH-673) name a line the same, so one opened by hand stays open in both. */
+export const dispatchLineRowId = (dispatchId: string, item: DispatchLine, index: number) => `${dispatchId}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}`;
+
+/**
+ * What a screen reader says for one line, with the package mark in full (the card cuts it); a lot without a weight is read without one.
+ * `saysReceived`: the line shows what was received, so it is said right after the GRN number (the one-line view, WH-673).
+ */
+export function lineLabel(item: DispatchLine, owner: string | null, saysReceived = false): string {
   const goodsOf = owner ? translate('dispatch.items.goodsOfSpoken', { owner }) : null;
   const itemWithMark = [item.item_name, linePacking(item), goodsOf, item.package_mark].filter(Boolean).join(', ');
   const weightEach = formatWeightEach(kgEachOf(item));
+  const number = formatIdentifier(item.gr_no);
+  const grnSaid = saysReceived && item.grn_qty !== null && item.grn_qty !== undefined
+    ? `${number}, ${translate('grn.stock.receivedCount', { quantity: formatPackages(item.grn_qty, item.packaging) })}`
+    : number;
   return weightEach === null
     ? translate(item.rack ? 'dispatch.listRow.noWeightRack' : 'dispatch.listRow.noWeight', {
       item: itemWithMark,
       rack: item.rack,
-      grn: formatIdentifier(item.gr_no),
+      grn: String(grnSaid),
       quantity: item.disp_qty,
     })
     : translate(item.rack ? 'lists.dispatch.itemRowRack' : 'lists.dispatch.itemRow', {
       item: itemWithMark,
       rack: item.rack,
       weight: weightEach,
-      grn: formatIdentifier(item.gr_no),
+      grn: String(grnSaid),
       quantity: item.disp_qty,
     });
 }
@@ -453,7 +487,7 @@ export function dispatchLinesLayout(
   return { stacked, qtyUnder: stacked && lastColumnAlone(row, qtyWidth, screen.scale, DISPATCH_LINES_FIRST_COLUMN) };
 }
 
-const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
+export const kgText = (item: DispatchLine) => (kgEachOf(item) > 0 ? formatNumber(kgEachOf(item)) : '—');
 
 /**
  * The column widths of a card's lines table, estimated from the text. The table draws by them, and the card asks which
@@ -500,11 +534,13 @@ export const DispatchLinesTable = React.memo<{
   onViewGRN?: ViewLineGrn;
   /** The dispatch's customer: a line from another customer's GRN says whose goods it holds, in its spoken label (WH-537). */
   customerId?: string | null;
-  /** The lines that show their details, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
+  /** The lines flipped by hand, by row id (`rowKey` and the line); the list keeps these. Without them the table keeps its own. */
   openLines?: ReadonlySet<string>;
   onToggleLine?: (lineKey: string) => void;
+  /** Every line shows its details, unless flipped by hand (WH-649). */
+  allLinesOpen?: boolean;
 }>(
-  ({ items, words, rowKey, testID, onViewGRN, customerId, openLines, onToggleLine }) => {
+  ({ items, words, rowKey, testID, onViewGRN, customerId, openLines, onToggleLine, allLinesOpen = false }) => {
     const table = useThemedStyles(makeTableStyles);
     const ownerOf = useCallback(
       (item: DispatchLine) => otherGoodsOwner(customerId, item.grn_customer_id, item.grn_customer_name),
@@ -538,8 +574,8 @@ export const DispatchLinesTable = React.memo<{
       [onViewGRN, rowKey]
     );
     const isLineOpen = useCallback(
-      (item: DispatchLine, lineKey: string) => isDetailsOpen(item, words, shownOpen.has(lineKey), lineOpens(item, linked)),
-      [words, shownOpen, linked]
+      (item: DispatchLine, lineKey: string) => isDetailsOpen(item, words, shownOpen.has(lineKey), lineOpens(item, linked), allLinesOpen),
+      [words, shownOpen, linked, allLinesOpen]
     );
     /** A closed line with nothing under its name: its text is centred in the row. */
     const isOneLine = useCallback(
@@ -612,7 +648,7 @@ export const DispatchLinesTable = React.memo<{
         ]),
       [stacked, qtyUnder, kgWidth, grnWidth, prefixWidth, dashWidth, receivedWidth, qtyWidth, table, words, items, isLineOpen, isOneLine, toggleLine, reservesChevron, linked]
     );
-    const grid = useAppTable({ data: items, columns, getRowId: (item, index) => `${rowKey}-item-${item.grn_item_id ?? item.gr_no ?? 'line'}-${index}` });
+    const grid = useAppTable({ data: items, columns, getRowId: (item, index) => dispatchLineRowId(rowKey, item, index) });
 
     return (
       <DataTable
@@ -673,6 +709,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
   showDate = true,
   openLines,
   onToggleLine,
+  allLinesOpen,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
@@ -782,13 +819,20 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
           </View>
 
           {/* Main content */}
-          <View style={styles.mainContent}>
-            <HighlightedText style={styles.titleText} numberOfLines={2} text={translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) })} words={words} />
-            <HighlightedText style={styles.subtitleText} numberOfLines={2} text={dispatch.customer_name ?? ''} words={words} />
+          <View style={[styles.mainContent, stackedPill && styles.mainContentStacked]}>
+            {/* The title and customer beside the pill; what follows runs under the pill to the card's right edge (WH-648) */}
+            <View style={styles.headRow}>
+              <View style={styles.headText}>
+                <HighlightedText style={styles.titleText} numberOfLines={2} text={translate('lists.dispatch.cardTitle', { number: formatIdentifier(dispatch.disp_no) })} words={words} />
+                <HighlightedText style={styles.subtitleText} numberOfLines={2} text={dispatch.customer_name ?? ''} words={words} />
+              </View>
+              {/* From large text the pill is the end of the main text instead */}
+              {stackedPill ? null : pillColumn}
+            </View>
 
             {/* Footnote: date (when not under a day heading) and vehicle; the item count is the badge in the toggle */}
             {showDate || dispatch.registration ? (
-              <View style={styles.footerRow}>
+              <View style={[styles.footerRow, stackedPill && styles.footerRowWraps]}>
                 {showDate ? (
                   <View style={styles.footerItem}>
                     <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
@@ -797,9 +841,9 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
                 ) : null}
                 {showDate && dispatch.registration ? <View style={styles.footerDot} /> : null}
                 {dispatch.registration ? (
-                  <View style={styles.footerItem}>
+                  <View style={[styles.footerItem, !stackedPill && styles.footerItemShrinks]}>
                     <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
-                    <HighlightedText style={styles.footerText} text={dispatch.registration} words={words} />
+                    <HighlightedText style={[styles.footerText, !stackedPill && styles.footerTextShrinks]} numberOfLines={stackedPill ? undefined : 1} text={dispatch.registration} words={words} />
                   </View>
                 ) : null}
               </View>
@@ -820,9 +864,6 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
             ) : null}
             {stackedPill ? pillColumn : null}
           </View>
-
-          {/* Right of the main text; from large text it is the end of the main text instead */}
-          {stackedPill ? null : pillColumn}
         </View>
       </Pressable>
 
@@ -831,7 +872,7 @@ const DispatchItemContent: React.FC<MemoizedDispatchItemProps> = ({
         // No `entering` animation here: `animateExpand` already fades the section in, and a second opacity animation
         // on a recycled list cell left the first expand blank (device re-test 2026-11-01).
         <View style={styles.expandedSection}>
-          <DispatchLinesTable items={lines} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} customerId={dispatch.customer_id} openLines={openLines} onToggleLine={onToggleLine} />
+          <DispatchLinesTable items={lines} words={words} rowKey={String(dispatchId)} testID={`dispatch-lines-${dispatchId}`} onViewGRN={onViewGRN} customerId={dispatch.customer_id} openLines={openLines} onToggleLine={onToggleLine} allLinesOpen={allLinesOpen} />
         </View>
       )}
 
@@ -913,7 +954,10 @@ const areEqual = (
     prevProps.onViewGRN === nextProps.onViewGRN &&
     prevProps.showDate === nextProps.showDate &&
     // The open lines matter only while the card shows its lines, so one line opening does not draw every card again.
-    (!nextProps.expanded || (prevProps.openLines === nextProps.openLines && prevProps.onToggleLine === nextProps.onToggleLine))
+    (!nextProps.expanded ||
+      (prevProps.openLines === nextProps.openLines &&
+        prevProps.onToggleLine === nextProps.onToggleLine &&
+        prevProps.allLinesOpen === nextProps.allLinesOpen))
   );
 };
 

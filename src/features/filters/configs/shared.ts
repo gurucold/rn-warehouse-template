@@ -16,8 +16,13 @@ export const endOfDay = endOfDayIST;
  * and in order when both ends are given. An end left empty stays open.
  */
 export function documentRange(range: { from?: string; to?: string } | undefined): { from?: string; to?: string } {
-  const from = range?.from?.trim().toUpperCase() || undefined;
-  const to = range?.to?.trim().toUpperCase() || undefined;
+  // An end that is empty once trimmed is left open.
+  const end = (value: string | undefined) => {
+    const trimmed = value?.trim().toUpperCase() ?? '';
+    return trimmed === '' ? undefined : trimmed;
+  };
+  const from = end(range?.from);
+  const to = end(range?.to);
   return from && to ? orderedDocumentRange(from, to) : { from, to };
 }
 
@@ -26,3 +31,11 @@ export const ids = (value: unknown) => (Array.isArray(value) ? (value as PickedO
 
 /** A customer filter is offered to warehouse roles, and to customer accounts with a choice to make. */
 export const customerFilterVisible = (ctx: FilterContext) => ctx.isWarehouseRole || ctx.assignedCustomers.length > 1;
+
+/**
+ * The same request with the search the server corrected it to (WH-652, WH-671): paging, refresh and the count of a list
+ * whose search is `p_filters.search` use it.
+ */
+export function withCorrectedSearch<T extends { p_filters?: object }>(request: T, correctedSearch: string): T {
+  return { ...request, p_filters: { ...request.p_filters, search: correctedSearch } };
+}

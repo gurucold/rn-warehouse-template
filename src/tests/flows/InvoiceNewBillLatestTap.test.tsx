@@ -11,6 +11,7 @@ import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { showAlert } from '@/utils/alert';
 import { newFlowStore, flowStore } from '@/tests/helpers/invoiceFlowStore';
 import { resetScreenFocus, setScreenFocused } from '../components/focusHarness';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 jest.mock('@/store/hooks', () => require('@/tests/helpers/invoiceFlowStore').flowStoreHooks());
 jest.mock('expo-router', () => ({
@@ -21,10 +22,20 @@ jest.mock('@/config/backendFeatures', () => ({ ...jest.requireActual('@/config/b
 jest.mock('@/config/supabaseConfig', () => ({ getAuthenticatedClient: jest.fn() }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
-jest.mock('@/components/lists', () => ({ InvoiceFlashList: () => null }));
+// The real Invoices list: "Create invoice" is the button beside its search field (WH-674).
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@shopify/flash-list', () => require('@/tests/helpers/flashListMock'));
+jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true }) }));
+// What the list draws besides its button: nothing these cases read.
+jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
+jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/list/ListErrorBoundary', () => ({ ListErrorBoundary: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate: true }) }));
-jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ role: 'admin' }) }));
+// One object, as the real hook gives (memoised): the list loads again when `assignedCustomerIds` changes.
+jest.mock('@/hooks/useRoleBasedAccess', () => {
+  const access = { role: 'admin', canManageOrders: true, assignedCustomerIds: [] };
+  return { useRoleBasedAccess: () => access };
+});
 
 /** Each can_make_bills call waits here until released with an answer. */
 type Held = { release: (allowed: boolean) => void };
@@ -51,7 +62,7 @@ beforeEach(async () => {
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   user = userEvent.setup({ delay: 0 });
-  await render(<InvoicesTab />);
+  await render(<InvoicesTab />, withGestures);
 });
 afterEach(() => {
   jest.restoreAllMocks();

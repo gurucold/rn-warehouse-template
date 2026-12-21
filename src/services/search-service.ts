@@ -1,8 +1,14 @@
+import NetInfo from '@react-native-community/netinfo';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
+import { backendHasFeature } from '@/config/backendFeatures';
+import { getLanStatus } from '@/config/lanTransport';
+import { isOfflineState } from '@/config/netOffline';
+import { customerDetail } from '@/utils/customerDetail';
 import { invoiceStateLabel, parseInvoiceState } from '@/features/charging/invoiceState';
 import { forCustomerAccounts, readVia } from '@/features/phone-copy/readRoute';
+import { readGrnNames } from '@/features/phone-copy/reads/grnNames';
 import { readCustomerSearch, readItemSearch } from '@/features/phone-copy/reads/pickers';
-import { executeRPC, createErrorResponse } from '@/utils/serviceErrorHandler';
+import { executeRPC } from '@/utils/serviceErrorHandler';
 
 import { formatDate, toLocalISODate } from '@/utils/formatters';
 import { t } from '@/i18n';
@@ -25,6 +31,145 @@ export interface SearchResult {
 /** `includeInactive` also lists deactivated customers (the dispatch and order customer pickers; never the GRN pickers). */
 export interface CustomerSearchOptions {
   includeInactive?: boolean;
+}
+
+/** `search_customers` and `search_similar_customers` answer the same rows: id, name, mobile, city, email, address, active. */
+interface RpcCustomerResult {
+  id: string;
+  name: string;
+  mobile?: string;
+  city?: string;
+  email?: string;
+  address?: string;
+  active?: boolean;
+}
+
+function customerRows(data: unknown, options: CustomerSearchOptions): SearchResult[] {
+  // Handle wrapped response format: { data: [...], message, success }
+  const customerData = Array.isArray(data) ? data : ((data as { data?: unknown[] } | null)?.data ?? []);
+  return (customerData as RpcCustomerResult[]).map(customer => ({
+    label: customer.name,
+    value: customer.id,
+    // Prioritize address (first line) for distinguishing customers with same name
+    detail: customerDetail(customer.address, customer.city),
+    city: customer.city,
+    mobile: customer.mobile,
+    type: 'customer' as const,
+    // Only a search that asked for deactivated customers can return one.
+    ...(options.includeInactive && customer.active === false ? { inactive: true } : {}),
+  }));
+}
+
+/** At most this many similar names (design similar-customer-names.md, section 2). */
+const SIMILAR_LIMIT = 5;
+// A search with no letter (a mobile number, a GRN number) never gets similar names; the server says the same, this only
+// saves the call. The comparison of names itself is the server's alone.
+const HAS_LETTER = /\p{L}/u;
+
+/** A digit in any script the server reads (0-9, ૦-૯, ०-९): such a text is a GRN number, a vehicle or a rack (WH-652). */
+const HAS_DIGIT = /\p{Nd}/u;
+
+/** A customer or an item named by `search_grn_names` (WH-652). `detail` is the customer's city or the item's packing word. */
+export interface GrnSearchName {
+  kind: 'customer' | 'item';
+  id: string;
+  name: string;
+  detail: string | null;
+  /** The typed words, as typed, that a tap on this name takes out of the search. */
+  replaces: string[];
+  /** Suggest mode only: how the name was found. `similar` names have no bold. */
+  tier?: 'all_words' | 'last_word' | 'similar';
+}
+
+/** Left out: customers and items. 'customer': customer names only (the Invoices search, WH-671). */
+export type SearchNameKind = 'customer';
+
+/** False for a server too old for what is asked: no smart search, or none that can give customers only. */
+const hasNameLookup = (kind: SearchNameKind | undefined): boolean => backendHasFeature(kind ? 'searchNamesByKind' : 'smartSearch');
+
+/** What `correct` mode answers. `typed` is the corrected word or words only; `correctedSearch` is the whole search as sent. */
+export type GrnSearchCorrection =
+  | { outcome: 'none' }
+  | { outcome: 'one'; typed: string; correctedSearch: string; names: GrnSearchName[] }
+  | { outcome: 'several'; typed: string; names: GrnSearchName[] };
+
+const NO_CORRECTION: GrnSearchCorrection = { outcome: 'none' };
+
+/** How long the parts of one lookup took, in milliseconds (WH-652, development builds' timing log). */
+export interface GrnLookupTiming {
+  /** The signed-in client: the stored session read and, when due, renewed. */
+  clientMs?: number;
+  /** The request and the server's answer. */
+  callMs?: number;
+}
+
+export interface SuggestOptions {
+  /** The connection as the screen follows it; when left out, the phone is asked. */
+  offline?: boolean;
+  /** Filled in with the parts' durations when given. */
+  timing?: GrnLookupTiming;
+  kind?: SearchNameKind;
+}
+
+/** `utils.success_response` wraps the answer in `{ success, data }`; an answer without the wrapper is read as it is. */
+function unwrapData(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  const inner = record.data;
+  return inner && typeof inner === 'object' && !Array.isArray(inner) ? (inner as Record<string, unknown>) : record;
+}
+
+const TIERS = new Set(['all_words', 'last_word', 'similar']);
+
+/** The names of an answer, at most five; a name the app cannot read is left out. */
+function grnNames(value: unknown): GrnSearchName[] {
+  if (!Array.isArray(value)) return [];
+  const names: GrnSearchName[] = [];
+  for (const entry of value as unknown[]) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    if ((row.kind !== 'customer' && row.kind !== 'item') || typeof row.id !== 'string' || typeof row.name !== 'string') continue;
+    const replaces = Array.isArray(row.replaces) ? (row.replaces as unknown[]).filter((word): word is string => typeof word === 'string') : [];
+    names.push({
+      kind: row.kind,
+      id: row.id,
+      name: row.name,
+      detail: typeof row.detail === 'string' && row.detail.trim() !== '' ? row.detail : null,
+      replaces,
+      ...(typeof row.tier === 'string' && TIERS.has(row.tier) ? { tier: row.tier as GrnSearchName['tier'] } : null),
+    });
+  }
+  return names.slice(0, SIMILAR_LIMIT);
+}
+
+function grnCorrection(data: Record<string, unknown> | null): GrnSearchCorrection {
+  if (!data) return NO_CORRECTION;
+  const names = grnNames(data.names);
+  const typed = typeof data.typed === 'string' ? data.typed : '';
+  if (names.length === 0 || typed === '') return NO_CORRECTION;
+  if (data.outcome === 'one' && typeof data.corrected_search === 'string' && data.corrected_search.trim() !== '') {
+    return { outcome: 'one', typed, correctedSearch: data.corrected_search, names };
+  }
+  if (data.outcome === 'several') return { outcome: 'several', typed, names };
+  return NO_CORRECTION;
+}
+
+/** Offline by the app's one rule (src/config/netOffline.ts), read now: no wait for a server that cannot answer. */
+async function phoneIsOffline(): Promise<boolean> {
+  try {
+    return isOfflineState(await NetInfo.fetch(), getLanStatus());
+  } catch {
+    return false;
+  }
+}
+
+/** The first of the values that is a non-empty text or a number, as text; '' when none is. */
+function firstText(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value !== '') return value;
+    if (typeof value === 'number') return String(value);
+  }
+  return '';
 }
 
 class SearchService {
@@ -66,43 +211,7 @@ class SearchService {
         data = answer.data;
       }
 
-      // Handle wrapped response format: { data: [...], message, success }
-      const customerData = Array.isArray(data) ? data : ((data as { data?: unknown[] } | null)?.data || []);
-
-      if (!customerData || customerData.length === 0) {
-        return [];
-      }
-
-      // search_customers returns array directly with fields: id, name, mobile, city, email, address
-      interface RpcCustomerResult {
-        id: string;
-        name: string;
-        mobile?: string;
-        city?: string;
-        email?: string;
-        address?: string;
-        active?: boolean;
-      }
-      const results = customerData.map((customer: RpcCustomerResult) => {
-        // Prioritize address (first line) for distinguishing customers with same name
-        let detail: string | undefined;
-        if (customer.address) {
-          // Get first line of address (split by comma or newline)
-          detail = customer.address.split(/[,\n]/)[0].trim();
-        } else if (customer.city) {
-          detail = customer.city;
-        }
-        return {
-          label: customer.name,
-          value: customer.id,
-          detail,
-          city: customer.city,
-          mobile: customer.mobile,
-          type: 'customer' as const,
-          // Only a search that asked for deactivated customers can return one.
-          ...(options.includeInactive && customer.active === false ? { inactive: true } : {}),
-        };
-      });
+      const results = customerRows(data, options);
 
       log.debug('searchCustomers', { results: results.length });
 
@@ -110,6 +219,107 @@ class SearchService {
     } catch (error) {
       log.error('Exception in searchCustomers', loggableError(error));
       throw error;
+    }
+  }
+
+  /**
+   * Customers with names like the search, closest first (WH-647): asked only after the exact search answered nothing, and
+   * only of a server that has `search_similar_customers`. Never throws: offline, an older server, a failure or a refusal
+   * all answer [], and the picker shows its no-match state as before.
+   */
+  async searchSimilarCustomers(query: string, options: CustomerSearchOptions = {}): Promise<SearchResult[]> {
+    if (!backendHasFeature('similarCustomerNames') || !HAS_LETTER.test(query)) return [];
+    if (await phoneIsOffline()) return [];
+    try {
+      const authenticatedClient = await getAuthenticatedClient();
+      const answer = await authenticatedClient.rpc('search_similar_customers', {
+        p_search_query: query,
+        p_limit: SIMILAR_LIMIT,
+        ...(options.includeInactive ? { p_include_inactive: true } : {}),
+      });
+      if (answer.error) throw answer.error;
+      const results = customerRows(answer.data, options).slice(0, SIMILAR_LIMIT);
+      log.debug('searchSimilarCustomers', { results: results.length });
+      return results;
+    } catch (error) {
+      log.warn('searchSimilarCustomers failed', loggableError(error));
+      return [];
+    }
+  }
+
+  /**
+   * Close names for a GRN list search that found nothing (WH-652, `search_grn_names` in `correct` mode). Asked only after
+   * the exact search answered with no GRNs, only online and of a server that has it. Never throws: offline, an older
+   * server, a failure or a refusal all answer `none`, and the list shows today's "no match".
+   */
+  async correctGrnSearch(search: string, kind?: SearchNameKind): Promise<GrnSearchCorrection> {
+    if (!hasNameLookup(kind) || !HAS_LETTER.test(search)) return NO_CORRECTION;
+    if (await phoneIsOffline()) return NO_CORRECTION;
+    try {
+      const client = await getAuthenticatedClient();
+      const answer = await client.rpc('search_grn_names', { p_search: search, p_mode: 'correct', p_limit: SIMILAR_LIMIT, ...(kind ? { p_kind: kind } : {}) });
+      if (answer.error) throw answer.error;
+      const correction = grnCorrection(unwrapData(answer.data));
+      log.debug('correctGrnSearch', { outcome: correction.outcome, names: correction.outcome === 'none' ? 0 : correction.names.length });
+      return correction;
+    } catch (error) {
+      log.warn('correctGrnSearch failed', loggableError(error));
+      return NO_CORRECTION;
+    }
+  }
+
+  /**
+   * The names that hold every typed word, from the phone copy, also offline (WH-659). [] when the copy has none (the
+   * server is then asked for close names); null when there is no usable copy, and every name is the server's. Never
+   * throws: a copy that cannot be read is null.
+   */
+  async suggestGrnNamesFromCopy(
+    search: string,
+    exclude: { customerIds: string[]; itemIds: string[] },
+    kind?: SearchNameKind
+  ): Promise<GrnSearchName[] | null> {
+    if (!hasNameLookup(kind) || search.trim().length < 2 || HAS_DIGIT.test(search)) return null;
+    const copy = await readVia('stage1', forCustomerAccounts(q => readGrnNames(q, search, exclude, SIMILAR_LIMIT, kind)));
+    return copy ? copy.value : null;
+  }
+
+  /**
+   * Customers and items to offer under the GRN list's search field while typing (WH-652, `search_grn_names` in `suggest`
+   * mode). None for a text with a digit, offline or of an older server. Names already in a filter are left out. Never
+   * throws: a failure or a refusal answers [].
+   */
+  async suggestGrnNames(
+    search: string,
+    exclude: { customerIds: string[]; itemIds: string[] },
+    options: SuggestOptions = {}
+  ): Promise<GrnSearchName[]> {
+    if (!hasNameLookup(options.kind) || search.trim().length < 2 || HAS_DIGIT.test(search)) return [];
+    // A screen that follows the connection says so; asked here only when it does not.
+    if (options.offline ?? (await phoneIsOffline())) return [];
+    const timing = options.timing;
+    try {
+      let started = Date.now();
+      const client = await getAuthenticatedClient();
+      if (timing) {
+        timing.clientMs = Date.now() - started;
+        started = Date.now();
+      }
+      const answer = await client.rpc('search_grn_names', {
+        p_search: search,
+        p_mode: 'suggest',
+        p_limit: SIMILAR_LIMIT,
+        p_exclude_customer_ids: exclude.customerIds.length > 0 ? exclude.customerIds : null,
+        p_exclude_item_ids: exclude.itemIds.length > 0 ? exclude.itemIds : null,
+        ...(options.kind ? { p_kind: options.kind } : {}),
+      });
+      if (timing) timing.callMs = Date.now() - started;
+      if (answer.error) throw answer.error;
+      const names = grnNames(unwrapData(answer.data)?.names);
+      log.debug('suggestGrnNames', { results: names.length });
+      return names;
+    } catch (error) {
+      log.warn('suggestGrnNames failed', loggableError(error));
+      return [];
     }
   }
 
@@ -141,10 +351,10 @@ class SearchService {
           log.error('searchGRNItems error', loggableError(answer.error));
           return [];
         }
-        data = answer.data;
+        data = answer.data as { items?: RpcItemResult[] } | null;
       }
 
-      if (!data || !data.items) {
+      if (!data?.items) {
         return [];
       }
 
@@ -175,7 +385,7 @@ class SearchService {
     // Use get_dispatch_list_with_items RPC with disp_no filter (prefix matching)
     // This RPC supports: disp_no (string), disp_no_from, disp_no_to filters
     interface DispatchListResponse {
-      dispatches: Array<{
+      dispatches: {
         id: string;
         dispNo?: string;
         disp_no?: string;
@@ -184,7 +394,7 @@ class SearchService {
         dispDate?: string;
         disp_date?: string;
         dispatch_date?: string;
-      }>;
+      }[];
     }
 
     const result = await executeRPC<DispatchListResponse, SearchResult[]>(
@@ -205,13 +415,13 @@ class SearchService {
           const dispatches = Array.isArray(data?.dispatches) ? data.dispatches : [];
           return dispatches.map((dispatch: Record<string, unknown>) => {
             // Handle both camelCase and snake_case field names
-            const dispNo = dispatch.dispNo || dispatch.disp_no || '';
-            const customerName = dispatch.customerName || dispatch.customer_name || '';
-            const dispDate = dispatch.dispDate || dispatch.disp_date || dispatch.dispatch_date || '';
+            const dispNo = firstText(dispatch.dispNo, dispatch.disp_no);
+            const customerName = firstText(dispatch.customerName, dispatch.customer_name);
+            const dispDate = firstText(dispatch.dispDate, dispatch.disp_date, dispatch.dispatch_date);
             return {
               label: `#${dispNo}`,
               value: dispatch.id as string,
-              detail: `${customerName} • ${dispDate ? formatDate(dispDate as string) : ''}`,
+              detail: `${customerName} • ${dispDate ? formatDate(dispDate) : ''}`,
               type: 'dispatch' as const
             };
           });
@@ -239,13 +449,13 @@ class SearchService {
     oneYearAhead.setFullYear(oneYearAhead.getFullYear() + 1);
 
     interface GRNListResponse {
-      grns: Array<{
+      grns: {
         id: string;
         gr_no: string;
         customer_name: string;
         date: string;
         invoice_state?: unknown;
-      }>;
+      }[];
     }
 
     const result = await executeRPC<GRNListResponse, SearchResult[]>(

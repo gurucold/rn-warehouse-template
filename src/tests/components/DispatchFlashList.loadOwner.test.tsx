@@ -34,9 +34,10 @@ jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   FilteredListHeader: () => null,
   filteredEmptyProps: () => ({}),
 }));
-const mockFilters: { request: Record<string, unknown>; sort?: { field: string; order: string }; values: object } = {
+const mockFilters: { request: Record<string, unknown>; sort?: { field: string; order: string }; values: object; search: string } = {
   request: { p_sort_field: 'disp_date', p_sort_direction: 'desc' },
   values: {},
+  search: '',
 };
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
 jest.mock('@/services/dispatch-service', () => ({
@@ -146,7 +147,9 @@ it('shows the skeleton, not the empty state, while a new search with no rows on 
   jest.mocked(getAssignedCustomerDispatchList).mockImplementationOnce(() => new Promise(resolve => { finish = resolve as (value: never) => void; }));
   mockFilters.request = { ...mockFilters.request, p_search: 'onion' };
   await screen.rerender(<DispatchFlashList />);
-  expect(shown('list-skeleton')).toBe(1);
+  // The list opens in the one-line view, so its placeholder is the lines' (design section 18, point 7).
+  expect(shown('dispatch-item-lines-skeleton')).toBe(1);
+  expect(shown('list-skeleton')).toBe(0);
   expect(shown('list-empty')).toBe(0);
   await act(async () => { finish(empty as never); });
   expect(shown('list-empty')).toBe(1);

@@ -7,6 +7,7 @@
  * (`selectCustomerInvoices`), because their list is assembled there.
  */
 import { getAssignedCustomerInvoices, getInvoicesList } from '@/services/invoice-service';
+import { searchService } from '@/services/search-service';
 import { t } from '@/i18n';
 import { backendHasFeature } from '@/config/backendFeatures';
 import { isManager } from '@/config/roles';
@@ -52,12 +53,11 @@ export const INVOICE_FILTERS: FilterListConfig<InvoiceListRequest> = {
   noun: ['invoice', 'invoices'],
   search: {
     get placeholder() { return t('filters.list.invoice.search'); },
-    dates: true,
+    // Invoice number, customer and GRN number; a typed date or "FY 2026" is ordinary text, dates and years only through
+    // their filters (WH-671).
+    dates: false,
     range: 'integer',
-    financialYear: true,
-    dateField: 'date',
     rangeField: 'numberRange',
-    yearField: 'year',
   },
   sort: {
     options: [
@@ -125,10 +125,11 @@ export const INVOICE_FILTERS: FilterListConfig<InvoiceListRequest> = {
     { kind: 'text', key: 'grn', get label() { return t('common.grnNumber'); }, icon: 'package-down', get placeholder() { return t('common.grnNumber'); } },
   ],
   fastFilters: ['date', 'customers', 'year'],
+  pillPerName: true,
 
   toRequest(values, sort, ctx, today = new Date()) {
     const search = readSearch(INVOICE_FILTERS, values, today);
-    const active = currentSort(INVOICE_FILTERS, sort) ?? INVOICE_FILTERS.sort!.default;
+    const active = currentSort(INVOICE_FILTERS, sort) ?? INVOICE_FILTERS.sort?.default ?? { field: 'inv_date', order: 'desc' as const };
     const request: InvoiceListRequest = {
       p_sort_field: active.field as InvoiceListRequest['p_sort_field'],
       p_sort_direction: active.order,
@@ -137,7 +138,7 @@ export const INVOICE_FILTERS: FilterListConfig<InvoiceListRequest> = {
     const customerIds = ids(values.customers);
     if (customerIds.length > 0) request.p_customer_ids = customerIds;
 
-    const year = typeof values.year === 'string' && values.year !== 'all' ? Number(values.year) : search.financialYear;
+    const year = typeof values.year === 'string' && values.year !== 'all' ? Number(values.year) : undefined;
     if (year) request.p_financial_year = year;
 
     const numbers = values.numberRange as NumberRangeValue | undefined;
@@ -163,18 +164,25 @@ export const INVOICE_FILTERS: FilterListConfig<InvoiceListRequest> = {
     if (typeof values.grn === 'string' && values.grn.trim()) request.p_search_grn_no = values.grn.trim();
     if (search.text) request.p_search = search.text;
 
-    const dates = values.date ? resolveDateRange(values.date as DateRangeValue, today) : search.date ?? {};
+    const dates = values.date ? resolveDateRange(values.date as DateRangeValue, today) : {};
     if (dates.from) request.p_date_from = startOfDay(dates.from);
     if (dates.to) request.p_date_to = endOfDay(dates.to);
     return request;
   },
 
   async fetchCount(request, ctx) {
-    const params = { ...request, p_limit: 1, p_offset: 0 };
-    const response = ctx.isWarehouseRole
-      ? await getInvoicesList(params)
-      : await getAssignedCustomerInvoices(ctx.assignedCustomers.map(customer => customer.id), params);
-    if (!response.success) throw new Error(response.message || 'Count failed');
-    return response.data.pagination.total_count;
+    const count = async (asked: InvoiceListRequest): Promise<number> => {
+      const params = { ...asked, p_limit: 1, p_offset: 0 };
+      const response = ctx.isWarehouseRole
+        ? await getInvoicesList(params)
+        : await getAssignedCustomerInvoices(ctx.assignedCustomers.map(customer => customer.id), params);
+      if (!response.success) throw new Error(response.message || 'Count failed');
+      return response.data.pagination.total_count;
+    };
+    const exact = await count(request);
+    // Nothing found: the count is that of the one clear match, as the list shows it (WH-671, as on the GRN list).
+    if (exact > 0 || !request.p_search) return exact;
+    const correction = await searchService.correctGrnSearch(request.p_search, 'customer');
+    return correction.outcome === 'one' ? count({ ...request, p_search: correction.correctedSearch }) : exact;
   },
 };

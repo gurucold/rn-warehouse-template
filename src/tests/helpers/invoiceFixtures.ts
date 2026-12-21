@@ -12,6 +12,7 @@ import invoiceFormReducer, {
   loadInvoiceFormData,
   resetForm,
 } from '@/store/slices/invoiceFormSlice';
+import listFilterReducer from '@/store/slices/listFilterSlice';
 import { calculateItemAmounts } from '@/utils/invoiceCalculations';
 import type {
   InvoiceableGrn,
@@ -141,6 +142,8 @@ export function makeInvoiceStore({ role = 'staff' }: { role?: string } = {}) {
   return configureStore({
     reducer: {
       invoiceForm: invoiceFormReducer,
+      // Read by the Invoices list, which holds the create button (WH-674).
+      listFilters: listFilterReducer,
       auth: () => ({ userProfile: { role } }),
       theme: () => ({ preference: 'light', brand: 'orange' }),
     },

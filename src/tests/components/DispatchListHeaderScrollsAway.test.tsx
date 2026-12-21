@@ -1,7 +1,8 @@
 /**
- * The Dispatch list's header scrolls away (WH-441, style guide §14.5): the real list and hook, the header a
- * marked stand-in that reports whether the search is in use, the list a stand-in that keeps its props. The
- * hook's own cases are in src/features/filters/__tests__/useHeaderScrollAway.test.tsx.
+ * The Dispatch list's title row stays and the rows under it fold away (WH-441, WH-660, style guide §14.5): the real
+ * list, hook and ScrollAwayRows, the header a marked stand-in that reports whether the search field has the cursor,
+ * the list a stand-in that keeps its props. The hook's own cases are in
+ * src/features/filters/__tests__/useHeaderScrollAway.test.tsx.
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
@@ -37,18 +38,26 @@ jest.mock('@/components/ErrorBoundary', () => ({ ErrorStateView: () => null }));
 jest.mock('@/features/filters/configs', () => ({ DISPATCH_FILTERS: { listKey: 'dispatch-list' } }));
 jest.mock('@/features/filters/filterModel', () => ({ readSearch: () => ({ text: '' }) }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: ({ onSearchInUseChange }: { onSearchInUseChange?: (inUse: boolean) => void }) => {
-    const { Text } = require('react-native');
+  // As the real header: the title row, then the rows that fold, told whether the search field has the cursor.
+  FilteredListHeader: ({ scrollAway }: { scrollAway: import('@/features/filters/useHeaderScrollAway').HeaderScrollAway }) => {
+    const { Text, View } = require('react-native');
+    const { ScrollAwayRows } = require('@/features/filters/components/ScrollAwayHeader');
     return (
       <>
-        <Text>Dispatch list header</Text>
-        <Text onPress={() => onSearchInUseChange?.(true)}>use the search</Text>
+        <View onLayout={scrollAway.onTitleLayout}>
+          <Text>Dispatch list title</Text>
+        </View>
+        <ScrollAwayRows scrollAway={scrollAway}>
+          <Text>Dispatch list header</Text>
+          <Text onPress={() => scrollAway.onSearchFocusChange(true)}>focus the search</Text>
+          <Text onPress={() => scrollAway.onSearchFocusChange(false)}>leave the search</Text>
+        </ScrollAwayRows>
       </>
     );
   },
   filteredEmptyProps: () => ({}),
 }));
-const mockFilters = { request: { p_sort_field: 'disp_date', p_sort_direction: 'desc' }, values: {} };
+const mockFilters = { request: { p_sort_field: 'disp_date', p_sort_direction: 'desc' }, values: {}, search: '' };
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
 jest.mock('@/services/dispatch-service', () => ({
   CUSTOMER_DISPATCH_MAX: 500,
@@ -82,17 +91,24 @@ const scrollTo = (y: number) =>
 const headerShown = () => screen.queryByText('Dispatch list header') !== null;
 const paddingTop = () => StyleSheet.flatten(list().props.contentContainerStyle).paddingTop as number;
 const refreshOffset = () => list().props.refreshControl.props.progressViewOffset as number;
+// The title row stays; `HEADER` is the height of the rows under it, which fold (WH-660).
+const TITLE = 56;
 const HEADER = 100;
-const headerWrapper = () => {
-  let node: ReturnType<typeof list> | null = screen.getByText('Dispatch list header', { includeHiddenElements: true });
-  while (node && !(node.props.onLayout && node.props.accessibilityElementsHidden !== undefined)) node = node.parent as typeof node | null;
-  if (!node) throw new Error('no header wrapper above the header');
+const layoutAbove = (text: string) => {
+  let node: ReturnType<typeof list> | null = screen.getByText(text, { includeHiddenElements: true });
+  while (node && !node.props.onLayout) node = node.parent as typeof node | null;
+  if (!node) throw new Error(`no layout wrapper above "${text}"`);
   return node;
 };
+const headerWrapper = () => layoutAbove('Dispatch list header');
 const clipBox = () => headerWrapper().parent!;
 const clipHeight = () => (clipBox().props.jestAnimatedStyle as { value?: { height?: unknown } } | undefined)?.value?.height;
+const titleShown = () => screen.queryByText('Dispatch list title') !== null;
+const measure = (text: string, height: number) =>
+  fireEvent(layoutAbove(text), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
 const measureHeader = async () => {
-  await fireEvent(headerWrapper(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: HEADER } } });
+  await measure('Dispatch list title', TITLE);
+  await measure('Dispatch list header', HEADER);
 };
 
 beforeEach(() => {
@@ -104,8 +120,8 @@ it('tracks 1:1 from top, clips with pointerEvents none, pads list and RefreshCon
   await render(<DispatchFlashList />);
   await measureHeader();
   // The list's own top gap stays, and the header's height comes on top of it; RefreshControl gets inset.
-  expect(paddingTop()).toBe(space.sm + HEADER);
-  expect(refreshOffset()).toBe(HEADER);
+  expect(paddingTop()).toBe(space.sm + TITLE + HEADER);
+  expect(refreshOffset()).toBe(TITLE + HEADER);
 
   await scrollTo(30);
   expect(headerShown()).toBe(true);
@@ -113,10 +129,12 @@ it('tracks 1:1 from top, clips with pointerEvents none, pads list and RefreshCon
 
   await scrollTo(HEADER);
   expect(headerShown()).toBe(false);
+  expect(titleShown()).toBe(true);
   expect(clipBox().props.pointerEvents).toBe('none');
 
   await scrollTo(10 * D);
   expect(headerShown()).toBe(false);
+  expect(titleShown()).toBe(true);
   await scrollTo(9 * D + 1);
   expect(headerShown()).toBe(false);
   await scrollTo(9 * D);
@@ -124,10 +142,14 @@ it('tracks 1:1 from top, clips with pointerEvents none, pads list and RefreshCon
   expect(clipBox().props.pointerEvents).toBe('box-none');
 });
 
-it('stays while the search is in use', async () => {
+it('stays while the search field has the cursor, and folds again once it is left', async () => {
   await render(<DispatchFlashList />);
   await measureHeader();
-  await fireEvent.press(screen.getByText('use the search'));
+  await fireEvent.press(screen.getByText('focus the search'));
   await scrollTo(10 * D);
   expect(headerShown()).toBe(true);
+  await fireEvent.press(screen.getByText('leave the search'));
+  await scrollTo(12 * D);
+  await scrollTo(14 * D);
+  expect(headerShown()).toBe(false);
 });

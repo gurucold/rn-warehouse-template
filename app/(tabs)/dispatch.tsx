@@ -8,7 +8,7 @@
  * - FlashList for optimal scroll performance
  * - Memoized list items prevent unnecessary re-renders
  * - Stable callbacks for better performance
- * - Floating create button for roles that can create (guide 14.1)
+ * - The list draws the create button beside its search field (guide 14.1)
  */
 
 import React from 'react';
@@ -41,12 +41,18 @@ export default function DispatchTab() {
 
   return (
     <View style={styles.container}>
-      <ListErrorBoundary listName="dispatches">
+      {/* The list has its create button beside the search field (WH-674). A list that cannot be drawn has no
+          search field, so the floating button stays with that state. */}
+      <ListErrorBoundary
+        listName="dispatches"
+        footer={
+          canCreate && !needsConnection ? (
+            <Fab label={t('lists.dispatch.create')} onPress={handleCreateDispatch} testID="create-dispatch-fab" />
+          ) : null
+        }
+      >
         <DispatchFlashList />
       </ListErrorBoundary>
-      {canCreate && !needsConnection && (
-        <Fab label={t('lists.dispatch.create')} onPress={handleCreateDispatch} testID="create-dispatch-fab" />
-      )}
     </View>
   );
 }

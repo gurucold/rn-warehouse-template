@@ -139,14 +139,28 @@ describe('FilterBar chips', () => {
     expect(bar.labels()).toContain('Clear all filters and the search');
   });
 
+  // No list's search reads dates since WH-671; the chip is kept, so it is tried on the Dispatch list asked to read them.
   it('shows a date read from the search as a chip that turns it back into text', async () => {
-    const filters = makeFilters({ search: 'garlic 7 oct 2021' });
-    const bar = await renderBar(filters);
-    const chip = bar.labels().find(label => label.startsWith('Date '));
-    expect(chip).toBe('Date 7 Oct 2021, read from your search. Search for these words as text instead');
-    await bar.press(chip!);
+    const list = FILTER_CONFIGS['dispatch-list'];
+    const dispatches: typeof list = { ...list, search: { ...list.search!, dates: true, dateField: 'date' } };
+    const filters = { ...makeFilters({ search: 'garlic 7 oct 2021' }), fields: visibleFields(dispatches, staff), sort: currentSort(dispatches, undefined) };
+    await render(<FilterBar config={dispatches} filters={filters as unknown as Filters} />);
+    const chip = screen.getByRole('button', { name: 'Date 7 Oct 2021, read from your search. Search for these words as text instead' });
+    await user.press(chip);
     expect(filters.searchAsText).toHaveBeenCalledTimes(1);
     expect(filters.setField).not.toHaveBeenCalled();
+  });
+
+  it.each(['dispatch-list', 'invoice-list'] as const)('takes a date typed in the %s search as ordinary text: no chip', async listKey => {
+    const list = FILTER_CONFIGS[listKey];
+    const filters = { ...makeFilters({ search: 'garlic 7 oct 2021' }), fields: visibleFields(list, staff), sort: currentSort(list, undefined) };
+    await render(<FilterBar config={list as never} filters={filters as unknown as Filters} />);
+    expect(screen.queryByRole('button', { name: /read from your search/ })).not.toBeOnTheScreen();
+  });
+
+  it('takes a date typed in the GRN search as ordinary text: no chip', async () => {
+    const bar = await renderBar(makeFilters({ search: 'garlic 7 oct 2021' }));
+    expect(bar.labels().filter(label => label.startsWith('Date '))).toEqual([]);
   });
 
   it('shows a number range read from the search as a chip', async () => {

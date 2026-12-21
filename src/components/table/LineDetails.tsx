@@ -5,8 +5,8 @@
 
 import React from 'react';
 import { View } from 'react-native';
-import { BOXED_SIDE } from '@/components/common/DetailTable';
-import { matchesAnyWord } from '@/features/filters/components/HighlightedText';
+import { BOXED_SIDE, makeTableStyles } from '@/components/common/DetailTable';
+import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { space } from '@/theme/tokens';
 import { packagingWord, packLabel } from '@/utils/packagingWord';
@@ -26,11 +26,11 @@ export const linePacking = (line: DetailedLine) => (packagingWord(line.packaging
 export const hasDetails = (line: DetailedLine) => linePacking(line) !== null || Boolean(line.package_mark) || Boolean(line.rack);
 
 /**
- * A search that matches a line's mark or rack opens that line (a tap closes it); others open and close by tap.
- * `opens`: whether the line opens at all, as a line also opens to show an action.
+ * A line is open when the list has every line open (`allOpen`, WH-649) or a search matches its mark or rack; a tap
+ * turns that round. `opens`: whether the line opens at all, as a line also opens to show an action.
  */
-export const isDetailsOpen = (line: DetailedLine, words: string[], toggled: boolean, opens: boolean) =>
-  opens && (words.length > 0 && (matchesAnyWord(line.package_mark, words) || matchesAnyWord(line.rack, words))) !== toggled;
+export const isDetailsOpen = (line: DetailedLine, words: string[], toggled: boolean, opens: boolean, allOpen = false) =>
+  opens && (allOpen || (words.length > 0 && (matchesAnyWord(line.package_mark, words) || matchesAnyWord(line.rack, words)))) !== toggled;
 
 /** Only the details present, in the order drawn: the mark is last, on a line of its own. */
 function detailsOf(line: DetailedLine) {
@@ -90,10 +90,15 @@ interface LineDetailsProps {
   testIDPrefix: string;
   /** A control at the bottom right, on the mark's line. Only it takes touches. */
   action?: React.ReactNode;
+  /** Extra room on the left, for a row whose first column the details do not start under. */
+  indent?: number;
+  /** The item's name in full, first, for a line that cuts it (the Dispatches list's one-line view, WH-673). */
+  fullName?: string;
 }
 
-export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, testIDPrefix, action }) => {
+export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, testIDPrefix, action, indent = 0, fullName }) => {
   const styles = useThemedStyles(makeStyles);
+  const table = useThemedStyles(makeTableStyles);
   const details = detailsOf(line);
   const pairOf = (detail: (typeof details)[number]) => (
     <DetailPair
@@ -108,7 +113,12 @@ export const LineDetails: React.FC<LineDetailsProps> = ({ line, words, rowId, te
   const mark = details.find(detail => detail.id === 'mark');
   return (
     // The details are not controls: touches pass through to the hit slop of the row above.
-    <View style={styles.block} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
+    <View style={[styles.block, indent > 0 && { paddingLeft: BOXED_SIDE + indent }]} pointerEvents={action ? 'box-none' : 'none'} testID={`${testIDPrefix}-sub-${rowId}`}>
+      {fullName ? (
+        <View style={styles.ownLine} pointerEvents="none">
+          <HighlightedText style={table.primary} text={fullName} words={words} testID={`${testIDPrefix}-name-${rowId}`} />
+        </View>
+      ) : null}
       {details.filter(detail => detail !== mark).map(detail =>
         action ? <View key={detail.id} pointerEvents="none">{pairOf(detail)}</View> : pairOf(detail)
       )}

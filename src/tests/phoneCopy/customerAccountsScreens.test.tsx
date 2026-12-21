@@ -206,7 +206,7 @@ describe('no CustomerAgeStrip for a customer account: the quiet status bar answe
     signIn('customer', ['c1']);
     await loadCopy();
     await render(<TabUnderBar />);
-    expect(await screen.findByTestId('grn-card-g-B1')).toBeOnTheScreen();
+    expect(await screen.findByTestId('grn-item-lines-g-B1')).toBeOnTheScreen();
     expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('offline-status-bar')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('grn-last-updated')).not.toBeOnTheScreen();
@@ -218,7 +218,7 @@ describe('no CustomerAgeStrip for a customer account: the quiet status bar answe
     signIn('customer', ['c1']);
     await loadCopy();
     await render(<TabUnderBar />);
-    await screen.findByTestId('grn-card-g-B1');
+    await screen.findByTestId('grn-item-lines-g-B1');
     await connection(true);
     expect(await screen.findByTestId('offline-status-bar')).toBeOnTheScreen();
     expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
@@ -230,7 +230,7 @@ describe('no CustomerAgeStrip for a customer account: the quiet status bar answe
     signIn('customer', ['c1']);
     await loadCopy();
     await render(<TabUnderBar />);
-    await screen.findByTestId('grn-card-g-B1');
+    await screen.findByTestId('grn-item-lines-g-B1');
     await connection(true);
     expect(await screen.findByTestId('offline-status-bar')).toBeOnTheScreen();
     expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
@@ -245,7 +245,7 @@ describe('no CustomerAgeStrip for a customer account: the quiet status bar answe
     await render(<TabUnderBar />);
     await wait(150);
     expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
-    expect(screen.queryByTestId(/^grn-card-/)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId(/^grn-(card|item-lines?)-/)).not.toBeOnTheScreen();
   });
 
   it('Gujarati, offline: the status bar shows, there is no strip', async () => {
@@ -254,7 +254,7 @@ describe('no CustomerAgeStrip for a customer account: the quiet status bar answe
     signIn('customer', ['c1']);
     await loadCopy();
     await render(<TabUnderBar />);
-    await screen.findByTestId('grn-card-g-B1');
+    await screen.findByTestId('grn-item-lines-g-B1');
     await connection(true);
     expect(await screen.findByTestId('offline-status-bar')).toBeOnTheScreen();
     expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
@@ -280,7 +280,7 @@ describe('the first load (Design 9.1 rows 5 and 7, DQ8)', () => {
     await Promise.race([gate.opened, run]);
     expect(syncStore.getSyncSnapshot().phase).toBe('stage1');
     await render(<TabUnderBar />);
-    expect(await screen.findByTestId('grn-card-server-grn')).toBeOnTheScreen(); // today's server answer
+    expect(await screen.findByTestId('grn-item-lines-server-grn')).toBeOnTheScreen(); // today's server answer
     expect(screen.getByTestId('offline-status-bar')).toBeOnTheScreen();
     expect(screen.queryByTestId('customer-age-strip')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('grn-last-updated')).not.toBeOnTheScreen();
@@ -364,7 +364,7 @@ describe('WH-381: a customer account\'s GRN list and the Invoicing filter (contr
     await loadCopy();
     if (offline) await connection(true);
     await render(<Tab />);
-    expect(await screen.findByTestId('grn-card-g-B1')).toBeOnTheScreen();
+    expect(await screen.findByTestId('grn-item-lines-g-B1')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: /invoicing/i })).not.toBeOnTheScreen();
     expect(screen.queryByTestId('grn-invoicing-filter-off')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('grn-invoicing-wait')).not.toBeOnTheScreen();
@@ -389,7 +389,8 @@ describe('WH-561: the GRN list\'s quiet re-read keeps the scope of the load it r
       return feedRpc(name, args);
     };
     await render(<Tab />);
-    await screen.findByTestId('grn-card-g-B1');
+    // Every role sees one line per item (WH-673).
+    await screen.findByTestId('grn-item-lines-g-B1');
     await wait(50);
     names.length = 0;
   }
@@ -402,7 +403,7 @@ describe('WH-561: the GRN list\'s quiet re-read keeps the scope of the load it r
     await syncOneLotChange();
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     await read.mock.results[0].value;
-    expect(screen.getByTestId('grn-card-g-B1')).toBeOnTheScreen();
+    expect(screen.getByTestId('grn-item-lines-g-B1')).toBeOnTheScreen();
     expect(names).not.toContain('get_all_grn_items');
   });
 

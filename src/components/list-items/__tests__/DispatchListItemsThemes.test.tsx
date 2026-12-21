@@ -555,9 +555,11 @@ describe('WH-609: the item count is a badge beside the toggle chevron', () => {
   });
 
   it('the date line has no row when there is no date and no vehicle', async () => {
-    const rows = () => hostStyles().filter(style => style.flexWrap === 'wrap' && style.flexDirection === 'row' && style.rowGap !== undefined);
+    const rows = () => hostStyles().filter(style => style.flexDirection === 'row' && style.columnGap !== undefined);
     await draw(card(dispatch));
     expect(rows()).toHaveLength(1);
+    // Below large text the date and vehicle stay on one line (WH-648).
+    expect(rows()[0].flexWrap).toBeUndefined();
     await screen.rerender(<MemoizedDispatchItem dispatch={withItems({ registration: null } as Partial<Dispatch>)} onPress={jest.fn()} showDate={false} />);
     expect(screen.queryByText('GJ01AB1234')).toBeNull();
     expect(screen.queryByText('2 items', { includeHiddenElements: true })).toBeNull();
@@ -596,14 +598,46 @@ describe('WH-609: total weight, pill and large text of the dispatch card', () =>
     expect(sizer[0]).toHaveStyle({ height: 0 });
   });
 
-  it.each([[1, false], [1.5, true], [2, true]])('at font scale %s the pill is under the main text: %s', async (scale, under) => {
+  it.each([[1, false], [1.3, false], [1.5, true], [2, true]])('at font scale %s the pill is under the main text: %s', async (scale, under) => {
     mockFontScale = scale;
     await draw(card());
-    const main = screen.getByText('Dispatch 42').parent!;
-    const inMain = within(main).queryByText('120', { includeHiddenElements: true });
-    expect(inMain !== null).toBe(under);
+    // The title and customer, the row they share with the pill, and the main block around both.
+    const headText = screen.getByText('Dispatch 42').parent!;
+    const headRow = headText.parent!;
+    const main = headRow.parent!;
+    const pillIn = (node: typeof main) => within(node).queryByText('120', { includeHiddenElements: true }) !== null;
+    expect(pillIn(headText)).toBe(false);
+    expect(pillIn(headRow)).toBe(!under);
+    expect(pillIn(main)).toBe(true);
+    // Stacked, the pill comes after the date and vehicle; beside the title, before them.
+    expect(texts().indexOf('120') > texts().indexOf('GJ01AB1234')).toBe(under);
     expect(screen.getByText('120', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByText('5,000 kg', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it.each([[1, false], [1.3, false], [1.5, true], [2, true]])('at font scale %s the date and vehicle row runs under the pill and may wrap: %s', async (scale, wraps) => {
+    mockFontScale = scale;
+    const registration = 'GJ 08 AB 1234';
+    await draw(card({ registration }));
+    const headRow = screen.getByText('Dispatch 42').parent!.parent!;
+    const vehicle = screen.getByText(registration);
+    const date = screen.getByText('9 Oct 26');
+    const row = vehicle.parent!.parent!;
+
+    // The row is outside the block that shares its width with the pill, and nothing narrows it on the right.
+    expect(date.parent!.parent).toBe(row);
+    expect(within(headRow).queryByText(registration)).toBeNull();
+    expect(row.parent).toBe(headRow.parent);
+    expect(StyleSheet.flatten(headRow.parent!.props.style).marginRight === undefined).toBe(!wraps);
+
+    expect(row).toHaveStyle({ flexDirection: 'row' });
+    expect(StyleSheet.flatten(row.props.style).flexWrap).toBe(wraps ? 'wrap' : undefined);
+    expect(vehicle.props.numberOfLines).toBe(wraps ? undefined : 1);
+    // The date never shrinks; the vehicle shrinks only on the one line.
+    expect(date.parent).toHaveStyle({ flexShrink: 0 });
+    expect(StyleSheet.flatten(date.props.style).flexShrink).toBeUndefined();
+    expect(vehicle.parent).toHaveStyle({ flexShrink: wraps ? 0 : 1 });
+    expect(StyleSheet.flatten(vehicle.props.style).flexShrink).toBe(wraps ? undefined : 1);
   });
 
   it('writes pill, weight, date and status in Gujarati', async () => {

@@ -13,6 +13,8 @@ import { TABLE_OUTLINE, BOXED_SIDE } from '@/components/common/DetailTable';
 import { getTokens, iconSize, radius, space, touchTarget } from '@/theme/tokens';
 import { getAllGRNItems } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
+import { formatCardDate } from '@/utils/formatters';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
 jest.mock('@shopify/flash-list', () => {
@@ -54,7 +56,7 @@ let mockSearch = '';
 jest.mock('@/features/filters/configs', () => ({ GRN_FILTERS: { listKey: 'grn-list' } }));
 jest.mock('@/features/filters/filterModel', () => ({ readSearch: () => ({ text: mockSearch }) }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: () => null,
+  FilteredListHeader: require('@/tests/helpers/grnCards').HeaderStepButton,
   filteredEmptyProps: () => ({ activeFilterCount: 0 }),
 }));
 const mockFilters = {
@@ -135,6 +137,7 @@ async function open(rows: ReturnType<typeof row>[]) {
     data: { items: rows, pagination: { total_count: 1, limit: 20, offset: 0, has_more: false, unit: 'receipt' } },
   } as never);
   await render(grnListElement());
+  await showClosedGrnCards();
   await userEvent.press(screen.getByTestId(`grn-card-toggle-${GRN}`));
 }
 const tapName = (name: string) => userEvent.press(screen.getByText(name));
@@ -424,5 +427,71 @@ describe('the View button of an open line', () => {
     await tapName('Jeera');
     expect(textsIn(details(`${GRN}-1`)!)).toEqual(['R4']);
     expect(screen.queryAllByTestId(/^grn-line-dispatches-/, hidden)).toEqual([]);
+  });
+});
+
+// WH-648: the date and vehicle row under the title and the pill.
+describe('the date and vehicle row of a closed card', () => {
+  const DATE = formatCardDate('2026-10-01');
+  const draw = async (over: Record<string, unknown> = {}) => {
+    jest.mocked(getAllGRNItems).mockResolvedValue({
+      success: true,
+      message: '',
+      data: { items: [row('line-1', 'Ambali', over)], pagination: { total_count: 1, limit: 20, offset: 0, has_more: false, unit: 'receipt' } },
+    } as never);
+    await render(grnListElement());
+    await showClosedGrnCards();
+  };
+  const headRow = () => screen.getByText('GRN RV15001').parent!.parent!;
+
+  it.each([[1, false], [1.3, false], [1.5, true], [2, true]])('at font scale %s runs under the pill and may wrap: %s', async (scale, wraps) => {
+    mockFontScale = scale;
+    const registration = 'GJ 08 AB 1234';
+    await draw({ registration });
+    const vehicle = screen.getByText(registration);
+    const date = screen.getByText(DATE);
+    const dateRow = vehicle.parent!.parent!;
+
+    // Outside the block that shares its width with the pill, and a sibling of it, so it has the card's width.
+    expect(date.parent!.parent).toBe(dateRow);
+    expect(within(headRow()).queryByText(registration)).toBeNull();
+    expect(within(headRow()).queryByText(DATE)).toBeNull();
+    expect(dateRow.parent).toBe(headRow().parent);
+    expect(styleOf(headRow().parent!).marginRight).toBeUndefined();
+    expect(within(headRow()).queryByTestId(`grn-card-stock-${GRN}`, hidden) !== null).toBe(!wraps);
+
+    expect(styleOf(dateRow).flexDirection).toBe('row');
+    expect(styleOf(dateRow).flexWrap).toBe(wraps ? 'wrap' : undefined);
+    expect(vehicle.props.numberOfLines).toBe(wraps ? undefined : 1);
+    // The date never shrinks; the vehicle shrinks only on the one line.
+    expect(styleOf(date.parent!).flexShrink).toBe(0);
+    expect(styleOf(date).flexShrink).toBeUndefined();
+    expect(styleOf(vehicle.parent!).flexShrink).toBe(wraps ? 0 : 1);
+    expect(styleOf(vehicle).flexShrink).toBe(wraps ? undefined : 1);
+  });
+
+  it.each([['GJ08AB1234'], ['GJ 08 AB 1234 and a very long note about the second trailer']])('draws "%s" as saved, on one line', async (registration) => {
+    await draw({ registration });
+    expect(screen.getByText(registration).props.numberOfLines).toBe(1);
+    expect(iconsIn(screen.getByText(registration).parent!)).toEqual(['truck-outline']);
+  });
+
+  it('has the date alone when there is no vehicle', async () => {
+    await draw({ registration: null });
+    const dateRow = screen.getByText(DATE).parent!.parent!;
+    expect(textsIn(dateRow)).toEqual([DATE]);
+    expect(iconsIn(dateRow)).toEqual(['calendar-outline']);
+  });
+
+  it('keeps the search match line under the row, the number still marked', async () => {
+    mockSearch = '1234 ambali';
+    await draw({ registration: 'GJ 08 AB 1234' });
+    const texts = textsIn(host(`grn-card-${GRN}`));
+    const at = (pattern: RegExp) => texts.findIndex((text) => pattern.test(text));
+
+    expect(screen.getByText('1234')).toBeOnTheScreen();
+    expect(at(/1234/)).toBeGreaterThan(at(new RegExp(DATE)));
+    // The match line names the item found inside the closed card.
+    expect(at(/^Ambali$/)).toBeGreaterThan(at(/1234/));
   });
 });

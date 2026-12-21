@@ -54,10 +54,17 @@ jest.mock('@/features/filters/configs', () => ({ DISPATCH_FILTERS: { listKey: 'd
 jest.mock('@/features/filters/filterModel', () => ({ readSearch: () => ({ text: '' }) }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
   // Draws the title the way the real header does (a heading with the Refresh action when the screen passes onRefresh).
-  FilteredListHeader: ({ title, onRefresh }: { title: string; onRefresh?: () => void }) => {
-    const { Text } = require('react-native');
+  // With the list's toggle, which these tests tap on to the cards: Print is on the cards only (design section 18).
+  FilteredListHeader: ({ title, onRefresh, expand }: { title: string; onRefresh?: () => void; expand: { onToggle: () => void } }) => {
+    const { Pressable, Text } = require('react-native');
+    const { createElement, Fragment } = require('react');
     const { listRefreshAccessibility } = require('@/components/lists/listRefreshAccessibility');
-    return require('react').createElement(Text, { accessibilityRole: 'header', ...(onRefresh ? listRefreshAccessibility(onRefresh) : null) }, title);
+    return createElement(
+      Fragment,
+      null,
+      createElement(Text, { accessibilityRole: 'header', ...(onRefresh ? listRefreshAccessibility(onRefresh) : null) }, title),
+      createElement(Pressable, { accessibilityRole: 'button', accessibilityLabel: 'Next view', onPress: expand.onToggle }, createElement(Text, null, 'Next view'))
+    );
   },
   filteredEmptyProps: () => ({ activeFilterCount: 0 }),
 }));
@@ -65,6 +72,7 @@ const mockFilters = {
   request: { p_sort_field: 'disp_no', p_sort_direction: 'desc' } as Record<string, unknown>,
   sort: { field: 'disp_no', order: 'desc' },
   values: {},
+  search: '',
 };
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
 jest.mock('@/services/dispatch-service', () => ({
@@ -108,6 +116,11 @@ const UNCONFIRMED = { success: false, error: 'The printer did not confirm the jo
 async function renderList() {
   jest.mocked(getDispatchListWithItems).mockResolvedValue(answer([dispatchOf(1), dispatchOf(2)]) as never);
   await render(<GestureHandlerRootView><DispatchFlashList /></GestureHandlerRootView>);
+  // Lines, then lines with their details, then the cards.
+  const nextView = async () => { await user.press(screen.getByRole('button', { name: 'Next view' })); };
+  await nextView();
+  await nextView();
+  expect(screen.queryAllByTestId(/^dispatch-card-d\d$/)).toHaveLength(2);
 }
 
 beforeEach(() => {

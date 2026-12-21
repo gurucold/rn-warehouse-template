@@ -1,19 +1,18 @@
 /**
- * Fab: the floating create button on list reports (style guide §14.1):
- * brand.fill with a plus in brand.onFill, 56 px, shadow 3, bottom right above
- * the tab bar. Show it only to roles that can create. Lists that use it add
- * FAB_CLEARANCE to their bottom padding so it never covers the last row.
+ * Fab: the floating create button: brand.fill with a plus in brand.onFill, 56 px,
+ * shadow 3, bottom right above the tab bar. The lists have their create button
+ * beside the search field (style guide §14.1); this one stays on the Dispatches
+ * and Invoices tabs while the list cannot be drawn. Show it only to roles that
+ * can create.
  */
 import React from 'react';
 import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, layout, radius, space, type ThemeTokens } from '@/theme/tokens';
+import { iconSize, layout, radius, type ThemeTokens } from '@/theme/tokens';
 
 export const FAB_SIZE = 56;
-/** Bottom padding a list needs so its last row can scroll clear of the button. */
-export const FAB_CLEARANCE = FAB_SIZE + space.xxxl;
 
 export interface FabProps {
   /** Accessible name, e.g. "Create GRN". */

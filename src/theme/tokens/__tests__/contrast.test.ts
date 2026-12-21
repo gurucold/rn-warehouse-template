@@ -36,6 +36,8 @@ function pairs(brand: (typeof BRANDS)[number], mode: Mode) {
   text('destructive.onFill on destructive.fillPressed', t.destructive.onFill, t.destructive.fillPressed);
   text('brand.tint on brand.subtle', t.brand.tint, t.brand.subtle);
   text('text.primary on brand.subtle', t.text.primary, t.brand.subtle);
+  // The customer's name and the date on the band above a list's lines (WH-673, section 25).
+  text('text.primary on table.groupFill', t.text.primary, t.table.groupFill);
   text('text.primary on selected', t.text.primary, t.surface.selected);
   text('text.primary on field', t.text.primary, t.surface.field);
   text('text.placeholder on field', t.text.placeholder, t.surface.field);

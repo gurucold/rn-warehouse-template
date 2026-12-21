@@ -1,6 +1,6 @@
 /** Gujarati text: customers. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { customers as source } from '../en/customers';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const customers: Translation<typeof source> = {
   offline: {
@@ -56,6 +56,12 @@ export const customers: Translation<typeof source> = {
     noMatchTitle: '"{{search}}" સાથે મળતો કોઈ વેપારી નથી',
     noMatchMessage: 'ઓછા અક્ષરો લખો અથવા બીજી જોડણી અજમાવો.',
     noMatchTryFewer: '"{{search}}" સાથે મળતો કોઈ વેપારી નથી. ઓછા અક્ષરો લખી જુઓ.',
+    similarHeader: 'મળતાં આવતાં નામ',
+    similar: 'મળતાં આવતાં નામ',
+    similarAnnounced: {
+      one: '"{{search}}" સાથે મળતો કોઈ વેપારી નથી. ૧ મળતું આવતું નામ.',
+      other: '"{{search}}" સાથે મળતો કોઈ વેપારી નથી. {{count}} મળતાં આવતાં નામ.',
+    },
     noRecentTitle: 'તાજેતરના કોઈ વેપારી નથી',
     noRecentMessage: 'શોધવા માટે નામ લખો. તમે પસંદ કરેલા વેપારીઓ અહીં દેખાશે.',
   },
@@ -101,12 +107,15 @@ export const customers: Translation<typeof source> = {
     },
     duplicateTitle: '{{name}} પહેલેથી છે',
     duplicateNameMessage: 'તેમનો મોબાઇલ નંબર {{mobile}} છે. નામ અલગ હોવું જોઈએ. તેમને ખોલો, અથવા નામ બદલો.',
+    duplicateNameMessageNoOpen: 'તેમનો મોબાઇલ નંબર {{mobile}} છે. પાછા જઈને તેમને શોધો, અથવા નામ બદલો.',
     saveCustomer: 'વેપારી સાચવો',
     openExisting: 'વેપારી ખોલો',
     // Draft for the owner's wording review (Customers review, 2026-10-20).
     deactivatedTitle: '{{name}} નિષ્ક્રિય છે',
     deactivatedMessage: 'તેમને ફરી સક્રિય કરવા ખોલો, કે નવા વેપારી ઉમેરવા છે?',
+    deactivatedMessageNoOpen: 'તેમને ફરી સક્રિય કરવા એડમિન અથવા સુપરવાઇઝરને કહો, કે નવા વેપારી ઉમેરવા છે?',
     deactivatedNameMessage: 'તેમને ફરી સક્રિય કરવા ખોલો, અથવા નવા વેપારી માટે અલગ નામ વાપરો.',
+    deactivatedNameMessageNoOpen: 'તેમને ફરી સક્રિય કરવા એડમિન અથવા સુપરવાઇઝરને કહો, અથવા નવા વેપારી માટે અલગ નામ વાપરો.',
     addNew: 'નવા વેપારી ઉમેરો',
     useDifferentName: 'અલગ નામ વાપરો',
   },

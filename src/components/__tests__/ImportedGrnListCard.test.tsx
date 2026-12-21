@@ -3,6 +3,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import GRNListFiori from '../GRNListFiori';
 import { getGRNListPage } from '@/services/grn-service';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 const mockState = { listFilters: { lists: {} }, theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', name: 'Asha Fictional', role: 'admin' } } };
 jest.mock('@/store/hooks', () => ({
@@ -20,7 +21,7 @@ jest.mock('@/hooks/useCanPrint', () => ({ useCanPrint: () => true }));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true, type: 'wifi' }) }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/features/filters/components/FilteredListHeader', () => ({ FilteredListHeader: () => null, filteredEmptyProps: () => ({}) }));
+jest.mock('@/features/filters/components/FilteredListHeader', () => ({ FilteredListHeader: require('@/tests/helpers/grnCards').HeaderStepButton, filteredEmptyProps: () => ({}) }));
 jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn(), printFailureMessage: jest.fn() }));
 jest.mock('@shopify/flash-list', () => ({
   FlashList: ({ data, renderItem, keyExtractor }: any) =>
@@ -44,6 +45,7 @@ const open = async (items: unknown[]) => {
     data: { items, pagination: { total: items.length, limit: 20, offset: 0, unit: 'receipt', has_more: false } },
   } as never);
   await render(<GRNListFiori />);
+  await showClosedGrnCards();
   await screen.findByTestId(`grn-card-${(items[0] as { id: string }).id}`);
 };
 // Custom actions have no query or matcher in Testing Library: read them from the card's props.

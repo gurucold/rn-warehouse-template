@@ -54,7 +54,7 @@ export type { StatusTagProps, StatusKind } from './StatusTag';
 export { Avatar } from './Avatar';
 export type { AvatarProps } from './Avatar';
 
-export { Fab, FAB_SIZE, FAB_CLEARANCE } from './Fab';
+export { Fab, FAB_SIZE } from './Fab';
 export type { FabProps } from './Fab';
 
 export { HeaderBackButton, BACK_GLYPH } from './HeaderBackButton';

@@ -4,6 +4,7 @@ import { Keyboard, StyleSheet, TextInput } from 'react-native';
 import { radius, touchTarget } from '@/theme/tokens';
 import { ListSearchField, SEARCH_DEBOUNCE_MS, forgetRecentSearches, rememberSearch } from '../components/ListSearchField';
 import { TextEditor, TextRangeEditor } from '../components/editors/RangeEditors';
+import { useSearchSuggestionsChannel, type SearchSuggestionsChannel } from '../components/SmartSearchNames';
 import { t } from '@/i18n';
 
 jest.mock('@/store/hooks', () => ({
@@ -242,5 +243,148 @@ describe('ListSearchField blank state (WH-500)', () => {
     blur.mockClear();
     await act(async () => { hide[0](); });
     expect(blur).toHaveBeenCalledTimes(1);
+  });
+});
+
+// WH-652, design smart-search-grn-list.md 2.2: a list that passes `searchOnEnter` (the GRN list) searches when the
+// search is entered, not while typing. The fields above, without it, keep the 300 ms search.
+describe('ListSearchField that searches on enter (WH-652)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    forgetRecentSearches();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+  const box = () => screen.getByPlaceholderText('Search');
+  const settle = () => act(() => {
+    jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS * 4);
+  });
+  const mount = async (value = '') => {
+    const onSearch = jest.fn();
+    await render(<ListSearchField listKey="on-enter" value={value} onSearch={onSearch} placeholder="Search" searchOnEnter />);
+    return onSearch;
+  };
+  const enter = async (text: string) => {
+    await fireEvent(box(), 'focus');
+    await fireEvent.changeText(box(), text);
+  };
+
+  // Every other list, report and Find goods: no `searchOnEnter`, so the pause alone searches.
+  it('a field without it still searches 300 ms after the last letter, the keyboard still up', async () => {
+    const onSearch = jest.fn();
+    await render(<ListSearchField listKey="as-you-type" value="" onSearch={onSearch} placeholder="Search" />);
+    await fireEvent(box(), 'focus');
+    await fireEvent.changeText(box(), 'garlic');
+    await act(() => {
+      jest.advanceTimersByTime(299);
+    });
+    expect(onSearch).not.toHaveBeenCalled();
+    await act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(onSearch.mock.calls).toEqual([['garlic']]);
+  });
+
+  it('searches nothing while letters are typed or changed', async () => {
+    const onSearch = await mount();
+    await enter('ga');
+    await settle();
+    await fireEvent.changeText(box(), 'garlic');
+    await settle();
+    await fireEvent.changeText(box(), 'garli');
+    await settle();
+    expect(box()).toHaveDisplayValue('garli');
+    expect(onSearch).not.toHaveBeenCalled();
+  });
+
+  it('searches once on the Search key, and not again when the keyboard is then put away', async () => {
+    const onSearch = await mount();
+    await enter('garlic');
+    await fireEvent(box(), 'submitEditing');
+    await fireEvent(box(), 'blur');
+    await settle();
+    expect(onSearch.mock.calls).toEqual([['garlic']]);
+  });
+
+  it('searches once when the keyboard is put away with text in the field', async () => {
+    const onSearch = await mount();
+    await enter('garlic ');
+    await fireEvent(box(), 'blur');
+    await fireEvent(box(), 'focus');
+    await fireEvent(box(), 'blur');
+    await settle();
+    expect(onSearch.mock.calls).toEqual([['garlic']]);
+  });
+
+  it('searches once when a recent search is tapped', async () => {
+    rememberSearch('on-enter', 'garlic');
+    const onSearch = await mount();
+    await fireEvent(box(), 'focus');
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(
+      screen.getByRole('button', { name: t('filters.search.searchAgain', { text: 'garlic' }) })
+    );
+    // On the tap itself, not only when the keyboard goes.
+    expect(onSearch.mock.calls).toEqual([['garlic']]);
+    await fireEvent(box(), 'blur');
+    await settle();
+    expect(onSearch.mock.calls).toEqual([['garlic']]);
+    expect(box()).toHaveDisplayValue('garlic');
+  });
+
+  it('ends an earlier search at once when the text is deleted', async () => {
+    const onSearch = await mount('garlic');
+    await fireEvent(box(), 'focus');
+    await fireEvent.changeText(box(), 'g');
+    expect(onSearch).not.toHaveBeenCalled();
+    await fireEvent.changeText(box(), '');
+    // No timer has run: it is at once.
+    expect(onSearch.mock.calls).toEqual([['']]);
+    await fireEvent(box(), 'blur');
+    await settle();
+    expect(onSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends an earlier search at once when the clear button is pressed', async () => {
+    jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+    const onSearch = await mount('garlic');
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(screen.getByRole('button', { name: t('common.clearSearch') }));
+    await fireEvent(box(), 'blur');
+    await settle();
+    expect(onSearch.mock.calls).toEqual([['']]);
+  });
+
+  it('loads nothing when a field that was never searched is emptied', async () => {
+    jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+    const onSearch = await mount();
+    await enter('garlic');
+    await fireEvent.changeText(box(), '');
+    await fireEvent.changeText(box(), 'onion');
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(screen.getByRole('button', { name: t('common.clearSearch') }));
+    await fireEvent(box(), 'blur');
+    await settle();
+    expect(onSearch).not.toHaveBeenCalled();
+  });
+});
+
+// WH-652 2.3: only a field that waits for the search to be entered says its text is not yet searched, so only its
+// list's rows are greyed.
+describe('ListSearchField and the rows greyed until searched (WH-652)', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ['a field that searches on enter', true, true],
+    ['a field that searches as you type', false, false],
+  ])('%s, with text not yet searched, reports it: %s', async (_name, searchOnEnter, reported) => {
+    let channel!: SearchSuggestionsChannel;
+    const Field = () => {
+      channel = useSearchSuggestionsChannel();
+      return <ListSearchField listKey="hold" value="" onSearch={jest.fn()} placeholder="Search" suggestions={channel.binding} searchOnEnter={searchOnEnter} />;
+    };
+    await render(<Field />);
+    await fireEvent.changeText(screen.getByPlaceholderText('Search'), 'garlic');
+    expect(channel.unsearched()).toBe(reported);
   });
 });

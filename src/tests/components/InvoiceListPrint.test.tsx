@@ -66,6 +66,7 @@ const mockFilters = {
   request: { p_sort_field: 'inv_no', p_sort_direction: 'desc' } as Record<string, unknown>,
   sort: { field: 'inv_no', order: 'desc' },
   values: {},
+  search: '',
 };
 jest.mock('@/features/filters/useListFilters', () => ({ useListFilters: () => mockFilters }));
 jest.mock('@/services/invoice-service', () => ({

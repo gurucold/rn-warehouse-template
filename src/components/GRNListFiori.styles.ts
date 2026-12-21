@@ -9,7 +9,6 @@
  */
 
 import { StyleSheet } from 'react-native';
-import { FAB_CLEARANCE } from '@/components/ui/Fab';
 import {
   fontWeight,
   layout,
@@ -33,6 +32,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   // Section headers (ui/SectionHeader): in line with the cards' edge
   // =========================================================================
   sectionHeader: {
+    marginHorizontal: layout.marginCompact,
     paddingHorizontal: space.xs,
   },
 
@@ -40,16 +40,19 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   // List container
   // =========================================================================
   listContent: {
+    // No side margin: the one-line view's lines go from edge to edge, and all else in the list keeps its own.
     flexGrow: 1,
-    paddingHorizontal: layout.marginCompact,
     paddingTop: space.sm,
-    // Room for the floating create button
-    paddingBottom: FAB_CLEARANCE,
+    paddingBottom: space.lg,
   },
 
   // =========================================================================
   // Object cell card
   // =========================================================================
+  cardMargin: {
+    marginHorizontal: layout.marginCompact,
+  },
+
   // The outline keeps each card distinct in dark mode, where the shadow does not show.
   card: {
     marginBottom: space.md,
@@ -82,6 +85,17 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     gap: space.xxs,
   },
 
+  headRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.md,
+  },
+
+  headText: {
+    flex: 1,
+    gap: space.xxs,
+  },
+
   titleText: {
     ...typography.headline,
     color: t.text.primary,
@@ -96,16 +110,28 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     marginTop: space.xs,
-    flexWrap: 'wrap' as const,
     gap: space.xs,
   },
 
-  // One fact (icon and text): it never shrinks, so the row wraps between facts and a date never breaks inside itself.
+  // From large text the date and vehicle may take two lines.
+  footerRowWraps: {
+    flexWrap: 'wrap' as const,
+  },
+
+  // One fact (icon and text): it never shrinks, so a date never breaks inside itself.
   footerItem: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.xxs,
     flexShrink: 0,
+  },
+
+  // The vehicle, below large text: cut with "…" only when the full width is too small (WH-648).
+  footerItemShrinks: {
+    flexShrink: 1,
+  },
+  footerTextShrinks: {
+    flexShrink: 1,
   },
 
   footerText: {
@@ -317,6 +343,7 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     paddingBottom: space.sm,
   },
   footerLoader: {
+    marginHorizontal: layout.marginCompact,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
@@ -327,6 +354,41 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   footerLoaderText: {
     ...typography.footnote,
     color: t.text.secondary,
+  },
+
+  // =========================================================================
+  // One line per item (WH-650): a customer account, or the Customer filter set
+  // =========================================================================
+  // The line parts are shared with the Dispatches list (components/table/ItemLines); these are the GRN list's own.
+  itemLineStock: {
+    alignItems: 'flex-end' as const,
+  },
+  /** The stock pill of this view: the GRN card's, a little smaller (WH-651). */
+  itemLinePill: {
+    alignSelf: 'flex-end' as const,
+    alignItems: 'stretch' as const,
+    paddingHorizontal: space.s6,
+    paddingVertical: space.xxs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  itemLinePillText: {
+    ...typography.subhead,
+    fontWeight: fontWeight.semibold,
+    fontVariant: ['tabular-nums' as const],
+    textAlign: 'right' as const,
+  },
+  itemLineStockUnder: {
+    alignItems: 'flex-start' as const,
+    marginTop: space.xxs,
+  },
+  /** "Only the items that match the filters are shown", once above the lines. */
+  itemLinesNote: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    marginHorizontal: layout.marginCompact,
+    paddingHorizontal: space.xs,
+    paddingBottom: space.xs,
   },
 });
 

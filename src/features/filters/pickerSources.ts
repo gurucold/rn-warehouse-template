@@ -34,7 +34,8 @@ export const customerSource: PickerSource = {
     const { data, error } = await client.from('customers').select('id, name, city').order('name').limit(INITIAL_OPTIONS);
     // A failed load throws: the picker then says it could not load, instead of listing nothing.
     if (error) throw error;
-    return (data ?? []).map(row => ({ id: row.id, label: row.name, detail: row.city ?? undefined }));
+    const rows = (data ?? []) as { id: string; name: string; city: string | null }[];
+    return rows.map(row => ({ id: row.id, label: row.name, detail: row.city ?? undefined }));
   },
   async search(query, ctx) {
     if (!ctx.isWarehouseRole) {
@@ -44,14 +45,25 @@ export const customerSource: PickerSource = {
     const results = await searchService.searchCustomersOrThrow(query);
     return results.map(result => ({ id: result.value, label: result.label, detail: result.city ?? result.detail }));
   },
+  // Warehouse roles only: a customer account's own short list is not searched on the server (WH-647).
+  async similar(query, ctx) {
+    if (!ctx.isWarehouseRole) return [];
+    try {
+      const results = await searchService.searchSimilarCustomers(query);
+      return results.map(result => ({ id: result.value, label: result.label, detail: result.city ?? result.detail }));
+    } catch {
+      return [];
+    }
+  },
 };
 
 export const itemSource: PickerSource = {
   async initial() {
     const client = await getAuthenticatedClient();
     const { data } = await client.from('items').select('id, name, packaging').order('name').limit(INITIAL_OPTIONS);
+    const rows = (data ?? []) as { id: string; name: string; packaging: string | null }[];
     // The item's own word beside its name (two items can share a name): "Egg · Trey".
-    return (data ?? []).map(row => ({ id: row.id, label: itemWithPackaging(row.name, row.packaging) }));
+    return rows.map(row => ({ id: row.id, label: itemWithPackaging(row.name, row.packaging) }));
   },
   async search(query) {
     const results = await searchService.searchGRNItems(query);

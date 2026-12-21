@@ -25,7 +25,7 @@ jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate:
 jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ role: mockRole }) }));
 // The backend has the migration (feature key billsNeedGst); any key answers true.
 jest.mock('@/config/backendFeatures', () => ({ ...jest.requireActual('@/config/backendFeatures'), backendHasFeature: () => true }));
-jest.mock('@/components/lists', () => ({ InvoiceFlashList: () => null }));
+// The real Invoices list: "Create invoice" is the button beside its search field (WH-674).
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
 jest.mock('@/config/supabaseConfig', () => ({ getAuthenticatedClient: jest.fn() }));
 jest.mock('@/services/item-pricing-service', () => ({ getItemStoragePrices: jest.fn(), listItemRates: jest.fn() }));

@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Pressable,
   ActivityIndicator,
+  AccessibilityInfo,
   BackHandler,
   Keyboard,
 } from 'react-native';
@@ -36,6 +37,9 @@ import { RecentCustomersService, type RecentCustomer } from '@/services/recent-c
 import { customerService } from '@/services/customer-service';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { useAppSelector } from '@/store/hooks';
+import { canOpenScreen } from '@/config/roles';
+import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
+import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { normalizeDigits, t as tr } from '@/i18n';
 import { createLogger, loggableError } from '@/utils/logger';
@@ -52,6 +56,15 @@ import {
 } from '@/theme/tokens';
 
 const log = createLogger('customer-search');
+
+/** Similar names for a search that found no customer (WH-647); anything that goes wrong is "none", never an error. */
+async function similarOrNone(search: string, includeInactive: boolean): Promise<CustomerSearchResult[]> {
+    try {
+        return await searchService.searchSimilarCustomers(search, { includeInactive });
+    } catch {
+        return [];
+    }
+}
 
 /** Shows the part of `text` that matches `query` in bold (style guide §14.6). */
 function HighlightedText({ text, query, style, boldStyle }: {
@@ -83,6 +96,23 @@ export interface CustomerSearchResult {
     inactive?: boolean;
 }
 
+/** Under "No customers match" (WH-642): a button that adds the customer; without a connection, the line that says so. */
+function AddNewCustomer({ onPress }: { onPress: () => void }) {
+    const styles = useThemedStyles(makeStyles);
+    const needsConnection = useNeedsConnection();
+    return (
+        <View style={styles.addNew}>
+            {needsConnection ? (
+                <NeedsConnectionLine testID="customer-search-add-offline" text={tr('customers.offline.newNeedsConnection')} align="center" />
+            ) : (
+                <Button type="secondary" leftIcon="plus" onPress={onPress} labelWraps testID="customer-search-add">
+                    {tr('customers.form.addNew')}
+                </Button>
+            )}
+        </View>
+    );
+}
+
 export interface CustomerSearchBottomSheetProps {
     onSelect: (customer: { id: string; name: string; address?: string; city?: string; mobile?: string }) => void;
     title?: string;
@@ -93,15 +123,23 @@ export interface CustomerSearchBottomSheetProps {
     includeInactive?: boolean;
     /** Keep the keyboard open when a row is selected because the caller immediately transfers focus to the next input. */
     keepKeyboardOnSelect?: boolean;
+    /**
+     * Offer "Add new customer" when nothing matches (the GRN's Select sender and Select customer only). The sheet closes first; `search` is
+     * the text searched for.
+     */
+    onAddNew?: (search: string) => void;
 }
 
 export interface CustomerSearchBottomSheetRef {
-    open: () => void;
+    /** With `search`, the sheet opens with that search already made. */
+    open: (search?: string) => void;
     close: () => void;
+    /** Choose a customer exactly as a tap on their row does. */
+    pick: (customer: CustomerSearchResult) => void;
 }
 
 export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef, CustomerSearchBottomSheetProps>(
-    ({ onSelect, title = tr('customers.search.title'), includeInactive = false, keepKeyboardOnSelect = false }, ref) => {
+    ({ onSelect, title = tr('customers.search.title'), includeInactive = false, keepKeyboardOnSelect = false, onAddNew }, ref) => {
         const bottomSheetRef = useRef<BottomSheet>(null);
         const searchInputRef = useRef<{ focus: () => void; blur: () => void } | null>(null);
         const insets = useSafeAreaInsets();
@@ -109,6 +147,8 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
 
         const [searchQuery, setSearchQuery] = useState('');
         const [searchResults, setSearchResults] = useState<CustomerSearchResult[]>([]);
+        // Customers with similar names, asked of the server only when the exact search answered nothing (WH-647).
+        const [similarResults, setSimilarResults] = useState<CustomerSearchResult[]>([]);
         const [recentCustomers, setRecentCustomers] = useState<RecentCustomer[]>([]);
         // Recent picks that were deactivated since: tagged in every sheet; selectable only where deactivated customers can be picked.
         const [inactiveRecentIds, setInactiveRecentIds] = useState<Set<string>>(() => new Set());
@@ -158,6 +198,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             latestSearch.current += 1;
             setSearchQuery('');
             setSearchResults([]);
+            setSimilarResults([]);
             setSearchFailed(false);
             setIsSearching(false);
         }, []);
@@ -170,6 +211,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             } else {
                 latestSearch.current += 1;
                 setSearchResults([]);
+                setSimilarResults([]);
                 setSearchFailed(false);
                 setIsSearching(false);
             }
@@ -181,20 +223,6 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             setRetryCount(count => count + 1);
         }, []);
 
-        // Expose open/close methods to parent
-        useImperativeHandle(ref, () => ({
-            open: () => {
-                resetSearch();
-                void loadRecentCustomers();
-                closing.current = false;
-                keepKeyboardDuringClose.current = false;
-                bottomSheetRef.current?.expand();
-            },
-            close: () => {
-                closeSheet();
-            },
-        }), [closeSheet, loadRecentCustomers, resetSearch]);
-
         // Search customers with debounce
         useEffect(() => {
             if (searchQuery.length < 1) return;
@@ -202,13 +230,25 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                 void (async () => {
                     const search = ++latestSearch.current;
                     try {
-                        const results = await searchService.searchCustomersOrThrow(normalizeDigits(searchQuery), { includeInactive });
+                        const searched = normalizeDigits(searchQuery);
+                        const results = await searchService.searchCustomersOrThrow(searched, { includeInactive });
                         if (search !== latestSearch.current) return;
-                        setSearchResults(results || []);
+                        // Still "searching" until the similar names are in, so the no-match state never shows first.
+                        const similar = results.length === 0 ? await similarOrNone(searched, includeInactive) : [];
+                        if (search !== latestSearch.current) return;
+                        setSearchResults(results);
+                        setSimilarResults(similar);
+                        if (similar.length > 0) {
+                            AccessibilityInfo.announceForAccessibilityWithOptions(
+                                tr('customers.search.similarAnnounced', { search: searchQuery, count: similar.length }),
+                                { queue: true }
+                            );
+                        }
                     } catch (error) {
                         if (search !== latestSearch.current) return;
                         log.error('Search error', loggableError(error));
                         setSearchResults([]);
+                        setSimilarResults([]);
                         // The failure text below is a polite live region: it is announced once, there.
                         setSearchFailed(true);
                     } finally {
@@ -238,6 +278,54 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
             resetSearch();
             onSelect({ id: customer.value, name: customer.label, address: detail, city, mobile });
         }, [onSelect, userId, closeSheet, resetSearch, keepKeyboardOnSelect]);
+
+        // Expose open/close/pick to the parent
+        useImperativeHandle(ref, () => ({
+            open: (search?: string) => {
+                resetSearch();
+                if (search) {
+                    handleSearchChange(search);
+                    // Searches again even when the text is the one the sheet last searched for.
+                    setRetryCount(count => count + 1);
+                }
+                void loadRecentCustomers();
+                closing.current = false;
+                keepKeyboardDuringClose.current = false;
+                bottomSheetRef.current?.expand();
+            },
+            close: () => {
+                closeSheet();
+            },
+            pick: (customer: CustomerSearchResult) => {
+                void handleSelect(customer);
+            },
+        }), [closeSheet, loadRecentCustomers, resetSearch, handleSearchChange, handleSelect]);
+
+        // Close, then hand the search on: the caller opens the Add customer form over its own screen.
+        const handleAddNew = useCallback(() => {
+            if (closing.current) return;
+            const search = searchQuery;
+            closeSheet();
+            resetSearch();
+            // Now, not when the sheet reports it is closed: Back on the next screen must not reach this sheet.
+            setIsOpen(false);
+            onAddNew?.(search);
+        }, [searchQuery, closeSheet, resetSearch, onAddNew]);
+
+        // Room under the empty state for the keyboard, so the add button can be seen and scrolled to above it.
+        const [keyboardHeight, setKeyboardHeight] = useState(0);
+        // Only for those who may add a customer.
+        const role = useAppSelector((state) => state.auth.userProfile?.role);
+        const offersAdd = Boolean(onAddNew) && canOpenScreen(role, 'customerAdd');
+        useEffect(() => {
+            if (!offersAdd) return;
+            const shown = Keyboard.addListener('keyboardDidShow', event => setKeyboardHeight(event.endCoordinates.height));
+            const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+            return () => {
+                shown.remove();
+                hidden.remove();
+            };
+        }, [offersAdd]);
 
         // The sheet reports its index. Index -1 means it is closed (by Close, the backdrop, a pull down or a pick): the
         // keyboard goes with it (unless keepKeyboardOnSelect handed focus off). An index of 0 or more after a close was asked
@@ -290,15 +378,17 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
         );
 
         // Get display data - include detail for address/city display
+        const showSimilar = searchQuery.length >= 1 && !isSearching && !searchFailed && searchResults.length === 0 && similarResults.length > 0;
         const displayData = useMemo(() => {
             if (searchQuery.length >= 1) {
-                return searchResults;
+                return showSimilar ? similarResults : searchResults;
             }
             // Include detail from recent customers for address display
             return recentCustomers.map(c => ({ value: c.id, label: c.name, detail: c.detail, inactive: inactiveRecentIds.has(c.id) }));
-        }, [searchQuery, searchResults, recentCustomers, inactiveRecentIds]);
+        }, [searchQuery, searchResults, similarResults, showSimilar, recentCustomers, inactiveRecentIds]);
 
         const isSearchMode = searchQuery.length >= 1;
+        const noMatchCanAdd = offersAdd && isSearchMode && !isSearching && !searchFailed && searchResults.length === 0;
         const emptyTitle = isSearching
             ? tr('customers.search.searching')
             : isSearchMode
@@ -366,8 +456,21 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                         ListHeaderComponent={
                             !isSearchMode && displayData.length > 0 ? (
                                 <Text style={styles.sectionHeader} accessibilityRole="header">{tr('customers.search.recentHeader')}</Text>
+                            ) : showSimilar ? (
+                                <View>
+                                    <Text style={styles.similarNoMatch}>{tr('customers.search.noMatchTitle', { search: searchQuery })}</Text>
+                                    <Text
+                                        style={styles.sectionHeader}
+                                        accessibilityRole="header"
+                                        accessibilityLabel={tr('customers.search.similar')}
+                                    >
+                                        {tr('customers.search.similarHeader')}
+                                    </Text>
+                                </View>
                             ) : undefined
                         }
+                        ListFooterComponent={showSimilar && noMatchCanAdd ? <AddNewCustomer onPress={handleAddNew} /> : undefined}
+                        ListFooterComponentStyle={styles.similarFooter}
                         renderItem={({ item }: { item: { value: string; label: string; detail?: string; inactive?: boolean } }) => (
                             <Pressable
                                 style={({ pressed }) => [
@@ -391,7 +494,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                                     <View style={styles.customerItemTextContainer}>
                                         <HighlightedText
                                             text={item.label}
-                                            query={isSearchMode ? searchQuery : ''}
+                                            query={isSearchMode && !showSimilar ? searchQuery : ''}
                                             style={styles.customerItemText}
                                             boldStyle={styles.customerItemMatch}
                                         />
@@ -411,7 +514,7 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                             </Pressable>
                         )}
                         ListEmptyComponent={
-                            <View style={styles.emptyContainer}>
+                            <View style={noMatchCanAdd ? styles.emptyContainerAdd : styles.emptyContainer}>
                                 {isSearching ? (
                                     <ActivityIndicator color={t.brand.tint} accessibilityLabel={tr('customers.search.searchingLabel')} />
                                 ) : searchFailed ? (
@@ -438,11 +541,12 @@ export const CustomerSearchBottomSheet = forwardRef<CustomerSearchBottomSheetRef
                                     <>
                                         <Text style={styles.emptyTitle}>{emptyTitle}</Text>
                                         {emptyMessage ? <Text style={styles.emptyText}>{emptyMessage}</Text> : null}
+                                        {noMatchCanAdd ? <AddNewCustomer onPress={handleAddNew} /> : null}
                                     </>
                                 )}
                             </View>
                         }
-                        contentContainerStyle={[styles.customerList, { paddingBottom: insets.bottom + space.xxl }]}
+                        contentContainerStyle={[styles.customerList, { paddingBottom: insets.bottom + space.xxl + (noMatchCanAdd ? keyboardHeight : 0) }]}
                         showsVerticalScrollIndicator={false}
                         keyboardShouldPersistTaps="handled"
                     />
@@ -505,6 +609,17 @@ const makeStyles = (t: ThemeTokens) => ({
   searchField: {
     marginVertical: space.md,
   },
+  // Above "SIMILAR NAMES" (WH-647): the no-match line, left and wrapping.
+  similarNoMatch: {
+    ...typography.subhead,
+    color: t.text.secondary,
+    paddingVertical: space.sm,
+  },
+  // "Add new customer" under the similar names: space.lg above (this and the button's own margin), centred, as wide as its content.
+  similarFooter: {
+    alignItems: 'center' as const,
+    paddingTop: space.sm,
+  },
   sectionHeader: {
     ...typography.footnote,
     fontWeight: fontWeight.semibold,
@@ -562,6 +677,18 @@ const makeStyles = (t: ThemeTokens) => ({
     paddingVertical: space.max,
     gap: space.sm,
     minHeight: 200,
+  },
+  // With the add button: centred in what the keyboard leaves, and as tall as its content so large text scrolls.
+  emptyContainerAdd: {
+    flexGrow: 1,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    paddingVertical: space.lg,
+    gap: space.sm,
+  },
+  // space.lg under the message: the container's gap and this.
+  addNew: {
+    marginTop: space.lg - space.sm,
   },
   emptyTitle: {
     ...typography.title3,

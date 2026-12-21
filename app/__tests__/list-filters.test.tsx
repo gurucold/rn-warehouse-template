@@ -233,6 +233,45 @@ describe('Sort and filter page', () => {
     expect(mockDispatch.mock.calls[0][0].payload.values).toEqual({ search: 'garlic' });
   });
 
+  // WH-652: the GRN list searches when the keyboard closes, which can be after this page has opened.
+  const listSearches = async (values: Record<string, unknown>) => {
+    mockState = { ...mockState, listFilters: { lists: { 'grn-list': { values } } } };
+    await screen.rerender(<ListFiltersScreen />);
+  };
+
+  it('applies the filters with the search the list made after the page opened', async () => {
+    const page = await open();
+    await listSearches({ search: 'garlic' });
+    await page.press('radio', 'In stock');
+    await page.apply();
+    expect(mockDispatch.mock.calls[0][0].payload.values).toEqual({ search: 'garlic', stock: 'in_stock' });
+  });
+
+  it('keeps a recognition the list was told to read as text, set after the page opened', async () => {
+    const page = await open();
+    await listSearches({ search: 'A0010', searchLiteral: true });
+    await page.press('radio', 'In stock');
+    await page.apply();
+    expect(mockDispatch.mock.calls[0][0].payload.values).toEqual({ search: 'A0010', searchLiteral: true, stock: 'in_stock' });
+  });
+
+  it('does not bring back a search the list ended after the page opened', async () => {
+    mockState.listFilters.lists['grn-list'] = { values: { search: 'garlic' } };
+    const page = await open();
+    await listSearches({});
+    await page.press('radio', 'In stock');
+    await page.apply();
+    expect(mockDispatch.mock.calls[0][0].payload.values).toEqual({ stock: 'in_stock' });
+  });
+
+  it('does not count the list\'s own search, made after the page opened, as a change to discard', async () => {
+    const page = await open();
+    await listSearches({ search: 'garlic' });
+    await page.press('button', 'Close without applying');
+    expect(alertMock).not.toHaveBeenCalled();
+    expect(backMock).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a picker inside the page, and Back returns to the form', async () => {
     const page = await open();
     expect(page.title()).toHaveTextContent('Sort and filter');

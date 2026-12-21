@@ -20,10 +20,12 @@ export const filters = {
   // Page titles and search placeholders, per list
   list: {
     // Says what it finds; it must fit the field on one line (docs/I18N.md).
-    grn: { title: 'Filter GRNs', search: 'GRN no., customer, item or date' },
+    grn: { title: 'Filter GRNs', search: 'GRN no., customer or item' },
     grnActivity: { search: 'GRN no., customer or item' },
-    dispatch: { title: 'Filter dispatches', search: 'Search dispatches' },
-    invoice: { title: 'Filter invoices', search: 'Search invoices' },
+    dispatch: { title: 'Filter dispatches', search: 'Dispatch no., customer or item' },
+    dispatchActivity: { search: 'Search dispatches' },
+    invoice: { title: 'Filter invoices', search: 'Invoice no., customer or GRN no.' },
+    invoiceHistory: { search: 'Search invoices' },
     order: { title: 'Filter orders', search: 'Search orders' },
     queue: { title: 'Filter the queue', search: 'Search the queue' },
     price: { title: 'Filter prices' },
@@ -106,12 +108,30 @@ export const filters = {
   header: {
     // The moving line under the filter bar while new results load.
     busy: 'Loading new results',
+    showPills: 'Show filters',
+    hidePills: 'Hide filters',
+    showPillsApplied: {
+      one: 'Show filters, {{count}} applied',
+      other: 'Show filters, {{count}} applied',
+    },
+    hidePillsApplied: {
+      one: 'Hide filters, {{count}} applied',
+      other: 'Hide filters, {{count}} applied',
+    },
     expandAll: {
       grn: 'Expand all GRNs',
       dispatch: 'Expand all dispatches',
       invoice: 'Expand all invoices',
       order: 'Expand all orders',
     },
+    showItemDetails: {
+      grn: 'Show the item details of all GRNs',
+      dispatch: 'Show the item details of all dispatches',
+    },
+    // The one-line view of the GRN list (WH-650) and the Dispatches list (WH-673): what the next tap of its button shows.
+    showGrnCards: 'Show GRNs as cards',
+    showDispatchCards: 'Show dispatches as cards',
+    showItemLines: 'Show one line for each item',
     collapseAll: {
       grn: 'Collapse all GRNs',
       dispatch: 'Collapse all dispatches',
@@ -125,6 +145,28 @@ export const filters = {
     searchAgain: 'Search again for {{text}}',
     minLength: 'Type at least two letters to search.',
     tooManyWords: 'Only the first eight words are searched.',
+    /** The GRN list's smart search (WH-652, design smart-search-grn-list.md). */
+    smart: {
+      showing: 'No match for "{{search}}". Showing {{name}}.',
+      customerIn: 'Customer · {{city}}',
+      customer: 'Customer',
+      item: 'Item',
+      similarAnnounced: 'No GRNs match "{{search}}". {{count}} similar names.',
+      namesToChoose: { one: '1 name to choose', other: '{{count}} names to choose from' },
+      nameHint: 'Shows the GRNs of this name',
+      pressSearch: 'Press Search on the keyboard to find GRNs.',
+      /** The same on Dispatches (WH-671, design smart-search-dispatches-invoices.md). */
+      dispatch: {
+        similarAnnounced: 'No dispatches match "{{search}}". {{count}} similar names.',
+        nameHint: 'Shows the dispatches of this name',
+        pressSearch: 'Press Search on the keyboard to find dispatches.',
+      },
+      invoice: {
+        similarAnnounced: 'No invoices match "{{search}}". {{count}} similar names.',
+        nameHint: 'Shows the invoices of this name',
+        pressSearch: 'Press Search on the keyboard to find invoices.',
+      },
+    },
   },
   sheet: {
     sortBy: 'Sort by',

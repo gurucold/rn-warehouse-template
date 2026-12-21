@@ -1,7 +1,8 @@
 /**
- * The GRN list's header scrolls away (WH-441, style guide §14.5): the real list and hook, the header a marked
- * stand-in that reports whether the search is in use, the list a stand-in that keeps its props. The hook's own
- * cases are in src/features/filters/__tests__/useHeaderScrollAway.test.tsx.
+ * The GRN list's title row stays and the rows under it fold away (WH-441, WH-660, style guide §14.5): the real list,
+ * hook and ScrollAwayRows, the header a marked stand-in that reports whether the search field has the cursor, the
+ * list a stand-in that keeps its props. The hook's own cases are in
+ * src/features/filters/__tests__/useHeaderScrollAway.test.tsx.
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
@@ -9,6 +10,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import GRNListFiori from '@/components/GRNListFiori';
 import { getGRNListPage } from '@/services/grn-service';
 import { space, touchTarget as D } from '@/theme/tokens';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 const mockState = { listFilters: { lists: {} }, theme: { preference: 'light', brand: 'orange' }, auth: { userProfile: { id: 'u1', name: 'Asha Fictional', role: 'admin' } } };
 jest.mock('@/store/hooks', () => ({
@@ -26,12 +28,22 @@ jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNet
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/features/filters/components/FilteredListHeader', () => ({
-  FilteredListHeader: ({ onSearchInUseChange }: { onSearchInUseChange?: (inUse: boolean) => void }) => {
-    const { Text } = require('react-native');
+  // As the real header: the title row, then the rows that fold, told whether the search field has the cursor.
+  FilteredListHeader: ({ scrollAway, expand }: { scrollAway: import('@/features/filters/useHeaderScrollAway').HeaderScrollAway; expand?: import('@/tests/helpers/grnCards').StepExpand }) => {
+    const { Text, View } = require('react-native');
+    const { HeaderStepButton } = require('@/tests/helpers/grnCards');
+    const { ScrollAwayRows } = require('@/features/filters/components/ScrollAwayHeader');
     return (
       <>
-        <Text>GRN list header</Text>
-        <Text onPress={() => onSearchInUseChange?.(true)}>use the search</Text>
+        <View onLayout={scrollAway.onTitleLayout}>
+          <Text>GRN list title</Text>
+          <HeaderStepButton expand={expand} />
+        </View>
+        <ScrollAwayRows scrollAway={scrollAway}>
+          <Text>GRN list header</Text>
+          <Text onPress={() => scrollAway.onSearchFocusChange(true)}>focus the search</Text>
+          <Text onPress={() => scrollAway.onSearchFocusChange(false)}>leave the search</Text>
+        </ScrollAwayRows>
       </>
     );
   },
@@ -64,6 +76,7 @@ const open = async () => {
     data: { items: [row('g-1')], pagination: { total: 1, limit: 20, offset: 0, unit: 'receipt', has_more: false } },
   } as never);
   await render(<GRNListFiori />);
+  await showClosedGrnCards();
   await screen.findByTestId('grn-card-g-1');
 };
 
@@ -75,25 +88,32 @@ const scrollTo = (y: number) =>
 const headerShown = () => screen.queryByText('GRN list header') !== null;
 const paddingTop = () => StyleSheet.flatten(list().props.contentContainerStyle).paddingTop as number;
 const refreshOffset = () => list().props.refreshControl.props.progressViewOffset as number;
+// The title row stays; `HEADER` is the height of the rows under it, which fold (WH-660).
+const TITLE = 56;
 const HEADER = 100;
-const headerWrapper = () => {
-  let node: ReturnType<typeof list> | null = screen.getByText('GRN list header', { includeHiddenElements: true });
-  while (node && !(node.props.onLayout && node.props.accessibilityElementsHidden !== undefined)) node = node.parent as typeof node | null;
-  if (!node) throw new Error('no header wrapper above the header');
+const layoutAbove = (text: string) => {
+  let node: ReturnType<typeof list> | null = screen.getByText(text, { includeHiddenElements: true });
+  while (node && !node.props.onLayout) node = node.parent as typeof node | null;
+  if (!node) throw new Error(`no layout wrapper above "${text}"`);
   return node;
 };
+const headerWrapper = () => layoutAbove('GRN list header');
 const clipBox = () => headerWrapper().parent!;
 const clipHeight = () => (clipBox().props.jestAnimatedStyle as { value?: { height?: unknown } } | undefined)?.value?.height;
+const titleShown = () => screen.queryByText('GRN list title') !== null;
+const measure = (text: string, height: number) =>
+  fireEvent(layoutAbove(text), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
 const measureHeader = async () => {
-  await fireEvent(headerWrapper(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: HEADER } } });
+  await measure('GRN list title', TITLE);
+  await measure('GRN list header', HEADER);
 };
 
 it('tracks 1:1 from top, clips with pointerEvents none, pads list and RefreshControl, and returns after touchTarget up', async () => {
   await open();
   await measureHeader();
   // The list's own top gap stays, and the header's height comes on top of it; RefreshControl gets inset.
-  expect(paddingTop()).toBe(space.sm + HEADER);
-  expect(refreshOffset()).toBe(HEADER);
+  expect(paddingTop()).toBe(space.sm + TITLE + HEADER);
+  expect(refreshOffset()).toBe(TITLE + HEADER);
 
   await scrollTo(30);
   expect(headerShown()).toBe(true);
@@ -101,10 +121,12 @@ it('tracks 1:1 from top, clips with pointerEvents none, pads list and RefreshCon
 
   await scrollTo(HEADER);
   expect(headerShown()).toBe(false);
+  expect(titleShown()).toBe(true);
   expect(clipBox().props.pointerEvents).toBe('none');
 
   await scrollTo(10 * D);
   expect(headerShown()).toBe(false);
+  expect(titleShown()).toBe(true);
   await scrollTo(9 * D + 1);
   expect(headerShown()).toBe(false);
   await scrollTo(9 * D);
@@ -112,10 +134,14 @@ it('tracks 1:1 from top, clips with pointerEvents none, pads list and RefreshCon
   expect(clipBox().props.pointerEvents).toBe('box-none');
 });
 
-it('stays while the search is in use', async () => {
+it('stays while the search field has the cursor, and folds again once it is left', async () => {
   await open();
   await measureHeader();
-  await fireEvent.press(screen.getByText('use the search'));
+  await fireEvent.press(screen.getByText('focus the search'));
   await scrollTo(10 * D);
   expect(headerShown()).toBe(true);
+  await fireEvent.press(screen.getByText('leave the search'));
+  await scrollTo(12 * D);
+  await scrollTo(14 * D);
+  expect(headerShown()).toBe(false);
 });

@@ -1,6 +1,6 @@
 /** Gujarati text: filters. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { filters as source } from '../en/filters';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const filters: Translation<typeof source> = {
   field: {
@@ -21,10 +21,12 @@ export const filters: Translation<typeof source> = {
   },
   list: {
     // Draft for the owner's wording review (GRN list review 2026-10-18).
-    grn: { title: 'આવક પાવતી ફિલ્ટર કરો', search: 'આવક નં., વેપારી, આઇટમ કે તારીખ' },
+    grn: { title: 'આવક પાવતી ફિલ્ટર કરો', search: 'આવક નં., વેપારી કે આઇટમ' },
     grnActivity: { search: 'આવક નં., વેપારી કે આઇટમ' },
-    dispatch: { title: 'જાવક ફિલ્ટર કરો', search: 'જાવક શોધો' },
-    invoice: { title: 'ઇન્વૉઇસ ફિલ્ટર કરો', search: 'ઇન્વૉઇસ શોધો' },
+    dispatch: { title: 'જાવક ફિલ્ટર કરો', search: 'જાવક નં., વેપારી કે આઇટમ' },
+    dispatchActivity: { search: 'જાવક શોધો' },
+    invoice: { title: 'ઇન્વૉઇસ ફિલ્ટર કરો', search: 'ઇન્વૉઇસ નં., વેપારી કે આવક નં.' },
+    invoiceHistory: { search: 'ઇન્વૉઇસ શોધો' },
     order: { title: 'ઑર્ડર ફિલ્ટર કરો', search: 'ઑર્ડર શોધો' },
     queue: { title: 'કતાર ફિલ્ટર કરો', search: 'કતારમાં શોધો' },
     price: { title: 'દર ફિલ્ટર કરો' },
@@ -106,12 +108,29 @@ export const filters: Translation<typeof source> = {
   header: {
     // Draft for the owner's wording review (GRN list review 2026-10-18).
     busy: 'નવાં પરિણામો લોડ થઈ રહ્યાં છે',
+    showPills: 'ફિલ્ટર બતાવો',
+    hidePills: 'ફિલ્ટર છુપાવો',
+    showPillsApplied: {
+      one: 'ફિલ્ટર બતાવો, {{count}} લાગુ',
+      other: 'ફિલ્ટર બતાવો, {{count}} લાગુ',
+    },
+    hidePillsApplied: {
+      one: 'ફિલ્ટર છુપાવો, {{count}} લાગુ',
+      other: 'ફિલ્ટર છુપાવો, {{count}} લાગુ',
+    },
     expandAll: {
       grn: 'બધી આવક પાવતીની વિગતો ખોલો',
       dispatch: 'બધી જાવકની વિગતો ખોલો',
       invoice: 'બધા ઇન્વૉઇસની વિગતો ખોલો',
       order: 'બધા ઑર્ડરની વિગતો ખોલો',
     },
+    showItemDetails: {
+      grn: 'બધી આવક પાવતીની આઇટમની વિગતો ખોલો',
+      dispatch: 'બધી જાવકની આઇટમની વિગતો ખોલો',
+    },
+    showGrnCards: 'આવક પાવતી કાર્ડમાં બતાવો',
+    showDispatchCards: 'જાવક કાર્ડમાં બતાવો',
+    showItemLines: 'દરેક આઇટમ એક લીટીમાં બતાવો',
     collapseAll: {
       grn: 'બધી આવક પાવતીની વિગતો બંધ કરો',
       dispatch: 'બધી જાવકની વિગતો બંધ કરો',
@@ -125,6 +144,26 @@ export const filters: Translation<typeof source> = {
     searchAgain: '{{text}} ફરીથી શોધો',
     minLength: 'શોધવા ઓછામાં ઓછા બે અક્ષર લખો.',
     tooManyWords: 'ફક્ત પહેલા આઠ શબ્દો શોધાય છે.',
+    smart: {
+      showing: '"{{search}}" મળ્યું નથી. {{name}} બતાવીએ છીએ.',
+      customerIn: 'વેપારી · {{city}}',
+      customer: 'વેપારી',
+      item: 'આઇટમ',
+      similarAnnounced: '"{{search}}" સાથે કોઈ આવક પાવતી મળતી નથી. {{count}} મળતાં આવતાં નામ.',
+      namesToChoose: { one: 'પસંદ કરવા માટે ૧ નામ', other: 'પસંદ કરવા માટે {{count}} નામ' },
+      nameHint: 'આ નામની આવક પાવતી બતાવે છે',
+      pressSearch: 'આવક પાવતી શોધવા કીબોર્ડ પર "શોધો" દબાવો.',
+      dispatch: {
+        similarAnnounced: '"{{search}}" સાથે કોઈ જાવક મળતી નથી. {{count}} મળતાં આવતાં નામ.',
+        nameHint: 'આ નામની જાવક બતાવે છે',
+        pressSearch: 'જાવક શોધવા કીબોર્ડ પર "શોધો" દબાવો.',
+      },
+      invoice: {
+        similarAnnounced: '"{{search}}" સાથે કોઈ ઇન્વૉઇસ મળતું નથી. {{count}} મળતાં આવતાં નામ.',
+        nameHint: 'આ નામના ઇન્વૉઇસ બતાવે છે',
+        pressSearch: 'ઇન્વૉઇસ શોધવા કીબોર્ડ પર "શોધો" દબાવો.',
+      },
+    },
   },
   sheet: {
     sortBy: 'આ મુજબ સૉર્ટ કરો',

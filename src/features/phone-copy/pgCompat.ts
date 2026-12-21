@@ -9,6 +9,24 @@ export function pgSearchTerms(query: string | null | undefined): string[] {
   return searchTerms(query);
 }
 
+/** The code points `utils.similar_name_form` keeps: a-z, 0-9, accented Latin, Devanagari and Gujarati letters, signs, digits. */
+// Ranges of code points, as the server writes them: the combining marks among them are meant.
+// eslint-disable-next-line no-misleading-character-class
+const NOT_NAME_CHARS = /[^a-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u0900-\u0963\u0971-\u097F\u0A81-\u0AE5\u0AF9-\u0AFF]+/g;
+
+/**
+ * `utils.similar_name_form` (migration 281): lower case, Gujarati and Devanagari digits as 0-9, zero-width joiners
+ * removed, everything else that is not a letter, a vowel sign or a digit a single space.
+ */
+export function similarNameForm(text: string | null | undefined): string {
+  return (text ?? '')
+    .toLowerCase()
+    .replace(/[\u0AE6-\u0AEF\u0966-\u096F]/g, digit => String(digit.charCodeAt(0) - (digit >= '\u0AE6' ? 0x0ae6 : 0x0966)))
+    .replace(/[\u200C\u200D]/g, '')
+    .replace(NOT_NAME_CHARS, ' ')
+    .trim();
+}
+
 /** `ILIKE '%term%'` with the term taken literally, over a text already lower-cased. */
 export function containsLiteral(haystackLc: string | null, termLc: string): boolean {
   return haystackLc?.includes(termLc) === true;

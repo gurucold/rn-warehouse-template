@@ -1,12 +1,13 @@
 /**
- * The list header that scrolls away on the four list tabs, Orders, GRN, Dispatch and Invoices (WH-441;
- * docs/STYLE_GUIDE.md §14.5; design product/design/list-header-scrolls-away.md). Drawn by `ScrollAwayHeader`.
+ * The list header whose title row stays while the rows under it fold away, on the four list tabs, Orders, GRN,
+ * Dispatch and Invoices (WH-441, WH-660; docs/STYLE_GUIDE.md §14.5; design product/design/list-title-row-stays.md
+ * over list-header-scrolls-away.md). Drawn by `ScrollAwayHeader` and `ScrollAwayRows`.
  *
- * - From the top (`0 <= y <= headerHeight`), the header tracks the scroll 1:1 (`offset = clamp(y, 0, headerHeight)`),
- *   so no blank space ever opens between it and the first row. Short lists move only as far as their scroll range.
- * - Mid-list (`y > headerHeight`), it returns on a scroll up of `touchTarget` or more (and always at the top), and
- *   hides again after a scroll down of more than `touchTarget` from the last turn.
- * - It never hides while the search is in use (focus or text), while new results load (`busy`), when the list fits,
+ * - From the top (`0 <= y <= rowsHeight`), the rows track the scroll 1:1 (`offset = clamp(y, 0, rowsHeight)`),
+ *   so no blank space ever opens between the header and the first row. Short lists move only as far as their scroll range.
+ * - Mid-list (`y > rowsHeight`), they return on a scroll up of `touchTarget` or more (and always at the top), and
+ *   fold again after a scroll down of more than `touchTarget` from the last turn. `unfold` brings them back at once.
+ * - They never fold while the search field has the focus, while new results load (`busy`), when the list fits,
  *   when the rows are not on screen (loading, error, empty) or while a screen reader is on.
  * - Mid-list slides run in `motion.standard`, and at once with Reduce Motion.
  */
@@ -18,8 +19,8 @@ import { useScreenReader } from '@/hooks/useScreenReader';
 import { motion, touchTarget } from '@/theme/tokens';
 
 /**
- * - 'top': 1:1 tracking over 0..headerHeight
- * - 'away': fully hidden (offset = headerHeight)
+ * - 'top': 1:1 tracking over 0..rowsHeight
+ * - 'away': fully folded (offset = rowsHeight)
  * - 'returning': sliding back in over the list (offset -> 0)
  * - 'overlay': shown over the list mid-list (offset = 0)
  */
@@ -33,21 +34,26 @@ export interface HeaderScrollAwayOptions {
 }
 
 export interface HeaderScrollAway {
-  /** The header lies over the list's top (once rows are shown and header height is measured). */
+  /** The header lies over the list's top (once rows are shown and the header is measured). */
   over: boolean;
-  /** The header is out of view (or sliding away): it takes no touches and leaves the accessibility tree. */
+  /** The rows under the title row are folded (or folding): they take no touches and leave the accessibility tree. */
   hidden: boolean;
   /** Added to the top padding of the list's content while `over`, so its rows sit cleanly under the header and strips. */
   inset: number;
-  /** Pixels of header clipped off the top: 0 shown, headerHeight hidden. */
+  /** Pixels of the rows clipped off the top: 0 shown, rowsHeight folded. */
   offset: SharedValue<number>;
-  /** Full unclipped height of the header part that scrolls away. */
-  headerHeight: SharedValue<number>;
-  onHeaderLayout: (event: LayoutChangeEvent) => void;
+  /** Full unclipped height of the rows that fold. */
+  rowsHeight: SharedValue<number>;
+  /** The title row, which never folds. */
+  onTitleLayout: (event: LayoutChangeEvent) => void;
+  /** The rows under the title row. */
+  onRowsLayout: (event: LayoutChangeEvent) => void;
   /** Height of the strips rendered under the header (GST, stale refresh, capped history). */
   onBetweenLayout: (event: LayoutChangeEvent) => void;
-  /** For `FilteredListHeader`: the search field has the focus or text. */
-  onSearchInUseChange: (inUse: boolean) => void;
+  /** For `FilteredListHeader`: the search field has the focus. Text alone does not keep the rows. */
+  onSearchFocusChange: (focused: boolean) => void;
+  /** Brings folded rows back where the list is, without moving it. */
+  unfold: () => void;
   /** For the list. */
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }
@@ -55,15 +61,16 @@ export interface HeaderScrollAway {
 export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions): HeaderScrollAway {
   const reduceMotion = useReducedMotion();
   const screenReader = useScreenReader();
-  const [searchInUse, setSearchInUse] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [mode, setMode] = useState<Mode>('top');
   const [partlyHidden, setPartlyHidden] = useState(false);
-  const [headerHeightPx, setHeaderHeightPx] = useState(0);
+  const [titleHeightPx, setTitleHeightPx] = useState(0);
+  const [rowsHeightPx, setRowsHeightPx] = useState(0);
   const [betweenHeightPx, setBetweenHeightPx] = useState(0);
   const offset = useSharedValue(0);
-  const headerHeight = useSharedValue(0);
+  const rowsHeight = useSharedValue(0);
 
-  const canHide = listShown && !busy && !searchInUse && !screenReader;
+  const canHide = listShown && !busy && !searchFocused && !screenReader;
   // State that follows what the list shows, set while rendering (no effect, no extra frame):
   // with no rows on screen the header returns to top flow; a stay-put condition returns any hidden/partly-hidden header.
   if (!listShown && (mode !== 'top' || partlyHidden)) {
@@ -77,9 +84,9 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
   // Where the scroll last turned: the deepest point while away, the highest while shown.
   const turn = useRef(0);
   const lastY = useRef(0);
-  // True when entering 'away' from 1:1 top scroll (already at offset = headerHeight), false when sliding away mid-list.
+  // True when entering 'away' from 1:1 top scroll (already at offset = rowsHeight), false when sliding away mid-list.
   const awayInstant = useRef(false);
-  const latest = useRef({ canHide, listShown, mode, partlyHidden, reduceMotion, headerHeightPx });
+  const latest = useRef({ canHide, listShown, mode, partlyHidden, reduceMotion, rowsHeightPx });
 
   const settleReturn = useCallback(() => {
     if (latest.current.mode !== 'returning') return;
@@ -89,7 +96,7 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
   }, []);
 
   useLayoutEffect(() => {
-    latest.current = { canHide, listShown, mode, partlyHidden, reduceMotion, headerHeightPx };
+    latest.current = { canHide, listShown, mode, partlyHidden, reduceMotion, rowsHeightPx };
   });
 
   useLayoutEffect(() => {
@@ -103,9 +110,9 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
     if (mode === 'away') {
       if (awayInstant.current || reduceMotion) {
         cancelAnimation(offset);
-        offset.set(headerHeightPx);
+        offset.set(rowsHeightPx);
       } else {
-        offset.set(withTiming(headerHeightPx, { duration: motion.standard, easing: Easing.in(Easing.ease) }));
+        offset.set(withTiming(rowsHeightPx, { duration: motion.standard, easing: Easing.in(Easing.ease) }));
       }
     } else if (mode === 'returning') {
       if (reduceMotion) {
@@ -121,9 +128,12 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
     } else if (mode === 'overlay' || !canHide) {
       cancelAnimation(offset);
       offset.set(0);
+    } else if (mode === 'top') {
+      // The rows shrank (pills hidden) while stopped partway: keep the offset within the new height.
+      offset.set(Math.min(offset.get(), rowsHeightPx));
     }
     return () => cancelAnimation(offset);
-  }, [listShown, canHide, mode, headerHeightPx, reduceMotion, offset, settleReturn]);
+  }, [listShown, canHide, mode, rowsHeightPx, reduceMotion, offset, settleReturn]);
 
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -133,7 +143,7 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
       const y = Math.min(Math.max(contentOffset.y, 0), range);
       lastY.current = y;
       const now = latest.current;
-      const h = now.headerHeightPx;
+      const h = now.rowsHeightPx;
 
       if (h <= 0 || !now.listShown || !now.canHide) {
         turn.current = y;
@@ -210,29 +220,45 @@ export function useHeaderScrollAway({ listShown, busy }: HeaderScrollAwayOptions
     [offset]
   );
 
-  const onHeaderLayout = useCallback(
+  const unfold = useCallback(() => {
+    const now = latest.current;
+    if (now.mode !== 'away') return;
+    // The way down that folds them again is counted from here.
+    turn.current = lastY.current;
+    const nextMode: Mode = now.reduceMotion ? 'overlay' : 'returning';
+    now.mode = nextMode;
+    setMode(nextMode);
+  }, []);
+
+  const onTitleLayout = useCallback((event: LayoutChangeEvent) => {
+    const height = event.nativeEvent.layout.height;
+    setTitleHeightPx(current => (current === height ? current : height));
+  }, []);
+  const onRowsLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const height = event.nativeEvent.layout.height;
-      headerHeight.set(height);
-      setHeaderHeightPx(current => (current === height ? current : height));
+      rowsHeight.set(height);
+      setRowsHeightPx(current => (current === height ? current : height));
     },
-    [headerHeight]
+    [rowsHeight]
   );
   const onBetweenLayout = useCallback((event: LayoutChangeEvent) => {
     const height = event.nativeEvent.layout.height;
     setBetweenHeightPx(current => (current === height ? current : height));
   }, []);
 
-  const over = listShown && headerHeightPx > 0;
+  const over = listShown && titleHeightPx > 0 && rowsHeightPx > 0;
   return {
     over,
     hidden: over && mode === 'away',
-    inset: over ? headerHeightPx + betweenHeightPx : 0,
+    inset: over ? titleHeightPx + rowsHeightPx + betweenHeightPx : 0,
     offset,
-    headerHeight,
-    onHeaderLayout,
+    rowsHeight,
+    onTitleLayout,
+    onRowsLayout,
     onBetweenLayout,
-    onSearchInUseChange: setSearchInUse,
+    onSearchFocusChange: setSearchFocused,
+    unfold,
     onScroll,
   };
 }

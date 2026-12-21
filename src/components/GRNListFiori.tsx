@@ -10,7 +10,7 @@
  */
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo } from 'react';
-import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { View, Text, RefreshControl, Pressable, ActivityIndicator, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
   type FlattenedItem,
@@ -60,19 +60,24 @@ import {
 import { ErrorStateView } from '@/components/ErrorBoundary';
 import { ListSkeleton } from '@/components/skeletons';
 import { LastUpdatedLine, LoadMoreErrorFooter, StaleListStrip } from '@/components/lists/ListLoadErrors';
+import { HeldDayHeading, useHeldDayTrack } from '@/components/lists/HeldDayHeading';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
 import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
+import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesSkeleton, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
+  LAST_COLUMN_SHARE,
   lastColumnAlone,
   makeTableStyles,
   nb,
   nestedRowWidth,
   numberColumnWidth,
+  rowWidth,
+  TABLE_OUTLINE,
   useTableLayout,
   type TableLayout,
 } from '@/components/common/DetailTable';
@@ -81,14 +86,18 @@ import { showToast } from '@/utils/toast';
 import { showAlert } from '@/utils/alert';
 import { animateExpand } from '@/utils/layoutMotion';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, singleLineText, space } from '@/theme/tokens';
+import { iconSize, singleLineText, space, typography } from '@/theme/tokens';
 
 // Filters, search and sort (docs/STYLE_GUIDE.md §14.5)
 import { GRN_FILTERS } from '@/features/filters/configs';
-import { grnLinesHidden } from '@/features/filters/configs/grn';
+import { grnLinesHidden, withCorrectedSearch, type GrnListRequest } from '@/features/filters/configs/grn';
+import { SearchSuggestions, SimilarNamesBlock } from '@/features/filters/components/SmartSearchNames';
+import { ListRowsHold } from '@/features/filters/components/ListRowsHold';
+import { answerWithCorrection, useSearchCover, useSmartSearch, type SmartAnswer } from '@/features/filters/useSmartSearch';
 import { useListFilters } from '@/features/filters/useListFilters';
 import { readSearch } from '@/features/filters/filterModel';
 import { FilteredListHeader, filteredEmptyProps } from '@/features/filters/components/FilteredListHeader';
+import { FIRST_ITEM_LINES_STEP, ITEM_LINES_STEPS, type ItemLinesStep } from '@/features/filters/listExpandStep';
 import { ListTitleRow } from '@/features/filters/components/ListTitleRow';
 import { ScrollAwayHeader } from '@/features/filters/components/ScrollAwayHeader';
 import { useHeaderScrollAway } from '@/features/filters/useHeaderScrollAway';
@@ -101,7 +110,6 @@ import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
-import { Fab } from '@/components/ui/Fab';
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
 import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { beingSentLabel, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
@@ -155,16 +163,25 @@ interface GRNGroupData {
 }
 
 /**
- * Which cells are open: every cell, or none, apart from the ones the user flipped. Kept by the list, not
- * by each cell, because FlashList reuses a cell's component for another GRN as the list scrolls.
+ * Which cells are open: every cell, or none (the header button's step), apart from the ones the user flipped. Kept
+ * by the list, not by each cell, because FlashList reuses a cell's component for another GRN as the list scrolls.
+ * The list starts with one line per item for everyone (WH-650, WH-673); its last step is the cards open with their items.
  */
 interface OpenState {
-  all: boolean;
+  step: ItemLinesStep;
   flipped: ReadonlySet<string>;
 }
-const isOpen = (open: OpenState, grnId: string) => open.all !== open.flipped.has(grnId);
+/** Where the list starts: one line per item. */
+const START: OpenState = { step: FIRST_ITEM_LINES_STEP, flipped: new Set() };
+const isOpen = (open: OpenState, grnId: string) => (open.step === 'cards') !== open.flipped.has(grnId);
+/** One of the line steps (not the card step). */
+const showsLines = (open: OpenState) => open.step !== 'cards';
+/** Every item shows its details, unless flipped by hand. */
+const allDetailsOpen = (open: OpenState) => open.step === 'lineDetails';
 /** What a closed card is given for its open lines, so a line opening draws only the open cards again. */
 const NO_LINES: ReadonlySet<string> = new Set();
+/** No day heading is held. */
+const NO_DAYS: readonly number[] = [];
 
 /** Where a search matched inside a collapsed card: item, package or rack names. */
 function hiddenMatches(group: GRNGroupData, words: string[]): string[] {
@@ -243,13 +260,15 @@ const GRNLinesTable = memo<{
   /** Lower-cased search words to show in bold. */
   words: string[];
   styles: GRNListStyles;
-  /** The lines that show their details, by row id; the list keeps these. */
+  /** The lines flipped by hand, by row id; the list keeps these. */
   openLines: ReadonlySet<string>;
+  /** Every line shows its details, unless flipped by hand (WH-649). */
+  allLinesOpen: boolean;
   onToggleLine: (lineKey: string) => void;
   /** The GRN whose Dispatches tab the open lines' buttons open; absent for one not sent yet (no button). */
   linkGrnId?: string;
   testID?: string;
-}>(({ items, words, styles, openLines, onToggleLine, linkGrnId, testID }) => {
+}>(({ items, words, styles, openLines, allLinesOpen, onToggleLine, linkGrnId, testID }) => {
   const table = useThemedStyles(makeTableStyles);
   const linked = linkGrnId !== undefined;
   const { bagsWidth, kgWidth, stockWidth, kgUnder, bagsUnder, stockUnder, reservesChevron } = useLineFit(items, words, linked);
@@ -262,8 +281,8 @@ const GRNLinesTable = memo<{
     [linkGrnId]
   );
   const isLineOpen = useCallback(
-    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey), lineOpens(item, linked)),
-    [words, openLines, linked]
+    (item: GRNItem, lineKey: string) => isDetailsOpen(item, words, openLines.has(lineKey), lineOpens(item, linked), allLinesOpen),
+    [words, openLines, linked, allLinesOpen]
   );
   /** A closed line with nothing under its name: its text is centred in the row. */
   const isOneLine = useCallback(
@@ -341,7 +360,7 @@ const GRNLinesTable = memo<{
     [kgUnder, bagsUnder, stockUnder, bagsWidth, kgWidth, stockWidth, table, styles, items, words, reservesChevron, isLineOpen, isOneLine, onToggleLine, linked]
   );
   // A line with no id of its own (an empty one counts as none) is told apart by its place.
-  const grid = useAppTable({ data: items, columns, getRowId: (item, index) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`) });
+  const grid = useAppTable({ data: items, columns, getRowId: (item, index) => lineRowId(item, index) });
 
   return (
     <DataTable
@@ -412,8 +431,10 @@ interface GRNCardProps {
   words: string[];
   /** A line-level filter is on: the card shows only the matching items of the GRN (R1-02). */
   linesHidden: boolean;
-  /** The lines whose details are open; the list owns this, as a recycled list cell must not carry it to another line. */
+  /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
   openLines: ReadonlySet<string>;
+  /** Every line shows its details, unless flipped by hand (WH-649). */
+  allLinesOpen: boolean;
   onToggleLine: (lineKey: string) => void;
 }
 
@@ -428,6 +449,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
   words,
   linesHidden,
   openLines,
+  allLinesOpen,
   onToggleLine,
 }) => {
   const t = useTokens();
@@ -617,10 +639,17 @@ const GRNCardFiori = memo<GRNCardProps>(({
 
           {/* Main content */}
           <View style={styles.mainContent}>
-            <HighlightedText style={styles.titleText} numberOfLines={2} text={title} words={words} />
-            <HighlightedText style={styles.subtitleText} numberOfLines={2} text={group.customerName ?? ''} words={words} />
+            {/* The title and customer beside the pill; what follows runs under the pill to the card's right edge (WH-648) */}
+            <View style={styles.headRow}>
+              <View style={styles.headText}>
+                <HighlightedText style={styles.titleText} numberOfLines={2} text={title} words={words} />
+                <HighlightedText style={styles.subtitleText} numberOfLines={2} text={group.customerName ?? ''} words={words} />
+              </View>
+              {/* From large text the pill is the end of the main text instead */}
+              {stackedStock ? null : stockColumn}
+            </View>
 
-            <View style={styles.footerRow}>
+            <View style={[styles.footerRow, stackedStock && styles.footerRowWraps]}>
               <View style={styles.footerItem}>
                 <Icon name="calendar-outline" size={iconSize.sm} color={t.icon.secondary} />
                 <Text style={styles.footerText} {...singleLineText()}>{displayDate}</Text>
@@ -628,9 +657,9 @@ const GRNCardFiori = memo<GRNCardProps>(({
               {group.registration && (
                 <>
                   <View style={styles.footerDot} />
-                  <View style={styles.footerItem}>
+                  <View style={[styles.footerItem, !stackedStock && styles.footerItemShrinks]}>
                     <Icon name="truck-outline" size={iconSize.sm} color={t.icon.secondary} />
-                    <HighlightedText style={styles.footerText} text={group.registration} words={words} />
+                    <HighlightedText style={[styles.footerText, !stackedStock && styles.footerTextShrinks]} numberOfLines={stackedStock ? undefined : 1} text={group.registration} words={words} />
                   </View>
                 </>
               )}
@@ -656,9 +685,6 @@ const GRNCardFiori = memo<GRNCardProps>(({
             ) : null}
             {stackedStock ? stockColumn : null}
           </View>
-
-          {/* Right of the main text; from large text it is the end of the main text instead */}
-          {stackedStock ? null : stockColumn}
         </Pressable>
         <UnsentFootnote saidByRow marker={unsentMarker} testID={`grn-card-unsent-${group.grnId}`} />
 
@@ -666,7 +692,7 @@ const GRNCardFiori = memo<GRNCardProps>(({
         {expanded && group.items.length > 0 && (
           // No `entering` animation here: `animateExpand` already handles the transition (and skips it under Reduce Motion).
           <View style={styles.expandedSection}>
-            <GRNLinesTable items={group.items} words={words} styles={styles} openLines={openLines} onToggleLine={onToggleLine} linkGrnId={linkGrnId} testID={`grn-lines-${group.grnId}`} />
+            <GRNLinesTable items={group.items} words={words} styles={styles} openLines={openLines} allLinesOpen={allLinesOpen} onToggleLine={onToggleLine} linkGrnId={linkGrnId} testID={`grn-lines-${group.grnId}`} />
           </View>
         )}
 
@@ -732,8 +758,263 @@ const GRNCardFiori = memo<GRNCardProps>(({
 GRNCardFiori.displayName = 'GRNCardFiori';
 
 // ============================================================================
+// ONE LINE PER ITEM (WH-650): a customer account, or the Customer filter set
+// ============================================================================
+/** The widths and the stacking of the one-line view's columns: the same for every GRN in view, so they line up. */
+interface ItemLinesFit {
+  grnWidth: number;
+  bagsWidth: number;
+  kgWidth: number;
+  /** The stock pill's column: as wide as the widest pill in view (at least 9,999's). */
+  stockWidth: number;
+  /** From font scale 1.5 the GRN number has a line of its own above the item. */
+  grnAbove: boolean;
+  kgUnder: boolean;
+  bagsUnder: boolean;
+  stockUnder: boolean;
+  /** Some line has a chevron: every line keeps its place. */
+  reservesChevron: boolean;
+  /** The row the columns were sized for: it follows the window, and so does the width of the item, which takes what is left. */
+  row: number;
+}
+
+/** The GRN column's text: the number, 0-9, or a dash for a receipt with none. */
+const grnNumberText = (grNo: string) => (grNo.trim() ? formatIdentifier(grNo) : '—');
+
+/**
+ * The columns of the one-line view, GRN | Item | Received | Kg each | Stock, sized as the open card's table sizes its
+ * own, over every GRN in view. When they would crowd the item (or from font scale 1.5) Kg each goes under it first,
+ * then Received, then Stock, as on the card.
+ */
+function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[]): ItemLinesFit {
+  const items = groups.flatMap(group => group.items);
+  const grnAbove = screen.stacked;
+  const grnWidth = Math.max(numberColumnWidth(screen, 0, [], groups.map(group => grnNumberText(group.grNo))), iconSize.lg);
+  const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
+  const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
+  // The pill's text (semibold, the card's size), its padding and its border on both sides.
+  const pillText = numberColumnWidth(
+    screen,
+    0,
+    [],
+    [formatNumber(STOCK_PILL_SIZING_NUMBER), ...items.map(item => formatNumber(item.stock || 0))],
+    typography.subhead.fontSize
+  );
+  const stockWidth = Math.max(pillText + 2 * space.s6 + 2 * TABLE_OUTLINE, iconSize.lg);
+  // What stacks is decided as for a table inside the cards' margins: the width the lines gain at the edges is the item's.
+  const row = rowWidth(screen);
+  const lead = grnAbove ? [] : [grnWidth + space.xs];
+  const kgUnder = screen.stacked || crowded(row, [...lead, bagsWidth + space.xs, kgWidth + space.xs, stockWidth], 0, screen.scale);
+  const bagsUnder = kgUnder && crowded(row, [...lead, bagsWidth + space.xs, stockWidth], 0, screen.scale);
+  const stockUnder = bagsUnder && (crowded(row, [...lead, stockWidth], 0, screen.scale) || stockWidth > row * LAST_COLUMN_SHARE);
+  const reservesChevron = items.some(item => hasDetails(item) || Boolean(item.grn_item_id));
+  return { grnWidth, bagsWidth, kgWidth, stockWidth, grnAbove, kgUnder, bagsUnder, stockUnder, reservesChevron, row };
+}
+
+/** A line's row id, as the open card's table names it, so a line opened by hand is the same line in both. */
+const lineRowId = (item: GRNItem, index: number) => (item.grn_item_id?.length ? item.grn_item_id : `${item.id}-${index}`);
+
+/** The one heading row at the top of the one-line view: icons, each read by its column's name. */
+const GRNItemLinesHeading = memo<{ fit: ItemLinesFit }>(({ fit }) => {
+  const columns: ItemLinesHeadingColumn[] = [
+    ...(fit.grnAbove ? [] : [{ id: 'grn', icon: 'receipt-text-outline' as const, label: translate('common.grn'), width: fit.grnWidth + space.xs, lead: true }]),
+    { id: 'item', icon: 'package-variant-closed', label: translate('common.item'), width: 'grow' },
+    ...(fit.bagsUnder ? [] : [{ id: 'received', icon: 'package-down' as const, label: translate('grn.stock.received'), width: fit.bagsWidth + space.xs }]),
+    ...(fit.kgUnder ? [] : [{ id: 'kgEach', icon: 'weight-kilogram' as const, label: translate('lists.card.colKgEach'), width: fit.kgWidth + space.xs }]),
+    // 'auto': the stock's heading alone at the row's end when the pill goes under the item.
+    { id: 'stock', icon: 'warehouse', label: translate('common.stock'), width: fit.stockUnder ? 'auto' : fit.stockWidth },
+  ];
+  return <ItemLinesHeading columns={columns} testID="grn-item-lines-heading" />;
+});
+
+GRNItemLinesHeading.displayName = 'GRNItemLinesHeading';
+
+/** A line's stock: the number in a level-coloured pill, a little smaller than the GRN card's, every pill as wide as 9,999 needs. */
+const ItemStockPill: React.FC<{ item: GRNItem; styles: GRNListStyles }> = ({ item, styles }) => {
+  const t = useTokens();
+  const level = getStockValueLevel(item.stock || 0, item.qty || 0);
+  const colors = getStatusColors(level, t);
+  return (
+    // The line's own label says the stock and its level, so the pill adds no stop for a screen reader.
+    <View
+      style={[styles.itemLinePill, { backgroundColor: t.status[level].background, borderColor: colors.border }]}
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      <Text style={[styles.itemLinePillText, { color: t.status[level].text }]} {...singleLineText()}>
+        {formatNumber(item.stock || 0)}
+      </Text>
+      <Text style={[styles.itemLinePillText, styles.stockPillSizer]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
+        {formatNumber(STOCK_PILL_SIZING_NUMBER)}
+      </Text>
+    </View>
+  );
+};
+
+interface GRNItemLinesProps {
+  group: GRNGroupData;
+  fit: ItemLinesFit;
+  /** Lower-cased search words to show in bold. */
+  words: string[];
+  /** More than one customer in view: the customer's name above the GRN. */
+  showCustomer: boolean;
+  /** Sorted by number, so no day headings: the GRN's date above its lines. */
+  showDate: boolean;
+  /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
+  openLines: ReadonlySet<string>;
+  /** Every line shows its details, unless flipped by hand. */
+  allLinesOpen: boolean;
+  onToggleLine: (lineKey: string) => void;
+  onOpen: (group: GRNGroupData) => void;
+  styles: GRNListStyles;
+}
+
+/**
+ * One GRN in the one-line view: a line per item, the GRN number on the first. The number opens the GRN; the rest of a
+ * line opens or closes the item's details (the open card's, with the button to the item's dispatches). Each line is
+ * one stop for a screen reader, with its GRN number, and offers Open GRN and View dispatches as actions.
+ */
+const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, showDate, openLines, allLinesOpen, onToggleLine, onOpen, styles }) => {
+  const table = useThemedStyles(makeTableStyles);
+  // A GRN not sent yet has no dispatches to open: its lines have no button.
+  const newDocument = useNewDocumentActions('grn', group.grnId);
+  const linkGrnId = newDocument.isNew ? undefined : group.grnId;
+  const linked = linkGrnId !== undefined;
+  // A change of this receipt or of one of its lots that this phone has not sent: its note under the last line.
+  const overlay = useUnsentOverlay();
+  const unsentMarker = overlay.marker('grn', group.grnId) ?? group.items.map(item => overlay.marker('lot', String(item.grn_item_id))).find(marker => marker !== null) ?? null;
+  // grnNumberText's result, written as the identifier guard reads it (src/i18n/__tests__/guards.test.ts).
+  const number = formatIdentifier(group.grNo.trim() ? group.grNo : '—');
+  const measuredName = useCutNames(fit.kgUnder);
+  const openLabel = translate('dispatch.details.table.openGrnAction', { number });
+  const title = grnTitle(group.grNo);
+  const lastIndex = group.items.length - 1;
+  // An open line's details start under the item's name: past the GRN column and the row's gap, when the row has them.
+  const detailsIndent = fit.grnAbove ? 0 : fit.grnWidth + space.xs + space.sm;
+
+  const grnLink = <ItemLineNumberLink text={number} words={words} label={openLabel} onPress={() => onOpen(group)} testID={`grn-item-lines-open-${group.grnId}`} />;
+
+  return (
+    <ItemLinesGroup
+      customerName={showCustomer ? group.customerName ?? '' : null}
+      date={showDate ? { text: formatCardDate(group.date), spoken: formatSpokenDate(group.date), under: fit.grnAbove } : null}
+      words={words}
+      testID={`grn-item-lines-${group.grnId}`}
+      customerTestID={`grn-item-lines-customer-${group.grnId}`}
+    >
+      {group.items.map((item, index) => {
+        const rowId = lineRowId(item, index);
+        const cutKey = `${rowId}|${item.item_name ?? ''}|${words.join(' ')}|${fit.row}|${fit.grnWidth}|${fit.bagsWidth}|${fit.kgWidth}|${fit.stockWidth}|${fit.bagsUnder}|${fit.stockUnder}|${fit.reservesChevron}`;
+        const { cut, nameCut } = measuredName(cutKey);
+        // A line with a cut name always opens, so the name can be read in full.
+        const opens = lineOpens(item, linked) || cut === true;
+        const open = isDetailsOpen(item, words, openLines.has(rowId), opens, allLinesOpen);
+        const lineId = item.grn_item_id;
+        const openDispatches = linkGrnId && lineId ? () => openDispatchesOfLine(linkGrnId, lineId) : undefined;
+        const toggle = () => onToggleLine(rowId);
+        const status = stockStatusFor(item.stock, item.qty);
+        const weight = fit.kgUnder ? formatWeightEach(kgEachOf(item)) : null;
+        const actions = [
+          { name: 'openGrn', label: openLabel },
+          openDispatches ? { name: 'viewDispatches', label: translate('grn.detailsTable.viewDispatches') } : null,
+          opens ? { name: 'toggleLine', label: translate(open ? 'common.showLess' : 'common.showMore') } : null,
+        ].filter((action): action is { name: string; label: string } => action !== null);
+        const runAction = (name: string) => {
+          if (name === 'openGrn') onOpen(group);
+          else if (name === 'viewDispatches') openDispatches?.();
+          else if (name === 'toggleLine' && opens) toggle();
+        };
+        return (
+          <ItemLine
+            key={rowId}
+            accessibilityLabel={[
+              title,
+              item.item_name,
+              item.package_mark,
+              item.rack ? translate('grn.item.rackWithValue', { rack: item.rack }) : null,
+              translate('grn.stock.receivedCount', { quantity: formatPackages(item.qty || 0, item.packaging) }),
+              formatWeightEach(kgEachOf(item)),
+              translate('lists.grn.itemStock', { stock: formatNumber(item.stock || 0), status: status.label }),
+              index === lastIndex && unsentMarker !== null ? markerText(unsentMarker) : null,
+            ].filter(Boolean).join(', ')}
+            actions={actions}
+            onAction={runAction}
+            open={open}
+            opens={opens}
+            onToggle={toggle}
+            lead={index === 0 ? grnLink : null}
+            leadWidth={fit.grnWidth + space.xs}
+            leadAbove={fit.grnAbove}
+            name={item.item_name ?? ''}
+            words={words}
+            nameWraps={fit.kgUnder}
+            nameCut={nameCut}
+            reservesChevron={fit.reservesChevron || cut === true}
+            somethingUnder={fit.kgUnder || fit.bagsUnder || fit.stockUnder}
+            under={
+              <>
+                {weight ? <Text style={table.secondary}>{nb(weight)}</Text> : null}
+                {fit.bagsUnder ? <Text style={[table.number, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(item.qty || 0, item.packaging))}</Text> : null}
+                {fit.stockUnder ? (
+                  <View style={styles.itemLineStockUnder}>
+                    <ItemStockPill item={item} styles={styles} />
+                  </View>
+                ) : null}
+              </>
+            }
+            columns={
+              <>
+                {fit.bagsUnder ? null : (
+                  <Text style={[table.number, { width: fit.bagsWidth + space.xs }]} numberOfLines={1}>{formatNumber(item.qty || 0)}</Text>
+                )}
+                {fit.kgUnder ? null : (
+                  <Text style={[table.number, { width: fit.kgWidth + space.xs }]} numberOfLines={1}>{kgText(item)}</Text>
+                )}
+                {fit.stockUnder ? null : (
+                  <View style={[styles.itemLineStock, { width: fit.stockWidth }]}>
+                    <ItemStockPill item={item} styles={styles} />
+                  </View>
+                )}
+              </>
+            }
+            renderDetails={() => (
+              <LineDetails
+                line={item}
+                words={words}
+                rowId={rowId}
+                testIDPrefix="grn-item-line"
+                indent={detailsIndent}
+                // Until the line is measured the name is shown: it may be cut.
+                fullName={cut === false ? undefined : item.item_name ?? undefined}
+                action={openDispatches ? <LineViewButton icon="truck-fast-outline" onPress={openDispatches} testID={`grn-item-line-dispatches-${rowId}`} /> : undefined}
+              />
+            )}
+            testID={`grn-item-line-${rowId}`}
+            toggleTestID={`grn-item-line-toggle-${rowId}`}
+          />
+        );
+      })}
+      <UnsentFootnote saidByRow marker={unsentMarker} testID={`grn-item-lines-unsent-${group.grnId}`} />
+    </ItemLinesGroup>
+  );
+});
+
+GRNItemLines.displayName = 'GRNItemLines';
+
+// ============================================================================
 // MAIN COMPONENT
 // ============================================================================
+/** An exact answer with no GRNs from the server or the phone copy: the moment to look for close names (WH-652). */
+const exactAnswerEmpty = (result: GRNListResponse): boolean =>
+  result.success && !result.fromCache && !result.copyRestart && !result.invoiceFilterWaiting && (result.data?.items.length ?? 0) === 0;
+
+/** The request as the rows on screen answer it: with the corrected search when they are a one clear match. */
+function shownSearchOf(shown: SmartAnswer | null, asked: GrnListRequest): GrnListRequest {
+  return shown?.correction && shown.requestKey === JSON.stringify(asked)
+    ? withCorrectedSearch(asked, shown.correction.correctedSearch)
+    : asked;
+}
+
 /** Loads a page of the list (`fetchGRNItems` in GRNListFiori). */
 type FetchGRNItems = (offset?: number, append?: boolean, keepPlace?: boolean) => Promise<void>;
 
@@ -752,7 +1033,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const t = useTokens();
   const isOffline = useIsOffline();
   // While the keyboard is up the list area ends at its top (WH-261), so the no-match state is centred above it.
-  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift();
+  // The room comes back as the keyboard starts to go, so rows do not move once they are seen (WH-662).
+  const { ref: listAreaRef, lift: keyboardLift, onLayout: measureKeyboardLift } = useKeyboardCoverLift({ releaseOnWillHide: true });
 
   // State
   const [data, setData] = useState<GRNListResponse['data'] | null>(null);
@@ -780,15 +1062,33 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const { request, sort } = filters;
   const sortedByNumber = sort?.field === 'gr_no';
   const linesHidden = useMemo(() => grnLinesHidden(request), [request]);
-  const words = useMemo(() => searchWords(readSearch(GRN_FILTERS, filters.values).text), [filters.values]);
+  // The smart search (WH-652): names while typing, a tapped name, one clear match or close names; shared with Dispatches.
+  const smartSearch = useSmartSearch(filters, { isOffline });
+  const { suggestions, loadLocalNames, loadNames, pickName, revealPill, smart, shownSmart, showSmartAnswer, correctionLine, setAnsweredRequest } = smartSearch;
+  const correctedSearch = smart?.correction?.correctedSearch;
+
+  // A corrected search is bold as the server sent it ("hari Potatoes").
+  const words = useMemo(
+    () => searchWords(correctedSearch ?? readSearch(GRN_FILTERS, filters.values).text),
+    [filters.values, correctedSearch]
+  );
   // Offline the phone holds no invoices (WH-381, Design 2.10a): a warehouse role's Invoicing filter waits for the connection.
   const invoiceFilterWaits = useNeedsConnection() && !isCustomerAccount && request.p_filters?.invoiced !== undefined;
   const listRef = useRef<FlashListRef<FlattenedItem<GRNGroupData>>>(null);
 
-  // Open cells
-  const [open, setOpen] = useState<OpenState>({ all: false, flipped: new Set() });
-  // The same for the lines whose details are open (row ids of the lines table).
+  // How many customers the Customer filter held in the request the rows on screen answer: the names change with the
+  // filter's answer, not before it (WH-650).
+  const [answeredCustomers, setAnsweredCustomers] = useState(0);
+  // Customer names above the GRNs whenever more than one customer can be in view (WH-673, section 24).
+  const customersInView =
+    answeredCustomers > 0 ? answeredCustomers : isCustomerAccount ? assignedCustomerIds.length : Number.POSITIVE_INFINITY;
+  const showCustomerNames = customersInView > 1;
+
+  // Open cells. The step stays when a filter or the sort changes (WH-673, section 24).
+  const [open, setOpen] = useState<OpenState>(START);
+  // The same for the lines whose details were opened or closed by hand (row ids of the lines table).
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
+  const linesShown = showsLines(open);
 
   // Print state
   const [showPrintDialog, setShowPrintDialog] = useState(false);
@@ -833,9 +1133,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       setData(null);
       setCurrentOffset(0);
       shownRequest.current = null;
+      showSmartAnswer(null);
       setLoadError(true);
+      setAnsweredRequest(requestKey);
     }
-  }, []);
+  }, [showSmartAnswer, setAnsweredRequest]);
 
   // Fetch a page. A newer request (the user kept typing, or changed a filter)
   // replaces an older one: late answers to old questions are dropped.
@@ -867,7 +1169,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     if (noLinkedCustomer) return;
     const asked = latestRequest.current;
     const offset = loadedCount.current;
-    const params = withReceiptPages({ ...request, p_limit: Math.max(PAGE_SIZE, offset), p_offset: 0 });
+    const params = withReceiptPages({ ...shownSearchOf(shownSmart.current, request), p_limit: Math.max(PAGE_SIZE, offset), p_offset: 0 });
     // The same scope as the load it repeats: a customer account reads its own customers' GRNs, never the staff-only
     // all-GRNs read (WH-561).
     const result = await getGRNListPage(params, isCustomerAccount ? assignedCustomerIds : null);
@@ -937,9 +1239,25 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       const limit = keepPlace
         ? Math.max(PAGE_SIZE, loadedCount.current)
         : offset === 0 || pageUnit.current === 'receipt' ? PAGE_SIZE : LINE_PAGE_SIZE;
-      const params = withReceiptPages({ ...request, p_limit: limit, p_offset: offset });
-      const result = await getGRNListPage(params, isCustomerAccount ? assignedCustomerIds : null);
-      if (requestId !== latestRequest.current) return;
+      // More rows of a corrected search come from the corrected search; a new first page asks the exact search first.
+      const params = withReceiptPages({ ...(append ? shownSearchOf(shownSmart.current, request) : request), p_limit: limit, p_offset: offset });
+      const scope = isCustomerAccount ? assignedCustomerIds : null;
+      // The exact search, then close names when it found nothing (WH-652). One clear match shows its GRNs; several are
+      // offered to tap; none, a failure or no GRNs of the match is today's "no match". Loading stays on until this is
+      // known, so "no match" never flashes first. More rows of a corrected search come from the corrected search.
+      const answer = await answerWithCorrection({
+        searched: append ? undefined : request.p_filters?.search,
+        requestKey,
+        exact: () => getGRNListPage(params, scope),
+        foundNothing: exactAnswerEmpty,
+        corrected: correctedSearch => getGRNListPage(withCorrectedSearch(params, correctedSearch), scope),
+        hasRows: corrected =>
+          corrected.success && !corrected.fromCache && !corrected.copyRestart && !corrected.invoiceFilterWaiting && (corrected.data?.items.length ?? 0) > 0,
+        chosen: { customers: request.p_filters?.customer_ids, items: request.p_filters?.item_ids },
+        current: () => requestId === latestRequest.current,
+      });
+      if (!answer) return;
+      const { result, smartAnswer } = answer;
 
       // The next page would come from somewhere else than the first (phone copy or server): drop the pages and ask
       // for the first again, with no error (WH-299, one source per screen).
@@ -951,6 +1269,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       if (result.invoiceFilterWaiting) {
         setData(null);
         shownRequest.current = null;
+        setAnsweredRequest(requestKey);
         setCurrentOffset(0);
         setLoadError(false);
         setRefreshError(false);
@@ -985,6 +1304,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           setCurrentOffset(prev => prev + advance);
         } else {
           setData(result.data);
+          showSmartAnswer(smartAnswer);
+          setAnsweredCustomers(request.p_filters?.customer_ids?.length ?? 0);
           setCurrentOffset(advance);
           setLoadError(false);
           setRefreshError(false);
@@ -996,6 +1317,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           setFromSavedCopy(Boolean(result.fromCache));
           setFromPhoneCopy(Boolean(result.source));
           shownRequest.current = requestKey;
+          setAnsweredRequest(requestKey);
           if (!keepPlace) {
             if (anchoredRef.current) {
               setAnchored(false);
@@ -1020,7 +1342,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         setLoadingMore(false);
       }
     }
-  }, [assignedCustomerIds, request, isCustomerAccount, noLinkedCustomer, showLoadFailure, quiet]);
+  }, [assignedCustomerIds, request, isCustomerAccount, noLinkedCustomer, showLoadFailure, quiet, shownSmart, showSmartAnswer, setAnsweredRequest]);
   useLayoutEffect(() => {
     fetchGRNItemsRef.current = fetchGRNItems;
   });
@@ -1136,7 +1458,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       const flipped = new Set(previous.flipped);
       if (flipped.has(grnId)) flipped.delete(grnId);
       else flipped.add(grnId);
-      return { all: previous.all, flipped };
+      return { ...previous, flipped };
     });
   }, []);
 
@@ -1149,9 +1471,11 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     });
   }, []);
 
-  // Open or close every card, also those loaded later. Not animated: it changes the whole list (§9).
+  // The next step for every card and item, also those loaded later; what was flipped by hand is cleared. Not
+  // animated: it changes the whole list (§9).
   const handleToggleAll = useCallback(() => {
-    setOpen(previous => ({ all: !previous.all, flipped: new Set() }));
+    setOpen(previous => ({ step: ITEM_LINES_STEPS[previous.step].next, flipped: new Set() }));
+    setOpenLines(new Set());
   }, []);
 
   // Group items - by date when sorting by date, or flat list when sorting by GRN No
@@ -1221,6 +1545,18 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     return flattenSections(sections, (group) => `${group.grnId}_${group.grNo}`);
   }, [dataItems, sortedByNumber]);
 
+  // The one-line view sorted by date holds the heading of the day at the top under the header (WH-673, section 23);
+  // not the cards, and sorted by number there are no headings.
+  const dayIndices = useMemo((): readonly number[] => {
+    if (!linesShown || sortedByNumber) return NO_DAYS;
+    const indices: number[] = [];
+    flattenedData.forEach((item, index) => {
+      if (item.type === 'header') indices.push(index);
+    });
+    return indices;
+  }, [flattenedData, linesShown, sortedByNumber]);
+  const dayTrack = useHeldDayTrack(listRef, dayIndices);
+
   const handleRetry = useCallback(() => {
     setLoadError(false);
     void fetchGRNItems();
@@ -1228,38 +1564,81 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
 
   const hasMore = Boolean(data?.pagination.has_more);
 
+  // The one-line view's columns, sized over every GRN in view.
+  const tableScreen = useTableLayout();
+  const linesFit = useMemo(
+    () => itemLinesFit(tableScreen, flattenedData.flatMap(item => (item.type === 'card' ? [item.data] : []))),
+    [tableScreen, flattenedData]
+  );
+  const linesAllOpen = allDetailsOpen(open);
+  // The same object while none of these change, so a draw of the screen for anything else does not go through the rows.
+  const listExtraData = useMemo(
+    () => ({ open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames, sortedByNumber }),
+    [open, openLines, words, hasMore, canEdit, canPrint, linesHidden, linesFit, showCustomerNames, sortedByNumber]
+  );
+  // Lines and cards never share a recycled cell.
+  const itemTypeOf = useCallback(
+    (item: FlattenedItem<GRNGroupData>) => (item.type === 'card' && linesShown ? 'itemLines' : getItemType(item)),
+    [linesShown]
+  );
+
+  // A day's heading, in the list and held under the header (WH-673). While more pages remain the count is a lower
+  // bound ("20+"), never the day's size.
+  const renderDayHeading = useCallback(
+    (title: string, count: number) => (
+      <SectionHeader
+        title={title}
+        count={count}
+        countText={hasMore ? translate('lists.section.countMore', { count: formatNumber(count) }) : formatNumber(count)}
+        countLabel={hasMore ? translate('lists.section.moreThanGrns', { count: formatNumber(count) }) : formatCount(count, 'GRN')}
+        style={styles.sectionHeader}
+      />
+    ),
+    [hasMore, styles]
+  );
+
   // Render functions
   const renderItem = useCallback(({ item }: { item: FlattenedItem<GRNGroupData> }) => {
-    if (item.type === 'header') {
-      // While more pages remain the count is a lower bound ("20+"), never the day's size.
+    if (item.type === 'header') return renderDayHeading(item.title, item.count);
+
+    if (linesShown) {
       return (
-        <SectionHeader
-          title={item.title}
-          count={item.count}
-          countText={hasMore ? translate('lists.section.countMore', { count: formatNumber(item.count) }) : formatNumber(item.count)}
-          countLabel={hasMore ? translate('lists.section.moreThanGrns', { count: formatNumber(item.count) }) : formatCount(item.count, 'GRN')}
-          style={styles.sectionHeader}
+        <GRNItemLines
+          group={item.data}
+          fit={linesFit}
+          words={words}
+          showCustomer={showCustomerNames}
+          showDate={sortedByNumber}
+          openLines={openLines}
+          allLinesOpen={linesAllOpen}
+          onToggleLine={handleToggleLine}
+          onOpen={handleGRNPress}
+          styles={styles}
         />
       );
     }
 
     const expanded = isOpen(open, item.data.grnId);
     return (
-      <GRNCardFiori
-        group={item.data}
-        expanded={expanded}
-        openLines={expanded ? openLines : NO_LINES}
-        onToggleLine={handleToggleLine}
-        onToggle={handleToggle}
-        onPress={handleGRNPress}
-        onEdit={canEdit && !item.data.imported ? handleEdit : undefined}
-        onPrint={canPrint ? handlePrint : undefined}
-        styles={styles}
-        words={words}
-        linesHidden={linesHidden}
-      />
+      // The list has no side margin, for the one-line view's lines: the card keeps its own, round its swipe actions too.
+      <View style={styles.cardMargin}>
+        <GRNCardFiori
+          group={item.data}
+          expanded={expanded}
+          openLines={expanded ? openLines : NO_LINES}
+          allLinesOpen={expanded && linesAllOpen}
+          onToggleLine={handleToggleLine}
+          onToggle={handleToggle}
+          onPress={handleGRNPress}
+          onEdit={canEdit && !item.data.imported ? handleEdit : undefined}
+          onPrint={canPrint ? handlePrint : undefined}
+          styles={styles}
+          words={words}
+          linesHidden={linesHidden}
+        />
+      </View>
     );
-  }, [handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, hasMore, linesHidden]);
+  }, [renderDayHeading, handleGRNPress, handleEdit, handlePrint, handleToggle, canEdit, canPrint, styles, open, openLines, handleToggleLine, words, linesHidden, linesShown, linesFit, linesAllOpen, showCustomerNames, sortedByNumber]);
 
   const renderFooter = useCallback(() => {
     if (loadMoreFailed && !loadingMore) {
@@ -1288,9 +1667,15 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
     () => (
       <>
         {offlineUpdatedAt !== undefined ? <LastUpdatedLine at={offlineUpdatedAt} top withDate testID="grn-last-updated" /> : null}
+        {/* One clear match of a misspelled search (WH-652): before "only matching items" when both show. */}
+        {correctionLine ? <Text style={styles.itemLinesNote} testID="grn-smart-search-line">{correctionLine}</Text> : null}
+        {/* The one-line view says once, above its lines, that only the matching items show (WH-650). */}
+        {linesShown && linesHidden ? (
+          <Text style={styles.itemLinesNote} testID="grn-item-lines-filtered-note">{translate('lists.grn.filteredNote')}</Text>
+        ) : null}
       </>
     ),
-    [offlineUpdatedAt]
+    [offlineUpdatedAt, correctionLine, linesShown, linesHidden, styles]
   );
 
   // While the Invoicing filter waits there are no rows to show, whatever was loaded before.
@@ -1304,10 +1689,47 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   const showsLoadError = !invoiceFilterWaits && !showsSkeleton && !hasRows && (loadError || refreshError);
   useReloadWhenVerified(!noLinkedCustomer && showsLoadError, handleRetry);
   const showsRows = !showsSkeleton && hasRows;
-  // New results load over the rows on screen (a filter, sort or search changed).
-  const reloading = loading && !refreshing && data !== null;
+  // The rows answer an earlier search, filter or sort than the one now asked for (WH-652, 2.3). For a search (a text
+  // in the field now or in the answer on screen, or a tapped name) they are not seen until the answer; a filter or
+  // sort changed with no text only greys them.
+  const { outdated, searchPending, settling, showSettledRows } = useSearchCover(smartSearch, {
+    requestKey,
+    hasSearchText: filters.search.trim() !== '',
+    showsRows,
+    chosenNames: JSON.stringify([request.p_filters?.customer_ids ?? [], request.p_filters?.item_ids ?? []]),
+  });
+  // New results load over the rows on screen (a filter, sort or search changed), or behind the cleared area.
+  const reloading = loading && !refreshing && (data !== null || searchPending);
   // Over the cards the header scrolls away; while new results load it stays (WH-441).
   const scrollAway = useHeaderScrollAway({ listShown: showsRows, busy: reloading });
+  const { onScroll: scrollAwayOnScroll } = scrollAway;
+  const { onScroll: dayTrackOnScroll, measure: measureDays, onListMount: onDayListMount } = dayTrack;
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollAwayOnScroll(event);
+      dayTrackOnScroll(event);
+    },
+    [scrollAwayOnScroll, dayTrackOnScroll]
+  );
+  const handleLayoutCommitted = useCallback(() => {
+    showSettledRows();
+    measureDays();
+  }, [showSettledRows, measureDays]);
+  // The held day heading goes with the rows: not while they are covered (WH-673, section 21, point 7).
+  const rowsCovered = searchPending || settling === 'covered';
+  const renderHeldDay = useCallback(
+    (day: number) => {
+      const item = flattenedData[dayIndices[day] ?? -1];
+      return item?.type === 'header' ? renderDayHeading(item.title, item.count) : null;
+    },
+    [flattenedData, dayIndices, renderDayHeading]
+  );
+
+  // The expand button's step: its icon and label are what the next tap shows (WH-650).
+  const expandLook = {
+    expanded: ITEM_LINES_STEPS[open.step].expanded,
+    look: { icon: ITEM_LINES_STEPS[open.step].icon, label: translate(ITEM_LINES_STEPS[open.step].labels.grn) },
+  };
 
   // The header, search field and filter bar are shown in every state, so a search
   // or filter can always be changed or cleared, also while loading or when nothing matches.
@@ -1319,23 +1741,33 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       loading={loading}
       onRefresh={onRefresh}
       busy={reloading}
-      expand={{ expanded: open.all, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
-      onSearchInUseChange={scrollAway.onSearchInUseChange}
+      expand={{ ...expandLook, onToggle: handleToggleAll, nounPlural: 'GRNs', disabled: !hasRows }}
+      scrollAway={scrollAway}
+      searchSuggestions={suggestions.binding}
+      searchOnEnter
+      revealPill={revealPill}
+      createAction={canCreateGRN ? { label: translate('lists.grn.create'), onPress: handleCreateGRN } : undefined}
     >
       {subHeader}
     </FilteredListHeader>
   );
-  // A refresh failed: the GRNs loaded before stay, with Try again (§14.9); in view while the header is away.
-  const between = showsRows && refreshError ? (
-    <StaleListStrip
-      title={translate('lists.grn.staleTitle')}
-      text={translate('lists.grn.staleText', { time: formatLoadedAt(loadedAt) })}
-      retryLabel={translate('lists.grn.retryRefresh')}
-      onRetry={onRefresh}
-      retrying={refreshing}
-      testID="grn-stale-strip"
-    />
-  ) : null;
+  // Under the header, in view while it is away: a failed refresh of the GRNs on screen (they stay, with Try again,
+  // §14.9) and, last, the one-line view's heading row (WH-673).
+  const between = (
+    <>
+      {showsRows && refreshError ? (
+        <StaleListStrip
+          title={translate('lists.grn.staleTitle')}
+          text={translate('lists.grn.staleText', { time: formatLoadedAt(loadedAt) })}
+          retryLabel={translate('lists.grn.retryRefresh')}
+          onRetry={onRefresh}
+          retrying={refreshing}
+          testID="grn-stale-strip"
+        />
+      ) : null}
+      {showsRows && linesShown ? <GRNItemLinesHeading fit={linesFit} /> : null}
+    </>
+  );
 
   let content: React.ReactNode;
   if (invoiceFilterWaits) {
@@ -1354,11 +1786,12 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   } else if (showsSkeleton) {
     // First load, or a new first page with no rows on screen: skeleton, never an empty or no-match state while the answer is pending.
     // Later loads keep the rows on screen while the new ones arrive.
-    content = <ListSkeleton count={5} metricsCount={3} />;
+    content = linesShown ? <ItemLinesSkeleton testID="grn-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />;
   } else if (showsRows) {
     content = (
       // A touch on the list holds a quiet re-read, a press on a row included.
-      <View style={styles.listHold} {...quiet.touchHandlers}>
+      // Keyed as the list is, so each new list mounts it anew (WH-673, the held day heading).
+      <View key={listEpoch} ref={onDayListMount} style={styles.listHold} {...quiet.touchHandlers}>
         <FlashList
           key={listEpoch}
           ref={listRef}
@@ -1367,11 +1800,12 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           // the rows in view where they are.
           maintainVisibleContentPosition={{ disabled: !anchored }}
           {...quiet.scrollHandlers}
-          onScroll={scrollAway.onScroll}
+          onScroll={handleScroll}
           renderItem={renderItem}
+          onCommitLayoutEffect={handleLayoutCommitted}
           keyExtractor={(item: FlattenedItem<GRNGroupData>) => item.key}
-          getItemType={getItemType}
-          extraData={{ open, openLines, words, hasMore, canEdit, canPrint, linesHidden }}
+          getItemType={itemTypeOf}
+          extraData={listExtraData}
           ListHeaderComponent={renderListHeader}
           ListFooterComponent={renderFooter}
           refreshControl={
@@ -1390,6 +1824,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           contentContainerStyle={scrollAway.inset > 0 ? [styles.listContent, { paddingTop: space.sm + scrollAway.inset }] : styles.listContent}
           showsVerticalScrollIndicator={false}
         />
+        {dayIndices.length > 0 && !rowsCovered ? <HeldDayHeading track={dayTrack} scrollAway={scrollAway} renderHeading={renderHeldDay} /> : null}
       </View>
     );
   } else if (showsLoadError) {
@@ -1401,6 +1836,10 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
         onRetry={handleRetry}
       />
     );
+  } else if (smart?.similar && smart.similar.length > 0 && smart.requestKey === requestKey && filters.search.trim()) {
+    // Several close names: offered to tap in place of the centred "no match" (WH-652).
+    const search = filters.search.trim();
+    content = <SimilarNamesBlock list="grn" search={search} names={smart.similar} onPick={name => pickName(name, search)} onClear={filters.clear} />;
   } else {
     content = (
       <ListEmptyState
@@ -1441,12 +1880,20 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
       overlays={<PrintJobsBottomSheet ref={printJobsBottomSheetRef} />}
     >
       <ScrollAwayHeader scrollAway={scrollAway} header={header} between={between} />
-      {content}
+      {/* The rows are cleared while they are not the search result, greyed while a new filter or sort loads (WH-652). */}
+      <ListRowsHold
+        list="grn"
+        channel={suggestions}
+        greyed={showsRows && !searchPending && (outdated || settling === 'greyed')}
+        pendingSearch={searchPending || settling === 'covered' ? requestKey : null}
+        placeholder={linesShown ? <ItemLinesSkeleton testID="grn-item-lines-skeleton" /> : <ListSkeleton count={5} metricsCount={3} />}
+        top={scrollAway.inset}
+      >
+        {content}
+      </ListRowsHold>
 
-      {/* Create GRN (floating action button, guide 14.1) */}
-      {canCreateGRN && (
-        <Fab label={translate('lists.grn.create')} onPress={handleCreateGRN} />
-      )}
+      {/* Names to choose under the search field while typing (WH-652), over the filter bar and the list. */}
+      <SearchSuggestions list="grn" channel={suggestions} loadLocal={loadLocalNames} load={loadNames} onPick={pickName} />
 
       {/* Print dialog */}
       <PrintRangeDialog

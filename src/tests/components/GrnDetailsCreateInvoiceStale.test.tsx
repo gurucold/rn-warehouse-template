@@ -19,6 +19,7 @@ import { newFlowStore, flowStore } from '@/tests/helpers/invoiceFlowStore';
 import { fillNewInvoice, IDS, invoiceLine } from '@/tests/helpers/invoiceFixtures';
 import { makeFlowServer, type FlowServer } from '@/tests/helpers/invoiceFlowServer';
 import { resetScreenFocus, setScreenFocused } from './focusHarness';
+import { withGestures } from '@/tests/helpers/gestureRoot';
 
 const mockGetGRNDetails = jest.fn();
 
@@ -38,17 +39,29 @@ jest.mock('@/config/backendFeatures', () => ({ ...jest.requireActual('@/config/b
 jest.mock('@/config/supabaseConfig', () => ({ getAuthenticatedClient: jest.fn() }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('react-native-paper', () => ({ Portal: ({ children }: any) => children, Snackbar: () => null }));
+jest.mock('react-native-paper', () => ({
+  Portal: ({ children }: any) => children,
+  Snackbar: () => null,
+  // Drawn by the real Invoices list (WH-674).
+  ActivityIndicator: 'ActivityIndicator',
+  IconButton: 'IconButton',
+  Surface: 'Surface',
+  Badge: 'Badge',
+}));
 jest.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canCreate: true, canUpdate: true, canDelete: true, isCustomer: false }) }));
-jest.mock('@/hooks/useRoleBasedAccess', () => ({ useRoleBasedAccess: () => ({ role: 'admin', canManageOrders: true, assignedCustomerIds: [] }) }));
+// One object, as the real hook gives (memoised): the Invoices list loads again when `assignedCustomerIds` changes.
+jest.mock('@/hooks/useRoleBasedAccess', () => {
+  const access = { role: 'admin', canManageOrders: true, assignedCustomerIds: [] };
+  return { useRoleBasedAccess: () => access };
+});
 jest.mock('@/hooks/useBackHandler', () => ({ useBackHandler: jest.fn() }));
-jest.mock('@/components/skeletons', () => ({ DetailSkeleton: () => null }));
+jest.mock('@/components/skeletons', () => ({ DetailSkeleton: () => null, ListSkeleton: () => null }));
 jest.mock('@/components/ImageOverlay', () => ({ ImageOverlay: () => null }));
 jest.mock('@/components/PrintRangeDialog', () => ({ PrintRangeDialog: () => null }));
 jest.mock('@/components/ui/HeaderBackButton', () => ({ HeaderBackButton: () => null }));
 jest.mock('@/features/grn/components/LostAnswerNotice', () => ({ LostAnswerNotice: () => null }));
 jest.mock('@/services/pdf-service', () => ({ generateGRNPDF: jest.fn() }));
-jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn() }));
+jest.mock('@/services/print-service', () => ({ printGRNRange: jest.fn(), printInvoiceRange: jest.fn(), serverNowMs: () => null }));
 jest.mock('@/utils/shareDocument', () => ({ downloadAndSharePDF: jest.fn() }));
 jest.mock('@/services/invoice-service', () => ({ getGrnInvoiceRows: jest.fn(async () => ({ success: true, invoices: [] })) }));
 jest.mock('@/components/common/invoiceTable', () => ({ invoiceTableFrom: jest.fn(() => []) }));
@@ -58,7 +71,10 @@ jest.mock('@/services/orderEffects', () => ({
   withOrderEffects: (text: string) => text,
 }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
-jest.mock('@/components/lists', () => ({ InvoiceFlashList: () => null }));
+// The real Invoices list: "Create invoice" is the button beside its search field (WH-674).
+jest.mock('@shopify/flash-list', () => require('@/tests/helpers/flashListMock'));
+jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => false, useNetworkStatus: () => ({ isConnected: true }) }));
+jest.mock('@/components/PrintJobsBottomSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/list/ListErrorBoundary', () => ({ ListErrorBoundary: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@/services/grn-detail-service', () => ({
   getGRNDetails: (...args: unknown[]) => mockGetGRNDetails(...args),
@@ -129,7 +145,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setImmedia
 
 /** Another form is opened from the Invoices tab and typed into (its layout registers it while it is open). */
 const openOtherFormAndType = async () => {
-  invoicesView = await render(<InvoicesTab />);
+  invoicesView = await render(<InvoicesTab />, withGestures);
   const fab = within(invoicesView.container).getByRole('button', { name: 'Create invoice' });
   await user.press(fab);
   expect(held).toHaveLength(2);

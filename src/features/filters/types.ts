@@ -174,6 +174,8 @@ export interface PickerSource {
   initial: (ctx: FilterContext) => Promise<PickedOption[]>;
   /** Options for a search text of at least two characters. */
   search: (query: string, ctx: FilterContext) => Promise<PickedOption[]>;
+  /** Options with names like the search, asked only when `search` found none (customers, WH-647). Never throws; [] for none. */
+  similar?: (query: string, ctx: FilterContext) => Promise<PickedOption[]>;
 }
 export interface PickerField extends FieldBase {
   kind: 'picker';
@@ -232,6 +234,8 @@ export interface FilterListDefinition {
   fields: FilterFieldDef[];
   /** Keys of the fields that always show as chips, in order. */
   fastFilters: string[];
+  /** Each name chosen in a picker has its own pill, and counts as one filter (WH-663, WH-670): the GRN, dispatch and invoice lists. */
+  pillPerName?: boolean;
 }
 
 export interface FilterListConfig<TRequest = unknown> extends FilterListDefinition {

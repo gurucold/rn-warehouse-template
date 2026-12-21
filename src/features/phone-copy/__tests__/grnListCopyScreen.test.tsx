@@ -17,7 +17,8 @@
  * ==================================
  */
 import React from 'react';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
+import { View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
 import GRNListFiori from '@/components/GRNListFiori';
@@ -38,6 +39,7 @@ import themeReducer from '@/store/slices/themeSlice';
 import { SEARCH_KEY, type FilterValues } from '@/features/filters/types';
 import { setLanguage, t } from '@/i18n';
 import { resetScreenFocus, setScreenFocused } from '@/tests/components/focusHarness';
+import { showClosedGrnCards } from '@/tests/helpers/grnCards';
 
 jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
 jest.mock('expo-secure-store', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.secureStore());
@@ -207,6 +209,7 @@ function addReceipts(count = 18) {
 async function openList() {
   const read = jest.spyOn(grnService, 'getGRNListPage');
   await render(<GRNListFiori />);
+  await showClosedGrnCards();
   await screen.findByTestId('grn-card-g-B1');
   await wait(50);
   read.mockClear();
@@ -341,12 +344,16 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
   const FOOTNOTE = 'The Invoicing filter works when you reconnect.';
   const OFF_LABEL = 'Invoicing, works when you reconnect';
   const NOT_INVOICED = ['g-5', 'g-A10', 'g-B1', 'g-GR-1', 'g-a3'];
+  // The pills, and the note under them, show only after the filter button (WH-653).
+  const showFilters = () => userEvent.press(screen.getByRole('button', { name: /^Show filters/ }));
 
   it('not set: the chip stays, disabled, says why, and cannot be opened; the footnote shows under the chips', async () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-g-B1');
+    await showFilters();
     const chip = screen.getByRole('button', { name: OFF_LABEL });
     expect(chip).toBeDisabled();
     expect(screen.getByTestId('grn-invoicing-filter-off')).toHaveTextContent(FOOTNOTE);
@@ -359,6 +366,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await loadCopy();
     setFilters({ invoicing: 'not_invoiced' });
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-g-B1'); // reachable over a ready copy: the filter reads grn_lock from the copy
     serverCalls.length = 0;
     serverRows = null;
@@ -371,6 +379,7 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     expect(screen.queryByTestId('grn-card-g-B1')).not.toBeOnTheScreen();
     expect(cards()).toEqual([]);
     expect(screen.queryByText('No GRNs match your filters')).not.toBeOnTheScreen();
+    await showFilters();
     expect(screen.queryByTestId('grn-invoicing-filter-off')).not.toBeOnTheScreen();
     // The chip still shows its value and cannot be opened.
     await userEvent.press(screen.getByText('Not invoiced'));
@@ -385,10 +394,12 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await render(<GRNListFiori />);
     await screen.findByTestId('grn-invoicing-wait');
     await userEvent.press(screen.getByTestId('grn-invoicing-wait-clear'));
+    await showClosedGrnCards();
     await screen.findByTestId('grn-card-g-B1');
     expect(cards().sort()).toEqual(['g-A2', 'g-B1', 'g-GR-1', 'g-X1']);
     expect(storedFilters()).toEqual({ [SEARCH_KEY]: 'peas' });
     expect(screen.queryByTestId('grn-invoicing-wait')).not.toBeOnTheScreen();
+    await showFilters();
     expect(screen.getByTestId('grn-invoicing-filter-off')).toBeOnTheScreen();
     expect(serverCalls).toEqual([]);
   });
@@ -424,6 +435,9 @@ describe('PR12: the Invoicing filter offline over a ready copy (Design 2.10a, Pa
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
+    await screen.findByTestId('grn-card-g-B1');
+    await showFilters();
     await screen.findByTestId('grn-invoicing-filter-off');
     serverRows = [serverGrn];
     await connection(false);
@@ -458,6 +472,7 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const card = await screen.findByTestId('grn-card-g-A2');
     expect(card).toBeOnTheScreen();
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true })).not.toBeOnTheScreen();
@@ -468,6 +483,7 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
   it('online over the same copy: the card shows its "Partly invoiced" tag', async () => {
     await loadCopy();
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const tag = await screen.findByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true });
     expect(tag).toHaveTextContent('Partly invoiced');
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();
@@ -478,11 +494,61 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
   });
 });
 
+describe('WH-659: the names under the search field come from the phone copy', () => {
+  beforeEach(() => {
+    setFacilityRelease(SERVER, { schemaHead: '00000000000283_smart_search' });
+    // The test renderer measures nothing: give the field and the list's area a place, so the dropdown is drawn.
+    jest.spyOn(View.prototype as unknown as { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void }, 'measureInWindow')
+      .mockImplementation(callback => callback(0, 100, 360, 500));
+  });
+  const type = async (text: string) => {
+    const box = screen.getByPlaceholderText(t('filters.list.grn.search'));
+    await fireEvent(box, 'focus');
+    await fireEvent.changeText(box, text);
+    await wait(400);
+  };
+  const offered = () => {
+    const dropdown = screen.queryByTestId('search-suggestions');
+    return dropdown ? within(dropdown).queryAllByRole('button').map(button => String(button.props.accessibilityLabel).split(/,| · /)[0]) : [];
+  };
+  const lookups = () => serverCalls.filter(call => call.name === 'search_grn_names');
+
+  it.each([['online', false], ['offline', true]])('%s: offers them with no server call', async (_case, offline) => {
+    await loadCopy();
+    if (offline) await connection(true);
+    await openList();
+    await type('ra');
+    expect(offered()).toEqual(['asha Traders', 'Chirag Stores']);
+    expect(lookups()).toEqual([]);
+  });
+
+  it('leaves out the customer and the item already in their filters', async () => {
+    await loadCopy();
+    await openList();
+    await act(async () => { setFilters({ customers: [{ id: 'c3', label: 'Chirag Stores' }] }); });
+    await type('ra');
+    expect(offered()).toEqual(['asha Traders']);
+
+    await act(async () => { setFilters({ items: [{ id: 'i1', label: 'Peas' }] }); });
+    await type('ea');
+    expect(offered()).toEqual(['Beans']);
+    expect(lookups()).toEqual([]);
+  });
+
+  it('asks the server when the phone holds no such name', async () => {
+    await loadCopy();
+    await openList();
+    await type('potatos');
+    expect(lookups().map(call => call.args.p_search)).toEqual(['potatos']);
+  });
+});
+
 describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
   it('offline over the copy: the card of a partly invoiced GRN shows no tag', async () => {
     await loadCopy();
     await connection(true);
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const card = await screen.findByTestId('grn-card-g-A2');
     expect(card).toBeOnTheScreen();
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true })).not.toBeOnTheScreen();
@@ -493,6 +559,7 @@ describe('WH-381: the invoice-state tag on a GRN card is the server\'s', () => {
   it('online over the same copy: the card shows its "Partly invoiced" tag', async () => {
     await loadCopy();
     await render(<GRNListFiori />);
+    await showClosedGrnCards();
     const tag = await screen.findByTestId('grn-card-invoice-state-g-A2', { includeHiddenElements: true });
     expect(tag).toHaveTextContent('Partly invoiced');
     expect(screen.queryByTestId('grn-card-invoice-state-g-A2')).not.toBeOnTheScreen();
