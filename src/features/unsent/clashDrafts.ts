@@ -21,8 +21,8 @@ import { File } from 'expo-file-system';
 import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
-import { heldCopyRows } from '@/features/holding/heldRows';
-import { readDraftLocks, type DraftLock } from './draftLocks';
+import { heldCopyReady, heldCopyRows } from '@/features/holding/heldRows';
+import { keptLockOf, readDraftLocks, type DraftLock } from './draftLocks';
 import { answerCodeOf } from './refusalAnswer';
 import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
@@ -537,6 +537,52 @@ export async function removeAcceptedDraft(scope: string, match: { id: string } |
 }
 
 /**
+ * Marks the sent item `itemId` sent (its `result` and `sent_day`) and, for a resent clash draft (`firstRequestKey`), removes that
+ * draft in the same transaction (WH-693, spec step 15; Test's check of `11ded96d3`): an app killed in between, or a removal that
+ * fails, never leaves the draft free while its GRN exists. Throws when the step fails; then nothing has changed. The draft's
+ * photo files are removed once the step has committed.
+ */
+export async function markSentWithDraft(itemId: string, scope: string, sent: { result: string; sentDay: string }, firstRequestKey: string | null): Promise<void> {
+  const db = await getUnsentDb();
+  const files = await db.transaction(async tx => {
+    await tx.run('UPDATE items SET state = ?, result = ?, sent_day = ?, last_error = NULL WHERE id = ?', ['sent', sent.result, sent.sentDay, itemId]);
+    if (firstRequestKey === null) return [];
+    const gone: string[] = [];
+    for (const row of await tx.all<{ id: string }>('SELECT id FROM drafts WHERE scope = ? AND first_request_key = ?', [scope, firstRequestKey])) {
+      gone.push(...((await removeDraftInTx(tx, scope, row.id)) ?? []));
+    }
+    return gone;
+  });
+  for (const uri of files) removePhotoFile(uri);
+  await announceUnsentChange();
+}
+
+/**
+ * Frees the signed-in person's drafts whose held resend a supervisor rejected (the lock kept with the draft, spec step 15a): read
+ * only from a copy that is ready, so a lock is never dropped on what is not known. Never throws.
+ */
+async function forgetRejectedHeldLocks(): Promise<void> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope || !heldCopyReady()) return;
+    const rejected = new Set(heldCopyRows().filter(row => row.state === 'rejected').map(row => row.id));
+    if (rejected.size === 0) return;
+    const db = await getUnsentDb();
+    const kept = await db.all<{ id: string; held_lock: string }>('SELECT id, held_lock FROM drafts WHERE scope = ? AND held_lock IS NOT NULL', [scope]);
+    let freed = 0;
+    for (const row of kept) {
+      const lock = keptLockOf(row.held_lock);
+      if (lock === null || !rejected.has(lock.heldId)) continue;
+      const done = await db.run('UPDATE drafts SET held_lock = NULL WHERE id = ? AND scope = ? AND held_lock = ?', [row.id, scope, row.held_lock]);
+      freed += done.changes;
+    }
+    if (freed > 0) await announceUnsentChange();
+  } catch (error) {
+    logger.warn('The locks of rejected resends could not be freed', loggableError(error));
+  }
+}
+
+/**
  * A GRN opened from the signed-in person's draft `id` was saved directly and the server accepted it as `number` (offline work
  * off, WH-693 Product's ruling 2): the draft goes, with its "Draft sent" entry. Never throws.
  */
@@ -648,13 +694,14 @@ async function noteAcceptedHeld(): Promise<void> {
 
 /**
  * The housekeeping of the drafts and the activity (WH-693, build plan "14 days"): keeps the latest sync's server time, removes
- * the drafts whose held resend was accepted, writes an "Accepted" entry per accepted held item, then clears the drafts past their 14 days and the activity entries past their
+ * the drafts whose held resend was accepted, frees those whose held resend was rejected, writes an "Accepted" entry per accepted held item, then clears the drafts past their 14 days and the activity entries past their
  * 240. At app start, at the end of each sync run, when the copy's held items are read again, and when Sync activity opens
  * (A4). Never throws.
  */
 export async function keepDraftsInTime(): Promise<void> {
   await noteSyncServerTime(getSyncSnapshot().asOf);
   await removeDraftsAcceptedOnHold();
+  await forgetRejectedHeldLocks();
   await noteAcceptedHeld();
   await clearExpiredDrafts();
   await pruneActivity();

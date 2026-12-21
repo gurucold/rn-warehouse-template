@@ -7,7 +7,7 @@
  */
 import { removeDispatchWork, type StepDb } from './legacyDispatchCleanup';
 
-export const UNSENT_SCHEMA_VERSION = 5;
+export const UNSENT_SCHEMA_VERSION = 6;
 
 /**
  * In-place steps after version 1, each run once on a file below its version (never an erase). Version 2 is the one step
@@ -20,7 +20,16 @@ export const UNSENT_SCHEMA_VERSION = 5;
  * takes them); it deletes no file and no row. Version 5 (WH-693) adds the clash drafts (`drafts`, `draft_photos`: a new GRN the
  * server refused because its number was already used, kept for its recorder) and the sync `activity`; neither is unsent work,
  * and nothing but the 14-day clearing, the 240-day pruning and the person's own delete removes a row. It deletes nothing.
+ * Version 6 (WH-693, Test's check of `11ded96d3`) adds `drafts.held_lock`: the held id and number of the draft's resend once its
+ * item has left the file for the copy, so the draft stays locked while the copy cannot be read. It deletes nothing.
  */
+/** Version 6: `drafts.held_lock`, added only where it is not there yet, so the step never fails on a file that has it. */
+async function addHeldLock(db: StepDb): Promise<readonly string[]> {
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(drafts)', []);
+  if (!columns.some(column => column.name === 'held_lock')) await db.runAsync('ALTER TABLE drafts ADD COLUMN held_lock TEXT', []);
+  return [];
+}
+
 export const SCHEMA_STEPS: readonly { version: number; statements: readonly string[]; work?: (db: StepDb) => Promise<readonly string[]> }[] = [
   {
     version: 2,
@@ -99,6 +108,7 @@ export const SCHEMA_STEPS: readonly { version: number; statements: readonly stri
       'CREATE INDEX IF NOT EXISTS activity_scope_at ON activity (scope, at)',
     ],
   },
+  { version: 6, statements: [], work: addHeldLock },
 ];
 
 /** The folder under the app's documents folder that holds the file and, in `photos/`, its photo files. */

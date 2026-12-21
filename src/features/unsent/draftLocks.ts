@@ -8,10 +8,12 @@
  *   draft again), or when a supervisor rejects the held resend.
  * - A held resend a supervisor accepted removes the draft (`accepted`; the removal is `keepDraftsInTime`'s).
  *
- * Read from the unsent-work file (the resend's item) and from the phone copy's held items (the recorder's own rows carry the
- * body that was handed over). Nothing of a draft is ever logged.
+ * Read from the unsent-work file (the resend's item), from the phone copy's held items (the recorder's own rows carry the
+ * body that was handed over) and from the lock kept with the draft (`drafts.held_lock`, written when the held resend's item
+ * leaves the file for the copy). A kept lock frees the draft only when a copy that could be read says the resend was rejected:
+ * while the copy cannot be read, what is not known stays locked (Test's check of `11ded96d3`). Nothing of a draft is ever logged.
  */
-import { heldCopyRows, type HeldCopyRow } from '@/features/holding/heldRows';
+import { heldCopyReady, heldCopyRows, type HeldCopyRow } from '@/features/holding/heldRows';
 import { answerCodeOf } from './refusalAnswer';
 import type { UnsentDb } from './unsentDb';
 import type { ItemRow } from './unsentRows';
@@ -50,6 +52,21 @@ function refusedForNumber(row: ItemRow): boolean {
   return isFields(kept) && answerCodeOf(kept.answer) === 'NUMBER_TAKEN';
 }
 
+/** A held resend's lock as kept with its draft (`drafts.held_lock`), by the draft's first refused request key. */
+export interface KeptLock {
+  firstRequestKey: string;
+  /** The `held_lock` text: `{ "heldId": …, "number": … }`. */
+  heldLock: string;
+}
+
+/** The held id and number a kept lock (`keptLockText`, unsentRows.ts) names, or null when its text cannot be read. */
+export function keptLockOf(text: string | null | undefined): { heldId: string; number: string } | null {
+  const kept = parse(text);
+  if (!isFields(kept)) return null;
+  const heldId = textOrNull(kept.heldId);
+  return heldId === null ? null : { heldId, number: textOrNull(kept.number) ?? '' };
+}
+
 export interface DraftLocks {
   /** The lock of each locked draft, by its first refused request key. */
   locks: Map<string, DraftLock>;
@@ -58,11 +75,12 @@ export interface DraftLocks {
 }
 
 /**
- * The locks of a person's drafts from their new GRN items of the unsent-work file (`items`, any state) and the copy's held rows
- * (`copy`). A held item a supervisor rejected locks nothing; an accepted one is reported in `accepted` and keeps its lock until
- * the draft is removed.
+ * The locks of a person's drafts from their new GRN items of the unsent-work file (`items`, any state), the copy's held rows
+ * (`copy`) and the locks kept with the drafts (`kept`). A held item a supervisor rejected locks nothing; an accepted one is
+ * reported in `accepted` and keeps its lock until the draft is removed. A kept lock is freed only by a rejection read in a copy
+ * that is ready (`copyReady`); not ready, or its row not found, it stays locked.
  */
-export function draftLocksOf(items: readonly ItemRow[], copy: readonly HeldCopyRow[]): DraftLocks {
+export function draftLocksOf(items: readonly ItemRow[], copy: readonly HeldCopyRow[], kept: readonly KeptLock[] = [], copyReady = true): DraftLocks {
   const locks = new Map<string, DraftLock>();
   const accepted = new Set<string>();
   const copyById = new Map(copy.map(row => [row.id, row]));
@@ -96,11 +114,27 @@ export function draftLocksOf(items: readonly ItemRow[], copy: readonly HeldCopyR
       hold(resend.key, { kind: 'held', number: resend.number, heldId: row.id });
     }
   }
+  for (const entry of kept) {
+    if (locks.has(entry.firstRequestKey)) continue;
+    const lock = keptLockOf(entry.heldLock);
+    if (lock === null) {
+      // Never expected: a lock that cannot be read is a lock with no number known (Design 13 point 5), never a free draft.
+      locks.set(entry.firstRequestKey, { kind: 'sending', number: '', localId: null });
+      continue;
+    }
+    if (copyReady && copyById.get(lock.heldId)?.state === 'rejected') continue;
+    hold(entry.firstRequestKey, { kind: 'held', number: lock.number, heldId: lock.heldId });
+  }
   return { locks, accepted };
 }
 
 /** The locks of the drafts of `scope`, read in `db` (the caller's handle or transaction) and the copy as last read. */
 export async function readDraftLocks(db: Pick<UnsentDb, 'all'>, scope: string): Promise<DraftLocks> {
   const items = await db.all<ItemRow>("SELECT * FROM items WHERE scope = ? AND kind = 'newGrn' AND state != 'sent'", [scope]);
-  return draftLocksOf(items, heldCopyRows());
+  const kept = await db.all<{ first_request_key: string; held_lock: string }>(
+    'SELECT first_request_key, held_lock FROM drafts WHERE scope = ? AND held_lock IS NOT NULL',
+    [scope]
+  );
+  const ready = heldCopyReady();
+  return draftLocksOf(items, heldCopyRows(), kept.map(row => ({ firstRequestKey: row.first_request_key, heldLock: row.held_lock })), ready);
 }

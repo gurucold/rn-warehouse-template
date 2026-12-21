@@ -35,6 +35,8 @@ const state = {
   rows: [] as HeldCopyRow[],
   /** The copy handle the rows were read from, so a new copy is read again. */
   readFrom: null as unknown,
+  /** The rows were read from a readable copy without an error: a row missing from them is not in the copy. */
+  readOk: false,
   reading: null as Promise<void> | null,
   /** Outcomes the person opened on this phone, hidden at once. */
   seen: new Set<string>(),
@@ -60,6 +62,7 @@ function rowOf(raw: unknown): HeldCopyRow | null {
 export async function refreshHeldRows(): Promise<void> {
   const db = currentCopy();
   let rows: HeldCopyRow[] = [];
+  let readOk = false;
   if (db && isCopyReadable()) {
     try {
       const found = await db.all<{ row: string }>('SELECT row FROM held_items ORDER BY id');
@@ -68,12 +71,14 @@ export async function refreshHeldRows(): Promise<void> {
         // A dispatch is made online only (WH-381): a held dispatch from before is neither counted nor listed on the phone.
         return row && row.kind !== 'newDispatch' ? [row] : [];
       });
+      readOk = true;
     } catch (error) {
       logger.warn('The held items could not be read from the copy', loggableError(error));
     }
   }
   state.rows = rows;
   state.readFrom = db;
+  state.readOk = readOk;
   for (const listener of [...state.listeners]) listener();
 }
 
@@ -86,6 +91,16 @@ export function heldCopyRows(): readonly HeldCopyRow[] {
     });
   }
   return state.rows;
+}
+
+/**
+ * True when `heldCopyRows()` are the current copy's, read while it could be read: only then does a row missing from them mean
+ * the copy has none (WH-693, Test's check of `11ded96d3`: after a sign-in, a facility switch, a reload or with the copy off the
+ * rows are empty, which says nothing). A readable copy not read yet is read in the background, and is not ready meanwhile.
+ */
+export function heldCopyReady(): boolean {
+  heldCopyRows();
+  return isCopyReadable() && state.readOk && state.reading === null && state.readFrom === currentCopy();
 }
 
 /** Tells `listener` whenever the rows are read again. */

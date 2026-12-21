@@ -646,10 +646,32 @@ export async function sweepSentRows(today: string): Promise<void> {
   await announceUnsentChange();
 }
 
+/** The `held_lock` text kept with a clash draft when its held resend's item leaves the file (WH-693; read by draftLocks.ts). */
+export function keptLockText(heldId: string, number: string): string {
+  return JSON.stringify({ heldId, number });
+}
+
+/** The draft a held new GRN was resent from, with its held id and number, or null (WH-693: `p_replaces_request_key`). */
+function resendLockOf(row: Pick<ItemRow, 'kind' | 'body' | 'held_id'>): { key: string; text: string } | null {
+  if (row.kind !== 'newGrn' || !row.held_id) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(row.body) as unknown;
+  } catch {
+    return null;
+  }
+  const args = typeof body === 'object' && body !== null && 'args' in body ? body.args : null;
+  if (typeof args !== 'object' || args === null) return null;
+  const { p_replaces_request_key: key, p_gr_no: number } = args as Record<string, unknown>;
+  if (typeof key !== 'string' || key === '') return null;
+  return { key, text: keptLockText(row.held_id, typeof number === 'string' ? number : '') };
+}
+
 /**
  * Removes the rows the server holds and the copy has the row of (WH-304: "a held row leaves the phone at the first sync run that
  * ends after its hand-over and whose copy holds its `held_items` row"). A photos row that still has files to send is not a held
- * row (it stays `refused`), so it is never removed here.
+ * row (it stays `refused`), so it is never removed here. A held resend of a clash draft leaves its lock with the draft in the
+ * same step (WH-693, Test's check of `11ded96d3`), so the draft never reads free while the copy cannot be read.
  */
 export async function sweepHeldRows(heldIds: readonly string[]): Promise<void> {
   if (heldIds.length === 0) return;
@@ -658,8 +680,14 @@ export async function sweepHeldRows(heldIds: readonly string[]): Promise<void> {
   let removed = 0;
   await db.transaction(async tx => {
     const marks = heldIds.map(() => '?').join(', ');
-    const rows = await tx.all<{ id: string }>(`SELECT id FROM items WHERE state = 'held' AND held_id IN (${marks})`, [...heldIds]);
-    for (const { id } of rows) {
+    const rows = await tx.all<Pick<ItemRow, 'id' | 'scope' | 'kind' | 'body' | 'held_id'>>(
+      `SELECT id, scope, kind, body, held_id FROM items WHERE state = 'held' AND held_id IN (${marks})`,
+      [...heldIds]
+    );
+    for (const row of rows) {
+      const { id } = row;
+      const lock = resendLockOf(row);
+      if (lock !== null) await tx.run('UPDATE drafts SET held_lock = ? WHERE scope = ? AND first_request_key = ?', [lock.text, row.scope, lock.key]);
       const photos = await tx.all<{ file: string }>('SELECT file FROM item_photos WHERE item_id = ?', [id]);
       files.push(...photos.map(photo => fileOfStored(photo.file)));
       await tx.run('DELETE FROM item_photos WHERE item_id = ?', [id]);

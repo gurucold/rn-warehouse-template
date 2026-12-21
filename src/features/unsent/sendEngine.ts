@@ -19,7 +19,7 @@ import { checkSubmission, isAbortError, isLostAnswer } from '@/utils/lostAnswer'
 import { createLogger, loggableError } from '@/utils/logger';
 import { handOverRefused } from '@/features/holding/handOver';
 import { answerCodeOf } from './refusalAnswer';
-import { isClashDraftAnswer, keepDraftsInTime, removeAcceptedDraft, toDraft } from './clashDrafts';
+import { isClashDraftAnswer, keepDraftsInTime, markSentWithDraft, toDraft } from './clashDrafts';
 import { SAVE_WAIT_MS, saveWaitLeft } from './saveWait';
 import { recordActivity } from './syncActivity';
 import { getSendKind, type SendContext, type SendKind, type SendOutcome } from './sendKinds';
@@ -339,12 +339,6 @@ function replacesKeyOf(row: ItemRow): string | null {
   return typeof args.p_replaces_request_key === 'string' && args.p_replaces_request_key !== '' ? args.p_replaces_request_key : null;
 }
 
-/** The server accepted a resent clash draft's GRN: only now does the draft go (WH-693, spec step 15). Never throws. */
-async function removeSentDraft(row: ItemRow): Promise<void> {
-  const replaces = replacesKeyOf(row);
-  if (replaces !== null) await removeAcceptedDraft(row.scope, { firstRequestKey: replaces });
-}
-
 /**
  * What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). An item
  * sent with a photo file missing on the phone keeps that fact with its entry (`photoMissing`, Design 12), so the sentence stays
@@ -374,10 +368,10 @@ async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promi
     case 'sent': {
       engine.sentAny = true;
       await setLastSentAt(Date.now()).catch(error => logger.warn('The time of the last send was not kept', loggableError(error)));
-      await updateItem(row.id, { state: 'sent', result: JSON.stringify(outcome.result ?? null), sent_day: businessDate(Date.now()), last_error: null });
+      // A resent clash draft's GRN was accepted: only now does the draft go, in the same step as the item (WH-693, spec step 15).
+      await markSentWithDraft(row.id, row.scope, { result: JSON.stringify(outcome.result ?? null), sentDay: businessDate(Date.now()) }, replacesKeyOf(row));
       const photos = await photosOf(row.id);
       for (const photo of photos) removePhotoFile(photo.file);
-      await removeSentDraft(row);
       await noteSent(row, outcome.result, photos.some(photo => photo.missing === 1));
       return;
     }
