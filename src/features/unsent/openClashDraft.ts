@@ -24,8 +24,11 @@ const logger = createLogger('[clash-drafts]');
 type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** `opened`: the form is opening; `kept`: the person kept their unfinished GRN form; `unopenable`: the draft has no form. */
-export type OpenDraftResult = 'opened' | 'kept' | 'gone' | 'unopenable';
+/**
+ * `opened`: the form is opening; `kept`: the person kept their unfinished GRN form; `unopenable`: the draft has no form;
+ * `locked`: its resend is on its way or held, so it is not opened for saving (spec step 15a, Design 11).
+ */
+export type OpenDraftResult = 'opened' | 'kept' | 'gone' | 'unopenable' | 'locked';
 
 /** The name the saved form gave a photo's copy: `form-<the picked file's name>` (as `insertItems` and `giveBackForm` use it). */
 function pickedName(draftId: string, clientPhotoId: string, file: string): string {
@@ -95,6 +98,7 @@ export async function openClashDraft(id: string): Promise<OpenDraftResult> {
   try {
     const draft = await ownDraftDetail(id);
     if (draft === null) return 'gone';
+    if (draft.lock !== null) return 'locked';
     const open = await loadFormDraft('grn');
     const openState: unknown = open?.state;
     const sameDraft = isFields(openState) && isFields(openState.clashDraft) && openState.clashDraft.id === id;

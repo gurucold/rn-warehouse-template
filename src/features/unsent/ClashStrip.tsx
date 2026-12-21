@@ -29,7 +29,8 @@ const styles = StyleSheet.create({
 export function ClashStrip() {
   const tokens = useTokens();
   const { drafts } = useOwnDrafts();
-  const unopened = drafts.filter(draft => !draft.opened);
+  // A locked draft (its resend on its way or held) is left out (Design 11).
+  const unopened = drafts.filter(draft => !draft.opened && draft.lock === null);
   const [first] = unopened;
   if (!first) return null;
   const text = tr('offline.drafts.strip', { count: unopened.length, number: formatIdentifier(first.number) });

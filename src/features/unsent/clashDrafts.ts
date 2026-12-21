@@ -19,6 +19,7 @@ import { File } from 'expo-file-system';
 import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
+import { readDraftLocks, type DraftLock } from './draftLocks';
 import { answerCodeOf } from './refusalAnswer';
 import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
@@ -59,6 +60,11 @@ export interface DraftView {
   opened: boolean;
   firstRequestKey: string;
   lastRequestKey: string;
+  /**
+   * Set while the draft's resend is on its way or held for a supervisor (spec step 15a, Design 11): the draft cannot be saved
+   * again or deleted, and its row opens the GRN on its way. Null for a draft that is free.
+   */
+  lock: DraftLock | null;
 }
 
 export interface DraftPhoto {
@@ -132,7 +138,7 @@ const parse = (text: string | null): unknown => {
   }
 };
 
-function viewOf(row: DraftRow): DraftView {
+function viewOf(row: DraftRow, locks: ReadonlyMap<string, DraftLock>): DraftView {
   return {
     id: row.id,
     number: row.number,
@@ -145,6 +151,7 @@ function viewOf(row: DraftRow): DraftView {
     opened: row.opened === 1,
     firstRequestKey: row.first_request_key,
     lastRequestKey: row.last_request_key,
+    lock: locks.get(row.first_request_key) ?? null,
   };
 }
 
@@ -365,21 +372,24 @@ export async function listOwnDrafts(): Promise<DraftView[]> {
     const scope = await getSessionCacheScope();
     if (!scope) return [];
     const db = await getUnsentDb();
-    return (await db.all<DraftRow>('SELECT * FROM drafts WHERE scope = ? ORDER BY refused_at DESC, id', [scope])).map(viewOf);
+    const rows = await db.all<DraftRow>('SELECT * FROM drafts WHERE scope = ? ORDER BY refused_at DESC, id', [scope]);
+    const { locks } = await readDraftLocks(db, scope);
+    return rows.map(row => viewOf(row, locks));
   } catch (error) {
     logger.warn('The drafts could not be read', loggableError(error));
     return [];
   }
 }
 
-/** How many drafts the signed-in person has in this facility; 0 when they cannot be counted. */
+/** How many free drafts the signed-in person has in this facility (a locked one is not counted, Design 11); 0 when they cannot be counted. */
 export async function countOwnDrafts(): Promise<number> {
   try {
     const scope = await getSessionCacheScope();
     if (!scope) return 0;
     const db = await getUnsentDb();
-    const [row] = await db.all<{ n: number }>('SELECT count(*) AS n FROM drafts WHERE scope = ?', [scope]);
-    return row?.n ?? 0;
+    const keys = await db.all<{ first_request_key: string }>('SELECT first_request_key FROM drafts WHERE scope = ?', [scope]);
+    const { locks } = await readDraftLocks(db, scope);
+    return keys.filter(row => !locks.has(row.first_request_key)).length;
   } catch (error) {
     logger.warn('The drafts could not be counted', loggableError(error));
     return 0;
@@ -395,8 +405,9 @@ export async function ownDraftDetail(id: string): Promise<DraftDetail | null> {
     const [row] = await db.all<DraftRow>('SELECT * FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
     if (!row) return null;
     const photos = await db.all<DraftPhotoRow>('SELECT * FROM draft_photos WHERE draft_id = ? ORDER BY rowid', [id]);
+    const { locks } = await readDraftLocks(db, scope);
     return {
-      ...viewOf(row),
+      ...viewOf(row, locks),
       body: parse(row.body),
       formRow: parse(row.form_row),
       photos: photos.map(photo => ({
@@ -411,6 +422,24 @@ export async function ownDraftDetail(id: string): Promise<DraftDetail | null> {
   } catch (error) {
     logger.warn('A draft could not be read', loggableError(error));
     return null;
+  }
+}
+
+/**
+ * The lock of the signed-in person's draft `id` (spec step 15a): what its resend is doing, or null for a free draft or one that
+ * is gone. When it cannot be read it counts as locked with no number known, so nothing is saved twice.
+ */
+export async function ownDraftLock(id: string): Promise<DraftLock | null> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return null;
+    const db = await getUnsentDb();
+    const [row] = await db.all<{ first_request_key: string }>('SELECT first_request_key FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
+    if (!row) return null;
+    return (await readDraftLocks(db, scope)).locks.get(row.first_request_key) ?? null;
+  } catch (error) {
+    logger.warn('Whether a draft is being sent could not be read', loggableError(error));
+    return { kind: 'sending', number: '', localId: null };
   }
 }
 
@@ -454,13 +483,20 @@ export async function removeDraftInTx(tx: UnsentDb, scope: string, id: string, e
   return files;
 }
 
-/** The person's own Delete of a draft (Design 2.4): the draft, its photos and files go; Activity shows "Deleted". */
+/**
+ * The person's own Delete of a draft (Design 2.4): the draft, its photos and files go; Activity shows "Deleted". A locked draft
+ * (its resend on its way or held, spec step 15a) is never deleted: false, nothing changes.
+ */
 export async function deleteOwnDraft(id: string): Promise<boolean> {
   try {
     const scope = await getSessionCacheScope();
     if (!scope) return false;
     const db = await getUnsentDb();
-    const removed = await db.transaction(tx => removeDraftInTx(tx, scope, id, 'deleted'));
+    const removed = await db.transaction(async tx => {
+      const [row] = await tx.all<{ first_request_key: string }>('SELECT first_request_key FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
+      if (!row || (await readDraftLocks(tx, scope)).locks.has(row.first_request_key)) return null;
+      return removeDraftInTx(tx, scope, id, 'deleted');
+    });
     if (removed === null) return false;
     for (const uri of removed) removePhotoFile(uri);
     await announceUnsentChange();
@@ -584,12 +620,30 @@ export async function clearExpiredDrafts(): Promise<number> {
 }
 
 /**
- * The housekeeping of the drafts and the activity (WH-693, build plan "14 days"): keeps the latest sync's server time, then
- * clears the drafts past their 14 days and the activity entries past their 240. At app start, at the end of each sync run, and
- * when Sync activity opens (A4). Never throws.
+ * Removes the signed-in person's drafts whose resend was held and then accepted by a supervisor (spec step 15a): the GRN exists,
+ * so the draft goes. Read from the phone copy's held items as last synced. Never throws.
+ */
+export async function removeDraftsAcceptedOnHold(): Promise<void> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return;
+    const db = await getUnsentDb();
+    const { accepted } = await readDraftLocks(db, scope);
+    for (const firstRequestKey of accepted) await removeAcceptedDraft(scope, { firstRequestKey });
+  } catch (error) {
+    logger.warn('The drafts of accepted GRNs could not be removed', loggableError(error));
+  }
+}
+
+/**
+ * The housekeeping of the drafts and the activity (WH-693, build plan "14 days"): keeps the latest sync's server time, removes
+ * the drafts whose held resend was accepted, then clears the drafts past their 14 days and the activity entries past their
+ * 240. At app start, at the end of each sync run, when the copy's held items are read again, and when Sync activity opens
+ * (A4). Never throws.
  */
 export async function keepDraftsInTime(): Promise<void> {
   await noteSyncServerTime(getSyncSnapshot().asOf);
+  await removeDraftsAcceptedOnHold();
   await clearExpiredDrafts();
   await pruneActivity();
 }

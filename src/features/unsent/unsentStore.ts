@@ -317,7 +317,11 @@ export async function initUnsent(): Promise<void> {
     state.started = true;
     startSendEngine();
     onUnsentChange(refreshUnsent);
-    subscribeHeldRows(() => listeners.fire());
+    subscribeHeldRows(() => {
+      listeners.fire();
+      // WH-693 (spec step 15a): a held resend of a clash draft that a supervisor decided changes the draft (accepted: it goes).
+      void keepDraftsInTime();
+    });
     subscribeSync(() => notify());
     onSessionChange(() => {
       state.scope = null;

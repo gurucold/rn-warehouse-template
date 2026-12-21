@@ -86,6 +86,7 @@ import {
 } from '@/features/unsent/formNumberMode';
 import { getNextGRNNumber, checkGrnExists } from '@/features/grn/services/grnFormService';
 import { setOpenDraftLink } from '@/features/unsent/openDraftLink';
+import { ownDraftLock } from '@/features/unsent/clashDrafts';
 import { generateTempGRNId } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
 
@@ -857,6 +858,16 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
    */
   const navigateToStep = useCallback(async (step: number): Promise<boolean> => {
     const currentStep = grnFormState.currentStep;
+    // A form of a clash draft whose resend was already saved does not go on (WH-693, spec step 15a, Design 11): on a later step
+    // the locked strip's sentence in a dialog with today's OK. Nothing is saved.
+    const openDraft = isCreateMode ? clashDraftRef.current : null;
+    if (openDraft !== null && step > currentStep) {
+      const lock = await ownDraftLock(openDraft.id);
+      if (lock !== null) {
+        showAlert(t('offline.drafts.lockedStrip', { number: formatIdentifier(lock.number) }), undefined, [{ text: t('common.ok') }]);
+        return false;
+      }
+    }
     const canNavigate = await canNavigateToStep(step, currentStep);
 
     if (!canNavigate) return false;

@@ -149,7 +149,7 @@ import { getFormNumberMode } from '@/features/unsent/formNumberMode';
 import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
 import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
 import { offlineNewOn } from '@/features/unsent/offlineNew';
-import { removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
+import { ownDraftLock, removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
 import { getOpenDraftLink } from '@/features/unsent/openDraftLink';
 import { noteSavedGrnNumber } from '@/features/unsent/savedNumbers';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
@@ -937,6 +937,18 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     setIsSubmitting(true);
     dispatch(setIsSaving(true));
     try {
+      // A form of a clash draft whose resend was already saved is never saved again (WH-693, spec step 15a, Design 11): the
+      // locked strip's sentence in a dialog with today's OK. Nothing is saved.
+      const lockedDraft = getOpenDraftLink();
+      if (lockedDraft !== null) {
+        const lock = await ownDraftLock(lockedDraft.id);
+        if (formLeft()) return;
+        if (lock !== null) {
+          showAlert(tr('offline.drafts.lockedStrip', { number: formatIdentifier(lock.number) }), undefined, [{ text: tr('common.ok') }]);
+          return;
+        }
+      }
+
       // The number is fetched once and kept in the form before the first send: a second press, or a retry after an
       // answer that never came, then sends the same body and gets the same idempotency key. (createGRN does not
       // ask for a number: a new one per press would save the GRN twice.)

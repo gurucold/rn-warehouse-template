@@ -27,6 +27,7 @@ import { showToast } from '@/utils/toast';
 import { createLogger, loggableError } from '@/utils/logger';
 import { ActivityRow } from './ActivityRow';
 import { deleteOwnDraft, keepDraftsInTime, type DraftView } from './clashDrafts';
+import type { DraftLock } from './draftLocks';
 import { DraftRow } from './DraftRow';
 import { openClashDraft } from './openClashDraft';
 import { endFormDraft } from './formDrafts';
@@ -126,9 +127,35 @@ function entriesOf(rows: UnsentListRow[], drafts: DraftView[], activity: Activit
   return out;
 }
 
-/** True when a tap on the entry opens something: a sent record, or a "Not saved" entry's draft while it exists (Design 2.4). */
-function activityOpens(entry: ActivityEntry, draftKeys: ReadonlySet<string>): boolean {
-  if (entry.event === 'notSaved') return entry.draftKey !== null && draftKeys.has(entry.draftKey);
+/**
+ * True when a tap on a draft's row opens something: a free draft opens in the form; a locked one opens the GRN on its way, the
+ * unsent GRN by its id on this phone or the held item's page (Design 11).
+ */
+function draftOpens(draft: DraftView): boolean {
+  return draft.lock === null || draft.lock.kind === 'held' || draft.lock.localId !== null;
+}
+
+/** Opens what a locked draft's row opens (Design 11): the unsent GRN as its "Not sent yet" row does, or the held item's page. */
+function openLocked(lock: DraftLock): void {
+  switch (lock.kind) {
+    case 'sending':
+      if (lock.localId !== null) router.push(`/grn-details/${lock.localId}`);
+      return;
+    case 'held':
+      router.push({ pathname: '/held-item/[id]', params: { id: lock.heldId, own: '1' } });
+      return;
+  }
+}
+
+/**
+ * True when a tap on the entry opens something: a sent record, or a "Not saved" entry's draft while it exists, as the draft's row
+ * opens it (Design 2.4, 11).
+ */
+function activityOpens(entry: ActivityEntry, drafts: readonly DraftView[]): boolean {
+  if (entry.event === 'notSaved') {
+    const draft = entry.draftKey === null ? undefined : drafts.find(own => own.firstRequestKey === entry.draftKey);
+    return draft !== undefined && draftOpens(draft);
+  }
   if (entry.event !== 'sent' && entry.event !== 'draftSent') return false;
   const details = entry.details;
   return typeof details === 'object' && details !== null && typeof (details as { grnId?: unknown }).grnId === 'string';
@@ -169,7 +196,6 @@ export function UnsentItemsScreen() {
   const otherPeople = others.length === 0 ? [] : subjects;
   const entries = useMemo(() => entriesOf(rows.filter(row => row.section !== 'sent'), drafts, activity.entries), [rows, drafts, activity.entries]);
   const allLoaded = loaded && draftsLoaded && activity.loaded;
-  const draftKeys = useMemo(() => new Set(drafts.map(draft => draft.firstRequestKey)), [drafts]);
   useEffect(() => {
     if (scrolled.current || !atDrafts || !allLoaded) return;
     const index = entries.findIndex(entry => entry.key === 'header-drafts');
@@ -248,6 +274,11 @@ export function UnsentItemsScreen() {
   }, []);
 
   const openDraft = useCallback(async (draft: DraftView) => {
+    // A locked draft is not opened as a form: its row leads to the GRN on its way (Design 11).
+    if (draft.lock !== null) {
+      openLocked(draft.lock);
+      return;
+    }
     // A draft that cannot be put in the form says so; a gone one has left the list already.
     if ((await openClashDraft(draft.id)) === 'unopenable') showToast(tr('common.somethingWentWrong'));
   }, []);
@@ -365,7 +396,7 @@ export function UnsentItemsScreen() {
       <FlashList
         ref={listRef}
         data={entries}
-        extraData={draftKeys}
+        extraData={drafts}
         onEndReached={activity.loadMore}
         onEndReachedThreshold={0.5}
         contentContainerStyle={styles.listContent}
@@ -394,9 +425,16 @@ export function UnsentItemsScreen() {
             case 'row':
               return <UnsentRow row={item.row} divider={item.divider} onOpen={open} onDelete={row => void remove(row)} />;
             case 'draft':
-              return <DraftRow draft={item.draft} divider={item.divider} onOpen={draft => void openDraft(draft)} onDelete={draft => void removeDraft(draft)} />;
+              return (
+                <DraftRow
+                  draft={item.draft}
+                  divider={item.divider}
+                  onOpen={draftOpens(item.draft) ? draft => void openDraft(draft) : undefined}
+                  onDelete={draft => void removeDraft(draft)}
+                />
+              );
             case 'activity':
-              return <ActivityRow entry={item.entry} divider={item.divider} onOpen={activityOpens(item.entry, draftKeys) ? openActivity : undefined} />;
+              return <ActivityRow entry={item.entry} divider={item.divider} onOpen={activityOpens(item.entry, drafts) ? openActivity : undefined} />;
           }
         }}
       />

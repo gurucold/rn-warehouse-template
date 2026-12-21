@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listOwnDrafts, type DraftView } from './clashDrafts';
+import type { DraftLock } from './draftLocks';
 import { listOwnActivity, type ActivityEntry } from './syncActivity';
 import { subscribeUnsent } from './unsentStore';
 
@@ -45,6 +46,16 @@ export function useOwnDrafts(): OwnDrafts {
     };
   }, []);
   return state;
+}
+
+/**
+ * The lock of the person's draft `id` (spec step 15a, Design 11): set while its resend is on its way or held; null for a free
+ * draft, a gone one, or no draft (`id` null).
+ */
+export function useDraftLock(id: string | null): DraftLock | null {
+  const { drafts } = useOwnDrafts();
+  if (id === null) return null;
+  return drafts.find(draft => draft.id === id)?.lock ?? null;
 }
 
 /** Entries read at a time; the list asks for the next page as it scrolls. */

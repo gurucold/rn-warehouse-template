@@ -45,6 +45,7 @@ import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
 import { Button } from '@/components/ui/Button';
 import { useContinueNumberNotice, type ContinueNumberNotice } from '@/features/unsent/formNumberMode';
+import { useDraftLock } from '@/features/unsent/useSyncActivity';
 import { copyRoute } from '@/features/phone-copy/readRoute';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import type { GRNClashDraftLink } from '@/store/slices/grnFormSlice';
@@ -132,7 +133,12 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   // A form opened from a clash draft (WH-693, Design 2.5, 8 Q10, Q11b): a strip at the top of step 1, read out when it appears,
   // with "View GRN" (the GRN that has the number, when it can be opened) and "Use number" (the next number, until it is taken).
   const clashDraft = useAppSelector((state) => state.grnForm.clashDraft ?? null);
-  const shownDraft = isCreateMode ? clashDraft : null;
+  const openedDraft = isCreateMode ? clashDraft : null;
+  // A draft whose resend was already saved (spec step 15a, Design 11): the locked strip in place of the draft's own, with no
+  // "View GRN" or "Use number"; Next does not go on.
+  const draftLock = useDraftLock(openedDraft?.id ?? null);
+  const lockedText = draftLock ? tr('offline.drafts.lockedStrip', { number: formatIdentifier(draftLock.number) }) : null;
+  const shownDraft = draftLock ? null : openedDraft;
   const draftText = shownDraft ? clashDraftText(shownDraft) : null;
   const [draftNext, setDraftNext] = useState<{ draftId: string; number: string } | null>(null);
   const draftId = shownDraft?.id ?? null;
@@ -155,6 +161,9 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   useEffect(() => {
     if (draftText) AccessibilityInfo.announceForAccessibility(draftText);
   }, [draftText]);
+  useEffect(() => {
+    if (lockedText) AccessibilityInfo.announceForAccessibility(lockedText);
+  }, [lockedText]);
 
   // Items still needed for dispatched check
   const items = useAppSelector(selectGRNFormItems);
@@ -340,6 +349,13 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
       Keyboard.dismiss();
       scrollRef.current?.scrollToPosition(0, 0, true);
       AccessibilityInfo.announceForAccessibility(tr('offline.offlineNew.numberNoSettings'));
+      return;
+    }
+    // A draft already saved again (Design 11): the step does not go on; the strip at its top says why.
+    if (lockedText) {
+      Keyboard.dismiss();
+      scrollRef.current?.scrollToPosition(0, 0, true);
+      AccessibilityInfo.announceForAccessibility(lockedText);
       return;
     }
     // Keep the keyboard up while advancing to Step 2 so Item takes focus immediately;
@@ -540,6 +556,12 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
               message={tr('offline.offlineNew.numberNoSettings')}
               testID="grn-number-no-settings"
             />
+          </View>
+        ) : null}
+
+        {lockedText ? (
+          <View style={styles.noNumberStrip}>
+            <InlineValidation variant="warning" icon="alert-circle-outline" plainLabel message={lockedText} testID="grn-clash-draft-locked-strip" />
           </View>
         ) : null}
 

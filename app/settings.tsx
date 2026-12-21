@@ -56,7 +56,9 @@ const SettingsScreen: React.FC = () => {
   // Sync activity: every role that can record a GRN with no connection, never a customer account (Design 2.7).
   const syncActivityShown = isWarehouseUser(userProfile?.role) && capabilities.sync;
   const { drafts } = useOwnDrafts();
-  const draftsText = drafts.length > 0 ? t('settings.syncActivityDrafts', { count: drafts.length }) : undefined;
+  // A locked draft (its resend on its way or held) is not counted (WH-693, Design 11).
+  const freeDrafts = drafts.filter(draft => draft.lock === null).length;
+  const draftsText = freeDrafts > 0 ? t('settings.syncActivityDrafts', { count: freeDrafts }) : undefined;
 
   // With central login the card also names the facility the person is in: "Admin · North Cold Store".
   const roleLabel = roleName(userProfile?.role);

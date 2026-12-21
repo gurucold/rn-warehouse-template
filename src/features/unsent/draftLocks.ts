@@ -1,0 +1,106 @@
+/**
+ * Locked clash drafts (WH-693, spec step 15a and criterion 18; product/design/grn-number-offline-clash-draft.md 11): one draft
+ * never makes two GRNs. While a draft's resend (a new GRN whose save names the draft's first refused request key in
+ * `p_replaces_request_key`) is unsent, being sent or waiting for an answer, or is held for a supervisor, the draft is locked: it
+ * cannot be saved again or deleted, and its row opens the GRN on its way instead of the form.
+ *
+ * - Free again when the unsent GRN is deleted (its item is gone), when the resend is refused for its number (it becomes the
+ *   draft again), or when a supervisor rejects the held resend.
+ * - A held resend a supervisor accepted removes the draft (`accepted`; the removal is `keepDraftsInTime`'s).
+ *
+ * Read from the unsent-work file (the resend's item) and from the phone copy's held items (the recorder's own rows carry the
+ * body that was handed over). Nothing of a draft is ever logged.
+ */
+import { heldCopyRows, type HeldCopyRow } from '@/features/holding/heldRows';
+import { answerCodeOf } from './refusalAnswer';
+import type { UnsentDb } from './unsentDb';
+import type { ItemRow } from './unsentRows';
+
+/** What a locked draft's resend is doing, with the number it was saved again under and what its row opens. */
+export type DraftLock =
+  /** Not sent yet, being sent, or waiting for an answer: the row opens the unsent GRN by its id on this phone. */
+  | { kind: 'sending'; number: string; localId: string | null }
+  /** Held for a supervisor: the row opens the held item's page. */
+  | { kind: 'held'; number: string; heldId: string };
+
+type Fields = Record<string, unknown>;
+const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
+const textOrNull = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+
+const parse = (text: string | null | undefined): unknown => {
+  if (text === null || text === undefined) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+/** The resend facts a new GRN's body carries: the draft key it names, its number and its id on this phone. */
+function resendOf(body: unknown): { key: string; number: string; localId: string | null } | null {
+  if (!isFields(body) || !isFields(body.args)) return null;
+  const key = textOrNull(body.args.p_replaces_request_key);
+  if (key === null) return null;
+  return { key, number: textOrNull(body.args.p_gr_no) ?? '', localId: textOrNull(body.localId) };
+}
+
+/** A refused item whose refusal was for its number: the draft is free again (it becomes the draft once more). */
+function refusedForNumber(row: ItemRow): boolean {
+  const kept = parse(row.result);
+  return isFields(kept) && answerCodeOf(kept.answer) === 'NUMBER_TAKEN';
+}
+
+export interface DraftLocks {
+  /** The lock of each locked draft, by its first refused request key. */
+  locks: Map<string, DraftLock>;
+  /** The first keys of drafts whose held resend a supervisor accepted: those drafts are to be removed. */
+  accepted: Set<string>;
+}
+
+/**
+ * The locks of a person's drafts from their new GRN items of the unsent-work file (`items`, any state) and the copy's held rows
+ * (`copy`). A held item a supervisor rejected locks nothing; an accepted one is reported in `accepted` and keeps its lock until
+ * the draft is removed.
+ */
+export function draftLocksOf(items: readonly ItemRow[], copy: readonly HeldCopyRow[]): DraftLocks {
+  const locks = new Map<string, DraftLock>();
+  const accepted = new Set<string>();
+  const copyById = new Map(copy.map(row => [row.id, row]));
+  const hold = (key: string, lock: DraftLock) => {
+    // A held lock says more than a sending one: the supervisor's page is where the GRN can be read.
+    if (!locks.has(key) || lock.kind === 'held') locks.set(key, lock);
+  };
+  for (const row of items) {
+    if (row.kind !== 'newGrn' || row.state === 'sent') continue;
+    const resend = resendOf(parse(row.body));
+    if (resend === null) continue;
+    const heldId = row.held_id ?? null;
+    if (heldId !== null) {
+      const decided = copyById.get(heldId)?.state;
+      if (decided === 'rejected') continue;
+      if (decided === 'accepted') accepted.add(resend.key);
+      hold(resend.key, { kind: 'held', number: resend.number, heldId });
+      continue;
+    }
+    if (row.state === 'refused' && refusedForNumber(row)) continue;
+    // Saved, sending, waiting, or refused for another reason and being handed over: waiting for an answer.
+    hold(resend.key, { kind: 'sending', number: resend.number, localId: resend.localId });
+  }
+  for (const row of copy) {
+    if (!row.own || row.kind !== 'newGrn') continue;
+    const resend = resendOf(row.raw.body);
+    if (resend === null) continue;
+    if (row.state === 'held') hold(resend.key, { kind: 'held', number: resend.number, heldId: row.id });
+    else if (row.state === 'accepted') {
+      accepted.add(resend.key);
+      hold(resend.key, { kind: 'held', number: resend.number, heldId: row.id });
+    }
+  }
+  return { locks, accepted };
+}
+
+/** The locks of the drafts of `scope`, read in `db` (the caller's handle or transaction) and the copy as last read. */
+export async function readDraftLocks(db: Pick<UnsentDb, 'all'>, scope: string): Promise<DraftLocks> {
+  const items = await db.all<ItemRow>("SELECT * FROM items WHERE scope = ? AND kind = 'newGrn' AND state != 'sent'", [scope]);
+  return draftLocksOf(items, heldCopyRows());
+}

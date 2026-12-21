@@ -263,6 +263,10 @@ export const offline = {
     viewOther: 'View GRN {{number}}',
     deleteTitle: 'Delete draft GRN {{number}}?',
     deleteMessage: 'Everything in it, photos included, is deleted from this phone.',
+    tagSending: 'Being sent',
+    lockedSending: 'Saved again as GRN {{number}}, waiting to be sent. Cleared on {{date}}.',
+    lockedHeld: 'Sent as GRN {{number}} and held for a supervisor. Cleared on {{date}}.',
+    lockedStrip: "This GRN was already saved again as GRN {{number}}. It can't be saved twice.",
     staySignOut: {
       one: '1 draft GRN stays on this phone until {{date}}. You can open it when you sign in again.',
       other: '{{count}} draft GRNs stay on this phone, the first until {{date}}. You can open them when you sign in again.',

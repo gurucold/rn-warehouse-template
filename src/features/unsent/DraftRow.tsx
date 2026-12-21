@@ -3,6 +3,9 @@
  * the server refused because its number was already used, kept on this phone. The object cell of the unsent rows: the refused
  * number, the customer, which GRN has the number and when the draft is cleared, and the "Draft" tag, with a dot until it has
  * been opened. One stop for a screen reader; swipe or the accessibility action Delete.
+ *
+ * A locked draft (its resend on its way or held, spec step 15a, Design 11) says so in its footnote and tag ("Being sent",
+ * "Held"), has no dot, no swipe and no Delete, and opens the GRN on its way (the caller's `onOpen`), when there is one.
  */
 import React, { memo, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -51,9 +54,17 @@ const makeStyles = (t: ThemeTokens) => ({
   swipeText: { ...typography.caption1, fontWeight: fontWeight.semibold, color: t.destructive.onFill },
 });
 
-/** The footnote's words: which GRN has the number (when the phone knows it and its customer), and when the draft is cleared. */
+/**
+ * The footnote's words: which GRN has the number (when the phone knows it and its customer), and when the draft is cleared; for a
+ * locked draft, the number its resend was saved under and when the draft is cleared (Design 11).
+ */
 export function draftFootnote(draft: DraftView): { text: string; date: string } {
   const date = formatDate(new Date(draft.clearsAt));
+  if (draft.lock !== null) {
+    const number = formatIdentifier(draft.lock.number);
+    const key = draft.lock.kind === 'held' ? 'offline.drafts.lockedHeld' : 'offline.drafts.lockedSending';
+    return { text: tr(key, { number, date }), date };
+  }
   const { grNo, customerName } = draft.holder;
   const text =
     grNo !== null && customerName !== null
@@ -65,9 +76,20 @@ export function draftFootnote(draft: DraftView): { text: string; date: string } 
 export interface DraftRowProps {
   draft: DraftView;
   divider: boolean;
-  /** Opens the draft in the form; without it the row does not open. */
+  /** Opens the draft in the form (a locked one: the GRN on its way); without it the row does not open. */
   onOpen?: (draft: DraftView) => void;
   onDelete: (draft: DraftView) => void;
+}
+
+/** The tag of a draft: "Draft", or for a locked one "Being sent" or "Held" (Design 11). */
+function tagOf(draft: DraftView): { label: string; status: 'critical' | 'informative' } {
+  if (draft.lock === null) return { label: tr('offline.drafts.tag'), status: 'critical' };
+  switch (draft.lock.kind) {
+    case 'sending':
+      return { label: tr('offline.drafts.tagSending'), status: 'informative' };
+    case 'held':
+      return { label: tr('offline.activity.tagHeld'), status: 'critical' };
+  }
 }
 
 export const DraftRow = memo(function DraftRow({ draft, divider, onOpen, onDelete }: DraftRowProps) {
@@ -89,8 +111,11 @@ export const DraftRow = memo(function DraftRow({ draft, divider, onOpen, onDelet
     ) : (
       footnote.text
     );
-  const tag = tr('offline.drafts.tag');
-  const label = [title, draft.customer, footnote.text, tag, draft.opened ? null : tr('offline.drafts.notOpened')].filter(Boolean).join(', ');
+  const tag = tagOf(draft);
+  const locked = draft.lock !== null;
+  // A locked draft has been opened (its resend was saved from the form): no dot.
+  const unopened = !locked && !draft.opened;
+  const label = [title, draft.customer, footnote.text, tag.label, unopened ? tr('offline.drafts.notOpened') : null].filter(Boolean).join(', ');
   const opens = onOpen !== undefined;
 
   const content = (
@@ -103,10 +128,11 @@ export const DraftRow = memo(function DraftRow({ draft, divider, onOpen, onDelet
       accessibilityLabel={label}
       accessibilityActions={[
         ...(opens ? [{ name: 'activate' as const, label: tr('common.open') }] : []),
-        { name: 'delete', label: tr('offline.delete.confirm') },
+        // No Delete on a locked draft, also not as an action (Design 11).
+        ...(locked ? [] : [{ name: 'delete', label: tr('offline.delete.confirm') }]),
       ]}
       onAccessibilityAction={event => {
-        if (event.nativeEvent.actionName === 'delete') onDelete(draft);
+        if (event.nativeEvent.actionName === 'delete' && !locked) onDelete(draft);
         else if (event.nativeEvent.actionName === 'activate') onOpen?.(draft);
       }}
     >
@@ -118,12 +144,21 @@ export const DraftRow = memo(function DraftRow({ draft, divider, onOpen, onDelet
         </Text>
       </View>
       <View style={styles.stack} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        {draft.opened ? null : <View testID={`draft-row-unopened-${draft.id}`} style={styles.dot} />}
-        <StatusTag testID={`draft-row-tag-${draft.id}`} status="critical" label={tag} wrap />
+        {unopened ? <View testID={`draft-row-unopened-${draft.id}`} style={styles.dot} /> : null}
+        <StatusTag testID={`draft-row-tag-${draft.id}`} status={tag.status} label={tag.label} wrap />
       </View>
       {opens ? <Icon name="chevron-right" size={iconSize.md} color={tokens.icon.secondary} style={styles.chevron} importantForAccessibility="no" /> : null}
     </Pressable>
   );
+
+  if (locked) {
+    return (
+      <View>
+        {content}
+        {divider ? <View style={styles.divider} /> : null}
+      </View>
+    );
+  }
 
   return (
     <View>
