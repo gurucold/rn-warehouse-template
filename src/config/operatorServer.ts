@@ -18,7 +18,7 @@ const STORAGE_KEY = 'operator_server_v1';
 const STAGED_KEY = 'operator_server_staged_v1';
 export const CLIENT_API_VERSION = '1';
 
-export type OperatorServer = {
+export interface OperatorServer {
   origin: string;
   instanceId: string;
   displayName: string;
@@ -37,11 +37,16 @@ export type OperatorServer = {
    */
   lanTyped?: { address: string; serverValue: string | null };
   /**
+   * True when `lan` was found by the phone itself on its Wi-Fi during an outage and proved with the session's key
+   * (WH-700, src/config/lanSearch.ts); dropped as soon as the server sends its own value.
+   */
+  lanFound?: true;
+  /**
    * `local`: a facility on its local network only (WH-146), added by pairing and never by a typed address. Its `origin` is a
    * placeholder (src/config/localFacility.ts), `lan` is its only path and `instanceId` its identity.
    */
   kind?: 'local';
-};
+}
 
 let activeServer: OperatorServer | null = null;
 const listeners = new Set<() => void>();
@@ -60,7 +65,7 @@ export function lanAddressOf(server: OperatorServer | null | undefined): string 
  * stays only next to the server's own address, and only as a change of its host part.
  */
 function withValidLanFields(server: OperatorServer): OperatorServer {
-  const { lan, lanTyped, kind, ...rest } = server;
+  const { lan, lanTyped, lanFound, kind, ...rest } = server;
   const savedLan = parseLanOrigin(lan);
   const typed = lanTyped ? parseLanOrigin(lanTyped.address) : null;
   const typedFrom = lanTyped ? parseLanOrigin(lanTyped.serverValue) : null;
@@ -69,8 +74,18 @@ function withValidLanFields(server: OperatorServer): OperatorServer {
     ...rest,
     ...(kind === 'local' && isLocalOnlyOrigin(rest.origin) && savedLan ? { kind } : {}),
     ...(savedLan ? { lan: savedLan } : {}),
+    ...(savedLan && lanFound === true ? { lanFound } : {}),
     ...(keepTyped && typed ? { lanTyped: { address: typed, serverValue: typedFrom } } : {}),
   };
+}
+
+/** A copy of the server without its warehouse network address and where that came from. */
+function withoutLanFields(server: OperatorServer): OperatorServer {
+  const copy: OperatorServer = { ...server };
+  delete copy.lan;
+  delete copy.lanTyped;
+  delete copy.lanFound;
+  return copy;
 }
 
 /** Tells the transport which server is selected and where its LAN address is. */
@@ -118,8 +133,9 @@ export function updateUrlOf(origin?: string): string | undefined {
   }
   if (Platform.OS !== 'android') return undefined;
   const isReal = (id: string) => /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,}$/.test(id) && !id.startsWith('com.example');
-  const built = (Constants.expoConfig?.android?.package || '').trim();
-  const configured = (process.env.EXPO_PUBLIC_ANDROID_PACKAGE || '').trim();
+  const built = (Constants.expoConfig?.android?.package ?? '').trim();
+  const rawPackage: unknown = process.env.EXPO_PUBLIC_ANDROID_PACKAGE;
+  const configured = (typeof rawPackage === 'string' ? rawPackage : '').trim();
   const id = isReal(built) ? built : isReal(configured) ? configured : '';
   return id ? `https://play.google.com/store/apps/details?id=${id}` : undefined;
 }
@@ -136,7 +152,8 @@ export function validateOperatorDiscovery(json: unknown, origin: string): Public
     typeof config.minimumClientVersion !== 'string' ||
     !config.capabilities || typeof config.capabilities !== 'object' || Array.isArray(config.capabilities)
   ) throw new Error(t('errors.server.discoveryIncompatible'));
-  const currentVersion = Constants.expoConfig?.version || '0.1.0';
+  const ownVersion = Constants.expoConfig?.version;
+  const currentVersion = ownVersion !== undefined && ownVersion !== '' ? ownVersion : '0.1.0';
   if (compareVersions(currentVersion, config.minimumClientVersion) < 0)
     throw new AppTooOldError(
       t('errors.server.requiresAppVersion', { version: config.minimumClientVersion }),
@@ -246,6 +263,7 @@ export async function saveOperatorServer(server: OperatorServer, notify = true):
         ...server,
         ...(previous.lan ? { lan: previous.lan } : {}),
         ...(previous.lanTyped ? { lanTyped: previous.lanTyped } : {}),
+        ...(previous.lanFound ? { lanFound: previous.lanFound } : {}),
         ...(previous.kind ? { kind: previous.kind } : {}),
       })
     : withValidLanFields(server);
@@ -269,12 +287,13 @@ export async function saveOperatorServer(server: OperatorServer, notify = true):
  */
 export async function recordServerLanAddress(origin: string, value: unknown): Promise<void> {
   const current = activeServer;
-  if (!current || current.origin !== origin) return;
+  if (current?.origin !== origin) return;
   // A local facility's address is its only path and is changed by pairing or by the person (Change address), never by an answer.
   if (current.kind === 'local') return;
   const offered = parseLanOrigin(value);
-  const { lan: _lan, lanTyped, ...rest } = current;
-  const typedStays = Boolean(offered && lanTyped && lanTyped.serverValue === offered && isHostPartChange(offered, lanTyped.address));
+  const { lanTyped } = current;
+  const rest = withoutLanFields(current);
+  const typedStays = Boolean(offered && lanTyped?.serverValue === offered && isHostPartChange(offered, lanTyped.address));
   const next: OperatorServer = {
     ...rest,
     ...(offered ? { lan: offered } : {}),
@@ -289,6 +308,24 @@ export async function recordServerLanAddress(origin: string, value: unknown): Pr
 }
 
 /**
+ * An address the phone found on its Wi-Fi (WH-700, spec step 12): called by src/config/lanSearch.ts only after the key
+ * proof succeeded there, for the server that was selected when the search began. It replaces the saved address and any
+ * typed one, and is kept for the next outage until the server sends its own value. Returns whether it was saved.
+ */
+export async function recordFoundLanAddress(origin: string, instanceId: string, address: string): Promise<boolean> {
+  const current = activeServer;
+  const found = parseLanOrigin(address);
+  if (!current || !found || current.origin !== origin || current.instanceId !== instanceId) return false;
+  const next: OperatorServer = { ...withoutLanFields(current), lan: found, lanFound: true };
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  if (activeServer !== current) return false; // the selected server changed while saving
+  activeServer = next;
+  syncLanContext(next);
+  void rememberFacilityLan(next.origin, next.instanceId, found);
+  return true;
+}
+
+/**
  * The address typed in Help (WS-L). Empty clears it, back to the server's own. A typed address is possible only
  * while the server sends one, and only as a change of its host part: `http://<same first three numbers>.<other
  * last number>:<port>` (a DHCP change moves the server inside its network). Anything else is refused. Returns
@@ -297,7 +334,8 @@ export async function recordServerLanAddress(origin: string, value: unknown): Pr
 export async function setTypedLanAddress(text: string): Promise<boolean> {
   const current = activeServer;
   if (!current) return false;
-  const { lanTyped: _typed, ...rest } = current;
+  const rest: OperatorServer = { ...current };
+  delete rest.lanTyped;
   const blank = text.trim() === '';
   const typed = blank ? null : parseLanOrigin(text);
   if (!blank && (!typed || !current.lan || !isHostPartChange(current.lan, typed))) return false;
@@ -316,7 +354,7 @@ export async function stageOperatorServer(server: OperatorServer): Promise<void>
 
 export async function commitStagedOperatorServer(server: OperatorServer): Promise<void> {
   await saveOperatorServer(server);
-  await AsyncStorage.removeItem(STAGED_KEY).catch(() => {});
+  await AsyncStorage.removeItem(STAGED_KEY).catch(() => undefined);
 }
 
 /**

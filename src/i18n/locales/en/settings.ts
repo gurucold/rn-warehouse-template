@@ -214,6 +214,7 @@ export const settings = {
     addressTitle: 'Warehouse network address',
     addressFromServer: 'From your server',
     addressTyped: 'Typed by you',
+    addressFound: 'Found on this Wi-Fi',
     addressNone: 'Your server does not offer a warehouse network address, so this phone uses only the internet.',
     addressChange: 'Change address',
     addressSave: 'Save address',

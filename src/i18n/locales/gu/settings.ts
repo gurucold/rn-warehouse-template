@@ -198,6 +198,7 @@ export const settings: Translation<typeof source> = {
     addressTitle: 'વખારના નેટવર્કનું સરનામું',
     addressFromServer: 'તમારા સર્વર તરફથી',
     addressTyped: 'તમે લખેલું',
+    addressFound: 'આ Wi-Fi પર મળ્યું',
     addressNone: 'તમારું સર્વર વખારના નેટવર્કનું સરનામું આપતું નથી, તેથી આ ફોન ફક્ત ઇન્ટરનેટનો ઉપયોગ કરે છે.',
     addressChange: 'સરનામું બદલો',
     addressSave: 'સરનામું સાચવો',

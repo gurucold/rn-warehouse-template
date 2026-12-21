@@ -16,6 +16,9 @@
  *    then in use anyway). While the last check did not find the address reachable it is repeated after
  *    `RECHECK_INTERVAL_MS`, because a first check can fail while iOS is asking for the Local Network
  *    permission. The server's configuration is refreshed first, so a changed address is the one asked.
+ *  - "Check now" also looks for the server on the phone's Wi-Fi when the saved address does not answer as this
+ *    warehouse, by the same steps and conditions as the automatic search (src/config/lanSearch.ts; WH-700, spec step
+ *    15). A found address is kept, and the result is about it.
  *  - `refreshServerConfigIfDue` (WH-700, spec step 7): while the app is open on the public path with the internet
  *    working, the server's configuration is asked every `CONFIG_REFRESH_MS`, and again when the app comes back to the
  *    front after that long, so an address the server moved to is on the phone, and saved for the next outage, within
@@ -26,6 +29,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
 import ConfigService from '@/services/configService';
 import { getConnectionPath, getLanContext, lanUsableHere, probeLan, subscribeLanStatus } from './lanTransport';
+import { noteLanSearchAppState, searchLanNow, startLanSearch } from './lanSearch';
 
 export type LanCheckOutcome = 'reachable' | 'unreachable' | 'refused' | 'wrong-server';
 
@@ -102,6 +106,7 @@ export function checkLanNow(trigger: LanCheckRecord['trigger'] = 'manual'): Prom
     if (!context?.lan) return { outcome: 'not-set' };
     const probe = await probeLan();
     let outcome: LanCheckOutcome = 'reachable';
+    let address = context.lan;
     if (!probe.ok) {
       if (
         probe.reason === 'not-set' ||
@@ -111,16 +116,24 @@ export function checkLanNow(trigger: LanCheckRecord['trigger'] = 'manual'): Prom
       )
         return { outcome: probe.reason };
       outcome = probe.reason;
+      // "Check now" runs the automatic steps: the server may have moved on this Wi-Fi (the button shows "Checking…" meanwhile).
+      if (trigger === 'manual' && (outcome === 'unreachable' || outcome === 'wrong-server')) {
+        const search = await searchLanNow(true);
+        if (search.found !== null) {
+          outcome = 'reachable';
+          address = search.found;
+        }
+      }
     }
     const record: LanCheckRecord = {
       at: Date.now(),
-      address: context.lan,
+      address,
       outcome,
       ...(probe.ok ? { ms: probe.ms } : {}),
       trigger,
     };
     // The facility selected may have changed while the question was out: that answer is about another server.
-    if (getLanContext()?.canonical === context.canonical && getLanContext()?.lan === context.lan) {
+    if (getLanContext()?.canonical === context.canonical && getLanContext()?.lan === address) {
       try {
         await AsyncStorage.setItem(storageKey(context.canonical), JSON.stringify(record));
       } catch {
@@ -205,10 +218,13 @@ export function startDailyLanCheck(): () => void {
   const configPoll = setInterval(refresh, CONFIG_REFRESH_MS);
   for (const timer of [first, poll, configPoll]) (timer as { unref?: () => void }).unref?.();
   const appState = AppState.addEventListener('change', state => {
+    noteLanSearchAppState(state);
     if (state !== 'active') return;
     refresh();
     look();
   });
+  // The search for a moved server during an outage (src/config/lanSearch.ts) runs as long as these checks do.
+  const stopSearch = startLanSearch();
   // An address that arrives after the start (the first sign-in on this phone) is looked at too.
   let known = getLanContext()?.lan ?? null;
   const status = subscribeLanStatus(() => {
@@ -222,6 +238,7 @@ export function startDailyLanCheck(): () => void {
     clearInterval(configPoll);
     appState.remove();
     status();
+    stopSearch();
     running = undefined;
   };
   running = stop;

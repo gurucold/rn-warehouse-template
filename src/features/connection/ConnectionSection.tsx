@@ -221,7 +221,13 @@ export function ConnectionSection() {
   );
 
   const viaWord = t(lan.path === 'lan' ? 'settings.connection.viaWarehouseNetwork' : 'settings.connection.viaInternet');
-  const sourceWord = t(typed ? 'settings.connection.addressTyped' : 'settings.connection.addressFromServer');
+  const sourceWord = t(
+    typed
+      ? 'settings.connection.addressTyped'
+      : server?.lanFound
+        ? 'settings.connection.addressFound'
+        : 'settings.connection.addressFromServer'
+  );
   const addressText = address ? formatIdentifier(address) : t('common.notSet');
   // An answer that was changed on the way stays shown until a check succeeds (WH-133).
   const problemText =
