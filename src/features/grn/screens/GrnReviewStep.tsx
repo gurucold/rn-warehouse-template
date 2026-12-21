@@ -149,7 +149,7 @@ import { getFormNumberMode } from '@/features/unsent/formNumberMode';
 import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
 import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
 import { offlineNewOn } from '@/features/unsent/offlineNew';
-import { ownDraftLock, removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
+import { freeDirectDraftLock, lockDraftForDirectSave, ownDraftLock, removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
 import { draftLockDialogText } from '@/features/unsent/draftLockText';
 import { NotAppliedStrip } from '@/features/unsent/NotAppliedStrip';
 import { getOpenDraftLink } from '@/features/unsent/openDraftLink';
@@ -1023,6 +1023,23 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
         return;
       }
 
+      // Saved directly (offline work off) from a clash draft (WH-693, Test's rework 3): the draft is locked before the request
+      // goes, so an app killed, a form left or a removal failed after the server accepted it never leaves it free to be saved
+      // twice. A queued Save's draft is locked by its item and goes when the send engine marks the item sent.
+      const directDraft = openDraft !== null && queued.kind === 'not-queued' ? openDraft : null;
+      if (directDraft !== null) {
+        const stop = await lockDraftForDirectSave(directDraft.id, { nonce, number: grNo ?? '' });
+        if (formLeft()) {
+          // Nothing was sent: the lock this call wrote goes again.
+          if (stop === null) await freeDirectDraftLock(directDraft.id);
+          return;
+        }
+        if (stop !== null) {
+          showAlert(draftLockDialogText(stop), undefined, [{ text: tr('common.ok') }]);
+          return;
+        }
+      }
+
       const result = await sendUntilAnswered(
         (resend, storedAnswer) =>
           queued.kind === 'result' ? Promise.resolve(queued.result) : createGRN({
@@ -1032,12 +1049,16 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
           }),
         formLeft
       );
+
+      // The draft of a direct save: accepted, it goes with its lock in one step; refused, it is free again. An outcome not known
+      // (the form left while the answer was checked, the number maybe saved, an error) keeps it locked.
+      if (directDraft !== null && result) {
+        if (result.success && result.data) await removeOwnAcceptedDraft(directDraft.id, result.data.gr_no);
+        else if (!result.numberMaybeSaved) await freeDirectDraftLock(directDraft.id);
+      }
+
       // The form was left while the answer was being checked: nothing more to do here.
       if (!result) return;
-
-      // Saved directly (offline work off) and accepted: the draft it came from goes (WH-693). A queued Save's draft goes when
-      // the send engine marks the item sent.
-      if (result.success && result.data && openDraft !== null && queued.kind === 'not-queued') await removeOwnAcceptedDraft(openDraft.id, result.data.gr_no);
 
       // A GRN saved here counts for the next number made on the phone at once, also before the copy has it (WH-693).
       if (result.success && result.data && offlineNewOn()) await noteSavedGrnNumber(result.data.gr_no);

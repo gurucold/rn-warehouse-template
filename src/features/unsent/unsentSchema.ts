@@ -7,7 +7,7 @@
  */
 import { removeDispatchWork, type StepDb } from './legacyDispatchCleanup';
 
-export const UNSENT_SCHEMA_VERSION = 7;
+export const UNSENT_SCHEMA_VERSION = 8;
 
 /**
  * In-place steps after version 1, each run once on a file below its version (never an erase). Version 2 is the one step
@@ -23,7 +23,9 @@ export const UNSENT_SCHEMA_VERSION = 7;
  * Version 6 (WH-693, Test's check of `11ded96d3`) adds `drafts.held_lock`: the held id and number of the draft's resend once its
  * item has left the file for the copy, so the draft stays locked while the copy cannot be read. It deletes nothing. Version 7
  * (WH-693, spec criterion 16; Design 14) adds `drafts.not_applied`: the person's quick changes of the GRN that could not be put
- * into one of the draft's lines, kept with the draft and shown as not applied. It deletes nothing.
+ * into one of the draft's lines, kept with the draft and shown as not applied. It deletes nothing. Version 8 (WH-693, Test's
+ * rework 3) adds `drafts.direct_lock`: written before a draft's GRN is saved directly (offline work off), so the draft stays
+ * locked until the server's answer removes it or frees it, also after an app kill. It deletes nothing.
  */
 /** Adds the text column `name` to `drafts` only where it is not there yet, so the step never fails on a file that has it. */
 const addDraftColumn =
@@ -114,6 +116,7 @@ export const SCHEMA_STEPS: readonly { version: number; statements: readonly stri
   },
   { version: 6, statements: [], work: addDraftColumn('held_lock') },
   { version: 7, statements: [], work: addDraftColumn('not_applied') },
+  { version: 8, statements: [], work: addDraftColumn('direct_lock') },
 ];
 
 /** The folder under the app's documents folder that holds the file and, in `photos/`, its photo files. */

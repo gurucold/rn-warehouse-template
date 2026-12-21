@@ -22,7 +22,7 @@ import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { heldCopyReady, heldCopyRows } from '@/features/holding/heldRows';
-import { keptLockOf, readDraftLocks, type DraftLock } from './draftLocks';
+import { directLockText, keptLockOf, readDraftLocks, type DraftLock } from './draftLocks';
 import type { OwnDraftLock } from './draftLockText';
 import type { LotField } from './lotChangeKind';
 import { answerCodeOf } from './refusalAnswer';
@@ -655,6 +655,52 @@ async function forgetRejectedHeldLocks(): Promise<void> {
     if (freed > 0) await announceUnsentChange();
   } catch (error) {
     logger.warn('The locks of rejected resends could not be freed', loggableError(error));
+  }
+}
+
+/**
+ * Locks the signed-in person's free draft `id` before its GRN is saved directly (offline work off; Test's rework 3), in one step
+ * with the check that it is free: an app killed, a form left or a removal failed after the server accepted it never leaves the
+ * draft free to be saved a second time. Gives back null once locked (or when the draft is gone), the lock that stops the save,
+ * or `unknown` when it could not be checked or written: nothing is saved then.
+ */
+export async function lockDraftForDirectSave(id: string, save: { nonce: string; number: string }): Promise<OwnDraftLock | null> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return null;
+    const db = await getUnsentDb();
+    const stop = await db.transaction(async tx => {
+      const [row] = await tx.all<{ first_request_key: string }>('SELECT first_request_key FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
+      if (!row) return null;
+      const lock = (await readDraftLocks(tx, scope)).locks.get(row.first_request_key);
+      if (lock) return lock;
+      await tx.run('UPDATE drafts SET direct_lock = ? WHERE id = ? AND scope = ?', [directLockText(save), id, scope]);
+      return 'locked' as const;
+    });
+    if (stop === 'locked') {
+      await announceUnsentChange();
+      return null;
+    }
+    return stop;
+  } catch (error) {
+    logger.warn('A draft could not be locked before its save', loggableError(error));
+    return { kind: 'unknown' };
+  }
+}
+
+/**
+ * Frees the signed-in person's draft `id` after its direct save was refused (nothing saved). Never throws: a lock that could not
+ * be freed keeps the draft locked, never a second GRN.
+ */
+export async function freeDirectDraftLock(id: string): Promise<void> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return;
+    const db = await getUnsentDb();
+    const done = await db.run('UPDATE drafts SET direct_lock = NULL WHERE id = ? AND scope = ? AND direct_lock IS NOT NULL', [id, scope]);
+    if (done.changes > 0) await announceUnsentChange();
+  } catch (error) {
+    logger.warn('A draft could not be freed after its refused save', loggableError(error));
   }
 }
 

@@ -11,7 +11,9 @@
  * Read from the unsent-work file (the resend's item), from the phone copy's held items (the recorder's own rows carry the
  * body that was handed over) and from the lock kept with the draft (`drafts.held_lock`, written when the held resend's item
  * leaves the file for the copy). A kept lock frees the draft only when a copy that could be read says the resend was rejected:
- * while the copy cannot be read, what is not known stays locked (Test's check of `11ded96d3`). Nothing of a draft is ever logged.
+ * while the copy cannot be read, what is not known stays locked (Test's check of `11ded96d3`). A draft whose GRN is being saved
+ * directly (offline work off, `drafts.direct_lock`, Test's rework 3) is locked too, until the answer removes or frees it. Nothing
+ * of a draft is ever logged.
  */
 import { heldCopyReady, heldCopyRows, type HeldCopyRow } from '@/features/holding/heldRows';
 import { answerCodeOf } from './refusalAnswer';
@@ -136,5 +138,18 @@ export async function readDraftLocks(db: Pick<UnsentDb, 'all'>, scope: string): 
     [scope]
   );
   const ready = heldCopyReady();
-  return draftLocksOf(items, heldCopyRows(), kept.map(row => ({ firstRequestKey: row.first_request_key, heldLock: row.held_lock })), ready);
+  const found = draftLocksOf(items, heldCopyRows(), kept.map(row => ({ firstRequestKey: row.first_request_key, heldLock: row.held_lock })), ready);
+  const direct = await db.all<{ first_request_key: string; direct_lock: string }>(
+    'SELECT first_request_key, direct_lock FROM drafts WHERE scope = ? AND direct_lock IS NOT NULL',
+    [scope]
+  );
+  for (const row of direct) {
+    if (found.locks.has(row.first_request_key)) continue;
+    const kept = parse(row.direct_lock);
+    found.locks.set(row.first_request_key, { kind: 'sending', number: isFields(kept) ? textOrNull(kept.number) ?? '' : '', localId: null });
+  }
+  return found;
 }
+
+/** The `direct_lock` text written before a draft's GRN is saved directly: the form's request code parts and its number. */
+export const directLockText = (save: { nonce: string; number: string }): string => JSON.stringify({ nonce: save.nonce, number: save.number });
