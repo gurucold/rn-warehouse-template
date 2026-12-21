@@ -4,7 +4,7 @@
  * rows, and the saved `dispatch` forms. Everything of a GRN stays.
  *
  * Photo safety (the 2026-11-27 data-loss defect): a file goes only when dispatch work named it and nothing that stays names it,
- * by a photo row, a form's photo list, or the text of a form or of a kept `form_row`. When any row cannot be read, no file goes.
+ * by a photo row, a form's photo list, the text of a form or of a kept `form_row`, or a clash draft (WH-693). When any row cannot be read, no file goes.
  * The rows go in the caller's one transaction; the files are removed by the caller after it commits.
  */
 import { File } from 'expo-file-system';
@@ -54,6 +54,23 @@ function formRowFiles(row: { state: unknown; photos: unknown }): string[] {
   return [...ownFilesInText(row.state), ...formFiles(row.photos)];
 }
 
+/** The files the clash drafts name (WH-693), when the file has their tables. Throws when a row cannot be read. */
+async function draftFiles(db: StepDb): Promise<string[]> {
+  const tables = await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('drafts', 'draft_photos')", []);
+  const have = new Set(tables.map(table => table.name));
+  const files: string[] = [];
+  if (have.has('draft_photos')) {
+    for (const row of await db.getAllAsync<{ file: unknown }>('SELECT file FROM draft_photos', [])) {
+      if (typeof row.file !== 'string') throw new TypeError('A draft photo row is not readable');
+      files.push(fileOfStored(row.file));
+    }
+  }
+  if (have.has('drafts')) {
+    for (const row of await db.getAllAsync<{ form_row: unknown }>('SELECT form_row FROM drafts', [])) files.push(...rowFiles(row.form_row));
+  }
+  return files;
+}
+
 /** Deletes the legacy dispatch rows; returns the files to remove once the transaction has committed. */
 export async function removeDispatchWork(db: StepDb): Promise<string[]> {
   const items = await db.getAllAsync<ItemRow>('SELECT id, kind, body, depends_on, form_row FROM items', []);
@@ -78,6 +95,8 @@ export async function removeDispatchWork(db: StepDb): Promise<string[]> {
     for (const photo of photos) (doomed.has(photo.item_id) ? candidates : named).add(fileOfStored(photo.file));
     for (const form of forms) for (const file of formRowFiles(form)) (form.kind === 'dispatch' ? candidates : named).add(file);
     for (const row of items) for (const file of rowFiles(row.form_row)) (doomed.has(row.id) ? candidates : named).add(file);
+    // WH-693: a clash draft's files and form text stay named (the drafts tables exist from version 5; this step may run before).
+    for (const file of await draftFiles(db)) named.add(file);
     files = [...candidates].filter(file => file !== '' && !named.has(file));
   } catch (error) {
     // Nothing is removed when any row cannot be read: a file kept is harmless, a file lost is not.

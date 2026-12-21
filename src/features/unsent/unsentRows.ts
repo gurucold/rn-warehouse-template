@@ -536,8 +536,8 @@ export async function deleteItems(scope: string, ids: string[], untriedOnly = fa
 }
 
 /**
- * At start-up (no form is open yet): removes the `form-*` files of the unsent folder that no photo row, no unfinished form and
- * no kept `form_row` names, such as a photo given back with no saved form when the app was then closed. Never touches any other
+ * At start-up (no form is open yet): removes the `form-*` files of the unsent folder that no photo row, no unfinished form,
+ * no kept `form_row` and no clash draft (WH-693) names, such as a photo given back with no saved form when the app was then closed. Never touches any other
  * file or a file a row names. Never throws.
  *
  * WH-390: it runs under `withFormFileGuard`, which a form save also holds from copying its files to committing its row, so the
@@ -577,6 +577,18 @@ async function sweepOrphanFormFilesGuarded(): Promise<void> {
     }
     for (const row of await db.all<{ form_row: unknown }>('SELECT form_row FROM items WHERE form_row IS NOT NULL', [])) {
       if (typeof row.form_row !== 'string') throw new TypeError('A kept form row is not readable');
+      const kept = JSON.parse(row.form_row) as { photos?: string };
+      for (const file of ownFilesInText(row.form_row)) named.add(file);
+      for (const file of formFiles(kept.photos)) named.add(file);
+    }
+    // WH-693: a clash draft names its photo files and the text of the form it was saved from; a draft's file is never an orphan
+    // (it lives in the drafts folder, which this sweep does not list, unless it could not be moved there).
+    for (const row of await db.all<{ file: unknown }>('SELECT file FROM draft_photos', [])) {
+      if (typeof row.file !== 'string') throw new TypeError('A draft photo row is not readable');
+      named.add(fileOfStored(row.file));
+    }
+    for (const row of await db.all<{ form_row: unknown }>('SELECT form_row FROM drafts WHERE form_row IS NOT NULL', [])) {
+      if (typeof row.form_row !== 'string') throw new TypeError('A draft form row is not readable');
       const kept = JSON.parse(row.form_row) as { photos?: string };
       for (const file of ownFilesInText(row.form_row)) named.add(file);
       for (const file of formFiles(kept.photos)) named.add(file);

@@ -1,0 +1,466 @@
+/**
+ * Clash drafts (WH-693, spec section C; product/tech/WH-693-build-plan.md "Draft store"): a queued new GRN the server refused
+ * because its number was already used (`NUMBER_TAKEN` with `draft: true`) leaves the queue and is kept here with everything
+ * entered, photos included, for its recorder in its facility.
+ *
+ * - Not unsent work: not counted for the bar, the 2-hour rule or the account refusals; never handed to the holding list.
+ * - Kept in the unsent-work file, so a sign-out, a reload of the copy and a facility switch erase nothing (Product, Q8, Q9).
+ * - Gone only by the person's own delete, a successful resend (A5), or 14 days after the first refusal by the server's clock as
+ *   the phone last saw it (`serverTime.ts`), whoever is signed in.
+ * - Photo files move to `unsent-work/drafts/`, which the start-up sweep of `photos/` never lists.
+ * - `first_request_key` is the key of the draft's first refused request; a resend names it in `p_replaces_request_key`, also
+ *   after a second refusal (Test's review, WH-698). `last_request_key` is the latest refused one.
+ *
+ * Nothing of a draft is ever logged.
+ */
+import * as Crypto from 'expo-crypto';
+import { File } from 'expo-file-system';
+import { getSessionCacheScope } from '@/utils/cacheManager';
+import { createLogger, loggableError } from '@/utils/logger';
+import { answerCodeOf } from './refusalAnswer';
+import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
+import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
+import { addActivity } from './syncActivity';
+import { draftPhotoDirectory, getUnsentDb, type UnsentDb } from './unsentDb';
+import { announceUnsentChange, removePhotoFile, type ItemRow, type PhotoRow } from './unsentRows';
+
+const logger = createLogger('[clash-drafts]');
+
+/** A draft is cleared this long after its first refusal (owner, 2026-12-21). */
+export const DRAFT_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+
+type Fields = Record<string, unknown>;
+const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
+const textOrNull = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+
+/** The GRN that holds the refused number, as the server named it (`holder.customer_name` only when the person may see it). */
+export interface ClashHolder {
+  grnId: string | null;
+  grNo: string | null;
+  date: string | null;
+  customerName: string | null;
+}
+
+/** A draft as the lists show it. */
+export interface DraftView {
+  id: string;
+  /** The refused number. */
+  number: string;
+  what: string;
+  customer: string | null;
+  holder: ClashHolder;
+  /** The server's time of the first refusal (ms); the 14 days count from it. */
+  firstRefusedAt: number;
+  /** When the clearing may remove it (ms, server clock). */
+  clearsAt: number;
+  refusedAt: number;
+  opened: boolean;
+  firstRequestKey: string;
+  lastRequestKey: string;
+}
+
+export interface DraftPhoto {
+  /** The full current address of the draft's file ('' when it was missing at the refusal). */
+  file: string;
+  /** The address the saved form's text names for this photo, when it named one. */
+  origin: string | null;
+  clientPhotoId: string;
+  role: string;
+  lineRef: string | null;
+  missing: boolean;
+}
+
+/** A draft with what the form needs to open it (A5): the queued body, the kept form row and the photos. */
+export interface DraftDetail extends DraftView {
+  /** The `newGrn` body as it was queued (`NewGrnBody`). */
+  body: unknown;
+  /** The unfinished form the GRN was saved from, as the queue kept it (`items.form_row`), or null. */
+  formRow: unknown;
+  photos: DraftPhoto[];
+}
+
+interface DraftRow {
+  id: string;
+  scope: string;
+  facility: string;
+  kind: string;
+  body: string;
+  form_row: string | null;
+  what: string;
+  customer: string | null;
+  number: string;
+  first_request_key: string;
+  last_request_key: string;
+  first_notice_id: string | null;
+  notice_id: string | null;
+  first_refused_at: number;
+  refused_at: number;
+  holder: string | null;
+  recorded_at: number;
+  drafted_at: number;
+  opened: number;
+}
+
+interface DraftPhotoRow {
+  draft_id: string;
+  file: string;
+  origin: string | null;
+  client_photo_id: string;
+  role: string;
+  line_ref: string | null;
+  missing: number;
+}
+
+/** True for the refusal that makes a draft: `NUMBER_TAKEN` with `draft: true` (contract, migration 287). */
+export function isClashDraftAnswer(answer: unknown): answer is Fields {
+  return isFields(answer) && answer.success === false && answerCodeOf(answer) === 'NUMBER_TAKEN' && answer.draft === true;
+}
+
+function holderOf(value: unknown): ClashHolder {
+  const holder = isFields(value) ? value : {};
+  return { grnId: textOrNull(holder.grn_id), grNo: textOrNull(holder.gr_no), date: textOrNull(holder.date), customerName: textOrNull(holder.customer_name) };
+}
+
+const parse = (text: string | null): unknown => {
+  if (text === null) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+function viewOf(row: DraftRow): DraftView {
+  return {
+    id: row.id,
+    number: row.number,
+    what: row.what,
+    customer: row.customer,
+    holder: holderOf(parse(row.holder)),
+    firstRefusedAt: row.first_refused_at,
+    clearsAt: row.first_refused_at + DRAFT_KEEP_MS,
+    refusedAt: row.refused_at,
+    opened: row.opened === 1,
+    firstRequestKey: row.first_request_key,
+    lastRequestKey: row.last_request_key,
+  };
+}
+
+function fileExists(uri: string): boolean {
+  try {
+    return uri !== '' && new File(uri).exists;
+  } catch {
+    return false;
+  }
+}
+
+/** Moves files back after a failed step; one that cannot be moved back stays in the drafts folder (named by nothing). */
+async function moveBack(moved: readonly { from: string; to: string }[]): Promise<void> {
+  for (const entry of moved) {
+    try {
+      await new File(entry.to).move(new File(entry.from));
+    } catch {
+      logger.warn('A photo file could not be put back after a failed draft step');
+    }
+  }
+}
+
+/** The request key the draft is known by: the one a resend named (its first refused key), else the refused request's own. */
+function firstKeyOf(body: unknown, requestKey: string): string {
+  const args = isFields(body) && isFields(body.args) ? body.args : {};
+  return textOrNull(args.p_replaces_request_key) ?? requestKey;
+}
+
+function numberOf(answer: Fields, body: unknown): string {
+  const args = isFields(body) && isFields(body.args) ? body.args : {};
+  return textOrNull(answer.number) ?? textOrNull(args.p_gr_no) ?? '';
+}
+
+/** What the kept form row says each photo was named in the form's text (`taken`: from that address to the item's file). */
+function originsOf(formRow: string | null): Map<string, string> {
+  const kept = parse(formRow);
+  const origins = new Map<string, string>();
+  if (!isFields(kept) || !Array.isArray(kept.taken)) return origins;
+  for (const entry of kept.taken as unknown[]) {
+    if (isFields(entry) && typeof entry.from === 'string' && typeof entry.to === 'string') origins.set(fileOfStored(entry.to), entry.from);
+  }
+  return origins;
+}
+
+/**
+ * Turns the refused `newGrn` item `record` (and the photos items that follow it) into a draft, in one transaction: the draft and
+ * its photo rows are written, the items and their photo rows deleted, and the "Not saved" activity entry written. The photo files
+ * move to the drafts folder first and move back when anything fails, so a failure changes nothing (the engine then tries again;
+ * the server answers the same refusal for the same request key). Other items that follow the record (a change made to it) stay
+ * in the queue as today. A draft refused again keeps its first refusal's time.
+ */
+export async function toDraft(record: ItemRow, answer: Fields): Promise<void> {
+  const facility = facilityOfScope(record.scope);
+  if (facility === null) throw new Error('The item has no facility');
+  const db = await getUnsentDb();
+  const followers = await db.all<{ id: string }>("SELECT id FROM items WHERE scope = ? AND depends_on = ? AND kind = 'photos'", [record.scope, record.id]);
+  const ids = [record.id, ...followers.map(row => row.id)];
+  const marks = ids.map(() => '?').join(', ');
+  const photos = (await db.all<PhotoRow>(`SELECT * FROM item_photos WHERE item_id IN (${marks}) ORDER BY rowid`, ids)).map(photo => ({ ...photo, file: fileOfStored(photo.file) }));
+  const [current] = await db.all<ItemRow>('SELECT * FROM items WHERE id = ? AND scope = ?', [record.id, record.scope]);
+  if (!current) throw new Error('The refused item is not there any more');
+  const body = parse(current.body);
+  const firstKey = firstKeyOf(body, current.request_key);
+  const origins = originsOf(current.form_row ?? null);
+  const known = await serverTimeOf(db, facility);
+  const refusedAt = serverMs(answer.refused_at);
+  // No server time in the answer (never expected): the later of the phone's clock and the server's as last seen, so it is never early.
+  const refusedOrLater = refusedAt ?? Math.max(known ?? 0, Date.now());
+  const firstRefusedAt = serverMs(answer.first_refused_at) ?? refusedOrLater;
+
+  const moved: { from: string; to: string }[] = [];
+  const kept: { file: string; origin: string | null; clientPhotoId: string; role: string; lineRef: string | null; missing: boolean }[] = [];
+  let superseded: string[] = [];
+  const draftId = Crypto.randomUUID();
+  try {
+    for (const photo of photos) {
+      const origin = origins.get(photo.file) ?? null;
+      if (!fileExists(photo.file)) {
+        // Kept without its file, with a note (spec edge case): the form shows today's missing-photo note.
+        kept.push({ file: toStoredOrNull(photo.file) ?? '', origin, clientPhotoId: photo.client_photo_id, role: photo.role, lineRef: photo.line_ref, missing: true });
+        continue;
+      }
+      draftPhotoDirectory().create({ intermediates: true, idempotent: true });
+      // The draft's id in the name: a file of an earlier draft of the same photo never stands in the way.
+      const target = new File(draftPhotoDirectory(), `${draftId}-${photo.file.slice(photo.file.lastIndexOf('/') + 1)}`);
+      await new File(photo.file).move(target);
+      moved.push({ from: photo.file, to: target.uri });
+      kept.push({ file: toStored(target.uri), origin, clientPhotoId: photo.client_photo_id, role: photo.role, lineRef: photo.line_ref, missing: false });
+    }
+    await db.transaction(async tx => {
+      const [still] = await tx.all<{ id: string }>('SELECT id FROM items WHERE id = ? AND scope = ?', [record.id, record.scope]);
+      if (!still) throw new Error('The refused item is not there any more');
+      // A draft already kept under the same first key (a resend that was not taken out of it): the new refusal replaces it.
+      const [older] = await tx.all<DraftRow>('SELECT * FROM drafts WHERE first_request_key = ?', [firstKey]);
+      if (older) {
+        superseded = (await tx.all<{ file: string }>('SELECT file FROM draft_photos WHERE draft_id = ?', [older.id])).map(row => fileOfStored(row.file));
+        await tx.run('DELETE FROM draft_photos WHERE draft_id = ?', [older.id]);
+        await tx.run('DELETE FROM drafts WHERE id = ?', [older.id]);
+      }
+      const first = Math.min(firstRefusedAt, older?.first_refused_at ?? firstRefusedAt);
+      const number = numberOf(answer, body);
+      await tx.run(
+        `INSERT INTO drafts (id, scope, facility, kind, body, form_row, what, customer, number, first_request_key, last_request_key,
+           first_notice_id, notice_id, first_refused_at, refused_at, holder, recorded_at, drafted_at, opened)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        [
+          draftId,
+          current.scope,
+          facility,
+          current.kind,
+          current.body,
+          current.form_row ?? null,
+          current.what,
+          current.customer,
+          number,
+          firstKey,
+          current.request_key,
+          textOrNull(answer.first_notice_id) ?? older?.first_notice_id ?? null,
+          textOrNull(answer.notice_id),
+          first,
+          refusedOrLater,
+          isFields(answer.holder) ? JSON.stringify(answer.holder) : null,
+          current.recorded_at,
+          Date.now(),
+        ]
+      );
+      for (const photo of kept) {
+        await tx.run('INSERT INTO draft_photos (draft_id, file, origin, client_photo_id, role, line_ref, missing) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+          draftId,
+          photo.file,
+          photo.origin,
+          photo.clientPhotoId,
+          photo.role,
+          photo.lineRef,
+          photo.missing ? 1 : 0,
+        ]);
+      }
+      for (const id of ids) {
+        await tx.run('DELETE FROM item_photos WHERE item_id = ?', [id]);
+        await tx.run('DELETE FROM items WHERE id = ?', [id]);
+      }
+      if (refusedAt !== null) await noteServerTime(tx, facility, refusedAt);
+      await addActivity(tx, {
+        scope: current.scope,
+        event: 'notSaved',
+        itemKind: current.kind,
+        what: current.what,
+        customer: current.customer,
+        number,
+        reason: 'NUMBER_TAKEN',
+        details: { holder: answer.holder ?? null },
+        draftKey: firstKey,
+      });
+    });
+  } catch (error) {
+    await moveBack(moved);
+    throw error;
+  }
+  const now = new Set(moved.map(entry => entry.to));
+  for (const uri of superseded) if (!now.has(uri)) removePhotoFile(uri);
+  await announceUnsentChange();
+}
+
+/** The signed-in person's drafts in this facility, newest refusal first. [] without a session or when the file cannot be read. */
+export async function listOwnDrafts(): Promise<DraftView[]> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return [];
+    const db = await getUnsentDb();
+    return (await db.all<DraftRow>('SELECT * FROM drafts WHERE scope = ? ORDER BY refused_at DESC, id', [scope])).map(viewOf);
+  } catch (error) {
+    logger.warn('The drafts could not be read', loggableError(error));
+    return [];
+  }
+}
+
+/** How many drafts the signed-in person has in this facility; 0 when they cannot be counted. */
+export async function countOwnDrafts(): Promise<number> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return 0;
+    const db = await getUnsentDb();
+    const [row] = await db.all<{ n: number }>('SELECT count(*) AS n FROM drafts WHERE scope = ?', [scope]);
+    return row?.n ?? 0;
+  } catch (error) {
+    logger.warn('The drafts could not be counted', loggableError(error));
+    return 0;
+  }
+}
+
+/** One of the signed-in person's drafts with what the form needs to open it; null when it is not theirs or gone. */
+export async function ownDraftDetail(id: string): Promise<DraftDetail | null> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return null;
+    const db = await getUnsentDb();
+    const [row] = await db.all<DraftRow>('SELECT * FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
+    if (!row) return null;
+    const photos = await db.all<DraftPhotoRow>('SELECT * FROM draft_photos WHERE draft_id = ? ORDER BY rowid', [id]);
+    return {
+      ...viewOf(row),
+      body: parse(row.body),
+      formRow: parse(row.form_row),
+      photos: photos.map(photo => ({
+        file: photo.missing === 1 ? '' : fileOfStored(photo.file),
+        origin: photo.origin,
+        clientPhotoId: photo.client_photo_id,
+        role: photo.role,
+        lineRef: photo.line_ref,
+        missing: photo.missing === 1,
+      })),
+    };
+  } catch (error) {
+    logger.warn('A draft could not be read', loggableError(error));
+    return null;
+  }
+}
+
+/** Notes that the person has opened the draft (the GRN tab's strip counts the ones not opened). Never throws. */
+export async function markDraftOpened(id: string): Promise<void> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return;
+    const db = await getUnsentDb();
+    const done = await db.run('UPDATE drafts SET opened = 1 WHERE id = ? AND scope = ? AND opened = 0', [id, scope]);
+    if (done.changes > 0) await announceUnsentChange();
+  } catch (error) {
+    logger.warn('A draft could not be marked as opened', loggableError(error));
+  }
+}
+
+/**
+ * Deletes a draft's rows in the caller's transaction and gives back its photo files, to be removed once that transaction has
+ * committed (a resend copies them first, A5). Only a draft of `scope`. With `event`, the activity entry is written in the same step.
+ */
+export async function removeDraftInTx(tx: UnsentDb, scope: string, id: string, event?: 'deleted' | 'cleared' | 'draftSent', number?: string | null): Promise<string[] | null> {
+  const [row] = await tx.all<DraftRow>('SELECT * FROM drafts WHERE id = ? AND scope = ?', [id, scope]);
+  if (!row) return null;
+  const files = (await tx.all<{ file: string; missing: number }>('SELECT file, missing FROM draft_photos WHERE draft_id = ?', [id]))
+    .filter(photo => photo.missing === 0)
+    .map(photo => fileOfStored(photo.file));
+  await tx.run('DELETE FROM draft_photos WHERE draft_id = ?', [id]);
+  await tx.run('DELETE FROM drafts WHERE id = ?', [id]);
+  if (event) {
+    await addActivity(tx, {
+      scope: row.scope,
+      event,
+      itemKind: row.kind,
+      what: row.what,
+      customer: row.customer,
+      number: number ?? row.number,
+      reason: event === 'cleared' ? 'CLEARED_AFTER_14_DAYS' : null,
+      draftKey: row.first_request_key,
+    });
+  }
+  return files;
+}
+
+/** The person's own Delete of a draft (Design 2.4): the draft, its photos and files go; Activity shows "Deleted". */
+export async function deleteOwnDraft(id: string): Promise<boolean> {
+  try {
+    const scope = await getSessionCacheScope();
+    if (!scope) return false;
+    const db = await getUnsentDb();
+    const removed = await db.transaction(tx => removeDraftInTx(tx, scope, id, 'deleted'));
+    if (removed === null) return false;
+    for (const uri of removed) removePhotoFile(uri);
+    await announceUnsentChange();
+    return true;
+  } catch (error) {
+    logger.warn('A draft could not be deleted', loggableError(error));
+    return false;
+  }
+}
+
+/**
+ * Keeps the facility's server time from the latest sync (`as_of`) for the signed-in person's facility. Never throws.
+ */
+export async function noteSyncServerTime(asOf: unknown): Promise<void> {
+  const at = serverMs(asOf);
+  if (at === null) return;
+  try {
+    const scope = await getSessionCacheScope();
+    const facility = scope === null ? null : facilityOfScope(scope);
+    if (facility === null) return;
+    const db = await getUnsentDb();
+    await noteServerTime(db, facility, at);
+  } catch (error) {
+    logger.warn('The server time could not be kept', loggableError(error));
+  }
+}
+
+/**
+ * Clears every draft, of anyone on this phone, whose 14 days are over by its facility's server time as last seen (spec step 17,
+ * Product Q8); a facility whose server time is not known yet clears nothing. Each gets a "Cleared" entry for its person. Never
+ * throws; gives back how many went.
+ */
+export async function clearExpiredDrafts(): Promise<number> {
+  try {
+    const db = await getUnsentDb();
+    const files: string[] = [];
+    let cleared = 0;
+    await db.transaction(async tx => {
+      for (const { facility, at } of await allServerTimes(tx)) {
+        const due = await tx.all<{ id: string; scope: string }>('SELECT id, scope FROM drafts WHERE facility = ? AND first_refused_at + ? <= ?', [facility, DRAFT_KEEP_MS, at]);
+        for (const draft of due) {
+          const gone = await removeDraftInTx(tx, draft.scope, draft.id, 'cleared');
+          if (gone === null) continue;
+          files.push(...gone);
+          cleared += 1;
+        }
+      }
+    });
+    for (const uri of files) removePhotoFile(uri);
+    if (cleared > 0) await announceUnsentChange();
+    return cleared;
+  } catch (error) {
+    logger.warn('The drafts could not be cleared', loggableError(error));
+    return 0;
+  }
+}
