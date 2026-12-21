@@ -4,14 +4,14 @@
  * bags and print the result under the stock tag ("5,000 kg"): that total is
  * gone. The open card's table (a nested DataTable since 2026-10-18) keeps the
  * weight of one package under "Kg each", and moves it under the item at large text.
- * WH-624: the headings are icons with the words as their spoken names.
+ * WH-680: the headings are words (they were icons under WH-624), each column as wide as its figures or its word.
  */
 import React from 'react';
 import { render, screen, userEvent, within } from '@testing-library/react-native';
 import { grnListElement } from '../helpers/grnListElement';
 import { StyleSheet } from 'react-native';
 import { FIRST_COLUMN_EM, crowded, lastColumnAlone, nb, nestedRowWidth, numberColumnWidth } from '@/components/common/DetailTable';
-import { iconSize, space, typography } from '@/theme/tokens';
+import { getTokens, iconSize, space, typography } from '@/theme/tokens';
 import { getAllGRNItems } from '@/services/grn-service';
 import { setLanguage } from '@/i18n';
 import { showClosedGrnCards } from '@/tests/helpers/grnCards';
@@ -138,10 +138,13 @@ const sizers = () => textNodes(host(`grn-card-stock-${GRN}`), true).filter(isSiz
 /** The line hosts of the table, in order. */
 // An open line's View button has its own id ("grn-line-dispatches-..."), which is not a line.
 const lineHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(/^grn-line-(?!dispatches-)/, { includeHiddenElements: true });
-const headingHosts = () => within(host(`grn-lines-${GRN}`)).queryAllByTestId(new RegExp(`^grn-lines-${GRN}-heading-`), { includeHiddenElements: true });
-/** The icons drawn in each heading, in column order. */
-const headingIcons = () => headingHosts().map((heading) => heading.queryAll((n) => typeof n.props.name === 'string').map((n) => n.props.name as string));
-/** The table's headings (their spoken names) and its rows, cell by cell, with what each row says aloud. */
+const iconCount = (node: Host) => node.queryAll((n) => typeof n.props.name === 'string').length;
+/** Icons of the table that are in no row: a heading drawn as an icon would be one. */
+const headingIconCount = () => iconCount(host(`grn-lines-${GRN}`)) - lineHosts().reduce((sum, line) => sum + iconCount(line), 0);
+/** A heading word as the column width measures it: `footnote` semibold (WH-680). */
+const headingWidth = (word: string, scale = 1) =>
+  numberColumnWidth({ scale, numberWidth: (b: number) => Math.ceil(b * scale) }, 0, [], [word], typography.footnote.fontSize);
+/** The table's heading words and its rows, cell by cell, with what each row says aloud. */
 const table = () => {
   const gridTexts = textNodes(host(`grn-lines-${GRN}`), true).map(textOf);
   const lines = lineHosts();
@@ -149,8 +152,7 @@ const table = () => {
   // Whatever the grid writes before its rows would be a heading word.
   const rowTextCount = rows.reduce((sum, cells) => sum + cells.length, 0);
   return {
-    header: headingHosts().map((heading) => heading.props.accessibilityLabel as string),
-    headingWords: gridTexts.slice(0, gridTexts.length - rowTextCount),
+    header: gridTexts.slice(0, gridTexts.length - rowTextCount),
     rows,
     spoken: lines.map((line) => line.props.accessibilityLabel as string),
   };
@@ -189,21 +191,27 @@ describe('GRN list card', () => {
     expect(host(`grn-card-${GRN}`).props.accessibilityLabel).not.toContain('9,999');
   });
 
-  it('heads the columns with icons, the words as their spoken names, over the weight of one package (WH-624)', async () => {
+  it('heads the columns with words, no icons, over the weight of one package (WH-680)', async () => {
     await renderList([row('line-1', 'Potato', 100, 50)]);
-    expect(screen.queryByTestId(`grn-lines-${GRN}-heading-kgEach`, { includeHiddenElements: true })).not.toBeOnTheScreen();
+    expect(screen.queryByText('Kg each', { includeHiddenElements: true })).not.toBeOnTheScreen();
 
     await expand();
 
-    const { header, headingWords, rows, spoken } = table();
-    expect(header).toEqual(['Item', 'Bags', 'Kg each', 'Stock']);
-    expect(headingIcons()).toEqual([['package-variant-closed'], ['package-down'], ['weight-kilogram'], ['warehouse']]);
-    expect(headingWords).toEqual([]);
+    const { header, rows, spoken } = table();
+    expect(header).toEqual(['Item', 'Received', 'Kg each', 'Stock']);
+    // No icon stands for a heading: the only icons left are the rows' own.
+    expect(headingIconCount()).toBe(0);
+    for (const word of header) {
+      const heading = within(host(`grn-lines-${GRN}`)).getByText(word);
+      expect(heading).toHaveStyle({ ...typography.footnote, fontWeight: '600', color: getTokens('orange', 'light').table.headerText });
+      expect(heading.props.numberOfLines).toBe(1);
+      if (word !== 'Item') expect(heading).toHaveStyle({ textAlign: 'right' });
+    }
     expect(rows).toEqual([['Potato', '100', '50', '100']]);
     expect(spoken).toEqual(['Potato, 100 bags, 50 kg each, 100 in stock, In stock']);
-    // With the table open the card keeps its total, the only text that names kilograms.
+    // With the table open the card keeps its total; the only other text that names kilograms is the heading.
     expect(attributeStack()).toEqual(['100', '5,000 kg']);
-    expect(allTexts().filter((text) => /kg|kilo/i.test(text))).toEqual(['5,000 kg']);
+    expect(allTexts().filter((text) => /kg|kilo/i.test(text))).toEqual(['5,000 kg', 'Kg each']);
   });
 
   it('shows a dash, and says no weight, for a lot saved without one', async () => {
@@ -235,7 +243,7 @@ describe('GRN list card', () => {
     await expand();
 
     const { header, rows, spoken } = table();
-    expect(header[2]).toBe('દરેકના kg');
+    expect(header).toEqual(['આઇટમ', 'આવક', 'દરેકના kg', 'સ્ટોક']);
     expect(rows[0][2]).toBe('૫૦');
     expect(spoken[0]).toContain('દરેક ૫૦ કિલો');
   });
@@ -256,7 +264,7 @@ describe('GRN list table at large text', () => {
   });
 
   it('keeps 9,999 bags whole on one line at font scale 1.3, and names a line that is not in stock', async () => {
-    // "Kg each" has no 72 dp floor (WH-624), so on a 392 dp phone the three figures keep their columns.
+    // Columns are as wide as their words (WH-680): at 1.3 on 392 dp "Kg each" moves under the item.
     mockFontScale = 1.3;
     await renderList([row('line-1', 'Potato', 9999, 50, 0)]);
 
@@ -267,8 +275,8 @@ describe('GRN list table at large text', () => {
     expect(figures).toHaveLength(1);
     expect(figures[0].props.numberOfLines).toBe(1);
     // The status is a word under the item, never a figure cut with "…".
-    expect(table().header).toEqual(['Item', 'Bags', 'Kg each', 'Stock']);
-    expect(table().rows[0]).toEqual(['Potato', 'Fully dispatched', '9,999', '50', '0']);
+    expect(table().header).toEqual(['Item', 'Received', 'Stock']);
+    expect(table().rows[0]).toEqual(['Potato', nb('50 kg each'), 'Fully dispatched', '9,999', '0']);
     // WH-518: the line's status tag is hidden from screen readers and spoken in the line row's label.
     expect(within(grid).queryByText('Fully dispatched')).not.toBeOnTheScreen();
     const statusText = within(grid).getByText('Fully dispatched', { includeHiddenElements: true });
@@ -304,15 +312,15 @@ describe('GRN list table: the item column keeps its room', () => {
           // The same layout, worked out here from the sizing functions.
           const layout = { scale, numberWidth: (b: number) => Math.ceil(b * scale) };
           const figure = qty === 9999 ? '9,999' : String(qty);
-          const bagsW = numberColumnWidth(layout, 48, [figure]) + space.xs;
-          // "Kg each" has no floor: its figures or its heading icon.
-          const kgW = Math.max(numberColumnWidth(layout, 0, ['50']), iconSize.lg) + space.xs;
-          const stockW = numberColumnWidth(layout, 52, [figure]) + space.xs;
+          // No floors (WH-680): each number column is its figures or its heading word, whichever is wider.
+          const bagsW = Math.max(numberColumnWidth(layout, 0, [figure]), headingWidth('Received', scale)) + space.xs;
+          const kgW = Math.max(numberColumnWidth(layout, 0, ['50']), headingWidth('Kg each', scale)) + space.xs;
+          const stockW = Math.max(numberColumnWidth(layout, 0, [figure]), headingWidth('Stock', scale)) + space.xs;
           const nested = nestedRowWidth({ width });
           const kgUnder = scale >= 1.5 || crowded(nested, [bagsW, kgW, stockW], 0, scale);
           const bagsUnder = kgUnder && crowded(nested, [bagsW, stockW], 0, scale);
           const stockUnder = bagsUnder && lastColumnAlone(nested, stockW, scale);
-          expect(header).toEqual(['Item', ...(bagsUnder ? [] : ['Bags']), ...(kgUnder ? [] : ['Kg each']), 'Stock']);
+          expect(header).toEqual(['Item', ...(bagsUnder ? [] : ['Received']),...(kgUnder ? [] : ['Kg each']), 'Stock']);
           // Drawn `space.xs` wider than the estimate (included in bagsW etc.), so a figure is never cut.
           expect(widths).toEqual([...(bagsUnder ? [] : [bagsW]), ...(kgUnder ? [] : [kgW]), ...(stockUnder ? [] : [stockW])]);
         });
@@ -323,7 +331,7 @@ describe('GRN list table: the item column keeps its room', () => {
   it('keeps all four columns for ordinary data at font scale 1 on 392 dp', async () => {
     await renderList([row('line-1', 'Potato', 100, 50)]);
     await expand();
-    expect(table().header).toEqual(['Item', 'Bags', 'Kg each', 'Stock']);
+    expect(table().header).toEqual(['Item', 'Received', 'Kg each', 'Stock']);
   });
 
   it('puts the stock on its own line under the item when it would still crowd it (99,99,999 bags at 2.0 on 360 dp)', async () => {
@@ -337,14 +345,19 @@ describe('GRN list table: the item column keeps its room', () => {
     expect(rows).toEqual([['Potato', nb('50 kg each'), nb('99,99,999 bags'), '99,99,999']]);
   });
 
-  it('gives "Kg each" the wider of its figures and its icon, with no 72 dp floor, in Gujarati too (WH-624)', async () => {
-    setLanguage('gu');
+  it.each([
+    ['en', ['Received', 'Kg each', 'Stock'], ['100', '50', '100']],
+    ['gu', ['આવક', 'દરેકના kg', 'સ્ટોક'], ['૧૦૦', '૫૦', '૧૦૦']],
+  ] as const)('gives each number column the wider of its figures and its heading word, with no floor, in %s (WH-680)', async (language, words, figures) => {
+    setLanguage(language);
     await renderList([row('line-1', 'Potato', 100, 50)]);
     await expand();
-    expect(table().header[2]).toBe('દરેકના kg');
+    expect(table().header.slice(1)).toEqual([...words]);
     const layout = { scale: 1, numberWidth: (b: number) => Math.ceil(b) };
-    expect(drawn(392).widths[1]).toBe(Math.max(numberColumnWidth(layout, 0, ['૫૦']), iconSize.lg) + space.xs);
-    expect(drawn(392).widths[1]).toBeLessThan(72);
+    const expected = words.map((word, i) => Math.max(numberColumnWidth(layout, 0, [figures[i]!]), headingWidth(word)) + space.xs);
+    // Exactly figures or word: no floor under it, and the Gujarati "Kg each" word may be wider than the old 72 dp.
+    expect(drawn(392).widths).toEqual(expected);
+    expect(drawn(392).widths[1]).toBe(headingWidth(words[1]) + space.xs);
   });
 });
 
