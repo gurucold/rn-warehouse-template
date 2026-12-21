@@ -47,6 +47,7 @@ import { Button } from '@/components/ui/Button';
 import { useContinueNumberNotice, type ContinueNumberNotice } from '@/features/unsent/formNumberMode';
 import { useDraftLock } from '@/features/unsent/useSyncActivity';
 import { lockedStripText } from '@/features/unsent/draftLockText';
+import { NotAppliedStrip } from '@/features/unsent/NotAppliedStrip';
 import { copyRoute } from '@/features/phone-copy/readRoute';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import type { GRNClashDraftLink } from '@/store/slices/grnFormSlice';
@@ -586,6 +587,9 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
             </InlineValidation>
           </View>
         ) : null}
+
+        {/* The quick changes that could not be put into the draft (Design 14), under the draft's own strip. */}
+        <NotAppliedStrip draftId={openedDraft?.id ?? null} style={styles.noNumberStrip} testID="grn-clash-draft-not-applied" />
 
         {continueText ? (
           <View style={styles.noNumberStrip}>

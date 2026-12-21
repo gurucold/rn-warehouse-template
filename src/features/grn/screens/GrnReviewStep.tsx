@@ -151,6 +151,7 @@ import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSa
 import { offlineNewOn } from '@/features/unsent/offlineNew';
 import { ownDraftLock, removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
 import { draftLockDialogText } from '@/features/unsent/draftLockText';
+import { NotAppliedStrip } from '@/features/unsent/NotAppliedStrip';
 import { getOpenDraftLink } from '@/features/unsent/openDraftLink';
 import { noteSavedGrnNumber } from '@/features/unsent/savedNumbers';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
@@ -244,6 +245,9 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
   const grnInvoiced = useAppSelector(selectGRNInvoiced) && !isCreateMode;
   // WH-180: an imported GRN opens here only to set its rates; the details, photos and items steps stay closed.
   const grnImported = useAppSelector(selectGRNImported) && !isCreateMode;
+  // The clash draft this new GRN form was opened from (WH-693), for its changes not applied (Design 14).
+  const openedClashDraft = useAppSelector((state) => state.grnForm.clashDraft ?? null);
+  const openedDraftId = isCreateMode ? openedClashDraft?.id ?? null : null;
   // WH-161 (§8): editing a new GRN still waiting on this phone replaces the waiting item in place with no server call.
   const editTargetId = typeof id === 'string' ? id : Array.isArray(id) ? (id[0] ?? '') : grnId ?? '';
   const unsentEditState = useUnsentGrnEditState(editTargetId);
@@ -1689,6 +1693,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {/* The quick changes that could not be put into the opened draft (Design 14): seen before anyone saves. */}
+          <NotAppliedStrip draftId={openedDraftId} style={styles.notAppliedStrip} testID="grn-review-not-applied" />
           <ReviewCard onLayout={(e) => { cardY.current = e.nativeEvent.layout.y; }} testID="grn-review-table">
           {/* GRN details */}
           <ReviewSection
@@ -2155,6 +2161,7 @@ const makeStyles = (t: ThemeTokens) => ({
   contentWrapper: { flex: 1 },
   scrollView: { flex: 1 },
   scrollContent: { padding: space.lg, paddingBottom: space.xxl },
+  notAppliedStrip: { marginBottom: space.md },
 
   photosBody: { padding: space.sm },
 

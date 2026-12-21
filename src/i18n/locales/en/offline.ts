@@ -269,6 +269,14 @@ export const offline = {
     lockedStrip: "This GRN was already saved again as GRN {{number}}. It can't be saved twice.",
     lockedNoNumber: "This GRN was already saved again. It can't be saved twice.",
     lockUnknown: "Couldn't check whether this GRN was already saved again. Try again.",
+    notAppliedTitle: {
+      one: '1 change made earlier is not in this draft. Make it here if it is still right.',
+      other: '{{count}} changes made earlier are not in this draft. Make them here if they are still right.',
+    },
+    notAppliedFromTo: '{{item}}: {{field}} {{from}} → {{to}}',
+    notAppliedFromToSpoken: '{{item}}: {{field}} from {{from}} to {{to}}',
+    notAppliedTo: '{{item}}: {{field}} {{to}}',
+    notAppliedNoItem: 'Item not known',
     openFailed: "Couldn't open this draft. Try again.",
     staySignOut: {
       one: '1 draft GRN stays on this phone until {{date}}. You can open it when you sign in again.',

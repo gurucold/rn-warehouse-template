@@ -270,6 +270,14 @@ export const offline: Translation<typeof source> = {
     lockedStrip: 'આ આવક પાવતી {{number}} તરીકે પહેલેથી ફરી સચવાઈ છે. તે બે વાર સાચવી શકાતી નથી.',
     lockedNoNumber: 'આ આવક પાવતી પહેલેથી ફરી સચવાઈ છે. તે બે વાર સાચવી શકાતી નથી.',
     lockUnknown: 'આ આવક પાવતી પહેલેથી ફરી સચવાઈ છે કે નહીં તે તપાસી શકાયું નથી. ફરી પ્રયત્ન કરો.',
+    notAppliedTitle: {
+      one: 'પહેલાં કરેલો ૧ ફેરફાર આ ડ્રાફ્ટમાં નથી. હજુ સાચો હોય તો તે અહીં કરો.',
+      other: 'પહેલાં કરેલા {{count}} ફેરફાર આ ડ્રાફ્ટમાં નથી. હજુ સાચા હોય તો તે અહીં કરો.',
+    },
+    notAppliedFromTo: '{{item}}: {{field}} {{from}} → {{to}}',
+    notAppliedFromToSpoken: '{{item}}: {{field}} {{from}} ને બદલે {{to}}',
+    notAppliedTo: '{{item}}: {{field}} {{to}}',
+    notAppliedNoItem: 'આઇટમની ખબર નથી',
     openFailed: 'આ ડ્રાફ્ટ ખોલી શકાયો નથી. ફરી પ્રયત્ન કરો.',
     staySignOut: {
       one: '૧ ડ્રાફ્ટ આવક પાવતી {{date}} સુધી આ ફોનમાં રહેશે. ફરી લૉગિન કરશો ત્યારે ખોલી શકશો.',

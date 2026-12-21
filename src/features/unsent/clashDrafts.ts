@@ -24,6 +24,7 @@ import { createLogger, loggableError } from '@/utils/logger';
 import { heldCopyReady, heldCopyRows } from '@/features/holding/heldRows';
 import { keptLockOf, readDraftLocks, type DraftLock } from './draftLocks';
 import type { OwnDraftLock } from './draftLockText';
+import type { LotField } from './lotChangeKind';
 import { answerCodeOf } from './refusalAnswer';
 import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
@@ -48,6 +49,23 @@ export interface ClashHolder {
   customerName: string | null;
 }
 
+/**
+ * A quick change of a lot of the GRN that could not be put into one of the draft's lines (WH-693, spec criterion 16; Design 14):
+ * kept with the draft and shown in the opened draft as not applied, never sent on its own, held or dropped. One per lot and
+ * field, in the order first made, with the latest new value.
+ */
+export interface NotAppliedChange {
+  lotId: string;
+  /** The line's item name, when the queued GRN names the line; null when it is not known. */
+  item: string | null;
+  field: LotField;
+  /** The value before the change, when the change says it (`fromKnown`); null is an empty value. */
+  from: string | null;
+  fromKnown: boolean;
+  /** The new value; null is an empty value. */
+  to: string | null;
+}
+
 /** A draft as the lists show it. */
 export interface DraftView {
   id: string;
@@ -69,6 +87,8 @@ export interface DraftView {
    * again or deleted, and its row opens the GRN on its way. Null for a draft that is free.
    */
   lock: DraftLock | null;
+  /** The quick changes that could not be put into the draft (Design 14); [] for none. */
+  notApplied: NotAppliedChange[];
 }
 
 export interface DraftPhoto {
@@ -111,6 +131,8 @@ interface DraftRow {
   recorded_at: number;
   drafted_at: number;
   opened: number;
+  held_lock?: string | null;
+  not_applied?: string | null;
 }
 
 interface DraftPhotoRow {
@@ -142,6 +164,37 @@ const parse = (text: string | null): unknown => {
   }
 };
 
+const isLotField = (value: unknown): value is LotField => value === 'rack' || value === 'package_mark';
+const valueOrNull = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+
+/** The kept not-applied changes of a draft (`drafts.not_applied`); [] when there are none or the text cannot be read. */
+function notAppliedOf(text: string | null | undefined): NotAppliedChange[] {
+  const kept = parse(text ?? null);
+  if (!Array.isArray(kept)) return [];
+  return (kept as unknown[]).flatMap(entry => {
+    if (!isFields(entry) || typeof entry.lotId !== 'string' || !isLotField(entry.field)) return [];
+    return [{ lotId: entry.lotId, item: textOrNull(entry.item), field: entry.field, from: valueOrNull(entry.from), fromKnown: entry.fromKnown === true, to: valueOrNull(entry.to) }];
+  });
+}
+
+/**
+ * Adds `change` to `list` (Design 14): one entry per lot and field, where it was first made, with the first value before it and
+ * the latest new value.
+ */
+function addNotApplied(list: NotAppliedChange[], change: NotAppliedChange): void {
+  const same = list.find(entry => entry.lotId === change.lotId && entry.field === change.field);
+  if (same === undefined) {
+    list.push(change);
+    return;
+  }
+  same.to = change.to;
+  same.item ??= change.item;
+  if (!same.fromKnown && change.fromKnown) {
+    same.from = change.from;
+    same.fromKnown = true;
+  }
+}
+
 function viewOf(row: DraftRow, locks: ReadonlyMap<string, DraftLock>): DraftView {
   return {
     id: row.id,
@@ -156,6 +209,7 @@ function viewOf(row: DraftRow, locks: ReadonlyMap<string, DraftLock>): DraftView
     firstRequestKey: row.first_request_key,
     lastRequestKey: row.last_request_key,
     lock: locks.get(row.first_request_key) ?? null,
+    notApplied: notAppliedOf(row.not_applied),
   };
 }
 
@@ -190,25 +244,29 @@ function originsOf(formRow: string | null): Map<string, string> {
   return origins;
 }
 
-type LotField = 'rack' | 'package_mark';
 const LOT_FIELDS: readonly LotField[] = ['rack', 'package_mark'];
 
 /**
  * Folds the person's quick changes of the refused GRN's lots into the draft (WH-693, spec criterion 16, Product's ruling): the
- * draft shows the GRN as last left, and the change leaves the queue; it is never sent alone or held. A change is folded only
- * when the server cannot have applied it (`saved`, or refused and not held) and when both the queued body and the kept form
- * name its line; any other stays in the queue as before. Gives back the body and form texts to keep and the ids to delete.
+ * draft shows the GRN as last left, and the change leaves the queue; it is never sent alone or held. A change is taken only
+ * when the server cannot have applied it (`saved`, or refused and not held); any other stays in the queue as before. One
+ * whose line both the queued body and the kept form name is put into that line; one that cannot be matched to a line goes
+ * with the draft as not applied (`notApplied`, Design 14). Gives back the body and form texts to keep, the ids to delete and
+ * the changes not applied.
  */
 async function foldLotChanges(
   tx: UnsentDb,
   record: ItemRow,
   bodyText: string,
   formRowText: string | null
-): Promise<{ body: string; formRow: string | null; folded: string[] }> {
+): Promise<{ body: string; formRow: string | null; folded: string[]; notApplied: NotAppliedChange[] }> {
   const body = parse(bodyText);
   if (!isFields(body) || typeof body.localId !== 'string' || !Array.isArray(body.lotLocalIds) || !isFields(body.args) || !Array.isArray(body.args.p_items)) {
-    return { body: bodyText, formRow: formRowText, folded: [] };
+    return { body: bodyText, formRow: formRowText, folded: [], notApplied: [] };
   }
+  const shownLines = isFields(body.show) && Array.isArray(body.show.lines) ? (body.show.lines as unknown[]) : [];
+  const notApplied: NotAppliedChange[] = [];
+  let matched = 0;
   const localId = body.localId;
   const lotIds = body.lotLocalIds as unknown[];
   const lines = body.args.p_items as unknown[];
@@ -226,7 +284,19 @@ async function foldLotChanges(
     const index = lotIds.indexOf(changeBody.lotId);
     const line = index < 0 ? undefined : lines[index];
     const formLine = index < 0 || formLines === null ? undefined : formLines[index];
-    if (!isFields(line) || !isFields(formLine)) continue;
+    if (!isFields(line) || !isFields(formLine)) {
+      // Not matched to a line (Design 14): kept with the draft as not applied, and it leaves the queue with the GRN.
+      const shown = index < 0 ? undefined : shownLines[index];
+      const item = isFields(shown) ? textOrNull(shown.itemName) : null;
+      const lotId = typeof changeBody.lotId === 'string' ? changeBody.lotId : '';
+      for (const field of LOT_FIELDS) {
+        const value = changeBody.changes[field];
+        if (!isFields(value) || !('to' in value)) continue;
+        addNotApplied(notApplied, { lotId, item, field, from: valueOrNull(value.from), fromKnown: 'from' in value, to: valueOrNull(value.to) });
+      }
+      folded.push(change.id);
+      continue;
+    }
     for (const field of LOT_FIELDS) {
       const value = changeBody.changes[field];
       if (!isFields(value) || !('to' in value)) continue;
@@ -234,10 +304,11 @@ async function foldLotChanges(
       line[field] = to;
       formLine[field] = to ?? '';
     }
+    matched += 1;
     folded.push(change.id);
   }
-  if (folded.length === 0 || !isFields(kept) || !isFields(state)) return { body: bodyText, formRow: formRowText, folded };
-  return { body: JSON.stringify(body), formRow: JSON.stringify({ ...kept, state: JSON.stringify(state) }), folded };
+  if (matched === 0 || !isFields(kept) || !isFields(state)) return { body: bodyText, formRow: formRowText, folded, notApplied };
+  return { body: JSON.stringify(body), formRow: JSON.stringify({ ...kept, state: JSON.stringify(state) }), folded, notApplied };
 }
 
 /**
@@ -304,10 +375,13 @@ async function toDraftGuarded(record: ItemRow, answer: Fields): Promise<void> {
       const first = Math.min(firstRefusedAt, older?.first_refused_at ?? firstRefusedAt);
       const number = numberOf(answer, body);
       const fold = await foldLotChanges(tx, current, current.body, current.form_row ?? null);
+      // The changes not applied stay with the draft, also when it is refused again (Design 14): the earlier ones first.
+      const notApplied = notAppliedOf(older?.not_applied);
+      for (const change of fold.notApplied) addNotApplied(notApplied, change);
       await tx.run(
         `INSERT INTO drafts (id, scope, facility, kind, body, form_row, what, customer, number, first_request_key, last_request_key,
-           first_notice_id, notice_id, first_refused_at, refused_at, holder, recorded_at, drafted_at, opened)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+           first_notice_id, notice_id, first_refused_at, refused_at, holder, recorded_at, drafted_at, opened, not_applied)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
         [
           draftId,
           current.scope,
@@ -327,6 +401,7 @@ async function toDraftGuarded(record: ItemRow, answer: Fields): Promise<void> {
           isFields(answer.holder) ? JSON.stringify(answer.holder) : null,
           current.recorded_at,
           Date.now(),
+          notApplied.length === 0 ? null : JSON.stringify(notApplied),
         ]
       );
       for (const photo of kept) {

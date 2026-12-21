@@ -7,7 +7,7 @@
  */
 import { removeDispatchWork, type StepDb } from './legacyDispatchCleanup';
 
-export const UNSENT_SCHEMA_VERSION = 6;
+export const UNSENT_SCHEMA_VERSION = 7;
 
 /**
  * In-place steps after version 1, each run once on a file below its version (never an erase). Version 2 is the one step
@@ -21,14 +21,18 @@ export const UNSENT_SCHEMA_VERSION = 6;
  * server refused because its number was already used, kept for its recorder) and the sync `activity`; neither is unsent work,
  * and nothing but the 14-day clearing, the 240-day pruning and the person's own delete removes a row. It deletes nothing.
  * Version 6 (WH-693, Test's check of `11ded96d3`) adds `drafts.held_lock`: the held id and number of the draft's resend once its
- * item has left the file for the copy, so the draft stays locked while the copy cannot be read. It deletes nothing.
+ * item has left the file for the copy, so the draft stays locked while the copy cannot be read. It deletes nothing. Version 7
+ * (WH-693, spec criterion 16; Design 14) adds `drafts.not_applied`: the person's quick changes of the GRN that could not be put
+ * into one of the draft's lines, kept with the draft and shown as not applied. It deletes nothing.
  */
-/** Version 6: `drafts.held_lock`, added only where it is not there yet, so the step never fails on a file that has it. */
-async function addHeldLock(db: StepDb): Promise<readonly string[]> {
-  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(drafts)', []);
-  if (!columns.some(column => column.name === 'held_lock')) await db.runAsync('ALTER TABLE drafts ADD COLUMN held_lock TEXT', []);
-  return [];
-}
+/** Adds the text column `name` to `drafts` only where it is not there yet, so the step never fails on a file that has it. */
+const addDraftColumn =
+  (name: string) =>
+  async (db: StepDb): Promise<readonly string[]> => {
+    const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(drafts)', []);
+    if (!columns.some(column => column.name === name)) await db.runAsync(`ALTER TABLE drafts ADD COLUMN ${name} TEXT`, []);
+    return [];
+  };
 
 export const SCHEMA_STEPS: readonly { version: number; statements: readonly string[]; work?: (db: StepDb) => Promise<readonly string[]> }[] = [
   {
@@ -108,7 +112,8 @@ export const SCHEMA_STEPS: readonly { version: number; statements: readonly stri
       'CREATE INDEX IF NOT EXISTS activity_scope_at ON activity (scope, at)',
     ],
   },
-  { version: 6, statements: [], work: addHeldLock },
+  { version: 6, statements: [], work: addDraftColumn('held_lock') },
+  { version: 7, statements: [], work: addDraftColumn('not_applied') },
 ];
 
 /** The folder under the app's documents folder that holds the file and, in `photos/`, its photo files. */

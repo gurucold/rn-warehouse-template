@@ -3,7 +3,7 @@
  * 2.4, 2.7): read again on every change of the unsent-work file and of the session. Nothing here is ever logged.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { listOwnDrafts, type DraftView } from './clashDrafts';
+import { listOwnDrafts, type DraftView, type NotAppliedChange } from './clashDrafts';
 import type { DraftLock } from './draftLocks';
 import { listOwnActivity, type ActivityEntry } from './syncActivity';
 import { subscribeUnsent } from './unsentStore';
@@ -56,6 +56,15 @@ export function useDraftLock(id: string | null): DraftLock | null {
   const { drafts } = useOwnDrafts();
   if (id === null) return null;
   return drafts.find(draft => draft.id === id)?.lock ?? null;
+}
+
+const NONE_NOT_APPLIED: readonly NotAppliedChange[] = [];
+
+/** The quick changes that could not be put into the person's draft `id` (Design 14); none for no draft (`id` null) or a gone one. */
+export function useDraftNotApplied(id: string | null): readonly NotAppliedChange[] {
+  const { drafts } = useOwnDrafts();
+  if (id === null) return NONE_NOT_APPLIED;
+  return drafts.find(draft => draft.id === id)?.notApplied ?? NONE_NOT_APPLIED;
 }
 
 /** Entries read at a time; the list asks for the next page as it scrolls. */
