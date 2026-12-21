@@ -267,6 +267,8 @@ export const offline = {
     lockedSending: 'Saved again as GRN {{number}}, waiting to be sent. Cleared on {{date}}.',
     lockedHeld: 'Sent as GRN {{number}} and held for a supervisor. Cleared on {{date}}.',
     lockedStrip: "This GRN was already saved again as GRN {{number}}. It can't be saved twice.",
+    lockedNoNumber: "This GRN was already saved again. It can't be saved twice.",
+    lockUnknown: "Couldn't check whether this GRN was already saved again. Try again.",
     openFailed: "Couldn't open this draft. Try again.",
     staySignOut: {
       one: '1 draft GRN stays on this phone until {{date}}. You can open it when you sign in again.',
@@ -276,17 +278,23 @@ export const offline = {
   /** The Holding list's read-only number clashes (WH-693; product/design/grn-number-offline-clash-draft.md 2.6, 8 Q13). */
   clashes: {
     section: 'Number clashes',
+    pageTitle: 'Number clash',
     rowTitle: 'GRN {{number}} · number used',
     rowFootnote: '{{name}}, {{phone}}, {{time}}',
     tagDraft: 'On their phone',
     tagSent: 'Saved as {{number}}',
     pageText: "This GRN was recorded with no connection and refused at send, because GRN {{number}} already had the number. It is kept as a draft on {{name}}'s phone; nothing here needs a decision.",
+    pageTextNoName:
+      'This GRN was recorded with no connection and refused at send, because GRN {{number}} already had the number. It is kept as a draft on the phone it was recorded on; nothing here needs a decision.',
+    pageTextSaved:
+      'This GRN was recorded with no connection and refused at send, because GRN {{number}} already had the number. It was saved later as GRN {{saved}}; nothing here needs a decision.',
     loadFailed: "Couldn't load the number clashes.",
   },
   /** The person's sync activity (WH-693; product/design/grn-number-offline-clash-draft.md 2.4). */
   activity: {
     section: 'Activity',
     tagSent: 'Sent',
+    tagAccepted: 'Accepted',
     tagNotSaved: 'Not saved',
     tagHeld: 'Held',
     tagDraftSent: 'Draft sent · GRN {{number}}',

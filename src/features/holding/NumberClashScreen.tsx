@@ -2,7 +2,8 @@
  * A number clash, opened from the Holding list (WH-693; product/design/grn-number-offline-clash-draft.md 2.6, 4): a new GRN
  * recorded with no connection and refused at send because its number was used, kept as a draft on the recorder's phone. The
  * facts as a held item's page shows them (Customer, Recorded by, Recorded at, Phone), the sentence that nothing here needs a
- * decision, and "View GRN" for the GRN that has the number. No Accept, Correct or Reject, also not for a screen reader. It needs
+ * decision (always shown, with its own words once the draft was saved: Design 13), "View GRN" for the GRN it was saved as, and
+ * "View GRN" for the GRN that has the number. No Accept, Correct or Reject, also not for a screen reader. It needs
  * the server, as the Holding list does; it reads the list's answer.
  */
 import React from 'react';
@@ -46,8 +47,16 @@ function ClashPage({ clash, styles }: { clash: NumberClash; styles: ReturnType<t
     { key: 'phone', label: tr('offline.holding.facts.phone'), value: clash.phone },
   ].flatMap(fact => (fact.value ? [{ ...fact, value: fact.value }] : []));
   const { grnId, grNo } = clash.holder;
-  // The sentence names the GRN that has the number and the recorder; without either it is not shown with a blank in it.
-  const text = grNo !== null && clash.recordedByName !== null ? tr('offline.clashes.pageText', { number: formatIdentifier(grNo), name: clash.recordedByName }) : null;
+  // Always shown (Design 13 point 2): the refused number is always known. It follows where the GRN is now.
+  const number = formatIdentifier(clash.number);
+  const text =
+    clash.saved !== null
+      ? tr('offline.clashes.pageTextSaved', { number, saved: formatIdentifier(clash.saved.grNo) })
+      : clash.recordedByName !== null
+        ? tr('offline.clashes.pageText', { number, name: clash.recordedByName })
+        : tr('offline.clashes.pageTextNoName', { number });
+  const savedGrnId = clash.saved?.grnId ?? null;
+  const savedGrNo = clash.saved?.grNo ?? null;
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <View style={styles.hero}>
@@ -63,20 +72,21 @@ function ClashPage({ clash, styles }: { clash: NumberClash; styles: ReturnType<t
           ))}
         </View>
       </View>
-      {text !== null || (grnId !== null && grNo !== null) ? (
-        <View style={styles.body}>
-          {text !== null ? (
-            <Text testID="clash-page-text" style={styles.text}>
-              {text}
-            </Text>
-          ) : null}
-          {grnId !== null && grNo !== null ? (
-            <Button type="tertiary" onPress={() => router.push(`/grn-details/${grnId}`)} testID="clash-view-grn">
-              {tr('offline.drafts.viewOther', { number: formatIdentifier(grNo) })}
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
+      <View style={styles.body}>
+        <Text testID="clash-page-text" style={styles.text}>
+          {text}
+        </Text>
+        {savedGrnId !== null && savedGrNo !== null ? (
+          <Button type="tertiary" onPress={() => router.push(`/grn-details/${savedGrnId}`)} testID="clash-view-saved-grn">
+            {tr('offline.drafts.viewOther', { number: formatIdentifier(savedGrNo) })}
+          </Button>
+        ) : null}
+        {grnId !== null && grNo !== null ? (
+          <Button type="tertiary" onPress={() => router.push(`/grn-details/${grnId}`)} testID="clash-view-grn">
+            {tr('offline.drafts.viewOther', { number: formatIdentifier(grNo) })}
+          </Button>
+        ) : null}
+      </View>
     </ScrollView>
   );
 }
@@ -106,7 +116,7 @@ export function NumberClashScreen() {
 
   return (
     <View testID="clash-screen" style={styles.screen}>
-      <Stack.Screen options={{ title: tr('offline.clashes.section'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }} />
+      <Stack.Screen options={{ title: tr('offline.clashes.pageTitle'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }} />
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       {body}
     </View>

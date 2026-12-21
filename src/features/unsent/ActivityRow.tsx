@@ -63,8 +63,8 @@ function tagOf(entry: ActivityEntry): string {
     case 'held':
       return tr('offline.activity.tagHeld');
     case 'accepted':
-      // Today's tag of an accepted held item (Design 10.5): "Accepted · GRN 311"; with no number known, "Sent".
-      return entry.number === null ? tr('offline.activity.tagSent') : tr('offline.holding.acceptedGrn', { number: formatIdentifier(entry.number) });
+      // Today's tag of an accepted held item (Design 10.5): "Accepted · GRN 311"; with no number known, "Accepted" (Design 13 point 4).
+      return entry.number === null ? tr('offline.activity.tagAccepted') : tr('offline.holding.acceptedGrn', { number: formatIdentifier(entry.number) });
     case 'draftSent':
       return entry.number === null ? tr('offline.activity.tagSent') : tr('offline.activity.tagDraftSent', { number: formatIdentifier(entry.number) });
     case 'deleted':

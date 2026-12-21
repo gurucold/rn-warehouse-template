@@ -87,6 +87,7 @@ import {
 import { getNextGRNNumber, checkGrnExists } from '@/features/grn/services/grnFormService';
 import { setOpenDraftLink } from '@/features/unsent/openDraftLink';
 import { ownDraftLock } from '@/features/unsent/clashDrafts';
+import { draftLockDialogText } from '@/features/unsent/draftLockText';
 import { generateTempGRNId } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
 
@@ -864,7 +865,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     if (openDraft !== null && step > currentStep) {
       const lock = await ownDraftLock(openDraft.id);
       if (lock !== null) {
-        showAlert(t('offline.drafts.lockedStrip', { number: formatIdentifier(lock.number) }), undefined, [{ text: t('common.ok') }]);
+        showAlert(draftLockDialogText(lock), undefined, [{ text: t('common.ok') }]);
         return false;
       }
     }

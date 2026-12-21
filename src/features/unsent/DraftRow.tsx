@@ -61,6 +61,8 @@ const makeStyles = (t: ThemeTokens) => ({
 export function draftFootnote(draft: DraftView): { text: string; date: string } {
   const date = formatDate(new Date(draft.clearsAt));
   if (draft.lock !== null) {
+    // Locked with no number known (Design 13 point 5): the strip's sentence, never a blank.
+    if (draft.lock.number === '') return { text: tr('offline.drafts.lockedNoNumber'), date };
     const number = formatIdentifier(draft.lock.number);
     const key = draft.lock.kind === 'held' ? 'offline.drafts.lockedHeld' : 'offline.drafts.lockedSending';
     return { text: tr(key, { number, date }), date };

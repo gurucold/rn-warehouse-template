@@ -23,6 +23,7 @@ import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { heldCopyReady, heldCopyRows } from '@/features/holding/heldRows';
 import { keptLockOf, readDraftLocks, type DraftLock } from './draftLocks';
+import type { OwnDraftLock } from './draftLockText';
 import { answerCodeOf } from './refusalAnswer';
 import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
@@ -428,9 +429,9 @@ export async function ownDraftDetail(id: string): Promise<DraftDetail | null> {
 
 /**
  * The lock of the signed-in person's draft `id` (spec step 15a): what its resend is doing, or null for a free draft or one that
- * is gone. When it cannot be read it counts as locked with no number known, so nothing is saved twice.
+ * is gone. When it cannot be read the answer is `unknown`: nothing is saved then (Design 13 point 5).
  */
-export async function ownDraftLock(id: string): Promise<DraftLock | null> {
+export async function ownDraftLock(id: string): Promise<OwnDraftLock | null> {
   try {
     const scope = await getSessionCacheScope();
     if (!scope) return null;
@@ -440,7 +441,7 @@ export async function ownDraftLock(id: string): Promise<DraftLock | null> {
     return (await readDraftLocks(db, scope)).locks.get(row.first_request_key) ?? null;
   } catch (error) {
     logger.warn('Whether a draft is being sent could not be read', loggableError(error));
-    return { kind: 'sending', number: '', localId: null };
+    return { kind: 'unknown' };
   }
 }
 

@@ -150,6 +150,7 @@ import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
 import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
 import { offlineNewOn } from '@/features/unsent/offlineNew';
 import { ownDraftLock, removeOwnAcceptedDraft } from '@/features/unsent/clashDrafts';
+import { draftLockDialogText } from '@/features/unsent/draftLockText';
 import { getOpenDraftLink } from '@/features/unsent/openDraftLink';
 import { noteSavedGrnNumber } from '@/features/unsent/savedNumbers';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
@@ -944,7 +945,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
         const lock = await ownDraftLock(lockedDraft.id);
         if (formLeft()) return;
         if (lock !== null) {
-          showAlert(tr('offline.drafts.lockedStrip', { number: formatIdentifier(lock.number) }), undefined, [{ text: tr('common.ok') }]);
+          showAlert(draftLockDialogText(lock), undefined, [{ text: tr('common.ok') }]);
           return;
         }
       }

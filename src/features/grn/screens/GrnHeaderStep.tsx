@@ -46,6 +46,7 @@ import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
 import { Button } from '@/components/ui/Button';
 import { useContinueNumberNotice, type ContinueNumberNotice } from '@/features/unsent/formNumberMode';
 import { useDraftLock } from '@/features/unsent/useSyncActivity';
+import { lockedStripText } from '@/features/unsent/draftLockText';
 import { copyRoute } from '@/features/phone-copy/readRoute';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import type { GRNClashDraftLink } from '@/store/slices/grnFormSlice';
@@ -137,7 +138,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   // A draft whose resend was already saved (spec step 15a, Design 11): the locked strip in place of the draft's own, with no
   // "View GRN" or "Use number"; Next does not go on.
   const draftLock = useDraftLock(openedDraft?.id ?? null);
-  const lockedText = draftLock ? tr('offline.drafts.lockedStrip', { number: formatIdentifier(draftLock.number) }) : null;
+  const lockedText = draftLock ? lockedStripText(draftLock) : null;
   const shownDraft = draftLock ? null : openedDraft;
   const draftText = shownDraft ? clashDraftText(shownDraft) : null;
   const [draftNext, setDraftNext] = useState<{ draftId: string; number: string } | null>(null);
