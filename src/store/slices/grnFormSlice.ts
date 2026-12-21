@@ -118,6 +118,17 @@ interface GRNFormSnapshot {
 }
 
 // Form state
+/**
+ * A new GRN form opened from a clash draft (WH-693; product/design/grn-number-offline-clash-draft.md 2.5): which draft, the
+ * first refused request key its save names (`p_replaces_request_key`), the refused number and the GRN that holds it.
+ */
+export interface GRNClashDraftLink {
+  id: string;
+  firstRequestKey: string;
+  number: string;
+  holder: { grnId: string | null; grNo: string | null; date: string | null; customerName: string | null };
+}
+
 export interface GRNFormState {
   // IDs
   grnId: string | null;
@@ -192,6 +203,9 @@ export interface GRNFormState {
 
   // Validation
   validationErrors: Record<string, string>;
+
+  /** Set only on a new GRN opened from a clash draft (WH-693); absent otherwise, so a reset form equals a fresh one. */
+  clashDraft?: GRNClashDraftLink | null;
 
   // #18 Fix: Snapshot for optimistic update rollback
   snapshot: GRNFormSnapshot | null;

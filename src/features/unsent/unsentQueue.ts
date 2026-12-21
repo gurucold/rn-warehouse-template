@@ -7,7 +7,7 @@ import * as Crypto from 'expo-crypto';
 import { businessDate } from '@/features/phone-copy/pgCompat';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { holdingOn } from '@/features/holding/handOver';
-import { getUnsentDb } from './unsentDb';
+import { getUnsentDb, type UnsentDb } from './unsentDb';
 import { allItems, announceUnsentChange, deleteItems, giveBackForm, insertItem, insertItems, itemById, itemsOfScope, photosOf, replaceItemWithPhotos, UNSENT_STATES, type ItemRow, type ItemState } from './unsentRows';
 import { currentPersonName } from './unsentRole';
 import { DEPENDS_ON_REFUSED, sendNow } from './sendEngine';
@@ -104,7 +104,12 @@ export type EnqueueAllInput = Omit<EnqueueInput, 'dependsOn'> & { dependsOn?: nu
  * Saves a record and the items that follow it (its photos) in one step, in input order, and removes the person's unfinished
  * form of `form.kind` in the same step, taking over its photo files (WH-161). A failure writes nothing and leaves the form.
  */
-export async function enqueueAll(inputs: readonly EnqueueAllInput[], form?: { kind: 'grn' }): Promise<{ id: string; requestKey: string }[]> {
+export async function enqueueAll(
+  inputs: readonly EnqueueAllInput[],
+  form?: { kind: 'grn' },
+  /** More work in the same transaction, with the person's scope (WH-693: the clash draft a resend comes from goes with it). */
+  alsoInTx?: (tx: UnsentDb, scope: string) => Promise<void>
+): Promise<{ id: string; requestKey: string }[]> {
   const scope = await ownScope();
   const db = await getUnsentDb();
   const made = inputs.map(input => ({ id: Crypto.randomUUID(), requestKey: `warehouse-${input.kind}-${Crypto.randomUUID()}` }));
@@ -131,7 +136,8 @@ export async function enqueueAll(inputs: readonly EnqueueAllInput[], form?: { ki
         photos: (input.photos ?? []).map(photo => ({ ...photo, clientPhotoId: Crypto.randomUUID() })),
       };
     }),
-    form ? { scope, kind: form.kind } : undefined
+    form ? { scope, kind: form.kind } : undefined,
+    alsoInTx ? tx => alsoInTx(tx, scope) : undefined
   );
   await persistWorkClock(db).catch(() => undefined);
   void sendNow('saved');

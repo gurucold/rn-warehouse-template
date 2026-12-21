@@ -45,6 +45,9 @@ import { InlineValidation } from '@/components/fiori/InlineValidation';
 import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
 import { Button } from '@/components/ui/Button';
 import { useContinueNumberNotice, type ContinueNumberNotice } from '@/features/unsent/formNumberMode';
+import { copyRoute } from '@/features/phone-copy/readRoute';
+import { isCopyOffline } from '@/features/phone-copy/syncEngine';
+import type { GRNClashDraftLink } from '@/store/slices/grnFormSlice';
 // Some component tests mock expo-router without useFocusEffect; fall back to a stable no-op at module load.
 const useScreenFocusEffect: typeof useFocusEffect =
   typeof useFocusEffect === 'function' ? useFocusEffect : () => undefined;
@@ -63,6 +66,17 @@ function continueNoticeText(notice: ContinueNumberNotice): string {
   }
 }
 
+/**
+ * The words of the strip of a form opened from a clash draft (WH-693, Design 2.5 and 8 Q10): which GRN has the number, its
+ * customer and date; the short sentence, whole, when any of them is not known.
+ */
+function clashDraftText(draft: GRNClashDraftLink): string {
+  const { grNo, customerName, date } = draft.holder;
+  if (grNo !== null && customerName !== null && date !== null) {
+    return tr('offline.drafts.openStrip', { number: formatIdentifier(grNo), customer: customerName, date: formatDate(date) });
+  }
+  return tr('offline.drafts.openStripShort', { number: formatIdentifier(draft.number) });
+}
 
 export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   const styles = useThemedStyles(makeStyles);
@@ -84,6 +98,7 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
     updateHeaderFields,
     handleGrNoChange,
     takeOfferedNumber,
+    offerNextNumber,
     navigateToStep,
     resetFormState,
   } = useGRNForm({
@@ -113,6 +128,33 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
   useEffect(() => {
     if (continueText) AccessibilityInfo.announceForAccessibility(continueText);
   }, [continueText]);
+
+  // A form opened from a clash draft (WH-693, Design 2.5, 8 Q10, Q11b): a strip at the top of step 1, read out when it appears,
+  // with "View GRN" (the GRN that has the number, when it can be opened) and "Use number" (the next number, until it is taken).
+  const clashDraft = useAppSelector((state) => state.grnForm.clashDraft ?? null);
+  const shownDraft = isCreateMode ? clashDraft : null;
+  const draftText = shownDraft ? clashDraftText(shownDraft) : null;
+  const [draftNext, setDraftNext] = useState<{ draftId: string; number: string } | null>(null);
+  const draftId = shownDraft?.id ?? null;
+  const draftNumber = shownDraft?.number ?? null;
+  useEffect(() => {
+    if (draftId === null || draftNumber === null) return undefined;
+    let live = true;
+    void offerNextNumber().then((next) => {
+      if (live && next !== null && next !== draftNumber) setDraftNext({ draftId, number: next });
+    });
+    return () => {
+      live = false;
+    };
+  }, [draftId, draftNumber, offerNextNumber]);
+  const nextToUse = shownDraft && draftNext?.draftId === shownDraft.id && header.gr_no === shownDraft.number ? draftNext.number : null;
+  const otherGrnId = shownDraft?.holder.grnId ?? null;
+  const otherGrNo = shownDraft?.holder.grNo ?? null;
+  // The other GRN opens from the phone copy or over the connection (Q10).
+  const canViewOther = otherGrnId !== null && otherGrNo !== null && (!isCopyOffline() || copyRoute('stage1') === 'copy');
+  useEffect(() => {
+    if (draftText) AccessibilityInfo.announceForAccessibility(draftText);
+  }, [draftText]);
 
   // Items still needed for dispatched check
   const items = useAppSelector(selectGRNFormItems);
@@ -498,6 +540,27 @@ export function GrnHeaderStep({ mode }: GrnHeaderStepProps) {
               message={tr('offline.offlineNew.numberNoSettings')}
               testID="grn-number-no-settings"
             />
+          </View>
+        ) : null}
+
+        {draftText ? (
+          <View style={styles.noNumberStrip}>
+            <InlineValidation variant="warning" icon="alert-circle-outline" plainLabel message={draftText} testID="grn-clash-draft-strip">
+              {canViewOther || nextToUse ? (
+                <View style={styles.draftActions}>
+                  {canViewOther && otherGrnId !== null && otherGrNo !== null ? (
+                    <Button type="tertiary" onPress={() => router.push(`/grn-details/${otherGrnId}`)} testID="grn-clash-draft-view-other">
+                      {tr('offline.drafts.viewOther', { number: formatIdentifier(otherGrNo) })}
+                    </Button>
+                  ) : null}
+                  {nextToUse ? (
+                    <Button type="tertiary" onPress={() => takeOfferedNumber(nextToUse)} testID="grn-clash-draft-use-next">
+                      {tr('offline.drafts.useNext', { number: formatIdentifier(nextToUse) })}
+                    </Button>
+                  ) : null}
+                </View>
+              ) : undefined}
+            </InlineValidation>
           </View>
         ) : null}
 
@@ -904,6 +967,9 @@ const makeStyles = (t: ThemeTokens) => ({
   optionalToggleText: { ...typography.callout, color: t.brand.tint },
   noNumberStrip: {
     marginBottom: space.lg,
+  },
+  draftActions: {
+    alignItems: 'flex-start' as const,
   },
   continueActions: {
     flexDirection: 'row' as const,

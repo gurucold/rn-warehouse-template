@@ -28,6 +28,7 @@ import { createLogger, loggableError } from '@/utils/logger';
 import { ActivityRow } from './ActivityRow';
 import { deleteOwnDraft, keepDraftsInTime, type DraftView } from './clashDrafts';
 import { DraftRow } from './DraftRow';
+import { openClashDraft } from './openClashDraft';
 import { endFormDraft } from './formDrafts';
 import type { ActivityEntry } from './syncActivity';
 import { takeDraftsSection, useOwnActivity, useOwnDrafts } from './useSyncActivity';
@@ -125,8 +126,9 @@ function entriesOf(rows: UnsentListRow[], drafts: DraftView[], activity: Activit
   return out;
 }
 
-/** True when a tap on the entry opens something: a sent record (Design 2.4). */
-function activityOpens(entry: ActivityEntry): boolean {
+/** True when a tap on the entry opens something: a sent record, or a "Not saved" entry's draft while it exists (Design 2.4). */
+function activityOpens(entry: ActivityEntry, draftKeys: ReadonlySet<string>): boolean {
+  if (entry.event === 'notSaved') return entry.draftKey !== null && draftKeys.has(entry.draftKey);
   if (entry.event !== 'sent' && entry.event !== 'draftSent') return false;
   const details = entry.details;
   return typeof details === 'object' && details !== null && typeof (details as { grnId?: unknown }).grnId === 'string';
@@ -167,6 +169,7 @@ export function UnsentItemsScreen() {
   const otherPeople = others.length === 0 ? [] : subjects;
   const entries = useMemo(() => entriesOf(rows.filter(row => row.section !== 'sent'), drafts, activity.entries), [rows, drafts, activity.entries]);
   const allLoaded = loaded && draftsLoaded && activity.loaded;
+  const draftKeys = useMemo(() => new Set(drafts.map(draft => draft.firstRequestKey)), [drafts]);
   useEffect(() => {
     if (scrolled.current || !atDrafts || !allLoaded) return;
     const index = entries.findIndex(entry => entry.key === 'header-drafts');
@@ -244,11 +247,22 @@ export function UnsentItemsScreen() {
     await deleteWithRetry(() => deleteOwnDraft(draft.id));
   }, []);
 
+  const openDraft = useCallback(async (draft: DraftView) => {
+    // A draft that cannot be put in the form says so; a gone one has left the list already.
+    if ((await openClashDraft(draft.id)) === 'unopenable') showToast(tr('common.somethingWentWrong'));
+  }, []);
+
   const openActivity = useCallback((entry: ActivityEntry) => {
+    // A "Not saved" entry opens its draft while it exists (Design 2.4).
+    if (entry.event === 'notSaved') {
+      const draft = drafts.find(own => own.firstRequestKey === entry.draftKey);
+      if (draft) void openDraft(draft);
+      return;
+    }
     const details = entry.details;
     const grnId = typeof details === 'object' && details !== null ? (details as { grnId?: unknown }).grnId : undefined;
     if (typeof grnId === 'string' && grnId !== '') router.push(`/grn-details/${grnId}`);
-  }, []);
+  }, [drafts, openDraft]);
 
   const remove = useCallback(async (row: UnsentListRow) => {
     if (row.form !== null) {
@@ -351,6 +365,7 @@ export function UnsentItemsScreen() {
       <FlashList
         ref={listRef}
         data={entries}
+        extraData={draftKeys}
         onEndReached={activity.loadMore}
         onEndReachedThreshold={0.5}
         contentContainerStyle={styles.listContent}
@@ -379,9 +394,9 @@ export function UnsentItemsScreen() {
             case 'row':
               return <UnsentRow row={item.row} divider={item.divider} onOpen={open} onDelete={row => void remove(row)} />;
             case 'draft':
-              return <DraftRow draft={item.draft} divider={item.divider} onDelete={draft => void removeDraft(draft)} />;
+              return <DraftRow draft={item.draft} divider={item.divider} onOpen={draft => void openDraft(draft)} onDelete={draft => void removeDraft(draft)} />;
             case 'activity':
-              return <ActivityRow entry={item.entry} divider={item.divider} onOpen={activityOpens(item.entry) ? openActivity : undefined} />;
+              return <ActivityRow entry={item.entry} divider={item.divider} onOpen={activityOpens(item.entry, draftKeys) ? openActivity : undefined} />;
           }
         }}
       />

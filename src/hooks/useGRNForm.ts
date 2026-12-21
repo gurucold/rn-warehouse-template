@@ -85,6 +85,7 @@ import {
   typedNumberUsed,
 } from '@/features/unsent/formNumberMode';
 import { getNextGRNNumber, checkGrnExists } from '@/features/grn/services/grnFormService';
+import { setOpenDraftLink } from '@/features/unsent/openDraftLink';
 import { generateTempGRNId } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, nextGrnFormSession } from '@/features/grn/utils/grnFormSession';
 
@@ -186,6 +187,8 @@ export interface UseGRNFormReturn {
   handleGrNoChange: (newGrNo: string) => void;
   /** Puts the number the "Continue" strip offers in the box (WH-693, Design 9). */
   takeOfferedNumber: (number: string) => void;
+  /** The next number the form could take, not put in the box (WH-693, an opened clash draft's "Use number"); null when none. */
+  offerNextNumber: () => Promise<string | null>;
 
   // Item actions
   addFormItem: (item: GRNItemData) => void;
@@ -316,14 +319,20 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
   // Whether the number was typed by the person, and the number and date in the box, as the last render saw them.
   const grNoTyped = useAppSelector(selectGRNGrNoTyped);
   const grNoTypedRef = useRef(grNoTyped);
+  // A form opened from a clash draft (WH-693): its refused number is the person's own and is not checked by "Continue".
+  const clashDraft = useAppSelector((state) => state.grnForm.clashDraft ?? null);
+  const clashDraftRef = useRef(clashDraft);
   const boxRef = useRef({ number: header.gr_no, date: header.date });
   useLayoutEffect(() => {
     grNoTypedRef.current = grNoTyped;
+    clashDraftRef.current = clashDraft;
+    // The queued Save reads which draft the new GRN form was opened from (an edit form never has one).
+    if (isCreateMode) setOpenDraftLink(clashDraft === null ? null : { id: clashDraft.id, firstRequestKey: clashDraft.firstRequestKey });
     boxRef.current = { number: header.gr_no, date: header.date };
     // The strip about a continued form's number goes once the box holds another number (WH-693, Design 9 rule 5).
     const notice = getContinueNumberNotice();
     if (notice && notice.shown !== header.gr_no) setContinueNumberNotice(null);
-  }, [grNoTyped, header.gr_no, header.date]);
+  }, [grNoTyped, clashDraft, isCreateMode, header.gr_no, header.date]);
 
   /**
    * The server's first number for the box, with the 8 s rule (WH-454): '' when it offers none (the person types it), null when
@@ -451,6 +460,8 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     const { number, date } = boxRef.current;
     const typed = grNoTypedRef.current;
     numberYear.current = number && date ? calculateFinancialYear(date) : null;
+    // An opened clash draft has its own strip (Design 9 checks): its number is not checked here.
+    if (clashDraftRef.current !== null) return;
     if ((typed && !number) || (mode !== 'online' && mode !== 'typed')) return;
     const stale = () => currentGrnFormSession() !== session || formResumeCount() !== resume || getFormNumberMode('grn') !== mode || boxRef.current.number !== number;
     if (number) {
@@ -581,6 +592,11 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
       return next;
     });
   }, []);
+
+  const offerNextNumber = useCallback(
+    () => offeredNumber(getFormNumberMode('grn') === 'online', boxRef.current.date),
+    [offeredNumber]
+  );
 
   /** The strip's "Use number" (Design 9 case 3): the number offered goes in the box as a suggestion. */
   const takeOfferedNumber = useCallback((number: string) => {
@@ -938,6 +954,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     updateHeaderFields,
     handleGrNoChange,
     takeOfferedNumber,
+    offerNextNumber,
 
     // Item actions
     addFormItem,

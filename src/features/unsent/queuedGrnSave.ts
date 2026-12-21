@@ -11,6 +11,7 @@ import { t, formatIdentifier } from '@/i18n';
 import { getFormNumberMode } from './formNumberMode';
 import { refusalCodeOf } from './newRecordAnswer';
 import { offlineNewOn, saveNewGrn, savesByQueue, type SavePhoto } from './offlineNew';
+import { getOpenDraftLink } from './openDraftLink';
 
 type CreateResult = Awaited<ReturnType<typeof createGRN>>;
 
@@ -43,12 +44,15 @@ export async function runQueuedGrnSave(
   replay: (payload: CreateGRNPayload) => ReturnType<typeof createGRN>
 ): Promise<QueuedGrnOutcome> {
   const numberMode = getFormNumberMode('grn');
-  if (!savesByQueue({ numberMode, ratesNotOnPhone: context.ratesNotOnPhone })) return { kind: 'not-queued' };
+  // A form opened from a clash draft (WH-693) is read from the open form: it always goes by the queue, with the draft's key.
+  const clashDraft = getOpenDraftLink() ?? undefined;
+  if (!savesByQueue({ numberMode, ratesNotOnPhone: context.ratesNotOnPhone, clashDraft })) return { kind: 'not-queued' };
   const typedNumber = request.header.gr_no ?? '';
   const answer = await saveNewGrn(request, {
     numberMode,
     photos: grnPhotosOf(request),
     ratesNotOnPhone: context.ratesNotOnPhone,
+    ...(clashDraft === undefined ? {} : { clashDraft }),
     ...(request.warnDuplicate === undefined ? {} : { warnDuplicate: request.warnDuplicate }),
   });
   switch (answer.path) {

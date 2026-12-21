@@ -133,7 +133,13 @@ async function moveBack(moved: readonly { from: string; to: string }[]): Promise
  * give it back; the form's own photo files that were not taken over are removed after the commit. A failure writes nothing,
  * leaves the form row and puts every moved file back.
  */
-export async function insertItems(db: UnsentDb, items: readonly NewItem[], form?: { scope: string; kind: string }): Promise<void> {
+export async function insertItems(
+  db: UnsentDb,
+  items: readonly NewItem[],
+  form?: { scope: string; kind: string },
+  /** More work in the same transaction (WH-693: the clash draft a resend comes from goes with the save). */
+  alsoInTx?: (tx: UnsentDb) => Promise<void>
+): Promise<void> {
   const moved: { from: string; to: string }[] = [];
   const rowsOf = new Map<string, { uri: string; clientPhotoId: string; role: string; lineRef?: string | undefined }[]>();
   let leftovers: string[] = [];
@@ -209,6 +215,7 @@ export async function insertItems(db: UnsentDb, items: readonly NewItem[], form?
         await tx.run('UPDATE items SET form_row = ? WHERE id = ?', [keptRow, first.id]);
         if (row) await tx.run('DELETE FROM forms WHERE id = ?', [String(row.id)]);
       }
+      if (alsoInTx) await alsoInTx(tx);
     });
   } catch (error) {
     await moveBack(moved);
