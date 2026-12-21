@@ -50,7 +50,10 @@ export interface CheckPresentation {
   detail: string | null;
 }
 
-/** On Android, after "Not on the warehouse Wi-Fi" or "Not reachable": stay on a Wi-Fi without internet (design §8). */
+/**
+ * On Android, after "Not on the warehouse Wi-Fi", and after "Not reachable" only when nothing answered: stay on a Wi-Fi
+ * without internet (design §8 and §10.1). Not after a refusal or another device's answer: the Wi-Fi is not what is wrong.
+ */
 function withAndroidStay(detail: string): string {
   return Platform.OS === 'android' ? `${detail} ${t('settings.connection.androidStayConnected')}` : detail;
 }
@@ -69,13 +72,13 @@ export function checkPresentation(answer: LanCheckAnswer): CheckPresentation {
       return {
         status: 'negative',
         word: t('settings.connection.statusUnreachable'),
-        detail: withAndroidStay(t('settings.connection.detailRefused')),
+        detail: t('settings.connection.detailRefused'),
       };
     case 'wrong-server':
       return {
         status: 'negative',
         word: t('settings.connection.statusUnreachable'),
-        detail: withAndroidStay(t('settings.connection.detailWrongServer')),
+        detail: t('settings.connection.detailWrongServer'),
       };
     case 'other-network':
       return {

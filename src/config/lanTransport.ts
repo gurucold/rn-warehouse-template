@@ -103,6 +103,12 @@ export const PROBE_BACKOFF_MS = 15 * 1000;
  */
 export const LAN_TRY_GRACE_MS = 5000;
 /**
+ * After a slow request (`PUBLIC_HEADERS_TIMEOUT_MS`) asked both addresses and the LAN one answered as this warehouse, the
+ * public `hello` is given this long; the rest of `LAN_TRY_GRACE_MS` is left for sending the read again over the LAN
+ * address (spec step 11d, criterion 17: working over the local address within 5 s).
+ */
+export const SLOW_PUBLIC_WAIT_MS = LAN_TRY_GRACE_MS - PUBLIC_HEADERS_TIMEOUT_MS - 250;
+/**
  * A cold start asks the server before NetInfo has said where the phone is (its first reading takes a moment). A
  * failure of that first request waits this long for the reading before it decides there is no LAN path to try.
  */
@@ -273,10 +279,10 @@ function stopTrying(): void {
 }
 
 function setTrying(next: boolean): void {
-  if (!next) stopTrying();
-  if (trying === next) return;
-  trying = next;
-  publish();
+  const was = trying;
+  if (next) trying = true;
+  else stopTrying();
+  if (was !== next) publish();
 }
 
 /**
@@ -658,6 +664,25 @@ function failOver(from: ConnectionPath, why: FailureReason, keylessOk: boolean):
   return run;
 }
 
+/**
+ * The public `hello`'s verdict when both addresses were asked for a slow request. While the LAN address has not answered
+ * as this warehouse, the public answer is waited for in full. Once it has, the public `hello` gets only
+ * `SLOW_PUBLIC_WAIT_MS` from the start of the probes and counts as not answering after that, so the phone works over the
+ * LAN address within `LAN_TRY_GRACE_MS` of the request (spec step 11d, criterion 17).
+ */
+async function publicWithinBudget(publicAsk: Promise<boolean>, lanAsk: Promise<LanProbeResult>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<false>(resolve => {
+    timer = setTimeout(() => resolve(false), SLOW_PUBLIC_WAIT_MS);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  try {
+    return await Promise.race([publicAsk, lanAsk.then(lan => (lan.ok ? budget : publicAsk))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The public path failed: move to the LAN path when it is usable here, answers and is this warehouse. */
 async function decideFromPublic(
   why: FailureReason,
@@ -692,7 +717,8 @@ async function decideFromPublic(
       ? probeLan({ keyless: !currentKey() }).catch((): LanProbeResult => ({ ok: false, reason: 'unreachable' }))
       : null;
   if (!definitive) {
-    const publicWorks = await probePublic();
+    const publicAsk = probePublic();
+    const publicWorks = askedTogether ? await publicWithinBudget(publicAsk, askedTogether) : await publicAsk;
     // The network or the selected facility changed while the probe was out: its answer is about something else.
     if (generation !== started) return false;
     if (publicWorks) {

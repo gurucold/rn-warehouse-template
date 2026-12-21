@@ -56,6 +56,11 @@ export const DAILY_CHECK_POLL_MS = 15 * 60 * 1000;
 export const DAILY_CHECK_START_DELAY_MS = 20 * 1000;
 /** How often an open app on the public path asks the server's configuration (spec step 7: the new address within 5 minutes). */
 export const CONFIG_REFRESH_MS = 4 * 60 * 1000;
+/**
+ * A refresh this much earlier than `CONFIG_REFRESH_MS` still counts as due: a timer that fires a moment early must not
+ * skip a whole period (which would leave 8 minutes between two asks).
+ */
+export const CONFIG_REFRESH_EARLY_MS = 30 * 1000;
 
 const OUTCOMES: LanCheckOutcome[] = ['reachable', 'unreachable', 'refused', 'wrong-server'];
 const storageKey = (canonical: string) => `lan_check_v1:${canonical}`;
@@ -166,7 +171,7 @@ let lastConfigRefreshAt = 0;
 export async function refreshServerConfigIfDue(now = Date.now()): Promise<boolean> {
   const context = getLanContext();
   if (!context || context.localOnly || getConnectionPath() !== 'public' || AppState.currentState !== 'active') return false;
-  if (lastConfigRefreshAt <= now && now - lastConfigRefreshAt < CONFIG_REFRESH_MS) return false;
+  if (lastConfigRefreshAt <= now && now - lastConfigRefreshAt < CONFIG_REFRESH_MS - CONFIG_REFRESH_EARLY_MS) return false;
   try {
     const state = await NetInfo.fetch();
     if (!state.isConnected || state.isInternetReachable !== true) return false;
