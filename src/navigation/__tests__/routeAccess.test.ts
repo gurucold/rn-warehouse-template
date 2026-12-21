@@ -139,6 +139,8 @@ describe('signed in', () => {
     ['items', 'allow', 'allow', 'home', 'home'],
     ['item-form', 'allow', 'allow', 'home', 'home'],
     ['item-edit/[id]', 'allow', 'allow', 'home', 'home'],
+    // A number clash of the Holding list (WH-693): for the roles the list is for.
+    ['number-clash/[id]', 'allow', 'allow', 'home', 'home'],
     // The own-profile edit is for every role.
     ['user/edit/[userId]', 'allow', 'allow', 'allow', 'allow'],
   ])('%s: admin %s, supervisor %s, staff %s, customer %s', (route, admin, supervisor, staff, customer) => {
