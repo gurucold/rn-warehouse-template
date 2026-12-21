@@ -301,7 +301,8 @@ describe('the spacing of the open card', () => {
     let card = host(`grn-lines-${GRN}`).parent!;
     while (styleOf(card).padding === undefined && styleOf(card).paddingHorizontal === undefined) card = card.parent!;
     expect(styleOf(card).padding).toBe(space.sm);
-    expect(styleOf(host(`grn-lines-${GRN}-heading-stock`).parent!).paddingHorizontal).toBe(space.md);
+    // The heading is a word (WH-680); what holds it is the heading row.
+    expect(styleOf(within(host(`grn-lines-${GRN}`)).getByText('Stock').parent!).paddingHorizontal).toBe(space.md);
     expect(styleOf(mainRow('line-1')).paddingHorizontal).toBe(space.md);
 
     await tapName('Gur Rava');
