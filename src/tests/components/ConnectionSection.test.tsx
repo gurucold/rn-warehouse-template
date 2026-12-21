@@ -8,7 +8,7 @@ import { act, render, screen, userEvent } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setLanguage } from '@/i18n';
 import { ConnectionSection, LAN_ADDRESS_EXAMPLE, checkPresentation } from '@/features/connection/ConnectionSection';
-import { clearOperatorServer, getActiveOperatorServer, saveOperatorServer } from '@/config/operatorServer';
+import { clearOperatorServer, getActiveOperatorServer, recordFoundLanAddress, saveOperatorServer } from '@/config/operatorServer';
 import { noteNetworkState, resetLanTransport, transportFetch } from '@/config/lanTransport';
 import { HOME_WIFI, WIFI_UNKNOWN_SUBNET, onWarehouseWifi } from '@/tests/helpers/lanNetwork';
 import { checkLanNow } from '@/config/lanCheck';
@@ -266,6 +266,20 @@ describe('the address', () => {
     await mount();
     expectShown('Typed by you');
     expectNotShown('Found on this Wi-Fi');
+  });
+
+  it('updates live from From your server to Found on this Wi-Fi when recordFoundLanAddress saves a found address', async () => {
+    await mount();
+    expectShown('From your server');
+    expectNotShown('Found on this Wi-Fi');
+
+    await act(async () => {
+      expect(await recordFoundLanAddress(PUBLIC, facility.instanceId, 'http://192.168.1.25:8080')).toBe(true);
+    });
+
+    expectShown('Found on this Wi-Fi');
+    expectShown('http://192.168.1.25:8080');
+    expectNotShown('From your server');
   });
 
   it('Cancel leaves the address as it was', async () => {

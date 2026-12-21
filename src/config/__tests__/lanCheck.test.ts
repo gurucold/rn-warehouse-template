@@ -189,6 +189,40 @@ describe('checkLanNow', () => {
       await clearOperatorServer();
     }
   });
+
+  it('does not invoke the Wi-Fi search when a non-manual (daily) check fails', async () => {
+    const MOVED = 'http://192.168.1.22:8080';
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      await clearOperatorServer();
+      await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
+      publicUp = false;
+      const requested: string[] = [];
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          requested.push(url);
+          if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+          if (url.startsWith(MOVED)) {
+            return url.endsWith('/get-public-config')
+              ? reply(200, 'lan', { success: true, data: { instanceId: 'instance-0001' } })
+              : reply(200, 'lan');
+          }
+          throw new TypeError('Network request failed');
+        }, MOVED)
+      ) as unknown as typeof fetch;
+
+      const answer = await checkLanNow('daily');
+      expect(answer).toMatchObject({ address: LAN, outcome: 'unreachable', trigger: 'daily' });
+      expect(requested.some(url => url.startsWith(MOVED))).toBe(false);
+      expect(getActiveOperatorServer()?.lan).toBe(LAN);
+      expect(getActiveOperatorServer()?.lanFound).toBeUndefined();
+    } finally {
+      AppState.currentState = originalCurrentState;
+      await clearOperatorServer();
+    }
+  });
 });
 
 describe('checkLanNow on a network that cannot hold the address (review H1, L5)', () => {
