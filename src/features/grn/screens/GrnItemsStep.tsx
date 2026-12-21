@@ -80,6 +80,20 @@ const EMPTY_GRN_ITEM = (): ItemFormData => ({
   errors: {},
 });
 
+/**
+ * A new, empty item for the form. It starts with the rack of the line saved most
+ * recently in this form (`recentId`; a corrected line counts as saved). Without
+ * one still on the list, the last line of the list stands in for it: that is the
+ * case when "Edit GRN" has just opened, and after the recent line was deleted.
+ * The rack of that line is taken as it is: empty if it has none.
+ */
+const freshItem = (lines: readonly ItemFormData[], recentId: string | null): ItemFormData => {
+  const item = EMPTY_GRN_ITEM();
+  const recent = lines.find((line) => line.grn_trl_id === recentId) ?? lines[lines.length - 1];
+  if (recent?.rack) item.rack = recent.rack;
+  return item;
+};
+
 /** The fields the row draws after Item, in its order. Their names are also their error keys. */
 const FIELDS_AFTER_ITEM = ['qty', 'weight', 'rack', 'package_mark'] as const satisfies readonly ItemFormFieldName[];
 
@@ -89,8 +103,8 @@ const photoIds = (item: ItemFormData) => photosOf(item).map((img) => img.id).joi
 /**
  * Whether the item in the form is open: it differs from the item that was put
  * into the form (`baseline`) in its item, quantity, weight, mark, rack (spaces
- * at the ends do not count) or photos. A new, empty form and a saved item that
- * was opened and not changed are not open.
+ * at the ends do not count) or photos. A new form that holds only the rack it
+ * was given, and a saved item that was opened and not changed, are not open.
  */
 const isItemDirty = (item: ItemFormData, baseline: ItemFormData): boolean =>
   item.item_table_id !== baseline.item_table_id ||
@@ -184,6 +198,8 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
   // Map of grn_trl_id -> original stock value for items with dispatches
   const [itemsWithDispatchesOnLoad, setItemsWithDispatchesOnLoad] = useState<Map<string, number>>(new Map());
 
+  // The line saved most recently in this form (a corrected line counts); its rack starts the next new line.
+  const recentLineId = useRef<string | null>(null);
   const hasSyncedFromRedux = useRef(false);
   const formRef = useRef<HorizontalItemFormRef>(null);
   // Where the form's keyboard strip is drawn: on the keyboard's top edge (WH-442).
@@ -325,12 +341,13 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         setSavedItems(syncedItems);
         hasSyncedFromRedux.current = true;
 
-        // A form nobody typed into is made new again. A saved item being
-        // corrected, or a new item with something typed, stays: the stored
-        // lines also change when another item is deleted or a photo is added.
+        // A form nobody typed into is made new again (it takes the first item's
+        // rack). A saved item being corrected, or a new item with something
+        // typed, stays: the stored lines also change when another item is
+        // deleted or a photo is added.
         const now = latest.current;
         if (!now.editingItemId && !isItemDirty(now.currentItem, baseline.current)) {
-          loadForm(EMPTY_GRN_ITEM(), null);
+          loadForm(freshItem(syncedItems, recentLineId.current), null);
         }
       } else if (!isCreateMode) {
         setItemsWithDispatchesOnLoad(new Map());
@@ -349,7 +366,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       }
       zeroItemsHandledRef.current = true;
 
-      const emptied = EMPTY_GRN_ITEM();
+      const emptied = freshItem(savedItems, recentLineId.current);
       setSavedItems([]);
       // As above: what was typed for a new item outlives the deletion of the last saved one.
       const now = latest.current;
@@ -525,7 +542,8 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
         next = [...lines, savedItem];
       }
       setSavedItems(next);
-      loadForm(EMPTY_GRN_ITEM(), null);
+      recentLineId.current = savedItem.grn_trl_id;
+      loadForm(freshItem(next, recentLineId.current), null);
       Vibration.vibrate(10);
 
       // Reset scroll to Item field for next entry
@@ -586,7 +604,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
       }
     }
 
-    loadForm(EMPTY_GRN_ITEM(), null);
+    loadForm(freshItem(next, recentLineId.current), null);
     return next;
   };
 
@@ -712,7 +730,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
     }
 
     // The form is closed before the step is left: coming back never shows an item that was left open.
-    loadForm(EMPTY_GRN_ITEM(), null);
+    loadForm(freshItem(lines, recentLineId.current), null);
     if (exit.to === 'review') {
       proceedToReview(lines);
       return;
@@ -837,7 +855,7 @@ export function GrnItemsStep({ mode, backGuard }: GrnItemsStepProps) {
 
     // The item being corrected was deleted: the form has nothing left to correct.
     if (now.editingItemId === itemId) {
-      loadForm(EMPTY_GRN_ITEM(), null);
+      loadForm(freshItem(updatedItems, recentLineId.current), null);
     }
   }, [dispatch, loadForm, header.customer_name]);
 
