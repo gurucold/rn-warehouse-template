@@ -38,7 +38,7 @@ export const WORDS = {
     messageOne: 'This phone has not been updated for over 2 hours, and 1 item is not sent. Connect and send it, then you can record more.',
     messageThree: 'This phone has not been updated for over 2 hours, and 3 items are not sent. Connect and send them, then you can record more.',
     formKept: 'Your form is kept. Finish it after connecting.',
-    unsentItems: 'Unsent items',
+    unsentItems: 'Sync activity',
     close: 'Close',
   },
   gu: {
@@ -47,7 +47,7 @@ export const WORDS = {
     messageOne: 'આ ફોન ૨ કલાકથી વધુ સમયથી અપડેટ થયો નથી, અને ૧ એન્ટ્રી મોકલવાની બાકી છે. ઇન્ટરનેટ જોડીને મોકલો, પછી વધુ નોંધી શકશો.',
     messageThree: 'આ ફોન ૨ કલાકથી વધુ સમયથી અપડેટ થયો નથી, અને ૩ એન્ટ્રી મોકલવાની બાકી છે. ઇન્ટરનેટ જોડીને મોકલો, પછી વધુ નોંધી શકશો.',
     formKept: 'તમારું ફોર્મ સાચવેલું છે. ઇન્ટરનેટ જોડ્યા પછી પૂરું કરો.',
-    unsentItems: 'મોકલવાની બાકી એન્ટ્રી',
+    unsentItems: 'સિંકની વિગત',
     close: 'બંધ કરો',
   },
 } as const;

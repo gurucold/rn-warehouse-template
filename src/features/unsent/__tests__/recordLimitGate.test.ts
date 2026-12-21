@@ -159,8 +159,8 @@ describe('A4: an item recorded before the limit', () => {
     expect(summary(phone)).toMatchObject({ count: 1, limitReached: true });
     expect(phone.gate.canStartWork()).toEqual({ ok: false, count: 1, unreadable: false });
     expect(phone.dialog.refuseAtLimit()).toBe(true);
-    expect(alerts()[0]).toMatchObject({ title: TITLE, message: MESSAGE_ONE, buttons: ['Unsent items', 'Close'] });
-    alerts()[0].press('Unsent items');
+    expect(alerts()[0]).toMatchObject({ title: TITLE, message: MESSAGE_ONE, buttons: ['Sync activity', 'Close'] });
+    alerts()[0].press('Sync activity');
     expect(routerPush).toHaveBeenCalledWith('/unsent-items');
     expect(barOf(phone, { offline: true }).line2).toEqual({ key: 'unsentLimit', count: 1 });
     expect(server.calls).toHaveLength(0);
@@ -523,7 +523,7 @@ describe('E13: a form open at the limit, Save', () => {
     await advance(31 * MIN);
     expect(phone.dialog.refuseAtLimit({ formOpen: true })).toBe(true);
     expect(formFlushed).toHaveBeenCalledTimes(1);
-    expect(alerts()[0]).toMatchObject({ title: TITLE, message: `${MESSAGE_ONE} ${FORM_KEPT}`, buttons: ['Unsent items', 'Close'] });
+    expect(alerts()[0]).toMatchObject({ title: TITLE, message: `${MESSAGE_ONE} ${FORM_KEPT}`, buttons: ['Sync activity', 'Close'] });
   });
 
   it('E13: nothing unsent: the nothing-unsent message, a space, the form sentence; Close alone (Design D6)', async () => {

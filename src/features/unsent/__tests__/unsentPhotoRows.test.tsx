@@ -109,10 +109,10 @@ beforeEach(async () => {
 afterEach(() => { setLanguage('en'); });
 
 describe('the header', () => {
-  it('shows the title "Unsent items" and a Back button that goes back', async () => {
+  it('shows the title "Sync activity" and a Back button that goes back', async () => {
     await enqueue(GRN);
     await open();
-    expect(screen.getByTestId('stack-header-title')).toHaveTextContent('Unsent items');
+    expect(screen.getByTestId('stack-header-title')).toHaveTextContent('Sync activity');
     await userEvent.setup().press(screen.getByRole('button', { name: 'Back' }));
     expect(router.back).toHaveBeenCalledTimes(1);
   });
