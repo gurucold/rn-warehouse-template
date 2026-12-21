@@ -107,6 +107,12 @@ interface HoldItem {
   refusal?: { code?: string; reason?: string; data?: unknown };
 }
 
+/** The figures of a refused row's kept answer; {} when there are none. */
+function heldFiguresOf(row: ItemRow): Record<string, unknown> {
+  const result = parse(row.result);
+  return isFields(result) ? answerFiguresOf(result.answer) : {};
+}
+
 async function itemOf(row: ItemRow, followsKey: string | null): Promise<HoldItem> {
   const body = parse(row.body);
   const result = parse(row.result);
@@ -239,7 +245,9 @@ async function settle(
         itemKind: row.kind,
         what: row.what,
         customer: row.customer,
-        reason: codeOfRow(row) ?? (row.last_error === DEPENDS_ON_REFUSED ? DEPENDS_ON_REFUSED : null),
+        reason: row.last_error === DEPENDS_ON_REFUSED ? DEPENDS_ON_REFUSED : codeOfRow(row),
+        // The figures of the refusal, for the sentence the Held section gives it (Design 8 Q11a); phone only, never logged.
+        details: { data: heldFiguresOf(row) },
       });
     }
   }

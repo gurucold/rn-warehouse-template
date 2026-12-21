@@ -4,7 +4,7 @@ import type { Translation } from '@/i18n/types';
 
 export const offline: Translation<typeof source> = {
   unsent: {
-    title: 'મોકલવાની બાકી એન્ટ્રી',
+    title: 'સિંકની વિગત',
     lastSent: 'છેલ્લે મોકલ્યું: {{time}}',
     neverSent: 'આ ફોનમાંથી હજુ કંઈ મોકલ્યું નથી',
     sendNow: 'હમણાં મોકલો',
@@ -248,6 +248,37 @@ export const offline: Translation<typeof source> = {
   },
   drafts: {
     useNext: 'નંબર {{number}} વાપરો',
+    section: 'ડ્રાફ્ટ',
+    strip: {
+      one: 'આવક પાવતી {{number}} સચવાઈ નથી: તેનો નંબર પહેલેથી વપરાયેલો હતો. ખોલો.',
+      other: '{{count}} આવક પાવતી સચવાઈ નથી: તેમના નંબર પહેલેથી વપરાયેલા હતા. ખોલો.',
+    },
+    stripOpens: 'સિંકની વિગત ખોલે છે',
+    rowTitle: 'નવી આવક પાવતી {{number}}',
+    rowFootnote: 'નંબર {{customer}} ની આવક પાવતી {{number}} માં વપરાયો છે. {{date}} એ દૂર થશે.',
+    rowFootnoteNoCustomer: 'નંબર બીજી આવક પાવતીમાં વપરાયો છે. {{date}} એ દૂર થશે.',
+    tag: 'ડ્રાફ્ટ',
+    notOpened: 'ખોલ્યું નથી',
+    openStrip: '{{customer}} ની આવક પાવતી {{number}} માં આ નંબર છે. તે {{date}} એ બીજા કોઈએ સાચવી હતી. આ મોકલતા પહેલાં તે તપાસો.',
+    openStripShort: 'નંબર {{number}} બીજી આવક પાવતીમાં વપરાયેલો છે. આ મોકલતા પહેલાં તે તપાસો.',
+    viewOther: 'આવક પાવતી {{number}} જુઓ',
+    deleteTitle: 'ડ્રાફ્ટ આવક પાવતી {{number}} ડિલીટ કરવી છે?',
+    deleteMessage: 'તેમાંનું બધું, ફોટા સાથે, આ ફોનમાંથી ડિલીટ થશે.',
+    staySignOut: {
+      one: '૧ ડ્રાફ્ટ આવક પાવતી {{date}} સુધી આ ફોનમાં રહેશે. ફરી લૉગિન કરશો ત્યારે ખોલી શકશો.',
+      other: '{{count}} ડ્રાફ્ટ આવક પાવતી આ ફોનમાં રહેશે, પહેલી {{date}} સુધી. ફરી લૉગિન કરશો ત્યારે ખોલી શકશો.',
+    },
+  },
+  activity: {
+    section: 'વિગત',
+    tagSent: 'મોકલાઈ ગયું',
+    tagNotSaved: 'સચવાયું નથી',
+    tagHeld: 'રોકેલું',
+    tagDraftSent: 'ડ્રાફ્ટ મોકલ્યો · આવક પાવતી {{number}}',
+    tagDeleted: 'ડિલીટ કરેલ',
+    tagCleared: 'દૂર થયું',
+    notSavedReason: 'નંબર {{number}} બીજી આવક પાવતીમાં પહેલેથી વપરાયેલો હતો.',
+    clearedReason: '૧૪ દિવસ પછી દૂર થયું.',
   },
   barHint: 'મોકલવાની બાકી એન્ટ્રી ખોલે છે',
   unfinishedWillGo: {

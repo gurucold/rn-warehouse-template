@@ -34,7 +34,9 @@ import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { normalizeDigits, t } from '@/i18n';
 import { showAlert } from '@/utils/alert';
 import { getSessionCacheScope } from '@/utils/cacheManager';
+import { listOwnDrafts } from '@/features/unsent/clashDrafts';
 import { countOwnForms, deleteOwnForms } from '@/features/unsent/formDrafts';
+import { formatDate } from '@/utils/formatters';
 import { refuseIfUnsent, refusedSubtitle } from '@/features/unsent/refuseAccountAction';
 import { useUnsentSummary } from '@/features/unsent/unsentStore';
 import { showToast } from '@/utils/toast';
@@ -232,6 +234,8 @@ export function useAccountActions(): {
 
   const [pending, setPending] = useState<AccountActionId | null>(null);
   const [busy, setBusy] = useState(false);
+  // The person's clash drafts stay on the phone through these actions: the confirmation says so (WH-693, Design 2.8).
+  const [draftsNote, setDraftsNote] = useState<string | null>(null);
 
   const signOutAction: AccountAction = {
     id: 'signOut',
@@ -286,7 +290,14 @@ export function useAccountActions(): {
     if (checkingAdmins.current) return;
     // Unsent work: the reason in a dialog, and today's confirmation is not shown (Design 4.3).
     if (refuseIfUnsent(id === 'leaveFacility' ? 'leaveFacility' : id === 'removeFromPhone' ? 'removeFromPhone' : 'signOut')) return;
-    if (actions.some(action => action.id === id)) setPending(id);
+    if (!actions.some(action => action.id === id)) return;
+    // The drafts are read first, so the dialog opens with its whole message; a failed read opens it without the sentence.
+    void listOwnDrafts().then(drafts => {
+      if (!mounted.current) return;
+      const first = Math.min(...drafts.map(draft => draft.clearsAt));
+      setDraftsNote(drafts.length > 0 ? t('offline.drafts.staySignOut', { count: drafts.length, date: formatDate(new Date(first)) }) : null);
+      setPending(id);
+    });
   };
   const close = () => setPending(null);
 
@@ -335,9 +346,11 @@ export function useAccountActions(): {
     };
   };
 
+  const shownText = dialogText(pending);
   const dialog: AccountDialogProps = {
     visible: pending !== null,
-    ...dialogText(pending),
+    ...shownText,
+    message: draftsNote === null ? shownText.message : `${shownText.message} ${draftsNote}`,
     busy,
     onCancel: () => {
       if (!busy) close();

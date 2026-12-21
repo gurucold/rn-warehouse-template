@@ -291,6 +291,17 @@ export function isClashRow(row: ItemRow): boolean {
   return row.kind === 'newGrn' && row.state === 'refused' && (row.held_id ?? null) === null && isClashDraftAnswer(keptAnswerOf(row));
 }
 
+/** The server's id of the GRN an item was made to, from its target (a new GRN's target is its id on this phone: none). */
+function targetGrnOf(row: ItemRow): string | null {
+  if (row.kind === 'newGrn' || row.target_ref === null) return null;
+  try {
+    const target = parse(row.target_ref);
+    return isFields(target) && typeof target.grnId === 'string' && target.grnId !== '' ? target.grnId : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). */
 async function noteSent(row: ItemRow, result: unknown): Promise<void> {
   let body: unknown = null;
@@ -302,7 +313,10 @@ async function noteSent(row: ItemRow, result: unknown): Promise<void> {
   const args = isFields(body) && isFields(body.args) ? body.args : {};
   const replaces = typeof args.p_replaces_request_key === 'string' && args.p_replaces_request_key !== '' ? args.p_replaces_request_key : null;
   const number = isFields(result) && typeof result.gr_no === 'string' ? result.gr_no : null;
+  // The record a tap on the entry opens (Design 2.4): the GRN the server saved, else the one the change was made to.
+  const grnId = isFields(result) && typeof result.grn_id === 'string' && result.grn_id !== '' ? result.grn_id : targetGrnOf(row);
   await recordActivity({
+    ...(grnId === null ? {} : { details: { grnId } }),
     scope: row.scope,
     event: replaces === null ? 'sent' : 'draftSent',
     itemKind: row.kind,

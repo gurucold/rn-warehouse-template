@@ -1,7 +1,7 @@
 /** English text: unsent work, the 2-hour rule, unfinished forms (WH-301; product/design/offline-capture.md 4.4, 4.6, 4.9). */
 export const offline = {
   unsent: {
-    title: 'Unsent items',
+    title: 'Sync activity',
     lastSent: 'Last sent {{time}}',
     neverSent: 'Nothing sent from this phone yet',
     sendNow: 'Send now',
@@ -247,6 +247,38 @@ export const offline = {
   /** A GRN whose number was used by another GRN (WH-693; product/design/grn-number-offline-clash-draft.md 8 and 9). */
   drafts: {
     useNext: 'Use number {{number}}',
+    section: 'Drafts',
+    strip: {
+      one: 'GRN {{number}} was not saved: its number was already used. Open it.',
+      other: '{{count}} GRNs were not saved: their numbers were already used. Open them.',
+    },
+    stripOpens: 'opens Sync activity',
+    rowTitle: 'New GRN {{number}}',
+    rowFootnote: 'Number used by GRN {{number}} of {{customer}}. Cleared on {{date}}.',
+    rowFootnoteNoCustomer: 'Number used by another GRN. Cleared on {{date}}.',
+    tag: 'Draft',
+    notOpened: 'not opened',
+    openStrip: 'GRN {{number}} of {{customer}} has this number. It was saved on {{date}} by someone else. Check it before you send this one.',
+    openStripShort: 'Another GRN already has the number {{number}}. Check it before you send this one.',
+    viewOther: 'View GRN {{number}}',
+    deleteTitle: 'Delete draft GRN {{number}}?',
+    deleteMessage: 'Everything in it, photos included, is deleted from this phone.',
+    staySignOut: {
+      one: '1 draft GRN stays on this phone until {{date}}. You can open it when you sign in again.',
+      other: '{{count}} draft GRNs stay on this phone, the first until {{date}}. You can open them when you sign in again.',
+    },
+  },
+  /** The person's sync activity (WH-693; product/design/grn-number-offline-clash-draft.md 2.4). */
+  activity: {
+    section: 'Activity',
+    tagSent: 'Sent',
+    tagNotSaved: 'Not saved',
+    tagHeld: 'Held',
+    tagDraftSent: 'Draft sent · GRN {{number}}',
+    tagDeleted: 'Deleted',
+    tagCleared: 'Cleared',
+    notSavedReason: 'Number {{number}} was already used by another GRN.',
+    clearedReason: 'Cleared after 14 days.',
   },
   barHint: 'Opens Unsent items',
   unfinishedWillGo: {

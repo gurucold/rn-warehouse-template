@@ -10,6 +10,9 @@ export const settings = {
   profileHint: 'Opens your profile',
   // The profile card with central login: role, a middle dot, the facility's name.
   profileRoleAtFacility: '{{role}} · {{facility}}',
+  // The row right after the profile card (WH-693; grn-number-offline-clash-draft.md 2.7).
+  syncActivity: 'Sync activity',
+  syncActivityDrafts: { one: '1 draft', other: '{{count}} drafts' },
   // The groups of Settings and their pages (WH-431).
   groups: {
     people: 'People and goods',

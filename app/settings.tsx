@@ -1,7 +1,7 @@
 /**
  * Settings screen: a grouped list on background.grouped (style guide §14.12).
  *
- * Top to bottom: the profile card; the group rows (People and goods, Temperature and humidity, Facility set-up,
+ * Top to bottom: the profile card; Sync activity (WH-693, every role that records GRNs offline); the group rows (People and goods, Temperature and humidity, Facility set-up,
  * Preferences, Help and about), each opening its own page at `/settings-group/<id>`; Development (development builds
  * only); the app version. A group with one row for this person shows that row itself; an empty group is not shown.
  * The account actions are on the Profile and account screen (WH-431).
@@ -26,6 +26,8 @@ import { takeRememberedGroup } from '@/features/settings/preferenceSheetMemory';
 import { featureRows, settingsMenu, useWaitingRequests, visibleFeatures } from '@/features/settings/settingsMenu';
 import { roleLabel as roleName } from '@/utils/roleLabel';
 import { useFacilityCapabilities } from '@/hooks/useCapability';
+import { isWarehouseUser } from '@/config/roles';
+import { useOwnDrafts } from '@/features/unsent/useSyncActivity';
 
 const SettingsScreen: React.FC = () => {
   const { userProfile } = useAppSelector(state => state.auth);
@@ -51,6 +53,10 @@ const SettingsScreen: React.FC = () => {
   const waitingText = waitingRequests ? t('settings.features.enrollmentReviewWaiting', { count: waitingRequests }) : undefined;
   const rows = featureRows();
   const menu = settingsMenu(features);
+  // Sync activity: every role that can record a GRN with no connection, never a customer account (Design 2.7).
+  const syncActivityShown = isWarehouseUser(userProfile?.role) && capabilities.sync;
+  const { drafts } = useOwnDrafts();
+  const draftsText = drafts.length > 0 ? t('settings.syncActivityDrafts', { count: drafts.length }) : undefined;
 
   // With central login the card also names the facility the person is in: "Admin · North Cold Store".
   const roleLabel = roleName(userProfile?.role);
@@ -94,6 +100,19 @@ const SettingsScreen: React.FC = () => {
           </View>
           <Icon name="chevron-right" size={iconSize.md} color={tokens.icon.secondary} />
         </Pressable>
+
+        {syncActivityShown ? (
+          <SettingsSection testID="settings-section-sync-activity">
+            <SettingsRow
+              testID="settings-sync-activity"
+              icon="cloud-sync-outline"
+              label={t('settings.syncActivity')}
+              value={draftsText}
+              onPress={() => router.push('/unsent-items')}
+              last
+            />
+          </SettingsSection>
+        ) : null}
 
         {/* The groups: each opens its page; a group of one row is that row */}
         <SettingsSection testID="settings-section-groups">

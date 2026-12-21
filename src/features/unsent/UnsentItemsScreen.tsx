@@ -1,12 +1,13 @@
 /**
- * "Unsent items" (WH-301, Design Part 4.2; contract section 10): the signed-in person's work saved on this phone and not
- * sent yet, what was sent today, when something was last sent, and one button, Send now. Another person's items are never
- * listed. Nothing here calls the server except the send itself.
+ * "Sync activity" (WH-301, Design Part 4.2; contract section 10; WH-693, grn-number-offline-clash-draft.md 2.4): the signed-in
+ * person's work saved on this phone and not sent yet, their clash drafts, what is held, and their activity of the last 240
+ * days, when something was last sent, and one button, Send now. Another person's items are never listed. Nothing here calls
+ * the server except the send itself.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { router, Stack } from 'expo-router';
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { EdgeToEdgeStatusBar } from '@/components/EdgeToEdgeStatusBar';
 import { ListEmptyState } from '@/components/list/ListEmptyState';
 import { Button } from '@/components/ui/Button';
@@ -20,10 +21,16 @@ import { t as tr } from '@/i18n';
 import { space, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { askAlert } from '@/utils/alert';
-import { formatLoadedAt } from '@/utils/formatters';
+import { formatIdentifier } from '@/i18n';
+import { formatLoadedAt, formatSectionDate } from '@/utils/formatters';
 import { showToast } from '@/utils/toast';
 import { createLogger, loggableError } from '@/utils/logger';
+import { ActivityRow } from './ActivityRow';
+import { deleteOwnDraft, keepDraftsInTime, type DraftView } from './clashDrafts';
+import { DraftRow } from './DraftRow';
 import { endFormDraft } from './formDrafts';
+import type { ActivityEntry } from './syncActivity';
+import { takeDraftsSection, useOwnActivity, useOwnDrafts } from './useSyncActivity';
 import { sendNow } from './sendEngine';
 import { InfoStrip } from './UnsentMarkers';
 import { requestContinue } from './useFormDraft';
@@ -60,33 +67,69 @@ async function deleteWithRetry(run: () => Promise<boolean>): Promise<void> {
   }
 }
 
-type Entry = { type: 'header'; key: string; testID: string; title: string; count: number } | { type: 'row'; key: string; row: UnsentListRow; divider: boolean };
+type Entry =
+  | { type: 'header'; key: string; testID: string; title: string; count?: number }
+  | { type: 'day'; key: string; title: string }
+  | { type: 'row'; key: string; row: UnsentListRow; divider: boolean }
+  | { type: 'draft'; key: string; draft: DraftView; divider: boolean }
+  | { type: 'activity'; key: string; entry: ActivityEntry; divider: boolean };
 
 const SECTION_TITLES = {
   unfinished: 'offline.unsent.sectionUnfinished',
   unsent: 'offline.unsent.sectionUnsent',
   held: 'offline.unsent.sectionHeld',
-  sent: 'offline.unsent.sectionSent',
 } as const;
 
 const entryOf = (row: UnsentListRow) => ({ id: row.id, kind: row.kind ?? '', depends_on: row.dependsOn ?? null });
 
-function entriesOf(rows: UnsentListRow[]): Entry[] {
-  const out: Entry[] = [];
-  for (const section of ['unfinished', 'unsent', 'held', 'sent'] as const) {
-    const own = rows.filter(row => row.section === section);
-    if (own.length === 0) continue;
-    out.push({
+function rowSection(rows: UnsentListRow[], section: keyof typeof SECTION_TITLES): Entry[] {
+  const own = rows.filter(row => row.section === section);
+  if (own.length === 0) return [];
+  return [
+    {
       type: 'header',
       key: `header-${section}`,
       testID: `unsent-section-${section}`,
       title: tr(SECTION_TITLES[section]),
       // The same count as the bar and the sign-out gate: a photos item waiting for its record, unsent or held, is not counted on its own.
       count: section === 'unsent' || section === 'held' ? countEntries(own.map(entryOf)) : own.length,
+    },
+    ...own.map((row, index): Entry => ({ type: 'row', key: row.id, row, divider: index < own.length - 1 })),
+  ];
+}
+
+/** The day an entry falls on, as the list's day headings say it: "Today", "Yesterday", or the date. */
+const dayOf = (at: number): string => formatSectionDate(new Date(at).toISOString());
+
+/**
+ * The page's sections in Design 2.4's order, each only when it has rows: Not finished, Not sent yet, Drafts, Held, Activity
+ * (with a heading per day). "Sent today" is not shown: Activity replaces it.
+ */
+function entriesOf(rows: UnsentListRow[], drafts: DraftView[], activity: ActivityEntry[]): Entry[] {
+  const out: Entry[] = [...rowSection(rows, 'unfinished'), ...rowSection(rows, 'unsent')];
+  if (drafts.length > 0) {
+    out.push({ type: 'header', key: 'header-drafts', testID: 'unsent-section-drafts', title: tr('offline.drafts.section'), count: drafts.length });
+    drafts.forEach((draft, index) => out.push({ type: 'draft', key: `draft-${draft.id}`, draft, divider: index < drafts.length - 1 }));
+  }
+  out.push(...rowSection(rows, 'held'));
+  if (activity.length > 0) {
+    out.push({ type: 'header', key: 'header-activity', testID: 'unsent-section-activity', title: tr('offline.activity.section') });
+    activity.forEach((entry, index) => {
+      const day = dayOf(entry.at);
+      const previous = activity[index - 1];
+      if (!previous || dayOf(previous.at) !== day) out.push({ type: 'day', key: `day-${entry.id}`, title: day });
+      const next = activity[index + 1];
+      out.push({ type: 'activity', key: `activity-${entry.id}`, entry, divider: next !== undefined && dayOf(next.at) === day });
     });
-    own.forEach((row, index) => out.push({ type: 'row', key: row.id, row, divider: index < own.length - 1 }));
   }
   return out;
+}
+
+/** True when a tap on the entry opens something: a sent record (Design 2.4). */
+function activityOpens(entry: ActivityEntry): boolean {
+  if (entry.event !== 'sent' && entry.event !== 'draftSent') return false;
+  const details = entry.details;
+  return typeof details === 'object' && details !== null && typeof (details as { grnId?: unknown }).grnId === 'string';
 }
 
 export function UnsentItemsScreen() {
@@ -94,6 +137,16 @@ export function UnsentItemsScreen() {
   const tokens = useTokens();
   const offline = useIsOffline();
   const { loaded, rows, lastSentAt, others } = useUnsentList();
+  const { loaded: draftsLoaded, drafts } = useOwnDrafts();
+  const activity = useOwnActivity();
+  // Opened from the clash strip: the list starts at Drafts (Design 2.3).
+  const [atDrafts] = useState(takeDraftsSection);
+  const listRef = useRef<FlashListRef<Entry>>(null);
+  const scrolled = useRef(false);
+  // Drafts past their 14 days and activity past its 240 go when the page opens, by the server's time as last seen.
+  useEffect(() => {
+    void keepDraftsInTime();
+  }, []);
   const { isAdmin } = usePermissions();
   const [sending, setSending] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -112,7 +165,17 @@ export function UnsentItemsScreen() {
     };
   }, [others]);
   const otherPeople = others.length === 0 ? [] : subjects;
-  const entries = useMemo(() => entriesOf(rows), [rows]);
+  const entries = useMemo(() => entriesOf(rows.filter(row => row.section !== 'sent'), drafts, activity.entries), [rows, drafts, activity.entries]);
+  const allLoaded = loaded && draftsLoaded && activity.loaded;
+  useEffect(() => {
+    if (scrolled.current || !atDrafts || !allLoaded) return;
+    const index = entries.findIndex(entry => entry.key === 'header-drafts');
+    if (index < 0) return;
+    scrolled.current = true;
+    // After the first layout, so the list knows where the row is.
+    const frame = requestAnimationFrame(() => void listRef.current?.scrollToIndex({ index, animated: false }));
+    return () => cancelAnimationFrame(frame);
+  }, [allLoaded, atDrafts, entries]);
   const anyToSend = rows.some(row => row.section === 'unsent');
 
   const send = useCallback(async () => {
@@ -164,6 +227,27 @@ export function UnsentItemsScreen() {
       return;
     }
     if (row.target.grnId !== undefined) router.push(`/grn-details/${row.target.grnId}`);
+  }, []);
+
+  const removeDraft = useCallback(async (draft: DraftView) => {
+    const number = formatIdentifier(draft.number);
+    const answer = await askAlert(
+      tr('offline.drafts.deleteTitle', { number }),
+      tr('offline.drafts.deleteMessage'),
+      [
+        { text: tr('offline.delete.keep'), style: 'cancel', value: 'keep' as const },
+        { text: tr('offline.delete.confirm'), style: 'destructive', value: 'delete' as const },
+      ],
+      'keep' as const
+    );
+    if (answer !== 'delete') return;
+    await deleteWithRetry(() => deleteOwnDraft(draft.id));
+  }, []);
+
+  const openActivity = useCallback((entry: ActivityEntry) => {
+    const details = entry.details;
+    const grnId = typeof details === 'object' && details !== null ? (details as { grnId?: unknown }).grnId : undefined;
+    if (typeof grnId === 'string' && grnId !== '') router.push(`/grn-details/${grnId}`);
   }, []);
 
   const remove = useCallback(async (row: UnsentListRow) => {
@@ -265,13 +349,16 @@ export function UnsentItemsScreen() {
       <Stack.Screen options={{ title: tr('offline.unsent.title'), headerShown: true, headerTitleAlign: 'center', ...headerBackOptions }} />
       <EdgeToEdgeStatusBar barStyle={tokens.statusBarStyle} />
       <FlashList
+        ref={listRef}
         data={entries}
+        onEndReached={activity.loadMore}
+        onEndReachedThreshold={0.5}
         contentContainerStyle={styles.listContent}
         keyExtractor={entry => entry.key}
         getItemType={entry => entry.type}
         ListHeaderComponent={summary}
         ListEmptyComponent={
-          loaded ? (
+          allLoaded ? (
             <View style={styles.emptyFill}>
               <ListEmptyState
                 testID="unsent-empty"
@@ -283,13 +370,20 @@ export function UnsentItemsScreen() {
             </View>
           ) : null
         }
-        renderItem={({ item }) =>
-          item.type === 'header' ? (
-            <SectionHeader testID={item.testID} title={item.title} count={item.count} />
-          ) : (
-            <UnsentRow row={item.row} divider={item.divider} onOpen={open} onDelete={row => void remove(row)} />
-          )
-        }
+        renderItem={({ item }) => {
+          switch (item.type) {
+            case 'header':
+              return <SectionHeader testID={item.testID} title={item.title} count={item.count} />;
+            case 'day':
+              return <SectionHeader testID={`activity-${item.key}`} title={item.title} dayHeading />;
+            case 'row':
+              return <UnsentRow row={item.row} divider={item.divider} onOpen={open} onDelete={row => void remove(row)} />;
+            case 'draft':
+              return <DraftRow draft={item.draft} divider={item.divider} onDelete={draft => void removeDraft(draft)} />;
+            case 'activity':
+              return <ActivityRow entry={item.entry} divider={item.divider} onOpen={activityOpens(item.entry) ? openActivity : undefined} />;
+          }
+        }}
       />
     </View>
   );

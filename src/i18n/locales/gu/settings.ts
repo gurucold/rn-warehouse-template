@@ -12,6 +12,8 @@ export const settings: Translation<typeof source> = {
   title: 'સેટિંગ',
   profileHint: 'તમારી પ્રોફાઇલ ખોલે છે',
   profileRoleAtFacility: '{{role}} · {{facility}}',
+  syncActivity: 'સિંકની વિગત',
+  syncActivityDrafts: { one: '૧ ડ્રાફ્ટ', other: '{{count}} ડ્રાફ્ટ' },
   groups: {
     people: 'લોકો અને માલ',
     setup: 'કોલ્ડ સ્ટોરેજની ગોઠવણ',
