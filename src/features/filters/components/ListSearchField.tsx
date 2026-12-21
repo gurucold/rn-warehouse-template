@@ -104,9 +104,6 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     paddingLeft: space.md,
     borderRadius: radius.button,
-    // A thin line round it: in dark mode the fill alone hardly stands out from the header (WH-679).
-    borderWidth: 1,
-    borderColor: t.border.separator,
     backgroundColor: t.background.base,
   },
   // The input is the node Android measures, so it is a touchTarget tall itself (WH-495).

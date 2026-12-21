@@ -27,14 +27,14 @@ import {
 import { StatusTag } from '@/components/ui/StatusTag';
 import { getDispatchStatus } from '@/utils/dispatchStatus';
 import { otherGoodsOwner } from '@/features/dispatch/utils/lotOwnership';
-import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
+import { HighlightedText } from '@/features/filters/components/HighlightedText';
 import { markerText, UnsentFootnote, useUnsentOverlay } from '@/features/unsent/UnsentMarkers';
 import type { Dispatch } from '@/services/dispatch-service';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { formatIdentifier, t as translate } from '@/i18n';
 import { formatCardDate, formatNumber, formatSpokenDate, formatWeightEach } from '@/utils/formatters';
-import { formatPackages, MIXED_PACKAGING, packNoun, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
-import { fontWeight, iconSize, layout, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import { formatPackages, packNounCapital, sharedPackaging } from '@/utils/packagingWord';
+import { fontWeight, iconSize, layout, space, touchTarget, type ThemeTokens } from '@/theme/tokens';
 
 /** The widths and the stacking of the columns: the same for every dispatch in view, so they line up. */
 export interface DispatchLinesFit {
@@ -140,13 +140,6 @@ const makeStyles = (t: ThemeTokens) => ({
     height: 1,
     backgroundColor: t.border.separator,
   },
-  /** Why a search found the dispatch, when the word is in its vehicle number (WH-679): above its lines. */
-  matched: {
-    ...typography.footnote,
-    color: t.text.secondary,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-  },
   /** The dash and the received number beside a linked GRN number: not part of the link's look. */
   received: {
     color: t.text.secondary,
@@ -175,8 +168,6 @@ interface DispatchItemLinesProps {
   words: string[];
   /** More than one customer in view: the customer's name above the dispatch. */
   showCustomer: boolean;
-  /** Another dispatch comes right before this one (no day heading between them): a gap above the customer's band. */
-  followsDispatch?: boolean;
   /** Sorted by number, so no day headings: the dispatch's date above its lines. */
   showDate: boolean;
   /** The lines flipped by hand; the list owns this, as a recycled list cell must not carry it to another line. */
@@ -193,7 +184,7 @@ interface DispatchItemLinesProps {
  * opens or closes the item's section. Each line is one stop for a screen reader, spoken as the card's open line with the
  * dispatch first, and offers Open dispatch, Open GRN (where the card offers it) and show more or less as actions.
  */
-export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, words, showCustomer, followsDispatch = false, showDate, openLines, allLinesOpen, onToggleLine, onOpen, onViewGRN }) => {
+export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, words, showCustomer, showDate, openLines, allLinesOpen, onToggleLine, onOpen, onViewGRN }) => {
   const styles = useThemedStyles(makeStyles);
   const lineStyles = useThemedStyles(makeItemLineStyles);
   const table = useThemedStyles(makeTableStyles);
@@ -221,12 +212,6 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
           spoken: statusConfig.label,
           under: fit.numberAbove,
         };
-  // A searched word in the vehicle number, which the lines do not show: said above them (WH-679).
-  const vehicle = dispatch.registration?.trim() ? formatIdentifier(dispatch.registration) : null;
-  const matchedVehicle = vehicle !== null && matchesAnyWord(vehicle, words) ? translate('lists.card.matched', { matches: vehicle }) : null;
-  // "Total bags": the packing word the lines share; mixed packing, "Total" alone (WH-679).
-  const packing = sharedPackaging(items.map(item => item.packaging));
-  const totalLabel = packing === undefined || packing === MIXED_PACKAGING ? translate('common.total') : translate('lists.dispatch.totalUnit', { unit: packNoun(packing) });
   const open = () => onOpen(dispatch);
   const numberLink = <ItemLineNumberLink text={number} words={words} label={openLabel} onPress={open} testID={`dispatch-item-lines-open-${dispatchId}`} />;
 
@@ -291,7 +276,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
               lead={index === 0 ? numberLink : null}
               leadWidth={fit.numberWidth + space.xs}
               leadAbove={fit.numberAbove}
-              name={item.item_name ?? ''}
+                  name={item.item_name ?? ''}
               words={words}
               nameWraps={fit.kgUnder}
               nameCut={nameCut}
@@ -372,15 +357,11 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
     <ItemLinesGroup
       customerName={showCustomer ? dispatch.customer_name ?? '' : null}
       status={status}
-      spaceAbove={showCustomer && followsDispatch}
       date={showDate ? { text: formatCardDate(dispatch.disp_date), spoken: formatSpokenDate(dispatch.disp_date), under: fit.numberAbove } : null}
       words={words}
       testID={`dispatch-item-lines-${dispatchId}`}
       customerTestID={`dispatch-item-lines-customer-${dispatchId}`}
     >
-      {matchedVehicle !== null ? (
-        <HighlightedText style={styles.matched} text={matchedVehicle} words={words} testID={`dispatch-item-lines-matched-${dispatchId}`} />
-      ) : null}
       {lines}
       {hasTotal(items) ? <View style={[styles.totalRule, { marginLeft: itemStart }]} /> : null}
       {hasTotal(items) ? (
@@ -391,7 +372,7 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
           accessibilityLabel={[title, translate('common.total'), formatPackages(totalOf(items), sharedPackaging(items.map(item => item.packaging)))].join(', ')}
           testID={`dispatch-item-lines-total-${dispatchId}`}
         >
-          <Text style={table.primary}>{totalLabel}</Text>
+          <Text style={table.secondary}>{translate('common.total')}</Text>
           <Text style={[table.number, lineStyles.strongNumber]}>{formatNumber(totalOf(items))}</Text>
         </View>
       ) : null}

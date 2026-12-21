@@ -48,11 +48,7 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.border.separator,
   },
-  /** Between two documents with bands: the screen's background shows above the second band (WH-679, Dispatches). */
-  spaceAbove: {
-    height: space.sm,
-    backgroundColor: t.background.base,
-  },
+  /** Several customers in view: the document's customer above its lines. */
   /** The customer's name on a band, edge to edge (WH-673, the Dispatches and GRN lists). */
   band: {
     backgroundColor: t.table.groupFill,
@@ -249,13 +245,11 @@ export const ItemLinesGroup: React.FC<{
   customerName: string | null;
   date?: ItemLinesDate | null;
   status?: ItemLinesStatus | null;
-  /** A gap of the screen's background above the band (only with a band). */
-  spaceAbove?: boolean;
   words: string[];
   testID: string;
   customerTestID: string;
   children: React.ReactNode;
-}> = ({ customerName, date = null, status = null, spaceAbove = false, words, testID, customerTestID, children }) => {
+}> = ({ customerName, date = null, status = null, words, testID, customerTestID, children }) => {
   const styles = useThemedStyles(makeItemLineStyles);
   // Part of the stop of the name and date: the tag itself is not a stop of its own then.
   const groupedTag = status ? (
@@ -311,7 +305,6 @@ export const ItemLinesGroup: React.FC<{
   }
   return (
     <View style={styles.group} testID={testID}>
-      {spaceAbove && customerName !== null ? <View style={styles.spaceAbove} testID={`${testID}-space`} /> : null}
       {above}
       {children}
     </View>

@@ -593,7 +593,6 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
           fit={linesFit}
           words={words}
           showCustomer={showCustomerNames}
-          followsDispatch={flattenedData[index - 1]?.type === 'card'}
           showDate={sortedByNumber}
           openLines={openLines}
           allLinesOpen={linesAllOpen}
@@ -620,7 +619,7 @@ const DispatchFlashListOnline: React.FC<DispatchFlashListProps> = ({ customerId 
         showDate={sortedByNumber}
       />
     );
-  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesShown, linesFit, linesAllOpen, showCustomerNames, flattenedData]);
+  }, [handleDispatchPress, canPrint, handlePrint, open, handleCardToggle, openLines, handleToggleLine, words, offlineUpdatedAt, sortedByNumber, showDayCount, linesShown, linesFit, linesAllOpen, showCustomerNames]);
 
   const ListFooter = useMemo(() => {
     if (loadMoreFailed && !isLoadingMore) {

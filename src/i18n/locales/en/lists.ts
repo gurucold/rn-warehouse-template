@@ -76,8 +76,6 @@ export const lists = {
   dispatch: {
     title: 'Dispatches',
     cardTitle: 'Dispatch {{number}}',
-    // Under the quantities of a dispatch's lines, with the packing word they share (WH-679).
-    totalUnit: 'Total {{unit}}',
     statusComplete: 'Complete',
     openHint: 'Opens the dispatch',
     openHintActions: 'Opens the dispatch. Print is in the actions menu.',
