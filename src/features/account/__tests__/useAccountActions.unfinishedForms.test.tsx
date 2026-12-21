@@ -18,10 +18,12 @@ import { env } from '@/tests/phoneCopy/phoneEnv';
 import { files } from '@/tests/phoneCopy/fakeFiles';
 import { rawRows, rawRun, unsentFileNames } from '@/tests/unsent/unsentPhone';
 import { useAccountActions } from '@/features/account/useAccountActions';
+import { deleteFacilityAccount } from '@/store/centralSignOut';
 const { initUnsent } = require('@/features/unsent/unsentStore') as { initUnsent(): Promise<void> }; // not built yet
 import { setLanguage, t } from '@/i18n';
 
 let mockOffline = false;
+let mockCentral = false;
 const mockProfile = { id: 'profile-1', name: 'Asha Fictional', role: 'staff', mobile: '919000000001' };
 const mockDispatch = jest.fn((action: unknown) => ({ unwrap: async () => action }));
 jest.mock('expo-sqlite', () => require('@/tests/phoneCopy/phoneEnv').mockFactories.sqlite(), { virtual: true });
@@ -36,7 +38,7 @@ jest.mock('@/store/hooks', () => ({
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() }, useIsFocused: () => true }));
 jest.mock('@/hooks/useNetworkStatus', () => ({ useIsOffline: () => mockOffline }));
 jest.mock('@/utils/alert', () => ({ showAlert: jest.fn() }));
-jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => false }));
+jest.mock('@/config/envConfig', () => ({ isCentralLoginConfigured: () => mockCentral }));
 jest.mock('@/store/operatorSwitch', () => ({ leaveFacility: jest.fn(async () => 'left') }));
 jest.mock('@/store/centralSignOut', () => ({ deleteFacilityAccount: jest.fn(), signOutEverywhere: jest.fn(), whileLeaving: async (w: () => Promise<unknown>) => w() }));
 jest.mock('@/store/slices/authSlice', () => ({
@@ -119,5 +121,47 @@ describe('what happens to the forms', () => {
     await openWith([{ id: 'f1', scope: SCOPE }]);
     await deleteWith('9000000001');
     expect(await ownForms()).toEqual(['f1']);
+  });
+});
+
+describe('the GRN drafts and sync activity on Delete my account (WH-693)', () => {
+  const keep = async (scope: string, id: string) => {
+    await rawRun(
+      `INSERT INTO drafts (id, scope, facility, kind, body, what, number, first_request_key, last_request_key, first_refused_at, refused_at, recorded_at, drafted_at)
+       VALUES ('${id}', '${scope}', 'instance-a', 'newGrn', '{}', 'New GRN A7', 'A7', '${id}-key', '${id}-key', 1, 1, 1, 1)`
+    );
+    await rawRun(
+      `INSERT INTO activity (id, scope, facility, at, event, item_kind, what) VALUES ('${id}-entry', '${scope}', 'instance-a', 1, 'notSaved', 'newGrn', 'New GRN A7')`
+    );
+  };
+  const left = async () => [(await rawRows<{ id: string }>('drafts')).map(r => r.id), (await rawRows<{ id: string }>('activity')).map(r => r.id)];
+  const prepare = async () => {
+    await openWith([]);
+    await keep(SCOPE, 'd1');
+    await keep(OTHER, 'd9');
+  };
+
+  beforeEach(async () => {
+    if (unsentFileNames().length > 0) { await rawRun('DELETE FROM drafts'); await rawRun('DELETE FROM activity'); }
+  });
+  afterEach(() => { mockCentral = false; });
+
+  it.each([['without central login', false], ['with central login', true]])("erases this person's and leaves another person's, %s", async (_name, central) => {
+    mockCentral = central;
+    jest.mocked(deleteFacilityAccount).mockResolvedValue('left');
+    await prepare();
+
+    await deleteWith('9000000001');
+
+    expect(await left()).toEqual([['d9'], ['d9-entry']]);
+  });
+
+  it('a refusal by the server leaves them', async () => {
+    await prepare();
+    mockDispatch.mockImplementationOnce(() => ({ unwrap: async () => { throw { serverDeleted: false, message: 'Not allowed' }; } }));
+
+    await deleteWith('9000000001');
+
+    expect(await left()).toEqual([['d1', 'd9'], ['d1-entry', 'd9-entry']]);
   });
 });
