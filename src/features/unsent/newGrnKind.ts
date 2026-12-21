@@ -6,6 +6,7 @@
  */
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import type { NewDocRow, OverlayPart } from '@/features/phone-copy/unsentOverlay';
+import { phoneDisplayName } from '@/features/users/phoneDisplayName';
 import type { buildSaveGrnArgs } from '@/features/grn/services/saveGrnArgs';
 import { emptyAnswerAsError, withHttpStatus } from '@/utils/serverText';
 import { outcomeOfAnswer } from './newRecordAnswer';
@@ -14,7 +15,11 @@ import './numberingCache';
 import { registerSendKind, type SendKind, type SendOutcome } from './sendKinds';
 import type { ItemState } from './unsentRows';
 
-export type SaveGrnArgs = ReturnType<typeof buildSaveGrnArgs> & { p_issue_number: boolean; p_recorded_at: string };
+/**
+ * `p_replaces_request_key` (WH-693): set only on a clash draft sent again, the FIRST refused request key of that draft (also after
+ * a second refusal). It is not part of the server's request digest.
+ */
+export type SaveGrnArgs = ReturnType<typeof buildSaveGrnArgs> & { p_issue_number: boolean; p_recorded_at: string; p_replaces_request_key?: string };
 
 export interface NewGrnBody {
   v: 1;
@@ -32,10 +37,23 @@ export function isNewGrnBody(value: unknown): value is NewGrnBody {
   return typeof body.localId === 'string' && Array.isArray(body.lotLocalIds) && typeof body.args === 'object' && body.args !== null && Array.isArray(body.args.p_items);
 }
 
+/** The phone's own name for the server's clash notice, or nothing (iOS, no model). Never throws. */
+async function deviceNameArg(): Promise<{ p_device_name?: string }> {
+  try {
+    const name = await phoneDisplayName();
+    return name === null ? {} : { p_device_name: name };
+  } catch {
+    return {};
+  }
+}
+
 async function sendNewGrn(body: NewGrnBody, requestKey: string): Promise<SendOutcome> {
   if (!isNewGrnBody(body)) return { kind: 'refused', reason: 'newGrn: unreadable body' };
   const client = await getAuthenticatedClient({ quietWrite: true });
-  const answer = await client.rpc('save_grn', { ...body.args, p_idempotency_key: requestKey });
+  // WH-693: this app keeps a GRN refused for its number as a draft (`p_keeps_draft`), so the server refuses it without holding
+  // it and writes its clash notice. Added at send, so a GRN queued by an earlier version carries it too; neither argument is
+  // part of the request digest, so a resend of the same request stays the same request.
+  const answer = await client.rpc('save_grn', { ...body.args, p_keeps_draft: true, ...(await deviceNameArg()), p_idempotency_key: requestKey });
   // An unreadable or empty HTTP 200 and a gateway's 502 / 504 are a LOST answer (the record may be saved), not a transient one.
   const error = answer.error ?? emptyAnswerAsError({ data: answer.data, error: answer.error, status: answer.status });
   return outcomeOfAnswer(answer.data, error ? withHttpStatus(error, answer.status) : null);

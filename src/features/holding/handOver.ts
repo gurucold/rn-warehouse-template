@@ -17,7 +17,8 @@ import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { phoneDisplayName } from '@/features/users/phoneDisplayName';
 import { SAVE_WAIT_MS, saveWaitLeft } from '@/features/unsent/saveWait';
 import { answerFiguresOf, answerCodeOf } from '@/features/unsent/refusalAnswer';
-import { classify, DEPENDS_ON_REFUSED } from '@/features/unsent/sendEngine';
+import { classify, DEPENDS_ON_REFUSED, isClashRow } from '@/features/unsent/sendEngine';
+import { recordActivity } from '@/features/unsent/syncActivity';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { emptyAnswerAsError, withHttpStatus } from '@/utils/serverText';
@@ -230,6 +231,17 @@ async function settle(
     // A photos item is held only when its files are on the server too (contract 3); until then it stays refused, counted as waiting photos.
     await updateItem(row.id, { held_id: entry.id, handover_failed: 0, ...(row.kind === 'photos' ? {} : { state: 'held' }) });
     heldOnServer.add(row.id);
+    // WH-693: the person's Sync activity shows "Held", with the reason the Held section gives it.
+    if (row.kind !== 'photos') {
+      await recordActivity({
+        scope: row.scope,
+        event: 'held',
+        itemKind: row.kind,
+        what: row.what,
+        customer: row.customer,
+        reason: codeOfRow(row) ?? (row.last_error === DEPENDS_ON_REFUSED ? DEPENDS_ON_REFUSED : null),
+      });
+    }
   }
 }
 
@@ -252,8 +264,14 @@ export async function handOverRefused(
     for (const row of rows) {
       if (row.state === 'refused' && (codeOfRow(row) === SERVER_TOO_OLD || (row.depends_on !== null && barred.has(row.depends_on)))) barred.add(row.id);
     }
+    // WH-693: a new GRN refused for its number becomes a clash draft with its photos (the engine does it before each hand-over);
+    // neither ever goes to the holding list, also while its form still waits or the draft could not be made yet.
+    const clash = (row: ItemRow): boolean => {
+      const before = row.depends_on === null ? undefined : byId.get(row.depends_on);
+      return isClashRow(row) || (row.kind === 'photos' && before !== undefined && isClashRow(before));
+    };
     const candidate = (row: ItemRow): boolean =>
-      row.state === 'refused' && (row.held_id ?? null) === null && !barred.has(row.id) && !refusedForGood.has(row.request_key);
+      row.state === 'refused' && (row.held_id ?? null) === null && !barred.has(row.id) && !refusedForGood.has(row.request_key) && !clash(row);
     let deferMs: number | null = null;
     let transient = false;
     for (const group of groupsOf(rows, candidate)) {

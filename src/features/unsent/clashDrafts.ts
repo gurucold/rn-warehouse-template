@@ -15,12 +15,13 @@
  */
 import * as Crypto from 'expo-crypto';
 import { File } from 'expo-file-system';
+import { getSyncSnapshot } from '@/features/phone-copy/syncStore';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { answerCodeOf } from './refusalAnswer';
 import { allServerTimes, facilityOfScope, noteServerTime, serverMs, serverTimeOf } from './serverTime';
 import { fileOfStored, toStored, toStoredOrNull } from './storedPath';
-import { addActivity } from './syncActivity';
+import { addActivity, pruneActivity } from './syncActivity';
 import { draftPhotoDirectory, getUnsentDb, type UnsentDb } from './unsentDb';
 import { announceUnsentChange, removePhotoFile, type ItemRow, type PhotoRow } from './unsentRows';
 
@@ -463,4 +464,15 @@ export async function clearExpiredDrafts(): Promise<number> {
     logger.warn('The drafts could not be cleared', loggableError(error));
     return 0;
   }
+}
+
+/**
+ * The housekeeping of the drafts and the activity (WH-693, build plan "14 days"): keeps the latest sync's server time, then
+ * clears the drafts past their 14 days and the activity entries past their 240. At app start, at the end of each sync run, and
+ * when Sync activity opens (A4). Never throws.
+ */
+export async function keepDraftsInTime(): Promise<void> {
+  await noteSyncServerTime(getSyncSnapshot().asOf);
+  await clearExpiredDrafts();
+  await pruneActivity();
 }

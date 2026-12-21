@@ -19,6 +19,9 @@ import { checkSubmission, isAbortError, isLostAnswer } from '@/utils/lostAnswer'
 import { createLogger, loggableError } from '@/utils/logger';
 import { handOverRefused } from '@/features/holding/handOver';
 import { answerCodeOf } from './refusalAnswer';
+import { isClashDraftAnswer, keepDraftsInTime, toDraft } from './clashDrafts';
+import { SAVE_WAIT_MS, saveWaitLeft } from './saveWait';
+import { recordActivity } from './syncActivity';
 import { getSendKind, type SendContext, type SendKind, type SendOutcome } from './sendKinds';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { getUnsentDb, unsentFileExists } from './unsentDb';
@@ -129,6 +132,32 @@ const writeNoteFor = (signal: AbortSignal) => (): void => {
   if (!signal.aborted) engine.sentAny = true;
 };
 
+/**
+ * Makes a clash draft of each refused new GRN its form no longer waits for (WH-693): one a form waited for and then left (its
+ * wait ended before it read the refusal), or one whose first try at the draft failed. Runs once a pass has sent what it could,
+ * before its last hand-over; the hand-over itself never takes one (`handOverRefused`). A failure holds the item: it waits like
+ * a failed store write, then is tried again.
+ */
+async function settleClashDrafts(pass: Pass): Promise<void> {
+  if (pass.stop) return;
+  for (const row of await itemsOfScope(pass.scope)) {
+    if (pass.signal.aborted) return;
+    const answer = keptAnswerOf(row);
+    if (!isClashRow(row) || !isClashDraftAnswer(answer) || waits(pass, row.id)) continue;
+    const left = formWaitLeft(row);
+    if (left > 0) {
+      deferPass(pass, left);
+      continue;
+    }
+    try {
+      await toDraft(row, answer);
+    } catch (error) {
+      logger.warn('A refused GRN could not be kept as a draft', loggableError(error));
+      holdItem(row.id, pass.signal);
+    }
+  }
+}
+
 /** Hands the refused items to the server's holding list (WH-304); a feature that is off hands over nothing. */
 async function handOver(pass: Pass): Promise<void> {
   if (pass.stop) return;
@@ -187,6 +216,54 @@ function refusalResult(outcome: Extract<SendOutcome, { kind: 'refused' }>): stri
   return JSON.stringify({ ...(code ? { code } : {}), ...(answer !== undefined ? { answer } : {}) });
 }
 
+/**
+ * How long a form may still be waiting for this record's answer (WH-161: its Save wait, or the first 8 s after a form saved it):
+ * a refusal then goes back to that form as today (WH-693, Product Q5), never to a draft.
+ */
+function formWaitLeft(row: ItemRow): number {
+  const byRow = (row.form_row ?? null) !== null ? SAVE_WAIT_MS - (Date.now() - row.recorded_at) : 0;
+  return Math.max(0, byRow, saveWaitLeft(row.id));
+}
+
+const isFields = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The server's whole answer kept with a refused item, or null. */
+function keptAnswerOf(row: ItemRow): unknown {
+  try {
+    const kept = parse(row.result);
+    return isFields(kept) ? kept.answer : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A new GRN refused for its number with the server's `draft: true` (WH-693): it becomes a clash draft, never a held item. */
+export function isClashRow(row: ItemRow): boolean {
+  return row.kind === 'newGrn' && row.state === 'refused' && (row.held_id ?? null) === null && isClashDraftAnswer(keptAnswerOf(row));
+}
+
+/** What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). */
+async function noteSent(row: ItemRow, result: unknown): Promise<void> {
+  let body: unknown = null;
+  try {
+    body = row.kind === 'newGrn' ? parse(row.body) : null;
+  } catch {
+    // An unreadable body was refused before it was sent; the entry is "Sent" with no draft.
+  }
+  const args = isFields(body) && isFields(body.args) ? body.args : {};
+  const replaces = typeof args.p_replaces_request_key === 'string' && args.p_replaces_request_key !== '' ? args.p_replaces_request_key : null;
+  const number = isFields(result) && typeof result.gr_no === 'string' ? result.gr_no : null;
+  await recordActivity({
+    scope: row.scope,
+    event: replaces === null ? 'sent' : 'draftSent',
+    itemKind: row.kind,
+    what: row.what,
+    customer: row.customer,
+    number,
+    draftKey: replaces,
+  });
+}
+
 /** The outcome of one send, written to the item. */
 async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promise<void> {
   switch (outcome.kind) {
@@ -195,8 +272,19 @@ async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promi
       await setLastSentAt(Date.now()).catch(error => logger.warn('The time of the last send was not kept', loggableError(error)));
       await updateItem(row.id, { state: 'sent', result: JSON.stringify(outcome.result ?? null), sent_day: businessDate(Date.now()), last_error: null });
       for (const photo of await photosOf(row.id)) removePhotoFile(photo.file);
+      await noteSent(row, outcome.result);
       return;
     case 'refused':
+      // WH-693: refused for its number and no form waits for it: a clash draft, in one step. A draft that cannot be made now
+      // changes nothing; the item is kept refused below, and the next hand-over makes the draft (never the holding list).
+      if (row.kind === 'newGrn' && isClashDraftAnswer(outcome.answer) && formWaitLeft(row) === 0) {
+        try {
+          await toDraft(row, outcome.answer);
+          return;
+        } catch (error) {
+          logger.warn('A refused GRN could not be kept as a draft yet', loggableError(error));
+        }
+      }
       await updateItem(row.id, { state: 'refused', last_error: outcome.reason, result: refusalResult(outcome) });
       return;
     case 'transient':
@@ -518,6 +606,7 @@ async function onePass(): Promise<boolean | 'session-changed'> {
   await recordLane(pass);
   await pumpPhotos(pass);
   while (pass.tasks.size > 0) await Promise.all([...pass.tasks]);
+  await settleClashDrafts(pass);
   if (!pass.transient && !pass.stop) await handOver(pass);
   const sameSession = engine.abort === sessionAbort && !sessionAbort.signal.aborted;
   if (!sameSession) return 'session-changed';
@@ -602,7 +691,8 @@ export function startSendEngine(): void {
   subscribeCopyOffline(() => {
     if (!isCopyOffline()) void sendNow('reconnect');
   });
-  subscribeSyncRunEnd(() => void sendNow('sync'));
+  // WH-693: the sync's server time may end a draft's 14 days or an activity entry's 240; looked at once the pass has ended.
+  subscribeSyncRunEnd(() => void sendNow('sync').then(keepDraftsInTime));
   onSessionChange(() => {
     clearRetry();
     engine.abort.abort();
