@@ -16,16 +16,18 @@ beforeEach(() => {
   mockActive = one;
 });
 
-it('the floor is migration 127', () => {
-  expect(MIN_BACKEND_MIGRATION).toBe(127);
+// WH-693: the floor rose from 127 to 287, the server that keeps a clashed GRN as a draft.
+it('the floor is migration 287', () => {
+  expect(MIN_BACKEND_MIGRATION).toBe(287);
 });
 
 describe('backendBelowFloor', () => {
-  it('is the migration number of a backend below 127, and null at 127 and above', () => {
-    expect(backendBelowFloor('00000000000126_sessions_and_source_limits')).toBe(126);
+  it('is the migration number of a backend below 287, and null at 287 and above', () => {
+    expect(backendBelowFloor('00000000000286_one_before')).toBe(286);
+    expect(backendBelowFloor('00000000000127_document_numbering')).toBe(127);
     expect(backendBelowFloor('00000000000000_baseline')).toBe(0);
-    expect(backendBelowFloor('00000000000127_document_numbering')).toBeNull();
-    expect(backendBelowFloor('00000000000140_session_devices')).toBeNull();
+    expect(backendBelowFloor('00000000000287_grn_number_clash_notice')).toBeNull();
+    expect(backendBelowFloor('00000000000300_later')).toBeNull();
   });
 
   it('never blocks a backend that does not say', () => {
@@ -38,8 +40,8 @@ describe('backendBelowFloor', () => {
 describe('the screen\'s state', () => {
   it('is set by the active server\'s config when it is below the floor, and cleared by a current one', () => {
     noteBackendRelease(one, { schemaHead: '00000000000120_a' });
-    expect(getBackendTooOld()).toEqual({ migration: 120, minimum: 127 });
-    noteBackendRelease(one, { schemaHead: '00000000000130_b' });
+    expect(getBackendTooOld()).toEqual({ migration: 120, minimum: 287 });
+    noteBackendRelease(one, { schemaHead: '00000000000290_b' });
     expect(getBackendTooOld()).toBeNull();
   });
 

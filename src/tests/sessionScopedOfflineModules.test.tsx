@@ -12,7 +12,8 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import { runSessionScopedClears } from '@/config/sessionScopedRegistry';
 import { openSaveWait, saveWaitLeft } from '@/features/unsent/saveWait';
-import { getFormNumberMode, restoreFormNumberMode, setFormNumberMode, useFormNumberMode } from '@/features/unsent/formNumberMode';
+import { decideFormNumberMode, getFormNumberMode, resumeFormNumberMode, setFormNumberMode, useFormNumberMode } from '@/features/unsent/formNumberMode';
+import * as offlineNew from '@/features/unsent/offlineNew';
 import { saveNewGrn, type NewRecordForm } from '@/features/unsent/offlineNew';
 import { keepPhoto } from '@/features/phone-copy/photoStore';
 import { getUnsentOverlay } from '@/features/phone-copy/unsentOverlay';
@@ -75,15 +76,22 @@ describe('save waits (saveWait)', () => {
 
 describe('the number box mode (formNumberMode)', () => {
   it('a kept or restored mode goes back to online, and a form that shows it is told', async () => {
-    setFormNumberMode('grn', 'typed');
-    restoreFormNumberMode('grn', 'pending');
+    // "Continue" (WH-693) decides the mode again and keeps it against a fresh open: the first person's form is typed.
+    const open = jest.spyOn(offlineNew, 'openNumberMode').mockResolvedValue('typed');
+    setFormNumberMode('grn', 'online');
+    await resumeFormNumberMode('grn');
     const shown = await renderHook(() => useFormNumberMode('grn'));
-    expect(shown.result.current).toBe('pending');
+    expect(shown.result.current).toBe('typed');
 
     await act(async () => { await endSession(); });
 
     expect(getFormNumberMode('grn')).toBe('online');
     expect(shown.result.current).toBe('online');
+    // The next person's form decides for itself: nothing of the continued form holds the mode.
+    open.mockResolvedValue('noSettings');
+    await act(async () => { expect(await decideFormNumberMode('grn')).toBe('noSettings'); });
+    setFormNumberMode('grn', 'online');
+    open.mockRestore();
   });
 });
 
