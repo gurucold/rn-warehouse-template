@@ -7,7 +7,7 @@
 
 import React, { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, makeItemLineStyles, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
+import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesTotal, makeItemLineStyles, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
 import { crowded, makeTableStyles, nb, numberColumnWidth, rowWidth, type TableLayout } from '@/components/common/DetailTable';
@@ -118,23 +118,11 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     justifyContent: 'center' as const,
   },
-  // The grey strip: "Total" and the number at the end of the row, so the number is under the quantities. At large text "Total" takes a
-  // line of its own before the number is cut.
-  total: {
-    flexDirection: 'row' as const,
+  // On the shared grey strip (ItemLinesTotal): "Total" and the number at the end of the row, so the number is under the
+  // quantities. At large text "Total" takes a line of its own before the number is cut.
+  totalEnd: {
     flexWrap: 'wrap' as const,
     justifyContent: 'flex-end' as const,
-    alignItems: 'baseline' as const,
-    columnGap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    backgroundColor: t.table.insetFill,
-  },
-  /** The total's number: a size above the lines' figures, tabular, on the strip (WH-679). */
-  totalNumber: {
-    ...typography.headline,
-    color: t.text.primary,
-    fontVariant: ['tabular-nums' as const],
   },
   /** A thin line between the items of one dispatch, from the start of the item column to the screen's edge. */
   itemDivider: {
@@ -385,15 +373,14 @@ export const DispatchItemLines = memo<DispatchItemLinesProps>(({ dispatch, fit, 
       {lines}
       {hasTotal(items) ? (
         // One stop for a screen reader, with the dispatch it belongs to. No control: a tap does nothing.
-        <View
-          style={styles.total}
-          accessible
+        <ItemLinesTotal
+          style={styles.totalEnd}
           accessibilityLabel={[title, translate('common.total'), formatPackages(totalOf(items), sharedPackaging(items.map(item => item.packaging)))].join(', ')}
           testID={`dispatch-item-lines-total-${dispatchId}`}
         >
           <Text style={table.primary}>{totalLabel}</Text>
-          <Text style={styles.totalNumber}>{formatNumber(totalOf(items))}</Text>
-        </View>
+          <Text style={lineStyles.totalNumber}>{formatNumber(totalOf(items))}</Text>
+        </ItemLinesTotal>
       ) : null}
       <UnsentFootnote saidByRow marker={unsentMarker} testID={`dispatch-item-lines-unsent-${dispatchId}`} />
     </ItemLinesGroup>

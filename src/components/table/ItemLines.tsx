@@ -7,6 +7,7 @@
  *   the date where the list gives one), a divider after
  * - `ItemLineNumberLink`: the document's number, a link the height of the line
  * - `ItemLine`: one line, one stop for a screen reader; a tap opens or closes the item's details
+ * - `ItemLinesTotal`: the grey strip of a document's total under its items
  * - `ItemLinesSkeleton`: first load, placeholder lines as tall as a line
  * - `useCutNames`: which names their one line cuts, as `ItemLine` measures them
  *
@@ -16,7 +17,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { HighlightedText } from '@/features/filters/components/HighlightedText';
 import { BOXED_SIDE, makeTableStyles, TABLE_OUTLINE } from '@/components/common/DetailTable';
@@ -178,6 +179,21 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
   skeleton: {
     marginTop: space.sm,
     backgroundColor: t.surface.card,
+  },
+  /** The total under a document's items: a grey strip from edge to edge, label and figures on one baseline (WH-679, WH-695). */
+  total: {
+    flexDirection: 'row' as const,
+    alignItems: 'baseline' as const,
+    columnGap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    backgroundColor: t.table.insetFill,
+  },
+  /** A total's figure: a size above the lines' figures, tabular, on the strip. */
+  totalNumber: {
+    ...typography.headline,
+    color: t.text.primary,
+    fontVariant: ['tabular-nums' as const],
   },
 });
 
@@ -480,6 +496,25 @@ export const ItemLine: React.FC<ItemLineProps> = ({
         {columns}
       </Pressable>
       {open && renderDetails ? renderDetails() : null}
+    </View>
+  );
+};
+
+/**
+ * The total under a document's items (WH-679, WH-695): the grey strip, one stop for a screen reader that says
+ * `accessibilityLabel`. No control: a tap does nothing. The list lays out the label and figures inside it; `style` adds
+ * to the strip's row.
+ */
+export const ItemLinesTotal: React.FC<{ accessibilityLabel: string; style?: StyleProp<ViewStyle>; children: React.ReactNode; testID: string }> = ({
+  accessibilityLabel,
+  style,
+  children,
+  testID,
+}) => {
+  const styles = useThemedStyles(makeItemLineStyles);
+  return (
+    <View style={[styles.total, style]} accessible accessibilityLabel={accessibilityLabel} testID={testID}>
+      {children}
     </View>
   );
 };

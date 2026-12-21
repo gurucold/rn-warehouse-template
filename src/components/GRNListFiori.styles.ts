@@ -369,6 +369,10 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
     fontVariant: ['tabular-nums' as const],
     textAlign: 'right' as const,
   },
+  /** A figure of the total under the lines, under its column, its right edge in line with the figures above (WH-695). */
+  lineTotalNumber: {
+    textAlign: 'right' as const,
+  },
   itemLineStockUnder: {
     alignItems: 'flex-start' as const,
     marginTop: space.xxs,

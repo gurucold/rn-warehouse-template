@@ -66,7 +66,7 @@ import { DataTable } from '@/components/table/DataTable';
 import { ItemNameCell } from '@/components/table/ItemNameCell';
 import { hasDetails, isDetailsOpen, LineDetails } from '@/components/table/LineDetails';
 import { LineViewButton } from '@/components/table/LineViewButton';
-import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesSkeleton, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
+import { ItemLine, ItemLineNumberLink, ItemLinesGroup, ItemLinesHeading, ItemLinesSkeleton, ItemLinesTotal, makeItemLineStyles, useCutNames, type ItemLinesHeadingColumn } from '@/components/table/ItemLines';
 import { useCutNameMatch } from '@/components/table/useCutNameMatch';
 import {
   crowded,
@@ -106,7 +106,7 @@ import { HighlightedText, matchesAnyWord, searchWords } from '@/features/filters
 import { makeGRNListStyles, type GRNListStyles } from './GRNListFiori.styles';
 
 // Shared formatters
-import { formatPackages, sharedPackaging } from '@/utils/packagingWord';
+import { formatPackages, MIXED_PACKAGING, packNoun, sharedPackaging } from '@/utils/packagingWord';
 import { formatSectionDate, formatNumber, formatCount, formatCardDate, formatWeight, formatSpokenDate, formatLoadedAt, formatWeightEach, shownWeight } from '@/utils/formatters';
 
 import { t as translate, formatIdentifier, localizeDigits } from '@/i18n';
@@ -780,18 +780,29 @@ interface ItemLinesFit {
 const grnNumberText = (grNo: string) => (grNo.trim() ? formatIdentifier(grNo) : '—');
 
 /**
+ * A GRN that shows two or more lines, all of its items, has a total of them under the lines (WH-695). Under a filter or
+ * search that hides some of its items it has none: it would read as the whole GRN's.
+ */
+const hasLinesTotal = (group: GRNGroupData, linesHidden: boolean) => !linesHidden && group.items.length > 1;
+const receivedTotalOf = (group: GRNGroupData) => group.items.reduce((sum, item) => sum + (item.qty || 0), 0);
+const stockTotalOf = (group: GRNGroupData) => group.items.reduce((sum, item) => sum + (item.stock || 0), 0);
+
+/**
  * The columns of the one-line view, GRN | Item | Received | Kg each | Stock, sized as the open card's table sizes its
  * own, over every GRN in view. When they would crowd the item (or from font scale 1.5) Kg each goes under it first,
- * then Received, then Stock, as on the card.
+ * then Received, then Stock, as on the card. The GRNs' totals are measured too, at their own size, so neither is cut.
  */
-function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[]): ItemLinesFit {
+function itemLinesFit(screen: TableLayout, groups: readonly GRNGroupData[], linesHidden: boolean): ItemLinesFit {
   const items = groups.flatMap(group => group.items);
+  const totalled = groups.filter(group => hasLinesTotal(group, linesHidden));
+  // A total is `headline`, semibold: measured as a strong value at that size.
+  const totalWidth = (totals: number[]) => numberColumnWidth(screen, 0, [], totals.map(total => formatNumber(total)), typography.headline.fontSize);
   const grnAbove = screen.stacked;
   const grnWidth = Math.max(numberColumnWidth(screen, 0, [], groups.map(group => grnNumberText(group.grNo))), iconSize.lg);
-  const bagsWidth = numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0)));
+  const bagsWidth = Math.max(numberColumnWidth(screen, BAGS_WIDTH, items.map(item => formatNumber(item.qty || 0))), totalWidth(totalled.map(receivedTotalOf)));
   const kgWidth = Math.max(numberColumnWidth(screen, 0, items.map(kgText)), iconSize.lg);
   // The stock is semibold, so it is measured as a strong value.
-  const stockWidth = Math.max(numberColumnWidth(screen, 0, [], items.map(item => formatNumber(item.stock || 0))), iconSize.lg);
+  const stockWidth = Math.max(numberColumnWidth(screen, 0, [], items.map(item => formatNumber(item.stock || 0))), totalWidth(totalled.map(stockTotalOf)), iconSize.lg);
   // What stacks is decided as for a table inside the cards' margins: the width the lines gain at the edges is the item's.
   const row = rowWidth(screen);
   const lead = grnAbove ? [] : [grnWidth + space.xs];
@@ -852,6 +863,8 @@ interface GRNItemLinesProps {
   allLinesOpen: boolean;
   onToggleLine: (lineKey: string) => void;
   onOpen: (group: GRNGroupData) => void;
+  /** A filter or search hides some of the GRNs' items: no total under them. */
+  linesHidden: boolean;
   styles: GRNListStyles;
 }
 
@@ -860,8 +873,10 @@ interface GRNItemLinesProps {
  * line opens or closes the item's details (the open card's, with the button to the item's dispatches). Each line is
  * one stop for a screen reader, with its GRN number, and offers Open GRN and View dispatches as actions.
  */
-const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, showDate, openLines, allLinesOpen, onToggleLine, onOpen, styles }) => {
+const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer, showDate, openLines, allLinesOpen, onToggleLine, onOpen, linesHidden, styles }) => {
+  const t = useTokens();
   const table = useThemedStyles(makeTableStyles);
+  const lineStyles = useThemedStyles(makeItemLineStyles);
   // A GRN not sent yet has no dispatches to open: its lines have no button.
   const newDocument = useNewDocumentActions('grn', group.grnId);
   const linkGrnId = newDocument.isNew ? undefined : group.grnId;
@@ -879,6 +894,46 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
   const detailsIndent = fit.grnAbove ? 0 : fit.grnWidth + space.xs + space.sm;
 
   const grnLink = <ItemLineNumberLink text={number} words={words} label={openLabel} onPress={() => onOpen(group)} testID={`grn-item-lines-open-${group.grnId}`} />;
+
+  // The total under the lines (WH-695): received and stock under their columns, the stock in its level's colour.
+  const receivedTotal = receivedTotalOf(group);
+  const stockTotal = stockTotalOf(group);
+  const stockTotalColor = { color: t.status[getStockValueLevel(stockTotal, receivedTotal)].text };
+  // "Total bags": the packing word the lines share; mixed packing, "Total" alone, as on Dispatches.
+  const packing = sharedPackaging(group.items.map(item => item.packaging));
+  const totalLabel = packing === undefined || packing === MIXED_PACKAGING ? translate('common.total') : translate('lists.dispatch.totalUnit', { unit: packNoun(packing) });
+  const total = hasLinesTotal(group, linesHidden) ? (
+    // One stop for a screen reader after the items, in the words the lines use. No control: a tap does nothing.
+    <ItemLinesTotal
+      accessibilityLabel={[
+        title,
+        translate('common.total'),
+        translate('grn.stock.receivedCount', { quantity: formatPackages(receivedTotal, packing) }),
+        translate('lists.grn.itemStock', { stock: formatNumber(stockTotal), status: stockStatusFor(stockTotal, receivedTotal).label }),
+      ].join(', ')}
+      testID={`grn-item-lines-total-${group.grnId}`}
+    >
+      {fit.grnAbove ? null : <View style={{ width: fit.grnWidth + space.xs }} />}
+      {/* The label starts where the item names start; what goes under the item on the lines goes under it here. */}
+      <View style={lineStyles.grow}>
+        <Text style={table.primary}>{totalLabel}</Text>
+        {fit.bagsUnder ? <Text style={[lineStyles.totalNumber, styles.lineReceivedUnder]} numberOfLines={1}>{nb(formatPackages(receivedTotal, packing))}</Text> : null}
+        {fit.stockUnder ? (
+          <View style={styles.itemLineStockUnder}>
+            <Text style={[lineStyles.totalNumber, stockTotalColor]} numberOfLines={1}>{formatNumber(stockTotal)}</Text>
+          </View>
+        ) : null}
+      </View>
+      {fit.bagsUnder ? null : (
+        <Text style={[lineStyles.totalNumber, styles.lineTotalNumber, { width: fit.bagsWidth + space.xs }]} numberOfLines={1}>{formatNumber(receivedTotal)}</Text>
+      )}
+      {/* Nothing under Kg each: its column keeps its place. */}
+      {fit.kgUnder ? null : <View style={{ width: fit.kgWidth + space.xs }} />}
+      {fit.stockUnder ? null : (
+        <Text style={[lineStyles.totalNumber, styles.lineTotalNumber, stockTotalColor, { width: fit.stockWidth }]} numberOfLines={1}>{formatNumber(stockTotal)}</Text>
+      )}
+    </ItemLinesTotal>
+  ) : null;
 
   return (
     <ItemLinesGroup
@@ -980,6 +1035,7 @@ const GRNItemLines = memo<GRNItemLinesProps>(({ group, fit, words, showCustomer,
           />
         );
       })}
+      {total}
       <UnsentFootnote saidByRow marker={unsentMarker} testID={`grn-item-lines-unsent-${group.grnId}`} />
     </ItemLinesGroup>
   );
@@ -1553,8 +1609,8 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
   // The one-line view's columns, sized over every GRN in view.
   const tableScreen = useTableLayout();
   const linesFit = useMemo(
-    () => itemLinesFit(tableScreen, flattenedData.flatMap(item => (item.type === 'card' ? [item.data] : []))),
-    [tableScreen, flattenedData]
+    () => itemLinesFit(tableScreen, flattenedData.flatMap(item => (item.type === 'card' ? [item.data] : [])), linesHidden),
+    [tableScreen, flattenedData, linesHidden]
   );
   const linesAllOpen = allDetailsOpen(open);
   // The same object while none of these change, so a draw of the screen for anything else does not go through the rows.
@@ -1599,6 +1655,7 @@ const GRNListFiori: React.FC<GRNListFioriProps> = ({ initialNumberRange, subHead
           allLinesOpen={linesAllOpen}
           onToggleLine={handleToggleLine}
           onOpen={handleGRNPress}
+          linesHidden={linesHidden}
           styles={styles}
         />
       );
