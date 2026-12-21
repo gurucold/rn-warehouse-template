@@ -277,7 +277,7 @@ describe('the Customer filter picker', () => {
     await render(<Picker chosen={[{ id: 's1', label: 'Ramesh Patel', detail: 'Deesa' }]} />);
     await type('Ramesh Patl');
     await waitFor(() => expect(askedSimilar()).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Clear search' })).toBeOnTheScreen());
+    expect(await screen.findByRole('button', { name: 'Clear search' })).toBeOnTheScreen();
     expect(headers()).toEqual(['Selected (1)']);
     expect(rowNames('checkbox')).toEqual(['Ramesh Patel, Deesa']);
     expect(announce).not.toHaveBeenCalled();
