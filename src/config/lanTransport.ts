@@ -301,6 +301,8 @@ function resetPath(): void {
   // A new network or facility is a new stretch: its first failure may wait for the LAN address again.
   stopTrying();
   graceSpent = false;
+  // What NetInfo said was about the previous facility or network; it says it again when it still holds.
+  publicDownSeen = false;
 }
 
 function stopTrying(): void {
@@ -407,7 +409,6 @@ export function resetLanTransport(): void {
   netInfoCheckSkipped = false;
   resetPath();
   returning = false;
-  publicDownSeen = false;
   answerChanged = false;
   clockOffsetSec = null;
   clockOffsetAt = 0;
@@ -913,6 +914,8 @@ export function notePublicUnreachable(): void {
   graceSpent = true;
   const started = generation;
   setTrying(true);
+  // A resume may start the wait again while the last one still runs: its timer must not end this one early.
+  if (tryTimer) clearTimeout(tryTimer);
   tryTimer = setTimeout(() => setTrying(false), LAN_TRY_GRACE_MS);
   (tryTimer as { unref?: () => void }).unref?.();
   const done = () => {
