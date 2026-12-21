@@ -155,8 +155,10 @@ describe('deriveStatusBar: the two critical states and line 2', () => {
   });
 
   it('unsent items while the server is reachable: "sending"', () => {
-    const v = view({ unsent: { count: 1, sendBy: SEND_BY, limitReached: false } });
-    expect(v.line2).toMatchObject({ key: 'sending', count: 1 });
+    const unsent = { count: 1, sendBy: SEND_BY, limitReached: false };
+    expect(view({ unsent, sending: true }).line2).toMatchObject({ key: 'sending', count: 1 });
+    // WH-693: only while a send pass runs; otherwise the count alone is told.
+    expect(view({ unsent }).line2).toEqual({ key: 'unsentFeatureOff', count: 1 });
   });
 
   it('an empty unsent summary has no line 2, and WH-298\'s null has none either', () => {

@@ -219,6 +219,8 @@ describe('Quiet status bar timing & visibility (Design 1.9)', () => {
 
   it('current with unsent or held entries shows line 2 alone and taps to Unsent items', async () => {
     mockUnsent = { count: 2, sendBy: Date.parse('2026-11-25T09:00:00Z'), limitReached: false };
+    // WH-693: "Sending" shows only while a send pass runs.
+    mockSending = true;
     await mountDriver(READY_CURRENT);
     expect(screen.queryByTestId('offline-status-bar-line1')).not.toBeOnTheScreen();
     expect(screen.getByTestId('offline-status-bar-line2')).toHaveTextContent('Sending 2 items…');
@@ -336,6 +338,7 @@ describe('Quiet status bar timing & visibility (Design 1.9)', () => {
       });
     };
     mockUnsent = { count: 1, sendBy: Date.parse('2026-11-25T09:00:00Z'), limitReached: false };
+    mockSending = true;
     resetSyncSnapshot(READY_CURRENT);
     await render(
       <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
@@ -367,6 +370,7 @@ describe('Quiet status bar timing & visibility (Design 1.9)', () => {
 
   it('closing freeze (WH-438): standalone OfflineStatusBar keeps line 2 frozen while closing when unsent drops to 0', async () => {
     mockUnsent = { count: 1, sendBy: Date.parse('2026-11-25T09:00:00Z'), limitReached: false };
+    mockSending = true;
     resetSyncSnapshot(READY_CURRENT);
     await render(
       <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
