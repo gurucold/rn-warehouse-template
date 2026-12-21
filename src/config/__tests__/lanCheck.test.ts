@@ -14,7 +14,9 @@ import {
   startDailyLanCheck,
   subscribeLanCheck,
 } from '../lanCheck';
-import { noteNetworkState, resetLanTransport, setLanContext, transportFetch } from '../lanTransport';
+import * as lanTransport from '../lanTransport';
+import { getConnectionPath, noteNetworkState, resetLanTransport, setLanContext, transportFetch } from '../lanTransport';
+import { searchLanNow } from '../lanSearch';
 import { getActiveOperatorServer, saveOperatorServer, clearOperatorServer } from '../operatorServer';
 import { installLanKey, removeLanKey, signingLan } from '@/tests/helpers/lanSigning';
 
@@ -136,6 +138,7 @@ describe('checkLanNow', () => {
       await clearOperatorServer();
       await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
       publicUp = false;
+      net('wifi', true, false);
       global.fetch = jest.fn(
         signingLan(async (input: RequestInfo | URL) => {
           const url = String(input);
@@ -167,6 +170,7 @@ describe('checkLanNow', () => {
       await clearOperatorServer();
       await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
       publicUp = false;
+      net('wifi', true, false);
       global.fetch = jest.fn(
         signingLan(async (input: RequestInfo | URL) => {
           const url = String(input);
@@ -198,6 +202,7 @@ describe('checkLanNow', () => {
       await clearOperatorServer();
       await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
       publicUp = false;
+      net('wifi', true, false);
       const requested: string[] = [];
       global.fetch = jest.fn(
         signingLan(async (input: RequestInfo | URL) => {
@@ -218,6 +223,63 @@ describe('checkLanNow', () => {
       expect(requested.some(url => url.startsWith(MOVED))).toBe(false);
       expect(getActiveOperatorServer()?.lan).toBe(LAN);
       expect(getActiveOperatorServer()?.lanFound).toBeUndefined();
+    } finally {
+      AppState.currentState = originalCurrentState;
+      await clearOperatorServer();
+    }
+  });
+
+  it('on the LAN path, checkLanNow("manual") searches and finds a moved server while daily does not and a reachable saved address skips searching', async () => {
+    const MOVED = 'http://192.168.1.23:8080';
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      await clearOperatorServer();
+      await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
+      publicUp = false;
+      net('wifi', true, false);
+      let lanMoved = false;
+      const requested: string[] = [];
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          requested.push(url);
+          if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+          if (!lanMoved && url.startsWith(LAN)) {
+            return url.endsWith('/get-public-config')
+              ? reply(200, 'lan', { success: true, data: { instanceId: 'instance-0001' } })
+              : reply(200, 'lan');
+          }
+          if (lanMoved && url.startsWith(MOVED)) {
+            return url.endsWith('/get-public-config')
+              ? reply(200, 'lan', { success: true, data: { instanceId: 'instance-0001' } })
+              : reply(200, 'lan');
+          }
+          throw new TypeError('Network request failed');
+        }, 'http://192.168.1.')
+      ) as unknown as typeof fetch;
+
+      await transportFetch(`${PUBLIC}/rest/v1/items`, undefined, { read: true });
+      expect(getConnectionPath()).toBe('lan');
+
+      // When the saved address is still reachable on the LAN path, no search runs.
+      requested.length = 0;
+      const okAnswer = await checkLanNow('manual');
+      expect(okAnswer).toMatchObject({ address: LAN, outcome: 'reachable', trigger: 'manual' });
+      expect(requested.some(url => url.startsWith(MOVED))).toBe(false);
+
+      // Move server: daily check still does not search.
+      lanMoved = true;
+      requested.length = 0;
+      const dailyAnswer = await checkLanNow('daily');
+      expect(dailyAnswer).toMatchObject({ address: LAN, outcome: 'unreachable', trigger: 'daily' });
+      expect(requested.some(url => url.startsWith(MOVED))).toBe(false);
+
+      // Manual check passes manual = true and discovers MOVED even while on the LAN path.
+      const manualAnswer = await checkLanNow('manual');
+      expect(manualAnswer).toMatchObject({ address: MOVED, outcome: 'reachable', trigger: 'manual' });
+      expect(getActiveOperatorServer()?.lan).toBe(MOVED);
+      expect(getActiveOperatorServer()?.lanFound).toBe(true);
     } finally {
       AppState.currentState = originalCurrentState;
       await clearOperatorServer();
@@ -455,5 +517,65 @@ describe('startDailyLanCheck', () => {
     expect(remove).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(DAILY_CHECK_START_DELAY_MS + DAILY_CHECK_POLL_MS);
     expect(lanChecks()).toBe(0);
+  });
+
+  it('calls noteAppForeground only when AppState becomes active (not background or inactive)', () => {
+    const spy = jest.spyOn(lanTransport, 'noteAppForeground');
+    stop = startDailyLanCheck();
+    appStateListener('background');
+    appStateListener('inactive');
+    expect(spy).not.toHaveBeenCalled();
+    appStateListener('active');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists a found record from subscribeLanFound, notifies subscribeLanCheck, and unsubscribes on stop()', async () => {
+    const MOVED = 'http://192.168.1.24:8080';
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    const checkListener = jest.fn();
+    const stopCheckListener = subscribeLanCheck(checkListener);
+    try {
+      await clearOperatorServer();
+      await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
+      publicUp = false;
+      net('wifi', true, false);
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+          if (url.startsWith(MOVED)) {
+            return url.endsWith('/get-public-config')
+              ? reply(200, 'lan', { success: true, data: { instanceId: 'instance-0001' } })
+              : reply(200, 'lan');
+          }
+          throw new TypeError('Network request failed');
+        }, MOVED)
+      ) as unknown as typeof fetch;
+
+      stop = startDailyLanCheck();
+      expect(await searchLanNow(true)).toEqual({ found: MOVED });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(await readLastLanCheck()).toMatchObject({
+        address: MOVED,
+        outcome: 'reachable',
+        trigger: 'found',
+      });
+      expect(checkListener).toHaveBeenCalledTimes(1);
+
+      // Stopping removes the subscribeLanFound subscription.
+      stop();
+      stop = undefined;
+      checkListener.mockClear();
+      await saveOperatorServer({ origin: PUBLIC, instanceId: 'instance-0001', displayName: 'North', companyName: 'North Cold', lan: LAN }, false);
+      expect(await searchLanNow(true)).toEqual({ found: MOVED });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(checkListener).not.toHaveBeenCalled();
+    } finally {
+      stopCheckListener();
+      AppState.currentState = originalCurrentState;
+      await clearOperatorServer();
+    }
   });
 });

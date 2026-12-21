@@ -11,6 +11,7 @@ import {
   getLanStatus,
   isTunnelFailure,
   lanUsableHere,
+  noteAppForeground,
   noteNetworkState,
   notePublicReachable,
   notePublicUnreachable,
@@ -1298,5 +1299,90 @@ describe('the wait of the offline bar (`trying`)', () => {
     setLanContext({ canonical: PUBLIC, lan: null, instanceId: INSTANCE });
     notePublicUnreachable();
     expect(trying()).toBe(false);
+  });
+});
+
+describe('noteAppForeground (WH-700 criterion 17)', () => {
+  const trying = () => getLanStatus().trying === true;
+
+  it('clears prior LAN probe backoff and graceSpent, sets trying, and switches to lan without a tap or new NetInfo event', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+
+    // LAN comes back while still well within PROBE_BACKOFF_MS of the failed background probe.
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+
+    expect(trying()).toBe(true);
+    await jest.advanceTimersByTimeAsync(LAN_TRY_GRACE_MS);
+    expect(getConnectionPath()).toBe('lan');
+    expect(trying()).toBe(false);
+    expect(calls.some(entry => entry.includes(LAN))).toBe(true);
+  });
+
+  it('is a no-op when publicDownSeen is false (never went down or cleared by notePublicReachable)', async () => {
+    net.public = 'down';
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+
+    // Now go down then recover with notePublicReachable(); foreground must again be a no-op.
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    notePublicReachable();
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('is a no-op when already on the lan path', async () => {
+    net.public = 'down';
+    net.lan = 'up';
+    await transportFetch(`${PUBLIC}/rest/v1/items`, undefined, { read: true });
+    expect(getConnectionPath()).toBe('lan');
+
+    calls = [];
+    notePublicUnreachable();
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('lan');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('is a no-op when context.lan is null', async () => {
+    setLanContext({ canonical: PUBLIC, lan: null, instanceId: INSTANCE });
+    notePublicUnreachable();
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('is a no-op when context.localOnly is true', async () => {
+    setLanContext({ canonical: PUBLIC, lan: LAN, instanceId: INSTANCE, localOnly: true });
+    notePublicUnreachable();
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
   });
 });

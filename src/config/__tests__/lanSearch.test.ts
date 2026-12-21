@@ -12,6 +12,7 @@ import {
   noteLanSearchAppState,
   searchLanNow,
   startLanSearch,
+  subscribeLanFound,
 } from '../lanSearch';
 import {
   getConnectionPath,
@@ -553,5 +554,117 @@ describe('localOnly facility search, decideFromLan trigger, and instanceId/switc
     expect(outcome).toEqual({ found: null, why: 'cancelled' });
     expect(getActiveOperatorServer()).toEqual(OTHER_SERVER);
     expect(JSON.parse((await AsyncStorage.getItem('operator_server_v1')) as string)).toEqual(OTHER_SERVER);
+  });
+});
+
+describe('manual search on LAN path and subscribeLanFound (WH-700 rework 4)', () => {
+  it('manual searchLanNow(true, true) discovers and saves a moved server while on path === lan, while automatic searchLanNow(true) still refuses', async () => {
+    let lanMoved = false;
+    const route = async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+      if (!lanMoved && url.startsWith(OLD_LAN)) {
+        return url.endsWith('/get-public-config')
+          ? makeResponse(200, 'lan', { success: true, data: { instanceId: INSTANCE_ID } })
+          : makeResponse(200, 'lan', 'Hello');
+      }
+      if (lanMoved && url.startsWith(MOVED_LAN)) {
+        return url.endsWith('/get-public-config')
+          ? makeResponse(200, 'lan', { success: true, data: { instanceId: INSTANCE_ID } })
+          : makeResponse(200, 'lan', 'Hello');
+      }
+      throw new TypeError('Network request failed');
+    };
+    global.fetch = jest.fn(signingLan(route, 'http://192.168.1.')) as unknown as typeof fetch;
+
+    await transportFetch(`${PUBLIC}/rest/v1/items`, undefined, { read: true });
+    expect(getConnectionPath()).toBe('lan');
+
+    lanMoved = true;
+    // Automatic search refuses on the LAN path.
+    expect(await searchLanNow(true)).toEqual({ found: null, why: 'not-wanted' });
+    expect(getActiveOperatorServer()?.lan).toBe(OLD_LAN);
+
+    // Manual "Check now" search discovers, proves and saves the moved server even while on the LAN path.
+    const outcome = await searchLanNow(true, true);
+    expect(outcome).toEqual({ found: MOVED_LAN });
+    expect(getActiveOperatorServer()?.lan).toBe(MOVED_LAN);
+    expect(getActiveOperatorServer()?.lanFound).toBe(true);
+  });
+
+  it('notifies subscribeLanFound with { canonical, address, ms } only after proof and save succeed, and honors unsubscribe', async () => {
+    const foundEvents: Array<{ canonical: string; address: string; ms: number }> = [];
+    const unsubscribe = subscribeLanFound(event => foundEvents.push(event));
+
+    // 1. 404 / wrong-server / unsigned impostor: never notified.
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+      if (url.startsWith('http://192.168.1.18:8080')) return makeResponse(404, 'lan', 'Not found');
+      if (url.startsWith('http://192.168.1.19:8080')) {
+        return url.endsWith('/get-public-config')
+          ? makeResponse(200, 'lan', { success: true, data: { instanceId: 'instance-other' } })
+          : makeResponse(200, 'lan', 'Hello');
+      }
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    expect(await searchLanNow(true)).toEqual({ found: null, why: 'nothing' });
+    expect(foundEvents).toEqual([]);
+
+    // 2. Proven host, but server switches mid-proof so save returns false/cancelled: never notified.
+    const OTHER_SERVER = {
+      origin: 'https://second.example.test',
+      instanceId: 'instance-second',
+      displayName: 'South',
+      companyName: 'South Cold Store',
+      lan: 'http://192.168.1.55:8080',
+    };
+    let switched = false;
+    global.fetch = jest.fn(
+      signingLan(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+        if (url.startsWith(MOVED_LAN)) {
+          if (url.endsWith('/get-public-config') && !switched) {
+            switched = true;
+            void saveOperatorServer(OTHER_SERVER, false);
+          }
+          return url.endsWith('/get-public-config')
+            ? makeResponse(200, 'lan', { success: true, data: { instanceId: INSTANCE_ID } })
+            : makeResponse(200, 'lan', 'Hello');
+        }
+        throw new TypeError('Network request failed');
+      }, MOVED_LAN)
+    ) as unknown as typeof fetch;
+    expect(await searchLanNow(true)).toEqual({ found: null, why: 'cancelled' });
+    expect(foundEvents).toEqual([]);
+
+    // 3. Valid proof and save succeed: notified once with canonical, address and numeric ms.
+    await clearOperatorServer();
+    await saveOperatorServer(SERVER, false);
+    global.fetch = jest.fn(
+      signingLan(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+        if (url.startsWith(MOVED_LAN)) {
+          return url.endsWith('/get-public-config')
+            ? makeResponse(200, 'lan', { success: true, data: { instanceId: INSTANCE_ID } })
+            : makeResponse(200, 'lan', 'Hello');
+        }
+        throw new TypeError('Network request failed');
+      }, MOVED_LAN)
+    ) as unknown as typeof fetch;
+    expect(await searchLanNow(true)).toEqual({ found: MOVED_LAN });
+    expect(foundEvents).toHaveLength(1);
+    expect(foundEvents[0]).toMatchObject({ canonical: PUBLIC, address: MOVED_LAN });
+    expect(typeof foundEvents[0].ms).toBe('number');
+    expect(foundEvents[0].ms).toBeGreaterThanOrEqual(0);
+
+    // 4. After unsubscribe, no further notifications fire.
+    unsubscribe();
+    await clearOperatorServer();
+    await saveOperatorServer(SERVER, false);
+    expect(await searchLanNow(true)).toEqual({ found: MOVED_LAN });
+    expect(foundEvents).toHaveLength(1);
   });
 });

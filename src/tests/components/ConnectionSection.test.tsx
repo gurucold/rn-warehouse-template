@@ -479,6 +479,57 @@ describe('Check now', () => {
     expectShown('Not checked yet');
   });
 
+  it('drops stale Not reachable result, iPhone blocking sentence and Open iPhone settings button immediately when lan.lan changes to another address', async () => {
+    Platform.OS = 'ios';
+    net.lan = 'down';
+    await mount();
+    await press('Check now');
+    expectShown('Not reachable');
+    expect(screen.getByLabelText(`Not reachable. ${NOBODY} ${IPHONE_SENTENCE}`)).toBeOnTheScreen();
+    expect(button(SETTINGS)).toBeOnTheScreen();
+
+    // The server/auto-discovery updates the address in use to .40.
+    const MOVED = 'http://192.168.1.40:8080';
+    await act(async () => {
+      await recordFoundLanAddress(PUBLIC, facility.instanceId, MOVED);
+    });
+
+    expectShown(MOVED);
+    expectNotShown('Not reachable');
+    expectNotShown(/blocking the app/);
+    noButton(SETTINGS);
+    // The earlier check record for .20 is filtered out by address.
+    expectNotShown(/^Last checked .+: Not reachable$/);
+    expectShown('Not checked yet');
+  });
+
+  it('filters lastRead by address and shows a trigger: "found" reachable record for the new address', async () => {
+    const MOVED = 'http://192.168.1.40:8080';
+    // Old check record for .20.
+    net.lan = 'down';
+    await act(async () => { await checkLanNow('daily'); });
+    await mount();
+    expectShown(/^Last checked .+: Not reachable$/);
+
+    // Move to .40 and write a `found` reachable record for .40 (as startDailyLanCheck does).
+    await act(async () => {
+      await recordFoundLanAddress(PUBLIC, facility.instanceId, MOVED);
+    });
+    expectNotShown(/^Last checked .+: Not reachable$/);
+    expectShown('Not checked yet');
+
+    await act(async () => {
+      await AsyncStorage.setItem(
+        `lan_check_v1:${PUBLIC}`,
+        JSON.stringify({ at: Date.now(), address: MOVED, outcome: 'reachable', ms: 9, trigger: 'found' })
+      );
+    });
+    await screen.unmount();
+    await mount();
+    expectShown(/^Last checked .+: Reachable$/);
+    expectNotShown('Not checked yet');
+  });
+
   it('says when the phone checks by itself', async () => {
     await mount();
     expectShown(AUTO_NOTE);

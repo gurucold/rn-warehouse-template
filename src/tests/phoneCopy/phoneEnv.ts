@@ -27,9 +27,12 @@ export const env = {
   secure: new Map<string, string>(),
   secureWrites: [] as SecureWrite[],
   netListeners: [] as Array<(s: NetInfoState) => void>,
+  lanListeners: [] as Array<() => void>,
+  lanStatus: { path: 'public', failure: null, lan: null } as { path: 'public' | 'lan'; failure: 'old-configuration' | null; lan: string | null; trying?: boolean },
   appListeners: [] as Array<(s: string) => void>,
   appState: 'active',
   reachable: true,
+  netState: null as NetInfoState | null,
 };
 const net = (connected: boolean) => ({ type: 'wifi', isConnected: connected, isInternetReachable: connected, details: null }) as unknown as NetInfoState;
 
@@ -43,9 +46,12 @@ export function resetEnv() {
   env.secure.clear();
   env.secureWrites.length = 0;
   env.netListeners = [];
+  env.lanListeners = [];
+  env.lanStatus = { path: 'public', failure: null, lan: null };
   env.appListeners = [];
   env.appState = 'active';
   env.reachable = true;
+  env.netState = null;
   (AppState as unknown as { currentState: string }).currentState = 'active';
   // Screen suites that call resetEnv() without bootPhone()/initUnsent() never start the work clock; unblock syncEngine immediately (initUnsent/startWorkClock clears this if called).
   (require('@/features/unsent/workClock') as typeof import('@/features/unsent/workClock')).noteWorkClockFailed();
@@ -54,7 +60,19 @@ export function resetEnv() {
 /** The phone loses or regains its connection; the app's listeners are told, as NetInfo does. */
 export async function setReachable(connected: boolean) {
   env.reachable = connected;
-  for (const listener of [...env.netListeners]) listener(net(connected));
+  env.netState = net(connected);
+  for (const listener of [...env.netListeners]) listener(env.netState);
+}
+/** A Wi-Fi connection with or without internet reachability (e.g. warehouse Wi-Fi during an internet outage). */
+export async function setWifiReachable(isInternetReachable: boolean | null) {
+  env.reachable = isInternetReachable !== false;
+  env.netState = { type: 'wifi', isConnected: true, isInternetReachable, details: null } as unknown as NetInfoState;
+  for (const listener of [...env.netListeners]) listener(env.netState);
+}
+/** The warehouse network transport status changes; listeners are told, as lanTransport does. */
+export async function setLanStatus(next: { path: 'public' | 'lan'; failure: 'old-configuration' | null; lan: string | null; trying?: boolean }) {
+  env.lanStatus = next;
+  for (const listener of [...env.lanListeners]) listener();
 }
 /** The app goes to the background or comes back. */
 export async function setForeground(state: 'active' | 'background') {
@@ -93,15 +111,23 @@ export const mockFactories = {
   netinfo: () => ({
     __esModule: true,
     default: {
-      fetch: jest.fn(async () => net(env.reachable)),
+      fetch: jest.fn(async () => env.netState ?? net(env.reachable)),
       addEventListener: jest.fn((listener: (s: NetInfoState) => void) => {
         env.netListeners.push(listener);
         return () => { env.netListeners = env.netListeners.filter(l => l !== listener); };
       }),
     },
   }),
-  // setLanContext / getLanContext: a test that selects a server (saveOperatorServer) tells the transport; this phone has no LAN address.
-  lan: () => ({ getLanStatus: () => ({ path: 'public', failure: null, lan: null }), setLanContext: () => {}, getLanContext: () => null }),
+  // setLanContext / getLanContext: a test that selects a server (saveOperatorServer) tells the transport; this phone has no LAN address by default.
+  lan: () => ({
+    getLanStatus: () => env.lanStatus,
+    subscribeLanStatus: (listener: () => void) => {
+      env.lanListeners.push(listener);
+      return () => { env.lanListeners = env.lanListeners.filter(l => l !== listener); };
+    },
+    setLanContext: () => {},
+    getLanContext: () => null,
+  }),
 };
 
 /** Puts AppState under the test's control (the foreground or background of the app). */
