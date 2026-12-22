@@ -364,7 +364,10 @@ describe('syncEngine catchUp p_after_reload integration', () => {
     });
 
     expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
-    expect(env.feed.named('get_sync_checksums')).toHaveLength(1);
+    const entities1: string[] = JSON.parse((await metaOf(phone, 'entities'))!);
+    const checksumCalls1 = env.feed.named('get_sync_checksums');
+    expect(checksumCalls1).toHaveLength(entities1.length);
+    expect(checksumCalls1.map(c => c.args.p_entities)).toEqual(entities1.map(e => [e]));
     expect(env.feed.pagesOf('goodsreceived_trl')).toHaveLength(1);
 
     const calls = env.feed.named('get_sync_changes');
@@ -395,7 +398,10 @@ describe('syncEngine catchUp p_after_reload integration', () => {
     });
 
     expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
-    expect(env.feed.named('get_sync_checksums')).toHaveLength(1);
+    const entities2: string[] = JSON.parse((await metaOf(phone, 'entities'))!);
+    const checksumCalls2 = env.feed.named('get_sync_checksums');
+    expect(checksumCalls2).toHaveLength(entities2.length);
+    expect(checksumCalls2.map(c => c.args.p_entities)).toEqual(entities2.map(e => [e]));
 
     const calls = env.feed.named('get_sync_changes');
     expect(calls).toHaveLength(2);

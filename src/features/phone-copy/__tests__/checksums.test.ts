@@ -59,6 +59,9 @@ function boot(): Phone {
   return bootPhone();
 }
 const checksumCalls = () => env.feed.named('get_sync_checksums');
+async function entityList(phone: Phone): Promise<string[]> {
+  return JSON.parse((await metaOf(phone, 'entities'))!) as string[];
+}
 async function fullSync(phone: Phone) {
   await phone.engine.startPhoneCopy();
   return phone.engine.syncNow('open');
@@ -66,11 +69,15 @@ async function fullSync(phone: Phone) {
 const mismatches = () => reports.filter(r => JSON.stringify(r).includes('sync_checksum_mismatch'));
 
 describe('T40: the local sum follows the server\'s rule', () => {
-  it('compares after the first full sync, sending the copy\'s position and key', async () => {
+  it('compares after the first full sync, sending the copy\'s position and key one entity at a time', async () => {
     const phone = boot();
     expect(await fullSync(phone)).toBe('done');
-    expect(checksumCalls()).toHaveLength(1);
-    expect(checksumCalls()[0].args).toMatchObject({ p_position: env.feed.startPosition, p_copy: env.feed.copy });
+    const entities = await entityList(phone);
+    expect(checksumCalls()).toHaveLength(entities.length);
+    expect(checksumCalls().map(c => c.args.p_entities)).toEqual(entities.map(e => [e]));
+    for (const call of checksumCalls()) {
+      expect(call.args).toMatchObject({ p_position: env.feed.startPosition, p_copy: env.feed.copy });
+    }
   });
 
   it('equal counts and sums, with rows whose v has the high bits set, change nothing and report nothing', async () => {
@@ -116,6 +123,8 @@ describe('T41: a difference', () => {
     let first = true;
     env.feed.checksumEdit = answer => {
       if (!first) return answer;
+      const askedGrn = checksumCalls().some(c => (c.args.p_entities as string[])[0] === 'goodsreceived');
+      if (!askedGrn) return answer;
       first = false;
       return { ...answer, entities: answer.entities.map(e => (e.e === 'goodsreceived' ? { ...e, count: 99 } : e)) };
     };
@@ -134,39 +143,43 @@ describe('T41: a difference', () => {
     });
     const phone = boot();
     await fullSync(phone);
+    const entities = await entityList(phone);
     expect(mismatches()).toEqual([]);                                       // skipped, not reloaded
     expect(env.feed.pagesOf('goodsreceived')).toHaveLength(1);
-    expect(checksumCalls()).toHaveLength(1);
+    expect(checksumCalls()).toHaveLength(entities.length);
 
     jest.setSystemTime(NOW + 30 * 60_000);
     await phone.engine.syncNow('interval');
-    expect(checksumCalls()).toHaveLength(1);                                // not within the hour
+    expect(checksumCalls()).toHaveLength(entities.length);                  // not within the hour
 
     env.feed.checksumEdit = null;
     jest.setSystemTime(NOW + 61 * 60_000);
     await phone.engine.syncNow('interval');
-    expect(checksumCalls()).toHaveLength(2);                                // and now it is settled and equal
+    expect(checksumCalls()).toHaveLength(entities.length + 1);              // only the unsettled entity is retried
+    expect(checksumCalls().at(-1)?.args.p_entities).toEqual(['goodsreceived']);
     expect(mismatches()).toEqual([]);
   });
 
   it('once every entity has been compared, the next comparison waits 24 hours', async () => {
     const phone = boot();
     await fullSync(phone);
+    const entities = await entityList(phone);
     expect(await metaOf(phone, 'checksum_at')).not.toBeNull();
     jest.setSystemTime(NOW + 23 * HOUR);
     await phone.engine.syncNow('interval');
-    expect(checksumCalls()).toHaveLength(1);
+    expect(checksumCalls()).toHaveLength(entities.length);
     jest.setSystemTime(NOW + 25 * HOUR);
     await phone.engine.syncNow('interval');
-    expect(checksumCalls()).toHaveLength(2);
+    expect(checksumCalls()).toHaveLength(2 * entities.length);
   });
 
   it('a phone clock moved back (the stored time is in the future) compares again', async () => {
     const phone = boot();
     await fullSync(phone);
+    const entities = await entityList(phone);
     jest.setSystemTime(NOW - 48 * HOUR);
     await phone.engine.syncNow('interval');
-    expect(checksumCalls()).toHaveLength(2);
+    expect(checksumCalls()).toHaveLength(2 * entities.length);
   });
 
   it('an answer with reload_all is handled as a reload of everything', async () => {
@@ -181,5 +194,92 @@ describe('T41: a difference', () => {
     const phone = boot();
     expect(await fullSync(phone)).toBe('done');
     expect(await idsOf(phone, 'goodsreceived')).toEqual(['g1', 'g2', 'g3']);
+  });
+
+  it('WH-738: a failed comparison records checksum_partial_at and checksum_tried, waits 1 hour (also across restart), and skips succeeded entities', async () => {
+    env.feed.failWhen = c => c.name === 'get_sync_checksums' && (c.args.p_entities as string[])[0] === 'goodsreceived';
+    const phone = boot();
+    expect(await fullSync(phone)).toBe('done');
+    const entities = await entityList(phone);
+    const failedIdx = entities.indexOf('goodsreceived');
+    const firstPassCalls = checksumCalls().length;
+    // Stops immediately when goodsreceived fails, without hammering the rest of the list.
+    expect(firstPassCalls).toBe(failedIdx + 1);
+    const succeededBefore = entities.slice(0, failedIdx);
+    const remaining = entities.slice(failedIdx);
+    expect(await metaOf(phone, 'checksum_partial_at')).not.toBeNull();
+    const tried = JSON.parse((await metaOf(phone, 'checksum_tried'))!) as Record<string, number>;
+    expect(tried.goodsreceived).toBeGreaterThanOrEqual(NOW);
+    const compared = JSON.parse((await metaOf(phone, 'checksum_at'))!) as Record<string, number>;
+    for (const e of succeededBefore) expect(compared[e]).toBeGreaterThanOrEqual(NOW);
+    expect(compared.goodsreceived).toBeUndefined();
+
+    // Syncing repeatedly within the hour (~53 s apart) makes ZERO extra checksum calls.
+    for (let min = 1; min <= 59; min += 10) {
+      jest.setSystemTime(NOW + min * 60_000);
+      await phone.engine.syncNow('interval');
+    }
+    expect(checksumCalls()).toHaveLength(firstPassCalls);
+
+    // Restarting the app within the hour still respects checksum_partial_at.
+    const restarted = boot();
+    await restarted.engine.startPhoneCopy();
+    jest.setSystemTime(NOW + 45 * 60_000);
+    await restarted.engine.syncNow('open');
+    expect(checksumCalls()).toHaveLength(firstPassCalls);
+
+    // After 1 hour, ONLY the remaining entities are asked (succeeded entities are not repeated),
+    // and goodsreceived (which failed last time) is asked LAST.
+    env.feed.failWhen = null;
+    jest.setSystemTime(NOW + 61 * 60_000);
+    await restarted.engine.syncNow('interval');
+    const retryCalls = checksumCalls().slice(firstPassCalls);
+    expect(retryCalls).toHaveLength(remaining.length);
+    for (const e of succeededBefore) {
+      expect(retryCalls.some(c => (c.args.p_entities as string[])[0] === e)).toBe(false);
+    }
+    expect(retryCalls.at(-1)?.args.p_entities).toEqual(['goodsreceived']);
+    expect(await metaOf(restarted, 'checksum_partial_at')).toBeNull();
+    expect(await idsOf(restarted, 'goodsreceived')).toEqual(['g1', 'g2', 'g3']);
+  });
+
+  it('WH-738: a server that always fails all checksums is called at most once per hour (one entity per try) instead of every ~53 s', async () => {
+    env.feed.failWhen = c => c.name === 'get_sync_checksums';
+    const phone = boot();
+    await fullSync(phone);
+    const afterFirst = checksumCalls().length;
+    expect(afterFirst).toBe(1);
+    for (let sec = 53; sec < 3600; sec += 53) {
+      jest.setSystemTime(NOW + sec * 1000);
+      await phone.engine.syncNow('interval');
+    }
+    expect(checksumCalls()).toHaveLength(afterFirst);
+    expect(await idsOf(phone, 'goodsreceived')).toEqual(['g1', 'g2', 'g3']);
+  });
+
+  it('WH-738: a mismatched entity is NOT marked compared unless pending_reload is written in the same transaction', async () => {
+    env.feed.checksumEdit = answer => ({
+      ...answer,
+      entities: answer.entities.map(e => (e.e === 'goodsreceived' ? { ...e, count: e.count + 1 } : e)),
+    });
+    const phone = boot();
+    await fullSync(phone);
+    // On a successful mismatch, both pending_reload was recorded (then completed) and checksum_at has goodsreceived.
+    const compared = JSON.parse((await metaOf(phone, 'checksum_at'))!) as Record<string, number>;
+    expect(compared.goodsreceived).toBeGreaterThanOrEqual(NOW);
+    expect(await metaOf(phone, 'pending_reload')).toBeNull();
+
+    // Now simulate a crash/failure inside the transaction that records pending_reload + checksum_at together.
+    jest.setSystemTime(NOW + 25 * HOUR);
+    const { failStatement } = require('@/tests/phoneCopy/fakeExpoSqlite') as typeof import('@/tests/phoneCopy/fakeExpoSqlite');
+    failStatement(/DELETE FROM stage_rows/, new Error('simulated kill before commit'));
+    const result = await phone.engine.syncNow('interval');
+    expect(result).toBe('failed');
+
+    // The atomic write failed, so goodsreceived must NOT have the new 25h timestamp in checksum_at.
+    const afterFail = JSON.parse((await metaOf(phone, 'checksum_at'))!) as Record<string, number>;
+    expect(afterFail.goodsreceived).toBe(compared.goodsreceived);
+    expect(await metaOf(phone, 'pending_reload')).toBeNull();
+    expect(await metaOf(phone, 'checksum_partial_at')).not.toBeNull();
   });
 });

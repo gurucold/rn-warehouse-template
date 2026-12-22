@@ -210,23 +210,23 @@ describe('WH-714: a refused joined edit keeps the earlier waiting edit', () => {
     );
     expect(photoOnly.id).toBeTruthy();
 
-    // Now save an edit online that the server refuses. Because the older photo-only item sits ahead in sequence,
-    // waitForOutcome answers 'later', while the send pass sends the edit and receives the refusal.
+    // Now save an edit online that the server refuses. Under WH-719 the earlier photo-only save is a `photos`
+    // item that runs ahead of the later field edit (waitsForPhotos), so the edit waits (`calls()` is 0, outcome 'later').
     await online(phone);
     server.answers[RPC] = () => refusal('QTY_BELOW_DISPATCHED');
     const run = kind.saveGrnEditAndWait(GRN, noteBody(null, 'bad-note'), [], META);
     await jest.advanceTimersByTimeAsync(1_000);
     const saved = await run;
-    expect(calls()).toHaveLength(1);
+    expect(calls()).toHaveLength(0);
     expect(saved.outcome).toBe('later');
 
-    // Photo-only item remains waiting with its file intact; only the refused edit is marked refused.
+    // Photo-only item remains waiting with its file intact ahead of the waiting field edit.
     const rows = await items();
     const photoRow = rows.find(r => r.id === photoOnly.id)!;
     expect(photoRow.kind).toBe('photos');
     expect(photoRow.state).toBe('saved');
     const editRow = rows.find(r => r.kind === 'grnEdit')!;
-    expect(editRow.state).toBe('refused');
+    expect(editRow.state).toBe('saved');
     const [kept] = await photoRows();
     expect(kept.item_id).toBe(photoOnly.id);
   });
@@ -417,13 +417,13 @@ describe('WH-714 rework 1 & WH-722 #1/#2: save ordering, copy failures, form rea
     const newerPhoto = addPhoto('slow-newer.jpg');
     const photoGate = defer();
     const photoStarted = defer();
-    const realEnqueue = unsentQueue.enqueue;
-    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueue').mockImplementation(async (input, opts) => {
-      if (input.kind === 'photos') {
+    const realEnqueueAll = unsentQueue.enqueueAll;
+    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueueAll').mockImplementation(async (inputs, opts, alsoInTx, sendOpts) => {
+      if (inputs.some(input => input.kind === 'photos')) {
         photoStarted.resolve();
         await photoGate.promise;
       }
-      return realEnqueue(input, opts);
+      return realEnqueueAll(inputs, opts, alsoInTx, sendOpts);
     });
 
     server.answers[RPC] = args => {
@@ -476,13 +476,13 @@ describe('WH-714 rework 1 & WH-722 #1/#2: save ordering, copy failures, form rea
     const photo = addPhoto('slow-standalone.jpg');
     const photoGate = defer();
     const photoStarted = defer();
-    const realEnqueue = unsentQueue.enqueue;
-    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueue').mockImplementation(async (input, opts) => {
-      if (input.kind === 'photos') {
+    const realEnqueueAll = unsentQueue.enqueueAll;
+    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueueAll').mockImplementation(async (inputs, opts, alsoInTx, sendOpts) => {
+      if (inputs.some(input => input.kind === 'photos')) {
         photoStarted.resolve();
         await photoGate.promise;
       }
-      return realEnqueue(input, opts);
+      return realEnqueueAll(inputs, opts, alsoInTx, sendOpts);
     });
 
     server.answers[RPC] = () => refusal('QTY_BELOW_DISPATCHED');
@@ -552,13 +552,13 @@ describe('WH-714 rework 1 & WH-722 #1/#2: save ordering, copy failures, form rea
     const newerPhoto = addPhoto('running-newer.jpg');
     const photoGate = defer();
     const photoStarted = defer();
-    const realEnqueue = unsentQueue.enqueue;
-    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueue').mockImplementation(async (input, opts) => {
-      if (input.kind === 'photos') {
+    const realEnqueueAll = unsentQueue.enqueueAll;
+    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueueAll').mockImplementation(async (inputs, opts, alsoInTx, sendOpts) => {
+      if (inputs.some(input => input.kind === 'photos')) {
         photoStarted.resolve();
         await photoGate.promise;
       }
-      return realEnqueue(input, opts);
+      return realEnqueueAll(inputs, opts, alsoInTx, sendOpts);
     });
 
     const run = kind.saveGrnEditAndWait(
@@ -599,10 +599,10 @@ describe('WH-714 rework 1 & WH-722 #1/#2: save ordering, copy failures, form rea
 
     // (a) Joined edit
     const first = await kind.saveGrnEditOffline(GRN, rackBody('D-4', 'C-2'), [], META);
-    const realEnqueue = unsentQueue.enqueue;
-    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueue').mockImplementation(async (input, opts) => {
-      if (input.kind === 'photos') throw new Error('ENOSPC');
-      return realEnqueue(input, opts);
+    const realEnqueueAll = unsentQueue.enqueueAll;
+    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueueAll').mockImplementation(async (inputs, opts, alsoInTx, sendOpts) => {
+      if (inputs.some(input => input.kind === 'photos')) throw new Error('ENOSPC');
+      return realEnqueueAll(inputs, opts, alsoInTx, sendOpts);
     });
 
     await expect(
@@ -644,10 +644,10 @@ describe('WH-714 rework 1 & WH-722 #1/#2: save ordering, copy failures, form rea
       if (to.uri === newer2) throw new Error('ENOSPC');
       return realCopy.call(this, to);
     });
-    const realEnqueue = unsentQueue.enqueue;
-    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueue').mockImplementation(async (input, opts) => {
-      const saved = await realEnqueue(input, opts);
-      if (input.kind === 'photos') {
+    const realEnqueueAll = unsentQueue.enqueueAll;
+    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueueAll').mockImplementation(async (inputs, opts, alsoInTx, sendOpts) => {
+      const saved = await realEnqueueAll(inputs, opts, alsoInTx, sendOpts);
+      if (inputs.some(input => input.kind === 'photos')) {
         files.held.delete(newer1);
         files.held.delete(newer2);
       }
@@ -692,10 +692,10 @@ describe('WH-714 rework 1 & WH-722 #1/#2: save ordering, copy failures, form rea
       if (to.uri === p1) throw new Error('ENOSPC');
       return realCopy.call(this, to);
     });
-    const realEnqueue = unsentQueue.enqueue;
-    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueue').mockImplementation(async (input, opts) => {
-      const saved = await realEnqueue(input, opts);
-      if (input.kind === 'photos') {
+    const realEnqueueAll = unsentQueue.enqueueAll;
+    const enqueueSpy = jest.spyOn(unsentQueue, 'enqueueAll').mockImplementation(async (inputs, opts, alsoInTx, sendOpts) => {
+      const saved = await realEnqueueAll(inputs, opts, alsoInTx, sendOpts);
+      if (inputs.some(input => input.kind === 'photos')) {
         files.held.delete(p1);
         files.held.delete(p2);
       }

@@ -503,12 +503,45 @@ describe('WH-409: no read sees a half-applied catch-up', () => {
 
   it('an entity reloaded by the daily comparison is applied in the same run, by the catch-up that follows it', async () => {
     const phone = await loaded();
-    await sql(phone, "DELETE FROM meta WHERE k IN ('checksum_at', 'checksum_partial_at')");
+    const entities: string[] = JSON.parse((await metaOf(phone, 'entities'))!);
+    await sql(phone, "DELETE FROM meta WHERE k IN ('checksum_at', 'checksum_partial_at', 'checksum_tried')");
     env.feed.rows.items = [{ id: 'it1', row: { id: 'it1', name: 'Fictional Peas', active: true } }, { id: 'it2', row: { id: 'it2', name: 'Fictional Rice', active: true } }];
     expect(await phone.engine.syncNow('pull-to-refresh')).toBe('done');
-    expect(env.feed.named('get_sync_checksums')).toHaveLength(1);
+    const calls = env.feed.named('get_sync_checksums');
+    expect(calls).toHaveLength(entities.length);
+    expect(calls.map(c => c.args.p_entities)).toEqual(entities.map(e => [e]));
     expect(await idsOf(phone, 'items')).toEqual(['it1', 'it2']);
     expect(await stagedSteps(phone)).toEqual([]);
+  });
+
+  it('WH-738: changes that arrive in the same get_sync_changes answer as a reload are staged and survive a restart', async () => {
+    const phone = await loaded();
+    const customerChange = { e: 'customers', id: 'c-reload-1', op: 'upsert' as const, v: '0000000000000002', row: { id: 'c-reload-1', name: 'Fictional Alongside' } };
+    env.feed.rows.items = [{ id: 'it1', row: { id: 'it1', name: 'Fictional Peas', active: true } }, { id: 'it2', row: { id: 'it2', name: 'Fictional Rice', active: true } }];
+    env.feed.changeAnswers.push(
+      page('1048600', [customerChange], false, { reload: ['items'] }),
+      page('1048600', []),
+    );
+    // Cut off the reload page fetch so the app "restarts" after beginReload wrote pending_reload + staged changes.
+    let failPage = true;
+    const origRpc = env.feed.rpc;
+    env.feed.rpc = async (name: string, args: Record<string, unknown> = {}) => {
+      if (failPage && name === 'get_sync_page' && args.p_entity === 'items') {
+        failPage = false;
+        return { data: null, error: { message: 'Network request failed' } };
+      }
+      return origRpc(name, args);
+    };
+
+    expect(await phone.engine.syncNow('pull-to-refresh')).toBe('failed');
+    expect(await metaOf(phone, 'pending_reload')).not.toBeNull();
+    // Restart: boot a fresh phone over the same SQLite store.
+    const restarted = bootPhone();
+    await restarted.engine.startPhoneCopy();
+    expect(await restarted.engine.syncNow('retry')).toBe('done');
+    expect(await idsOf(restarted, 'items')).toEqual(['it1', 'it2']);
+    expect(await idsOf(restarted, 'customers')).toContain('c-reload-1');
+    expect(await stagedSteps(restarted)).toEqual([]);
   });
 
   it('the first load is not readable until its first catch-up has been applied, and the pages are not loaded again', async () => {
