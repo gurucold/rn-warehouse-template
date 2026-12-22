@@ -71,6 +71,15 @@ export function editToSend(body: GrnEditBody): GrnEditBody {
   return sent;
 }
 
+/** The client ids of the lines an edit adds, those of the waiting edit kept beside it included: photos wait for them by these ids. */
+export const addedLinesOf = (body: GrnEditBody): string[] => [...(body.linesAdded ?? []), ...(body.previous?.body.linesAdded ?? [])].map(line => line.clientLineId);
+
+/** The lines `before` adds and `after` does not: they were taken out again before they were sent. */
+export function linesTakenOut(before: GrnEditBody, after: GrnEditBody): string[] {
+  const left = new Set(addedLinesOf(after));
+  return addedLinesOf(before).filter(line => !left.has(line));
+}
+
 /** What the form holds, as `loadGRNData` answers it: the header and the lines. */
 export interface GrnEditForm {
   header: Pick<GRNHeaderData, 'registration' | 'date' | 'sender_id' | 'sender_name' | 'customer_id' | 'customer_name' | 'supervisor_id' | 'supervisor_name' | 'note' | 'leon' | 'pricing_mode'>;

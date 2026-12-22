@@ -59,6 +59,11 @@ export interface SendKind {
    * an edit with photos only, saved by an earlier version of the app). True when it was taken out.
    */
   dropEmpty?(row: ItemRow): Promise<boolean>;
+  /**
+   * The server accepted the item: what the kind still has to settle on the phone before what waits for it is sent (WH-719). When it
+   * throws, the answer counts as not written and is asked for again.
+   */
+  beforeSent?(row: ItemRow): Promise<void>;
   /** `record` kinds go strictly in order, one at a time; `photo` kinds go after their record and never hold it. */
   lane: 'record' | 'photo';
 }

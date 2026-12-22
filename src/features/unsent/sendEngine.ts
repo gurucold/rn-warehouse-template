@@ -355,6 +355,17 @@ function waitsForPhotos(row: ItemRow, rows: readonly ItemRow[]): boolean {
   );
 }
 
+/**
+ * Whether photos saved on their own still wait for an edit of the same GRN that was saved before them (WH-719). For the order only:
+ * once that edit is sent, refused or gone they go, unless they are of a line it adds (`depends_on` then names it).
+ */
+function waitsForEdit(row: ItemRow, rows: readonly ItemRow[]): boolean {
+  if (row.state !== 'saved' || row.kind !== 'photos' || !isPhotosOnly(row)) return false;
+  const grnId = targetGrnOf(row);
+  if (grnId === null) return false;
+  return rows.some(other => other.seq < row.seq && other.kind === 'grnEdit' && (other.state === 'saved' || other.state === 'sending' || other.state === 'waiting') && targetGrnOf(other) === grnId);
+}
+
 /** A new GRN refused for its number with the server's `draft: true` (WH-693): it becomes a clash draft, never a held item. */
 export function isClashRow(row: ItemRow): boolean {
   return row.kind === 'newGrn' && row.state === 'refused' && (row.held_id ?? null) === null && isClashDraftAnswer(keptAnswerOf(row));
@@ -449,6 +460,7 @@ async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promi
   switch (outcome.kind) {
     case 'sent': {
       engine.sentAny = true;
+      await getSendKind(row.kind)?.beforeSent?.(row);
       await setLastSentAt(Date.now()).catch(error => logger.warn('The time of the last send was not kept', loggableError(error)));
       // A resent clash draft's GRN was accepted: only now does the draft go, in the same step as the item (WH-693, spec step 15).
       await markSentWithDraft(row.id, row.scope, { result: JSON.stringify(outcome.result ?? null), sentDay: businessDate(Date.now()) }, replacesKeyOf(row));
@@ -681,7 +693,7 @@ async function pumpPhotos(pass: Pass): Promise<void> {
       await refuseWithParent(row.id, DEPENDS_ON_REFUSED);
       continue;
     }
-    if (verdict === 'wait' || waitsForPhotos(row, rows)) continue;
+    if (verdict === 'wait' || waitsForEdit(row, rows) || waitsForPhotos(row, rows)) continue;
     // A held item gets no task: a task that ends at once would start the next look at once (WH-420).
     if (waits(pass, row.id)) continue;
     const task = handle(row, pass, byId)

@@ -4,8 +4,8 @@
  * GRN. Lane `record`: in order, one at a time. The last change sent wins; the server tells what it replaced.
  *
  * Several saves of one GRN before any attempt are one item. A save after the item was tried is a new item that depends on
- * it. Photos added or removed in the edit are a separate `photos` item that depends on the edit. A Save of photos only is that item
- * alone: there is no edit to send (WH-719).
+ * it. Photos added or removed in the edit are a separate `photos` item that depends on the edit. A Save of photos only has no edit to
+ * send (WH-719): its photos go after an edit that waits already, and fall with it only when they are of a line that edit adds.
  *
  * A Save joined to a waiting edit and refused while its form waits takes back only itself (WH-714): the earlier edit waits again
  * as it was. The form does it when it is told; when the app was closed in between, the next send pass does (`settleRefused`).
@@ -20,14 +20,28 @@ import { refusalCodeOf } from '@/features/unsent/refusalTags';
 import { classify, sendNow } from '@/features/unsent/sendEngine';
 import { registerSendKind, type SendKind, type SendOutcome } from '@/features/unsent/sendKinds';
 import { unsentPhotoDirectory } from '@/features/unsent/unsentDb';
-import { deleteItem, deleteUntriedItem, enqueue, mergeInto, photosOfItem, reviveItem, takeOutEdit, takeOutEditIn, type EnqueueOptions } from '@/features/unsent/unsentQueue';
-import { itemById, itemsOfScope, removePhotoFile, updateItem, type ItemRow, type PhotoRow } from '@/features/unsent/unsentRows';
+import {
+  deleteItem,
+  deleteUntriedItem,
+  dropLinePhotosIn,
+  enqueue,
+  enqueueAll,
+  mergeInto,
+  photosOfItem,
+  removePhotoFiles,
+  reviveItem,
+  rewriteEdit,
+  takeOutEdit,
+  takeOutEditIn,
+  type EnqueueAllInput,
+} from '@/features/unsent/unsentQueue';
+import { itemById, itemsOfScope, removePhotoFile, type ItemRow, type PhotoRow } from '@/features/unsent/unsentRows';
 import { loadedUnsentRows, refreshUnsent } from '@/features/unsent/unsentStore';
 import { t, formatIdentifier } from '@/i18n';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { emptyAnswerAsError, withHttpStatus } from '@/utils/serverText';
 import { createLogger, loggableError } from '@/utils/logger';
-import { changedFieldLabels, editToSend, isEarlierEdit, isEmptyGrnEdit, isGrnEditBody, lotIdsOf, mergeGrnEdit, overlayOf, type GrnEditBody } from './grnEditChanges';
+import { addedLinesOf, changedFieldLabels, editToSend, isEarlierEdit, isEmptyGrnEdit, isGrnEditBody, linesTakenOut, lotIdsOf, mergeGrnEdit, overlayOf, type GrnEditBody } from './grnEditChanges';
 
 const logger = createLogger('[grn-edit]');
 
@@ -53,6 +67,7 @@ const grnEditKind: SendKind = {
   overlay: body => overlayOf(body),
   dropEmpty: dropEmptyEdit,
   settleRefused: settleLeftRefusal,
+  beforeSent: row => settleJoined(row.id),
 };
 
 registerSendKind('grnEdit', grnEditKind);
@@ -75,7 +90,7 @@ export interface SaveGrnEditResult {
   requestKey: string;
   /** The change went into an item that was already waiting. */
   merged: boolean;
-  /** The item of the photos this Save added or removed. */
+  /** The item of the photos this Save added or removed (the first, when they wait for different edits). */
   photoItemId?: string;
   /** Every changed field was put back before anything was sent: no edit waits any more, only photos may. */
   undone?: true;
@@ -122,10 +137,16 @@ const waitingEditsOf = (rows: readonly ItemRow[], grnId: string): WaitingEdit[] 
     return isGrnEditBody(body) && body.grnId === grnId ? [{ row, body }] : [];
   });
 
+/** The lines an edit in the queue adds; none when it cannot be read. */
+const addedLinesOfRow = (row: ItemRow): string[] => {
+  const body = row.kind === 'grnEdit' ? parse(row) : null;
+  return isGrnEditBody(body) ? addedLinesOf(body) : [];
+};
+
 /** Takes out an edit with nothing in it, saved by an earlier version for photos only (WH-719): the server refuses such an edit. */
 async function dropEmptyEdit(row: ItemRow): Promise<boolean> {
   const body = parse(row);
-  return isGrnEditBody(body) && isEmptyGrnEdit(body) && (await takeOutEdit(row));
+  return isGrnEditBody(body) && isEmptyGrnEdit(body) && (await takeOutEdit(row, addedLinesOfRow));
 }
 
 /** Thrown inside a transaction to undo it: the edit whose change was put back is not as it was read, its sending has begun. */
@@ -136,8 +157,8 @@ class EditInUseError extends Error {}
  * Save is joined to is kept beside it until then. Sending starts only once the edit and its photos are both stored: a server that
  * refuses at once then finds the form waiting, and nothing is attached to an edit that was put back meanwhile (WH-714).
  *
- * Photos never go with a change (WH-719): a Save of photos only is a photos item with no edit, and an edit whose change was put
- * back is taken out alone; its photos and those of this Save stay.
+ * Photos never go with a change (WH-719): a Save of photos only is stored with no edit, and an edit whose change was put back is
+ * taken out alone; its photos and those of this Save stay, except those of a line it added, which is gone.
  */
 async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhoto[], meta: GrnEditMeta, formWaits: boolean): Promise<SaveGrnEditResult> {
   const scope = await getSessionCacheScope();
@@ -150,26 +171,44 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
 
   const remove = meta.removePhotoIds ?? [];
   const hasPhotos = photos.length > 0 || remove.length > 0;
-  /** Stores the photos of this Save, to go after the edit `after`; `alone` when that edit is not of this Save. */
-  const storePhotos = (after: string | undefined, alone: boolean, alsoInTx?: EnqueueOptions['alsoInTx']) =>
-    enqueue(
-      {
-        kind: 'photos',
-        body: { doc: 'grn', recordId: grnId, ...(remove.length > 0 ? { remove } : {}) },
-        ...(after === undefined ? {} : { dependsOn: after }),
-        targetRef: { grnId, number: meta.grnNumber, ...(alone ? { photosOnly: true } : {}) },
-        what: t('offline.unsent.whatPhotos', { count: photos.length, number: formatIdentifier(meta.grnNumber) }),
-        photos,
-      },
-      { send: false, ...(alsoInTx ? { alsoInTx } : {}) }
-    );
+  const photosInput = (some: GrnEditPhoto[], removed: string[], dependsOn: string | undefined, alone: boolean): EnqueueAllInput => ({
+    kind: 'photos',
+    body: { doc: 'grn', recordId: grnId, ...(removed.length > 0 ? { remove: removed } : {}) },
+    ...(dependsOn === undefined ? {} : { dependsOn }),
+    targetRef: { grnId, number: meta.grnNumber, ...(alone ? { photosOnly: true } : {}) },
+    what: t('offline.unsent.whatPhotos', { count: some.length, number: formatIdentifier(meta.grnNumber) }),
+    photos: some,
+  });
+  /**
+   * Stores the photos of this Save in one step: one item that falls with `edit`, this Save's edit. With no edit of its own they are
+   * photos saved on their own, and those of a line that another edit adds are an item that falls with that one. That item comes
+   * first: photos are taken off after the new ones are up.
+   */
+  const storePhotos = async (edit: string | undefined, alsoInTx?: Parameters<typeof enqueueAll>[2]): Promise<{ id: string; requestKey: string } | null> => {
+    const inputs: EnqueueAllInput[] = [];
+    if (edit !== undefined) inputs.push(photosInput(photos, remove, edit, false));
+    else {
+      const ofAdder = new Map<string, GrnEditPhoto[]>();
+      const others: GrnEditPhoto[] = [];
+      for (const photo of photos) {
+        const { lineRef } = photo;
+        const adder = lineRef === undefined ? undefined : rows.findLast(row => addedLinesOfRow(row).includes(lineRef));
+        if (adder) ofAdder.set(adder.id, [...(ofAdder.get(adder.id) ?? []), photo]);
+        else others.push(photo);
+      }
+      for (const [id, some] of ofAdder) inputs.push(photosInput(some, [], id, true));
+      if (others.length > 0 || remove.length > 0) inputs.push(photosInput(others, remove, undefined, true));
+    }
+    const [first] = await enqueueAll(inputs, undefined, alsoInTx, { send: false });
+    return first ?? null;
+  };
 
   let result: SaveGrnEditResult | null = null;
   let current = body;
   let photoItem: { id: string; requestKey: string } | null = null;
   let endWait = (): void => undefined;
   const openWait = (id: string): void => {
-    if (formWaits) endWait = openSaveWait(id, QUICK_CHANGE_WAIT_MS + SAVE_WAIT_SAFETY_MS);
+    endWait = openSaveWait(id, QUICK_CHANGE_WAIT_MS + SAVE_WAIT_SAFETY_MS);
   };
   let takeOut: (() => Promise<boolean>) | null = null;
   try {
@@ -181,21 +220,33 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
         // sending has begun the undo is a new change that waits for the item, as below (WH-387).
         try {
           if (hasPhotos) {
-            photoItem = await storePhotos(earlier.id, true, async tx => {
-              if (!(await takeOutEditIn(tx, earlier))) throw new EditInUseError();
+            const files: string[] = [];
+            photoItem = await storePhotos(undefined, async tx => {
+              const gone = await takeOutEditIn(tx, earlier, addedLinesOfRow);
+              if (gone === null) throw new EditInUseError();
+              files.push(...gone);
             });
-          } else if (!(await takeOutEdit(earlier))) throw new EditInUseError();
+            removePhotoFiles(files);
+          } else if (!(await takeOutEdit(earlier, addedLinesOfRow))) throw new EditInUseError();
           current = null;
           result = { id: earlier.id, requestKey: earlier.request_key, merged: true, undone: true };
         } catch (error) {
           if (!(error instanceof EditInUseError)) throw error;
         }
       } else {
-        const previous = formWaits
-          ? { body: editToSend(old), what: earlier.what, photoItems: rows.filter(row => row.kind === 'photos' && row.depends_on === earlier.id).map(row => row.id) }
-          : undefined;
+        // The earlier edit stays beside the joined one until all of this Save is stored, and as long as the form waits: until then
+        // it can be put back, with the photos of a line that this Save took out.
+        const joined = {
+          ...merged,
+          previous: { body: editToSend(old), what: earlier.what, photoItems: rows.filter(row => row.kind === 'photos' && row.depends_on === earlier.id).map(row => row.id) },
+        };
+        const files: string[] = [];
         openWait(earlier.id);
-        if (await mergeInto(earlier.id, () => (previous ? { ...merged, previous } : merged), whatOf(meta.grnNumber, merged))) {
+        const done = await mergeInto(earlier.id, () => joined, whatOf(meta.grnNumber, merged), async (tx, owner) => {
+          files.push(...(await dropLinePhotosIn(tx, owner, earlier.id, linesTakenOut(old, joined))));
+        });
+        if (done) {
+          removePhotoFiles(files);
           current = merged;
           result = { id: earlier.id, requestKey: earlier.request_key, merged: true };
           takeOut = () => mergeInto(earlier.id, () => old, earlier.what);
@@ -207,7 +258,7 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
     }
     if (body !== null && result === null) {
       const id = Crypto.randomUUID();
-      openWait(id);
+      if (formWaits) openWait(id);
       const saved = await enqueue(
         {
           kind: 'grnEdit',
@@ -222,8 +273,7 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
       result = { id: saved.id, requestKey: saved.requestKey, merged: false };
       takeOut = () => deleteUntriedItem(id);
     }
-    // Photos only: they go after an edit of the GRN that still waits (a line it adds has no id before it is sent).
-    if (hasPhotos && photoItem === null) photoItem = await storePhotos(result?.id ?? own?.row.id, result === null);
+    if (hasPhotos && photoItem === null) photoItem = await storePhotos(result?.id);
   } catch (error) {
     // The form says that nothing was saved and holds all of it: the part that was stored goes, unless it is being sent already.
     try {
@@ -233,6 +283,11 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
     }
     endWait();
     throw error;
+  }
+  if (!formWaits && result?.merged && !result.undone) {
+    // No form waits: the joined edits are one item from now on.
+    await forgetEarlier(result.id);
+    endWait();
   }
   void sendNow('saved');
   // The screens read the phone's own work from this snapshot: it holds the edit before the form closes onto the GRN.
@@ -263,11 +318,19 @@ function joinedEdit(row: ItemRow | null): (GrnEditBody & Required<Pick<GrnEditBo
   return isGrnEditBody(body) && isEarlierEdit(body.previous) ? { ...body, previous: body.previous } : null;
 }
 
-/** The joined edits are one item from now on: a later refusal is of both. Kept as it is when it cannot be written. */
+/** The joined edits are one item from now on: a later refusal is of both, and the photos of a line the newer one took out go. */
+async function settleJoined(id: string): Promise<void> {
+  const row = await itemById(id);
+  const joined = joinedEdit(row);
+  if (row === null || joined === null) return;
+  const alone = editToSend(joined);
+  await rewriteEdit(row, alone, linesTakenOut(joined, alone));
+}
+
+/** `settleJoined`, kept as it is when it cannot be written. */
 async function forgetEarlier(id: string): Promise<void> {
   try {
-    const joined = joinedEdit(await itemById(id));
-    if (joined) await updateItem(id, { body: JSON.stringify(editToSend(joined)) });
+    await settleJoined(id);
   } catch (error) {
     logger.warn('A joined edit could not be settled', loggableError(error));
   }
@@ -327,7 +390,7 @@ async function settleLeftRefusal({ id, scope }: ItemRow): Promise<boolean> {
     for (const item of newer) inForm = (await copyToForm(await photosOfItem(item.id), keptFormFile)) && inForm;
   }
   if (inForm) return reviveItem(id, previous.body, previous.what, previous.photoItems);
-  await updateItem(id, { body: JSON.stringify(editToSend(joined)) });
+  await settleJoined(id);
   return false;
 }
 
