@@ -40,6 +40,8 @@
 
 - **Staff can add a customer from a new GRN (WH-643, needs backend migration 280 for staff).** "Add new customer" in Select sender and Select customer shows for staff too. Staff still cannot open a customer's page, so a customer found to exist already has no "Open customer" button for them. An older server shows staff no button. Gujarati is a draft.
 
+- **`domutils` 4.1.0 (WH-709).** `overrides` pins it for five new advisories (GHSA-42h4-gpjh-8xhf and four more). It comes with the CSS part of `react-native-svg`, which the app does not use; the app itself does not change. See `docs/DEPENDENCY_SECURITY.md`.
+
 - **`plist` 5.0.1 and `parse5` 8.1.1 (WH-709).** `overrides` pins both for GHSA-rwwr-mcmf-whxp and GHSA-wp8c-jm64-5g84. They are build and test tooling only; the app itself does not change. See `docs/DEPENDENCY_SECURITY.md`.
 
 - **Locally backport `css-what@8.1.0` security fixes into `css-what@6.2.2` (WH-586).** Repaired `GHSA-4x64-245j-54h4` (CSS delimiter rejection in `parse` and escaping in `stringify`), `GHSA-2xp8-p559-r942` (iterative stack in `parseSelector`), and `GHSA-9j36-46c5-8qff` (iterative stack in `stringify`) across both `lib/commonjs` and `lib/es` via `scripts/security-backports.json`, with `acceptedAdvisories` entries in `scripts/audit-dependencies.mjs` reviewed by `2027-02-13`. No app code changed.
