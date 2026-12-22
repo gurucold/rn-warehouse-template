@@ -37,7 +37,7 @@ import { useReportScope } from '@/features/reports/useReportScope';
 import { useRoleBasedAccess } from '@/hooks/useRoleBasedAccess';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as tr, formatIdentifier, type TranslationKey } from '@/i18n';
-import { generateStatementPDF } from '@/services/pdf-service';
+import { generateStatementPDF, pdfRefusalText } from '@/services/pdf-service';
 import {
   getCustomerStatement,
   mapKeptStatement,
@@ -211,6 +211,11 @@ function StatementBody({ customerId, customerName, canOpenLeft, onChangeCustomer
     try {
       const made = await generateStatementPDF(customerId);
       if (!made.success || !made.pdfUrl) {
+        if (made.refusal === 'tooMany') {
+          const { title, message } = pdfRefusalText(made.refusal);
+          showAlert(title, message);
+          return;
+        }
         showAlert(tr('reports.export.failedTitle'), textOr(made.error, tr('errors.pdf.generateFailed')));
         return;
       }
