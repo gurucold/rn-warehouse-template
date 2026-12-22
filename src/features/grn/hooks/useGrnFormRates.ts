@@ -28,6 +28,7 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   selectGRNRateChanges,
   selectGRNRates,
+  selectGRNRatesChanged,
   selectGRNRemovedRates,
   setGrnRates,
   setRateChanges,
@@ -61,6 +62,7 @@ export function useGrnFormRates({ header, items, isCreateMode, grnId = null, edi
   const grnRates = useAppSelector(selectGRNRates);
   const rateChanges = useAppSelector(selectGRNRateChanges);
   const removedRates = useAppSelector(selectGRNRemovedRates);
+  const ratesChanged = useAppSelector(selectGRNRatesChanged);
   // Only administrators and supervisors set rates on a GRN (owner, 2026-10-16; the server refuses p_rates from
   // staff from backend migration 90). For anyone else the step has no Rates block, nothing is read for it,
   // no rate is checked and `p_rates` is left out of the save.
@@ -168,7 +170,7 @@ export function useGrnFormRates({ header, items, isCreateMode, grnId = null, edi
     dispatch(setRemovedGrnRates(next.removed));
   };
   /** `p_rates` as the form holds them now. */
-  const ratesToSave = () => (canSetRates ? buildRates({ grnRates, changes: rateChanges, ctx: rateCtx, lines: items, invoiced, stored: stored.rates }) : undefined);
+  const ratesToSave = () => (canSetRates ? buildRates({ grnRates, changes: rateChanges, ctx: rateCtx, lines: items, invoiced, stored: stored.rates, storedNotRead: ratesOffline }) : undefined);
   /** The server refused the rates: read them again and say why. */
   const showRateRefusal = (rateError: { code: string; data: unknown }, message: string) => {
     void stored.refresh();
@@ -187,6 +189,7 @@ export function useGrnFormRates({ header, items, isCreateMode, grnId = null, edi
     pricedRows,
     preloadInput,
     removedRates,
+    ratesChanged,
     sheetRow,
     setSheetRow,
     saveRateEntry,

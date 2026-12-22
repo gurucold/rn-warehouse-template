@@ -532,6 +532,8 @@ export function buildRates(a: {
   invoiced?: boolean;
   /** The stored rates the sheet read (`useGrnRates`): each customer / everyone entry is sent with the ids of its scope (`seen_ids`). */
   stored?: ItemStoragePrice[];
+  /** The stored rates cannot be read now: a change that was saved with its ids keeps them (WH-711). */
+  storedNotRead?: boolean;
 }): RatesPayloadEntry[] {
   const weights = new Map<string, number[]>();
   for (const line of a.lines) {
@@ -569,10 +571,14 @@ export function buildRates(a: {
       )
       .map(r => r.id)
       .sort();
+  const seenOf = (c: RateChange): string[] | undefined => (a.stored && !(a.storedNotRead && c.seen_ids) ? seenIds(c) : c.seen_ids);
   return [
     ...a.changes
       .filter(c => c.ctx === key && c.price_type === a.ctx.priceType && live(c))
-      .map(c => ({ scope: c.scope, ...base(c), to: c.to, ...(a.stored ? { seen_ids: seenIds(c) } : {}) })),
+      .map(c => {
+        const seen = seenOf(c);
+        return { scope: c.scope, ...base(c), to: c.to, ...(seen ? { seen_ids: seen } : {}) };
+      }),
     ...a.grnRates.filter(g => g.price_type === a.ctx.priceType && live(g)).map(g => ({ scope: 'grn' as const, ...base(g) })),
   ];
 }
@@ -587,9 +593,20 @@ export function ratesOfPayload(entries: RatesPayloadEntry[] | null | undefined, 
   for (const entry of entries ?? []) {
     const rate: GrnRate = { item_id: entry.item_id, price_type: ctx.priceType, ...bandOf(entry), ...figuresOf(entry) };
     if (entry.scope === 'grn') grnRates.push(rate);
-    else changes.push({ ...rate, scope: entry.scope, to: entry.to ?? null, ctx: contextKey(ctx) });
+    else changes.push({ ...rate, scope: entry.scope, to: entry.to ?? null, ctx: contextKey(ctx), ...(entry.seen_ids ? { seen_ids: entry.seen_ids } : {}) });
   }
   return { grnRates, changes };
+}
+
+/**
+ * The `p_rates` a GRN keeps through an edit whose form held no rates (WH-711: staff, or the rates were not on the phone): as
+ * saved, less what the Create form leaves out as well (`buildRates`): an item or weight no longer on the GRN, a change made for
+ * another customer or day, and a rate of the other price type. Undefined when none is left: an empty list is the person's own.
+ */
+export function ratesKeptInEdit(saved: RatesPayloadEntry[] | undefined, was: RateContext, now: { ctx: RateContext; lines: GrnLine[] }): RatesPayloadEntry[] | undefined {
+  if (!saved?.length) return saved;
+  const kept = buildRates({ ...ratesOfPayload(saved, was), ctx: now.ctx, lines: now.lines });
+  return kept.length > 0 ? kept : undefined;
 }
 
 /** Rates for this GRN only from get_grn_details (`grn.rates`) as the form keeps them (a row without a price type is dropped). */

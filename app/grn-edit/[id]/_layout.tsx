@@ -93,7 +93,8 @@ export default function GRNEditLayout() {
         if (request !== loadRequest.current) return;
         if (held.kind === 'loaded') {
           setFormNumberMode('grn', held.data.numberMode);
-          dispatch(loadGRNData({ header: held.data.header, items: held.data.items, grnId: id }));
+          const { header, items, grnRates, rateChanges } = held.data;
+          dispatch(loadGRNData({ header, items, grnRates, rateChanges, grnId: id }));
           setPhase('ready');
         } else {
           setErrorMessage(tr('common.couldNotLoad'));
@@ -112,7 +113,8 @@ export default function GRNEditLayout() {
       }
       if (unsent.kind === 'loaded') {
         setFormNumberMode('grn', unsent.data.numberMode);
-        dispatch(loadGRNData({ header: unsent.data.header, items: unsent.data.items, grnId: id }));
+        const { header, items, grnRates, rateChanges } = unsent.data;
+        dispatch(loadGRNData({ header, items, grnRates, rateChanges, grnId: id }));
         setPhase('ready');
         return;
       }

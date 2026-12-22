@@ -5,7 +5,7 @@
  * with `offlineNew.beingSent`.
  */
 import * as Crypto from 'expo-crypto';
-import { priceTypeOf, ratesOfPayload, type RateContext } from '@/features/grn/rates/grnRateModel';
+import { priceTypeOf, ratesKeptInEdit, ratesOfPayload, type RateContext } from '@/features/grn/rates/grnRateModel';
 import type { GrnRate, RateChange } from '@/features/grn/rates/types';
 import { buildSaveGrnArgs, type CreateGRNPayload } from '@/features/grn/services/saveGrnArgs';
 import type { GRNHeaderData, GRNImageData, GRNItemData } from '@/store/slices/grnFormSlice';
@@ -94,11 +94,22 @@ export type LoadUnsentGrnOutcome =
   | { kind: 'loaded'; data: LoadedUnsentGrn };
 
 /** What a GRN's rates were saved for: its customer, day and price type. */
-const rateContextOf = (args: SaveGrnArgs): RateContext => ({
+const rateContextOf = (args: ReturnType<typeof buildSaveGrnArgs>): RateContext => ({
   customerId: args.p_customer_id || null,
   day: args.p_date,
   priceType: priceTypeOf(args.p_pricing_mode),
 });
+
+/**
+ * save_grn's arguments of a GRN that is not on the server yet, with an edit's values (WH-711). The rates are the form's. A form
+ * that held none (`rates` left out: staff, or the rates were not on the phone) leaves the ones saved before.
+ */
+export function editedSaveGrnArgs(saved: SaveGrnArgs, request: CreateGRNPayload, grNumber: string): ReturnType<typeof buildSaveGrnArgs> {
+  const built = buildSaveGrnArgs(request, grNumber);
+  if (built.p_rates !== undefined) return built;
+  const kept = ratesKeptInEdit(saved.p_rates, rateContextOf(saved), { ctx: rateContextOf(built), lines: request.items });
+  return kept === undefined ? built : { ...built, p_rates: kept };
+}
 
 /** The form's header, lines, rates and number mode for a new GRN's body, with the photos kept for it (none for a held item: A-6). */
 export function grnFormOfBody(parsed: NewGrnBody, photos: PhotoRow[]): LoadedUnsentGrn {
@@ -145,7 +156,7 @@ const isFields = (value: unknown): value is Record<string, unknown> => typeof va
 
 /**
  * The Create GRN form `kept` with the item, as the edit leaves it (WH-693, criterion 16a): the edit's header, lines, rates and
- * photos over it. Its rates stay when the edit sends none (they are not in the body, so they were not on the phone).
+ * photos over it. Its rates stay when the GRN carries none (they were not on the phone at the save, so they were not sent).
  */
 function editedCreateForm(kept: Readonly<Record<string, unknown>>, body: NewGrnBody, request: CreateGRNPayload): Record<string, unknown> {
   const { header, items, grnRates, rateChanges } = grnFormOfBody(body, []);
@@ -237,7 +248,7 @@ export async function saveEditedUnsentGrn(
   });
   const replacesKey = parsed.args.p_replaces_request_key;
   const args: SaveGrnArgs = {
-    ...buildSaveGrnArgs(payload, typedNumber),
+    ...editedSaveGrnArgs(parsed.args, payload, typedNumber),
     p_issue_number: issueNumber,
     p_recorded_at: parsed.args.p_recorded_at,
     // Without it the draft reads free while this GRN still waits, and could be saved a second time (WH-693, criterion 18).

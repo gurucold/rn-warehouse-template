@@ -194,6 +194,8 @@ export interface GRNFormState {
   // Saved rates for this GRN only that Remove took out of grnRates, kept so Undo remove can put them back before
   // the save (owner, 2026-10-17).
   removedGrnRates: GrnRate[];
+  // Edit only: the rates the form was loaded with, to tell whether the person changed them (WH-711). Absent on a new GRN.
+  loadedRates?: { grnRates: GrnRate[]; rateChanges: RateChange[] };
   // The GRN being edited is invoiced: its rates are shown and sent back unchanged, nothing can be set.
   grnInvoiced: boolean;
   /** WH-180: the GRN being edited was imported from the previous system; only its rates can change. */
@@ -630,6 +632,8 @@ const grnFormSlice = createSlice({
         items: GRNItemData[];
         grnId: string;
         grnRates?: GrnRate[];
+        // A GRN that is not on the server yet: the changes of the item's rate that wait with it (WH-711).
+        rateChanges?: RateChange[];
         grnInvoiced?: boolean;
         grnImported?: boolean;
         // From get_grn_edit_state; absent on an older server.
@@ -651,8 +655,9 @@ const grnFormSlice = createSlice({
       state.firstDispatchDate = action.payload.firstDispatchDate ?? null;
       state.loadedDate = action.payload.header.date ?? null;
       state.grnRates = action.payload.grnRates ?? [];
-      state.rateChanges = [];
+      state.rateChanges = action.payload.rateChanges ?? [];
       state.removedGrnRates = [];
+      state.loadedRates = { grnRates: state.grnRates, rateChanges: state.rateChanges };
       state.grnInvoiced = action.payload.grnInvoiced === true;
       state.grnImported = action.payload.grnImported === true;
       state.loadedFrom = action.payload.source ?? 'server';
@@ -820,6 +825,13 @@ const selectFormSignature = createSelector(
 /** The edit form differs from the GRN as it was loaded, or a scanned one from its page as it was read (always false for a typed new GRN). */
 export const selectGRNFormChanged = (state: { grnForm: GRNFormState }): boolean =>
   state.grnForm.loadedSignature != null && selectFormSignature(state) !== state.grnForm.loadedSignature;
+
+/** The person changed or removed a rate in this edit form (always false for a new GRN). */
+export const selectGRNRatesChanged = createSelector(
+  [selectGRNRates, selectGRNRateChanges, (state: { grnForm: GRNFormState }) => state.grnForm.loadedRates],
+  (grnRates, rateChanges, loaded): boolean =>
+    loaded != null && JSON.stringify([grnRates, rateChanges]) !== JSON.stringify([loaded.grnRates, loaded.rateChanges])
+);
 
 // Memoized selectors (2025 React Native best practice - prevents unnecessary re-renders)
 export const selectGRNFormTotals = createSelector(

@@ -217,7 +217,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     show('rates');
   };
   const rates = useGrnFormRates({ header, items, isCreateMode, grnId, editingUnsent, invoiced: grnInvoiced, showRates: scrollToRates });
-  const { canSetRates, grnRates, rateCtx, stored, ratesOffline, noRateNames, pricedRows, removedRates, ratesToSave, showRateRefusal } = rates;
+  const { canSetRates, grnRates, rateCtx, stored, ratesOffline, noRateNames, pricedRows, removedRates, ratesChanged, ratesToSave, showRateRefusal } = rates;
 
   const validateFormData = async (): Promise<boolean> => {
     // Same check as step Next (the stored number): an old GRN that passed Next must also save.
@@ -724,7 +724,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
             })),
             rates: ratesToSave(),
           },
-          { ratesNotOnPhone: ratesOffline, lineIds: items.map((item) => item.grn_trl_id) }
+          // A rate changed before the connection went is the person's: only a form that left the rates alone keeps the saved ones.
+          { ratesNotOnPhone: ratesOffline && !ratesChanged, lineIds: items.map((item) => item.grn_trl_id) }
         );
         if (formLeft()) return;
         if (outcome === 'replaced') {

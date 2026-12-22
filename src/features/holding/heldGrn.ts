@@ -3,8 +3,8 @@
  * the held body (as an unsent GRN's edit is, without its queue), and its Save is `decide_held_item` with the corrected body.
  */
 import * as Crypto from 'expo-crypto';
-import { buildSaveGrnArgs, type CreateGRNPayload } from '@/features/grn/services/saveGrnArgs';
-import { grnFormOfBody, type LoadedUnsentGrn } from '@/features/unsent/editUnsentGrn';
+import type { CreateGRNPayload } from '@/features/grn/services/saveGrnArgs';
+import { editedSaveGrnArgs, grnFormOfBody, type LoadedUnsentGrn } from '@/features/unsent/editUnsentGrn';
 import { isNewGrnBody, type NewGrnBody, type SaveGrnArgs } from '@/features/unsent/newGrnKind';
 import type { PhotoRow } from '@/features/unsent/unsentRows';
 import { loadHeldPhotos } from './heldPhotoLinks';
@@ -39,10 +39,8 @@ export function correctedGrnBody(held: NewGrnBody, request: CreateGRNPayload, li
     const id = lineIds[index];
     return id && existing.has(id) ? id : Crypto.randomUUID();
   });
-  const built = buildSaveGrnArgs(request, typedNumber);
   const args: SaveGrnArgs = {
-    ...built,
-    ...(built.p_rates === undefined && held.args.p_rates !== undefined ? { p_rates: held.args.p_rates } : {}),
+    ...editedSaveGrnArgs(held.args, request, typedNumber),
     p_issue_number: issueNumber,
     p_recorded_at: held.args.p_recorded_at,
   };
