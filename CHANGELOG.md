@@ -12,6 +12,8 @@
 
 - **Changes that come together with a reload are kept (WH-738).** When the server's answer ordered one kind of data to be loaded again and also held changes of other kinds, the phone loaded the first and dropped the rest; they were missing until the next daily comparison. Now both are stored, in one step.
 
+- **A range of more than 100 papers says so (WH-732, needs the backend change of the print functions and WH-744).** The server now refuses a print of more than 100 GRNs, dispatches or invoices as a whole. The print dialog says that nothing was printed and how many can be printed at a time, and keeps both numbers; after saving, the message stands in place of "Check the printer and try again".
+
 - **A paid invoice stays with its customer (WH-726, needs the backend change `paid_invoice_keeps_customer`).** When the server refuses to move an invoice with a payment to another customer's GRN, or one of two GST documents to another GRN, the edit form says so in the person's language, names the GRN to choose again, and stays open on Details with everything that was typed. On an older server nothing changes.
 
 - **A change saved while an earlier one starts to be sent is not lost (WH-725).** The app joined the newer change to the waiting one, sent the text it had read before that, and said "Saved". Now the joined text is sent, or the newer change waits as its own item. The same for undoing and deleting a waiting change at that moment. A quick change of rack or mark that is refused at once is always told in its sheet.

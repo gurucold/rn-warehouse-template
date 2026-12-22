@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DocumentSuccessDialog } from '@/components/DocumentSuccessDialog';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
 import { withOrderEffects } from '@/services/orderEffects';
-import { printDispatchRange } from '@/services/print-service';
+import { printFailureMessage, printDispatchRange } from '@/services/print-service';
 import type { DispatchSave } from '@/features/dispatch/hooks/useDispatchSave';
 
 export function DispatchSaveDialogs({ save }: { save: DispatchSave }) {
@@ -101,7 +101,7 @@ export function DispatchSaveDialogs({ save }: { save: DispatchSave }) {
               d.setPrintAlertOpen(true);
               showAlert(
                 tr(result.unconfirmed ? 'dispatch.review.printUnconfirmedTitle' : 'dispatch.review.printFailedTitle'),
-                tr(result.unconfirmed ? 'dispatch.review.printUnconfirmed' : 'dispatch.review.printFailed'),
+                result.kind === 'tooMany' ? printFailureMessage(result) : tr(result.unconfirmed ? 'dispatch.review.printUnconfirmed' : 'dispatch.review.printFailed'),
                 [{ text: tr('common.ok'), onPress: () => { d.setPrintAlertOpen(false); d.flushToasts(); } }],
                 { onDismiss: () => { d.setPrintAlertOpen(false); d.flushToasts(); } }
               );

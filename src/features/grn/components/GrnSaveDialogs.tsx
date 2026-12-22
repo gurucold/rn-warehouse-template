@@ -16,7 +16,7 @@ import { useAfterClosed } from '@/hooks/useAfterClosed';
 import type { UseGRNFormReturn } from '@/hooks/useGRNForm';
 import { formatIdentifier, t as tr } from '@/i18n';
 import { generateGRNPDF, pdfRefusalSentence } from '@/services/pdf-service';
-import { printGRNRange } from '@/services/print-service';
+import { printFailureMessage, printGRNRange } from '@/services/print-service';
 import { showAlert } from '@/utils/alert';
 import { invoiceFileName } from '@/utils/invoiceLabel';
 import { createLogger, loggableError } from '@/utils/logger';
@@ -187,7 +187,7 @@ export function GrnSaveDialogs({ save, form, confirmText, editMessage, onConfirm
             // The unconfirmed one must not invite a reprint.
             showAlert(
               tr(result.unconfirmed ? 'grn.review.printUnconfirmedTitle' : 'grn.review.printFailedTitle'),
-              tr(result.unconfirmed ? 'grn.review.printUnconfirmed' : 'grn.review.printFailed')
+              result.kind === 'tooMany' ? printFailureMessage(result) : tr(result.unconfirmed ? 'grn.review.printUnconfirmed' : 'grn.review.printFailed')
             );
           }
           // Leaving the step is the dialog's onDismiss above, which the dialog calls after this.

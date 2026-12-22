@@ -38,7 +38,7 @@ import { discountFieldText, parseDiscountInput } from '@/features/invoice/utils/
 import { InvoiceSuccessDialog } from '@/features/invoice/components/InvoiceSuccessDialog';
 import { LostAnswerNotice } from '@/features/invoice/components/LostAnswerNotice';
 import { PrintRangeDialog } from '@/components/PrintRangeDialog';
-import { printInvoiceRange } from '@/services/print-service';
+import { printFailureMessage, printInvoiceRange } from '@/services/print-service';
 import { printSkippedNote } from '@/features/gst/printSkipped';
 import { generateInvoicePDF, pdfRefusalSentence } from '@/services/pdf-service';
 import { downloadAndSharePDF } from '@/utils/shareDocument';
@@ -475,7 +475,7 @@ export function InvoiceReviewStep({ mode }: InvoiceStepProps) {
       // A failed or unconfirmed print needs a decision: the invoice dialog is back, with the reason drawn in it
       // (an alert over it would be a second Modal opening at the same time).
       printClosed.later(() => {
-        setShareError(tr(result.unconfirmed ? 'invoice.print.unconfirmed' : 'invoice.print.failed'));
+        setShareError(result.kind === 'tooMany' ? printFailureMessage(result) : tr(result.unconfirmed ? 'invoice.print.unconfirmed' : 'invoice.print.failed'));
         setShowSuccessDialog(true);
       });
       setShowPrintDialog(false);

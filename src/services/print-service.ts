@@ -5,6 +5,7 @@ import { discardBody } from '../config/discardBody';
 import { getAuthTokenString } from '@/utils/authTokenUtils';
 import { createLogger } from '@/utils/logger';
 import { t } from '@/i18n';
+import { formatNumber } from '@/utils/formatters';
 import { serverText, upgradingBody } from '@/utils/serverText';
 import { failureTextForPeople } from '@/utils/failureTextForPeople';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
@@ -24,7 +25,14 @@ export type PrintFailureKind =
   | 'serverUnavailable'
   | 'connection'
   | 'allSkipped'
+  | 'tooMany'
   | 'other';
+
+/** The document of a print request, as the texts of the print dialog are grouped. */
+type PrintDocument = 'grn' | 'dispatch' | 'invoice';
+
+/** The most papers one print may hold, for an answer that does not say it. */
+const MAX_PRINT_DOCUMENTS = 100;
 
 export interface PrintJobResponse {
   success: boolean;
@@ -34,6 +42,9 @@ export interface PrintJobResponse {
   code?: string;
   /** On a failure: which text to show. Decided from the code, else from the HTTP status. */
   kind?: PrintFailureKind;
+  /** With the kind `tooMany` (WH-732): how many papers one print may hold, and of which document. */
+  max?: number;
+  document?: PrintDocument;
   message?: string;
   range?: {
     start: string;
@@ -174,6 +185,9 @@ export function printFailureMessage(result: PrintJobResponse): string {
     case 'allSkipped':
       // WH-151: ALL_SKIPPED, every invoice of the range was skipped: each is listed with its reason.
       return printSkippedNote(result, 'gst.print.allSkippedTitle') ?? t('gst.print.noneFit');
+    case 'tooMany':
+      // WH-732: more papers than one print may hold; nothing was printed.
+      return t(`components.printRange.${result.document ?? 'invoice'}.tooMany`, { max: formatNumber(result.max ?? MAX_PRINT_DOCUMENTS) });
     default:
       return serverText(result.error, t('errors.print.submitFailed'));
   }
@@ -228,6 +242,12 @@ async function submitPrintJob(
   } finally {
     if (answered) lastAttempts.delete(key);
   }
+}
+
+/** Which document a print function prints. */
+function documentOf(path: string): PrintDocument {
+  if (path.includes('grn')) return 'grn';
+  return path.includes('dispatch') ? 'dispatch' : 'invoice';
 }
 
 async function sendPrintJob(
@@ -298,6 +318,16 @@ async function sendPrintJob(
       // not confirm it. Never resubmit on a guess.
       const unconfirmed = data.unconfirmed === true || (response.status === 502 && !!data.print_job_id);
       const upgrading = upgradingBody(data) !== undefined;
+      if (!upgrading && code === 'TOO_MANY_DOCUMENTS') {
+        return {
+          success: false,
+          status: response.status,
+          code,
+          kind: 'tooMany',
+          max: typeof data.max === 'number' ? data.max : MAX_PRINT_DOCUMENTS,
+          document: documentOf(path),
+        };
+      }
       return {
         success: false,
         status: response.status,
