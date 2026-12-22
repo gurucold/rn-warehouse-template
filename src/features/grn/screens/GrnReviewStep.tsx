@@ -103,6 +103,7 @@ import { saveEditedUnsentGrn, useUnsentGrnEditState } from '@/features/unsent/ed
 import { getFormNumberMode } from '@/features/unsent/formNumberMode';
 import { NotAppliedStrip } from '@/features/unsent/NotAppliedStrip';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
+import { flushFormDraft } from '@/features/unsent/useFormDraft';
 
 const log = createLogger('grn');
 
@@ -595,6 +596,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       }
       const reachable = !isCopyOffline();
       if (loadedFrom === 'copy' && reachable) {
+        // The unfinished form holds this change until the answer: an app closed meanwhile loses nothing of it (WH-714).
+        await flushFormDraft();
         const saved = await saveGrnEditAndWait(editedGrnId, edit.body, edit.photos, edit.meta);
         if (formLeft()) return;
         if (saved.outcome === 'refused') {

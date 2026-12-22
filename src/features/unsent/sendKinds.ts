@@ -2,7 +2,7 @@
  * The kinds of item the queue can send (WH-301, product/tech/app-offline-unsent-work.md section 2.1). WH-301 registers
  * `photos`; WH-302 (quick change), WH-303 (edit GRN) and WH-161 (new GRN, new dispatch) register their own.
  */
-import type { ItemState } from './unsentRows';
+import type { ItemRow, ItemState } from './unsentRows';
 
 export type SendOutcome =
   | { kind: 'sent'; result: unknown }
@@ -49,6 +49,11 @@ export interface SendKind {
   outcomeOf?(answer: unknown): SendOutcome;
   /** What the item changes on screen, for the readers' overlay (a later slice). */
   overlay?(body: never, state: ItemState, item?: { id: string; recordedAt: number; result: unknown }): unknown;
+  /**
+   * A refused item that no form waits for and the server does not hold yet, before it is handed over: does what its form would
+   * have done with the refusal, had the app not been closed meanwhile (WH-714). True when the item waits to be sent again.
+   */
+  settleRefused?(row: ItemRow): Promise<boolean>;
   /** `record` kinds go strictly in order, one at a time; `photo` kinds go after their record and never hold it. */
   lane: 'record' | 'photo';
 }

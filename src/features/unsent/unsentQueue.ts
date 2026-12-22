@@ -8,9 +8,10 @@ import { businessDate } from '@/features/phone-copy/pgCompat';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { holdingOn } from '@/features/holding/handOver';
 import { getUnsentDb, type UnsentDb } from './unsentDb';
-import { allItems, announceUnsentChange, deleteItems, giveBackForm, insertItem, insertItems, itemById, itemsOfScope, photosOf, replaceItemWithPhotos, UNSENT_STATES, type ItemRow, type ItemState } from './unsentRows';
+import { allItems, announceUnsentChange, deleteItems, giveBackForm, insertItem, insertItems, itemById, itemsOfScope, photosOf, removePhotoFile, replaceItemWithPhotos, UNSENT_STATES, type ItemRow, type ItemState } from './unsentRows';
 import { currentPersonName } from './unsentRole';
 import type { EditFormState } from './keptForm';
+import { fileOfStored } from './storedPath';
 import { DEPENDS_ON_REFUSED, sendNow } from './sendEngine';
 import { persistWorkClock, workNow } from './workClock';
 
@@ -179,15 +180,23 @@ export async function mergeInto(id: string, patch: (body: unknown) => unknown, w
 /**
  * Puts a refused item back to a waiting one (WH-302 PQ7): the body and title it had before the newer save was merged in,
  * not tried, no error, with a new request ID, and the items that went with it (refused only because it was) waiting again. One transaction.
- * False when the item is not a refused one of this person.
+ * False when the item is not a refused one of this person. `photoItems` (WH-714) names the photo items that belong to it: any
+ * other that waits for it came with the newer save and goes with its files in the same step.
  */
-export async function reviveItem(id: string, body: unknown, what: string): Promise<boolean> {
+export async function reviveItem(id: string, body: unknown, what: string, photoItems?: readonly string[]): Promise<boolean> {
   const scope = await ownScope();
   const db = await getUnsentDb();
   let revived = false;
+  const files: string[] = [];
   await db.transaction(async tx => {
     const [row] = await tx.all<ItemRow>('SELECT * FROM items WHERE id = ? AND scope = ?', [id, scope]);
     if (row?.state !== 'refused') return;
+    const newer = photoItems ? (await tx.all<{ id: string }>("SELECT id FROM items WHERE scope = ? AND depends_on = ? AND kind = 'photos'", [scope, id])).filter(photos => !photoItems.includes(photos.id)) : [];
+    for (const photos of newer) {
+      files.push(...(await tx.all<{ file: string }>('SELECT file FROM item_photos WHERE item_id = ?', [photos.id])).map(photo => fileOfStored(photo.file)));
+      await tx.run('DELETE FROM item_photos WHERE item_id = ?', [photos.id]);
+      await tx.run('DELETE FROM items WHERE id = ?', [photos.id]);
+    }
     // A new request ID, made as a new item's is: the refused send may have left an answer under the old one, and the
     // earlier change never reached the server (a merge only happens at attempts 0). Dependants follow by `depends_on` (the id).
     const requestKey = `warehouse-${row.kind}-${Crypto.randomUUID()}`;
@@ -210,6 +219,7 @@ export async function reviveItem(id: string, body: unknown, what: string): Promi
     }
     revived = true;
   });
+  for (const uri of files) removePhotoFile(uri);
   if (revived) await announceUnsentChange();
   return revived;
 }

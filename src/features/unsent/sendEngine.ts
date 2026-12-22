@@ -32,6 +32,7 @@ import {
   itemsOfScope,
   markPhoto,
   photosOf,
+  refuseWithParent,
   removePhotoFile,
   setLastSentAt,
   sweepSentRows,
@@ -170,9 +171,29 @@ async function settleClashDrafts(pass: Pass): Promise<void> {
   }
 }
 
+/**
+ * Lets the kind of each refused item settle what the item's form left undone (WH-714), before the item can be handed over. An
+ * item a form still waits for is left to that form; a failure of the phone's store holds the item, so it is not handed over.
+ */
+async function settleLeftRefusals(pass: Pass): Promise<void> {
+  for (const row of await itemsOfScope(pass.scope)) {
+    if (pass.signal.aborted) return;
+    const kind = row.state === 'refused' && (row.held_id ?? null) === null ? getSendKind(row.kind) : undefined;
+    // The hand-over defers the pass for a form that still waits.
+    if (!kind?.settleRefused || saveWaitLeft(row.id) > 0 || waits(pass, row.id)) continue;
+    try {
+      if (await kind.settleRefused(row)) deferPass(pass, 0);
+    } catch (error) {
+      logger.warn('A refused item could not be settled', loggableError(error));
+      holdItem(row.id, pass.signal);
+    }
+  }
+}
+
 /** Hands the refused items to the server's holding list (WH-304); a feature that is off hands over nothing. */
 async function handOver(pass: Pass): Promise<void> {
   if (pass.stop) return;
+  await settleLeftRefusals(pass);
   const handed = await handOverRefused(pass.scope, pass.signal, {
     quietWrite: true,
     onWrite: writeNoteFor(pass.signal),
@@ -219,7 +240,6 @@ async function markMissingPhotos(row: ItemRow): Promise<void> {
  * exactly `dependsOnRefused` (the id of the item it follows stays in `depends_on`), never the refused item's own reason.
  */
 export const DEPENDS_ON_REFUSED = 'dependsOnRefused';
-const dependsOnRefusedReason = (): string => DEPENDS_ON_REFUSED;
 
 /** What a refused item keeps, as `{ code, answer }`: the code when the kind found one and the server's whole answer. */
 function refusalResult(outcome: Extract<SendOutcome, { kind: 'refused' }>): string | null {
@@ -608,7 +628,7 @@ async function pumpPhotos(pass: Pass): Promise<void> {
     if (getSendKind(row.kind)?.lane !== 'photo' || engine.active.has(row.id)) continue;
     const verdict = settle(row, byId);
     if (verdict === 'refused') {
-      await updateItem(row.id, { state: 'refused', last_error: dependsOnRefusedReason() });
+      await refuseWithParent(row.id, DEPENDS_ON_REFUSED);
       continue;
     }
     if (verdict === 'wait') continue;
@@ -649,7 +669,7 @@ async function nextRecord(pass: Pass): Promise<{ row: ItemRow; byId: Map<string,
     const verdict = settle(row, byId);
     if (verdict === 'refused') {
       // A dependant goes with what it depended on (contract section 3).
-      await updateItem(row.id, { state: 'refused', last_error: dependsOnRefusedReason() });
+      await refuseWithParent(row.id, DEPENDS_ON_REFUSED);
       return 'again';
     }
     if (verdict === 'ready') return { row, byId };

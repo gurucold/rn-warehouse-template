@@ -5,21 +5,27 @@
  *
  * Several saves of one GRN before any attempt are one item. A save after the item was tried is a new item that depends on
  * it. Photos added or removed in the edit are a separate `photos` item that depends on the edit.
+ *
+ * A Save joined to a waiting edit and refused while its form waits takes back only itself (WH-714): the earlier edit waits again
+ * as it was. The form does it when it is told; when the app was closed in between, the next send pass does (`settleRefused`).
  */
+import { File } from 'expo-file-system';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { QUICK_CHANGE_WAIT_MS, waitForOutcome } from '@/features/quick-change/quickChangeOutcome';
+import { loadFormDraft } from '@/features/unsent/formDrafts';
 import { closeSaveWait } from '@/features/unsent/saveWait';
 import { refusalCodeOf } from '@/features/unsent/refusalTags';
 import { classify, sendNow } from '@/features/unsent/sendEngine';
 import { registerSendKind, type SendKind, type SendOutcome } from '@/features/unsent/sendKinds';
-import { deleteItem, deleteUntriedItem, enqueue, mergeInto } from '@/features/unsent/unsentQueue';
-import { itemsOfScope, type ItemRow } from '@/features/unsent/unsentRows';
+import { unsentPhotoDirectory } from '@/features/unsent/unsentDb';
+import { deleteItem, deleteUntriedItem, enqueue, mergeInto, photosOfItem, reviveItem } from '@/features/unsent/unsentQueue';
+import { itemById, itemsOfScope, updateItem, type ItemRow, type PhotoRow } from '@/features/unsent/unsentRows';
 import { loadedUnsentRows, refreshUnsent } from '@/features/unsent/unsentStore';
 import { t, formatIdentifier } from '@/i18n';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { emptyAnswerAsError, withHttpStatus } from '@/utils/serverText';
 import { createLogger, loggableError } from '@/utils/logger';
-import { changedFieldLabels, isGrnEditBody, lotIdsOf, mergeGrnEdit, overlayOf, type GrnEditBody } from './grnEditChanges';
+import { changedFieldLabels, editToSend, isGrnEditBody, lotIdsOf, mergeGrnEdit, overlayOf, type GrnEditBody } from './grnEditChanges';
 
 const logger = createLogger('[grn-edit]');
 
@@ -29,7 +35,7 @@ export const SERVER_TOO_OLD = 'SERVER_TOO_OLD';
 async function sendGrnEdit(body: unknown, requestKey: string): Promise<SendOutcome> {
   if (!isGrnEditBody(body)) return { kind: 'refused', reason: 'grnEdit: unreadable body' };
   const client = await getAuthenticatedClient({ quietWrite: true });
-  const answer = await client.rpc('apply_grn_changes', { p_grn_id: body.grnId, p_changes: body, p_request_key: requestKey });
+  const answer = await client.rpc('apply_grn_changes', { p_grn_id: body.grnId, p_changes: editToSend(body), p_request_key: requestKey });
   // An unreadable HTTP 200, an empty one and a gateway's 502 / 504 are a LOST answer (the edit may be applied), not a plain
   // transient failure: the item then stays tried and is checked by its request key.
   const error = answer.error ?? emptyAnswerAsError({ data: answer.data, error: answer.error, status: answer.status });
@@ -43,6 +49,7 @@ const grnEditKind: SendKind = {
   lane: 'record',
   send: (body, ctx) => sendGrnEdit(body, ctx.requestKey),
   overlay: body => overlayOf(body),
+  settleRefused: settleLeftRefusal,
 };
 
 registerSendKind('grnEdit', grnEditKind);
@@ -65,6 +72,8 @@ export interface SaveGrnEditResult {
   requestKey: string;
   /** The change went into an item that was already waiting. */
   merged: boolean;
+  /** The item of the photos this Save added or removed. */
+  photoItemId?: string;
 }
 export interface SaveGrnEditWaitResult extends SaveGrnEditResult {
   outcome: 'sent' | 'later' | 'refused';
@@ -96,10 +105,12 @@ const parse = (row: ItemRow): unknown => {
 const whatOf = (grnNumber: string, body: GrnEditBody): string =>
   t('offline.unsent.whatChange', { number: formatIdentifier(grnNumber), fields: changedFieldLabels(body).map(label => t(label)).join(', ') });
 
-async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhoto[], meta: GrnEditMeta): Promise<SaveGrnEditResult> {
+/** `keepEarlier`: the form waits for the answer, so the edit this Save is joined to is kept beside it until then. */
+async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhoto[], meta: GrnEditMeta, keepEarlier: boolean): Promise<SaveGrnEditResult> {
   const scope = await getSessionCacheScope();
   if (!scope) throw new Error('No session: nothing can be saved');
-  const waiting = (await itemsOfScope(scope)).filter(row => row.kind === 'grnEdit' && WAITING_STATES.includes(row.state));
+  const rows = await itemsOfScope(scope);
+  const waiting = rows.filter(row => row.kind === 'grnEdit' && WAITING_STATES.includes(row.state));
   const mine = waiting.filter(row => {
     const found = parse(row);
     return isGrnEditBody(found) && found.grnId === grnId;
@@ -116,7 +127,11 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
       // undo is a new change that waits for the item, as below (WH-387).
       if (await deleteUntriedItem(own.id)) return { id: own.id, requestKey: own.request_key, merged: true };
     }
-    const done = merged === null ? false : await mergeInto(own.id, () => merged, whatOf(meta.grnNumber, merged));
+    const previous =
+      keepEarlier && isGrnEditBody(old)
+        ? { body: editToSend(old), what: own.what, photoItems: rows.filter(row => row.kind === 'photos' && row.depends_on === own.id).map(row => row.id) }
+        : undefined;
+    const done = merged === null ? false : await mergeInto(own.id, () => (previous ? { ...merged, previous } : merged), whatOf(meta.grnNumber, merged));
     if (done) {
       void sendNow('saved');
       current = merged;
@@ -151,43 +166,119 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
   await refreshUnsent();
   logger.info(`Edit of a GRN saved on the phone with ${current ? changedFieldLabels(current).length : 0} changed fields`);
   // Photos only: the photos item is what was saved.
-  return result ?? { id: photoItem?.id ?? '', requestKey: photoItem?.requestKey ?? '', merged: false };
+  if (result === null) return { id: photoItem?.id ?? '', requestKey: photoItem?.requestKey ?? '', merged: false };
+  return photoItem === null ? result : { ...result, photoItemId: photoItem.id };
 }
 
 // Calls for one phone go one at a time, so two taps on Save are one item.
 let chain: Promise<unknown> = Promise.resolve();
 
-/** Stores the edit on the phone. Throws when the file cannot be written (nothing is kept then). */
-export function saveGrnEditOffline(grnId: string, body: GrnEditBody | null, photos: GrnEditPhoto[], meta: GrnEditMeta): Promise<SaveGrnEditResult> {
-  const run = chain.then(() => save(grnId, body, photos, meta));
+function saveInTurn(...args: Parameters<typeof save>): Promise<SaveGrnEditResult> {
+  const run = chain.then(() => save(...args));
   chain = run.catch(() => undefined);
   return run;
 }
 
+/** Stores the edit on the phone. Throws when the file cannot be written (nothing is kept then). */
+export function saveGrnEditOffline(grnId: string, body: GrnEditBody | null, photos: GrnEditPhoto[], meta: GrnEditMeta): Promise<SaveGrnEditResult> {
+  return saveInTurn(grnId, body, photos, meta, false);
+}
+
+/** The body of a refused edit that still holds the waiting edit it was joined to, or null. */
+function joinedEdit(row: ItemRow | null): (GrnEditBody & Required<Pick<GrnEditBody, 'previous'>>) | null {
+  const body = row === null ? null : parse(row);
+  return isGrnEditBody(body) && body.previous ? { ...body, previous: body.previous } : null;
+}
+
+/** The joined edits are one item from now on: a later refusal is of both. Kept as it is when it cannot be written. */
+async function forgetEarlier(id: string): Promise<void> {
+  try {
+    const joined = joinedEdit(await itemById(id));
+    if (joined) await updateItem(id, { body: JSON.stringify(editToSend(joined)) });
+  } catch (error) {
+    logger.warn('A joined edit could not be settled', loggableError(error));
+  }
+}
+
+/** Copies the photos of a refused Save to where the form names them: the item's own files go with the item. Never throws. */
+async function copyToForm(photos: readonly PhotoRow[], addressOf: (photo: PhotoRow, index: number) => string | undefined): Promise<void> {
+  for (const [index, photo] of photos.entries()) {
+    try {
+      const address = addressOf(photo, index);
+      if (address === undefined || new File(address).exists || !new File(photo.file).exists) continue;
+      await new File(photo.file).copy(new File(address));
+    } catch (error) {
+      logger.warn('A photo could not be put back in the form', loggableError(error));
+    }
+  }
+}
+
+/** The file an unfinished form keeps of a photo: `form-<the picked file's name>` in the unsent folder. */
+function keptFormFile(photo: PhotoRow): string {
+  const name = photo.file.slice(photo.file.lastIndexOf('/') + 1).replace(`${photo.client_photo_id}-`, '');
+  return new File(unsentPhotoDirectory(), name.startsWith('form-') ? name : `form-${name}`).uri;
+}
+
+/**
+ * A refused edit whose form was never told (the app was closed). Joined to an earlier one, it is taken back only when the newer
+ * change is still in the unfinished form, where the person finds it; else both stay together, refused, and nothing is lost.
+ */
+async function settleLeftRefusal(row: ItemRow): Promise<boolean> {
+  const joined = joinedEdit(row);
+  if (!joined) return false;
+  const { previous } = joined;
+  if ((await loadFormDraft('grnEdit', joined.grnId)) === null) {
+    await updateItem(row.id, { body: JSON.stringify(editToSend(joined)) });
+    return false;
+  }
+  const newer = (await itemsOfScope(row.scope)).filter(item => item.kind === 'photos' && item.depends_on === row.id && !previous.photoItems.includes(item.id));
+  for (const item of newer) await copyToForm(await photosOfItem(item.id), keptFormFile);
+  return reviveItem(row.id, previous.body, previous.what, previous.photoItems);
+}
+
 /**
  * Stores the edit and waits up to `QUICK_CHANGE_WAIT_MS` for the server's answer (Design DQ2). A refusal during the wait is
- * told at once and nothing is kept: the item and its photo item are removed (Product PQ9).
+ * told at once and nothing is kept: the item and its photo item are removed (Product PQ9), or, when it was joined to an edit that
+ * waited already, that edit waits again as it was (WH-714). The photos added go back to where the form names them.
  */
 export async function saveGrnEditAndWait(grnId: string, body: GrnEditBody | null, photos: GrnEditPhoto[], meta: GrnEditMeta): Promise<SaveGrnEditWaitResult> {
-  const saved = await saveGrnEditOffline(grnId, body, photos, meta);
+  const saved = await saveInTurn(grnId, body, photos, meta, true);
   // Photos only: they go in the photo lane after the person has left the form; there is nothing to wait for.
   if (body === null) return { ...saved, outcome: 'later', reason: null };
   try {
-    return await answerOf(saved);
+    return await answerOf(saved, photos);
   } finally {
     // The refused item is gone (or the outcome handled): only now may the hand-over see this item.
     closeSaveWait(saved.id);
   }
 }
 
-async function answerOf(saved: Awaited<ReturnType<typeof saveGrnEditOffline>>): Promise<SaveGrnEditWaitResult> {
+/**
+ * A refusal the open form is told of: only this Save is taken back. A joined item that cannot be put back stays refused, with
+ * both edits, under unsent work; it is never deleted.
+ */
+async function takeBack(saved: SaveGrnEditResult, photos: readonly GrnEditPhoto[]): Promise<void> {
+  if (saved.photoItemId !== undefined) await copyToForm(await photosOfItem(saved.photoItemId), (_photo, index) => photos[index]?.file);
+  if (!saved.merged) {
+    await deleteItem(saved.id);
+    return;
+  }
+  const previous = joinedEdit(await itemById(saved.id))?.previous;
+  if (!previous || !(await reviveItem(saved.id, previous.body, previous.what, previous.photoItems))) logger.warn('An earlier edit could not be put back; it stays refused');
+}
+
+async function answerOf(saved: SaveGrnEditResult, photos: readonly GrnEditPhoto[]): Promise<SaveGrnEditWaitResult> {
   const outcome = await waitForOutcome(saved.id, QUICK_CHANGE_WAIT_MS);
-  if (outcome.kind !== 'refused') return { ...saved, outcome: outcome.kind, reason: null };
+  if (outcome.kind !== 'refused') {
+    // The form closes on "saved": from now on a refusal is of the whole item.
+    if (saved.merged && outcome.kind === 'later') await forgetEarlier(saved.id);
+    return { ...saved, outcome: outcome.kind, reason: null };
+  }
   const row = loadedUnsentRows().find(each => each.id === saved.id);
   const kept = row?.result ? parseResult(row.result) : null;
   const code = refusalCodeOf(kept);
   const reason = row?.last_error ?? null;
-  await deleteItem(saved.id);
+  await takeBack(saved, photos).catch(error => logger.warn('A refused edit could not be taken back; it stays refused', loggableError(error)));
   // The server's whole refusal (its figures included) when the engine kept it, as `{ code, answer }`; the code and message otherwise.
   const answered = typeof kept === 'object' && kept !== null ? (kept as { answer?: unknown }).answer : undefined;
   const fields = typeof answered === 'object' && answered !== null ? (answered as Record<string, unknown>) : {};

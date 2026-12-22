@@ -13,6 +13,7 @@ import { backendHasFeature } from '@/config/backendFeatures';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { normalizeRole } from '@/config/roles';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
+import { editToSend, isGrnEditBody } from '@/features/grn/offline-edit/grnEditChanges';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { phoneDisplayName } from '@/features/users/phoneDisplayName';
 import { SAVE_WAIT_MS, saveWaitLeft } from '@/features/unsent/saveWait';
@@ -122,7 +123,7 @@ async function itemOf(row: ItemRow, followsKey: string | null): Promise<HoldItem
   return {
     request_key: row.request_key,
     kind: row.kind,
-    body,
+    body: row.kind === 'grnEdit' && isGrnEditBody(body) ? editToSend(body) : body,
     seq: row.seq,
     recorded_at: new Date(row.recorded_at).toISOString(),
     what: heldWhatOf(row, row.kind === 'photos' ? (await photosOf(row.id)).length : 0),

@@ -49,6 +49,26 @@ export interface GrnEditBody {
   lots?: Record<string, Partial<Record<LotField, Change<Value>>>>;
   linesAdded?: LineAdded[];
   linesRemoved?: LineRemoved[];
+  /**
+   * Phone only, never sent (the server refuses a key it does not know): the waiting edit this Save was joined to, kept while the
+   * form waits for the answer, so a refusal takes back the newer change alone (WH-714).
+   */
+  previous?: EarlierEdit;
+}
+
+/** A waiting edit as it was before a newer Save was joined to it. */
+export interface EarlierEdit {
+  body: GrnEditBody;
+  what: string;
+  /** The photo items that waited for it then; any other photo item that waits for it came with the newer Save. */
+  photoItems: string[];
+}
+
+/** The body as the server reads it: without what only this phone keeps. */
+export function editToSend(body: GrnEditBody): GrnEditBody {
+  const sent = { ...body };
+  delete sent.previous;
+  return sent;
 }
 
 /** What the form holds, as `loadGRNData` answers it: the header and the lines. */

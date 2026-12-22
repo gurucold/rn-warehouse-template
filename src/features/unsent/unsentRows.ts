@@ -502,6 +502,20 @@ export async function updateItem(id: string, fields: Record<string, SqlValue>): 
   await announceUnsentChange();
 }
 
+/**
+ * Refuses an item because the one it waits for was refused, is held or is gone. Decided in the write itself: a refused save taken
+ * back meanwhile (WH-302, WH-714) waits again, and what waits for it must not be left refused.
+ */
+export async function refuseWithParent(id: string, reason: string): Promise<void> {
+  const db = await getUnsentDb();
+  await db.run(
+    `UPDATE items SET state = 'refused', last_error = ? WHERE id = ?
+       AND NOT EXISTS (SELECT 1 FROM items parent WHERE parent.id = items.depends_on AND parent.state NOT IN ('refused', 'held'))`,
+    [reason, id]
+  );
+  await announceUnsentChange();
+}
+
 export async function markPhoto(itemId: string, clientPhotoId: string, fields: { done?: 1; missing?: 1; report_queued?: 1 }): Promise<void> {
   const db = await getUnsentDb();
   const names = Object.keys(fields);
