@@ -115,7 +115,7 @@ export async function resetPhone(role: 'admin' | 'supervisor' | 'staff' = 'staff
   files.reset();
   server.reset();
   env.subject = 'user-1';
-  env.reachable = true;
+  await setReachable(true);
   setCopyOffline(false);
   setFacilityCapabilities(SERVER, { sync: true });
   store.dispatch(setUserProfile({ id: 'profile-1', role, name: 'Asha Fictional' } as never));
