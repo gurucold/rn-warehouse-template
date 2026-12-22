@@ -8,7 +8,8 @@ import { REFUSAL, refusalString, type ServerRefusal } from '@/utils/serverRefusa
 
 /** "09/10/26" (§12.3); today when no date is set yet. */
 export function formatReviewDate(value: string | undefined): string {
-  return formatDate(value || new Date());
+  // An empty text is no date either.
+  return value ? formatDate(value) : formatDate(new Date());
 }
 
 /** True while the GRN has no number to show: none given yet, or the store gives it when the GRN is sent (design 10.10). */

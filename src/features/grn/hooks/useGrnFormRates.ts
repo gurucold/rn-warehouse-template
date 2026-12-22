@@ -84,20 +84,17 @@ export function useGrnFormRates({ header, items, isCreateMode, grnId = null, edi
   // not asked, or an older server; the notice after the save then tells them (noteItemsWithoutRate).
   const [noRateNames, setNoRateNames] = useState<string[] | null>(null);
   // An invoiced GRN is not asked: the save's own rate check skips it, so a strip would mislead.
-  const noRateItemKey = canSetRates || invoiced ? '' : JSON.stringify([rateCtx.customerId, rateCtx.day, rateCtx.priceType, rateRowList.map((r) => [r.item_id, r.weight]), isCreateMode ? null : grnId]);
+  // The key holds every value the effect below reads, so it asks again when one of them changes and not on every render.
+  const noRateItemKey = canSetRates || invoiced || editingUnsent ? '' : JSON.stringify([rateCtx.customerId, rateCtx.day, rateCtx.priceType, rateRowList.map((r) => [r.item_id, r.weight, r.item_name]), isCreateMode ? null : grnId]);
   useEffect(() => {
-    if (canSetRates || invoiced || editingUnsent || !rateCtx.customerId || rateRowList.length === 0) {
-      setNoRateNames(null);
-      return;
-    }
+    const customerId = rateCtx.customerId;
+    if (canSetRates || invoiced || editingUnsent || !customerId || rateRowList.length === 0) return;
     let current = true;
-    // The answer for the earlier items, customer or day no longer stands; a save before the new one arrives falls back to the notice after the save.
-    setNoRateNames(null);
     const lines = rateRowList.map((r) => ({ itemId: r.item_id, weight: r.weight }));
     void (async () => {
       let missing: string[] | null = null;
       try {
-        missing = await getItemsWithoutRate(rateCtx.customerId as string, lines, rateCtx.day, rateCtx.priceType, isCreateMode ? null : grnId);
+        missing = await getItemsWithoutRate(customerId, lines, rateCtx.day, rateCtx.priceType, isCreateMode ? null : grnId);
       } catch {
         missing = null;
       }
@@ -106,7 +103,10 @@ export function useGrnFormRates({ header, items, isCreateMode, grnId = null, edi
     })();
     return () => {
       current = false;
+      // The answer for the earlier items, customer or day no longer stands; a save before the new one arrives falls back to the notice after the save.
+      setNoRateNames(null);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- noRateItemKey holds every value read here; the objects themselves would ask the server again on each new array
   }, [noRateItemKey]);
   const pricedRows = useMemo(
     () => priceRows(rateRowList, { rates: stored.rates, ctx: rateCtx, grnRates, changes: rateChanges }),
