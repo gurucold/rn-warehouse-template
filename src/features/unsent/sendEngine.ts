@@ -32,6 +32,7 @@ import {
   itemById,
   itemsOfScope,
   markPhoto,
+  markSending,
   photosOf,
   refuseWithParent,
   removePhotoFile,
@@ -486,7 +487,8 @@ async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promi
 }
 
 /**
- * Marks an attempt before the request leaves (a kill in flight must find it) and sends it. Once `signal` (the session's) is
+ * Marks an attempt before the request leaves (a kill in flight must find it) and sends it; `changed` when the item is no longer as
+ * `row` was read: nothing was marked or sent, and the caller reads it again (WH-725). Once `signal` (the session's) is
  * aborted nothing is started or written for that session: the outcome is `stop` and the item is left as it is (WH-413).
  */
 async function sendOnce(
@@ -495,13 +497,12 @@ async function sendOnce(
   byId: Map<string, ItemRow>,
   signal: AbortSignal,
   noteStoreFailure: () => void
-): Promise<SendOutcome> {
+): Promise<SendOutcome | { kind: 'changed' }> {
   const before = row;
   if (signal.aborted) return { kind: 'stop' };
   await markMissingPhotos(row);
   if (signal.aborted) return { kind: 'stop' };
-  const now = Date.now();
-  await updateItem(row.id, { state: 'sending', attempts: row.attempts + 1, first_sent_at: row.first_sent_at ?? now, last_sent_at: now });
+  if (!(await markSending(row, Date.now()))) return { kind: 'changed' };
   if (signal.aborted) return { kind: 'stop' };
   const context: SendContext = {
     itemId: row.id,
@@ -616,22 +617,26 @@ async function handle(row: ItemRow, pass: Pass, byId: Map<string, ItemRow>): Pro
     }
     return false;
   }
-  // Still the same person, and still connected: the answer to either may have changed while an earlier item was sent.
-  if (isCopyOffline() || (await getSessionCacheScope()) !== pass.scope) {
-    pass.stop = true;
-    return false;
-  }
+  if (engine.active.has(row.id)) return false;
+  // Taken before the first wait: two looks at the photo lane at the same time must not both send the item.
   engine.active.add(row.id);
-  let outcome: SendOutcome;
+  let outcome: Awaited<ReturnType<typeof sendOnce>>;
   let storeFailed = false;
   try {
-    outcome = await sendOnce(row, kind, byId, pass.signal, () => {
+    // Still the same person, and still connected: the answer to either may have changed while an earlier item was sent.
+    if (isCopyOffline() || (await getSessionCacheScope()) !== pass.scope) {
+      pass.stop = true;
+      return false;
+    }
+    try {
+      outcome = await sendOnce(row, kind, byId, pass.signal, () => {
+        storeFailed = true;
+      });
+    } catch (error) {
+      // The kind's own errors are outcomes: what throws here is the phone's store.
       storeFailed = true;
-    });
-  } catch (error) {
-    // The kind's own errors are outcomes: what throws here is the phone's store.
-    storeFailed = true;
-    throw error;
+      throw error;
+    }
   } finally {
     engine.active.delete(row.id);
     // The store may keep failing, and a write the server accepted asks for a sync whose end starts a pass (WH-421).
@@ -642,6 +647,9 @@ async function handle(row: ItemRow, pass: Pass, byId: Map<string, ItemRow>): Pro
   switch (outcome.kind) {
     case 'sent':
     case 'refused':
+      return true;
+    case 'changed':
+      // Not sent: a change was joined to it, or it was taken out, since the lane read it. The lane reads the items again (WH-725).
       return true;
     case 'transient':
       pass.transient = true;

@@ -502,6 +502,22 @@ export async function updateItem(id: string, fields: Record<string, SqlValue>): 
 }
 
 /**
+ * Marks an item as being sent, decided in the write itself (WH-725): only while it is as `row` was read. False, with nothing
+ * written, when a change was joined to it since, or it was undone or deleted: what was read is then not what is to be sent.
+ */
+export async function markSending(row: ItemRow, now: number): Promise<boolean> {
+  const db = await getUnsentDb();
+  const marked = await db.run(
+    `UPDATE items SET state = 'sending', attempts = ?, first_sent_at = ?, last_sent_at = ?
+       WHERE id = ? AND state = ? AND attempts = ? AND request_key = ? AND body = ?`,
+    [row.attempts + 1, row.first_sent_at ?? now, now, row.id, row.state, row.attempts, row.request_key, row.body]
+  );
+  if (marked.changes === 0) return false;
+  await announceUnsentChange();
+  return true;
+}
+
+/**
  * Refuses an item because the one it waits for was refused, is held or is gone. Decided in the write itself: a refused save taken
  * back meanwhile (WH-302, WH-714) waits again, and what waits for it must not be left refused.
  */
