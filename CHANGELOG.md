@@ -16,6 +16,8 @@
 
 - **A payment is recorded only for the customer the form showed (WH-775, needs the backend change `payment_for_the_customer_shown`).** When somebody moved the invoice to another customer while the payment form was open, the payment went to the new customer without a word. Now the server refuses it, the form says why and keeps everything typed, and a second Save is refused again. An older server works as before.
 
+- **A waiting Save that only takes photos off a GRN says so (WH-781).** It was listed as "0 photos for GRN …". The list of unsent work, "Sent today" and the holding list now name how many photos were removed, or both numbers when photos were added too.
+
 - **A paid invoice stays with its customer (WH-726, needs the backend change `paid_invoice_keeps_customer`).** When the server refuses to move an invoice with a payment to another customer's GRN, or one of two GST documents to another GRN, the edit form says so in the person's language, names the GRN to choose again, and stays open on Details with everything that was typed. On an older server nothing changes.
 
 - **A change saved while an earlier one starts to be sent is not lost (WH-725).** The app joined the newer change to the waiting one, sent the text it had read before that, and said "Saved". Now the joined text is sent, or the newer change waits as its own item. The same for undoing and deleting a waiting change at that moment. A quick change of rack or mark that is refused at once is always told in its sheet.

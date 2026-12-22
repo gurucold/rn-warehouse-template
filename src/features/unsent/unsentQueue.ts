@@ -11,6 +11,7 @@ import { getUnsentDb, type UnsentDb } from './unsentDb';
 import { allItems, announceUnsentChange, deleteItems, giveBackForm, insertItems, itemById, itemsOfScope, photosOf, removePhotoFile, replaceItemWithPhotos, UNSENT_STATES, type ItemRow, type ItemState } from './unsentRows';
 import { currentPersonName } from './unsentRole';
 import type { EditFormState } from './keptForm';
+import { photosRemovedBy } from './photosWhat';
 import { fileOfStored } from './storedPath';
 import { DEPENDS_ON_REFUSED, sendNow } from './sendEngine';
 import { persistWorkClock, workNow } from './workClock';
@@ -71,6 +72,8 @@ export interface UnsentRowView {
   target: { grnId?: string };
   /** Which kind of document a photos item is for (its body's `doc`), or null for any other item. */
   photoDoc: 'grn' | null;
+  /** How many photos a photos item takes off its GRN (WH-781); 0 for any other item. */
+  photosRemoved: number;
 }
 
 function photoDocOf(kind: string): UnsentRowView['photoDoc'] {
@@ -436,6 +439,7 @@ export async function listItems(): Promise<UnsentRowView[]> {
       targetNumber: targetNumberOf(row.target_ref),
       target: targetOf(row.target_ref),
       photoDoc: photoDocOf(row.kind),
+      photosRemoved: row.kind === 'photos' ? photosRemovedBy(row.body) : 0,
     }));
 }
 

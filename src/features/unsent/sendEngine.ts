@@ -19,9 +19,10 @@ import { getSessionCacheScope } from '@/utils/cacheManager';
 import { checkSubmission, isAbortError, isLostAnswer } from '@/utils/lostAnswer';
 import { createLogger, loggableError } from '@/utils/logger';
 import { handOverRefused } from '@/features/holding/handOver';
-import { formatIdentifier, t } from '@/i18n';
+import { formatIdentifier } from '@/i18n';
 import { answerCodeOf } from './refusalAnswer';
 import { isClashDraftAnswer, keepDraftsInTime, markSentWithDraft, toDraft } from './clashDrafts';
+import { photosRemovedBy, photosWhat } from './photosWhat';
 import { SAVE_WAIT_MS, saveWaitLeft } from './saveWait';
 import { recordActivity } from './syncActivity';
 import { getSendKind, type SendContext, type SendKind, type SendOutcome } from './sendKinds';
@@ -414,12 +415,26 @@ function replacesKeyOf(row: ItemRow): string | null {
   return typeof args.p_replaces_request_key === 'string' && args.p_replaces_request_key !== '' ? args.p_replaces_request_key : null;
 }
 
+/** The number of the GRN an item is about, from its target; null when it has none yet. */
+function targetNumberOf(row: ItemRow): string | null {
+  try {
+    const target = parse(row.target_ref);
+    return isFields(target) && typeof target.number === 'string' && target.number !== '' ? target.number : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The words of a sent item's activity entry. Photos saved with a new GRN were named "the new GRN"; once that GRN is sent the
- * entry names it by the number the server gave it (WH-693, Design), as the unsent list does. Anything else keeps its words.
+ * The words of a sent item's activity entry. Photos are named as the unsent list names them, from the item itself: how many were
+ * added and removed (WH-781), and for photos saved with a new GRN the number the server gave it once that GRN is sent (WH-693,
+ * Design). Anything else keeps its words.
  */
 async function sentWhatOf(row: ItemRow, photoCount: number): Promise<string> {
-  if (row.kind !== 'photos' || row.depends_on === null || photoCount === 0) return row.what;
+  if (row.kind !== 'photos') return row.what;
+  const known = targetNumberOf(row);
+  if (known !== null) return photosWhat(photoCount, photosRemovedBy(row.body), formatIdentifier(known));
+  if (row.depends_on === null || photoCount === 0) return row.what;
   const parent = await itemById(row.depends_on);
   if (parent?.kind !== 'newGrn' || parent.state !== 'sent') return row.what;
   let result: unknown;
@@ -429,7 +444,7 @@ async function sentWhatOf(row: ItemRow, photoCount: number): Promise<string> {
     return row.what;
   }
   const number = isFields(result) && typeof result.gr_no === 'string' && result.gr_no !== '' ? result.gr_no : null;
-  return number === null ? row.what : t('offline.unsent.whatPhotos', { count: photoCount, number: formatIdentifier(number) });
+  return number === null ? row.what : photosWhat(photoCount, 0, formatIdentifier(number));
 }
 
 /**

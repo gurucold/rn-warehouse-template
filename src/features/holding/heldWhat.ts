@@ -5,11 +5,14 @@
  */
 import { HEADER_FIELD_LABELS, LOT_FIELD_LABELS as EDIT_LOT_FIELD_LABELS } from '@/features/grn/offline-edit/grnEditChanges';
 import { LOT_FIELD_LABELS } from '@/features/unsent/lotChangeKind';
+import { photosRemovedBy, photosWhat } from '@/features/unsent/photosWhat';
 import { t as tr, type TranslationKey, type TranslationParams } from '@/i18n';
 
 /** The ids that stand for the lines an edit added or removed, in a held item's list of changed fields. */
 export const LINES_ADDED_FIELD = 'linesAdded';
 export const LINES_REMOVED_FIELD = 'linesRemoved';
+
+const PHOTOS_KEY = 'offline.unsent.whatPhotos';
 
 export interface HeldWhat {
   key: string;
@@ -65,8 +68,10 @@ export function heldWhatOf(row: HeldWhatSource, photoCount: number): HeldWhat {
       return { key: 'offline.unsent.whatChange', params: { number: textOf(target.number) ?? '', fields: changedFieldsOf(body) } };
     case 'photos': {
       const number = textOf(target.number);
-      const key = number ? 'offline.unsent.whatPhotos' : 'offline.unsent.whatPhotosNewGrn';
-      return { key, params: { count: photoCount, number: number ?? '' } };
+      const key = number ? PHOTOS_KEY : 'offline.unsent.whatPhotosNewGrn';
+      const removed = photosRemovedBy(row.body);
+      // The key stays as it is for a removal too: a phone with an older app reads the list, and shows a key it does not know as it is.
+      return { key, params: { count: photoCount, number: number ?? '', ...(removed > 0 ? { removed } : {}) } };
     }
     default:
       // A kind with no words of its own: the title it was saved with.
@@ -98,5 +103,7 @@ export function heldWhatText(what: unknown): string {
     if (Array.isArray(value)) params[name] = value.map(field => fieldLabel(String(field))).join(', ');
     else if (typeof value === 'string' || typeof value === 'number') params[name] = value;
   }
+  // Photos added, removed or both (WH-781); an item handed over by an earlier version does not say that photos were removed.
+  if (what.key === PHOTOS_KEY && typeof params.count === 'number') return photosWhat(params.count, typeof params.removed === 'number' ? params.removed : 0, String(params.number ?? ''));
   return tr(what.key as TranslationKey, params);
 }

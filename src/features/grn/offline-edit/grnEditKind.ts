@@ -15,6 +15,7 @@ import { File } from 'expo-file-system';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
 import { QUICK_CHANGE_WAIT_MS, waitForOutcome } from '@/features/quick-change/quickChangeOutcome';
 import { hasFormDraft } from '@/features/unsent/formDrafts';
+import { photosWhat } from '@/features/unsent/photosWhat';
 import { closeSaveWait, openSaveWait, SAVE_WAIT_SAFETY_MS } from '@/features/unsent/saveWait';
 import { refusalCodeOf } from '@/features/unsent/refusalTags';
 import { classify, sendNow } from '@/features/unsent/sendEngine';
@@ -176,7 +177,7 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
     body: { doc: 'grn', recordId: grnId, ...(removed.length > 0 ? { remove: removed } : {}) },
     ...(dependsOn === undefined ? {} : { dependsOn }),
     targetRef: { grnId, number: meta.grnNumber, ...(alone ? { photosOnly: true } : {}) },
-    what: t('offline.unsent.whatPhotos', { count: some.length, number: formatIdentifier(meta.grnNumber) }),
+    what: photosWhat(some.length, removed.length, formatIdentifier(meta.grnNumber)),
     photos: some,
   });
   /**
