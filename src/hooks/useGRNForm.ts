@@ -66,6 +66,7 @@ import {
   selectGRNGrNoTyped,
   selectGRNFirstDispatchDate,
   selectGRNLoadedDate,
+  selectGRNScan,
   setTakenNumberError,
   setGrNoTyped,
   markDateChosen,
@@ -250,7 +251,10 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
   const [validationErrors, setLocalValidationErrors] = useState<Record<string, string>>(
     (): Record<string, string> => (takenNumberError ? { gr_no: takenNumberError } : {})
   );
-  const [isGeneratingNumber, setIsGeneratingNumber] = useState(isCreateMode && !header.gr_no);
+  // A GRN filled from a photo of the register page (WH-706): its number is the one on the page or the person's own, so none is
+  // ever offered, and a supervisor that could not be read is left open.
+  const scanned = useAppSelector(selectGRNScan) !== null;
+  const [isGeneratingNumber, setIsGeneratingNumber] = useState(isCreateMode && !header.gr_no && !scanned);
   // What the facility's rule said with the last number it gave (pattern, reason for no number).
   const [numberOffer, setNumberOffer] = useState<NumberOffer | null>(null);
 
@@ -320,13 +324,13 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
 
   // Whether the number was typed by the person, and the number and date in the box, as the last render saw them.
   const grNoTyped = useAppSelector(selectGRNGrNoTyped);
-  const grNoTypedRef = useRef(grNoTyped);
+  const grNoTypedRef = useRef(grNoTyped || scanned);
   // A form opened from a clash draft (WH-693): its refused number is the person's own and is not checked by "Continue".
   const clashDraft = useAppSelector((state) => state.grnForm.clashDraft ?? null);
   const clashDraftRef = useRef(clashDraft);
   const boxRef = useRef({ number: header.gr_no, date: header.date });
   useLayoutEffect(() => {
-    grNoTypedRef.current = grNoTyped;
+    grNoTypedRef.current = grNoTyped || scanned;
     clashDraftRef.current = clashDraft;
     // The queued Save reads which draft the new GRN form was opened from (an edit form never has one).
     if (isCreateMode) setOpenDraftLink(clashDraft === null ? null : { id: clashDraft.id, firstRequestKey: clashDraft.firstRequestKey });
@@ -334,7 +338,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     // The strip about a continued form's number goes once the box holds another number (WH-693, Design 9 rule 5).
     const notice = getContinueNumberNotice();
     if (notice && notice.shown !== header.gr_no) setContinueNumberNotice(null);
-  }, [grNoTyped, clashDraft, isCreateMode, header.gr_no, header.date]);
+  }, [grNoTyped, scanned, clashDraft, isCreateMode, header.gr_no, header.date]);
 
   /**
    * The server's first number for the box, with the 8 s rule (WH-454): '' when it offers none (the person types it), null when
@@ -575,7 +579,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
     if (currentGrnFormSession() !== currentSessionId) return;
 
     // Auto-set supervisor to current user
-    if (!header.supervisor_id && userProfile && !hasSetSupervisor.current) {
+    if (!header.supervisor_id && userProfile && !hasSetSupervisor.current && !scanned) {
       hasSetSupervisor.current = true;
       log.debug('Auto-setting supervisor to the current user');
       dispatch(updateHeader({
@@ -583,7 +587,7 @@ export function useGRNForm({ mode, grnIdParam, onCheckAlertClosed }: UseGRNFormO
         supervisor_name: userProfile.name,
       }));
     }
-  }, [isCreateMode, header.gr_no, header.supervisor_id, grnId, tempGrnId, userProfile, dispatch, fillNumber, whileGenerating, showGenerating]);
+  }, [isCreateMode, header.gr_no, header.supervisor_id, grnId, tempGrnId, userProfile, scanned, dispatch, fillNumber, whileGenerating, showGenerating]);
 
   // The screens read the local copy of the errors, so a changed field has to be cleared there too.
   const clearLocalErrors = useCallback((fields: string[]) => {

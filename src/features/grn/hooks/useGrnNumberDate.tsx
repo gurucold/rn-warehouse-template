@@ -19,7 +19,7 @@ import { useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import type { UseGRNFormReturn } from '@/hooks/useGRNForm';
 import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
 import { useAppSelector } from '@/store/hooks';
-import { selectGRNFirstDispatchDate, selectGRNInvoice, selectGRNLoadedDate } from '@/store/slices/grnFormSlice';
+import { selectGRNFirstDispatchDate, selectGRNInvoice, selectGRNLoadedDate, selectGRNScan } from '@/store/slices/grnFormSlice';
 import { documentNumberState } from '@/utils/documentNumberCheck';
 import { showAlert } from '@/utils/alert';
 import { toCalendarDay, toLocalISODate } from '@/utils/formatters';
@@ -76,7 +76,9 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   const editingUnsent = !isCreateMode && (unsentEditState !== 'not-new' || heldIdOfRoute(typeof id === 'string' ? id : null) !== null);
   const numberPending = (isCreateMode || editingUnsent) && numberMode === 'pending';
   // No GRN rule on the phone (WH-693, Design 8 Q12): "No number yet", not pressable; step 1 says why in its strip.
-  const numberNone = isCreateMode && numberMode === 'noSettings';
+  // Not on a photographed page (WH-706): its number is on the paper and needs no rule.
+  const scanned = useAppSelector(selectGRNScan) !== null;
+  const numberNone = isCreateMode && !scanned && numberMode === 'noSettings';
   const canEditNumber = (isCreateMode || (editingUnsent && numberMode === 'typed')) && !numberPending && !numberNone;
   const modeHelp = useNumberModeHelp('grn');
 
