@@ -4,7 +4,8 @@
  *
  * The server holds 24 months of hours (raw readings 90 days) and answers at most 400 days per call, so a range is cut
  * into calls of `HOURLY_CHUNK_DAYS`. The chart cannot draw 17,000 hourly points: they are cut into days (up to 6
- * months) or weeks, keeping each bucket's average (weighted by the readings behind it), lowest and highest.
+ * months) or weeks, keeping each bucket's average (weighted by the readings behind it), lowest and highest. A newer
+ * server (WH-747) sends the days or weeks itself; an older one sends the hours and they are cut here.
  */
 import type { SensorHistoryData, SensorHistoryPeriod, SensorHistoryReading, SensorHistorySummary } from '@/types/sensor-history.types';
 
@@ -13,6 +14,15 @@ const DAY_MS = 24 * HOUR_MS;
 
 /** The server refuses a range of more than 400 days (RANGE_TOO_LARGE); a call asks for a little less. */
 export const HOURLY_CHUNK_DAYS = 399;
+
+/**
+ * Asked for days or weeks, the server takes up to 800 days: 2 years are one call. They must not be cut, because a week
+ * on the cut would come back as two halves with the same start.
+ */
+export const BUCKET_CHUNK_DAYS = 799;
+
+/** One value a day or a week, as the server's `p_bucket` names it. */
+export type HourlyBucket = 'day' | 'week';
 
 /** The periods drawn from the hourly summary (6 months, and 1 year and 2 years once the server has it). */
 export const LONG_PERIODS: readonly SensorHistoryPeriod[] = [183, 365, 730];
@@ -32,10 +42,17 @@ export function selectablePeriods(daysOfData: number, hourlyMissing: boolean): S
 /** Whether a period is read from the hourly summary: 6 months or more. */
 export const isLongPeriod = (days: number): boolean => days >= 183;
 
-/** One row of `get_sensor_hourly`: the figures of one UTC hour. A figure no reading of the hour carried is null. */
+/**
+ * One row of `get_sensor_hourly`: the figures of one UTC hour, or of the day or week that starts at `hour`. A figure no
+ * reading of it carried is null.
+ */
 export interface HourlyRow {
   hour: string;
   sample_count: number;
+  /** Days and weeks only: the readings behind the temperature average (`sample_count` also counts those without one). */
+  temperature_count?: number | null;
+  /** Days and weeks only: the readings behind the humidity average. */
+  humidity_count?: number | null;
   temperature_min: number | null;
   temperature_max: number | null;
   temperature_avg: number | null;
@@ -90,17 +107,23 @@ function add(acc: Accumulator, weight: number, avg: number | null, min: number |
   if (min !== null && Number.isFinite(min)) acc.min = acc.min === null ? min : Math.min(acc.min, min);
   if (max !== null && Number.isFinite(max)) acc.max = acc.max === null ? max : Math.max(acc.max, max);
 }
+/** The readings behind a row's average: its own count when the server gave one, else all readings of the row. */
+const weightOf = (count: number | null | undefined, row: HourlyRow): number => count ?? (Number(row.sample_count) || 0);
 const averageOf = (acc: Accumulator): number | null => (acc.weight > 0 ? round2(acc.sum / acc.weight) : null);
 
 /** The days a bucket of the chart spans: a day up to 6 months, a week beyond. */
 export const bucketDaysFor = (periodDays: number): number => (periodDays <= 183 ? 1 : 7);
+
+/** The same bucket as the server's `p_bucket` names it. */
+export const serverBucketFor = (periodDays: number): HourlyBucket => (bucketDaysFor(periodDays) === 1 ? 'day' : 'week');
 
 /** The server's aggregation words for those buckets (`getAggregationLabel`). */
 export const intervalFor = (bucketDays: number): string => (bucketDays === 1 ? '1 day' : '1 week');
 
 /**
  * The hourly rows as chart points of `bucketDays` days (UTC days counted from 1 Jan 1970, so a week is the same week
- * on every phone): the average is weighted by the readings of each hour, the lowest and highest are the extremes.
+ * on every phone): the average is weighted by the readings of each hour, the lowest and highest are the extremes. The
+ * server counts its days and weeks the same way, so a row that already is one becomes one point.
  */
 export function bucketHourlyRows(rows: readonly HourlyRow[], bucketDays: number): SensorHistoryReading[] {
   const size = Math.max(1, bucketDays) * DAY_MS;
@@ -110,25 +133,21 @@ export function bucketHourlyRows(rows: readonly HourlyRow[], bucketDays: number)
     if (!Number.isFinite(at)) continue;
     const start = Math.floor(at / size) * size;
     const bucket = buckets.get(start) ?? { temperature: emptyAccumulator(), humidity: emptyAccumulator() };
-    const weight = Number(row.sample_count) || 0;
-    add(bucket.temperature, weight, row.temperature_avg, row.temperature_min, row.temperature_max);
-    add(bucket.humidity, weight, row.humidity_avg, row.humidity_min, row.humidity_max);
+    add(bucket.temperature, weightOf(row.temperature_count, row), row.temperature_avg, row.temperature_min, row.temperature_max);
+    add(bucket.humidity, weightOf(row.humidity_count, row), row.humidity_avg, row.humidity_min, row.humidity_max);
     buckets.set(start, bucket);
   }
-  return [...buckets.keys()]
-    .sort((a, b) => a - b)
-    .map(start => {
-      const { temperature, humidity } = buckets.get(start)!;
-      return {
-        timestamp: new Date(start).toISOString(),
-        temperature: averageOf(temperature),
-        humidity: averageOf(humidity),
-        temperature_min: temperature.min,
-        temperature_max: temperature.max,
-        humidity_min: humidity.min,
-        humidity_max: humidity.max,
-      };
-    });
+  return [...buckets.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([start, { temperature, humidity }]) => ({
+      timestamp: new Date(start).toISOString(),
+      temperature: averageOf(temperature),
+      humidity: averageOf(humidity),
+      temperature_min: temperature.min,
+      temperature_max: temperature.max,
+      humidity_min: humidity.min,
+      humidity_max: humidity.max,
+    }));
 }
 
 /** The summary of the whole range: averages weighted by readings, the lowest and highest of all hours. */
@@ -137,10 +156,9 @@ export function summariseHourlyRows(rows: readonly HourlyRow[]): SensorHistorySu
   const humidity = emptyAccumulator();
   let total = 0;
   for (const row of rows) {
-    const weight = Number(row.sample_count) || 0;
-    total += weight;
-    add(temperature, weight, row.temperature_avg, row.temperature_min, row.temperature_max);
-    add(humidity, weight, row.humidity_avg, row.humidity_min, row.humidity_max);
+    total += Number(row.sample_count) || 0;
+    add(temperature, weightOf(row.temperature_count, row), row.temperature_avg, row.temperature_min, row.temperature_max);
+    add(humidity, weightOf(row.humidity_count, row), row.humidity_avg, row.humidity_min, row.humidity_max);
   }
   return {
     avg_temperature: averageOf(temperature),
