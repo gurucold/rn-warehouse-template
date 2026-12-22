@@ -1,5 +1,6 @@
 import 'react-native-gesture-handler';
 import '@/theme/builtBrandPack';
+import '@/config/clearOldNetworkCache';
 import { LogBox, Platform, type AppStateStatus, type ImageSourcePropType } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
 import * as NavigationBar from 'expo-navigation-bar';
