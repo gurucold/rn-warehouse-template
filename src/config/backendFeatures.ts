@@ -99,6 +99,8 @@ export const INTRODUCED_BY_MIGRATION = {
   smartSearch: 283,
   /** `p_kind` on `search_grn_names`: customer names only, for the Invoices search (WH-671; topic "search_names_by_kind"). */
   searchNamesByKind: 285,
+  /** `p_expected_customer_id` on `record_payment` (WH-775; topic "payment_for_the_customer_shown"). No number yet: 9999 keeps the parameter from every server, the number is written at assembly. */
+  paymentCustomer: 9999,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 

@@ -733,6 +733,8 @@ function InvoiceDetailScreenOnline() {
             <PaymentsTab
               invoiceId={String(Array.isArray(id) ? id[0] : id)}
               invoiceNumber={invoiceLabelOf(invoice.invoice_label, invoice.invoice_number)}
+              customerId={invoice.customer?.id ?? null}
+              onInvoiceMoved={() => void fetchInvoiceDetails()}
               total={total}
               cancelled={isCancelled}
               canManage={canManagePayments}

@@ -68,6 +68,7 @@ export const payments = {
     off: 'Record payments is off for this cold storage.',
     cancelled: 'This invoice is cancelled, so no payment can be recorded on it.',
     invoiceGone: 'This invoice is no longer there.',
+    otherCustomer: 'This invoice now belongs to another customer, so the payment was not recorded. Close this screen and check which invoice the payment is for.',
     paymentGone: 'This payment is no longer there. The screen shows what the server holds.',
     notEditable: 'This payment came from the accounting link and cannot be changed here.',
     stale: 'Someone else changed this payment. The screen now shows the latest.',

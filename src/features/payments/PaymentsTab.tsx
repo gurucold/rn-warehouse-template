@@ -17,6 +17,7 @@ import { formatIdentifier, t } from '@/i18n';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/formatters';
 import { showAlert } from '@/utils/alert';
+import { REFUSAL } from '@/utils/serverRefusal';
 import { showToast } from '@/utils/toast';
 import {
   formatMoney,
@@ -37,6 +38,10 @@ import { PaymentFormModal } from './PaymentFormModal';
 interface PaymentsTabProps {
   invoiceId: string;
   invoiceNumber: string;
+  /** The invoice's customer as the page shows it. */
+  customerId: string | null;
+  /** The form was closed after the server said that the invoice has another customer: the page reads the invoice again (WH-775). */
+  onInvoiceMoved?: () => void;
   /** The invoice total, as the server holds it (shown in "Paid X of Y"). */
   total: number;
   cancelled: boolean;
@@ -79,7 +84,7 @@ const makeStyles = (th: ThemeTokens) => ({
   center: { alignItems: 'center' as const, gap: space.md, paddingVertical: space.xl },
 });
 
-export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canManage }: PaymentsTabProps) {
+export function PaymentsTab({ invoiceId, invoiceNumber, customerId, onInvoiceMoved, total, cancelled, canManage }: PaymentsTabProps) {
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
   // Payments need the server (WH-381): offline the tab is one line and shows nothing it kept. An open form, and a delete that
@@ -89,6 +94,10 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
+  // The customer the form was opened for. The page may read the invoice again meanwhile: with its customer of then, a second tap on
+  // Save would record the payment for the new customer (WH-775).
+  const [formCustomerId, setFormCustomerId] = useState<string | null>(null);
+  const invoiceMoved = useRef(false);
   const [editing, setEditing] = useState<PaymentRecord | null>(null);
   const [deleting, setDeleting] = useState<PaymentRecord | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -132,6 +141,8 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
   const foldScroll = useDocumentScroll(!needsConnection);
 
   const openRecord = () => {
+    invoiceMoved.current = false;
+    setFormCustomerId(customerId);
     setEditing(null);
     setFormOpen(true);
   };
@@ -140,7 +151,17 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
     setFormOpen(true);
   };
 
+  const closeForm = () => {
+    setFormOpen(false);
+    if (!invoiceMoved.current) return;
+    invoiceMoved.current = false;
+    if (needsConnection) return;
+    void load();
+    onInvoiceMoved?.();
+  };
+
   const onDone = (done: PaymentWriteDone, edited: boolean) => {
+    invoiceMoved.current = false;
     setFormOpen(false);
     showToast(edited ? t('payments.updated') : t('payments.saved', { amount: done.amountText, number: formatIdentifier(done.invoiceNumber ?? invoiceNumber) }));
     void load();
@@ -149,6 +170,7 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
   const onRefused = (refusal: PaymentRefusal, closed: boolean) => {
     // The figures on screen are read again whenever the server's answer says they are out of date.
     if (refusal.reload) void load();
+    if (refusal.reason === REFUSAL.INVOICE_OTHER_CUSTOMER) invoiceMoved.current = true;
     if (closed) {
       setFormOpen(false);
       showAlert(t('payments.section.title'), refusal.message);
@@ -253,9 +275,10 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
         visible={formOpen}
         invoiceId={invoiceId}
         invoiceNumber={invoiceNumber}
+        customerId={formCustomerId}
         dueText={dueText}
         editing={editing}
-        onClose={() => setFormOpen(false)}
+        onClose={closeForm}
         onDone={onDone}
         onRefused={onRefused}
       />

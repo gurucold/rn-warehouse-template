@@ -12,11 +12,13 @@ import { Button } from '@/components/ui/Button';
 import { DatePickerInput } from '@/components/ui/DatePickerInput';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { backendHasFeature } from '@/config/backendFeatures';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
 import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { formatIdentifier, t } from '@/i18n';
 import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
+import type { ScrollViewRef } from '@/types/nativeRefs';
 import { REFUSAL } from '@/utils/serverRefusal';
 import { parseLocalISODate, todayInIST, toLocalISODate } from '@/utils/formatters';
 import {
@@ -37,6 +39,8 @@ export interface PaymentFormModalProps {
   visible: boolean;
   invoiceId: string;
   invoiceNumber: string;
+  /** The invoice's customer when the form was opened; sent with a new payment, so that it is recorded for nobody else (WH-775). */
+  customerId: string | null;
   /** The server's due figure, already worded ("₹600.00"), shown as a hint. */
   dueText?: string;
   /** The payment being edited; null records a new one. */
@@ -100,7 +104,7 @@ const makeStyles = (th: ThemeTokens) => ({
 
 const today = (): Date => todayInIST();
 
-export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, editing, onClose, onDone, onRefused }: PaymentFormModalProps) {
+export function PaymentFormModal({ visible, invoiceId, invoiceNumber, customerId, dueText, editing, onClose, onDone, onRefused }: PaymentFormModalProps) {
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
   const insets = useWindowInsets();
@@ -115,6 +119,7 @@ export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, e
   const [asking, setAsking] = useState<'discard' | 'leave' | null>(null);
   const abort = useRef<AbortController | null>(null);
   const sending = useRef(false);
+  const scroll = useRef<ScrollViewRef>(null);
 
   // Each opening starts from the payment being edited, or from today with nothing entered.
   useEffect(() => {
@@ -130,6 +135,11 @@ export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, e
   }, [visible, editing]);
 
   useEffect(() => () => abort.current?.abort(), []);
+
+  // The strip stands above the fields: with the keyboard open on Note it is out of sight. Save clears it first, so a second one counts too.
+  useEffect(() => {
+    if (errors.banner) scroll.current?.scrollTo({ y: 0, animated: true });
+  }, [errors.banner]);
 
   const dirty = editing
     ? toLocalISODate(date) !== editing.paidOn || amount !== editing.amount.toFixed(2) || mode !== (editing.mode ?? 'cash') || note !== (editing.note ?? '')
@@ -154,7 +164,7 @@ export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, e
     const common = { p_paid_on: paidOn, p_amount: exact, p_mode: mode, p_note: trimmedNote === '' ? null : trimmedNote };
     const write: PaymentWrite = editing
       ? { kind: 'update', args: { p_id: editing.id, p_expected_updated_at: editing.updatedAt, ...common } }
-      : { kind: 'record', args: { p_invoice_id: invoiceId, ...common } };
+      : { kind: 'record', args: { p_invoice_id: invoiceId, ...common, ...(customerId && backendHasFeature('paymentCustomer') ? { p_expected_customer_id: customerId } : {}) } };
     sending.current = true;
     setSaving(true);
     setErrors({});
@@ -208,7 +218,7 @@ export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, e
           </View>
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {locked ? <Text style={styles.notice} accessibilityLiveRegion="polite">{t('payments.form.waiting')}</Text> : null}
             {errors.banner ? <Text style={styles.banner} accessibilityRole="alert">{errors.banner}</Text> : null}
             <DatePickerInput
