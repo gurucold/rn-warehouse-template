@@ -34,7 +34,8 @@ export function noteTexts(note: ScanNote, field?: string): string[] {
   const texts = note.marks.flatMap(({ reason, readings }) => {
     const said = tr(`grn.pagePhoto.reason.${reason}`);
     return [
-      field === undefined ? said : tr('grn.pagePhoto.markFor', { field, reason: said }),
+      // "Check rack, floor and chamber" names its own fields.
+      field === undefined || reason === 'rackParts' ? said : tr('grn.pagePhoto.markFor', { field, reason: said }),
       ...readings.map(({ label, text }) => tr('grn.pagePhoto.readAt', { label, text })),
     ];
   });

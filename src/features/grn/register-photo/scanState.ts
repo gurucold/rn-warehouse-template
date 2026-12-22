@@ -92,6 +92,16 @@ export function changeScannedHeader(scan: GRNScan, header: GRNHeaderData, change
   return next;
 }
 
+/**
+ * The rack's note once the floor or the chamber was changed: "Check rack, floor and chamber" stands on the rack and is about all
+ * three, whether they were filled or not. A mark of the rack itself (cut off, read from the notes) stays.
+ */
+export function withoutRackParts(note: ScanNote | undefined): ScanNote | undefined {
+  if (!note?.marks.some(mark => mark.reason === 'rackParts')) return note;
+  const marks = note.marks.filter(mark => mark.reason !== 'rackParts');
+  return marks.length > 0 ? { ...note, marks } : undefined;
+}
+
 /** The marks of a line after its values changed. */
 function dropLineNotes(line: ScanLine, before: GRNItemData, after: GRNItemData, parts: RackParts): void {
   const changed = new Set<ScanLineKey>();
@@ -101,10 +111,13 @@ function dropLineNotes(line: ScanLine, before: GRNItemData, after: GRNItemData, 
   if (before.package_mark !== after.package_mark) changed.add('mark');
   for (const key of ['rack', 'floor', 'chamber'] as const) if (line[key] !== parts[key]) changed.add(key);
   if (changed.size === 0) return;
-  // "Check rack, floor and chamber" stands on the rack and is about all three.
-  if ((changed.has('floor') || changed.has('chamber')) && line.notes.rack?.marks.some(mark => mark.reason === 'rackParts')) changed.add('rack');
   changed.add('line');
   for (const key of changed) delete line.notes[key];
+  if (changed.has('floor') || changed.has('chamber')) {
+    const rack = withoutRackParts(line.notes.rack);
+    if (rack) line.notes.rack = rack;
+    else delete line.notes.rack;
+  }
 }
 
 /** A line was changed or added. A line whose item was changed on its own leaves the item at the top of the page. */

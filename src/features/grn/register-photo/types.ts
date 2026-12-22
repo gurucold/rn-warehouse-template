@@ -12,6 +12,7 @@ export const SCAN_REASONS = [
   'vehicle',
   'numberUsed',
   'noWeight',
+  'wholeKg',
   'rackParts',
   'struckOut',
   'severalMatches',

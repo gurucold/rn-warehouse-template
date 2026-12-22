@@ -22,7 +22,7 @@ import { formatNumber } from '@/utils/formatters';
 import { itemWithPackaging } from '@/utils/packagingWord';
 import { checkScannedLine, type LineErrors } from '../checkScannedGrn';
 import { changedKeys, draftOf, isWeighed, lineOfDraft, type LineDraft } from '../lineDraft';
-import type { RackParts, ScanLine, ScanLineKey } from '../scanState';
+import { withoutRackParts, type RackParts, type ScanLine, type ScanLineKey } from '../scanState';
 import { LINE_KEYS, lineFieldName, noteTexts } from '../scanTexts';
 import type { PageItem } from '../types';
 import { MarkPhotos } from './MarkPhotos';
@@ -148,12 +148,11 @@ export function ScanItemForm({ line, scan, position, photoUri, tempGrnId, checke
     focusRow('item');
   };
 
-  /** A value's mark stays until the value is another one. "Check rack, floor and chamber" is about all three. */
+  /** A value's mark stays until the value is another one, as when the line is kept (`changeScannedLine`). */
   const noteOf = (key: ScanLineKey) => {
     const note = scan?.notes[key];
     if (!note || changed.has(key) || (key === 'line' && changed.size > 0)) return undefined;
-    const aboutParts = key === 'rack' && note.marks.some(mark => mark.reason === 'rackParts');
-    return aboutParts && (changed.has('floor') || changed.has('chamber')) ? undefined : note;
+    return key === 'rack' && (changed.has('floor') || changed.has('chamber')) ? withoutRackParts(note) : note;
   };
   const strip = (key: ScanLineKey, field?: string) => {
     const note = noteOf(key);
