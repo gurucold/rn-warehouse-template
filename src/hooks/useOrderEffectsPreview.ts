@@ -44,9 +44,17 @@ export function useOrderEffectsPreview(enabled: boolean, key: string, fetcher: (
       latest.current += 1;
       return;
     }
-    const timer = setTimeout(() => void refresh(), PREVIEW_WAIT_MS);
+    let started: number | undefined;
+    const timer = setTimeout(() => {
+      void refresh();
+      started = latest.current;
+    }, PREVIEW_WAIT_MS);
     waiting.current = timer;
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      // This read was for the form as it was: its answer is dropped. The read of a Save (a newer one) keeps its answer.
+      if (started !== undefined && started === latest.current) latest.current += 1;
+    };
   }, [enabled, key, refresh]);
 
   return { effects, refresh };
