@@ -5,6 +5,7 @@ import { viaCurrentPath } from '@/config/lanTransport';
 import { executeRPC } from '@/utils/serviceErrorHandler';
 import { isUnsettledFailure } from '@/utils/serverText';
 import { waitForServer } from '@/utils/lostAnswer';
+import { createLogger } from '@/utils/logger';
 // Import canonical types (snake_case) - fully migrated
 import type {
   RpcImageInfo,
@@ -30,6 +31,8 @@ import { readGrnDetails } from '@/features/phone-copy/reads/grnDetails';
 import { keepPhoto, photoFile } from '@/features/phone-copy/photoStore';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import type { DataSource } from '@/features/phone-copy/sourced';
+
+const grnDetailLogger = createLogger('GRNDetailService');
 
 // Re-export canonical types for consumers
 export type {
@@ -158,7 +161,7 @@ const generateSignedUrl = async (storagePath: string): Promise<string | null> =>
 
     // Use authenticated client for storage access (required by bucket RLS policies)
     const authenticatedClient = await getAuthenticatedClient();
-    if (__DEV__) console.log('[GRNDetailService] Creating signed URL for path:', storagePath);
+    grnDetailLogger.debug('Creating signed URL for path:', storagePath);
 
     const { data, error } = await authenticatedClient.storage
       .from('grn-images')
@@ -166,12 +169,12 @@ const generateSignedUrl = async (storagePath: string): Promise<string | null> =>
 
     if (error) {
       // Log as warning instead of error - this is expected for missing files
-      console.warn('[GRNDetailService] Signed URL error:', storagePath, error.message);
+      grnDetailLogger.warn('Signed URL error:', storagePath, error.message);
       return null; // Return null for missing images
     }
 
     if (__DEV__) {
-      console.log('[GRNDetailService] Signed URL created successfully:', {
+      grnDetailLogger.debug('Signed URL created successfully:', {
         path: storagePath,
         urlPreview: data.signedUrl?.substring(0, 80) + '...',
       });
@@ -179,17 +182,20 @@ const generateSignedUrl = async (storagePath: string): Promise<string | null> =>
 
     return data.signedUrl ? viaCurrentPath(data.signedUrl) : data.signedUrl;
   } catch (error) {
-    console.warn('[GRNDetailService] Could not create signed URL for:', storagePath, error);
+    grnDetailLogger.warn('Could not create signed URL for:', storagePath, error);
     return null; // Return null for errors
   }
 };
 
+/** The text, or `fallback` when there is none or it is empty. */
+const textOr = (text: string | null | undefined, fallback: string): string => (text === '' ? fallback : text ?? fallback);
+
 // Helper function to process images and generate signed URLs
-const processImages = async (images: RpcImageInfo[], isHeader: boolean = false, fromCopy = false, pending?: PendingPhoto[]): Promise<ProcessedImage[]> => {
+const processImages = async (images: RpcImageInfo[], isHeader = false, fromCopy = false, pending?: PendingPhoto[]): Promise<ProcessedImage[]> => {
   if (!images || images.length === 0) return [];
 
   if (__DEV__) {
-    console.log('[GRNDetailService] Processing images summary:', images.map(img => ({
+    grnDetailLogger.debug('Processing images summary:', images.map(img => ({
       id: img.id,
       storage_path: img.storage_path,
     })));
@@ -214,9 +220,9 @@ const processImages = async (images: RpcImageInfo[], isHeader: boolean = false, 
       id: img.id,
       image_url: signedUrl ?? '',
       ...(signedUrl ? {} : { needs_connection: true }),
-      file_name: img.original_filename || 'image.jpg',
-      file_size: img.file_size || 0,
-      mime_type: img.mime_type || 'image/jpeg',
+      file_name: textOr(img.original_filename, 'image.jpg'),
+      file_size: img.file_size ?? 0,
+      mime_type: textOr(img.mime_type, 'image/jpeg'),
       uploaded_at: img.created_at || new Date().toISOString(),
       is_header_image: isHeader,
       item_id: undefined,
@@ -232,8 +238,16 @@ const processImages = async (images: RpcImageInfo[], isHeader: boolean = false, 
 
 // Extended GRN details type for background processing (adds mutable images array)
 interface GrnDetailsWithProcessedImages extends RpcGrnDetails {
-  items: Array<RpcGrnItemFull & { processed_images?: ProcessedImage[] }>;
+  items: (RpcGrnItemFull & { processed_images?: ProcessedImage[] })[];
   processed_header_images?: ProcessedImage[];
+}
+
+/** The body of get_grn_details: the GRN is read from `data` or, without it, from the body itself; a refusal has neither. */
+interface GrnDetailsAnswer {
+  success?: boolean;
+  message?: string | null;
+  data?: { grn?: GrnDetailsWithProcessedImages | null } | null;
+  grn?: GrnDetailsWithProcessedImages | null;
 }
 
 // Process signed image URLs only after the current caller has successfully
@@ -245,7 +259,7 @@ const processImagesForDisplay = async (
   pending?: PendingPhoto[]
 ): Promise<void> => {
   const startTime = Date.now();
-  if (__DEV__) console.log('[GRNDetailService] Starting image processing...');
+  grnDetailLogger.debug('Starting image processing...');
 
   try {
     // Create all image processing promises at once
@@ -276,13 +290,13 @@ const processImagesForDisplay = async (
 
     // Wait for ALL images to process in parallel
     await Promise.all(allPromises);
-    if (__DEV__) console.log('[GRNDetailService] Images processed:', Date.now() - startTime, 'ms');
+    grnDetailLogger.debug('Images processed:', Date.now() - startTime, 'ms');
   } catch (error) {
-    console.warn('[GRNDetailService] Image processing error:', error);
+    grnDetailLogger.warn('Image processing error:', error);
   }
 
   const totalTime = Date.now() - startTime;
-  if (__DEV__) console.log('[GRNDetailService] Background processing total time:', totalTime, 'ms');
+  grnDetailLogger.debug('Background processing total time:', totalTime, 'ms');
 };
 
 /** The server's own words for a GRN that is not there or not the caller's (get_grn_details), whatever the app's language. */
@@ -292,8 +306,8 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
   const startTime = Date.now();
   try {
     if (__DEV__) {
-      console.log('[GRNDetailService] ====== FETCHING GRN DETAILS ======');
-      console.log('[GRNDetailService] GRN ID:', grnId);
+      grnDetailLogger.debug('====== FETCHING GRN DETAILS ======');
+      grnDetailLogger.debug('GRN ID:', grnId);
     }
 
     if (!grnId) {
@@ -334,16 +348,18 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
     // Get authenticated client with JWT tokens
     const authStartTime = Date.now();
     const authenticatedClient = await getAuthenticatedClient();
-    if (__DEV__) console.log('[GRNDetailService] Auth client ready:', Date.now() - authStartTime, 'ms');
+    grnDetailLogger.debug('Auth client ready:', Date.now() - authStartTime, 'ms');
 
     const rpcStartTime = Date.now();
-    const { data, error } = await authenticatedClient.rpc('get_grn_details', {
+    const answer = await authenticatedClient.rpc('get_grn_details', {
       p_grn_id: grnId
     });
-    if (__DEV__) console.log('[GRNDetailService] RPC get_grn_details:', Date.now() - rpcStartTime, 'ms');
+    const { error } = answer;
+    const data = answer.data as GrnDetailsAnswer | null;
+    grnDetailLogger.debug('RPC get_grn_details:', Date.now() - rpcStartTime, 'ms');
 
     if (error) {
-      console.error('[GRNDetailService] Failed to fetch GRN details:', error.message);
+      grnDetailLogger.error('Failed to fetch GRN details:', error.message);
       return {
         success: false,
         message: t('errors.grn.fetchDetailsFailed'),
@@ -353,19 +369,19 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
     }
 
     // Handle nested response structure if needed
-    const responseData = data?.data || data;
+    const grn = (data?.data ?? data)?.grn;
 
     if (__DEV__) {
-      console.log('[GRNDetailService] Raw response structure:', {
-        hasGrn: !!responseData?.grn,
-        headerImagesCount: responseData?.grn?.header_images?.length || 0,
-        itemsCount: responseData?.grn?.items?.length || 0,
-        firstItemImages: responseData?.grn?.items?.[0]?.item_images?.length || 0,
-        statistics: responseData?.grn?.statistics,
+      grnDetailLogger.debug('Raw response structure:', {
+        hasGrn: !!grn,
+        headerImagesCount: grn?.header_images?.length ?? 0,
+        itemsCount: grn?.items?.length ?? 0,
+        firstItemImages: grn?.items?.[0]?.item_images?.length ?? 0,
+        statistics: grn?.statistics,
       });
     }
 
-    if (!responseData || !responseData.grn) {
+    if (!grn) {
       // Only the server's "GRN not found or access denied" answer is a missing document. Its "Error retrieving GRN
       // details: ..." answer (a SQL error, also {success:false, data:null}) and an empty answer are load errors.
       const serverMessage = String(data?.message ?? '');
@@ -387,12 +403,12 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
     }
 
     // Get header images (snake_case from backend)
-    const headerImages: RpcImageInfo[] = responseData.grn.header_images || [];
+    const headerImages: RpcImageInfo[] = grn.header_images ?? [];
 
     // Count total images
     let totalItemImages = 0;
-    if (responseData.grn.items) {
-      responseData.grn.items.forEach((item: RpcGrnItemFull) => {
+    if (grn.items) {
+      grn.items.forEach(item => {
         const itemImages = item.item_images || [];
         totalItemImages += itemImages.length;
       });
@@ -400,9 +416,9 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
     const totalImages = headerImages.length + totalItemImages;
 
     // Initialize empty images arrays immediately for UI
-    if (responseData.grn.items) {
+    if (grn.items) {
       const unsent = getUnsentOverlay();
-      responseData.grn.items.forEach((item: RpcGrnItemFull & { processed_images?: ProcessedImage[] }) => {
+      grn.items.forEach(item => {
         item.processed_images = [];
         // A rack or mark this phone changed and has not sent shows, never the old value (WH-302, Product PQ3).
         const changed = unsent.lot(item.id);
@@ -413,23 +429,23 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
 
     const totalTime = Date.now() - startTime;
     if (__DEV__) {
-      console.log('[GRNDetailService] ====== TOTAL TIME (without images):', totalTime, 'ms ======');
-      console.log('[GRNDetailService] Returning data immediately. Will process', totalImages, 'images in background...');
+      grnDetailLogger.debug('====== TOTAL TIME (without images):', totalTime, 'ms ======');
+      grnDetailLogger.debug('Returning data immediately. Will process', totalImages, 'images in background...');
     }
 
     // Finish caller-authorized image signing before returning. This avoids a
     // persistent cross-account cache of protected rows and bearer URLs.
     if (totalImages > 0) {
-      await processImagesForDisplay(responseData.grn, headerImages);
+      await processImagesForDisplay(grn, headerImages);
     }
 
     return {
       success: true,
-      data: responseData,
+      data: { grn },
       message: t('errors.grn.detailsFetched')
     };
   } catch (error) {
-    console.error('[GRNDetailService] Exception:', error);
+    grnDetailLogger.error('Exception:', error);
     return {
       success: false,
       message: t('errors.general.unexpected'),
@@ -440,7 +456,7 @@ export const getGRNDetails = async (grnId: string): Promise<GRNDetailsResponse> 
 
 // M3 Fix: Using executeRPC wrapper
 export const getGRNItemDispatches = async (grnItemId: string): Promise<GRNItemDispatchesResponse> => {
-  if (__DEV__) console.log('[GRNDetailService] Fetching dispatches for GRN Item ID:', grnItemId);
+  grnDetailLogger.debug('Fetching dispatches for GRN Item ID:', grnItemId);
 
   if (!grnItemId) {
     return {
@@ -476,7 +492,7 @@ export const getGRNItemDispatches = async (grnItemId: string): Promise<GRNItemDi
   }
 
   if (!result.data) {
-    console.log('[GRNDetailService] No dispatch data found in response');
+    grnDetailLogger.debug('No dispatch data found in response');
     return {
       success: false,
       message: t('errors.grn.noDispatchData'),
@@ -545,12 +561,13 @@ export const getGRNDispatches = async (grnId: string, lotIds: readonly string[])
   const byLot = new Map(items.filter(isGRNLotDispatches).map(item => [item.grn_item_id, item]));
   return lotIds.map((lotId): GRNItemDispatchesResponse => {
     const lot = byLot.get(lotId);
-    // A lot the server no longer has, or could not read: what get_grn_item_dispatches answers for it. The others keep theirs.
+    // A lot the server no longer has, or could not read. The message is what the screen shows when get_grn_item_dispatches
+    // refuses a lot; the code names no reason, so the screen takes the message as it is. The others keep theirs.
     if (!lot) {
       return {
         success: false,
-        message: t('errors.grn.fetchItemDispatchesFailed'),
-        error: 'GRN item not found or access denied'
+        message: t('errors.parsed.itemNotFound'),
+        error: 'NOT_FOUND'
       };
     }
     return {
@@ -604,7 +621,7 @@ export interface DeleteGRNResponse {
 
 // M3 Fix: Using executeRPC wrapper
 export const deleteGRN = async (grnId: string, options: { resend?: boolean } = {}): Promise<DeleteGRNResponse> => {
-  if (__DEV__) console.log('[GRNDetailService] Deleting GRN ID:', grnId);
+  grnDetailLogger.debug('Deleting GRN ID:', grnId);
 
   if (!grnId) {
     return {
@@ -642,7 +659,7 @@ export const deleteGRN = async (grnId: string, options: { resend?: boolean } = {
     };
   }
 
-  const responseData = result.data || {} as DeleteGRNResponse;
+  const responseData = result.data ?? ({} as DeleteGRNResponse);
 
   // The answer of a resend is "GRN not found": the GRN is gone, as asked. A report left open must stop listing it.
   if (options.resend && responseData.success === false && /grn not found/i.test(String(responseData.error ?? responseData.message ?? ''))) {
@@ -654,11 +671,11 @@ export const deleteGRN = async (grnId: string, options: { resend?: boolean } = {
   if (responseData.success === false) {
     const importedText = importedReadOnlyText(responseData);
     if (importedText) return { ...responseData, message: importedText };
-    console.log('[GRNDetailService] GRN deletion blocked:', responseData.error);
+    grnDetailLogger.debug('GRN deletion blocked:', responseData.error);
     return responseData;
   }
 
-  if (__DEV__) console.log('[GRNDetailService] GRN deleted successfully:', responseData.message);
+  grnDetailLogger.debug('GRN deleted successfully:', responseData.message);
   // The write changed what reports count: a report on screen asks again (SR-10).
   void invalidateReportQueries();
   return responseData;
@@ -671,10 +688,10 @@ export const deleteGRN = async (grnId: string, options: { resend?: boolean } = {
 export const checkGRNGone = async (grnId: string): Promise<'gone' | 'exists' | 'unknown'> => {
   try {
     const authenticatedClient = await getAuthenticatedClient();
-    const { data, error } = await authenticatedClient.rpc('get_grn_details', { p_grn_id: grnId });
-    if (error) return 'unknown';
-    const body = data?.data || data;
-    if (body?.grn) return 'exists';
+    const answer = await authenticatedClient.rpc('get_grn_details', { p_grn_id: grnId });
+    if (answer.error) return 'unknown';
+    const data = answer.data as GrnDetailsAnswer | null;
+    if ((data?.data ?? data)?.grn) return 'exists';
     // get_grn_details answers {success:false, message:'GRN not found or access denied'} for a GRN that is not there.
     if (data?.success === false && typeof data.message === 'string' && /grn not found/i.test(data.message)) return 'gone';
     return 'unknown';
@@ -730,7 +747,7 @@ export const settleLostDelete = async (
 };
 
 /** The stored file of each photo the details data lists, for the GRN's header and for each of its lines. */
-export const photoPathsOf = (grn: { header_images?: RpcImageInfo[]; items?: Array<{ item_images?: RpcImageInfo[] }> } | null | undefined): string[] => {
+export const photoPathsOf = (grn: { header_images?: RpcImageInfo[]; items?: { item_images?: RpcImageInfo[] }[] } | null | undefined): string[] => {
   const paths = [
     ...(grn?.header_images ?? []),
     ...(grn?.items ?? []).flatMap(item => item.item_images ?? []),
@@ -747,8 +764,8 @@ export const removeGRNPhotoFiles = async (paths: string[]): Promise<void> => {
   try {
     const authenticatedClient = await getAuthenticatedClient();
     const { error } = await authenticatedClient.storage.from('grn-images').remove(paths);
-    if (error) console.warn('[GRNDetailService] Could not remove the photo files of a deleted GRN');
+    if (error) grnDetailLogger.warn('Could not remove the photo files of a deleted GRN');
   } catch {
-    console.warn('[GRNDetailService] Could not remove the photo files of a deleted GRN');
+    grnDetailLogger.warn('Could not remove the photo files of a deleted GRN');
   }
 };
