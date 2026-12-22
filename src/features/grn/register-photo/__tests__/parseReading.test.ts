@@ -197,6 +197,24 @@ describe('parseReading', () => {
     expect(parseReading(nonBooleanThrough)).toBeNull();
   });
 
+  it.each(['2026-02-31', '2026-02-29', '2026-04-31', '2026-00-01', '2026-13-01'])(
+    'rejects impossible calendar date %s',
+    badDay => {
+      const raw = validReading();
+      raw.date.value = badDay;
+      expect(parseReading(raw)).toBeNull();
+    }
+  );
+
+  it.each(['2024-02-29', '2028-02-29', '2026-12-31'])(
+    'accepts valid calendar date %s including leap days',
+    goodDay => {
+      const raw = validReading();
+      raw.date.value = goodDay;
+      expect(parseReading(raw)?.date.value).toBe(goodDay);
+    }
+  );
+
   it('rejects invalid headingItem line indices and invalid pageTotal', () => {
     const emptyLines = validReading();
     emptyLines.headingItem = { ...emptyName(), lines: [] };

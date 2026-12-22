@@ -157,6 +157,44 @@ describe('S6: saving the edited GRN in place', () => {
     expect(await photos()).toHaveLength(0);
     for (const file of oldFiles) expect(files.held.has(file)).toBe(false);
   });
+
+  it('preserves p_replaces_request_key when editing a waiting GRN created from a clash draft (WH-693 criterion 18)', async () => {
+    const phone = await bootNewRecords();
+    const { localId, record } = await savedOfflineGrn(phone, 'A-8');
+    const bodyWithKey = { ...JSON.parse(record.body), args: { ...JSON.parse(record.body).args, p_replaces_request_key: 'clash-first-req-key' } };
+    await rawRun(`UPDATE items SET body = '${JSON.stringify(bodyWithKey).replace(/'/g, "''")}' WHERE id = '${record.id}'`);
+    await store().refreshUnsent();
+
+    const base = grnPayload({ number: 'A-8' });
+    const outcome = await edit().saveEditedUnsentGrn(
+      localId,
+      { ...base, items: [{ ...base.items[0], qty: 60 }] } as never,
+      { ratesNotOnPhone: false, lineIds: [bodyWithKey.lotLocalIds[0]] }
+    );
+
+    expect(outcome).toBe('replaced');
+    const after = JSON.parse((await items()).find(row => row.id === record.id)!.body);
+    expect(after.args.p_replaces_request_key).toBe('clash-first-req-key');
+    expect(after.args.p_items[0].qty).toBe(60);
+  });
+
+  it('omits p_replaces_request_key when editing a normal waiting GRN', async () => {
+    const phone = await bootNewRecords();
+    const { localId, record } = await savedOfflineGrn(phone, 'A-9');
+    const before = JSON.parse(record.body);
+
+    const base = grnPayload({ number: 'A-9' });
+    const outcome = await edit().saveEditedUnsentGrn(
+      localId,
+      { ...base, items: [{ ...base.items[0], qty: 42 }] } as never,
+      { ratesNotOnPhone: false, lineIds: [before.lotLocalIds[0]] }
+    );
+
+    expect(outcome).toBe('replaced');
+    const after = JSON.parse((await items()).find(row => row.id === record.id)!.body);
+    expect('p_replaces_request_key' in after.args).toBe(false);
+    expect(after.args.p_items[0].qty).toBe(42);
+  });
 });
 
 describe('S6: Edit while the GRN is being sent', () => {

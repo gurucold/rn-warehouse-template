@@ -111,9 +111,17 @@ function Harness() {
       <Pressable accessibilityRole="button" accessibilityLabel="Scan next" onPress={() => scan.scanNext()}>
         <Text>Scan next</Text>
       </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Camera dismissed" onPress={() => scan.cameraDismissed()}>
+        <Text>Camera dismissed</Text>
+      </Pressable>
     </View>
   );
 }
+
+afterEach(() => {
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -194,5 +202,112 @@ describe('useRegisterScan', () => {
     expect(seenSignal?.aborted).toBe(true);
     expect(mockReleasePagePhotos).toHaveBeenCalled();
     expect(mockResetForm).toHaveBeenCalled();
+  });
+
+  it('drops the current page by URI on leave and immediately deletes a late photo without starting a read (criterion 13)', async () => {
+    let seenSignal: AbortSignal | undefined;
+    mockPageReader.mockReturnValue((signal: AbortSignal) => {
+      seenSignal = signal;
+      return new Promise(() => undefined);
+    });
+
+    function LatePhotoHarness() {
+      const scan = useRegisterScan();
+      return (
+        <View>
+          <Text testID="phase">{scan.page?.phase ?? 'none'}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Take page" onPress={() => scan.takePage('file:///shot-1.jpg')}>
+            <Text>Take page</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Take late" onPress={() => scan.takePage('file:///late-shot.jpg')}>
+            <Text>Take late</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Leave" onPress={() => scan.leave()}>
+            <Text>Leave</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    await render(<LatePhotoHarness />);
+    await userEvent.press(screen.getByRole('button', { name: 'Take page' }));
+    await waitFor(() => expect(seenSignal).toBeDefined());
+
+    mockReleaseLocalPhotos.mockClear();
+    mockPrepareReadingCopy.mockClear();
+    mockPageReader.mockClear();
+
+    await userEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    expect(seenSignal?.aborted).toBe(true);
+    expect(mockReleaseLocalPhotos).toHaveBeenCalledWith(['file:///shot-1.jpg', 'file:///read-copy.jpg', 'file:///grn-copy.jpg']);
+
+    mockReleaseLocalPhotos.mockClear();
+    await userEvent.press(screen.getByRole('button', { name: 'Take late' }));
+    expect(mockReleaseLocalPhotos).toHaveBeenCalledWith(['file:///late-shot.jpg']);
+    expect(mockPrepareReadingCopy).not.toHaveBeenCalled();
+    expect(mockPageReader).not.toHaveBeenCalled();
+  });
+
+  it('awaits clearing old form files before moving the page photo into form ownership on Type by hand', async () => {
+    const order: string[] = [];
+    let resolveClearFormFiles: () => void = () => undefined;
+    mockReleaseLocalPhotosOwnedBy.mockImplementationOnce(() => {
+      order.push('clearForm:start');
+      return new Promise<void>(resolve => {
+        resolveClearFormFiles = () => {
+          order.push('clearForm:end');
+          resolve();
+        };
+      });
+    });
+    mockKeepAsFormPhoto.mockImplementationOnce(async () => {
+      order.push('keepAsFormPhoto');
+    });
+    mockPageReader.mockReturnValue(async () => ({ kind: 'failed', failure: 'unreadable' }));
+    mockAskScanFailure.mockResolvedValueOnce('byHand');
+
+    await render(<Harness />);
+    await userEvent.press(screen.getByRole('button', { name: 'Take page' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Camera dismissed' }));
+    await waitFor(() => expect(order).toEqual(['clearForm:start']));
+    expect(mockKeepAsFormPhoto).not.toHaveBeenCalled();
+
+    resolveClearFormFiles();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/grn-form/step1'));
+    expect(order).toEqual(['clearForm:start', 'clearForm:end', 'keepAsFormPhoto']);
+    expect(mockAddHeaderImage).toHaveBeenCalledWith({ imageUrl: 'file:///grn-copy.jpg', isLocal: true });
+  });
+
+  it('clears the takePage camera-close fallback timer when cameraDismissed fires and on unmount', async () => {
+    jest.useFakeTimers();
+    const clearSpy = jest.spyOn(global, 'clearTimeout');
+    const setSpy = jest.spyOn(global, 'setTimeout');
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    mockPageReader.mockReturnValue(() => new Promise(() => undefined));
+
+    const { unmount } = await render(<Harness />);
+    setSpy.mockClear();
+    clearSpy.mockClear();
+    await user.press(screen.getByRole('button', { name: 'Take page' }));
+    const firstFallbackCallIndex = setSpy.mock.calls.findIndex(([, ms]) => ms === 1000);
+    expect(firstFallbackCallIndex).toBeGreaterThanOrEqual(0);
+    const firstTimer = setSpy.mock.results[firstFallbackCallIndex]?.value;
+
+    await user.press(screen.getByRole('button', { name: 'Camera dismissed' }));
+    expect(clearSpy).toHaveBeenCalledWith(firstTimer);
+
+    // Taking another page and unmounting also clears the fallback timer via dropPage().
+    setSpy.mockClear();
+    clearSpy.mockClear();
+    await user.press(screen.getByRole('button', { name: 'Take page' }));
+    const secondFallbackCallIndex = setSpy.mock.calls.findIndex(([, ms]) => ms === 1000);
+    expect(secondFallbackCallIndex).toBeGreaterThanOrEqual(0);
+    const secondTimer = setSpy.mock.results[secondFallbackCallIndex]?.value;
+
+    await unmount();
+    expect(clearSpy).toHaveBeenCalledWith(secondTimer);
+
+    setSpy.mockRestore();
+    clearSpy.mockRestore();
   });
 });

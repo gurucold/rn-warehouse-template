@@ -185,4 +185,44 @@ describe('pageReader', () => {
     expect(second.kind).toBe('read');
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
+
+  it('retries once with a renewed sign-in after 401 and succeeds when retry returns 200', async () => {
+    mockGetAuthTokenString.mockResolvedValueOnce('tok-expired').mockResolvedValueOnce('tok-renewed');
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(401, { success: false, code: 'UNAUTHORIZED' }))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true, reading: validReading() }));
+
+    const outcome = await pageReader('file:///page.jpg')(new AbortController().signal);
+
+    expect(outcome.kind).toBe('read');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer tok-expired');
+    expect(mockFetch.mock.calls[1][1].headers.Authorization).toBe('Bearer tok-renewed');
+  });
+
+  it('returns failed without looping when the 401 retry also returns 401', async () => {
+    mockGetAuthTokenString.mockResolvedValueOnce('tok-expired').mockResolvedValueOnce('tok-renewed');
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(401, { success: false, code: 'UNAUTHORIZED' }))
+      .mockResolvedValueOnce(jsonResponse(401, { success: false, code: 'UNAUTHORIZED' }));
+
+    const outcome = await pageReader('file:///page.jpg')(new AbortController().signal);
+
+    expect(outcome).toEqual({ kind: 'failed', failure: 'failed' });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry after 401 when the abort signal fires before the retry', async () => {
+    const stop = new AbortController();
+    mockGetAuthTokenString.mockResolvedValueOnce('tok-expired').mockImplementationOnce(async () => {
+      stop.abort();
+      return 'tok-renewed';
+    });
+    mockFetch.mockResolvedValueOnce(jsonResponse(401, { success: false, code: 'UNAUTHORIZED' }));
+
+    const outcome = await pageReader('file:///page.jpg')(stop.signal);
+
+    expect(outcome).toEqual({ kind: 'stopped' });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
 });
