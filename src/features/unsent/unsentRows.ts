@@ -5,6 +5,7 @@
  */
 import { File } from 'expo-file-system';
 import { createLogger, loggableError } from '@/utils/logger';
+import { editedFormRow, type EditFormState } from './keptForm';
 import { fileOfStored, formFiles, formTextFromStored, formTextToStored, ownFilesInText, toStored, toStoredOrNull } from './storedPath';
 import { draftPhotoDirectory, getUnsentDb, unsentPhotoDirectory, type SqlValue, type UnsentDb } from './unsentDb';
 
@@ -318,13 +319,16 @@ export interface ReplaceItemInput {
   newPhotosRequestKey: string;
   /** Unfinished `grnEdit` form id to clear in the same step, when present. */
   formGrnId?: string;
+  /** The Create form as the edit leaves it, its photos named as in `photos`: kept with the item in the same step (WH-693). */
+  formState: EditFormState;
 }
 
 /**
  * Replaces the body and photo rows of an unsent record item that has not been attempted yet (`state = 'saved'`, `attempts = 0`),
  * keeping the same `id` and `request_key` (WH-161 §8). Photos already kept in the unsent folder stay where they are; new files
  * are moved in before the commit (and moved back if anything fails or the item started sending meanwhile); removed old files are
- * deleted after the commit. Returns false when the item is gone, sending, or already attempted.
+ * deleted after the commit. The form kept with the item (`form_row`) follows the edit in the same transaction, so a refusal gives
+ * back what the person last saved (WH-693, criterion 16a). Returns false when the item is gone, sending, or already attempted.
  */
 export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId: string, next: ReplaceItemInput): Promise<boolean> {
   const [current] = await db.all<ItemRow>('SELECT * FROM items WHERE id = ? AND scope = ?', [itemId, scope]);
@@ -339,7 +343,7 @@ export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId:
   const existingByFile = new Map(existingPhotos.map(photo => [photo.file, photo]));
 
   const moved: { from: string; to: string }[] = [];
-  const prepared: { uri: string; clientPhotoId: string; role: string; lineRef?: string | undefined }[] = [];
+  const prepared: { named: string; uri: string; clientPhotoId: string; role: string; lineRef?: string | undefined }[] = [];
   let replaced = false;
   let removedFormFiles: string[] = [];
 
@@ -350,7 +354,7 @@ export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId:
     for (const photo of next.photos) {
       const kept = existingByFile.get(photo.file);
       if (kept) {
-        prepared.push({ uri: kept.file, clientPhotoId: kept.client_photo_id, role: photo.role, lineRef: photo.lineRef });
+        prepared.push({ named: photo.file, uri: kept.file, clientPhotoId: kept.client_photo_id, role: photo.role, lineRef: photo.lineRef });
         continue;
       }
       const source = new File(photo.file);
@@ -359,19 +363,29 @@ export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId:
       const target = new File(unsentPhotoDirectory(), `${photo.clientPhotoId}-${name}`);
       await source.move(target);
       moved.push({ from: photo.file, to: target.uri });
-      prepared.push({ uri: target.uri, clientPhotoId: photo.clientPhotoId, role: photo.role, lineRef: photo.lineRef });
+      prepared.push({ named: photo.file, uri: target.uri, clientPhotoId: photo.clientPhotoId, role: photo.role, lineRef: photo.lineRef });
     }
 
     await db.transaction(async tx => {
       const [row] = await tx.all<ItemRow>('SELECT * FROM items WHERE id = ? AND scope = ?', [itemId, scope]);
       if (row?.state !== 'saved' || row.attempts > 0) return;
+      const formRow = editedFormRow(row.form_row, {
+        itemId,
+        scope,
+        kind: next.photoDoc,
+        recordedAt: row.recorded_at,
+        customer: next.customer ?? null,
+        state: next.formState,
+        photos: prepared.map(photo => ({ named: photo.named, file: photo.uri, clientPhotoId: photo.clientPhotoId })),
+      });
       const done = await tx.run(
-        `UPDATE items SET body = ?, target_ref = ?, what = ?, customer = ? WHERE id = ? AND scope = ? AND state = 'saved' AND attempts = 0`,
+        `UPDATE items SET body = ?, target_ref = ?, what = ?, customer = ?, form_row = ? WHERE id = ? AND scope = ? AND state = 'saved' AND attempts = 0`,
         [
           JSON.stringify(next.body ?? {}),
           next.targetRef === undefined ? null : JSON.stringify(next.targetRef),
           next.what,
           next.customer ?? null,
+          formRow,
           itemId,
           scope,
         ]

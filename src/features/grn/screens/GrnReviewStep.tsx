@@ -714,6 +714,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
             items: items.map((item) => ({
               item_table_id: item.item_table_id,
               item_name: item.item_name,
+              track_weight: item.track_weight,
               packaging: item.packaging,
               qty: item.qty,
               weight: item.weight,

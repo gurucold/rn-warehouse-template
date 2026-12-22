@@ -5,6 +5,8 @@
  * with `offlineNew.beingSent`.
  */
 import * as Crypto from 'expo-crypto';
+import { priceTypeOf, ratesOfPayload, type RateContext } from '@/features/grn/rates/grnRateModel';
+import type { GrnRate, RateChange } from '@/features/grn/rates/types';
 import { buildSaveGrnArgs, type CreateGRNPayload } from '@/features/grn/services/saveGrnArgs';
 import type { GRNHeaderData, GRNImageData, GRNItemData } from '@/store/slices/grnFormSlice';
 import { getSessionCacheScope } from '@/utils/cacheManager';
@@ -80,6 +82,9 @@ function photoToFormImage(photo: PhotoRow): GRNImageData {
 export interface LoadedUnsentGrn {
   header: GRNHeaderData;
   items: GRNItemData[];
+  /** The rates the GRN was saved with: for this GRN only, and changes of the item's rate. Empty when it carries none. */
+  grnRates: GrnRate[];
+  rateChanges: RateChange[];
   numberMode: NumberMode;
 }
 
@@ -88,7 +93,14 @@ export type LoadUnsentGrnOutcome =
   | { kind: 'being-sent' }
   | { kind: 'loaded'; data: LoadedUnsentGrn };
 
-/** The form's header, lines and number mode for a new GRN's body, with the photos kept for it (none for a held item: A-6). */
+/** What a GRN's rates were saved for: its customer, day and price type. */
+const rateContextOf = (args: SaveGrnArgs): RateContext => ({
+  customerId: args.p_customer_id || null,
+  day: args.p_date,
+  priceType: priceTypeOf(args.p_pricing_mode),
+});
+
+/** The form's header, lines, rates and number mode for a new GRN's body, with the photos kept for it (none for a held item: A-6). */
 export function grnFormOfBody(parsed: NewGrnBody, photos: PhotoRow[]): LoadedUnsentGrn {
   const { args, lotLocalIds, show } = parsed;
   const headerImages = photos.filter(photo => photo.role === 'header').map(photoToFormImage);
@@ -125,7 +137,40 @@ export function grnFormOfBody(parsed: NewGrnBody, photos: PhotoRow[]): LoadedUns
       trl_images: lineImages,
     };
   });
-  return { header, items, numberMode: parsed.args.p_issue_number ? 'pending' : 'typed' };
+  const { grnRates, changes: rateChanges } = ratesOfPayload(args.p_rates, rateContextOf(args));
+  return { header, items, grnRates, rateChanges, numberMode: parsed.args.p_issue_number ? 'pending' : 'typed' };
+}
+
+const isFields = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+/**
+ * The Create GRN form `kept` with the item, as the edit leaves it (WH-693, criterion 16a): the edit's header, lines, rates and
+ * photos over it. Its rates stay when the edit sends none (they are not in the body, so they were not on the phone).
+ */
+function editedCreateForm(kept: Readonly<Record<string, unknown>>, body: NewGrnBody, request: CreateGRNPayload): Record<string, unknown> {
+  const { header, items, grnRates, rateChanges } = grnFormOfBody(body, []);
+  const keptNumber = isFields(kept.header) ? kept.header.gr_no : undefined;
+  // Whether an item is weighed is the form's own knowledge, not the body's: of the picked item, else of the line kept before.
+  const keptLines = Array.isArray(kept.items) ? kept.items.filter(isFields) : [];
+  const weighed = (itemId: string, picked: boolean | undefined) => picked ?? keptLines.find(line => line.item_table_id === itemId)?.track_weight;
+  return {
+    ...kept,
+    grnId: null,
+    // A number changed in the edit is the person's own: "Continue" never puts the next free one in its place.
+    grNoTyped: header.gr_no !== '' && (kept.grNoTyped !== false || header.gr_no !== keptNumber),
+    header: { ...header, gr_images: request.header.gr_images ?? [] },
+    items: items.map((item, index) => {
+      const trackWeight = weighed(item.item_table_id, request.items[index]?.track_weight);
+      return {
+        ...item,
+        trl_images: request.items[index]?.trl_images ?? [],
+        ...(typeof trackWeight === 'boolean' ? { track_weight: trackWeight } : {}),
+      };
+    }),
+    ...(body.args.p_rates === undefined ? {} : { grnRates, rateChanges, removedGrnRates: [] }),
+    removedImages: [],
+    snapshot: null,
+  };
 }
 
 /** Finds the active `newGrn` item row for `localId` from SQLite. */
@@ -162,7 +207,7 @@ export type SaveEditedUnsentGrnOutcome = 'not-found' | 'being-sent' | 'replaced'
 
 /**
  * Replaces the waiting `newGrn` item and its photos in place, keeping the same `localId`, `request_key`, `p_recorded_at` and, for
- * a clash draft sent again, the draft it came from.
+ * a clash draft sent again, the draft it came from. The Create form kept with the item follows the edit (`editedCreateForm`).
  * No server call is made. Returns `'being-sent'` if the item started sending before the replacement committed.
  */
 export async function saveEditedUnsentGrn(
@@ -220,6 +265,7 @@ export async function saveEditedUnsentGrn(
     photoDoc: 'grn',
     photoWhat,
     formGrnId: localId,
+    formState: kept => editedCreateForm(kept, body, request),
   });
   return replaced ? 'replaced' : 'being-sent';
 }

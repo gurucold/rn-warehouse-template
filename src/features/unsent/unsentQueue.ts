@@ -10,6 +10,7 @@ import { holdingOn } from '@/features/holding/handOver';
 import { getUnsentDb, type UnsentDb } from './unsentDb';
 import { allItems, announceUnsentChange, deleteItems, giveBackForm, insertItem, insertItems, itemById, itemsOfScope, photosOf, replaceItemWithPhotos, UNSENT_STATES, type ItemRow, type ItemState } from './unsentRows';
 import { currentPersonName } from './unsentRole';
+import type { EditFormState } from './keptForm';
 import { DEPENDS_ON_REFUSED, sendNow } from './sendEngine';
 import { persistWorkClock, workNow } from './workClock';
 
@@ -240,6 +241,7 @@ export async function replaceItem(
     photoDoc: 'grn';
     photoWhat: string;
     formGrnId?: string;
+    formState: EditFormState;
   }
 ): Promise<boolean> {
   const scope = await ownScope();
@@ -255,6 +257,7 @@ export async function replaceItem(
     newPhotosItemId: Crypto.randomUUID(),
     newPhotosRequestKey: Crypto.randomUUID(),
     formGrnId: next.formGrnId,
+    formState: next.formState,
   });
   if (ok) void sendNow('saved');
   return ok;

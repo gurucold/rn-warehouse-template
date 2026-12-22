@@ -577,6 +577,21 @@ export function buildRates(a: {
   ];
 }
 
+/**
+ * `p_rates` of a GRN not on the server yet, back in the form's two lists (what `buildRates` made of them). `ctx` is the GRN they
+ * were saved with: an entry names neither its price type nor the customer and day a change was made for.
+ */
+export function ratesOfPayload(entries: RatesPayloadEntry[] | null | undefined, ctx: RateContext): { grnRates: GrnRate[]; changes: RateChange[] } {
+  const grnRates: GrnRate[] = [];
+  const changes: RateChange[] = [];
+  for (const entry of entries ?? []) {
+    const rate: GrnRate = { item_id: entry.item_id, price_type: ctx.priceType, ...bandOf(entry), ...figuresOf(entry) };
+    if (entry.scope === 'grn') grnRates.push(rate);
+    else changes.push({ ...rate, scope: entry.scope, to: entry.to ?? null, ctx: contextKey(ctx) });
+  }
+  return { grnRates, changes };
+}
+
 /** Rates for this GRN only from get_grn_details (`grn.rates`) as the form keeps them (a row without a price type is dropped). */
 export function grnRatesFromDetails(raw: unknown): GrnRate[] {
   if (!Array.isArray(raw)) return [];
