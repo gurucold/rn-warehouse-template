@@ -613,6 +613,21 @@ export function withFormFileGuard<T>(work: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** The files a form's photo list names (none without a list). Throws for a list that cannot be read: `formFiles` answers that with none. */
+function listedFiles(photos: unknown): string[] {
+  if (photos === null || photos === undefined) return [];
+  const list: unknown = typeof photos === 'string' ? JSON.parse(photos) : null;
+  if (!Array.isArray(list) || !list.every(entry => typeof entry === 'string')) throw new TypeError('A form has an unreadable photo list');
+  return formFiles(photos);
+}
+
+/** The files a form kept with an item or a draft (`form_row`) names, in its text or its photo list. Throws when it cannot be read. */
+function keptRowFiles(formRow: unknown): string[] {
+  const kept: unknown = typeof formRow === 'string' ? JSON.parse(formRow) : null;
+  if (typeof formRow !== 'string' || typeof kept !== 'object' || kept === null) throw new TypeError('A kept form row is not readable');
+  return [...ownFilesInText(formRow), ...listedFiles((kept as { photos?: unknown }).photos)];
+}
+
 /**
  * Every photo file a row names: an item's or a clash draft's photo, an unfinished form, or a form kept with an item or a draft.
  * Throws when a row cannot be read, so that no caller removes a file whose owner is not known.
@@ -624,17 +639,10 @@ async function namedFiles(db: UnsentDb): Promise<Set<string>> {
   // any row that cannot be read or parsed throws, so nothing is removed.
   for (const row of await db.all<{ state: unknown; photos: unknown }>('SELECT state, photos FROM forms', [])) {
     if (typeof row.state !== 'string') throw new TypeError('A form row has no readable text');
-    for (const file of ownFilesInText(row.state)) named.add(file);
-    if (row.photos !== null) {
-      if (typeof row.photos !== 'string' || !Array.isArray(JSON.parse(row.photos))) throw new TypeError('A form row has an unreadable photo list');
-      for (const file of formFiles(row.photos)) named.add(file);
-    }
+    for (const file of [...ownFilesInText(row.state), ...listedFiles(row.photos)]) named.add(file);
   }
   for (const row of await db.all<{ form_row: unknown }>('SELECT form_row FROM items WHERE form_row IS NOT NULL', [])) {
-    if (typeof row.form_row !== 'string') throw new TypeError('A kept form row is not readable');
-    const kept = JSON.parse(row.form_row) as { photos?: string };
-    for (const file of ownFilesInText(row.form_row)) named.add(file);
-    for (const file of formFiles(kept.photos)) named.add(file);
+    for (const file of keptRowFiles(row.form_row)) named.add(file);
   }
   // WH-693: a clash draft names its photo files and the text of the form it was saved from; a draft's file is never an orphan
   // (it lives in the drafts folder, unless it could not be moved there).
@@ -643,10 +651,7 @@ async function namedFiles(db: UnsentDb): Promise<Set<string>> {
     named.add(fileOfStored(row.file));
   }
   for (const row of await db.all<{ form_row: unknown }>('SELECT form_row FROM drafts WHERE form_row IS NOT NULL', [])) {
-    if (typeof row.form_row !== 'string') throw new TypeError('A draft form row is not readable');
-    const kept = JSON.parse(row.form_row) as { photos?: string };
-    for (const file of ownFilesInText(row.form_row)) named.add(file);
-    for (const file of formFiles(kept.photos)) named.add(file);
+    for (const file of keptRowFiles(row.form_row)) named.add(file);
   }
   return named;
 }
