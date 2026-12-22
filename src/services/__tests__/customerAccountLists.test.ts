@@ -714,4 +714,41 @@ describe('WH-766: customer lists and GRN dispatches', () => {
     expect(results[0]).toMatchObject({ success: true, data: { dispatches: [{ id: 'disp-1', disp_no: 'DD0001' }] } });
     expect(results[1]).toMatchObject({ success: false, error: 'GRN item not found or access denied' });
   });
+
+  it('WH-766 r1: keeps valid lots when get_grn_dispatches returns a null or malformed entry', async () => {
+    const rpc = jest.fn(async () => ({
+      data: {
+        success: true,
+        data: {
+          items: [
+            {
+              grn_item_id: 'lot-1',
+              dispatches: [{ id: 'disp-1', disp_no: 'DD0001' }],
+              summary: { total_dispatches: 1, total_dispatched_qty: 10, remaining_stock: 90 },
+            },
+            null,
+            {
+              grn_item_id: 'lot-malformed',
+              dispatches: null,
+              summary: { total_dispatches: 0, total_dispatched_qty: 0, remaining_stock: 0 },
+            },
+            {
+              grn_item_id: 'lot-3',
+              dispatches: [{ id: 'disp-3', disp_no: 'DD0003' }],
+              summary: { total_dispatches: 1, total_dispatched_qty: 4, remaining_stock: 16 },
+            },
+          ],
+        },
+      },
+      error: null,
+    }));
+    mockClient(rpc);
+
+    const results = await getGRNDispatches('grn-1', ['lot-1', 'lot-null', 'lot-malformed', 'lot-3']);
+    expect(results).toHaveLength(4);
+    expect(results[0]).toMatchObject({ success: true, data: { dispatches: [{ id: 'disp-1', disp_no: 'DD0001' }] } });
+    expect(results[1]).toMatchObject({ success: false, error: 'GRN item not found or access denied' });
+    expect(results[2]).toMatchObject({ success: false, error: 'GRN item not found or access denied' });
+    expect(results[3]).toMatchObject({ success: true, data: { dispatches: [{ id: 'disp-3', disp_no: 'DD0003' }] } });
+  });
 });

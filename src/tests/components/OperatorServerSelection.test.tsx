@@ -9,6 +9,7 @@ import { AppTooOldError } from '@/config/appTooOld';
 import { commitStagedOperatorServer, discoverOperator, getActiveOperatorServer, stageOperatorServer } from '@/config/operatorServer';
 
 // The theme reads the build's brand pack from expo-constants (WH-141); this test replaces react-native wholesale, so give it a plain config.
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn(() => null) }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: {} } }));
 jest.mock('expo-sqlite', () => ({}), { virtual: true });
 jest.mock('react-native', () => {

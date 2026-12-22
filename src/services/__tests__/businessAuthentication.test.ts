@@ -27,8 +27,11 @@ afterEach(() => expect(getSupabaseClient).not.toHaveBeenCalled());
 
 it('fetches GRN item-entry results with the custom authenticated client', async () => {
   rpc.mockResolvedValue({ data: { items: [{ id: 'potato', name: 'Potato', packaging: 'Bags' }] }, error: null });
-  expect(await searchItems('Potato')).toEqual([{ id: 'potato', name: 'Potato', packaging: 'Bags', track_weight: true }]);
-  expect(rpc).toHaveBeenCalledWith('search_items_autocomplete', { p_search_query: 'Potato', p_active_only: true, p_limit: 20 });
+  expect(await searchItems('Potato')).toEqual({
+    items: [{ id: 'potato', name: 'Potato', packaging: 'Bags', track_weight: true }],
+    total: 1,
+  });
+  expect(rpc).toHaveBeenCalledWith('search_items_autocomplete', { p_search_query: 'Potato', p_active_only: true, p_limit: 20, p_keep_limit: true });
 });
 
 it('fetches vehicle suggestions with the custom authenticated client', async () => {

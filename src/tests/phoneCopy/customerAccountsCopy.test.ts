@@ -20,7 +20,7 @@
  *    readers (C328), invoice details (C348), parity against the server's golden answers (B7).
  * ==============================================
  */
-import { env, eraseEverything, idsOf, resetEnv } from '@/tests/phoneCopy/phoneEnv';
+import { env, eraseEverything, idsOf, resetEnv, setReachable } from '@/tests/phoneCopy/phoneEnv';
 import { createFakeFeed } from '@/tests/phoneCopy/fakeFeed';
 import { fakeDatabaseNames } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { CUSTOMER_ENTITIES, NEVER_FOR_CUSTOMER, seedCustomerAccount } from '@/tests/phoneCopy/customerAccountFeed';
@@ -225,7 +225,6 @@ describe('access change and a deleted customer (PQ4, L5)', () => {
     resetFeedTo(['c1']);
     env.feed.copy = '1.6f1c0000-0000-4000-8000-000000000002.9e107d9d372bb6826bd81d3542a4aaaa';
     env.reachable = true;
-    const { setReachable } = require('@/tests/phoneCopy/phoneEnv') as typeof import('@/tests/phoneCopy/phoneEnv');
     await setReachable(true);
     w.phone.engine.setCopyOffline(false);
     env.feed.changeAnswers.push({ position: '1048600', as_of: env.feed.asOf, more: false, reload_all: { reason: 'ACCESS_CHANGED' }, reload: [], changes: [] });
