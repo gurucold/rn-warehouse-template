@@ -128,7 +128,8 @@ export function useGrnFormRates({ header, items, isCreateMode, grnId = null, edi
   }, [rateCtx.priceType, grnRates, rateChanges, invoiced, canSetRates, dispatch]);
   const saveRateEntry = (entry: SheetEntry) => {
     if (!sheetRow) return;
-    const next = withEntry({ grnRates, changes: rateChanges }, sheetRow.item_id, entry, rateCtx);
+    // Only the edit of a GRN not on the server yet can send a change when the stored rates cannot be read any more (WH-711).
+    const next = withEntry({ grnRates, changes: rateChanges }, sheetRow.item_id, entry, rateCtx, editingUnsent ? stored.rates : undefined);
     dispatch(setGrnRates(next.grnRates));
     dispatch(setRateChanges(next.changes));
     setSheetRow(null);

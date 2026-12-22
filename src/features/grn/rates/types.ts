@@ -38,10 +38,10 @@ export interface RateChange extends GrnRate {
   to: string | null;
   ctx: string;
   /**
-   * Only on a change read back from a GRN that is not on the server yet (WH-711): the `seen_ids` it was saved with, sent
-   * again when the stored rates cannot be read.
+   * The stored rate rows of its scope that were read when it was made in the form, or the `seen_ids` it was saved with when it is
+   * read back from a GRN not on the server yet (null: saved without them). Sent when the stored rates cannot be read (WH-711).
    */
-  seen_ids?: string[];
+  seen_ids?: string[] | null;
 }
 
 export type RateScope = 'customer' | 'everyone' | 'grn';

@@ -156,9 +156,15 @@ const isFields = (value: unknown): value is Record<string, unknown> => typeof va
 
 /**
  * The Create GRN form `kept` with the item, as the edit leaves it (WH-693, criterion 16a): the edit's header, lines, rates and
- * photos over it. Its rates stay when the GRN carries none (they were not on the phone at the save, so they were not sent).
+ * photos over it. Its rates stay only when the GRN carried none before the edit either (`saved`: they were not on the phone at the
+ * save, so they were not sent); rates that the edit dropped go from the form too (WH-711).
  */
-function editedCreateForm(kept: Readonly<Record<string, unknown>>, body: NewGrnBody, request: CreateGRNPayload): Record<string, unknown> {
+function editedCreateForm(
+  kept: Readonly<Record<string, unknown>>,
+  saved: SaveGrnArgs,
+  body: NewGrnBody,
+  request: CreateGRNPayload
+): Record<string, unknown> {
   const { header, items, grnRates, rateChanges } = grnFormOfBody(body, []);
   const keptNumber = isFields(kept.header) ? kept.header.gr_no : undefined;
   // Whether an item is weighed is the form's own knowledge, not the body's: of the picked item, else of the line kept before.
@@ -178,7 +184,7 @@ function editedCreateForm(kept: Readonly<Record<string, unknown>>, body: NewGrnB
         ...(typeof trackWeight === 'boolean' ? { track_weight: trackWeight } : {}),
       };
     }),
-    ...(body.args.p_rates === undefined ? {} : { grnRates, rateChanges, removedGrnRates: [] }),
+    ...(saved.p_rates === undefined && body.args.p_rates === undefined ? {} : { grnRates, rateChanges, removedGrnRates: [] }),
     removedImages: [],
     snapshot: null,
   };
@@ -237,6 +243,7 @@ export async function saveEditedUnsentGrn(
     return 'not-found';
   }
   if (!isNewGrnBody(parsed)) return 'not-found';
+  const saved = parsed.args;
 
   const issueNumber = parsed.args.p_issue_number === true;
   const typedNumber = issueNumber ? '' : (request.header.gr_no ?? '').trim();
@@ -276,7 +283,7 @@ export async function saveEditedUnsentGrn(
     photoDoc: 'grn',
     photoWhat,
     formGrnId: localId,
-    formState: kept => editedCreateForm(kept, body, request),
+    formState: kept => editedCreateForm(kept, saved, body, request),
   });
   return replaced ? 'replaced' : 'being-sent';
 }
