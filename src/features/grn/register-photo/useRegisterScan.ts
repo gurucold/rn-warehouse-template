@@ -51,39 +51,46 @@ export function useRegisterScan() {
   const work = useRef<PageWork | null>(null);
   const pages = useRef(0);
   const cameraClosed = useRef<(() => void) | null>(null);
+  /** The scan is over: a photo the camera still hands over starts nothing. */
+  const left = useRef(false);
 
-  /** The GRN form as new, with nothing of this page or of its lines left. */
-  const emptyForm = useCallback(() => {
+  /** The GRN form as new, with nothing of this page or of its lines left. The form is empty at once; its files are gone when this resolves. */
+  const emptyForm = useCallback((): Promise<unknown> => {
     nextGrnFormSession();
     setFormNumberMode('grn', 'online');
     dispatch(resetForm());
-    void releaseLocalPhotosOwnedBy(LOCAL_PHOTO_OWNERS.grnForm, { createdBefore: Date.now() });
+    return releaseLocalPhotosOwnedBy(LOCAL_PHOTO_OWNERS.grnForm, { createdBefore: Date.now() });
   }, [dispatch]);
 
-  useEffect(
-    () => () => {
-      work.current?.stop.abort();
-      work.current = null;
-      // However the scan is left: values read from a page do not wait in the form for the next one to empty it.
-      if (selectGRNScan(store.getState()) !== null) emptyForm();
-      void releasePagePhotos();
-    },
-    [store, emptyForm]
-  );
-
-  const leave = () => {
-    work.current?.stop.abort();
-    emptyForm();
-    router.replace('/grn');
-  };
-
-  /** The page in work is done with: its reading stops and its own files go. */
-  const dropPage = () => {
+  /**
+   * The page in work is done with: its reading stops and its own files go. By name, because `releasePagePhotos` misses a file
+   * whose record is still being written; one that is made only later goes in `keepFile`.
+   */
+  const dropPage = useCallback(() => {
     const current = work.current;
     if (!current) return;
     work.current = null;
     current.stop.abort();
+    cameraClosed.current?.();
     void releaseLocalPhotos([current.shot.uri, ...current.files]);
+  }, []);
+
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      dropPage();
+      // However the scan is left: values read from a page do not wait in the form for the next one to empty it.
+      if (selectGRNScan(store.getState()) !== null) void emptyForm();
+      void releasePagePhotos();
+    };
+  }, [store, emptyForm, dropPage]);
+
+  const leave = () => {
+    left.current = true;
+    dropPage();
+    void emptyForm();
+    router.replace('/grn');
   };
 
   const openCamera = async () => {
@@ -107,7 +114,8 @@ export function useRegisterScan() {
       copy = await prepareReadingCopy(shot);
       keepFile(current, copy.uri);
     } catch (error) {
-      log.warn('A register page could not be prepared', loggableError(error));
+      // The shot of a page that was left is gone: that is no failure.
+      if (!signal.aborted) log.warn('A register page could not be prepared', loggableError(error));
     }
     if (signal.aborted) return;
     const readingCopy = copy;
@@ -127,7 +135,7 @@ export function useRegisterScan() {
       if (outcome.kind === 'read') {
         const photo = await grnPhoto;
         if (signal.aborted) return;
-        emptyForm();
+        void emptyForm();
         dispatch(fillFromScan(formOfReading(outcome.reading, { items: outcome.items, person: person ? { id: person.id, name: person.name } : null, photo })));
         // Beside the values stands a file of its own: the GRN's photo may be taken off the GRN.
         show('check', readingCopy && photo?.imageUrl !== readingCopy.uri ? readingCopy.uri : shot.uri);
@@ -148,9 +156,14 @@ export function useRegisterScan() {
         case 'byHand': {
           const photo = await grnPhoto;
           if (signal.aborted) return;
-          emptyForm();
+          // Waited for: emptying the form removes its files up to this moment, and the page is about to become one of them.
+          await emptyForm();
+          if (signal.aborted) return;
           if (photo) {
             await keepAsFormPhoto(photo);
+            if (signal.aborted) return;
+            // The typed form's from here on, so leaving the scan does not take it.
+            current.files = current.files.filter(uri => uri !== photo.imageUrl);
             dispatch(addHeaderImage(photo));
           }
           router.replace('/grn-form/step1');
@@ -164,16 +177,23 @@ export function useRegisterScan() {
   };
 
   const takePage = (uri: string, size?: CapturedPhotoSize) => {
+    if (left.current) {
+      void releaseLocalPhotos([uri]);
+      return;
+    }
     if (work.current) {
       dropPage();
-      emptyForm();
+      void emptyForm();
     }
     pages.current += 1;
     const current: PageWork = { id: pages.current, shot: { uri, size }, stop: new AbortController(), files: [] };
     work.current = current;
     const whenCameraClosed = new Promise<void>(resolve => {
-      cameraClosed.current = resolve;
-      setTimeout(resolve, Platform.OS === 'ios' ? CAMERA_CLOSE_MS : 0);
+      const timer = setTimeout(resolve, Platform.OS === 'ios' ? CAMERA_CLOSE_MS : 0);
+      cameraClosed.current = () => {
+        clearTimeout(timer);
+        resolve();
+      };
     });
     setCameraOpen(false);
     setPage({ id: current.id, photoUri: uri, phase: 'reading' });

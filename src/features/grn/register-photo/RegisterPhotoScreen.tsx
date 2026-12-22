@@ -8,6 +8,7 @@ import { router } from 'expo-router';
 import { CameraModal } from '@/components/CameraModal';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { useBackHandler } from '@/hooks/useBackHandler';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useThemedStyles } from '@/hooks/useTheme';
 import { useAppSelector } from '@/store/hooks';
 import { selectGRNScan } from '@/store/slices/grnFormSlice';
@@ -18,7 +19,8 @@ import { useRegisterScan } from './useRegisterScan';
 
 export function RegisterPhotoScreen() {
   const styles = useThemedStyles(makeStyles);
-  const allowed = hasCapability('registerPhoto');
+  const { canCreate } = usePermissions();
+  const allowed = hasCapability('registerPhoto') && canCreate;
   useEffect(() => {
     if (!allowed) router.replace('/(tabs)/grn');
   }, [allowed]);

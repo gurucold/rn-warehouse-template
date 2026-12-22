@@ -2,6 +2,7 @@
  * The server's answer to a register page, checked against the contract (WH-706). The answer fills a GRN, so anything that does
  * not fit refuses the whole answer: a value the app cannot trust is never filled half.
  */
+import { parseLocalISODate, toLocalISODate } from '@/utils/formatters';
 import {
   SCAN_REASONS,
   type PageReading,
@@ -34,7 +35,8 @@ const textOf = (value: unknown): string => {
 };
 const dayOf = (value: unknown): string => {
   const day = textOf(value);
-  if (!DAY.test(day)) throw new Misfit();
+  // A day the calendar does not have (31 February) would roll over into the next month where it is shown and saved.
+  if (!DAY.test(day) || toLocalISODate(parseLocalISODate(day)) !== day) throw new Misfit();
   return day;
 };
 const wholeOf = (value: unknown): number => {

@@ -1,10 +1,12 @@
 /**
  * Reading one photographed register page (WH-706): the photo goes to the facility's server (`read-grn-page`), which has it read.
- * A page is sent once per tap, never again by itself, because each reading counts for the day. Nothing of the photo or the
- * answer is logged: only which of the design's failures it was.
+ * A page is sent once per tap, because each reading counts for the day; only a page refused for an expired sign-in, which was
+ * neither read nor counted, is sent once more by itself. Nothing of the photo or the answer is logged: only which of the
+ * design's failures it was.
  */
 import { AppState } from 'react-native';
 import { File } from 'expo-file-system';
+import { discardBody } from '@/config/discardBody';
 import { createAuthenticatedFetch, getCurrentConfig } from '@/config/supabaseConfig';
 import { getAuthTokenString } from '@/utils/authTokenUtils';
 import { createLogger } from '@/utils/logger';
@@ -51,12 +53,22 @@ async function askServer(photoUri: string, signal: AbortSignal): Promise<PageRea
   if (!token) return (await serverReachable()) ? 'failed' : 'noConnection';
   // An ArrayBuffer: a request over the warehouse network is signed over its bytes.
   const photo = await new File(photoUri).arrayBuffer();
-  const response = await createAuthenticatedFetch()(`${getCurrentConfig().url}/functions/v1/read-grn-page`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${token}` },
-    body: photo,
-    signal,
-  });
+  const send = (bearer: string) =>
+    createAuthenticatedFetch()(`${getCurrentConfig().url}/functions/v1/read-grn-page`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${bearer}` },
+      body: photo,
+      signal,
+    });
+  let response = await send(token);
+  if (response.status === 401) {
+    // The request layer renews an expired sign-in but sends no change again. The server refuses before it reads or counts.
+    const renewed = await getAuthTokenString();
+    if (renewed && renewed !== token && !signal.aborted) {
+      discardBody(response);
+      response = await send(renewed);
+    }
+  }
   const answer: unknown = await response.json();
   if (!isRecord(answer)) return 'failed';
   if (!response.ok || answer.success !== true) return (typeof answer.code === 'string' ? FAILURE_OF_CODE[answer.code] : undefined) ?? 'failed';
