@@ -234,8 +234,8 @@ describe('the lines of a customer account', () => {
     await draw();
 
     expect(textsIn(screen.getByTestId('grn-item-lines-g1')).filter((text) => text === '0161')).toHaveLength(1);
-    expect(textsIn(lineNode('a'))).toEqual(['0161', 'Fictional Rice', '100', '50', '100', '9,999']);
-    expect(textsIn(lineNode('b'))).toEqual(['Fictional Potatoes', '400', '—', '0', '9,999']);
+    expect(textsIn(lineNode('a'))).toEqual(['0161', 'Fictional Rice', '100', '50', '100']);
+    expect(textsIn(lineNode('b'))).toEqual(['Fictional Potatoes', '400', '—', '0']);
   });
 
   it('writes a dash for a receipt with no number, and still opens it', async () => {
@@ -695,17 +695,22 @@ describe('states of the one-line view', () => {
     expect(view()).toEqual({ lines: 2, cards: 0 });
   });
 
-  it('puts the number on its own line and Kg each and Received under the item at large text, cutting no figure', async () => {
+  // WH-678: with the narrower stock column, Received stays in its column for ordinary figures, and still moves under for wide ones.
+  it.each([
+    ['in its column', 100, true, '100'],
+    ['under the item too, for a wide figure', 9999999, false, '99,99,999\u00A0bags'],
+  ])('puts the number on its own line and Kg each under the item at large text, Received %s, cutting no figure', async (_name, qty, column, received) => {
     mockFontScale = 2;
+    serve([line(1, 'a', 'Fictional Rice', { qty })]);
     await draw();
 
     expect(screen.queryByTestId('grn-item-lines-heading-grn')).toBeNull();
     expect(screen.queryByTestId('grn-item-lines-heading-kgEach')).toBeNull();
-    expect(screen.queryByTestId('grn-item-lines-heading-received')).toBeNull();
+    expect(screen.queryAllByTestId('grn-item-lines-heading-received')).toHaveLength(column ? 1 : 0);
     const toggle = screen.getByTestId('grn-item-line-toggle-a', hidden);
     expect(within(toggle).queryByText('0161', hidden)).toBeNull();
     expect(within(lineNode('a')).getByText('0161')).toBeOnTheScreen();
-    expect(textsIn(toggle)).toEqual(['Fictional Rice', '50\u00A0kg\u00A0each', '100\u00A0bags', '100', '9,999']);
+    expect(textsIn(toggle)).toEqual(['Fictional Rice', '50\u00A0kg\u00A0each', received, '100']);
   });
 
   it('writes the labels and figures in Gujarati, the GRN number in 0-9', async () => {
@@ -731,37 +736,49 @@ describe('the smaller stock pill and the open item\'s details (WH-651)', () => {
   });
 
   const styleOf = (node: Host) => StyleSheet.flatten(node.props.style) as Record<string, unknown>;
-  /** A line's pill, found by its invisible 9,999 sizing text (the last such text, when the stock is 9,999 itself). */
-  const linePill = (lot: string, sizer = '9,999') => within(lineNode(lot)).getAllByText(sizer, hidden).at(-1)!.parent as Host;
   const pillTexts = (pill: Host) => pill.children as Host[];
   const SMALL_TEXT = { fontSize: 15, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'right' };
   const stocks = (...values: number[]) => values.map((stock, i) => line(i + 1, `s${i}`, `Fictional Item ${i}`, { qty: 20000, stock }));
-  /** The stock column by the new values: 15 pt bold text, 6 dp at each side and the 1 dp border at each side. */
+  /** The stock column (WH-678): the widest figure in 15 pt bold, and at least the heading icon (24). */
   const stockColumn = (shown: string[], scale = 1) =>
-    numberColumnWidth({ scale, numberWidth: (base: number) => Math.ceil(base * scale) }, 0, [], shown, 15) + 2 * 6 + 2;
+    Math.max(numberColumnWidth({ scale, numberWidth: (base: number) => Math.ceil(base * scale) }, 0, [], shown, 15), 24);
+  /** A line's stock: the last text of that figure on the line (the received figure may read the same). */
+  const lineStock = (lot: string, shown: string) => within(lineNode(lot)).getAllByText(shown, hidden).at(-1)!;
+  /** What a pill would draw round the number. */
+  const PILL_BOX = ['backgroundColor', 'borderWidth', 'borderColor', 'borderRadius', 'padding', 'paddingHorizontal', 'paddingVertical'] as const;
 
-  it('draws the pill in 15/20 semibold with 6 at the sides and 2 above and below, its sizing text the same', async () => {
+  // WH-678: the pill of the lines went; the number alone is left, in the colour of its level.
+  it.each([
+    ['0 in stock', 0, 'negative'],
+    ['low', 10, 'negative'],
+    ['part', 50, 'critical'],
+    ['full', 100, 'positive'],
+  ] as const)('draws the stock as a plain number in 15/20 semibold in its level\'s colour, no pill: %s', async (_name, stock, level) => {
+    serve([line(1, 'a', 'Fictional Rice', { stock })]);
     await draw();
 
-    const pill = linePill('a');
-    expect(styleOf(pill)).toMatchObject({ paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, alignSelf: 'flex-end' });
-    const [figure, sizer] = pillTexts(pill);
-    expect(styleOf(figure)).toMatchObject(SMALL_TEXT);
-    expect(styleOf(sizer)).toMatchObject(SMALL_TEXT);
+    const figure = lineStock('a', String(stock));
+    expect(styleOf(figure)).toMatchObject({ ...SMALL_TEXT, color: getTokens('orange', 'light').status[level].text });
+    const column = figure.parent as Host;
+    expect(column.children).toHaveLength(1);
+    for (const key of PILL_BOX) {
+      expect(styleOf(figure)[key]).toBeUndefined();
+      expect(styleOf(column)[key]).toBeUndefined();
+    }
+    expect(textsIn(column)).toEqual([String(stock)]);
   });
 
   it.each([
-    ['up to 9,999', [0, 35, 400, 9999], ['0', '35', '400', '9,999']],
-    ['with 12,345', [0, 35, 400, 9999, 12345], ['0', '35', '400', '9,999', '12,345']],
-  ])('gives every pill the 9,999 sizing text and one column, as wide as the new pill needs, %s', async (_name, values, shown) => {
+    ['one to three figures', [0, 35, 400], ['0', '35', '400']],
+    ['four figures', [0, 9999], ['0', '9,999']],
+    ['five figures', [0, 35, 12345], ['0', '35', '12,345']],
+  ])('gives every stock one column, as wide as the widest in view, under its heading: %s', async (_name, values, shown) => {
     serve(stocks(...values));
     await draw();
 
-    const width = stockColumn(['9,999', ...shown]);
+    const width = stockColumn(shown);
     shown.forEach((text, i) => {
-      const pill = linePill(`s${i}`);
-      expect(textsIn(pill)).toEqual([text, '9,999']);
-      expect(styleOf(pill.parent as Host).width).toBe(width);
+      expect(styleOf(lineStock(`s${i}`, text).parent as Host).width).toBe(width);
     });
     expect(styleOf(screen.getByTestId('grn-item-lines-heading-stock')).width).toBe(width);
   });
@@ -771,19 +788,18 @@ describe('the smaller stock pill and the open item\'s details (WH-651)', () => {
     serve(stocks(12345));
     await draw();
 
-    expect(styleOf(linePill('s0').parent as Host).width).toBe(stockColumn(['9,999', '12,345'], 1.3));
+    expect(styleOf(lineStock('s0', '12,345').parent as Host).width).toBe(stockColumn(['12,345'], 1.3));
   });
 
-  it('sizes the column for Gujarati digits, in the same small pill', async () => {
+  it('sizes the column for Gujarati digits, the number plain', async () => {
     setLanguage('gu');
     serve(stocks(400));
     await draw();
 
-    const pill = linePill('s0', '૯,૯૯૯');
-    expect(textsIn(pill)).toEqual(['૪૦૦', '૯,૯૯૯']);
+    const figure = lineStock('s0', '૪૦૦');
     // Gujarati takes a taller line (21) at the same size.
-    expect(styleOf(pillTexts(pill)[0])).toMatchObject({ ...SMALL_TEXT, lineHeight: 21 });
-    expect(styleOf(pill.parent as Host).width).toBe(stockColumn(['૯,૯૯૯', '૪૦૦']));
+    expect(styleOf(figure)).toMatchObject({ ...SMALL_TEXT, lineHeight: 21 });
+    expect(styleOf(figure.parent as Host).width).toBe(stockColumn(['૪૦૦']));
   });
 
   it.each([
@@ -927,14 +943,16 @@ describe('the GRN lines from edge to edge (WH-673, Dispatches design section 17)
     expect(contentEdges(footer())).toEqual(MARGIN);
   });
 
-  it('has no total under a GRN of two lines', async () => {
+  // WH-695 replaces "no total under a GRN of two lines": two or more lines have one.
+  it('has a total under a GRN of two lines, of what was received and what is in stock, and none under a GRN of one', async () => {
     await draw();
 
-    expect(screen.queryByText(t('common.total'), hidden)).not.toBeOnTheScreen();
     expect(textsIn(screen.getByTestId('grn-item-lines-g1'))).toEqual([
       // Sorted by number: the GRN's date stands above its lines (WH-673, design section 22).
-      '1 Oct 26', '0161', 'Fictional Rice', '100', '50', '100', '9,999', 'Fictional Potatoes', '400', '—', '0', '9,999',
+      '1 Oct 26', '0161', 'Fictional Rice', '100', '50', '100', 'Fictional Potatoes', '400', '—', '0', 'Total bags', '500', '100',
     ]);
+    expect(textsIn(screen.getByTestId('grn-item-lines-total-g1', hidden))).toEqual(['Total bags', '500', '100']);
+    expect(screen.queryByTestId('grn-item-lines-total-g2', hidden)).not.toBeOnTheScreen();
   });
 });
 
@@ -999,5 +1017,183 @@ describe('a name cut on a GRN line (WH-673, design section 17)', () => {
     await userEvent.press(onLine('a', LONG));
     expect(lineDetails('a')).toEqual([true]);
     expect(fullName('a')).not.toBeOnTheScreen();
+  });
+});
+
+describe('the total under a GRN (WH-695)', () => {
+  const tokens = getTokens('orange', 'light');
+  const totalOf = (grn: string) => screen.queryByTestId(`grn-item-lines-total-${grn}`, hidden);
+  const figure = (text: string) => within(totalOf('g1')!).getByText(text, hidden);
+  const two = (stockA: number, stockB: number, over: Record<string, unknown> = {}) => [
+    line(1, 'a', 'Fictional Rice', { stock: stockA }),
+    line(1, 'b', 'Fictional Potatoes', { stock: stockB, ...over }),
+  ];
+
+  // 200 received; positive from 80 % left, critical from 20 %, negative under that and below zero.
+  it.each([
+    ['all left', 100, 100, '200', 'positive'],
+    ['80 % left', 100, 60, '160', 'positive'],
+    ['under 80 % left', 100, 59, '159', 'critical'],
+    ['20 % left', 40, 0, '40', 'critical'],
+    ['under 20 % left', 39, 0, '39', 'negative'],
+    ['none left', 0, 0, '0', 'negative'],
+    ['less than none', 10, -30, '-20', 'negative'],
+  ] as const)('has the stock in the colour of its level and Received in the text colour, with %s', async (_name, a, b, total, level) => {
+    serve(two(a, b));
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total bags', '200', total]);
+    // Received comes first and the stock last (with all left, both read 200).
+    const receivedFigure = within(totalOf('g1')!).getAllByText('200', hidden)[0]!;
+    const stockFigure = within(totalOf('g1')!).getAllByText(total, hidden).at(-1)!;
+    expect(receivedFigure).toHaveStyle({ ...typography.headline, color: tokens.text.primary });
+    expect(stockFigure).toHaveStyle({ ...typography.headline, color: tokens.status[level].text });
+    for (const node of [receivedFigure, stockFigure]) {
+      expect(node.props.numberOfLines).toBe(1);
+      expect(node.props.adjustsFontSizeToFit).toBeUndefined();
+    }
+  });
+
+  it('stands on the grey strip, one stop for a screen reader in the words the lines use, with no control', async () => {
+    serve(two(100, 20));
+    await draw();
+
+    const total = totalOf('g1')!;
+    expect(total).toHaveStyle({ backgroundColor: tokens.table.insetFill, paddingVertical: space.sm });
+    expect(total.props.accessible).toBe(true);
+    expect(total.props.accessibilityLabel).toMatch(/^GRN 0161, Total, 200 bags received, 120 in stock, [A-Z][a-z ]+$/);
+    expect(total.props.accessibilityRole).toBeUndefined();
+    expect(total.props.onPress).toBeUndefined();
+    expect(total.props.onClick).toBeUndefined();
+    expect(total.props.accessibilityActions).toBeUndefined();
+  });
+
+  it('is headed "Total" alone when the items are packed differently', async () => {
+    serve(two(100, 100, { packaging: 'Box' }));
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total', '200', '200']);
+  });
+
+  it('names the packing its items share', async () => {
+    serve(two(100, 100).map((item) => ({ ...item, packaging: 'Box' })));
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total boxes', '200', '200']);
+    expect(totalOf('g1')!.props.accessibilityLabel).toContain('200 boxes received');
+  });
+
+  it('is not there when a filter hides some of the items: it would read as the whole GRN\'s', async () => {
+    mockFilters = { ...mockFilters, request: { p_sort_by: 'gr_no', p_sort_order: 'desc', p_filters: { stock_status: 'in_stock' } } };
+    serve(two(100, 100));
+    await draw();
+
+    expect(view()).toEqual({ lines: 1, cards: 0 });
+    expect(totalOf('g1')).not.toBeOnTheScreen();
+  });
+
+  it('keeps totals wider than any line whole, in the same columns as the lines and the other GRNs', async () => {
+    serve([
+      line(1, 'a', 'Fictional Rice', { qty: 6000, stock: 6000 }),
+      line(1, 'b', 'Fictional Potatoes', { qty: 6000, stock: 6000 }),
+      line(2, 'c', 'Fictional Wheat'),
+    ]);
+    await draw();
+
+    const widthOf = (node: Host) => (StyleSheet.flatten(node.props.style) as { width?: number }).width!;
+    const received = widthOf(within(totalOf('g1')!).getAllByText('12,000', hidden)[0]!);
+    const cellsOfC = within(lineNode('c')).getAllByText('100', hidden);
+    // Received: measured with the total, at its size, for every line of the list.
+    expect(received).toBeGreaterThanOrEqual(numberColumnWidth({ scale: 1, numberWidth: (b) => b }, 0, [], ['12,000'], typography.headline.fontSize));
+    expect(widthOf(cellsOfC[0]!)).toBe(received);
+  });
+
+  it('takes its figures under the label at large text, where the lines take theirs under the item', async () => {
+    mockFontScale = 2;
+    serve([line(1, 'a', 'Fictional Rice', { qty: 9999999, stock: 9999999 }), line(1, 'b', 'Fictional Potatoes')]);
+    await draw();
+
+    expect(textsIn(totalOf('g1')!)).toEqual(['Total bags', '1,00,00,099\u00A0bags', '1,00,00,099']);
+    const label = figure('Total bags');
+    expect(within(label.parent!).getByText('1,00,00,099\u00A0bags', hidden)).toBeOnTheScreen();
+  });
+
+  it('is in Gujarati with Gujarati digits, the GRN number in 0-9', async () => {
+    setLanguage('gu');
+    serve(two(100, 20));
+    await draw();
+
+    const total = totalOf('g1')!;
+    expect(textsIn(total)).toEqual([expect.stringMatching(/^કુલ [\u0A80-\u0AFF]+$/), '૨૦૦', '૧૨૦']);
+    expect(total.props.accessibilityLabel).toContain(' 0161, ');
+    expect(total.props.accessibilityLabel).toContain('૨૦૦');
+    expect(total.props.accessibilityLabel).not.toMatch(/Total|received|in stock/);
+  });
+});
+
+describe('thin lines, the gap, the matched vehicle and the day heading (WH-696)', () => {
+  const tokens = getTokens('orange', 'light');
+  const dividersOf = (grn: string) =>
+    screen.getByTestId(`grn-item-lines-${grn}`, hidden).queryAll((node) => {
+      const style = (StyleSheet.flatten(node.props.style) ?? {}) as Record<string, unknown>;
+      return style.height === 1 && style.backgroundColor === tokens.border.divider;
+    });
+  const gapOf = (grn: string) => screen.queryByTestId(`grn-item-lines-${grn}-space`, hidden);
+  const matched = (grn: string) => screen.queryByTestId(`grn-item-lines-matched-${grn}`, hidden);
+
+  it('draws one thin line between two items, starting at the item column, and none in a GRN of one', async () => {
+    await draw();
+
+    const lines = dividersOf('g1');
+    expect(lines).toHaveLength(1);
+    const inset = (StyleSheet.flatten(lines[0]!.props.style) as { marginLeft: number }).marginLeft;
+    // Past the edge and the GRN column.
+    expect(inset).toBeGreaterThan(space.md + space.sm);
+    expect(dividersOf('g2')).toHaveLength(0);
+  });
+
+  it("leaves a gap above a customer's band that follows another GRN, and none above the first", async () => {
+    signIn('admin');
+    await draw();
+
+    expect(gapOf('g1')).not.toBeOnTheScreen();
+    expect(gapOf('g2')).toHaveStyle({ height: space.sm, backgroundColor: tokens.background.base });
+  });
+
+  it('has no gap between GRNs with no band', async () => {
+    await draw();
+
+    expect(view()).toEqual({ lines: 2, cards: 0 });
+    expect(gapOf('g2')).not.toBeOnTheScreen();
+  });
+
+  it('names the vehicle above the lines of the GRN whose number holds a searched word, the match bold', async () => {
+    mockSearch = 'ab1234';
+    serve([RICE, POTATO, line(2, 'c', 'Fictional Wheat', { registration: 'GJ05ZZ9999' })]);
+    await draw();
+
+    expect(matched('g1')).toHaveTextContent('Matched GJ01AB1234');
+    expect(matched('g1')).toHaveStyle({ ...typography.footnote, color: tokens.text.secondary });
+    expect(within(matched('g1')!).getByText('AB1234', hidden)).toHaveStyle({ fontWeight: fontWeight.bold });
+    expect(matched('g2')).not.toBeOnTheScreen();
+  });
+
+  it('names no vehicle without a search', async () => {
+    await draw();
+
+    expect(matched('g1')).not.toBeOnTheScreen();
+  });
+
+  it('has the day heading in the day heading colours', async () => {
+    mockFilters = { ...mockFilters, request: { p_sort_by: 'date', p_sort_order: 'desc' }, sort: { field: 'date', order: 'desc' } };
+    await draw();
+
+    // The day's date in the text colour and its count on the neutral fill, not the brand's as other section headings.
+    const heading = screen.getByLabelText(/, 2 GRNs$/, hidden);
+    const date = (heading.props.accessibilityLabel as string).replace(/, 2 GRNs$/, '').toUpperCase();
+    expect(within(heading).getByText(date, hidden)).toHaveStyle({ color: tokens.text.primary });
+    const count = within(heading).getByText('2', hidden);
+    expect(count).toHaveStyle({ color: tokens.status.neutral.text });
+    expect(count.parent!).toHaveStyle({ backgroundColor: tokens.status.neutral.background });
   });
 });

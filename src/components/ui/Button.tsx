@@ -59,6 +59,8 @@ export interface ButtonProps extends Omit<TouchableOpacityProps, 'style'> {
    * at most two lines, and a Gujarati label shrinks to fit one line.
    */
   labelWraps?: boolean;
+  /** The button itself, to give a screen reader's focus to. */
+  ref?: React.ComponentProps<typeof TouchableOpacity>['ref'];
 }
 
 // ============================================================================

@@ -12,7 +12,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as ExpoSqlite from 'expo-sqlite';
 import { createLogger, loggableError } from '@/utils/logger';
 import { removeFiles } from './legacyDispatchCleanup';
-import { SCHEMA_STATEMENTS, SCHEMA_STEPS, UNSENT_FILE, UNSENT_FOLDER, UNSENT_PHOTO_FOLDER, UNSENT_SCHEMA_VERSION } from './unsentSchema';
+import { SCHEMA_STATEMENTS, SCHEMA_STEPS, UNSENT_DRAFT_FOLDER, UNSENT_FILE, UNSENT_FOLDER, UNSENT_PHOTO_FOLDER, UNSENT_SCHEMA_VERSION } from './unsentSchema';
 
 const logger = createLogger('[unsent]');
 
@@ -37,6 +37,9 @@ const holder: { open: Promise<UnsentDb> | null } = { open: null };
 
 /** The folder of the photo files. */
 export const unsentPhotoDirectory = (): Directory => new Directory(Paths.document, UNSENT_FOLDER, UNSENT_PHOTO_FOLDER);
+
+/** The folder of the clash drafts' photo files (WH-693). */
+export const draftPhotoDirectory = (): Directory => new Directory(Paths.document, UNSENT_FOLDER, UNSENT_DRAFT_FOLDER);
 
 const fileUri = (path: string): string => (path.startsWith('file://') ? path : `file://${path}`);
 

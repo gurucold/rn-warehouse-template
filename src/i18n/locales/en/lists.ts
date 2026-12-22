@@ -18,6 +18,8 @@ export const lists = {
     vehicle: 'Vehicle {{number}}',
     grnRef: 'GRN {{number}}',
     colKgEach: 'Kg each',
+    // The heading over the received quantities of an open GRN card's lines (WH-680).
+    colReceived: 'Received',
     colQty: 'Qty',
     colGrnReceived: 'GRN/Received',
   },
@@ -76,6 +78,8 @@ export const lists = {
   dispatch: {
     title: 'Dispatches',
     cardTitle: 'Dispatch {{number}}',
+    // Under the quantities of a dispatch's lines, with the packing word they share (WH-679).
+    totalUnit: 'Total {{unit}}',
     statusComplete: 'Complete',
     openHint: 'Opens the dispatch',
     openHintActions: 'Opens the dispatch. Print is in the actions menu.',

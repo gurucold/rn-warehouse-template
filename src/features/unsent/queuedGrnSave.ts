@@ -8,9 +8,11 @@ import type { createGRN } from '@/features/grn/services/grnFormService';
 import type { CreateGRNPayload } from '@/features/grn/services/saveGrnArgs';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { t, formatIdentifier } from '@/i18n';
+import type { GRNFormState } from '@/store/slices/grnFormSlice';
 import { getFormNumberMode } from './formNumberMode';
 import { refusalCodeOf } from './newRecordAnswer';
 import { offlineNewOn, saveNewGrn, savesByQueue, type SavePhoto } from './offlineNew';
+import { getOpenDraftLink } from './openDraftLink';
 
 type CreateResult = Awaited<ReturnType<typeof createGRN>>;
 
@@ -39,17 +41,20 @@ export function grnPhotosOf(request: CreateGRNPayload): SavePhoto[] {
 
 export async function runQueuedGrnSave(
   request: CreateGRNPayload,
-  context: { ratesNotOnPhone: boolean; numberTyped: boolean },
+  context: { ratesNotOnPhone: boolean; scannedForm?: GRNFormState },
   replay: (payload: CreateGRNPayload) => ReturnType<typeof createGRN>
 ): Promise<QueuedGrnOutcome> {
   const numberMode = getFormNumberMode('grn');
-  if (!savesByQueue({ numberMode, ratesNotOnPhone: context.ratesNotOnPhone })) return { kind: 'not-queued' };
+  // A form opened from a clash draft (WH-693) is read from the open form: it always goes by the queue, with the draft's key.
+  const clashDraft = getOpenDraftLink() ?? undefined;
+  if (!savesByQueue({ numberMode, ratesNotOnPhone: context.ratesNotOnPhone, clashDraft })) return { kind: 'not-queued' };
   const typedNumber = request.header.gr_no ?? '';
   const answer = await saveNewGrn(request, {
     numberMode,
-    ...(context.numberTyped || typedNumber === '' ? {} : { suggestedNumber: typedNumber }),
     photos: grnPhotosOf(request),
     ratesNotOnPhone: context.ratesNotOnPhone,
+    ...(clashDraft === undefined ? {} : { clashDraft }),
+    ...(context.scannedForm === undefined ? {} : { scannedForm: context.scannedForm }),
     ...(request.warnDuplicate === undefined ? {} : { warnDuplicate: request.warnDuplicate }),
   });
   switch (answer.path) {

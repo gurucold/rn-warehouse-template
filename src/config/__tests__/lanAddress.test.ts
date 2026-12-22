@@ -3,8 +3,10 @@ import {
   isPrivateIPv4,
   lanAddressInSubnet,
   lanHostOctets,
+  lanPortOf,
   parseIPv4,
   parseLanOrigin,
+  searchAddresses,
   subnetPrefixLength,
 } from '../lanAddress';
 
@@ -168,5 +170,84 @@ describe('lanHostOctets', () => {
     expect(lanHostOctets('http://192.168.1.20:8080')).toEqual([192, 168, 1, 20]);
     expect(lanHostOctets('http://8.8.8.8:8080')).toBeNull();
     expect(lanHostOctets(5)).toBeNull();
+  });
+});
+
+describe('lanPortOf', () => {
+  it('reads the port of a valid LAN address', () => {
+    expect(lanPortOf('http://192.168.1.20:8080')).toBe(8080);
+    expect(lanPortOf('http://10.0.0.5:1024')).toBe(1024);
+    expect(lanPortOf('http://172.16.0.1:65535/')).toBe(65535);
+  });
+
+  it('returns null for invalid inputs', () => {
+    for (const bad of [
+      'https://192.168.1.20:8080',
+      'http://192.168.1.20',
+      'http://192.168.1.20:80',
+      'http://8.8.8.8:8080',
+      'http://127.0.0.1:8080',
+      'not-an-address',
+      '',
+      null,
+      undefined,
+      8080,
+    ])
+      expect(lanPortOf(bad)).toBeNull();
+  });
+});
+
+describe('searchAddresses', () => {
+  it('returns the other hosts of the phone /24 excluding phone IP, near, .0 and .255', () => {
+    const list = searchAddresses('192.168.1.50', '255.255.255.0', 8080, 20);
+    expect(list).toHaveLength(252); // 1..254 minus .50 and .20
+    expect(list).not.toContain('http://192.168.1.0:8080');
+    expect(list).not.toContain('http://192.168.1.255:8080');
+    expect(list).not.toContain('http://192.168.1.50:8080');
+    expect(list).not.toContain('http://192.168.1.20:8080');
+    expect(list).toContain('http://192.168.1.1:8080');
+    expect(list).toContain('http://192.168.1.254:8080');
+  });
+
+  it('orders nearest to near first with deterministic ascending tiebreak', () => {
+    const list = searchAddresses('192.168.1.50', '255.255.255.0', 8080, 20);
+    expect(list.slice(0, 6)).toEqual([
+      'http://192.168.1.19:8080',
+      'http://192.168.1.21:8080',
+      'http://192.168.1.18:8080',
+      'http://192.168.1.22:8080',
+      'http://192.168.1.17:8080',
+      'http://192.168.1.23:8080',
+    ]);
+  });
+
+  it('keeps ascending order when near is null', () => {
+    const list = searchAddresses('192.168.1.2', '255.255.255.0', 8080, null);
+    expect(list).toHaveLength(253);
+    expect(list.slice(0, 3)).toEqual([
+      'http://192.168.1.1:8080',
+      'http://192.168.1.3:8080',
+      'http://192.168.1.4:8080',
+    ]);
+  });
+
+  it('respects smaller subnet masks such as /26', () => {
+    // 192.168.1.10/26 spans 192.168.1.0..63; excluding .0 (loop starts at 1), .10 (phone), and .12 (near) leaves 61 hosts
+    const list = searchAddresses('192.168.1.10', '255.255.255.192', 8080, 12);
+    expect(list).toHaveLength(61);
+    expect(list).toContain('http://192.168.1.1:8080');
+    expect(list).not.toContain('http://192.168.1.64:8080');
+    expect(list).not.toContain('http://192.168.1.254:8080');
+    expect(list).not.toContain('http://192.168.1.10:8080');
+    expect(list).not.toContain('http://192.168.1.12:8080');
+  });
+
+  it('returns [] for public IPv4 or invalid subnet mask', () => {
+    expect(searchAddresses('8.8.8.8', '255.255.255.0', 8080, 20)).toEqual([]);
+    expect(searchAddresses('127.0.0.1', '255.255.255.0', 8080, 20)).toEqual([]);
+    expect(searchAddresses('192.168.1.50', '0.0.0.0', 8080, 20)).toEqual([]);
+    expect(searchAddresses('192.168.1.50', '255.255.255.255', 8080, 20)).toEqual([]);
+    expect(searchAddresses('192.168.1.50', 'not-a-mask', 8080, 20)).toEqual([]);
+    expect(searchAddresses(null, '255.255.255.0', 8080, 20)).toEqual([]);
   });
 });

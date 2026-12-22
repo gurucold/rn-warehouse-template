@@ -157,10 +157,10 @@ describe('feature off: no new unsent work', () => {
     // The older item is on the phone and the network is down: with the feature on this would queue the new GRN behind it.
     expect(offlineNew.offlineNewOn()).toBe(false);
     expect(offlineNew.savesByQueue({ numberMode: 'pending', ratesNotOnPhone: true })).toBe(false);
-    expect(offlineNew.numberMode('grn')).toBe('online');
+    expect(offlineNew.numberMode()).toBe('online');
 
     server.answers[SAVE] = () => grnSaved('313');
-    const saved = await offlineNew.saveNewGrn(grnPayload({ number: 'A-9' }) as never, { numberMode: 'online', suggestedNumber: 'A-9' });
+    const saved = await offlineNew.saveNewGrn(grnPayload({ number: 'A-9' }) as never, { numberMode: 'online' });
 
     expect(saved.path).toBe('direct');
     expect(saveCalls()).toHaveLength(1);
@@ -170,7 +170,7 @@ describe('feature off: no new unsent work', () => {
   it('with no connection the direct save fails and nothing is kept on the phone for it', async () => {
     const phone = await reopenedWithFeatureOff(false);
     const offlineNew = require('@/features/unsent/offlineNew') as typeof import('@/features/unsent/offlineNew');
-    const saved = await offlineNew.saveNewGrn(grnPayload({ number: 'A-9' }) as never, { numberMode: 'online', suggestedNumber: 'A-9' });
+    const saved = await offlineNew.saveNewGrn(grnPayload({ number: 'A-9' }) as never, { numberMode: 'online' });
 
     expect(saved.path).toBe('direct');
     // Only the older item is on the phone: the failed save was not kept as another.

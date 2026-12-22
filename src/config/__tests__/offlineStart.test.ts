@@ -95,6 +95,8 @@ describe('T1: opening with no connection', () => {
     const fresh = require('../operatorBootstrap') as typeof import('../operatorBootstrap');
     const server = require('../operatorServer') as typeof import('../operatorServer');
     await server.loadOperatorServer();
+    // Reloading modules re-runs Expo's WinterCG fetch polyfill, overwriting the mock installed in beforeEach.
+    global.fetch = jest.fn();
     noConnection();
     expect((await fresh.verifySelectedOperator(() => true, never)).kind).toBe('offline');
   });

@@ -4,9 +4,10 @@
  * Own items only (the scope of the signed-in person), oldest first. The record lane sends one record at a time, strictly in
  * the order saved, and stops at one whose answer is in doubt; an item that waits for another is skipped and does not hold
  * the ones after it. The photo lane sends the waiting photos of records that are sent, up to four at a time, and never holds
- * the record lane. Each item keeps one request ID and one body for ever (`attempts > 0` freezes it), so every resend is the
- * same request. An answer that never came is asked about with `checkSubmission`; nothing else of that lane is sent
- * meanwhile. Offline, a customer account and another person's session send nothing.
+ * the record lane; only a later edit of the same GRN waits for photos that were saved on their own before it (WH-719). Each item
+ * keeps one request ID and one body for ever (`attempts > 0` freezes it), so every resend is the same request. An answer that never
+ * came is asked about with `checkSubmission`; nothing else of that lane is sent meanwhile. Offline, a customer account and another
+ * person's session send nothing.
  */
 import { File } from 'expo-file-system';
 import { isCopyOffline, subscribeCopyOffline, subscribeSyncRunEnd, syncNow } from '@/features/phone-copy/syncEngine';
@@ -18,7 +19,12 @@ import { getSessionCacheScope } from '@/utils/cacheManager';
 import { checkSubmission, isAbortError, isLostAnswer } from '@/utils/lostAnswer';
 import { createLogger, loggableError } from '@/utils/logger';
 import { handOverRefused } from '@/features/holding/handOver';
+import { formatIdentifier } from '@/i18n';
 import { answerCodeOf } from './refusalAnswer';
+import { isClashDraftAnswer, keepDraftsInTime, markSentWithDraft, toDraft } from './clashDrafts';
+import { photosRemovedBy, photosWhat } from './photosWhat';
+import { SAVE_WAIT_MS, saveWaitLeft } from './saveWait';
+import { recordActivity } from './syncActivity';
 import { getSendKind, type SendContext, type SendKind, type SendOutcome } from './sendKinds';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { getUnsentDb, unsentFileExists } from './unsentDb';
@@ -27,7 +33,9 @@ import {
   itemById,
   itemsOfScope,
   markPhoto,
+  markSending,
   photosOf,
+  refuseWithParent,
   removePhotoFile,
   setLastSentAt,
   sweepSentRows,
@@ -117,6 +125,8 @@ interface Pass {
   transient: boolean;
   stop: boolean;
   tasks: Set<Promise<void>>;
+  /** A photo item ended since the record lane last looked: an edit that waited for it may go now (WH-719). */
+  photosEnded: boolean;
   /** Look again after this many ms: a form is still waiting for the answer of a record (WH-304). */
   deferMs: number | null;
 }
@@ -129,9 +139,70 @@ const writeNoteFor = (signal: AbortSignal) => (): void => {
   if (!signal.aborted) engine.sentAny = true;
 };
 
+/**
+ * Makes a clash draft of each refused new GRN its form no longer waits for (WH-693): one a form waited for and then left (its
+ * wait ended before it read the refusal), or one whose first try at the draft failed. Runs once a pass has sent what it could,
+ * before its last hand-over; the hand-over itself never takes one (`handOverRefused`). A failure holds the item: it waits like
+ * a failed store write, then is tried again.
+ */
+async function settleClashDrafts(pass: Pass): Promise<void> {
+  if (pass.stop) return;
+  for (const row of await itemsOfScope(pass.scope)) {
+    if (pass.signal.aborted) return;
+    if (isUnmarkedNumberRow(row) && saveWaitLeft(row.id) === 0) {
+      try {
+        await resendWithMarker(row);
+        // Sent by the next pass, with the marker: the form's wait is over.
+        deferPass(pass, 0);
+      } catch (error) {
+        logger.warn('A refused GRN could not be queued again', loggableError(error));
+        holdItem(row.id, pass.signal);
+      }
+      continue;
+    }
+    const answer = keptAnswerOf(row);
+    if (!isClashRow(row) || !isClashDraftAnswer(answer) || waits(pass, row.id)) continue;
+    const left = formWaitLeft(row);
+    if (left > 0) {
+      deferPass(pass, left);
+      continue;
+    }
+    try {
+      await toDraft(row, answer);
+    } catch (error) {
+      logger.warn('A refused GRN could not be kept as a draft', loggableError(error));
+      holdItem(row.id, pass.signal);
+    }
+  }
+}
+
+/**
+ * Lets the kind of each item settle what was left undone, before the item can be sent or handed over: takes out one with nothing
+ * to send (WH-719), and settles a refused one whose form was never told (WH-714). An item a form still waits for is left to that
+ * form; a failure of the phone's store holds the item, so it is neither sent nor handed over.
+ */
+async function settleLeftItems(pass: Pass): Promise<void> {
+  for (const row of await itemsOfScope(pass.scope)) {
+    if (pass.signal.aborted) return;
+    const refused = row.state === 'refused';
+    const kind = (refused || row.state === 'saved') && (row.held_id ?? null) === null ? getSendKind(row.kind) : undefined;
+    const settles = kind?.dropEmpty !== undefined || (refused && kind?.settleRefused !== undefined);
+    // The hand-over defers the pass for a form that still waits.
+    if (!settles || saveWaitLeft(row.id) > 0 || waits(pass, row.id)) continue;
+    try {
+      const again = (await kind?.dropEmpty?.(row)) === true || (refused && (await kind?.settleRefused?.(row)) === true);
+      if (again) deferPass(pass, 0);
+    } catch (error) {
+      logger.warn('An item could not be settled', loggableError(error));
+      holdItem(row.id, pass.signal);
+    }
+  }
+}
+
 /** Hands the refused items to the server's holding list (WH-304); a feature that is off hands over nothing. */
 async function handOver(pass: Pass): Promise<void> {
   if (pass.stop) return;
+  await settleLeftItems(pass);
   const handed = await handOverRefused(pass.scope, pass.signal, {
     quietWrite: true,
     onWrite: writeNoteFor(pass.signal),
@@ -178,25 +249,252 @@ async function markMissingPhotos(row: ItemRow): Promise<void> {
  * exactly `dependsOnRefused` (the id of the item it follows stays in `depends_on`), never the refused item's own reason.
  */
 export const DEPENDS_ON_REFUSED = 'dependsOnRefused';
-const dependsOnRefusedReason = (): string => DEPENDS_ON_REFUSED;
 
 /** What a refused item keeps, as `{ code, answer }`: the code when the kind found one and the server's whole answer. */
 function refusalResult(outcome: Extract<SendOutcome, { kind: 'refused' }>): string | null {
-  const { code, answer } = outcome;
+  const { code, answer, noDraftMarker } = outcome;
   if (!code && answer === undefined) return null;
-  return JSON.stringify({ ...(code ? { code } : {}), ...(answer !== undefined ? { answer } : {}) });
+  return JSON.stringify({ ...(code ? { code } : {}), ...(answer !== undefined ? { answer } : {}), ...(noDraftMarker ? { noDraftMarker } : {}) });
+}
+
+/**
+ * How long a form may still be waiting for this record's answer (WH-161: its Save wait, or the first 8 s after a form saved it):
+ * a refusal then goes back to that form as today (WH-693, Product Q5), never to a draft.
+ */
+export function formWaitLeft(row: ItemRow): number {
+  const byRow = (row.form_row ?? null) !== null ? SAVE_WAIT_MS - (Date.now() - row.recorded_at) : 0;
+  return Math.max(0, byRow, saveWaitLeft(row.id));
+}
+
+const isFields = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The server's whole answer kept with a refused item, or null. */
+function keptAnswerOf(row: ItemRow): unknown {
+  try {
+    const kept = parse(row.result);
+    return isFields(kept) ? kept.answer : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A new GRN refused for its number while a form waited for it, sent without the draft marker (WH-693, Product Q5), which no
+ * form took back (its wait closed first). It is sent again with the marker, never handed to the holding list.
+ */
+export function isUnmarkedNumberRow(row: ItemRow): boolean {
+  if (row.kind !== 'newGrn' || row.state !== 'refused' || (row.held_id ?? null) !== null) return false;
+  try {
+    const kept = parse(row.result);
+    return isFields(kept) && kept.noDraftMarker === true && answerCodeOf(kept.answer) === 'NUMBER_TAKEN';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Puts an unmarked number refusal back in the queue with its own request key (the server kept nothing of it), with the items
+ * that were refused only because it was, in one step.
+ */
+async function resendWithMarker(row: ItemRow): Promise<void> {
+  const db = await getUnsentDb();
+  await db.transaction(async tx => {
+    const done = await tx.run('UPDATE items SET state = ?, last_error = NULL, result = NULL WHERE id = ? AND scope = ? AND state = ?', ['saved', row.id, row.scope, 'refused']);
+    if (done.changes === 0) return;
+    let next = [row.id];
+    while (next.length > 0) {
+      const found: string[] = [];
+      for (const parent of next) {
+        const rows = await tx.all<{ id: string }>('SELECT id FROM items WHERE scope = ? AND depends_on = ? AND state = ? AND last_error = ?', [row.scope, parent, 'refused', DEPENDS_ON_REFUSED]);
+        for (const dependant of rows) {
+          await tx.run('UPDATE items SET state = ?, last_error = NULL WHERE id = ?', ['saved', dependant.id]);
+          found.push(dependant.id);
+        }
+      }
+      next = found;
+    }
+  });
+}
+
+/**
+ * A quick change of a lot of the person's own new GRN that was refused for its number (WH-693, spec criterion 16): it goes with
+ * the draft when the draft is made, so it is never sent alone or handed to the holding list meanwhile.
+ */
+export function followsClashGrn(row: ItemRow, rows: readonly ItemRow[]): boolean {
+  if (row.kind !== 'lotChange') return false;
+  let grnId: unknown;
+  try {
+    const body = parse(row.body);
+    grnId = isFields(body) ? body.grnId : undefined;
+  } catch {
+    return false;
+  }
+  if (typeof grnId !== 'string') return false;
+  return rows.some(other => {
+    if (other.scope !== row.scope || !(isClashRow(other) || isUnmarkedNumberRow(other))) return false;
+    try {
+      const body = parse(other.body);
+      return isFields(body) && body.localId === grnId;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Whether an item not tried yet goes after photos that were saved on their own before it for the same GRN (WH-719): a later edit,
+ * and photos taken off later (the server keeps a GRN's last photo). Photos of an edit hold nothing back, and neither do photos that
+ * were refused or whose kind is not loaded.
+ */
+function waitsForPhotos(row: ItemRow, rows: readonly ItemRow[]): boolean {
+  if (row.state !== 'saved') return false;
+  if (row.kind !== 'grnEdit' && !(row.kind === 'photos' && takesPhotosOff(row))) return false;
+  const grnId = targetGrnOf(row);
+  if (grnId === null || !getSendKind('photos')) return false;
+  return rows.some(
+    other => other.seq < row.seq && other.kind === 'photos' && (other.state === 'saved' || other.state === 'sending') && isPhotosOnly(other) && targetGrnOf(other) === grnId
+  );
+}
+
+/**
+ * Whether photos saved on their own still wait for an edit of the same GRN that was saved before them (WH-719). For the order only:
+ * once that edit is sent, refused or gone they go, unless they are of a line it adds (`depends_on` then names it).
+ */
+function waitsForEdit(row: ItemRow, rows: readonly ItemRow[]): boolean {
+  if (row.state !== 'saved' || row.kind !== 'photos' || !isPhotosOnly(row)) return false;
+  const grnId = targetGrnOf(row);
+  if (grnId === null) return false;
+  return rows.some(other => other.seq < row.seq && other.kind === 'grnEdit' && (other.state === 'saved' || other.state === 'sending' || other.state === 'waiting') && targetGrnOf(other) === grnId);
+}
+
+/** A new GRN refused for its number with the server's `draft: true` (WH-693): it becomes a clash draft, never a held item. */
+export function isClashRow(row: ItemRow): boolean {
+  return row.kind === 'newGrn' && row.state === 'refused' && (row.held_id ?? null) === null && isClashDraftAnswer(keptAnswerOf(row));
+}
+
+/** The server's id of the GRN an item was made to, from its target (a new GRN's target is its id on this phone: none). */
+function targetGrnOf(row: ItemRow): string | null {
+  if (row.kind === 'newGrn' || row.target_ref === null) return null;
+  try {
+    const target = parse(row.target_ref);
+    return isFields(target) && typeof target.grnId === 'string' && target.grnId !== '' ? target.grnId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a photos item is a Save of its own, with no edit it belongs to (its target says so). */
+function isPhotosOnly(row: ItemRow): boolean {
+  try {
+    const target = parse(row.target_ref);
+    return isFields(target) && target.photosOnly === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a photos item takes photos off its GRN. */
+function takesPhotosOff(row: ItemRow): boolean {
+  try {
+    const body = parse(row.body);
+    return isFields(body) && Array.isArray(body.remove) && body.remove.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The first refused request key of the clash draft a new GRN was resent from (WH-693), or null. */
+function replacesKeyOf(row: ItemRow): string | null {
+  let body: unknown = null;
+  try {
+    body = row.kind === 'newGrn' ? parse(row.body) : null;
+  } catch {
+    // An unreadable body was refused before it was sent: no draft.
+  }
+  const args = isFields(body) && isFields(body.args) ? body.args : {};
+  return typeof args.p_replaces_request_key === 'string' && args.p_replaces_request_key !== '' ? args.p_replaces_request_key : null;
+}
+
+/** The number of the GRN an item is about, from its target; null when it has none yet. */
+function targetNumberOf(row: ItemRow): string | null {
+  try {
+    const target = parse(row.target_ref);
+    return isFields(target) && typeof target.number === 'string' && target.number !== '' ? target.number : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The words of a sent item's activity entry. Photos are named as the unsent list names them, from the item itself: how many were
+ * added and removed (WH-781), and for photos saved with a new GRN the number the server gave it once that GRN is sent (WH-693,
+ * Design). Anything else keeps its words.
+ */
+async function sentWhatOf(row: ItemRow, photoCount: number): Promise<string> {
+  if (row.kind !== 'photos') return row.what;
+  const known = targetNumberOf(row);
+  if (known !== null) return photosWhat(photoCount, photosRemovedBy(row.body), formatIdentifier(known));
+  if (row.depends_on === null || photoCount === 0) return row.what;
+  const parent = await itemById(row.depends_on);
+  if (parent?.kind !== 'newGrn' || parent.state !== 'sent') return row.what;
+  let result: unknown;
+  try {
+    result = parse(parent.result);
+  } catch {
+    return row.what;
+  }
+  const number = isFields(result) && typeof result.gr_no === 'string' && result.gr_no !== '' ? result.gr_no : null;
+  return number === null ? row.what : photosWhat(photoCount, 0, formatIdentifier(number));
+}
+
+/**
+ * What a sent item's activity entry says: a resent clash draft is "Draft sent", anything else "Sent" (WH-693, Design 2.4). An item
+ * sent with a photo file missing on the phone keeps that fact with its entry (`photoMissing`, Design 12), so the sentence stays
+ * after the item is gone.
+ */
+async function noteSent(row: ItemRow, result: unknown, photoMissing: boolean, photoCount: number): Promise<void> {
+  const replaces = replacesKeyOf(row);
+  const number = isFields(result) && typeof result.gr_no === 'string' ? result.gr_no : null;
+  // The record a tap on the entry opens (Design 2.4): the GRN the server saved, else the one the change was made to.
+  const grnId = isFields(result) && typeof result.grn_id === 'string' && result.grn_id !== '' ? result.grn_id : targetGrnOf(row);
+  const details = { ...(grnId === null ? {} : { grnId }), ...(photoMissing ? { photoMissing: true } : {}) };
+  await recordActivity({
+    ...(Object.keys(details).length === 0 ? {} : { details }),
+    scope: row.scope,
+    event: replaces === null ? 'sent' : 'draftSent',
+    itemKind: row.kind,
+    what: await sentWhatOf(row, photoCount),
+    customer: row.customer,
+    number,
+    draftKey: replaces,
+  });
 }
 
 /** The outcome of one send, written to the item. */
 async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promise<void> {
   switch (outcome.kind) {
-    case 'sent':
+    case 'sent': {
       engine.sentAny = true;
+      await getSendKind(row.kind)?.beforeSent?.(row);
       await setLastSentAt(Date.now()).catch(error => logger.warn('The time of the last send was not kept', loggableError(error)));
-      await updateItem(row.id, { state: 'sent', result: JSON.stringify(outcome.result ?? null), sent_day: businessDate(Date.now()), last_error: null });
-      for (const photo of await photosOf(row.id)) removePhotoFile(photo.file);
+      // A resent clash draft's GRN was accepted: only now does the draft go, in the same step as the item (WH-693, spec step 15).
+      await markSentWithDraft(row.id, row.scope, { result: JSON.stringify(outcome.result ?? null), sentDay: businessDate(Date.now()) }, replacesKeyOf(row));
+      const photos = await photosOf(row.id);
+      for (const photo of photos) removePhotoFile(photo.file);
+      await noteSent(row, outcome.result, photos.some(photo => photo.missing === 1), photos.length);
       return;
+    }
     case 'refused':
+      // WH-693: refused for its number and no form waits for it: a clash draft, in one step. A draft that cannot be made now
+      // changes nothing; the item is kept refused below, and the next hand-over makes the draft (never the holding list).
+      if (row.kind === 'newGrn' && isClashDraftAnswer(outcome.answer) && formWaitLeft(row) === 0) {
+        try {
+          await toDraft(row, outcome.answer);
+          return;
+        } catch (error) {
+          logger.warn('A refused GRN could not be kept as a draft yet', loggableError(error));
+        }
+      }
       await updateItem(row.id, { state: 'refused', last_error: outcome.reason, result: refusalResult(outcome) });
       return;
     case 'transient':
@@ -216,7 +514,8 @@ async function apply(row: ItemRow, outcome: SendOutcome, before: ItemRow): Promi
 }
 
 /**
- * Marks an attempt before the request leaves (a kill in flight must find it) and sends it. Once `signal` (the session's) is
+ * Marks an attempt before the request leaves (a kill in flight must find it) and sends it; `changed` when the item is no longer as
+ * `row` was read: nothing was marked or sent, and the caller reads it again (WH-725). Once `signal` (the session's) is
  * aborted nothing is started or written for that session: the outcome is `stop` and the item is left as it is (WH-413).
  */
 async function sendOnce(
@@ -225,13 +524,12 @@ async function sendOnce(
   byId: Map<string, ItemRow>,
   signal: AbortSignal,
   noteStoreFailure: () => void
-): Promise<SendOutcome> {
+): Promise<SendOutcome | { kind: 'changed' }> {
   const before = row;
   if (signal.aborted) return { kind: 'stop' };
   await markMissingPhotos(row);
   if (signal.aborted) return { kind: 'stop' };
-  const now = Date.now();
-  await updateItem(row.id, { state: 'sending', attempts: row.attempts + 1, first_sent_at: row.first_sent_at ?? now, last_sent_at: now });
+  if (!(await markSending(row, Date.now()))) return { kind: 'changed' };
   if (signal.aborted) return { kind: 'stop' };
   const context: SendContext = {
     itemId: row.id,
@@ -346,22 +644,26 @@ async function handle(row: ItemRow, pass: Pass, byId: Map<string, ItemRow>): Pro
     }
     return false;
   }
-  // Still the same person, and still connected: the answer to either may have changed while an earlier item was sent.
-  if (isCopyOffline() || (await getSessionCacheScope()) !== pass.scope) {
-    pass.stop = true;
-    return false;
-  }
+  if (engine.active.has(row.id)) return false;
+  // Taken before the first wait: two looks at the photo lane at the same time must not both send the item.
   engine.active.add(row.id);
-  let outcome: SendOutcome;
+  let outcome: Awaited<ReturnType<typeof sendOnce>>;
   let storeFailed = false;
   try {
-    outcome = await sendOnce(row, kind, byId, pass.signal, () => {
+    // Still the same person, and still connected: the answer to either may have changed while an earlier item was sent.
+    if (isCopyOffline() || (await getSessionCacheScope()) !== pass.scope) {
+      pass.stop = true;
+      return false;
+    }
+    try {
+      outcome = await sendOnce(row, kind, byId, pass.signal, () => {
+        storeFailed = true;
+      });
+    } catch (error) {
+      // The kind's own errors are outcomes: what throws here is the phone's store.
       storeFailed = true;
-    });
-  } catch (error) {
-    // The kind's own errors are outcomes: what throws here is the phone's store.
-    storeFailed = true;
-    throw error;
+      throw error;
+    }
   } finally {
     engine.active.delete(row.id);
     // The store may keep failing, and a write the server accepted asks for a sync whose end starts a pass (WH-421).
@@ -372,6 +674,9 @@ async function handle(row: ItemRow, pass: Pass, byId: Map<string, ItemRow>): Pro
   switch (outcome.kind) {
     case 'sent':
     case 'refused':
+      return true;
+    case 'changed':
+      // Not sent: a change was joined to it, or it was taken out, since the lane read it. The lane reads the items again (WH-725).
       return true;
     case 'transient':
       pass.transient = true;
@@ -400,10 +705,10 @@ async function pumpPhotos(pass: Pass): Promise<void> {
     if (getSendKind(row.kind)?.lane !== 'photo' || engine.active.has(row.id)) continue;
     const verdict = settle(row, byId);
     if (verdict === 'refused') {
-      await updateItem(row.id, { state: 'refused', last_error: dependsOnRefusedReason() });
+      await refuseWithParent(row.id, DEPENDS_ON_REFUSED);
       continue;
     }
-    if (verdict === 'wait') continue;
+    if (verdict === 'wait' || waitsForEdit(row, rows) || waitsForPhotos(row, rows)) continue;
     // A held item gets no task: a task that ends at once would start the next look at once (WH-420).
     if (waits(pass, row.id)) continue;
     const task = handle(row, pass, byId)
@@ -415,6 +720,7 @@ async function pumpPhotos(pass: Pass): Promise<void> {
       })
       .finally(() => {
         pass.tasks.delete(task);
+        pass.photosEnded = true;
         // A transient answer waits for the next trigger; trying again here would loop.
         if (!pass.transient) void pumpPhotos(pass);
       });
@@ -426,19 +732,30 @@ async function pumpPhotos(pass: Pass): Promise<void> {
 async function nextRecord(pass: Pass): Promise<{ row: ItemRow; byId: Map<string, ItemRow> } | null | 'again'> {
   const rows = await itemsOfScope(pass.scope);
   const byId = new Map(rows.map(row => [row.id, row]));
+  // The GRNs with an edit that waits for photos: what was saved for the GRN after that edit stays behind it.
+  const behindPhotos = new Set<string>();
   for (const row of rows) {
     if (row.state !== 'saved' && row.state !== 'sending') continue;
     const kind = getSendKind(row.kind);
     if (!kind) {
-      logger.warn('An item of an unknown kind is waiting; the lane stops here');
-      return null;
+      // Not sent and not thrown away: it waits, shown in the unsent list. What depends on it waits with it (`settle`); the
+      // others go on, as past an item that waits for another (WH-693: a kind not loaded at a cold start stopped them all).
+      logger.warn('An item of an unknown kind is waiting; it is skipped', { kind: row.kind });
+      continue;
     }
     if (kind.lane !== 'record') continue;
+    // A change of a GRN that is becoming a clash draft waits for the draft, which takes it (WH-693).
+    if (followsClashGrn(row, rows)) continue;
     const verdict = settle(row, byId);
     if (verdict === 'refused') {
       // A dependant goes with what it depended on (contract section 3).
-      await updateItem(row.id, { state: 'refused', last_error: dependsOnRefusedReason() });
+      await refuseWithParent(row.id, DEPENDS_ON_REFUSED);
       return 'again';
+    }
+    const grnId = targetGrnOf(row);
+    if (grnId !== null && (behindPhotos.has(grnId) || (verdict === 'ready' && waitsForPhotos(row, rows)))) {
+      behindPhotos.add(grnId);
+      continue;
     }
     if (verdict === 'ready') return { row, byId };
   }
@@ -511,13 +828,17 @@ async function onePass(): Promise<boolean | 'session-changed'> {
     return false;
   }
   await sweepSentRows(businessDate(Date.now()));
-  const pass: Pass = { scope, signal: sessionAbort.signal, transient: false, stop: false, tasks: new Set(), deferMs: null };
+  const pass: Pass = { scope, signal: sessionAbort.signal, transient: false, stop: false, tasks: new Set(), photosEnded: false, deferMs: null };
   // Refused items go to the server's holding list at the start of a pass (a hand-over that failed is tried again) and at its end.
   await handOver(pass);
   await pumpPhotos(pass);
-  await recordLane(pass);
-  await pumpPhotos(pass);
-  while (pass.tasks.size > 0) await Promise.all([...pass.tasks]);
+  do {
+    pass.photosEnded = false;
+    await recordLane(pass);
+    await pumpPhotos(pass);
+    while (pass.tasks.size > 0) await Promise.all([...pass.tasks]);
+  } while (pass.photosEnded && !pass.transient && !pass.stop);
+  await settleClashDrafts(pass);
   if (!pass.transient && !pass.stop) await handOver(pass);
   const sameSession = engine.abort === sessionAbort && !sessionAbort.signal.aborted;
   if (!sameSession) return 'session-changed';
@@ -602,7 +923,8 @@ export function startSendEngine(): void {
   subscribeCopyOffline(() => {
     if (!isCopyOffline()) void sendNow('reconnect');
   });
-  subscribeSyncRunEnd(() => void sendNow('sync'));
+  // WH-693: the sync's server time may end a draft's 14 days or an activity entry's 240; looked at once the pass has ended.
+  subscribeSyncRunEnd(() => void sendNow('sync').then(keepDraftsInTime));
   onSessionChange(() => {
     clearRetry();
     engine.abort.abort();

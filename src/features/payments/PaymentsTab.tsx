@@ -17,6 +17,7 @@ import { formatIdentifier, t } from '@/i18n';
 import { fontWeight, iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/formatters';
 import { showAlert } from '@/utils/alert';
+import { REFUSAL } from '@/utils/serverRefusal';
 import { showToast } from '@/utils/toast';
 import {
   formatMoney,
@@ -29,6 +30,7 @@ import {
   type PaymentWriteDone,
 } from '@/services/paymentsService';
 import { SectionNeedsConnection } from '@/features/phone-copy/components/SectionNeedsConnection';
+import { useKeepServerOnlyScreen } from '@/features/phone-copy/components/ServerOnlyScreen';
 import { useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { PaymentStatusTag } from './PaymentStatusTag';
 import { PaymentFormModal } from './PaymentFormModal';
@@ -36,6 +38,10 @@ import { PaymentFormModal } from './PaymentFormModal';
 interface PaymentsTabProps {
   invoiceId: string;
   invoiceNumber: string;
+  /** The invoice's customer as the page shows it. */
+  customerId: string | null;
+  /** The form was closed after the server said that the invoice has another customer: the page reads the invoice again (WH-775). */
+  onInvoiceMoved?: () => void;
   /** The invoice total, as the server holds it (shown in "Paid X of Y"). */
   total: number;
   cancelled: boolean;
@@ -78,18 +84,30 @@ const makeStyles = (th: ThemeTokens) => ({
   center: { alignItems: 'center' as const, gap: space.md, paddingVertical: space.xl },
 });
 
-export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canManage }: PaymentsTabProps) {
+export function PaymentsTab({ invoiceId, invoiceNumber, customerId, onInvoiceMoved, total, cancelled, canManage }: PaymentsTabProps) {
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
-  // Payments need the server (WH-381): offline the tab is one line and shows nothing it kept.
+  // Payments need the server (WH-381): offline the tab is one line and shows nothing it kept. An open form, and a delete that
+  // waits for its answer, stay over it until they are done (WH-715): closed, the same payment could be entered twice.
   const needsConnection = useNeedsConnection();
   const [data, setData] = useState<InvoicePayments | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
+  // The customer the form was opened for. The page may read the invoice again meanwhile: with its customer of then, a second tap on
+  // Save would record the payment for the new customer (WH-775).
+  const [formCustomerId, setFormCustomerId] = useState<string | null>(null);
+  const invoiceMoved = useRef(false);
   const [editing, setEditing] = useState<PaymentRecord | null>(null);
   const [deleting, setDeleting] = useState<PaymentRecord | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  // A delete that was only asked about goes with the list it was asked from, for good: it does not come back with the connection.
+  const [neededConnection, setNeededConnection] = useState(needsConnection);
+  if (neededConnection !== needsConnection) {
+    setNeededConnection(needsConnection);
+    if (needsConnection && !deleteBusy) setDeleting(null);
+  }
+  useKeepServerOnlyScreen(formOpen || deleteBusy);
   const request = useRef(0);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
@@ -123,6 +141,8 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
   const foldScroll = useDocumentScroll(!needsConnection);
 
   const openRecord = () => {
+    invoiceMoved.current = false;
+    setFormCustomerId(customerId);
     setEditing(null);
     setFormOpen(true);
   };
@@ -131,7 +151,17 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
     setFormOpen(true);
   };
 
+  const closeForm = () => {
+    setFormOpen(false);
+    if (!invoiceMoved.current) return;
+    invoiceMoved.current = false;
+    if (needsConnection) return;
+    void load();
+    onInvoiceMoved?.();
+  };
+
   const onDone = (done: PaymentWriteDone, edited: boolean) => {
+    invoiceMoved.current = false;
     setFormOpen(false);
     showToast(edited ? t('payments.updated') : t('payments.saved', { amount: done.amountText, number: formatIdentifier(done.invoiceNumber ?? invoiceNumber) }));
     void load();
@@ -140,6 +170,7 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
   const onRefused = (refusal: PaymentRefusal, closed: boolean) => {
     // The figures on screen are read again whenever the server's answer says they are out of date.
     if (refusal.reload) void load();
+    if (refusal.reason === REFUSAL.INVOICE_OTHER_CUSTOMER) invoiceMoved.current = true;
     if (closed) {
       setFormOpen(false);
       showAlert(t('payments.section.title'), refusal.message);
@@ -170,83 +201,84 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
     }
   };
 
-  if (needsConnection) return <SectionNeedsConnection testID="invoice-details-section-needs-connection-payments" />;
-
   const figures = data;
   const dueText = figures?.dueAmount !== null && figures?.dueAmount !== undefined ? formatMoney(figures.dueAmount) : undefined;
 
   return (
     <View style={styles.container}>
-      <ScrollView {...foldScroll} contentContainerStyle={styles.content} testID="payments-tab" refreshControl={refreshControl}>
-        {loading ? <ActivityIndicator color={th.brand.tint} accessibilityLabel={t('common.loading')} /> : null}
-        {/* A reload that failed: what was shown stays, under the line that says so (WH-490). */}
-        {!loading && failed && data ? <Text style={styles.error} accessibilityRole="alert">{t('payments.section.loadFailed')}</Text> : null}
-        {!loading && failed && !data ? (
-          <View style={styles.center}>
-            <Text style={styles.error} accessibilityRole="alert">{t('payments.section.loadFailed')}</Text>
-            <Button type="secondary" onPress={() => { setLoading(true); void load(); }}>{t('common.retry')}</Button>
-          </View>
-        ) : null}
-        {data ? (
-          <>
-            <View style={styles.summary}>
-              <PaymentStatusTag status={data.status} testID="payments-status" />
-              {data.paidAmount !== null && data.dueAmount !== null ? (
-                <Text style={styles.summaryText} testID="payments-summary">
-                  {t('payments.paidOfTotal', { paid: formatMoney(data.paidAmount), total: formatMoney(total), due: formatMoney(data.dueAmount) })}
-                </Text>
-              ) : null}
-              {canManage && !cancelled ? (
-                <Button onPress={openRecord} testID="payment-record">{t('payments.record')}</Button>
-              ) : null}
+      {needsConnection ? <SectionNeedsConnection testID="invoice-details-section-needs-connection-payments" /> : (
+        <ScrollView {...foldScroll} contentContainerStyle={styles.content} testID="payments-tab" refreshControl={refreshControl}>
+          {loading ? <ActivityIndicator color={th.brand.tint} accessibilityLabel={t('common.loading')} /> : null}
+          {/* A reload that failed: what was shown stays, under the line that says so (WH-490). */}
+          {!loading && failed && data ? <Text style={styles.error} accessibilityRole="alert">{t('payments.section.loadFailed')}</Text> : null}
+          {!loading && failed && !data ? (
+            <View style={styles.center}>
+              <Text style={styles.error} accessibilityRole="alert">{t('payments.section.loadFailed')}</Text>
+              <Button type="secondary" onPress={() => { setLoading(true); void load(); }}>{t('common.retry')}</Button>
             </View>
-            {data.payments.length === 0 ? <Text style={styles.empty}>{t('payments.section.none')}</Text> : null}
-            {data.payments.map(payment => (
-              <View key={payment.id} style={styles.row} testID={`payment-row-${payment.id}`}>
-                <View style={styles.rowTop}>
-                  <Text style={styles.rowDate}>{formatDate(payment.paidOn)}</Text>
-                  <Text style={styles.rowAmount}>{formatMoney(payment.amount)}</Text>
-                </View>
-                <Text style={styles.rowMeta}>
-                  {payment.mode ? t(MODE_LABEL[payment.mode]) : t('payments.section.fromAccounting')}
-                  {payment.note ? ` · ${payment.note}` : ''}
-                </Text>
-                {payment.imported ? <ImportedTag style={styles.importedTag} testID={`payment-imported-${payment.id}`} /> : null}
-                {payment.enteredByName ? <Text style={styles.rowMeta}>{t('payments.section.enteredBy', { name: payment.enteredByName })}</Text> : null}
-                {canManage && payment.recordedInApp && !payment.imported ? (
-                  <View style={styles.actions}>
-                    <Pressable
-                      style={styles.action}
-                      onPress={() => openEdit(payment)}
-                      accessibilityRole="button"
-                      testID={`payment-edit-${payment.id}`}
-                    >
-                      <Icon name="pencil-outline" size={iconSize.md} color={th.brand.tint} />
-                      <Text style={styles.actionText}>{t('common.edit')}</Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.action}
-                      onPress={() => setDeleting(payment)}
-                      accessibilityRole="button"
-                      testID={`payment-delete-${payment.id}`}
-                    >
-                      <Icon name="delete-outline" size={iconSize.md} color={th.status.negative.text} />
-                      <Text style={styles.actionDanger}>{t('common.delete')}</Text>
-                    </Pressable>
-                  </View>
+          ) : null}
+          {data ? (
+            <>
+              <View style={styles.summary}>
+                <PaymentStatusTag status={data.status} testID="payments-status" />
+                {data.paidAmount !== null && data.dueAmount !== null ? (
+                  <Text style={styles.summaryText} testID="payments-summary">
+                    {t('payments.paidOfTotal', { paid: formatMoney(data.paidAmount), total: formatMoney(total), due: formatMoney(data.dueAmount) })}
+                  </Text>
+                ) : null}
+                {canManage && !cancelled ? (
+                  <Button onPress={openRecord} testID="payment-record">{t('payments.record')}</Button>
                 ) : null}
               </View>
-            ))}
-          </>
-        ) : null}
-      </ScrollView>
+              {data.payments.length === 0 ? <Text style={styles.empty}>{t('payments.section.none')}</Text> : null}
+              {data.payments.map(payment => (
+                <View key={payment.id} style={styles.row} testID={`payment-row-${payment.id}`}>
+                  <View style={styles.rowTop}>
+                    <Text style={styles.rowDate}>{formatDate(payment.paidOn)}</Text>
+                    <Text style={styles.rowAmount}>{formatMoney(payment.amount)}</Text>
+                  </View>
+                  <Text style={styles.rowMeta}>
+                    {payment.mode ? t(MODE_LABEL[payment.mode]) : t('payments.section.fromAccounting')}
+                    {payment.note ? ` · ${payment.note}` : ''}
+                  </Text>
+                  {payment.imported ? <ImportedTag style={styles.importedTag} testID={`payment-imported-${payment.id}`} /> : null}
+                  {payment.enteredByName ? <Text style={styles.rowMeta}>{t('payments.section.enteredBy', { name: payment.enteredByName })}</Text> : null}
+                  {canManage && payment.recordedInApp && !payment.imported ? (
+                    <View style={styles.actions}>
+                      <Pressable
+                        style={styles.action}
+                        onPress={() => openEdit(payment)}
+                        accessibilityRole="button"
+                        testID={`payment-edit-${payment.id}`}
+                      >
+                        <Icon name="pencil-outline" size={iconSize.md} color={th.brand.tint} />
+                        <Text style={styles.actionText}>{t('common.edit')}</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.action}
+                        onPress={() => setDeleting(payment)}
+                        accessibilityRole="button"
+                        testID={`payment-delete-${payment.id}`}
+                      >
+                        <Icon name="delete-outline" size={iconSize.md} color={th.status.negative.text} />
+                        <Text style={styles.actionDanger}>{t('common.delete')}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </>
+          ) : null}
+        </ScrollView>
+      )}
       <PaymentFormModal
         visible={formOpen}
         invoiceId={invoiceId}
         invoiceNumber={invoiceNumber}
+        customerId={formCustomerId}
         dueText={dueText}
         editing={editing}
-        onClose={() => setFormOpen(false)}
+        onClose={closeForm}
         onDone={onDone}
         onRefused={onRefused}
       />

@@ -138,7 +138,18 @@ export const formatMoney = (value: unknown): string =>
 // ---------------------------------------------------------------------------------------------------------------------
 
 export type PaymentWrite =
-  | { kind: 'record'; args: { p_invoice_id: string; p_paid_on: string; p_amount: string; p_mode: PaymentMode; p_note: string | null } }
+  | {
+      kind: 'record';
+      args: {
+        p_invoice_id: string;
+        p_paid_on: string;
+        p_amount: string;
+        p_mode: PaymentMode;
+        p_note: string | null;
+        /** The invoice's customer as the form showed it when it was opened (WH-775). */
+        p_expected_customer_id?: string;
+      };
+    }
   | { kind: 'update'; args: { p_id: string; p_paid_on: string; p_amount: string; p_mode: PaymentMode; p_expected_updated_at: string; p_note: string | null } }
   | { kind: 'delete'; args: { p_id: string; p_expected_updated_at: string } };
 
@@ -212,6 +223,9 @@ export function paymentRefusalOf(reason: string | undefined, fields: Record<stri
       return refuse(t('payments.refusal.cancelled'), true);
     case REFUSAL.INVOICE_NOT_FOUND:
       return refuse(t('payments.refusal.invoiceGone'), true);
+    case REFUSAL.INVOICE_OTHER_CUSTOMER:
+      // Not read again while the form is open: that would put the other customer's due amount under what was typed (WH-775).
+      return refuse(t('payments.refusal.otherCustomer'), false, true);
     case REFUSAL.PAYMENT_NOT_FOUND:
       return refuse(t('payments.refusal.paymentGone'), true);
     case REFUSAL.IMPORTED_READ_ONLY:

@@ -1,7 +1,8 @@
 /**
- * A customer account's dispatch and invoice lists are put together in the app:
- * the list RPCs that search, sort and page on the server are for warehouse
- * roles, and the customer RPCs return a customer's history without filters.
+ * A customer account's invoice list, and on a server older than migration 320
+ * (WH-766) its dispatch list, are put together in the app: the list RPCs that
+ * search, sort and page on the server are for warehouse roles, and the customer
+ * RPCs return a customer's history without filters.
  *
  * This keeps a collected history in memory for a short time, so the next page,
  * a sort, a search and the "Show N" count are answered from one download

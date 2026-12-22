@@ -25,6 +25,8 @@ const FIELD_KEYS: Record<string, string> = {
   cgst: 'cgst',
   sgst: 'sgst',
   'tax total': 'taxTotal',
+  // WH-756: also the line of a surcharge; the server names both "discount".
+  discount: 'discount',
 };
 
 function fieldName(field: string | undefined): string {

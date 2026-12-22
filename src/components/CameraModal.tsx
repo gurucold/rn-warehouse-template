@@ -8,10 +8,13 @@
  * controls on overlay.scrim circles (docs/STYLE_GUIDE.md §13.3, §13.10). The
  * permission request is a full-screen state on background.base (§13.9). The
  * Android back button closes the camera (or returns from the preview).
+ *
+ * `page` is the camera for a page of the paper GRN register (WH-706): one photo of a whole page, with no preview step.
  */
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
+    AccessibilityInfo,
     View,
     Text,
     Pressable,
@@ -38,6 +41,8 @@ const PHOTO_STATUS_BAR = 'light-content' as const;
 
 const CAPTURE_OUTER = 80;
 const CAPTURE_INNER = 64;
+/** The camera's picture is 4:3, upright 3 wide by 4 high: page mode shows all of it, so what is seen is what is taken. */
+const PAGE_PICTURE_RATIO = 3 / 4;
 
 /** Size of a captured photo in pixels, upright as it is shown. */
 export interface CapturedPhotoSize {
@@ -59,17 +64,26 @@ interface CameraModalProps {
      * once it no longer needs it.
      */
     onCapture: (uri: string, size?: CapturedPhotoSize) => void;
+    /**
+     * A page of the register (WH-706): the flash starts off, four corner marks and a tip show where the page goes, the
+     * photo goes to `onCapture` at once with no preview, and each opening takes one photo. The caller closes the camera.
+     */
+    page?: boolean;
+    /** iOS: the camera has finished closing, so the caller may open a dialog. */
+    onDismissed?: () => void;
 }
 
 export const CameraModal: React.FC<CameraModalProps> = ({
     visible,
     onClose,
     onCapture,
+    page = false,
+    onDismissed,
 }) => {
     const styles = useThemedStyles(makeStyles);
     const t = useTokens();
     const insets = useWindowInsets();
-    const [flashMode, setFlashMode] = useState<FlashMode>('on'); // Default flash ON
+    const [flashMode, setFlashMode] = useState<FlashMode>(page ? 'off' : 'on'); // Default flash ON; a page glares with it
     const [isCapturing, setIsCapturing] = useState(false);
     const [facing, setFacing] = useState<'front' | 'back'>('back');
     // The shot waiting for Retake / Use photo.
@@ -81,7 +95,19 @@ export const CameraModal: React.FC<CameraModalProps> = ({
     useEffect(() => {
         if (!visible) openEpoch.current += 1;
     }, [visible]);
+    // Page mode: a shot of this opening is being taken or was taken. A ref, so a double tap within one draw takes one.
+    const pageShot = useRef(false);
+    useEffect(() => {
+        if (visible) pageShot.current = false;
+    }, [visible]);
+    // The space between the controls, for the whole picture in page mode.
+    const [pageArea, setPageArea] = useState<CapturedPhotoSize | null>(null);
+    const pageWidth = pageArea ? Math.min(pageArea.width, pageArea.height * PAGE_PICTURE_RATIO) : null;
     const [permission, requestPermission] = useCameraPermissions();
+    const showsTip = page && visible && permission?.granted === true;
+    useEffect(() => {
+        if (showsTip) AccessibilityInfo.announceForAccessibilityWithOptions(tr('grn.pagePhoto.cameraTip'), { queue: true });
+    }, [showsTip]);
 
     const toggleFlash = useCallback(() => {
         setFlashMode((current) => {
@@ -96,23 +122,31 @@ export const CameraModal: React.FC<CameraModalProps> = ({
     }, []);
 
     const handleCapture = useCallback(async () => {
-        if (!cameraRef.current || isCapturing) return;
+        if (!cameraRef.current || isCapturing || (page && pageShot.current)) return;
 
+        let taken = false;
         try {
+            pageShot.current = true;
             setIsCapturing(true);
             const openedAt = openEpoch.current;
             const photo = await cameraRef.current.takePictureAsync({
-                quality: 0.8,
+                // A page is encoded once more for reading: its handwriting keeps more of the picture.
+                quality: page ? 0.95 : 0.8,
                 skipProcessing: false,
             });
 
             if (photo?.uri) {
                 // The camera wrote this file; it is deleted when it is retaken or left.
-                void registerLocalPhoto(photo.uri, LOCAL_PHOTO_OWNERS.camera, 'capture');
+                void registerLocalPhoto(photo.uri, page ? LOCAL_PHOTO_OWNERS.registerPage : LOCAL_PHOTO_OWNERS.camera, 'capture');
                 // The camera was closed while the shot was being saved: nobody is waiting for
                 // it. It is deleted, and not kept as a preview for the next time the camera opens.
                 if (openedAt !== openEpoch.current) {
                     void releaseLocalPhotos([photo.uri]);
+                    return;
+                }
+                taken = true;
+                if (page) {
+                    onCapture(photo.uri, photo.width > 0 && photo.height > 0 ? { width: photo.width, height: photo.height } : undefined);
                     return;
                 }
                 // Show preview instead of immediately closing
@@ -121,9 +155,10 @@ export const CameraModal: React.FC<CameraModalProps> = ({
         } catch (error) {
             logger.error('Error capturing photo', error);
         } finally {
+            if (!taken) pageShot.current = false;
             setIsCapturing(false);
         }
-    }, [isCapturing]);
+    }, [isCapturing, page, onCapture]);
 
     // A shot that is not used is deleted; it was only ever on this screen.
     const discardPreview = useCallback(() => {
@@ -270,15 +305,35 @@ export const CameraModal: React.FC<CameraModalProps> = ({
     }
 
     return (
-        <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={handleClose}>
+        <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={handleClose} onDismiss={onDismissed}>
             <EdgeToEdgeStatusBar barStyle={PHOTO_STATUS_BAR} active={visible} />
             <View style={styles.container} accessibilityViewIsModal>
-                <CameraView
-                    ref={cameraRef}
-                    style={styles.camera}
-                    facing={facing}
-                    flash={flashMode}
-                />
+                {page ? (
+                    <View
+                        style={[styles.pageArea, { marginTop: insets.top + touchTarget + space.xxl }]}
+                        onLayout={event => {
+                            const { width, height } = event.nativeEvent.layout;
+                            setPageArea({ width, height });
+                        }}
+                    >
+                        <View style={pageWidth === null ? styles.pagePictureUnmeasured : { width: pageWidth, height: pageWidth / PAGE_PICTURE_RATIO }}>
+                            <CameraView ref={cameraRef} style={styles.camera} facing="back" flash={flashMode} ratio="4:3" />
+                            <View style={styles.pageCorners} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                                <View style={[styles.corner, styles.cornerTopLeft]} />
+                                <View style={[styles.corner, styles.cornerTopRight]} />
+                                <View style={[styles.corner, styles.cornerBottomLeft]} />
+                                <View style={[styles.corner, styles.cornerBottomRight]} />
+                            </View>
+                        </View>
+                    </View>
+                ) : (
+                    <CameraView
+                        ref={cameraRef}
+                        style={styles.camera}
+                        facing={facing}
+                        flash={flashMode}
+                    />
+                )}
                 {/* The controls are siblings drawn over the preview: expo-camera 58 does not support children in CameraView. */}
                 {/* Top Controls */}
                 <View style={[styles.topControls, { paddingTop: insets.top + space.sm }]} pointerEvents="box-none">
@@ -302,18 +357,25 @@ export const CameraModal: React.FC<CameraModalProps> = ({
                         <Text style={styles.flashLabel}>{getFlashLabel()}</Text>
                     </Pressable>
 
-                    <Pressable
-                        style={({ pressed }) => [styles.roundButton, pressed && styles.overlayButtonPressed]}
-                        onPress={toggleCameraFacing}
-                        accessibilityRole="button"
-                        accessibilityLabel={tr('components.camera.switchCamera')}
-                    >
-                        <Icon name="camera-flip-outline" size={iconSize.lg} color={t.overlay.onImage} />
-                    </Pressable>
+                    {page ? null : (
+                        <Pressable
+                            style={({ pressed }) => [styles.roundButton, pressed && styles.overlayButtonPressed]}
+                            onPress={toggleCameraFacing}
+                            accessibilityRole="button"
+                            accessibilityLabel={tr('components.camera.switchCamera')}
+                        >
+                            <Icon name="camera-flip-outline" size={iconSize.lg} color={t.overlay.onImage} />
+                        </Pressable>
+                    )}
                 </View>
 
                 {/* Bottom Controls */}
-                <View style={[styles.bottomControls, { paddingBottom: insets.bottom + space.xxl }]} pointerEvents="box-none">
+                <View style={[styles.bottomControls, page && styles.bottomControlsPage, { paddingBottom: insets.bottom + space.xxl }]} pointerEvents="box-none">
+                    {page ? (
+                        <View style={styles.pageTip}>
+                            <Text style={styles.pageTipText}>{tr('grn.pagePhoto.cameraTip')}</Text>
+                        </View>
+                    ) : null}
                     <View style={styles.captureButtonOuter}>
                         <Pressable
                             style={({ pressed }) => [
@@ -342,6 +404,49 @@ const makeStyles = (t: ThemeTokens) => ({
     },
     camera: {
         flex: 1,
+    },
+    // Page mode: the whole picture of the camera between the controls, with the corner marks inside its edges.
+    pageArea: {
+        flex: 1,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+    },
+    pagePictureUnmeasured: {
+        flex: 1,
+        alignSelf: 'stretch' as const,
+    },
+    pageCorners: {
+        position: 'absolute' as const,
+        top: space.xl,
+        bottom: space.xl,
+        left: space.xl,
+        right: space.xl,
+    },
+    corner: {
+        position: 'absolute' as const,
+        width: space.xxxl,
+        height: space.xxxl,
+        borderColor: t.overlay.onImage,
+    },
+    cornerTopLeft: { top: 0, left: 0, borderTopWidth: space.xxs, borderLeftWidth: space.xxs },
+    cornerTopRight: { top: 0, right: 0, borderTopWidth: space.xxs, borderRightWidth: space.xxs },
+    cornerBottomLeft: { bottom: 0, left: 0, borderBottomWidth: space.xxs, borderLeftWidth: space.xxs },
+    cornerBottomRight: { bottom: 0, right: 0, borderBottomWidth: space.xxs, borderRightWidth: space.xxs },
+    bottomControlsPage: {
+        position: 'relative' as const,
+        paddingTop: space.sm,
+        paddingHorizontal: layout.marginCompact,
+        gap: space.md,
+    },
+    pageTip: {
+        backgroundColor: t.overlay.scrim,
+        borderRadius: radius.button,
+        padding: space.sm,
+    },
+    pageTipText: {
+        ...typography.footnote,
+        color: t.overlay.onImage,
+        textAlign: 'center' as const,
     },
     loadingContainer: {
         flex: 1,

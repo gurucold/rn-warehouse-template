@@ -28,9 +28,17 @@
  */
 import NetInfo, { type NetInfoConfiguration, type NetInfoState } from '@react-native-community/netinfo';
 import { getActiveOperatorServer, onOperatorServerChange } from './operatorServer';
-import { noteNetworkState, notePublicUnreachable, publicAnswered, type NetworkSnapshot } from './lanTransport';
+import {
+  getNetworkSnapshot,
+  noteNetworkState,
+  notePublicReachable,
+  notePublicUnreachable,
+  publicAnswered,
+  type NetworkSnapshot,
+} from './lanTransport';
 import { bumpNetInfoGeneration } from './netInfoGeneration';
 import { noteNetInfoState } from './connectionHistory';
+import { subscribeWifiNetwork, withWifiAside } from './wifiNetwork';
 
 export const REACHABILITY_PATH = '/functions/v1/hello';
 
@@ -50,6 +58,7 @@ export function reachabilityConfiguration(origin: string): Partial<NetInfoConfig
 let applied: string | null | undefined;
 let stopServerListener: (() => void) | undefined;
 let stopNetInfoListener: (() => void) | undefined;
+let stopWifiListener: (() => void) | undefined;
 
 /** The part of a NetInfo state the transport needs; the addresses are those of Wi-Fi and Ethernet only. */
 export function networkOf(state: NetInfoState): NetworkSnapshot {
@@ -62,14 +71,46 @@ export function networkOf(state: NetInfoState): NetworkSnapshot {
   };
 }
 
+/** NetInfo's last state: the Wi-Fi module's changes are told together with it. */
+let lastState: NetInfoState | null = null;
+
+/**
+ * Tells the transport the phone's network: NetInfo's, or on Android the Wi-Fi the phone is still joined to when NetInfo
+ * reports mobile data (WH-700, spec step 11a, src/config/wifiNetwork.ts).
+ */
+function tellNetwork(): NetworkSnapshot | null {
+  if (!lastState) return null;
+  const told = withWifiAside(networkOf(lastState));
+  noteNetworkState(told);
+  return told;
+}
+
+/** NetInfo's last word is that the public address does not answer, on a network the transport was told is connected. */
+const publicDownOn = (state: NetInfoState, told: NetworkSnapshot | null): boolean =>
+  state.isInternetReachable === false && told?.connected === true;
+
+/**
+ * The Wi-Fi the module sees changed while NetInfo did not. A new network forgets that the public address was down
+ * (`resetPath`), and NetInfo, which tells only a change, does not say it again: it is told again here from NetInfo's last
+ * word, so the LAN address is tried and the offline bar waits for it as on any other outage (WH-700).
+ */
+function onWifiChange(): void {
+  const before = getNetworkSnapshot();
+  const told = tellNetwork();
+  if (lastState && getNetworkSnapshot() !== before && publicDownOn(lastState, told)) notePublicUnreachable();
+}
+
 function listenToNetInfo(): void {
   stopNetInfoListener?.();
   stopNetInfoListener = NetInfo.addEventListener(state => {
+    lastState = state;
     // The network first: a change puts the phone back on the public path before the check below asks anything.
-    noteNetworkState(networkOf(state));
+    const told = tellNetwork();
     // The connection history reads the same event (WH-177); it adds no listener and no check of its own.
     noteNetInfoState(state);
-    if (state.isConnected && state.isInternetReachable === false) notePublicUnreachable();
+    if (publicDownOn(state, told)) notePublicUnreachable();
+    // The public address answers again: a later outage may hold the offline bar while the LAN address is tried (WH-700).
+    else if (state.isInternetReachable === true) notePublicReachable();
   });
 }
 
@@ -106,7 +147,7 @@ export function noteRequestNetworkFailure(now: number = Date.now()): void {
   if (now - lastRecheckAt < RECHECK_MIN_INTERVAL_MS) return;
   lastRecheckAt = now;
   try {
-    Promise.resolve(NetInfo.refresh()).catch(() => {});
+    Promise.resolve(NetInfo.refresh()).catch(() => undefined);
   } catch {
     // The re-check is an improvement; without it the banner follows at NetInfo's next check.
   }
@@ -114,7 +155,8 @@ export function noteRequestNetworkFailure(now: number = Date.now()): void {
 
 /** Called once from `bootstrapApp`; safe to call again. */
 export function installNetReachability(): void {
-  if (!stopServerListener) stopServerListener = onOperatorServerChange(applyNetReachability);
+  stopServerListener ??= onOperatorServerChange(applyNetReachability);
+  stopWifiListener ??= subscribeWifiNetwork(onWifiChange);
   applyNetReachability();
 }
 
@@ -122,6 +164,9 @@ export function installNetReachability(): void {
 export function resetNetReachability(): void {
   stopServerListener?.();
   stopServerListener = undefined;
+  stopWifiListener?.();
+  stopWifiListener = undefined;
+  lastState = null;
   stopNetInfoListener?.();
   stopNetInfoListener = undefined;
   applied = undefined;

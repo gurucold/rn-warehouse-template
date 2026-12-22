@@ -34,6 +34,8 @@ in Gujarati script; **English** = left in English letters.
 |---|---|---|---|
 | Goods received note (GRN) | આવક પાવતી | translate | Owner's choice |
 | Receipt of goods, inward | આવક | translate | Checked |
+| Register (the paper book of GRNs) | ચોપડો | translate | Draft |
+| Page (of the register) | પાનું | translate | Draft |
 | Dispatch, outward | જાવક | translate | Owner's choice |
 | Invoice | ઇન્વૉઇસ | Gujarati letters | Owner's choice |
 | Order | ઑર્ડર | Gujarati letters | Checked |
@@ -169,6 +171,8 @@ in Gujarati script; **English** = left in English letters.
 | Active, Inactive | સક્રિય, નિષ્ક્રિય | translate | Checked |
 | Pending | બાકી | translate | Checked |
 | Dark mode, Light mode | ડાર્ક મોડ, લાઇટ મોડ | Gujarati letters | Checked |
+| Draft (a refused GRN kept on the phone) | ડ્રાફ્ટ | Gujarati letters | Draft |
+| Sync | સિંક | Gujarati letters | Draft |
 
 ## Months and weekdays
 

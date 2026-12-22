@@ -226,14 +226,16 @@ describe('the bar with the sync feature off', () => {
 describe('with the feature ON the line is as it was (no feature-off wording)', () => {
   const summary = (count: number, limitReached = false) => ({ count, sendBy: Date.parse('2026-11-28T10:00:00+05:30'), limitReached, unreadable: false, waitingForAdmin: 0, held: 0 });
 
+  // WH-693: the last column is whether a send pass runs; "Sending" shows only then.
   it.each([
-    ['online: "Sending"', false, summary(2), { key: 'sending', count: 2 }],
-    ['offline: "Connect and send them by {{time}}"', true, summary(2), { key: 'unsent', count: 2, time: Date.parse('2026-11-28T10:00:00+05:30') }],
-    ['the 2-hour limit line', false, summary(2, true), { key: 'unsentLimit', count: 2 }],
-  ])('%s', async (_name, offline, unsent, line) => {
+    ['online: "Sending"', false, summary(2), { key: 'sending', count: 2 }, true],
+    ['online with no send pass running: the count alone', false, summary(2), { key: 'unsentFeatureOff', count: 2 }, false],
+    ['offline: "Connect and send them by {{time}}"', true, summary(2), { key: 'unsent', count: 2, time: Date.parse('2026-11-28T10:00:00+05:30') }, false],
+    ['the 2-hour limit line', false, summary(2, true), { key: 'unsentLimit', count: 2 }, false],
+  ])('%s', async (_name, offline, unsent, line, sending) => {
     await bootUnsent();
     const { deriveUnsentLine } = require('@/features/phone-copy/statusBarState') as typeof import('@/features/phone-copy/statusBarState');
-    expect(deriveUnsentLine(unsent as never, offline, null)).toEqual(line);
+    expect(deriveUnsentLine(unsent as never, offline, null, undefined, sending)).toEqual(line);
   });
 });
 

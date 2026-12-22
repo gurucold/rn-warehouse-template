@@ -27,6 +27,12 @@ const rows: [string, Record<string, unknown>, string, string][] = [
   ['savedGrnTyped', { customer: 'Asha Traders', number: 'G-501' }, 'GRN G-501 for Asha Traders will be sent when you reconnect. You can print and share it once it is sent.', 'Asha Traders ની આવક પાવતી G-501 ફરી જોડાશો ત્યારે મોકલાશે. મોકલાયા પછી પ્રિન્ટ અને શેર કરી શકશો.'],
   ['heroNumberPending', {}, 'Number when sent', 'મોકલતી વખતે નંબર'],
   ['docNotSent', {}, 'Not sent yet. It gets its number when sent.', 'હજુ મોકલાયું નથી. મોકલાશે ત્યારે નંબર મળશે.'],
+  [
+    'docNotSentNumbered',
+    {},
+    'Not sent yet. If someone has used this number meanwhile, this GRN is kept as a draft for you.',
+    'હજુ મોકલાઈ નથી. મોકલાય ત્યાં સુધીમાં કોઈએ આ નંબર વાપર્યો હશે તો આ આવક પાવતી તમારા માટે ડ્રાફ્ટ તરીકે રહેશે.',
+  ],
   // 10.6 DQ2, DQ4
   ['onceSent', {}, 'Available once this is sent', 'મોકલાયા પછી થઈ શકશે'],
   ['beingSent', {}, 'Being sent. Try again in a moment.', 'મોકલાઈ રહ્યું છે. થોડી વારમાં ફરી પ્રયાસ કરો.'],

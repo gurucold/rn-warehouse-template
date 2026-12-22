@@ -36,6 +36,9 @@ function pairs(brand: (typeof BRANDS)[number], mode: Mode) {
   text('destructive.onFill on destructive.fillPressed', t.destructive.onFill, t.destructive.fillPressed);
   text('brand.tint on brand.subtle', t.brand.tint, t.brand.subtle);
   text('text.primary on brand.subtle', t.text.primary, t.brand.subtle);
+  // The stock of an opened line of the GRN list is a plain number on brand.subtle (WH-678). The total strip under a
+  // document's lines (WH-679, WH-695) is table.insetFill, covered with the other backgrounds above.
+  for (const s of STATUS) text(`status.${s}.text on brand.subtle`, t.status[s].text, t.brand.subtle);
   // The customer's name and the date on the band above a list's lines (WH-673, section 25).
   text('text.primary on table.groupFill', t.text.primary, t.table.groupFill);
   text('text.primary on selected', t.text.primary, t.surface.selected);

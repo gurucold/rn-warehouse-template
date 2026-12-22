@@ -299,6 +299,7 @@ export const components = {
       endPlaceholder: 'End GRN number',
       fromLabel: 'From GRN number',
       toLabel: 'To GRN number',
+      tooMany: 'Nothing was printed. At most {{max}} GRNs can be printed at a time. Choose a smaller range.',
     },
     dispatch: {
       chooseRange: 'Choose the range of dispatch numbers to print.',
@@ -307,6 +308,7 @@ export const components = {
       endPlaceholder: 'End dispatch number',
       fromLabel: 'From dispatch number',
       toLabel: 'To dispatch number',
+      tooMany: 'Nothing was printed. At most {{max}} dispatches can be printed at a time. Choose a smaller range.',
     },
     invoice: {
       chooseRange: 'Choose the range of invoice numbers to print.',
@@ -315,6 +317,7 @@ export const components = {
       endPlaceholder: 'End invoice number',
       fromLabel: 'From invoice number',
       toLabel: 'To invoice number',
+      tooMany: 'Nothing was printed. At most {{max}} invoices can be printed at a time. Choose a smaller range.',
     },
     viewJobs: 'View print jobs',
     printingLabel: 'Printing',
@@ -360,6 +363,7 @@ export const components = {
     placeholder: 'Type to search...',
     noMatches: 'No matches',
     hint: 'Type to see suggestions',
+    limited: 'Showing the first {{shown}} of {{total}} items. Type more letters.',
   },
   searchSheet: {
     emptyInitial: 'Search to find items',

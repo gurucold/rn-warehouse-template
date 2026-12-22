@@ -37,13 +37,24 @@ describe('normalizeCapabilities', () => {
   });
 
   it('takes each known key that is true or false', () => {
-    expect(normalizeCapabilities({ printing: true, sensors: true, realtime: false, customerDocuments: true, payments: true, sync: true })).toEqual({
+    expect(
+      normalizeCapabilities({
+        printing: true,
+        sensors: true,
+        realtime: false,
+        customerDocuments: true,
+        payments: true,
+        sync: true,
+        registerPhoto: true,
+      })
+    ).toEqual({
       printing: true,
       sensors: true,
       realtime: false,
       customerDocuments: true,
       payments: true,
       sync: true,
+      registerPhoto: true,
     });
   });
 
@@ -51,8 +62,15 @@ describe('normalizeCapabilities', () => {
     expect(normalizeCapabilities({ sensors: 'true', printing: 1, realtime: null, telegram: true })).toEqual(DEMO_CAPABILITIES);
     expect(normalizeCapabilities({ sensors: true })).toEqual({ ...DEMO_CAPABILITIES, sensors: true });
     expect(Object.keys(normalizeCapabilities({ telegram: true })).sort()).toEqual(
-      ['customerDocuments', 'payments', 'printing', 'realtime', 'sensors', 'sync']
+      ['customerDocuments', 'payments', 'printing', 'realtime', 'registerPhoto', 'sensors', 'sync']
     );
+  });
+
+  it('has registerPhoto off unless the config says true (WH-706)', () => {
+    expect(DEMO_CAPABILITIES.registerPhoto).toBe(false);
+    expect(normalizeCapabilities({}).registerPhoto).toBe(false);
+    expect(normalizeCapabilities({ registerPhoto: 'true' }).registerPhoto).toBe(false);
+    expect(normalizeCapabilities({ registerPhoto: true }).registerPhoto).toBe(true);
   });
 
   it('has sync off unless the config says true (WH-298: a server without the feature behaves as today)', () => {

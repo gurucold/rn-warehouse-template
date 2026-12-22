@@ -15,6 +15,7 @@ import { useFindGoodsState } from '@/features/find-goods/findGoodsGate';
 import { useFindGoodsSession } from '@/features/find-goods/findGoodsSession';
 import { ListErrorBoundary } from '@/components/list/ListErrorBoundary';
 import { HeldStrip } from '@/features/holding/HeldStrip';
+import { ClashStrip } from '@/features/unsent/ClashStrip';
 import { useThemedStyles } from '@/hooks/useTheme';
 import type { ThemeTokens } from '@/theme/tokens';
 
@@ -47,6 +48,8 @@ export default function GRNTab() {
 
   return (
     <View style={styles.container}>
+      {/* A refused GRN kept as a draft comes first (WH-693, Design 2.3). */}
+      <ClashStrip />
       <HeldStrip />
       <ListErrorBoundary listName="GRN items">
         {offered && view === 'find-goods' ? (

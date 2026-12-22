@@ -177,6 +177,9 @@ const ALLOWED: Record<string, { why: string; clearedBy?: readonly string[] }> = 
   'src/features/kept-facilities/keptOwnerHold.ts': {
     why: "listeners: central-login owner settle/purge hold flags across facility sessions (WH-543); cleared when owner settle finishes or central sign-out ends",
   },
+  'src/config/netReachability.ts': {
+    why: "applied, lastState, lastRecheckAt, stop*Listener: device NetInfo reachability state and listeners installed once in bootstrapApp (WH-700); not user or session data",
+  },
 };
 
 function sourceFiles(dir: string): string[] {

@@ -99,8 +99,10 @@ describe('P4: customers', () => {
 });
 
 describe('P4: items', () => {
+  const searchItemsFound = async (query: string) =>
+    (require('@/services/item-search-service') as typeof import('@/services/item-search-service')).searchItems(query);
   const items = async (query: string) =>
-    (await (require('@/services/item-search-service') as typeof import('@/services/item-search-service')).searchItems(query)).map(row => row.name);
+    (await searchItemsFound(query)).items.map(row => row.name);
 
   it.each<[string, string, string[]]>([
     ['names that start with it, then names containing it, then description matches', 'pea', ['Peas', 'Split Peas', 'Chana']],
@@ -113,17 +115,47 @@ describe('P4: items', () => {
     asked(w);
   });
 
-  it('gives every match: the server\'s limit does not cut this answer', async () => {
+  it('WH-765: cuts a typed search to the best 20 hits and reports the full total; an empty query is not cut', async () => {
     for (let n = 1; n <= 25; n += 1) item(`x${n}`, `Lentil ${String(n).padStart(2, '0')}`);
     const w = await ready();
-    expect(await items('lentil')).toHaveLength(25);
+    const found = await searchItemsFound('lentil');
+    expect(found.items).toHaveLength(20);
+    expect(found.total).toBe(25);
+    expect(found.items.map(row => row.name)).toEqual(Array.from({ length: 20 }, (_, i) => `Lentil ${String(i + 1).padStart(2, '0')}`));
+
+    const all = await searchItemsFound('');
+    expect(all.items.length).toBeGreaterThanOrEqual(25);
+    expect(all.total).toBe(all.items.length);
     asked(w);
   });
 
-  it('the filter sheet\'s item search answers the same rows', async () => {
+  it('WH-765: matches words across name and packaging in any order ("egg trey" and "trey egg")', async () => {
+    item('i-egg', 'Egg', { packaging: 'Trey', description: 'Poultry' });
+    item('i-egg-full', 'Egg Trey', { packaging: 'Box', description: 'Combo' });
+    item('i-egg-only', 'Egg', { packaging: 'Box', description: 'Poultry' });
+    const w = await ready();
+
+    const forward = await searchItemsFound('egg trey');
+    // "Egg Trey" matches by name prefix (rank 1); "Egg" / "Trey" matches by name || ' ' || packaging prefix (rank 4).
+    // "Egg" / "Box" must not match because "trey" is nowhere in its name or packaging.
+    expect(forward.items.map(row => row.name)).toEqual(['Egg Trey', 'Egg']);
+    expect(forward.items.map(row => row.packaging)).toEqual(['Box', 'Trey']);
+    expect(forward.total).toBe(2);
+
+    const reversed = await searchItemsFound('trey egg');
+    // Neither has "trey egg" contiguously; both match all words across name and packaging (rank 5), sorted by name.
+    expect(reversed.items.map(row => row.name)).toEqual(['Egg', 'Egg Trey']);
+    expect(reversed.items.map(row => row.packaging)).toEqual(['Trey', 'Box']);
+    expect(reversed.total).toBe(2);
+    asked(w);
+  });
+
+  it('the filter sheet\'s item search answers the same rows and total', async () => {
     const w = await ready();
     const { searchService } = require('@/services/search-service') as typeof import('@/services/search-service');
-    expect((await searchService.searchGRNItems('pea')).map(row => row.value)).toEqual(['i1', 'i4', 'i6']);
+    const found = await searchService.searchGRNItems('pea');
+    expect(found.results.map(row => row.value)).toEqual(['i1', 'i4', 'i6']);
+    expect(found.total).toBe(3);
     asked(w);
   });
 });

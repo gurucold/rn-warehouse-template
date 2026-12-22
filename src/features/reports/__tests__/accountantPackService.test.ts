@@ -85,3 +85,43 @@ it('nothing of the pack or the token is logged', async () => {
   await makeAccountantPack('2026-10-01', '2026-10-31');
   for (const log of logs) for (const call of log.mock.calls) expect(JSON.stringify(call)).not.toContain('fictional-access-credential');
 });
+
+describe('WH-745: pack timeout, forbidden role, and no PDF wording', () => {
+  it('PACK_TOO_SLOW (504) returns the dedicated slow message without mentioning PDF', async () => {
+    jest.mocked(fetch).mockResolvedValue(jsonAnswer(504, { success: false, error: 'statement timeout', code: 'PACK_TOO_SLOW' }));
+    const result = await makeAccountantPack('2026-10-01', '2026-10-31');
+    expect(result).toEqual({
+      success: false,
+      code: 'PACK_TOO_SLOW',
+      message: 'The server took too long to make the pack. Try again later.',
+    });
+    if (!result.success) expect(result.message).not.toMatch(/PDF/i);
+  });
+
+  it('PACK_FORBIDDEN (403) returns permission denied text, not "try again later"', async () => {
+    jest.mocked(fetch).mockResolvedValue(jsonAnswer(403, { success: false, error: 'forbidden', code: 'PACK_FORBIDDEN' }));
+    const result = await makeAccountantPack('2026-10-01', '2026-10-31');
+    expect(result).toMatchObject({ success: false, code: 'PACK_FORBIDDEN' });
+    if (!result.success) {
+      expect(result.message).toBe('You do not have permission to perform this action.');
+      expect(result.message).not.toMatch(/try again later/i);
+      expect(result.message).not.toMatch(/PDF/i);
+    }
+  });
+
+  it('PACK_UNAVAILABLE (503) and non-JSON answer return packUnavailable without mentioning PDF', async () => {
+    jest.mocked(fetch).mockResolvedValueOnce(jsonAnswer(503, { success: false, error: 'down', code: 'PACK_UNAVAILABLE' }));
+    const unavailable = await makeAccountantPack('2026-10-01', '2026-10-31');
+    expect(unavailable).toEqual({ success: false, code: 'PACK_UNAVAILABLE', message: "The pack couldn't be made. Try again later." });
+
+    jest.mocked(fetch).mockResolvedValueOnce({
+      ok: false, status: 502,
+      headers: { get: () => 'text/html' },
+      text: async () => '<html>bad gateway</html>',
+      arrayBuffer: jest.fn(),
+      json: jest.fn(),
+    } as any);
+    const badGateway = await makeAccountantPack('2026-10-01', '2026-10-31');
+    expect(badGateway).toEqual({ success: false, message: "The pack couldn't be made. Try again later." });
+  });
+});

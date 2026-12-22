@@ -28,7 +28,9 @@ export function savedMessageKey(typed: boolean, afterEarlierEntries: boolean): T
 
 export function OfflineSavedDialog({ isVisible, document, customer, number, afterEarlierEntries, onView, onCreateAnother }: OfflineSavedDialogProps) {
   const typed = number !== undefined && number !== '';
-  const message = t(savedMessageKey(typed, afterEarlierEntries), { customer, ...(typed ? { number } : {}) });
+  const saved = t(savedMessageKey(typed, afterEarlierEntries), { customer, ...(typed ? { number } : {}) });
+  // The number is checked at send and a clash is kept as a draft (WH-693 Design 8).
+  const message = typed ? `${saved} ${t('offline.offlineNew.savedDraftNote')}` : saved;
   const title = t('offline.offlineNew.savedTitle');
   return (
     <Modal visible={isVisible} transparent animationType="fade" onRequestClose={onView}>

@@ -146,6 +146,7 @@ describe('WH-443: item search failure on the GRN keyboard strip', () => {
       p_search_query: 'Pot',
       p_active_only: true,
       p_limit: 20,
+      p_keep_limit: true,
     });
     expect(screen.queryByText("Couldn't search items.")).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeOnTheScreen();

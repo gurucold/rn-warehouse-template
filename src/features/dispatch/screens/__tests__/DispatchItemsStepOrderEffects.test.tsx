@@ -136,26 +136,48 @@ const create = () => screen.getByRole('button', { name: 'Create dispatch' });
 const confirmTitle = 'Create dispatch I0042?';
 
 it('names each affected order line in the confirm question, using the create preview', async () => {
-  jest.mocked(previewCreateDispatch).mockResolvedValue([effect({}), effect({ itemName: 'Garlic', change: 'removed', removed: true, newQuantity: 0, orderLinesLeft: 0 })]);
-  await show('create');
+  jest.useFakeTimers();
+  try {
+    jest.mocked(previewCreateDispatch).mockResolvedValue([effect({}), effect({ itemName: 'Garlic', change: 'removed', removed: true, newQuantity: 0, orderLinesLeft: 0 })]);
+    await show('create');
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
 
-  await userEvent.setup({ delay: 0 }).press(create());
-  expect(await screen.findByText(confirmTitle)).toBeOnTheScreen();
-  expect(jest.mocked(previewCreateDispatch).mock.calls.length).toBeGreaterThanOrEqual(2);
-  const message = screen.getByTestId('confirm-message');
-  expect(message).toHaveTextContent(/This also changes orders:/);
-  expect(message).toHaveTextContent(/• Lakeview Spices' order: Onions \(X0001\) 20 → 15 bags/);
-  expect(message).toHaveTextContent(/Garlic \(X0001\) is removed from Lakeview Spices' order\. No line is left, so the order is removed\./);
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    await user.press(create());
+    expect(await screen.findByText(confirmTitle)).toBeOnTheScreen();
+    expect(jest.mocked(previewCreateDispatch).mock.calls.length).toBeGreaterThanOrEqual(2);
+    const message = screen.getByTestId('confirm-message');
+    expect(message).toHaveTextContent(/This also changes orders:/);
+    expect(message).toHaveTextContent(/• Lakeview Spices' order: Onions \(X0001\) 20 → 15 bags/);
+    expect(message).toHaveTextContent(/Garlic \(X0001\) is removed from Lakeview Spices' order\. No line is left, so the order is removed\./);
+  } finally {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  }
 });
 
 it('uses the update preview for an edit, with the version the edit read', async () => {
-  jest.mocked(previewUpdateDispatch).mockResolvedValue([effect({ change: 'exceeds_stock', availableStock: 3, newQuantity: 5, oldQuantity: 5 })]);
-  await show('edit');
+  jest.useFakeTimers();
+  try {
+    jest.mocked(previewUpdateDispatch).mockResolvedValue([effect({ change: 'exceeds_stock', availableStock: 3, newQuantity: 5, oldQuantity: 5 })]);
+    await show('edit');
+    expect(previewUpdateDispatch).not.toHaveBeenCalled();
 
-  expect(previewUpdateDispatch).toHaveBeenCalledWith('route-dispatch', expect.anything(), expect.anything(), 'v1');
-  await userEvent.setup({ delay: 0 }).press(screen.getByRole('button', { name: 'Save dispatch' }));
-  expect(await screen.findByText('Save changes to dispatch I0042?')).toBeOnTheScreen();
-  expect(screen.getByTestId('confirm-message')).toHaveTextContent(/asks for 5 bags, but only 3 bags will be in stock\./);
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+
+    expect(previewUpdateDispatch).toHaveBeenCalledWith('route-dispatch', expect.anything(), expect.anything(), 'v1');
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    await user.press(screen.getByRole('button', { name: 'Save dispatch' }));
+    expect(await screen.findByText('Save changes to dispatch I0042?')).toBeOnTheScreen();
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent(/asks for 5 bags, but only 3 bags will be in stock\./);
+  } finally {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  }
 });
 
 it('asks the question as before when the server has no preview, or no order changes', async () => {

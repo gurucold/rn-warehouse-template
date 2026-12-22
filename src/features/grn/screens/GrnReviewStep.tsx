@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import * as Crypto from 'expo-crypto';
 import {
   View,
@@ -7,7 +7,7 @@ import {
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { iconSize, radius, space, touchTarget, typography } from '@/theme/tokens';
+import { iconSize, space, touchTarget, typography } from '@/theme/tokens';
 import type { ThemeTokens } from '@/theme/tokens';
 import { triggerSuccess, triggerError, triggerWarning } from '@/hooks/useHaptics';
 import { useBackHandler } from '@/hooks/useBackHandler';
@@ -24,24 +24,12 @@ import {
   completeHeaderImageUpload,
   failHeaderImageUpload,
   setIsSaving,
-  updateHeader,
   selectGRNRemovedImages,
-  selectGRNSubmissionNonce,
-  selectGRNGrNoTyped,
-  selectGRNRates,
-  selectGRNRateChanges,
   selectGRNInvoiced,
   selectGRNImported,
   selectGRNLoadedUpdatedAt,
-  selectGRNRemovedRates,
   loadGRNData as loadGRNFormData,
   setFirstDispatchDate,
-  setGrnRates,
-  setRateChanges,
-  setRemovedGrnRates,
-  setSubmissionNonce,
-  setGrNoTyped,
-  setTakenNumberError,
   selectGRNFormChanged,
   selectGRNLoadedBaseline,
   selectGRNLoadedFrom,
@@ -50,13 +38,9 @@ import {
 import { useGRNForm } from '@/hooks';
 import { ImageUploadButton } from '@/features/grn/components/ImageUploadButton';
 import {
-  createGRN,
   updateGRN,
   buildUpdateGRNRequest,
-  getNextGRNNumber,
   loadGRNData as loadGRNDataService,
-  type GRNLostAnswer,
-  type GRNPhotoSaveReport,
 } from '@/features/grn/services/grnFormService';
 import { useOrderEffectsPreview } from '@/hooks/useOrderEffectsPreview';
 import { orderEffectLines, orderEffectsNotice, previewUpdateGrn, withOrderEffects } from '@/services/orderEffects';
@@ -65,78 +49,49 @@ import { REFUSAL, refusalNumber, refusalOf, refusalString, refusalStrings, type 
 import { invoicedNoNewLotText, lotInvoicedText } from '@/features/grn/utils/lockTexts';
 import { askStaleRecord } from '@/utils/staleRecordDialog';
 import { showToast } from '@/utils/toast';
-import { currentGrnFormSession, newSubmissionNonce } from '@/features/grn/utils/grnFormSession';
-import { checkSubmission } from '@/utils/lostAnswer';
-import { forgetUnfinishedSave, releaseUnfinishedSave } from '@/services/unfinishedSaves';
-import { askPossibleDuplicate, type PossibleDuplicate } from '@/utils/possibleDuplicate';
+import { currentGrnFormSession } from '@/features/grn/utils/grnFormSession';
 import { LostAnswerNotice } from '@/features/grn/components/LostAnswerNotice';
-import { uploadGRNPhotos, unpreparedGRNPhotos, type FailedGRNPhoto } from '@/features/grn/services/imageUploadService';
-import { photosNotUploadedMessage } from '@/features/grn/utils/photoSaveReport';
 import { isTemporaryGRNImageId } from '@/features/grn/services/imageId';
-import { abandonLocalPhotoUpload, releaseLocalPhotos } from '@/utils/localPhotoFiles';
+import { releaseLocalPhotos } from '@/utils/localPhotoFiles';
 import { checkGrnForm } from '@/features/grn/utils/checkGrnForm';
 import { ImagePreviewGrid } from '@/features/grn/components/ImagePreviewGrid';
 import { ImageOverlay } from '@/components/ImageOverlay';
 import { GRNStepIndicator } from '@/components/GRNStepIndicator';
 import { GrnNumberDateDialogs, useGrnNumberDate } from '@/features/grn/hooks/useGrnNumberDate';
+import { useGrnFormRates } from '@/features/grn/hooks/useGrnFormRates';
+import { useGrnSave } from '@/features/grn/hooks/useGrnSave';
+import { GrnSaveDialogs } from '@/features/grn/components/GrnSaveDialogs';
+import { connectionHint, formatReviewDate, refusalText, saveFailedTitle } from '@/features/grn/utils/grnSaveTexts';
 import { GRN_STEP_COUNT, STEP_NUMBERS, getCompletedSteps } from '@/constants/grnSteps';
 import { grnSteps } from '@/features/grn/utils/grnStepLabels';
-import { PrintRangeDialog } from '@/components/PrintRangeDialog';
-import { printGRNRange } from '@/services/print-service';
-import { DocumentSuccessDialog, DocumentData } from '@/components/DocumentSuccessDialog';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { InlineValidation } from '@/components/fiori/InlineValidation';
-import { generateGRNPDF, pdfRefusalSentence } from '@/services/pdf-service';
-import { downloadAndSharePDF } from '@/utils/shareDocument';
 
 import { askAlert, showAlert } from '@/utils/alert';
 import WizardBottomBar from '@/components/WizardBottomBar';
 import { ReviewCard, ReviewKeyValue, ReviewKeyValues, ReviewSection, useReviewSections } from '@/components/review/ReviewSections';
-import { formatCount, formatDate, formatQuantity, formatSpokenDate, formatNumber, formatWeightEach, shownWeight, toCalendarDay } from '@/utils/formatters';
+import { formatCount, formatDate, formatQuantity, formatSpokenDate, formatNumber, formatWeightEach, shownWeight } from '@/utils/formatters';
 import { ONE_LINE, makeTableStyles, numberColumnWidth, useTableLayout } from '@/components/common/DetailTable';
 import { createAppColumnHelper, useAppTable } from '@/components/table/appTable';
 import { DataTable } from '@/components/table/DataTable';
-import { noteSavePressed } from '@/config/connectionHistory';
 import { GrnRatesSection } from '@/features/grn/rates/GrnRatesSection';
 import { GrnRateSheet } from '@/features/grn/rates/GrnRateSheet';
-import { useGrnRates } from '@/features/grn/rates/useGrnRates';
 import {
-  buildRates,
-  contextKey,
-  dropOtherPriceType,
-  groupRows,
   missingCount,
-  priceRows,
-  priceTypeOf,
-  removeSavedFor,
   removedFor,
-  restoreRemovedFor,
-  withEntry,
-  withoutEntryFor,
-  type PricedRow,
-  type SheetEntry,
 } from '@/features/grn/rates/grnRateModel';
-import { rateRefusalText } from '@/features/grn/rates/rateErrors';
 import { markItemRatesStale } from '@/features/item-pricing/useItemRates';
-import { useStandardRate } from '@/features/item-pricing/useStandardRate';
-import { canOpenScreen } from '@/config/roles';
 import { StatusTag } from '@/components/ui';
 import { t as tr, formatIdentifier } from '@/i18n';
-import type { TranslationKey } from '@/i18n';
 import { getLanguage } from '@/i18n/language';
 import { serverText } from '@/utils/serverText';
 import { lineLock, LOCK_A11Y, LOCK_TAG, type LineLock } from '@/features/grn/utils/lineLock';
-import { isNumberFormatRefusal, numberFormatText } from '@/utils/numberFormatRefusal';
 import { createLogger, loggableError } from '@/utils/logger';
-import { getGrnItemRates, getItemsWithoutRate } from '@/services/item-pricing-service';
 import type { ScrollViewRef } from '@/types/nativeRefs';
-import { invoiceFileName } from '@/utils/invoiceLabel';
 import { displayPackaging } from '@/utils/packagingWord';
-import { refuseAtLimit } from '@/features/unsent/limitDialog';
 import { backendHasFeature } from '@/config/backendFeatures';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
-import { isCopyOffline, waitForSyncAfterWrite } from '@/features/phone-copy/syncEngine';
+import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { offlineEditOf } from '@/features/grn/offline-edit/grnEditSave';
 import { saveGrnEditAndWait, saveGrnEditOffline } from '@/features/grn/offline-edit/grnEditKind';
 import { acceptWithChanges, heldIdOfRoute, heldReturnRoute } from '@/features/holding/heldForm';
@@ -146,54 +101,26 @@ import { getHeldItem, type HeldItemDetail } from '@/features/holding/holdingApi'
 import { diffGrnEdit, isGrnEditBody } from '@/features/grn/offline-edit/grnEditChanges';
 import { saveEditedUnsentGrn, useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import { getFormNumberMode } from '@/features/unsent/formNumberMode';
-import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
-import { ratesNotOnPhone, runQueuedGrnSave } from '@/features/unsent/queuedGrnSave';
+import { NotAppliedStrip } from '@/features/unsent/NotAppliedStrip';
 import { RatesCheckedWhenSent } from '@/features/unsent/UnsentMarkers';
-import { keepFailedPhotos } from '@/features/unsent/keepFailedPhotos';
+import { flushFormDraft } from '@/features/unsent/useFormDraft';
 
 const log = createLogger('grn');
-
-/** "09/10/26" (§12.3); today when no date is set yet. */
-function formatReviewDate(value: string | undefined): string {
-  return formatDate(value || new Date());
-}
 
 /** The same date in words for a screen reader: "9 Oct 2026". */
 function formatSpokenReviewDate(value: string | undefined): string {
   return formatSpokenDate(value || new Date());
 }
 
-/** True while the GRN has no number to show: none given yet, or the store gives it when the GRN is sent (design 10.10). */
-function isGrnNumberPending(grNo: string | undefined): boolean {
-  return !grNo || getFormNumberMode('grn') === 'pending';
-}
-
 // Alert texts as functions, so they follow the app's language (docs/I18N.md rule 2).
 const stockProtectedTitle = () => tr('grn.header.dispatchedWarningTitle');
 const stockProtectedMessage = () => tr('grn.review.stockProtectedMessage');
-const saveFailedTitle = () => tr('grn.review.saveFailedTitle');
-const connectionHint = () => tr('common.checkConnection');
 
 type GrnReviewStepProps = {
   mode: 'create' | 'edit';
 };
 
 /** The folding sections of the step, top to bottom. */
-/** The server's refusals about the date and the number of a new GRN: the person fixes them on step 1. */
-const CREATE_STEP_REFUSALS: ReadonlySet<string> = new Set([REFUSAL.GRN_DATE_FUTURE, REFUSAL.GRN_NUMBER_SPACES, REFUSAL.SENDER_REQUIRED, REFUSAL.SUPERVISOR_REQUIRED]);
-
-/** The app's sentence for a refusal about the date or the number of a GRN; undefined for any other reason. */
-function refusalText(refusal: ServerRefusal): string | undefined {
-  if (refusal.reason === REFUSAL.GRN_DATE_FUTURE) {
-    const today = refusalString(refusal, 'today')?.slice(0, 10);
-    return tr('grn.refusal.dateFuture', { date: today ? formatDate(today) : '' });
-  }
-  if (refusal.reason === REFUSAL.GRN_NUMBER_SPACES) return tr('grn.refusal.numberSpaces');
-  if (refusal.reason === REFUSAL.SENDER_REQUIRED) return tr('grn.validation.senderRequired');
-  if (refusal.reason === REFUSAL.SUPERVISOR_REQUIRED) return tr('grn.validation.supervisorRequired');
-  return undefined;
-}
-
 type ReviewSectionId = 'details' | 'photos' | 'items' | 'rates';
 
 export function GrnReviewStep({ mode }: GrnReviewStepProps) {
@@ -225,20 +152,14 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
   const dispatch = useAppDispatch();
   // Saved photos removed in this edit; they are deleted when the GRN is saved.
   const removedImages = useAppSelector(selectGRNRemovedImages) ?? [];
-  // The form's session id for the create's idempotency key: null until the first Create makes it, then kept for
-  // every retry of this form (a reset clears it).
-  const submissionNonce = useAppSelector(selectGRNSubmissionNonce);
-  // The number was typed by the person, not offered by the form (see handleNumberTakenAtCreate).
-  const grNoTyped = useAppSelector(selectGRNGrNoTyped);
-  // Rates saved with the GRN: the set for this GRN only, and changes of the item's rate (backend migration 86).
-  const grnRates = useAppSelector(selectGRNRates);
-  const rateChanges = useAppSelector(selectGRNRateChanges);
-  const removedRates = useAppSelector(selectGRNRemovedRates);
   const editChanged = useAppSelector(selectGRNFormChanged);
   // An invoiced GRN being edited: its rates are shown, sent back as they are, and cannot be set here.
   const grnInvoiced = useAppSelector(selectGRNInvoiced) && !isCreateMode;
   // WH-180: an imported GRN opens here only to set its rates; the details, photos and items steps stay closed.
   const grnImported = useAppSelector(selectGRNImported) && !isCreateMode;
+  // The clash draft this new GRN form was opened from (WH-693), for its changes not applied (Design 14).
+  const openedClashDraft = useAppSelector((state) => state.grnForm.clashDraft ?? null);
+  const openedDraftId = isCreateMode ? openedClashDraft?.id ?? null : null;
   // WH-161 (§8): editing a new GRN still waiting on this phone replaces the waiting item in place with no server call.
   const editTargetId = typeof id === 'string' ? id : Array.isArray(id) ? (id[0] ?? '') : grnId ?? '';
   const unsentEditState = useUnsentGrnEditState(editTargetId);
@@ -260,47 +181,17 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
   // WH-304: this save sends no rates: field changes, or a corrected held GRN edit (a GrnEditBody never carries rates;
   // the server decides, a missing rate comes back as its refusal). A held new GRN sends its rates and is checked here.
   const savesNoRates = () => savesAsFieldChanges() || (heldId !== null && loadedFrom === 'heldEdit');
-  // Set once this form has created its GRN. A further press of Create never creates again:
-  // save_grn would answer the repeat with the same GRN and every photo would go up twice.
-  const createdRef = useRef(false);
   // One decision key for this visit to a held GRN's form: a double tap is one decision (Design 7.7).
   const heldDecisionKey = useRef(Crypto.randomUUID());
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  // Photos of the GRN just saved that did not upload; the user is asked to try again or go on.
-  const [photosNotUploaded, setPhotosNotUploaded] = useState<{ grnId: string; failed: FailedGRNPhoto[] } | null>(null);
-  const [isRetryingPhotos, setIsRetryingPhotos] = useState(false);
-  // A create, an edit save or a photo retry is running: the form is locked. No field, photo or rate changes, and the
-  // header's X, the step pills, Previous, the Back key and every other way off this step do nothing until it ends
-  // (leaving would reset the form under the save).
   // An edit that was saved stays locked until the screen is left: its success dialog and the bounded wait for the sync
   // (WH-299) must not leave Save live, or a second tap would send update_grn again (WH-394).
   const [editSaved, setEditSaved] = useState(false);
-  const isSubmittingState = (isCreateMode ? isSubmitting : isSaving || editSaved) || isRetryingPhotos;
-  // The save got no answer (owner rule D22): the form stays locked while the server is asked about that request.
-  // The X alone leaves, with a warning that the GRN may be saved, and stops the check.
-  const [lostChecking, setLostChecking] = useState(false);
-  const lostAbortRef = useRef<AbortController | null>(null);
-  useEffect(() => () => lostAbortRef.current?.abort(), []);
-  const saveInFlightRef = useRef(false);
   const [localValidationErrors, setLocalValidationErrors] = useState<Record<string, string>>({});
-  const [showPrintDialog, setShowPrintDialog] = useState(false);
-  const [documentNumber, setDocumentNumber] = useState('');
-  const [showSuccessDialog, setShowSuccessDialog] = useState(false);
-  const [successDialogData, setSuccessDialogData] = useState<DocumentData | null>(null);
-  // A new GRN kept on the phone and not sent (WH-161): the dialog that says so.
-  const [offlineSaved, setOfflineSaved] = useState<{ localId: string; customer: string; number: string | undefined; afterEarlierEntries: boolean } | null>(null);
-  const [isShareLoading, setIsShareLoading] = useState(false);
   const [showImageOverlay, setShowImageOverlay] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
 
   // ---- Rates section ----
-  // Only administrators and supervisors set rates on a GRN (owner, 2026-10-16; the server refuses p_rates from
-  // staff from backend migration 90). For anyone else the step has no Rates block, nothing is read for it,
-  // no rate is checked and `p_rates` is left out of the save.
-  const role = useAppSelector((s) => s.auth?.userProfile?.role);
-  const canSetRates = canOpenScreen(role, 'itemPricing');
   const scrollRef = useRef<ScrollViewRef>(null);
   const ratesY = useRef(0);
   // The sections are rows of one table card: RATES' place in the scroll is the card's plus its own in the card.
@@ -316,64 +207,6 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     ratesFocusPending.current = false;
     toggle(section as ReviewSectionId);
   };
-  const [sheetRow, setSheetRow] = useState<PricedRow | null>(null);
-  const rateCtx = useMemo(
-    () => ({ customerId: header.customer_id || null, day: toCalendarDay(header.date || new Date()), priceType: priceTypeOf(header.pricing_mode) }),
-    [header.customer_id, header.date, header.pricing_mode],
-  );
-  const ctxKey = contextKey(rateCtx);
-  const rateRowList = useMemo(() => groupRows(items), [items]);
-  const stored = useGrnRates(canSetRates ? rateRowList.map((r) => r.item_id) : [], ctxKey);
-  const standard = useStandardRate(canSetRates);
-  // Offline with no rates on the phone: the section says they are checked at send, and Save is not stopped (WH-161, PQ1).
-  // A new GRN only (also while it waits on this phone): an offline edit is saved as field changes, which carry no rates (WH-303).
-  const ratesOffline = (isCreateMode || editingUnsent) && ratesNotOnPhone(canSetRates, stored.status);
-  // Staff cannot read rates, so the server says which items have none for this customer and day (migration 133). Null:
-  // not asked, or an older server; the notice after the save then tells them (noteItemsWithoutRate).
-  const [noRateNames, setNoRateNames] = useState<string[] | null>(null);
-  // An invoiced GRN is not asked: the save's own rate check skips it, so a strip would mislead.
-  const noRateItemKey = canSetRates || grnInvoiced ? '' : JSON.stringify([rateCtx.customerId, rateCtx.day, rateCtx.priceType, rateRowList.map((r) => [r.item_id, r.weight]), mode === 'edit' ? grnId : null]);
-  useEffect(() => {
-    if (canSetRates || grnInvoiced || editingUnsent || !rateCtx.customerId || rateRowList.length === 0) {
-      setNoRateNames(null);
-      return;
-    }
-    let current = true;
-    // The answer for the earlier items, customer or day no longer stands; a save before the new one arrives falls back to the notice after the save.
-    setNoRateNames(null);
-    const lines = rateRowList.map((r) => ({ itemId: r.item_id, weight: r.weight }));
-    void (async () => {
-      let missing: string[] | null = null;
-      try {
-        missing = await getItemsWithoutRate(rateCtx.customerId as string, lines, rateCtx.day, rateCtx.priceType, mode === 'edit' ? grnId : null);
-      } catch {
-        missing = null;
-      }
-      if (!current) return;
-      setNoRateNames(missing === null ? null : [...new Set(rateRowList.filter((r) => missing.includes(r.item_id)).map((r) => r.item_name))]);
-    })();
-    return () => {
-      current = false;
-    };
-  }, [noRateItemKey]);
-  const pricedRows = useMemo(
-    () => priceRows(rateRowList, { rates: stored.rates, ctx: rateCtx, grnRates, changes: rateChanges }),
-    [rateRowList, stored.rates, rateCtx, grnRates, rateChanges],
-  );
-  const preloadInput = useMemo(
-    () => ({ rates: stored.rates, ctx: rateCtx, standard: standard.rate?.tiers ?? null }),
-    [stored.rates, rateCtx, standard.rate],
-  );
-  // The price type changed in the GRN's details: what was set for the other type goes (the server drops the
-  // stored ones of the other type on its own), and the person is told once.
-  useEffect(() => {
-    if (!canSetRates || grnInvoiced) return;
-    const next = dropOtherPriceType({ grnRates, changes: rateChanges }, rateCtx.priceType);
-    if (!next.removed) return;
-    dispatch(setGrnRates(next.grnRates));
-    dispatch(setRateChanges(next.changes));
-    showToast(tr('grn.review.ratesOtherTypeRemoved'));
-  }, [rateCtx.priceType, grnRates, rateChanges, grnInvoiced, canSetRates, dispatch]);
   const scrollRatesIntoView = () => scrollRef.current?.scrollTo({ y: Math.max(0, cardY.current + ratesY.current - space.lg), animated: true });
   /** Opens RATES and scrolls to it: at once when it is open, else once it has moved into place. */
   const scrollToRates = () => {
@@ -384,66 +217,68 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     ratesFocusPending.current = true;
     show('rates');
   };
-  const saveRateEntry = (entry: SheetEntry) => {
-    if (!sheetRow || isSubmittingState) return;
-    const next = withEntry({ grnRates, changes: rateChanges }, sheetRow.item_id, entry, rateCtx);
-    dispatch(setGrnRates(next.grnRates));
-    dispatch(setRateChanges(next.changes));
-    setSheetRow(null);
-  };
-  const dropRateEntry = (row: PricedRow) => {
-    if (isSubmittingState) return;
-    const next = withoutEntryFor({ grnRates, changes: rateChanges }, row);
-    dispatch(setGrnRates(next.grnRates));
-    dispatch(setRateChanges(next.changes));
-  };
-  /**
-   * Undo change takes back an edit made in this form at once; Remove drops a rate this GRN already has, so it asks
-   * first (owner, 2026-10-17: it acted with no question and nothing on screen said it waits for the save).
-   */
-  const undoRateEntry = (row: PricedRow) => {
-    if (isSubmittingState) return;
-    if (!(row.rate?.source === 'grn' && row.rate.entry?.saved === true)) {
-      dropRateEntry(row);
-      return;
+  const rates = useGrnFormRates({ header, items, isCreateMode, grnId, editingUnsent, invoiced: grnInvoiced, showRates: scrollToRates });
+  const { canSetRates, grnRates, rateCtx, stored, ratesOffline, noRateNames, pricedRows, removedRates, ratesChanged, ratesToSave, showRateRefusal } = rates;
+
+  const validateFormData = async (): Promise<boolean> => {
+    // Same check as step Next (the stored number): an old GRN that passed Next must also save.
+    const validation = await checkGrnForm(3, { header, items }, { isCreateMode, numberPending: getFormNumberMode('grn') === 'pending' });
+
+    if (!validation.isValid) {
+      setLocalValidationErrors(validation.errors);
+      dispatch(setValidationErrors(validation.errors));
+
+      const errorMessages: string[] = [];
+      Object.entries(validation.errors).forEach(([field, message]) => {
+        if (field.startsWith('header.')) {
+          errorMessages.push(tr('grn.review.errorInDetails', { message }));
+        } else if (field.startsWith('items')) {
+          const match = field.match(/items\[(\d+)\]\.(.+)/);
+          if (match) {
+            const itemIndex = parseInt(match[1], 10) + 1;
+            errorMessages.push(tr('grn.review.errorInItem', { message, number: itemIndex }));
+          } else {
+            errorMessages.push(tr('grn.review.errorInItems', { message }));
+          }
+        } else {
+          errorMessages.push(`• ${message}`);
+        }
+      });
+
+      showAlert(tr('grn.form.checkDetailsTitle'), errorMessages.join('\n') || tr('grn.review.fixHighlighted'));
+      return false;
     }
-    void askAlert(
-      tr('grn.rates.removeTitle'),
-      tr('grn.rates.removeMessage', { item: row.item_name }),
-      [
-        { text: tr('common.cancel'), style: 'cancel', value: false },
-        { text: tr('grn.rates.remove'), style: 'destructive', value: true },
-      ],
-      false
-    ).then(remove => {
-      if (!remove) return;
-      const next = removeSavedFor({ grnRates, changes: rateChanges, removed: removedRates }, row);
-      dispatch(setGrnRates(next.grnRates));
-      dispatch(setRateChanges(next.changes));
-      dispatch(setRemovedGrnRates(next.removed));
+
+    return true;
+  };
+
+  /** Back to step 1, where the number is (the create form's stack is step 1, 2, 3). */
+  const leaveToNumberStep = () => {
+    dispatch(setCurrentStep(1));
+    router.back();
+    requestAnimationFrame(() => {
+      router.back();
     });
   };
-  /** Undo remove: the rate this GRN had goes back, before the save (owner, 2026-10-17). */
-  const restoreRateEntry = (row: PricedRow) => {
-    if (isSubmittingState) return;
-    const next = restoreRemovedFor({ grnRates, removed: removedRates }, row);
-    dispatch(setGrnRates(next.grnRates));
-    dispatch(setRemovedGrnRates(next.removed));
-  };
-  /** `p_rates` as the form holds them now. */
-  const ratesToSave = () => (canSetRates ? buildRates({ grnRates, changes: rateChanges, ctx: rateCtx, lines: items, invoiced: grnInvoiced, stored: stored.rates }) : undefined);
-  /** The server refused the rates: read them again and say why. */
-  const showRateRefusal = (rateError: { code: string; data: unknown }, message: string) => {
-    void stored.refresh();
-    showAlert(tr('grn.review.ratesRefusedTitle'), rateRefusalText(rateError.code, rateError.data, message));
-    scrollToRates();
-  };
+
+  const save = useGrnSave({
+    form,
+    rates,
+    validate: validateFormData,
+    // The date, the number, the sender and the supervisor are on step 1.
+    showFieldRefusal: (_field, message) => showAlert(saveFailedTitle(), message, [{ text: tr('common.ok'), onPress: leaveToNumberStep }]),
+  });
+  const { isRetryingPhotos, lostChecking, sendUntilAnswered, reportSavedAfterLeaving, finishSave } = save;
+  // A create, an edit save or a photo retry is running: the form is locked. No field, photo or rate changes, and the
+  // header's X, the step pills, Previous, the Back key and every other way off this step do nothing until it ends
+  // (leaving would reset the form under the save).
+  const isSubmittingState = (isCreateMode ? save.isSubmitting : isSaving || editSaved) || isRetryingPhotos;
 
   // The X in the step header asks before it calls this, so there is no second question here.
   const handleCancel = () => {
     // During a save nothing leaves; while its lost answer is being checked the X does, after its warning.
     if (isSubmittingState && !lostChecking) return;
-    lostAbortRef.current?.abort();
+    save.abortLostCheck();
     resetFormState();
     // Always navigate to GRN list directly, not back one step
     router.replace('/grn');
@@ -520,93 +355,11 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
     }
   };
 
-  const validateFormData = async (): Promise<boolean> => {
-    // Same check as step Next (the stored number): an old GRN that passed Next must also save.
-    const validation = await checkGrnForm(3, { header, items }, { isCreateMode, numberPending: getFormNumberMode('grn') === 'pending' });
-
-    if (!validation.isValid) {
-      setLocalValidationErrors(validation.errors);
-      dispatch(setValidationErrors(validation.errors));
-
-      const errorMessages: string[] = [];
-      Object.entries(validation.errors).forEach(([field, message]) => {
-        if (field.startsWith('header.')) {
-          errorMessages.push(tr('grn.review.errorInDetails', { message }));
-        } else if (field.startsWith('items')) {
-          const match = field.match(/items\[(\d+)\]\.(.+)/);
-          if (match) {
-            const itemIndex = parseInt(match[1], 10) + 1;
-            errorMessages.push(tr('grn.review.errorInItem', { message, number: itemIndex }));
-          } else {
-            errorMessages.push(tr('grn.review.errorInItems', { message }));
-          }
-        } else {
-          errorMessages.push(`• ${message}`);
-        }
-      });
-
-      showAlert(tr('grn.form.checkDetailsTitle'), errorMessages.join('\n') || tr('grn.review.fixHighlighted'));
-      return false;
-    }
-
-    return true;
-  };
-
   const handleSubmit = async () => {
-    if ((isCreateMode && isSubmitting) || (!isCreateMode && (isSaving || editSaved))) return;
-    if (isCreateMode && createdRef.current) {
-      if (!photosNotUploaded) setShowSuccessDialog(true);
-      return;
-    }
-    // The 2-hour rule: old unsent work stops a new save; the form stays as it is (WH-301, Design 4.3).
-    if (refuseAtLimit({ formOpen: true })) return;
-    // Counted by the connection history when a gap is open (WH-177).
-    noteSavePressed();
-
-    // WH-180: an imported GRN is saved for its rates only. Its details, photos and items are not checked or sent
-    // as changes (the server accepts the save only when they equal what is stored); every rate check below stays.
-    if (!grnImported) {
-      const isValid = await validateFormData();
-      if (!isValid) return;
-    }
-
-    // Every line needs a rate before the GRN is saved (and the rates must be known).
-    if (canSetRates && !savesNoRates() && stored.status !== 'ready' && !ratesOffline) {
-      showAlert(tr('grn.review.ratesNotLoadedTitle'), tr('grn.review.ratesNotLoadedMessage'));
-      scrollToRates();
-      return;
-    }
-    // An invoiced GRN is not checked: its invoice keeps its own figures and the server skips the check too.
-    if (canSetRates && !savesNoRates() && !ratesOffline && !grnInvoiced && missingCount(pricedRows) > 0) {
-      showAlert(tr('grn.review.ratesMissingTitle'), tr('grn.review.ratesMissingMessage'));
-      scrollToRates();
-      return;
-    }
-
-    if (!grnImported) {
-      // Only the prepared copy of a photo is uploaded, never the camera or gallery file. A
-      // photo still being prepared holds the save; one that could not be prepared has to go.
-      const photoState = unpreparedGRNPhotos(header.gr_images || [], items.map((item) => ({ images: item.trl_images })));
-      if (photoState === 'preparing') {
-        showAlert(tr('grn.review.photosPreparingTitle'), tr('grn.review.photosPreparingMessage'));
-        return;
-      }
-      if (photoState === 'failed') {
-        showAlert(tr('grn.review.photoNotPreparedTitle'), tr('grn.review.photoNotPreparedMessage'));
-        return;
-      }
-
-      // A held GRN's photos are on the server with the held item, not in this form (A-6): the check cannot be made here.
-      if (heldId === null && (!header.gr_images || header.gr_images.length === 0)) {
-        showAlert(
-          tr('grn.review.photoRequiredTitle'),
-          isGrnNumberPending(header.gr_no)
-            ? tr('grn.review.photoRequiredMessagePending')
-            : tr('grn.review.photoRequiredMessage', { number: formatIdentifier(header.gr_no) })
-        );
-        return;
-      }
-    }
+    if ((isCreateMode && save.isSubmitting) || (!isCreateMode && (isSaving || editSaved))) return;
+    if (isCreateMode && save.showCreatedAgain()) return;
+    const ready = await save.checkBeforeSave({ form: grnImported, rates: savesNoRates, photoRequired: heldId !== null });
+    if (!ready) return;
 
     // An edit asks the server again which orders it changes, so the question names what is true now.
     // WH-456: a form opened from the phone copy asks without naming orders, as offline; the server checks at send.
@@ -618,462 +371,19 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       return;
     }
     // Show custom confirm dialog (dark mode compliant)
-    setShowConfirmDialog(true);
+    save.setShowConfirmDialog(true);
   };
 
   const handleConfirmSubmit = async () => {
-    setShowConfirmDialog(false);
-    // One save at a time. A second tap on Confirm before the dialog closes would save again,
-    // and every photo picked in the form would be uploaded twice.
-    if (saveInFlightRef.current || (isCreateMode ? createdRef.current : editSaved)) return;
-    saveInFlightRef.current = true;
-    // The form's session as Confirm is pressed: if it has changed when the save answers, the form was left (and
-    // maybe a new one started), and the answer must not touch the form, its photo files or this screen.
-    const formSession = currentGrnFormSession();
-    try {
-      if (isCreateMode) {
-        // A likely duplicate (backend migration 124) is a warning, never a block. The person answers it once the save has
-        // ended (the busy flags are down, the form is as it was): Cancel leaves the form on this step, Save anyway sends
-        // the same GRN again with the warning off. Nothing else can start a save meanwhile (`saveInFlightRef`).
-        let warnDuplicate = true;
-        // What the first attempt settled for this form: its number and its id. "Save anyway" is the same GRN, so it uses
-        // them; this render's `header` and `submissionNonce` are older than the first attempt (it may have fetched the
-        // number and made the id after this render).
-        let carried: { grNo: string; nonce: string } | undefined;
-        for (;;) {
-          const attempt = await performCreate(formSession, warnDuplicate, carried);
-          if (!attempt) break;
-          const choice = await askPossibleDuplicate(attempt.duplicate);
-          if (choice !== 'save' || currentGrnFormSession() !== formSession) break;
-          warnDuplicate = false;
-          carried = { grNo: attempt.grNo, nonce: attempt.nonce };
-        }
-      } else {
-        await performUpdate(formSession);
-      }
-    } finally {
-      saveInFlightRef.current = false;
-    }
-  };
-
-  /**
-   * The GRN is saved. Say what happened to its photos before the success dialog:
-   * photos that did not upload are listed with a retry, never passed over.
-   */
-  const finishSave = (savedGrnId: string | undefined, photos: GRNPhotoSaveReport | undefined) => {
-    void noteItemsWithoutRate(savedGrnId);
-    if (photos && photos.removalFailures > 0) {
-      showToast(photos.removalRefusal ?? tr('grn.review.photosNotRemoved', { count: photos.removalFailures }));
-    }
-    if (savedGrnId && photos && photos.failed.length > 0) {
-      const failed = photos.failed;
-      // With the offline feature the photos are kept on the phone and sent later; the success dialog says so (Design 4.9).
-      void keepFailedGrnPhotos(savedGrnId, failed).then(kept => {
-        if (kept === null) {
-          // Every photo that was still uploading went through meanwhile.
-          setShowSuccessDialog(true);
-          return;
-        }
-        if (kept > 0) {
-          setSuccessDialogData(current => (current ? { ...current, messageAddition: tr('offline.photosKept', { count: kept }) } : current));
-          setShowSuccessDialog(true);
-          return;
-        }
-        triggerWarning();
-        setPhotosNotUploaded({ grnId: savedGrnId, failed });
-      });
+    if (isCreateMode) {
+      await save.confirmCreate();
       return;
     }
-    setShowSuccessDialog(true);
-  };
-
-  /** Keeps photos that did not upload; waits briefly for one still uploading so it is not sent twice. 0 when not kept, null when none is left to keep. */
-  const keepFailedGrnPhotos = async (savedGrnId: string, failed: FailedGRNPhoto[]): Promise<number | null> => {
-    const settled = await Promise.all(
-      failed.map(async photo => {
-        if (!photo.inFlight) return photo;
-        const wait = new Promise<null>(resolve => setTimeout(() => resolve(null), 10_000));
-        const outcome = await Promise.race([photo.inFlight.catch(() => ({ success: false })), wait]);
-        return outcome?.success === true ? null : photo;
-      })
-    );
-    const left = settled.filter((photo): photo is FailedGRNPhoto => photo !== null);
-    if (left.length === 0) return null;
-    return keepFailedPhotos({
-      doc: 'grn',
-      recordId: savedGrnId,
-      number: header.gr_no || '',
-      customer: header.customer_name,
-      photos: left.map(photo => ({
-        file: photo.image.imageUrl,
-        role: photo.imageType,
-        ...(photo.itemId ? { lineRef: photo.itemId } : {}),
-      })),
-    });
-  };
-
-  /**
-   * Staff do not see or set rates (owner decision D11): a GRN with an item that has no rate yet is still saved. What
-   * they may read is the rate each lot is invoiced at (get_grn_item_rates), so the success dialog tells them which
-   * items have none. A failed or missing read says nothing; the save is not affected.
-   */
-  const noteItemsWithoutRate = async (savedGrnId: string | undefined) => {
-    // Said again after the save even when Review showed it: the success dialog is what staff keep in front of them.
-    if (canSetRates || grnInvoiced || !savedGrnId) return;
-    try {
-      const answer = await getGrnItemRates(savedGrnId);
-      const names = [...new Set((answer?.rates ?? []).filter((rate) => rate.source === null).map((rate) => rate.item_name))];
-      if (names.length === 0) return;
-      setSuccessDialogData((current) => (current ? { ...current, notices: [tr('grn.review.noRateYet', { items: names.join(', ') })] } : current));
-    } catch (rateError) {
-      log.warn('Could not read the rates of the saved GRN', loggableError(rateError));
+    if (editSaved) {
+      save.setShowConfirmDialog(false);
+      return;
     }
-  };
-
-  const handleRetryPhotos = async () => {
-    if (!photosNotUploaded || isRetryingPhotos) return;
-    const { grnId: savedGrnId, failed } = photosNotUploaded;
-    // The form's saving flag goes with the retry: the create route's Back key reads it, and leaving while the
-    // photos upload would drop the retry (it did leave step 3 before).
-    const formSession = currentGrnFormSession();
-    setPhotosNotUploaded(null);
-    setIsRetryingPhotos(true);
-    dispatch(setIsSaving(true));
-    try {
-      const outcome = await uploadGRNPhotos(savedGrnId, failed);
-      if (outcome.failed.length > 0) {
-        triggerWarning();
-        setPhotosNotUploaded({ grnId: savedGrnId, failed: outcome.failed });
-        return;
-      }
-      triggerSuccess();
-      showToast(tr('grn.review.photosUploaded'));
-      setShowSuccessDialog(true);
-    } finally {
-      setIsRetryingPhotos(false);
-      // A form that was left (or reset) already has its own saving flag.
-      if (currentGrnFormSession() === formSession) dispatch(setIsSaving(false));
-    }
-  };
-
-  const handleContinueWithoutPhotos = () => {
-    // The photos are given up, retry included: their files on the phone go (the
-    // registry keeps a file while an upload of it still runs, until it ends).
-    if (photosNotUploaded) {
-      const files = photosNotUploaded.failed.map((photo) => photo.image.imageUrl);
-      files.forEach(abandonLocalPhotoUpload);
-      void releaseLocalPhotos(files);
-    }
-    setPhotosNotUploaded(null);
-    setShowSuccessDialog(true);
-  };
-
-  /**
-   * A save finished after its form was left (the session changed since Confirm): the GRN is saved but the form,
-   * its photo files and this screen belong to someone else now, so only the person is told, in a dialog, that it
-   * is saved. Otherwise a person who believes the form was discarded enters the same GRN again.
-   */
-  const reportSavedAfterLeaving = (grNo: string | undefined, photos: GRNPhotoSaveReport | undefined) => {
-    markItemRatesStale();
-    const withPhotos = (photos?.failed.length ?? 0) > 0;
-    // The server's number is what is told, whatever the form's number mode was.
-    const pending = !grNo?.trim();
-    let key: TranslationKey;
-    if (withPhotos) key = pending ? 'grn.review.savedAfterLeavingPhotosPending' : 'grn.review.savedAfterLeavingPhotos';
-    else key = pending ? 'grn.review.savedAfterLeavingPending' : 'grn.review.savedAfterLeaving';
-    showAlert(tr('grn.review.savedAfterLeavingTitle'), tr(key, { number: formatIdentifier(grNo ?? '') }));
-  };
-
-  /**
-   * Sends a save and settles a lost answer before anything else happens (owner rule D22). When the save was sent and
-   * got no answer it may be applied, so the form stays locked (`lostChecking`: the strip, no edits, X only with its
-   * warning) and the server is asked about that request's code once the phone is online and 10 s have passed since it
-   * was sent. Found: `send` is called with the stored answer, which is handled like the answer that was lost. Not
-   * found: the identical request is sent once more, byte for byte (`send` is given the lost attempt: its body and its
-   * code), and its answer is handled the same way.
-   *
-   * Once an answer is lost the attempt is settled only by the server's answer to it: a resend that fails without one
-   * (57014 while it waits behind the original, a failure before sending, a changed session, a gateway error) comes
-   * back as a lost answer again (the service sets it), and the form stays locked and goes back to the check. A resend
-   * refused for the number (`numberTaken` with a lost answer) means the first send may have saved it: it goes back to
-   * the check too, and when the check finds nothing and the resend is refused for the number again the result says
-   * `numberMaybeSaved`: no next number is offered. A 57014 on the FIRST send is an answer, not a lost one: nothing was
-   * saved.
-   *
-   * @returns the answer to handle, or null when the form was left while the check ran (the X's warning said so).
-   */
-  const sendUntilAnswered = async <R extends { lostAnswer?: GRNLostAnswer; numberTaken?: { number: string } }>(
-    send: (resend?: GRNLostAnswer, storedAnswer?: unknown) => Promise<R>,
-    formLeft: () => boolean
-  ): Promise<(R & { numberMaybeSaved?: boolean }) | null> => {
-    try {
-      let result = await send();
-      let takenOnResend = false;
-      while (result.lostAnswer) {
-        // The person left: this screen gives the unfinished-save note up (the start-up check may settle it).
-        if (formLeft()) {
-          releaseUnfinishedSave(result.lostAnswer.key);
-          return null;
-        }
-        if (result.numberTaken) {
-          // The second refusal for the number after a check that found nothing: the person looks in the list. They are
-          // told to check it, so nothing is left in doubt for the start-up check.
-          if (takenOnResend) {
-            await forgetUnfinishedSave(result.lostAnswer.key);
-            return { ...result, lostAnswer: undefined, numberMaybeSaved: true };
-          }
-          takenOnResend = true;
-        }
-        const lost = result.lostAnswer;
-        const controller = new AbortController();
-        lostAbortRef.current = controller;
-        setLostChecking(true);
-        let check: { found: boolean; response?: unknown };
-        try {
-          check = await checkSubmission(lost.key, lost.sentAt, controller.signal);
-        } catch (checkError) {
-          // Aborted: the person left through the X. Anything else is not expected (the check retries by itself).
-          if (!controller.signal.aborted) throw checkError;
-          releaseUnfinishedSave(lost.key);
-          return null;
-        } finally {
-          lostAbortRef.current = null;
-        }
-        if (controller.signal.aborted || formLeft()) {
-          releaseUnfinishedSave(lost.key);
-          return null;
-        }
-        // The server has the stored answer of the lost request: it is the answer, and nothing is left in doubt for the
-        // next start of the app (a request that is sent again settles its own note in createGRN).
-        if (check.found) await forgetUnfinishedSave(lost.key);
-        result = check.found ? await send(undefined, check.response ?? undefined) : await send(lost);
-      }
-      return result;
-    } finally {
-      setLostChecking(false);
-    }
-  };
-
-  /** Back to step 1, where the number is (the create form's stack is step 1, 2, 3). */
-  const leaveToNumberStep = () => {
-    dispatch(setCurrentStep(1));
-    router.back();
-    requestAnimationFrame(() => {
-      router.back();
-    });
-  };
-
-  /**
-   * Another GRN holds the form's number (it was free when the form got it): the person is told and taken to the step
-   * with the number. A number the form offered is replaced by the next free one (like the dispatch and invoice forms);
-   * a number the person typed is not changed behind their back, step 1 refuses it until they do.
-   */
-  const handleNumberTakenAtCreate = async (takenNumber: string, formLeft: () => boolean) => {
-    triggerError();
-    const okButtons = [{ text: tr('common.ok'), onPress: leaveToNumberStep }];
-    if (!grNoTyped) {
-      let next: string | null = null;
-      try {
-        next = await getNextGRNNumber(header.date);
-      } catch (numberError) {
-        log.error('Could not get the next GRN number', loggableError(numberError));
-      }
-      if (formLeft()) return;
-      if (next && next !== takenNumber) {
-        dispatch(updateHeader({ gr_no: next }));
-        showAlert(
-          saveFailedTitle(),
-          tr('grn.review.numberUsedNext', { number: formatIdentifier(takenNumber), next: formatIdentifier(next) }),
-          okButtons
-        );
-        return;
-      }
-    }
-    const message = tr('grn.form.numberTaken', { number: formatIdentifier(takenNumber) });
-    dispatch(setTakenNumberError(message));
-    showAlert(saveFailedTitle(), message, okButtons);
-  };
-
-  /**
-   * The create was refused for its number again after a lost answer and a check that found nothing: the first send may
-   * have saved it. The form stays locked behind this one dialog, whose only button leaves the form for the list; no
-   * next number is offered and nothing can be sent again from here.
-   */
-  const showNumberMaybeSaved = (number: string) => {
-    showAlert(
-      saveFailedTitle(),
-      tr('grn.form.numberMaybeSaved', { number: formatIdentifier(number) }),
-      [
-        {
-          text: tr('common.close'),
-          onPress: () => {
-            resetFormState();
-            router.replace('/grn');
-          },
-        },
-      ],
-      { cancelable: false }
-    );
-  };
-
-  /**
-   * @param carried the number and the form id an earlier attempt of this same create settled ("Save anyway" repeats the GRN).
-   * @returns the earlier GRN this one looks like, when the server warned about it (nothing was saved), with the number and
-   * the form id this attempt used.
-   */
-  const performCreate = async (
-    formSession: number,
-    warnDuplicate = true,
-    carried?: { grNo: string; nonce: string }
-  ): Promise<{ duplicate: PossibleDuplicate; grNo: string; nonce: string } | undefined> => {
-    const formLeft = () => currentGrnFormSession() !== formSession;
-    // Set when the form must stay locked after this call (see showNumberMaybeSaved).
-    let keepLocked = false;
-    let possibleDuplicate: { duplicate: PossibleDuplicate; grNo: string; nonce: string } | undefined;
-    setIsSubmitting(true);
-    dispatch(setIsSaving(true));
-    try {
-      // The number is fetched once and kept in the form before the first send: a second press, or a retry after an
-      // answer that never came, then sends the same body and gets the same idempotency key. (createGRN does not
-      // ask for a number: a new one per press would save the GRN twice.)
-      let grNo = carried?.grNo ?? header.gr_no;
-      if (!grNo && getFormNumberMode('grn') !== 'pending') {
-        try {
-          grNo = await getNextGRNNumber(header.date);
-        } catch (numberError) {
-          if (formLeft()) return;
-          triggerError();
-          log.error('Could not get the GRN number', loggableError(numberError));
-          showAlert(tr('errors.grn.form.numberFailedTitle'), connectionHint());
-          return;
-        }
-        if (formLeft()) return;
-        // The facility's rule offers no number (free text, a full series): the person types one on step 1.
-        if (!grNo) {
-          triggerError();
-          showAlert(saveFailedTitle(), tr('numbering.typeGrnNumber'), [{ text: tr('common.ok'), onPress: leaveToNumberStep }]);
-          return;
-        }
-        dispatch(updateHeader({ gr_no: grNo }));
-        dispatch(setGrNoTyped(false));
-      }
-
-      // The form's session id, made by the first Create and kept for every retry of this form (it is part of the
-      // request code; a reset after a save clears it).
-      let nonce = carried?.nonce ?? submissionNonce;
-      if (!nonce) {
-        nonce = newSubmissionNonce();
-        dispatch(setSubmissionNonce(nonce));
-      }
-
-      // Built once: a send after a lost answer is the identical request, the same body under the same request code.
-      const request = {
-        header: { ...header, gr_no: grNo },
-        items: items.map((item) => ({
-          item_table_id: item.item_table_id,
-          item_name: item.item_name,
-          packaging: item.packaging,
-          qty: item.qty,
-          weight: item.weight,
-          rack: item.rack,
-          package_mark: item.package_mark,
-          trl_images: item.trl_images || [],
-        })),
-        rates: ratesToSave(),
-        nonce,
-        warnDuplicate,
-      };
-
-      // On the queue (offline, an older entry unsent, or no rates on the phone): the same Save, kept on the phone (WH-161).
-      const queued = await runQueuedGrnSave(request, { ratesNotOnPhone: ratesOffline, numberTyped: grNoTyped }, createGRN);
-      if (formLeft()) return;
-      if (queued.kind === 'alert') {
-        void triggerError();
-        showAlert(saveFailedTitle(), queued.message, [{ text: tr('common.ok'), onPress: leaveToNumberStep }]);
-        return;
-      }
-      if (queued.kind === 'saved') {
-        createdRef.current = true;
-        void triggerSuccess();
-        resetFormState();
-        setOfflineSaved({ localId: queued.localId, customer: header.customer_name || tr('common.unknown'), number: queued.number, afterEarlierEntries: queued.afterEarlierEntries });
-        return;
-      }
-
-      const result = await sendUntilAnswered(
-        (resend, storedAnswer) =>
-          queued.kind === 'result' ? Promise.resolve(queued.result) : createGRN({
-            ...request,
-            ...(storedAnswer === undefined ? {} : { storedAnswer }),
-            ...(resend ? { resend } : {}),
-          }),
-        formLeft
-      );
-      // The form was left while the answer was being checked: nothing more to do here.
-      if (!result) return;
-
-      if (formLeft()) {
-        if (result.success && result.data) reportSavedAfterLeaving(result.data.gr_no, result.data.photos);
-        return;
-      }
-
-      if (result.success && result.data) {
-        createdRef.current = true;
-        // The rates saved with the GRN change which items have a rate: the Items list reads them again.
-        markItemRatesStale();
-        triggerSuccess();
-        resetFormState();
-        const grNo = result.data.gr_no;
-        setDocumentNumber(grNo);
-        setSuccessDialogData({
-          documentNo: grNo,
-          customerName: header.customer_name || tr('common.unknown'),
-          date: formatReviewDate(header.date),
-          itemCount: items.length,
-          totalQuantity: totalQty,
-        });
-        finishSave(result.data.id, result.data.photos);
-      } else if (result.duplicate) {
-        // Nothing was saved: the person is asked once this call has ended (see handleConfirmSubmit).
-        triggerWarning();
-        possibleDuplicate = { duplicate: result.duplicate, grNo, nonce };
-      } else if (result.numberMaybeSaved) {
-        triggerError();
-        keepLocked = true;
-        showNumberMaybeSaved(result.numberTaken?.number ?? header.gr_no);
-      } else if (result.numberTaken) {
-        await handleNumberTakenAtCreate(result.numberTaken.number, formLeft);
-      } else if (result.refusal && CREATE_STEP_REFUSALS.has(result.refusal.reason)) {
-        // The date or the number is refused (migration 130): said in the app's words, and the person is taken to step 1.
-        triggerError();
-        const message = refusalText(result.refusal);
-        if (message) {
-          showAlert(saveFailedTitle(), message, [{ text: tr('common.ok'), onPress: leaveToNumberStep }]);
-        }
-      } else if (isNumberFormatRefusal(result.refusal)) {
-        // The number does not follow the facility's numbering (migration 127): step 1 refuses it until it is changed.
-        triggerError();
-        const message = numberFormatText(result.refusal);
-        dispatch(setTakenNumberError(message));
-        showAlert(saveFailedTitle(), message, [{ text: tr('common.ok'), onPress: leaveToNumberStep }]);
-      } else {
-        triggerError();
-        if (result.rateError) showRateRefusal(result.rateError, result.error);
-        else showAlert(saveFailedTitle(), serverText(result.error, connectionHint(), { write: true, form: true }));
-      }
-    } catch (error) {
-      if (formLeft()) return;
-      triggerError();
-      log.error('Submission error', loggableError(error));
-      showAlert(saveFailedTitle(), connectionHint());
-    } finally {
-      if (!keepLocked) {
-        setIsSubmitting(false);
-        // A form that was left (or reset by this very save) already has its own saving flag.
-        if (!formLeft()) dispatch(setIsSaving(false));
-      }
-    }
-    return possibleDuplicate;
+    await save.saveOnce(performUpdate);
   };
 
   /**
@@ -1286,6 +596,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       }
       const reachable = !isCopyOffline();
       if (loadedFrom === 'copy' && reachable) {
+        // The unfinished form holds this change until the answer: an app closed meanwhile loses nothing of it (WH-714).
+        await flushFormDraft();
         const saved = await saveGrnEditAndWait(editedGrnId, edit.body, edit.photos, edit.meta);
         if (formLeft()) return;
         if (saved.outcome === 'refused') {
@@ -1405,6 +717,7 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
             items: items.map((item) => ({
               item_table_id: item.item_table_id,
               item_name: item.item_name,
+              track_weight: item.track_weight,
               packaging: item.packaging,
               qty: item.qty,
               weight: item.weight,
@@ -1414,7 +727,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
             })),
             rates: ratesToSave(),
           },
-          { ratesNotOnPhone: ratesOffline, lineIds: items.map((item) => item.grn_trl_id) }
+          // A rate changed before the connection went is the person's: only a form that left the rates alone keeps the saved ones.
+          { ratesNotOnPhone: ratesOffline && !ratesChanged, lineIds: items.map((item) => item.grn_trl_id) }
         );
         if (formLeft()) return;
         if (outcome === 'replaced') {
@@ -1477,8 +791,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
         }
 
         const grNo = header.gr_no || '';
-        setDocumentNumber(grNo);
-        setSuccessDialogData({
+        save.setDocumentNumber(grNo);
+        save.setSuccessDialogData({
           documentNo: grNo,
           customerName: header.customer_name || tr('common.unknown'),
           date: formatReviewDate(header.date),
@@ -1522,59 +836,6 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
       // A form that was left already has its own saving flag: this save must not clear the next form's.
       if (!formLeft()) dispatch(setIsSaving(false));
     }
-  };
-
-  const handleSharePDF = async () => {
-    if (!documentNumber) return;
-    setIsShareLoading(true);
-    try {
-      const pdfResult = await generateGRNPDF(documentNumber);
-      if (!pdfResult.success || !pdfResult.pdfUrl) {
-        showToast(pdfResult.refusal ? pdfRefusalSentence(pdfResult.refusal) : tr('grn.review.pdfCreateFailed'));
-        return;
-      }
-
-      const shareResult = await downloadAndSharePDF(pdfResult.pdfUrl, `GRN_${invoiceFileName(documentNumber)}.pdf`);
-      if (!shareResult.success) {
-        showToast(tr('grn.review.pdfShareFailed'));
-      }
-    } catch (error) {
-      log.error('Share PDF error', loggableError(error));
-      showToast(tr('grn.review.pdfShareFailed'));
-    } finally {
-      setIsShareLoading(false);
-    }
-  };
-
-  const handleCreateAnother = async () => {
-    setShowSuccessDialog(false);
-    // The list this leaves onto must show the GRN just saved (WH-299): wait, bounded, for the sync that brings it in.
-    await waitForSyncAfterWrite();
-    if (isCreateMode) {
-      resetFormState();
-      router.replace('/grn-form/step1');
-    } else {
-      resetFormState();
-      router.replace('/grn');
-    }
-  };
-
-  const handleViewList = async () => {
-    setShowSuccessDialog(false);
-    // The list shows the GRN just saved (WH-299): wait, bounded, for the sync that brings it in.
-    await waitForSyncAfterWrite();
-    if (!isCreateMode) {
-      resetFormState();
-    }
-    router.replace('/grn');
-  };
-
-  const handlePrint = () => {
-    if (!documentNumber && header.gr_no) {
-      setDocumentNumber(header.gr_no);
-    }
-    setShowSuccessDialog(false);
-    setShowPrintDialog(true);
   };
 
   // Photos are never uploaded when they are picked, in create or in edit mode: they stay on
@@ -1663,6 +924,8 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {/* The quick changes that could not be put into the opened draft (Design 14): seen before anyone saves. */}
+          <NotAppliedStrip draftId={openedDraftId} style={styles.notAppliedStrip} testID="grn-review-not-applied" />
           <ReviewCard onLayout={(e) => { cardY.current = e.nativeEvent.layout.y; }} testID="grn-review-table">
           {/* GRN details */}
           <ReviewSection
@@ -1854,11 +1117,11 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
                   oneTime={rateCtx.priceType === 'one_time'}
                   day={rateCtx.day}
                   invoiced={grnInvoiced}
-                  onChange={(row) => { if (!isSubmittingState) setSheetRow(row); }}
-                  onAdd={(row) => { if (!isSubmittingState) setSheetRow(row); }}
-                  onUndo={undoRateEntry}
+                  onChange={(row) => { if (!isSubmittingState) rates.setSheetRow(row); }}
+                  onAdd={(row) => { if (!isSubmittingState) rates.setSheetRow(row); }}
+                  onUndo={(row) => { if (!isSubmittingState) rates.undoRateEntry(row); }}
                   canRestore={row => removedFor(removedRates, row).length > 0}
-                  onRestore={restoreRateEntry}
+                  onRestore={(row) => { if (!isSubmittingState) rates.restoreRateEntry(row); }}
                   onRetry={() => { void stored.refresh(); }}
                 />
                 )}
@@ -1904,114 +1167,23 @@ export function GrnReviewStep({ mode }: GrnReviewStepProps) {
 
       {canSetRates ? (
         <GrnRateSheet
-          visible={sheetRow !== null}
-          onClose={() => setSheetRow(null)}
-          row={sheetRow}
-          input={preloadInput}
+          visible={rates.sheetRow !== null}
+          onClose={() => rates.setSheetRow(null)}
+          row={rates.sheetRow}
+          input={rates.preloadInput}
           customerName={header.customer_name || tr('common.unknown')}
           priceTypeText={rateCtx.priceType === 'one_time' ? tr('grn.header.oneTime') : tr('grn.header.monthly')}
           grnNumber={header.gr_no || undefined}
-          onSave={saveRateEntry}
+          onSave={(entry) => { if (!isSubmittingState) rates.saveRateEntry(entry); }}
         />
       ) : null}
 
-      {/* Confirm Submit Dialog */}
-      <ConfirmDialog
-        visible={showConfirmDialog}
-        title={tr(
-          isCreateMode ? (isGrnNumberPending(header.gr_no) ? 'grn.review.confirmCreateTitlePending' : 'grn.review.confirmCreateTitle') : 'grn.review.confirmSaveTitle',
-          { number: formatIdentifier(header.gr_no) }
-        )}
-        message={withOrderEffects(
-          tr(isCreateMode ? 'grn.review.confirmCreateMessage' : 'grn.review.confirmSaveMessage', { count: totalItems }),
-          isCreateMode ? null : orderEffects
-        )}
+      <GrnSaveDialogs
+        save={save}
+        form={form}
         confirmText={ctaLabel}
-        cancelText={tr('common.cancel')}
-        onConfirm={handleConfirmSubmit}
-        onCancel={() => setShowConfirmDialog(false)}
-        variant="default"
-        icon={isCreateMode ? 'check-circle' : 'pencil-outline'}
-      />
-
-      {/* Photos of the saved GRN that did not upload */}
-      <ConfirmDialog
-        visible={photosNotUploaded !== null}
-        title={tr('grn.review.photosNotUploadedTitle')}
-        message={photosNotUploaded ? photosNotUploadedMessage(documentNumber, photosNotUploaded.failed) : ''}
-        confirmText={tr('grn.review.retryPhotos')}
-        cancelText={tr('grn.review.continueWithoutPhotos')}
-        onConfirm={handleRetryPhotos}
-        onCancel={handleContinueWithoutPhotos}
-        variant="warning"
-        icon="image-off-outline"
-        dismissible={false}
-      />
-
-      <OfflineSavedDialog
-        isVisible={offlineSaved !== null}
-        document="grn"
-        customer={offlineSaved?.customer ?? ''}
-        number={offlineSaved?.number}
-        afterEarlierEntries={offlineSaved?.afterEarlierEntries ?? false}
-        onView={() => {
-          const localId = offlineSaved?.localId;
-          setOfflineSaved(null);
-          void router.replace(localId ? `/grn-details/${localId}` : '/grn');
-        }}
-        onCreateAnother={() => {
-          setOfflineSaved(null);
-          void router.replace('/grn-form/step1');
-        }}
-      />
-
-      <DocumentSuccessDialog
-        isVisible={showSuccessDialog}
-        entity="grn"
-        documentData={successDialogData}
-        onCreateAnother={() => void handleCreateAnother()}
-        onViewList={() => void handleViewList()}
-        onPrint={handlePrint}
-        onSharePDF={handleSharePDF}
-        isShareLoading={isShareLoading}
-        isEditMode={!isCreateMode}
-      />
-
-      <PrintRangeDialog
-        visible={showPrintDialog}
-        onDismiss={() => {
-          setShowPrintDialog(false);
-          if (!isCreateMode) {
-            // The form is reset only when the screen is left, so no empty form shows during the wait (WH-394).
-            void waitForSyncAfterWrite().then(() => {
-              resetFormState();
-              router.replace('/grn');
-            });
-          } else {
-            // Back to the choices of the created GRN, not to a form that could be sent again.
-            setShowSuccessDialog(true);
-          }
-        }}
-        onConfirm={async (start, end) => {
-          const result = await printGRNRange(start, end);
-          if (result.success) {
-            showToast(tr('grn.review.printSent'));
-          } else {
-            // A dialog, not the toast: the screen is left (edit) or covered by the success
-            // dialog (create) at once, and a failure is something the person must act on.
-            // The unconfirmed one must not invite a reprint.
-            showAlert(
-              tr(result.unconfirmed ? 'grn.review.printUnconfirmedTitle' : 'grn.review.printFailedTitle'),
-              tr(result.unconfirmed ? 'grn.review.printUnconfirmed' : 'grn.review.printFailed')
-            );
-          }
-          // Leaving the step is the dialog's onDismiss above, which the dialog calls after this.
-          setShowPrintDialog(false);
-        }}
-        title={tr('grn.details.printTitle')}
-        defaultNumber={documentNumber || header.gr_no || ''}
-        entity="grn"
-        placeholder={tr('grn.form.forExample', { example: 'Z0797' })}
+        editMessage={isCreateMode ? undefined : withOrderEffects(tr('grn.review.confirmSaveMessage', { count: totalItems }), orderEffects)}
+        onConfirm={() => void handleConfirmSubmit()}
       />
 
       {/* Full-screen image preview */}
@@ -2129,6 +1301,7 @@ const makeStyles = (t: ThemeTokens) => ({
   contentWrapper: { flex: 1 },
   scrollView: { flex: 1 },
   scrollContent: { padding: space.lg, paddingBottom: space.xxl },
+  notAppliedStrip: { marginBottom: space.md },
 
   photosBody: { padding: space.sm },
 

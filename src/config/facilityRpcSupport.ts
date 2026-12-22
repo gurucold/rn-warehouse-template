@@ -9,7 +9,18 @@
  */
 import { getActiveOperatorServer } from './operatorServer';
 
-export type SupportedRpc = 'sensorHourly' | 'userSessions' | 'ownSessions' | 'sync';
+export type SupportedRpc =
+  | 'sensorHourly'
+  | 'userSessions'
+  | 'ownSessions'
+  | 'sync'
+  // Backend migration 320 (WH-766): a customer account's dispatches by page, its invoices without their lines, and the
+  // dispatches of a whole GRN in one answer.
+  | 'ownDispatchList'
+  | 'invoicesWithoutLines'
+  | 'grnDispatches'
+  // Backend migration 321 (WH-765): an item search that keeps its limit and says how many there are.
+  | 'itemSearchLimit';
 
 const byServer = new Map<string, Map<SupportedRpc, boolean>>();
 const listeners = new Set<() => void>();

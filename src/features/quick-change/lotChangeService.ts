@@ -4,14 +4,17 @@
  * value put back to what the server holds is dropped before anything was sent (Product PQ6). The queue sends the item at
  * once when the server is reachable (`enqueue` asks the engine).
  */
+import * as Crypto from 'expo-crypto';
 import { t, formatIdentifier } from '@/i18n';
 import { normalizeDigits } from '@/i18n/language';
 import { changedLotFields, isLotChangeBody, LOT_FIELD_LABELS, LOT_FIELDS, type FieldChange, type LotChangeBody, type LotField } from '@/features/unsent/lotChangeKind';
+import { openSaveWait, SAVE_WAIT_SAFETY_MS } from '@/features/unsent/saveWait';
 import { sendNow } from '@/features/unsent/sendEngine';
 import { deleteItem, deleteUntriedItem, enqueue, mergeInto, reviveItem } from '@/features/unsent/unsentQueue';
 import { itemById, itemsOfScope, type ItemRow } from '@/features/unsent/unsentRows';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
+import { QUICK_CHANGE_WAIT_MS } from './quickChangeOutcome';
 
 const logger = createLogger('[lot-change]');
 
@@ -96,11 +99,37 @@ export async function undoRefusedSave(saved: Pick<SaveLotChangeResult, 'id' | 'm
   await deleteItem(saved.id);
 }
 
+// Changes are stored one at a time: two at the same moment would both read what waits and the second would drop the first (WH-783).
+let chain: Promise<unknown> = Promise.resolve();
+
 /**
  * Saves or merges the change. `from` of a field is the `to` of the person's latest earlier unsent item of either kind for
  * that lot and field, else the confirmed value (C303 section 4 rule 2). Throws when the file cannot be written.
+ *
+ * `sheetWaits`: the open sheet waits for the answer, so its wait is open before the change can be sent: a refusal that comes at once
+ * is then the sheet's, and the change is not handed over behind it (WH-725). The sheet ends the wait (`closeSaveWait`).
  */
-export async function saveLotChange(input: SaveLotChangeInput): Promise<SaveLotChangeResult> {
+export async function saveLotChange(input: SaveLotChangeInput, sheetWaits = false): Promise<SaveLotChangeResult> {
+  let endWait = (): void => undefined;
+  try {
+    const run = chain.then(() =>
+      storeLotChange(input, id => {
+        endWait();
+        if (sheetWaits) endWait = openSaveWait(id, QUICK_CHANGE_WAIT_MS + SAVE_WAIT_SAFETY_MS);
+      })
+    );
+    chain = run.catch(() => undefined);
+    const saved = await run;
+    if (saved.dropped) endWait();
+    return saved;
+  } catch (error) {
+    endWait();
+    throw error;
+  }
+}
+
+/** `aboutToStore` is told an item's id just before the change is stored in it; the last one told is the one that holds it. */
+async function storeLotChange(input: SaveLotChangeInput, aboutToStore: (id: string) => void): Promise<SaveLotChangeResult> {
   const scope = await getSessionCacheScope();
   if (!scope) throw new Error('No session: nothing can be saved');
   const copy: LotValues = { rack: normaliseLotValue(input.copy.rack), package_mark: normaliseLotValue(input.copy.package_mark) };
@@ -144,6 +173,7 @@ export async function saveLotChange(input: SaveLotChangeInput): Promise<SaveLotC
       // The check and the delete are one transaction; false means sending has begun, so the undo is a new change below (WH-387).
       if (await deleteUntriedItem(own.id)) return { id: own.id, requestKey: own.request_key, merged: true, dropped: true };
     } else {
+      aboutToStore(own.id);
       const merged = await mergeInto(
         own.id,
         body => {
@@ -171,13 +201,18 @@ export async function saveLotChange(input: SaveLotChangeInput): Promise<SaveLotC
   const body: LotChangeBody = { lotId: input.lotId, grnId: input.grnId, recordedAt, changes };
   const fields = changedLotFields(body);
   if (fields.length === 0) return { id: '', requestKey: '', merged: false, dropped: true };
-  const saved = await enqueue({
-    kind: 'lotChange',
-    body,
-    ...(own ? { dependsOn: own.id } : {}),
-    targetRef: { grnId: input.grnId, lotIds: [input.lotId], number: input.grnNumber },
-    ...(input.customer ? { customer: input.customer } : {}),
-    what: whatOf(input.grnNumber, fields),
-  });
+  const id = Crypto.randomUUID();
+  aboutToStore(id);
+  const saved = await enqueue(
+    {
+      kind: 'lotChange',
+      body,
+      ...(own ? { dependsOn: own.id } : {}),
+      targetRef: { grnId: input.grnId, lotIds: [input.lotId], number: input.grnNumber },
+      ...(input.customer ? { customer: input.customer } : {}),
+      what: whatOf(input.grnNumber, fields),
+    },
+    { id }
+  );
   return { id: saved.id, requestKey: saved.requestKey, merged: false };
 }

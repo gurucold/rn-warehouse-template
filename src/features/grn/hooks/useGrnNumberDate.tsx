@@ -19,7 +19,7 @@ import { useUnsentGrnEditState } from '@/features/unsent/editUnsentGrn';
 import type { UseGRNFormReturn } from '@/hooks/useGRNForm';
 import { formatIdentifier, normalizeDigits, t as tr } from '@/i18n';
 import { useAppSelector } from '@/store/hooks';
-import { selectGRNFirstDispatchDate, selectGRNInvoice, selectGRNLoadedDate } from '@/store/slices/grnFormSlice';
+import { selectGRNFirstDispatchDate, selectGRNInvoice, selectGRNLoadedDate, selectGRNScan } from '@/store/slices/grnFormSlice';
 import { documentNumberState } from '@/utils/documentNumberCheck';
 import { showAlert } from '@/utils/alert';
 import { toCalendarDay, toLocalISODate } from '@/utils/formatters';
@@ -75,7 +75,11 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   // A held GRN being corrected (WH-304) is edited like an unsent one: no GRN of this id is on the server.
   const editingUnsent = !isCreateMode && (unsentEditState !== 'not-new' || heldIdOfRoute(typeof id === 'string' ? id : null) !== null);
   const numberPending = (isCreateMode || editingUnsent) && numberMode === 'pending';
-  const canEditNumber = (isCreateMode || (editingUnsent && numberMode === 'typed')) && !numberPending;
+  // No GRN rule on the phone (WH-693, Design 8 Q12): "No number yet", not pressable; step 1 says why in its strip.
+  // Not on a photographed page (WH-706): its number is on the paper and needs no rule.
+  const scanned = useAppSelector(selectGRNScan) !== null;
+  const numberNone = isCreateMode && !scanned && numberMode === 'noSettings';
+  const canEditNumber = (isCreateMode || (editingUnsent && numberMode === 'typed')) && !numberPending && !numberNone;
   const modeHelp = useNumberModeHelp('grn');
 
   // Edit only (get_grn_edit_state): the date of a GRN that is on an invoice is locked (D23), and a GRN is not dated after
@@ -150,7 +154,7 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
         let taken: string | null = null;
         if (getFormNumberMode('grn') !== 'online') {
           // No connection, or older entries still unsent: the phone's copy answers.
-          if (await typedNumberUsed('grn', number)) taken = tr('grn.form.numberTaken', { number: formatIdentifier(number) });
+          if (await typedNumberUsed('grn', number, isCreateMode ? null : (id ?? null))) taken = tr('grn.form.numberTaken', { number: formatIdentifier(number) });
         } else {
           const result = await checkGrnExists(number);
           const state = documentNumberState({ exists: result.exists, id: result.grnId, error: result.error }, isCreateMode ? null : (id ?? null));
@@ -189,6 +193,8 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   let numberPart: Pick<StepHeaderIdLineProps, 'numberText' | 'onNumberPress' | 'numberLabel' | 'numberLoadingLabel' | 'numberLocked' | 'numberHint'>;
   if (numberPending) {
     numberPart = { numberText: tr('offline.offlineNew.numberPending') };
+  } else if (numberNone) {
+    numberPart = { numberText: tr('offline.offlineNew.numberNone') };
   } else if (isCreateMode && isGeneratingNumber) {
     numberPart = { numberLoadingLabel: tr('grn.header.gettingNumber') };
   } else if (!number) {
@@ -212,6 +218,8 @@ export function useGrnNumberDate({ form, id, autoOpen = false }: GrnNumberDateOp
   return {
     numberDialogOpen,
     dateLocked,
+    /** True while the phone holds no GRN rule and the queue would be used: step 1 shows its strip and does not go on. */
+    numberNone,
     /** Opens the date picker (not for a locked date). */
     openDatePicker: () => {
       if (!dateLocked) setShowDatePicker(true);

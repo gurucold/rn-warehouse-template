@@ -84,11 +84,13 @@ const SNACKBAR_DURATION_MS = 4000;
 
 
 /**
- * Cancel works only for a job that is printing and has the CUPS job id the submission returned
- * (backend cancelDecision: a queued row never has one, so Cancel would always answer "can't be cancelled").
+ * Cancel works only for a job that has the CUPS job id the submission returned (a queued row never has one, so Cancel
+ * would always answer "can't be cancelled") and that the print service may still hold: one that is printing, and one the
+ * printer did not confirm ('unknown': the printer is off or has no paper, and the job would print later, WH-754).
+ * The server decides (backend cancelDecision); one that cannot cancel an 'unknown' job refuses, and the app says so.
  */
 const canCancel = (job: PrintJob): boolean =>
-  job.status === 'printing' && typeof job.cups_job_id === 'number' && Number.isInteger(job.cups_job_id) && job.cups_job_id > 0;
+  (job.status === 'printing' || job.status === 'unknown') && typeof job.cups_job_id === 'number' && Number.isInteger(job.cups_job_id) && job.cups_job_id > 0;
 
 /** An 'unknown' job (the printer did not confirm it) stays In progress this long after its last change, then moves to history. */
 const UNCONFIRMED_IN_PROGRESS_MS = 5 * 60 * 1000;
@@ -572,7 +574,8 @@ const PrintJobsBottomSheet: React.ForwardRefRenderFunction<
           <View style={styles.jobFooter}>
             <Text style={styles.timestampText}>{formatRelativeTime(job.created_at)}</Text>
 
-            {canCancel(job) && activeTab === 'inProgress' && (
+            {/* An unconfirmed job moves to Finished after five minutes; the print service may hold it for much longer. */}
+            {canCancel(job) && (activeTab === 'inProgress' || job.status === 'unknown') && (
               <Pressable
                 onPress={() => handleCancelJob(job.id)}
                 style={({ pressed }) => [

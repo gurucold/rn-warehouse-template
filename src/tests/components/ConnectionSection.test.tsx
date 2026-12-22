@@ -3,15 +3,16 @@
  * kept, "Check now" in each of its outcomes, and the last check.
  */
 import React from 'react';
-import { Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setLanguage } from '@/i18n';
 import { ConnectionSection, LAN_ADDRESS_EXAMPLE, checkPresentation } from '@/features/connection/ConnectionSection';
-import { clearOperatorServer, getActiveOperatorServer, saveOperatorServer } from '@/config/operatorServer';
+import { clearOperatorServer, getActiveOperatorServer, recordFoundLanAddress, saveOperatorServer } from '@/config/operatorServer';
 import { noteNetworkState, resetLanTransport, transportFetch } from '@/config/lanTransport';
 import { HOME_WIFI, WIFI_UNKNOWN_SUBNET, onWarehouseWifi } from '@/tests/helpers/lanNetwork';
-import { checkLanNow } from '@/config/lanCheck';
+import { checkLanNow, startDailyLanCheck } from '@/config/lanCheck';
+import { searchLanNow } from '@/config/lanSearch';
 import { installLanKey, removeLanKey, signingLan } from '@/tests/helpers/lanSigning';
 
 jest.mock('@/store/hooks', () => ({
@@ -20,12 +21,24 @@ jest.mock('@/store/hooks', () => ({
 }));
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: {
+    fetch: jest.fn(async () => ({ type: 'wifi', isConnected: true, isInternetReachable: false, details: null })),
+  },
+}));
 
 const PUBLIC = 'https://north-cold.example.test';
 const LAN = 'http://192.168.1.20:8080';
 const facility = { origin: PUBLIC, instanceId: 'instance-north', displayName: 'North', companyName: 'North Cold Store' };
 const originalFetch = global.fetch;
 const originalPlatform = Platform.OS;
+const IPHONE_SENTENCE =
+  'If the address and Wi-Fi are right, this iPhone may be blocking the app. Open its settings and turn on Local Network.';
+const ANDROID_SENTENCE = 'If the phone asks whether to stay on a Wi-Fi with no internet, choose to stay connected.';
+const NOBODY = 'Nothing answered at this address. Check the address, and that this phone is on the warehouse Wi-Fi.';
+const AUTO_NOTE = 'The phone checks this address by itself. If your server gets a new address, the phone gets it too.';
+const SETTINGS = 'Open iPhone settings';
 
 type Net = { public: boolean; lan: 'up' | 'down' | 'refused' | 'other' | 'wrong-instance' | 'hang' };
 const net: Net = { public: true, lan: 'up' };
@@ -243,6 +256,39 @@ describe('the address', () => {
     expect(getActiveOperatorServer()?.lanTyped).toBeUndefined();
   });
 
+  it('shows Found on this Wi-Fi when server.lanFound is true, and Typed by you still wins when lanTyped is set', async () => {
+    await clearOperatorServer();
+    await saveOperatorServer({ ...facility, lan: 'http://192.168.1.25:8080', lanFound: true }, false);
+    await mount();
+    expectShown('Found on this Wi-Fi');
+    expectNotShown('From your server');
+    expect(readAs('Warehouse network address, http://192.168.1.25:8080. Found on this Wi-Fi').length).toBeGreaterThan(0);
+
+    await screen.unmount();
+    await clearOperatorServer();
+    await saveOperatorServer(
+      { ...facility, lan: 'http://192.168.1.25:8080', lanFound: true, lanTyped: { address: 'http://192.168.1.33:8080', serverValue: 'http://192.168.1.25:8080' } },
+      false
+    );
+    await mount();
+    expectShown('Typed by you');
+    expectNotShown('Found on this Wi-Fi');
+  });
+
+  it('updates live from From your server to Found on this Wi-Fi when recordFoundLanAddress saves a found address', async () => {
+    await mount();
+    expectShown('From your server');
+    expectNotShown('Found on this Wi-Fi');
+
+    await act(async () => {
+      expect(await recordFoundLanAddress(PUBLIC, facility.instanceId, 'http://192.168.1.25:8080')).toBe(true);
+    });
+
+    expectShown('Found on this Wi-Fi');
+    expectShown('http://192.168.1.25:8080');
+    expectNotShown('From your server');
+  });
+
   it('Cancel leaves the address as it was', async () => {
     await mount();
     await press('Change address');
@@ -274,8 +320,9 @@ describe('Check now', () => {
     expect(readAs('Reachable').length).toBeGreaterThan(0);
   });
 
+  // Design 10: the Android sentence only where nothing answered; a refusal or another device is not the Wi-Fi's fault.
   it.each([
-    ['down', 'Nothing answered at this address. Check the address, and that this phone is on the warehouse Wi-Fi.'],
+    ['down', `${NOBODY} ${ANDROID_SENTENCE}`],
     ['refused', "Your server does not accept this phone's Wi-Fi address."],
     ['other', 'Another device answered at this address.'],
     ['wrong-instance', 'Another device answered at this address.'],
@@ -289,19 +336,107 @@ describe('Check now', () => {
     expectNotShown('Reachable');
     // The word and its reason are announced together.
     expect(screen.queryAllByLabelText(`Not reachable. ${detail}`).length).toBeGreaterThan(0);
+    // No iPhone sentence or button on Android.
+    expectNotShown(/iPhone/);
+    noButton(SETTINGS);
   });
 
-  it('on iPhone an address nobody answers also says where to allow the Local Network', async () => {
+  it('on iPhone an address nobody answers also says the iPhone may be blocking the app, with a way to its settings', async () => {
     Platform.OS = 'ios';
     net.lan = 'down';
     await mount();
+    noButton(SETTINGS);
     await press('Check now');
-    expectShown(/On iPhone, also open Settings, Privacy & Security, Local Network, and allow this app\./);
+    expect(screen.getByLabelText(`Not reachable. ${NOBODY} ${IPHONE_SENTENCE}`)).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: SETTINGS })).toHaveLength(1);
+    expect(button(SETTINGS).props.accessibilityHint).toBe('leaves the app');
+    expectNotShown(/choose to stay connected/);
+    expectNotShown(/Privacy & Security/);
     await screen.unmount();
     Platform.OS = 'android';
     await mount();
     await press('Check now');
-    expectNotShown(/On iPhone/);
+    expectNotShown(/iPhone/);
+    noButton(SETTINGS);
+  });
+
+  it('on iPhone the sentence and button also show for a last check that found nothing, with no tap', async () => {
+    Platform.OS = 'ios';
+    net.lan = 'down';
+    await act(async () => { await checkLanNow('daily'); });
+    await mount();
+    expect(await screen.findByRole('button', { name: SETTINGS })).toBeOnTheScreen();
+    expect(screen.getByText(IPHONE_SENTENCE)).toBeOnTheScreen();
+  });
+
+  it.each(['refused', 'other', 'wrong-instance', 'up'] as const)(
+    'on iPhone, LAN %s: no blocking sentence and no settings button',
+    async state => {
+      Platform.OS = 'ios';
+      net.lan = state;
+      await mount();
+      await press('Check now');
+      expectShown(/^Last checked /);
+      expectNotShown(/blocking the app/);
+      noButton(SETTINGS);
+    }
+  );
+
+  describe('back from the iPhone settings', () => {
+    let listeners: ((state: string) => void)[];
+    const comeBack = async () => {
+      await act(async () => { for (const listener of [...listeners]) listener('active'); });
+    };
+    beforeEach(() => {
+      Platform.OS = 'ios';
+      net.lan = 'down';
+      listeners = [];
+      jest.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, listener: (state: string) => void) => {
+        listeners.push(listener);
+        return {
+          remove: () => {
+            listeners = listeners.filter(one => one !== listener);
+          },
+        };
+      }) as never);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('opens the settings, and checks again by itself on the way back, once', async () => {
+      const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+      await mount();
+      await press('Check now');
+      await press(SETTINGS);
+      expect(open).toHaveBeenCalledTimes(1);
+      net.lan = 'up';
+      await comeBack();
+      expectShown('Reachable');
+      expectNotShown('Not reachable');
+      noButton(SETTINGS);
+      jest.mocked(global.fetch).mockClear();
+      await comeBack();
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('coming back without having opened them from here checks nothing', async () => {
+      await mount();
+      await press('Check now');
+      jest.mocked(global.fetch).mockClear();
+      await comeBack();
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('settings that do not open show nothing and leave nothing to come back from', async () => {
+      jest.spyOn(Linking, 'openSettings').mockRejectedValue(new Error('no settings'));
+      await mount();
+      await press('Check now');
+      await press(SETTINGS);
+      expectShown('Not reachable');
+      expect(screen.getByLabelText(`Not reachable. ${NOBODY} ${IPHONE_SENTENCE}`)).toBeOnTheScreen();
+      jest.mocked(global.fetch).mockClear();
+      await comeBack();
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
   });
 
   it('on a network that cannot hold the address it says so, asks nothing and keeps nothing', async () => {
@@ -310,6 +445,7 @@ describe('Check now', () => {
     await press('Check now');
     expectShown('Not on the warehouse Wi-Fi');
     expectShown('Connect this phone to the warehouse Wi-Fi, then check again.');
+    expectNotShown(/choose to stay connected/);
     expectNotShown('Not reachable');
     expect(jest.mocked(global.fetch)).not.toHaveBeenCalled();
     expectShown('Not checked yet');
@@ -350,9 +486,99 @@ describe('Check now', () => {
     expectShown('Not checked yet');
   });
 
+  it('drops stale Not reachable result, iPhone blocking sentence and Open iPhone settings button immediately when lan.lan changes to another address', async () => {
+    Platform.OS = 'ios';
+    net.lan = 'down';
+    await mount();
+    await press('Check now');
+    expectShown('Not reachable');
+    expect(screen.getByLabelText(`Not reachable. ${NOBODY} ${IPHONE_SENTENCE}`)).toBeOnTheScreen();
+    expect(button(SETTINGS)).toBeOnTheScreen();
+
+    // The server/auto-discovery updates the address in use to .40.
+    const MOVED = 'http://192.168.1.40:8080';
+    await act(async () => {
+      await recordFoundLanAddress(PUBLIC, facility.instanceId, MOVED);
+    });
+
+    expectShown(MOVED);
+    expectNotShown('Not reachable');
+    expectNotShown(/blocking the app/);
+    noButton(SETTINGS);
+    // The earlier check record for .20 is filtered out by address.
+    expectNotShown(/^Last checked .+: Not reachable$/);
+    expectShown('Not checked yet');
+  });
+
+  it('filters lastRead by address and live-updates via subscribeLanFound -> keepRecord -> subscribeLanCheck', async () => {
+    const MOVED = 'http://192.168.1.40:8080';
+    const originalCurrentState = AppState.currentState;
+    AppState.currentState = 'active';
+    const stopDaily = startDailyLanCheck();
+    try {
+      // Old check record for .20.
+      net.lan = 'down';
+      await act(async () => { await checkLanNow('daily'); });
+      await mount();
+      expectShown(/^Last checked .+: Not reachable$/);
+
+      // Server moves to .40 and public is down; searchLanNow triggers subscribeLanFound -> keepRecord -> subscribeLanCheck.
+      net.public = false;
+      global.fetch = jest.fn(
+        signingLan(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.startsWith(PUBLIC)) throw new TypeError('Network request failed');
+          if (url.startsWith(MOVED)) {
+            if (url.endsWith('/hello')) return answer(200, 'lan');
+            if (url.endsWith('/get-public-config')) return answer(200, 'lan', { success: true, data: { instanceId: 'instance-north' } });
+          }
+          throw new TypeError('Network request failed');
+        }, MOVED)
+      ) as unknown as typeof fetch;
+
+      await act(async () => {
+        expect(await searchLanNow(true)).toEqual({ found: MOVED });
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      expectShown(MOVED);
+      expectShown('Found on this Wi-Fi');
+      expectShown(/^Last checked .+: Reachable$/);
+      expectNotShown(/^Last checked .+: Not reachable$/);
+      expectNotShown('Not checked yet');
+    } finally {
+      stopDaily();
+      AppState.currentState = originalCurrentState;
+    }
+  });
+
   it('says when the phone checks by itself', async () => {
     await mount();
-    expectShown('The phone checks this address once a day while it is on the warehouse Wi-Fi and the internet works, and again every hour until it is reachable.');
+    expectShown(AUTO_NOTE);
+    expectNotShown(/once a day|every hour/);
+  });
+
+  it('says it for a typed address too, and not at all with no address', async () => {
+    await mount();
+    await press('Change address');
+    await typeAddress('http://192.168.1.99:8080');
+    await press('Save address');
+    expectShown(AUTO_NOTE);
+    await screen.unmount();
+    await clearOperatorServer();
+    await saveOperatorServer(facility, false);
+    await mount();
+    expectShown('Not set');
+    expectNotShown(AUTO_NOTE);
+  });
+
+  it('on Android, off the warehouse Wi-Fi, also says to stay connected to a Wi-Fi with no internet', async () => {
+    Platform.OS = 'android';
+    noteNetworkState(HOME_WIFI);
+    await mount();
+    await press('Check now');
+    const detail = `Connect this phone to the warehouse Wi-Fi, then check again. ${ANDROID_SENTENCE}`;
+    expect(screen.getByLabelText(`Not on the warehouse Wi-Fi. ${detail}`)).toBeOnTheScreen();
   });
 });
 
@@ -364,6 +590,35 @@ describe('in Gujarati', () => {
     expectShown(LAN);
     await press('હમણાં તપાસો');
     expectShown('પહોંચી શકાય છે');
+    expectShown('ફોન આ સરનામું જાતે તપાસે છે. તમારા સર્વરનું સરનામું બદલાય તો ફોનને નવું સરનામું જાતે મળે છે.');
+  });
+
+  it('words the iPhone sentence and its button as the design does', async () => {
+    setLanguage('gu');
+    Platform.OS = 'ios';
+    net.lan = 'down';
+    await mount();
+    await press('હમણાં તપાસો');
+    expectShown(/સરનામું અને Wi-Fi બરાબર હોય તો આ iPhone ઍપને રોકતો હોઈ શકે\. તેના સેટિંગમાં જઈને લોકલ નેટવર્ક ચાલુ કરો\./);
+    expect(button('iPhone ના સેટિંગ ખોલો').props.accessibilityHint).toBe('ઍપની બહાર લઈ જાય છે');
+  });
+
+  it('shows Found on this Wi-Fi in Gujarati when server.lanFound is true', async () => {
+    setLanguage('gu');
+    await clearOperatorServer();
+    await saveOperatorServer({ ...facility, lan: 'http://192.168.1.25:8080', lanFound: true }, false);
+    await mount();
+    expectShown('આ Wi-Fi પર મળ્યું');
+    expectNotShown('તમારા સર્વર તરફથી');
+  });
+
+  it('words the Android sentence as the design does', async () => {
+    setLanguage('gu');
+    Platform.OS = 'android';
+    net.lan = 'down';
+    await mount();
+    await press('હમણાં તપાસો');
+    expectShown(/ઇન્ટરનેટ વગરના Wi-Fi પર રહેવું છે કે નહીં તે ફોન પૂછે, તો જોડાયેલા રહેવાનું પસંદ કરો\./);
   });
 });
 

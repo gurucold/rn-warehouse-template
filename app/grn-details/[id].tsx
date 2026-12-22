@@ -19,7 +19,7 @@ import { withNativeHandoff } from '@/config/nativeHandoff';
 import {
   getGRNDetails,
   type GRNDetailsResponse,
-  getGRNItemDispatches,
+  getGRNDispatches,
   type DispatchRecord,
   type ProcessedImage,
   deleteGRN,
@@ -481,9 +481,9 @@ function GRNDetailScreen() {
   }, [id, isCustomer, noteReadSource, showGrnRead, setStaleSince]);
 
   // Reads the dispatches of every lot. `history` is null when the read threw: what was shown stays.
-  const readDispatchHistory = async (lots: readonly { id: string }[]): Promise<DispatchHistoryRead> => {
+  const readDispatchHistory = async (grnId: string, lots: readonly { id: string }[]): Promise<DispatchHistoryRead> => {
     try {
-      const results = await Promise.all(lots.map((item) => getGRNItemDispatches(item.id)));
+      const results = await getGRNDispatches(grnId, lots.map((item) => item.id));
 
       const combined: DispatchRecord[] = [];
       const byItem: Record<string, DispatchRecord[]> = {};
@@ -550,7 +550,7 @@ function GRNDetailScreen() {
     setLoadingDispatches(true);
     setDispatchError(null);
     try {
-      showDispatchHistory(await readDispatchHistory(data.grn.items));
+      showDispatchHistory(await readDispatchHistory(data.grn.id, data.grn.items));
     } finally {
       setLoadingDispatches(false);
     }
@@ -738,7 +738,7 @@ function GRNDetailScreen() {
       allDispatches.length > 0 || dispatchError !== null || activeTab === 'dispatches' || activeTab === 'items';
     const [rows, history] = await Promise.all([
       rowsWanted ? readInvoiceRows(grn) : null,
-      historyWanted ? readDispatchHistory(grn.items ?? []) : null,
+      historyWanted ? readDispatchHistory(grn.id, grn.items ?? []) : null,
     ]);
     if (controller.signal.aborted) return;
 
@@ -1269,7 +1269,7 @@ function GRNDetailScreen() {
           />
           {/* WH-567 (Design 7.9 PQ8, 7.11h): the person's own change to this GRN that a supervisor holds, above the unsent strip; the fields show the server's values. */}
           <HeldChangeStrip grnId={String(id)} lotIds={items.map(item => String(item.id))} />
-          <UnsentDetailsStrip kind="grn" id={String(id)} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
+          <UnsentDetailsStrip kind="grn" id={String(id)} grNo={grn.gr_no} lotIds={items.map(item => String(item.id))} testID="grn-details-unsent-strip" />
           {unsentEditState === 'being-sent' ? (
             <View style={styles.editNote}>
               <NeedsConnectionLine testID="grn-details-edit-needs-connection" text={tr('offline.offlineNew.beingSent')} />

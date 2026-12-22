@@ -103,6 +103,11 @@ interface CreateGRNPayload {
    * not the server's answer leaves the attempt unsettled (`lostAnswer` again).
    */
   resend?: GRNLostAnswer;
+  /**
+   * Called with each new request code, and when it goes out, before that request is sent (a clash draft saved directly keeps
+   * them with its lock, WH-693 rework 4, so what became of the save can be asked later). When it throws, nothing is sent.
+   */
+  onRequestKey?: (key: string, sentAt: number) => Promise<void>;
 }
 
 interface UpdateGRNPayload {
@@ -436,6 +441,7 @@ export const createGRN = async (payload: CreateGRNPayload) => {
       const callSave = async (body: typeof rpcPayload) => {
         const key = await submissionIdempotencyKey('grn', payload.nonce ? { ...body, nonce: payload.nonce } : body);
         const args = { ...body, p_idempotency_key: key };
+        await payload.onRequestKey?.(key, Date.now());
         // Written down before the request goes out: if the app dies with the answer still lost, the next start asks
         // the server about this code.
         written.add(key);
@@ -1129,6 +1135,15 @@ export const loadGRNDataForEdit = async (grnId: string) => {
   }
 };
 
+/**
+ * What the form reads of the GRN and of its photos, by name and never `*`, which also gives the internal numbers of the staff
+ * who made or changed them (WH-764). `supervisor_id` stays: the form shows the supervisor and Save sends the id back. A name a
+ * table does not have refuses the whole read, so every one of these is in the oldest schema (the backend's baseline).
+ */
+const GRN_HEADER_COLUMNS =
+  'gr_no, registration, date, sender_id, sender_name, customer_id, customer_name, supervisor_id, supervisor_name, note, leon, pricing_mode';
+const GRN_IMAGE_COLUMNS = 'id, grn_item_id, storage_path, original_filename, file_size, mime_type, created_at';
+
 const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
   try {
 
@@ -1141,7 +1156,7 @@ const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
     // ✅ FETCH FRESH DATA: Always get latest data from database without any caching
     const { data: headerData, error: headerError } = await authenticatedClient
       .from('goodsreceived')
-      .select('*')
+      .select(GRN_HEADER_COLUMNS)
       .eq('id', grnId)
       .single();
 
@@ -1187,7 +1202,7 @@ const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
       ({ rows: imagesData } = await readAllRows<any>((from, to, ordered) => {
         const query = authenticatedClient
           .from('grn_images')
-          .select('*', { count: 'exact' })
+          .select(GRN_IMAGE_COLUMNS, { count: 'exact' })
           .eq('grn_id', grnId)
           .eq('image_type', 'header')
           .eq('status', 'confirmed')
@@ -1256,7 +1271,7 @@ const loadGRNDataFromServer = async (grnId: string, beginSession: boolean) => {
         ({ rows: itemImagesData } = await readAllRows<any>((from, to, ordered) => {
           const query = authenticatedClient
             .from('grn_images')
-            .select('*', { count: 'exact' })
+            .select(GRN_IMAGE_COLUMNS, { count: 'exact' })
             .in('grn_item_id', itemIds)
             .eq('image_type', 'item')
             .eq('status', 'confirmed')

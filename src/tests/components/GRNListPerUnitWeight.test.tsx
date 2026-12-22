@@ -125,7 +125,8 @@ describe('GRN list, a line stored with weight 1 kg', () => {
 
     expect(rows()).toEqual([['Potato', '100', '—', '100']]);
     expect(spoken()).toEqual(['Potato, 100 bags, 100 in stock, In stock']);
-    expect(allTexts().filter((text) => /\bkg\b|kilo/i.test(text))).toEqual([]);
+    // The column's heading (WH-680) is the only text left that names kilograms: no figure does.
+    expect(allTexts().filter((text) => /\bkg\b|kilo/i.test(text))).toEqual(['Kg each']);
   });
 
   it.each([['track_weight true', true], ['no flag', undefined]])('still shows the weight with %s', async (_name, flag) => {

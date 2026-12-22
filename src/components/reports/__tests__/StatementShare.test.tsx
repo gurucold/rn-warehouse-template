@@ -6,7 +6,9 @@
 import React from 'react';
 import { render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
-import { generateStatementPDF } from '@/services/pdf-service';
+import { generateStatementPDF, pdfRefusalText } from '@/services/pdf-service';
+import { setLanguage } from '@/i18n';
+import { showAlert } from '@/utils/alert';
 import { getCustomerStatement } from '@/services/reporting/statement-service';
 import listFilterReducer from '@/store/slices/listFilterSlice';
 import reportPrefsReducer from '@/store/slices/reportPrefsSlice';
@@ -142,4 +144,25 @@ it('hides Share PDF once loaded with 0 rows (WH-502)', async () => {
   await screen.findByText('Green Valley Traders');
   expect(screen.queryByRole('button', { name: 'Share PDF' })).not.toBeOnTheScreen();
   expect(iconNames()).not.toContain('file-pdf-box');
+});
+
+it('WH-752: shows the dedicated tooMany PDF message on statement share in English and Gujarati', async () => {
+  jest.mocked(generateStatementPDF).mockResolvedValue({ success: false, refusal: 'tooMany' } as never);
+  await render(<StatementScreen />);
+  const share = await screen.findByRole('button', { name: 'Share PDF' });
+  await userEvent.setup({ delay: 0 }).press(share);
+  const en = pdfRefusalText('tooMany');
+  await waitFor(() => expect(showAlert).toHaveBeenCalledWith(en.title, en.message));
+  expect(en.message).toBe('Too many PDFs were made in the last hour. Try again later.');
+
+  jest.mocked(showAlert).mockClear();
+  setLanguage('gu');
+  try {
+    await userEvent.setup({ delay: 0 }).press(share);
+    const gu = pdfRefusalText('tooMany');
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith(gu.title, gu.message));
+    expect(gu.message).toBe('છેલ્લા એક કલાકમાં ઘણી બધી PDF બની છે. થોડી વાર પછી ફરી પ્રયાસ કરો.');
+  } finally {
+    setLanguage('en');
+  }
 });

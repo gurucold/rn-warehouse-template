@@ -49,6 +49,35 @@ export interface GrnEditBody {
   lots?: Record<string, Partial<Record<LotField, Change<Value>>>>;
   linesAdded?: LineAdded[];
   linesRemoved?: LineRemoved[];
+  /**
+   * Phone only, never sent (the server refuses a key it does not know): the waiting edit this Save was joined to, kept while the
+   * form waits for the answer, so a refusal takes back the newer change alone (WH-714).
+   */
+  previous?: EarlierEdit;
+}
+
+/** A waiting edit as it was before a newer Save was joined to it. */
+export interface EarlierEdit {
+  body: GrnEditBody;
+  what: string;
+  /** The photo items that waited for it then; any other photo item that waits for it came with the newer Save. */
+  photoItems: string[];
+}
+
+/** The body as the server reads it: without what only this phone keeps. */
+export function editToSend(body: GrnEditBody): GrnEditBody {
+  const sent = { ...body };
+  delete sent.previous;
+  return sent;
+}
+
+/** The client ids of the lines an edit adds, those of the waiting edit kept beside it included: photos wait for them by these ids. */
+export const addedLinesOf = (body: GrnEditBody): string[] => [...(body.linesAdded ?? []), ...(body.previous?.body.linesAdded ?? [])].map(line => line.clientLineId);
+
+/** The lines `before` adds and `after` does not: they were taken out again before they were sent. */
+export function linesTakenOut(before: GrnEditBody, after: GrnEditBody): string[] {
+  const left = new Set(addedLinesOf(after));
+  return addedLinesOf(before).filter(line => !left.has(line));
 }
 
 /** What the form holds, as `loadGRNData` answers it: the header and the lines. */
@@ -165,10 +194,11 @@ export function diffGrnEdit(baseline: GrnEditForm, form: GrnEditForm, meta: GrnE
     .filter(line => !seen.has(line.grn_trl_id))
     .map((line): LineRemoved => ({ lotId: line.grn_trl_id, item_name: line.item_name, qty: Number(line.qty) }));
   if (linesRemoved.length > 0) body.linesRemoved = linesRemoved;
-  return isEmpty(body) ? null : body;
+  return isEmptyGrnEdit(body) ? null : body;
 }
 
-const isEmpty = (body: GrnEditBody): boolean =>
+/** Whether a body changes nothing: the server refuses such an edit ("There is nothing to change"). */
+export const isEmptyGrnEdit = (body: GrnEditBody): boolean =>
   !body.header && !body.lots && !(body.linesAdded?.length) && !(body.linesRemoved?.length);
 
 /** Per field the earlier `from` and the later `to`. */
@@ -237,7 +267,7 @@ export function mergeGrnEdit(earlier: GrnEditBody, later: GrnEditBody): GrnEditB
   added.push(...(later.linesAdded ?? []));
   if (added.length > 0) out.linesAdded = added;
   if (removed.length > 0) out.linesRemoved = removed;
-  return isEmpty(out) ? null : out;
+  return isEmptyGrnEdit(out) ? null : out;
 }
 
 /** The locale keys of what the body changes, in the form's order, then the lines added, then the lines removed. */
@@ -274,6 +304,13 @@ function lotColumns(field: LotField, to: Value): Record<string, unknown> {
 const isBody = (value: unknown): value is GrnEditBody =>
   typeof value === 'object' && value !== null && (value as { v?: unknown }).v === 1 && typeof (value as { grnId?: unknown }).grnId === 'string';
 export const isGrnEditBody = isBody;
+
+/** Whether the earlier edit kept beside a joined one can be put back from what the phone holds of it. */
+export function isEarlierEdit(value: unknown): value is EarlierEdit {
+  if (typeof value !== 'object' || value === null) return false;
+  const { body, what, photoItems } = value as { body?: unknown; what?: unknown; photoItems?: unknown };
+  return isBody(body) && typeof what === 'string' && Array.isArray(photoItems) && photoItems.every(id => typeof id === 'string');
+}
 
 /** What an unsent body changes on screen (C301 section 2.1b): the values, the added and removed lines, and the markers. */
 export function overlayOf(body: GrnEditBody): OverlayPart {

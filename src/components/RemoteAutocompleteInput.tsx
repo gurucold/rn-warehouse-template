@@ -40,12 +40,22 @@ const CLEAR_HIT_SLOP = (touchTarget - iconSize.md) / 2;
 // TYPES
 // ============================================================================
 
+/** What a search found: the best hits, and the number of all; larger than `items` when the rest was not sent. */
+export interface FoundSuggestions<T> {
+  items: T[];
+  total: number;
+}
+
+const NOTHING_FOUND: FoundSuggestions<never> = { items: [], total: 0 };
+
 /** What the keyboard strip needs to draw the suggestions and to act on a tap. */
 export interface AutocompleteStripState<T> {
   /** The field has the cursor and something is typed: the strip has a row to show. */
   active: boolean;
   loading: boolean;
   items: T[];
+  /** How many the search found in all: when that is more than `items` holds, the strip says so (WH-765). */
+  total?: number;
   /** The text as typed. */
   query: string;
   /** Chooses a suggestion (the keyboard stays up). */
@@ -71,8 +81,8 @@ interface RemoteAutocompleteInputProps<T> {
   error?: string;
   /** Show required asterisk */
   required?: boolean;
-  /** Fetch suggestions based on query */
-  fetchData: (query: string) => Promise<T[]>;
+  /** Fetch suggestions based on query. A search that may leave some out says how many there are (used with `strip`). */
+  fetchData: (query: string) => Promise<T[] | FoundSuggestions<T>>;
   /** Called when user selects an item */
   onSelect: (item: T) => void;
   /** Render function for dropdown items */
@@ -161,7 +171,8 @@ function RemoteAutocompleteInputInner<T>({
   const placeholder = placeholderProp ?? tr('components.autocomplete.placeholder');
   const emptyText = emptyTextProp ?? tr('components.autocomplete.noMatches');
   const [query, setQuery] = useState(value);
-  const [suggestions, setSuggestions] = useState<T[]>([]);
+  const [found, setFound] = useState<FoundSuggestions<T>>(NOTHING_FOUND);
+  const suggestions = found.items;
   const [isLoading, setIsLoading] = useState(false);
   const [showList, setShowList] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
@@ -214,7 +225,7 @@ function RemoteAutocompleteInputInner<T>({
 
       // If text is cleared or too short, hide list and return
       if (!text || text.length < minChars) {
-        setSuggestions([]);
+        setFound(NOTHING_FOUND);
         setSearchFailed(false);
         setShowList(false);
         setIsLoading(false);
@@ -231,11 +242,11 @@ function RemoteAutocompleteInputInner<T>({
           try {
             const results = await fetchData(normalizeDigits(text));
             if (!isCurrent()) return;
-            setSuggestions(results);
+            setFound(Array.isArray(results) ? { items: results, total: results.length } : results);
           } catch (err) {
             if (!isCurrent()) return;
             log.warn('Autocomplete search failed', loggableError(err));
-            setSuggestions([]);
+            setFound(NOTHING_FOUND);
             setSearchFailed(true);
           } finally {
             if (isCurrent()) setIsLoading(false);
@@ -262,7 +273,7 @@ function RemoteAutocompleteInputInner<T>({
     cancelPendingSearch();
     setIsLoading(false);
     onSelect(item);
-    setSuggestions([]);
+    setFound(NOTHING_FOUND);
     setShowList(false);
     // The strip is for entering line after line: the keyboard stays up (WH-442).
     if (!onStrip) Keyboard.dismiss();
@@ -295,14 +306,15 @@ function RemoteAutocompleteInputInner<T>({
     onStripChange?.({
       active: stripActive,
       loading: isLoading,
-      items: suggestions,
+      items: found.items,
+      total: found.total,
       query,
       select: stripSelect,
       addNew: hasFooter ? stripAddNew : undefined,
       failed: searchFailed,
       retry: stripRetry,
     });
-  }, [onStrip, onStripChange, stripActive, isLoading, suggestions, query, hasFooter, stripSelect, stripAddNew, searchFailed, stripRetry]);
+  }, [onStrip, onStripChange, stripActive, isLoading, found, query, hasFooter, stripSelect, stripAddNew, searchFailed, stripRetry]);
   // The field goes away: the strip has nothing to show.
   // The latest callback is kept in a ref, so the cleanup below runs only when the field goes away.
   const onStripChangeRef = useRef(onStripChange);
@@ -329,7 +341,7 @@ function RemoteAutocompleteInputInner<T>({
     cancelPendingSearch();
     setIsLoading(false);
     setQuery('');
-    setSuggestions([]);
+    setFound(NOTHING_FOUND);
     setSearchFailed(false);
     setShowList(false);
     onSelect(null as unknown as T);

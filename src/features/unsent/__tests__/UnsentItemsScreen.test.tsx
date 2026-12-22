@@ -1,6 +1,6 @@
 /**
  * WH-301 (Design 4.2, 4.6, 4.10, 7.9 and 10.9; contract sections 3 and 10): the "Unsent items" screen. Sections in the order
- * Not finished, Not sent yet, Held, Sent today; a refused item shows its reason's tag ("Refused: Stock short"), the generic
+ * Not finished, Not sent yet, Drafts, Held, Activity (WH-693); a refused item shows its reason's tag ("Refused: Stock short"), the generic
  * sentence only for a code with no row; what follows a refused item sits under it with its own footnote; another person's items
  * are a strip, never rows; Send now and Delete.
  *
@@ -18,6 +18,7 @@ import { rawRows, rawRun, unsentFileNames } from '@/tests/unsent/unsentPhone';
 import { failStatement } from '@/tests/phoneCopy/fakeExpoSqlite';
 import { initUnsent } from '@/features/unsent/unsentStore';
 import { saveFormDraft } from '@/features/unsent/formDrafts';
+import { recordActivity } from '@/features/unsent/syncActivity';
 import { UnsentItemsScreen } from '@/features/unsent/UnsentItemsScreen';
 import { saveOperatorServer } from '@/config/operatorServer';
 import { setFacilityCapabilities } from '@/config/facilityCapabilities';
@@ -84,7 +85,12 @@ beforeEach(async () => {
   mockOffline = false;
   env.subject = 'user-1';
   setFacilityCapabilities(SERVER, { sync: true });
-  if (unsentFileNames().length > 0) { await rawRun('DELETE FROM forms'); await rawRun('DELETE FROM items'); }
+  if (unsentFileNames().length > 0) {
+    await rawRun('DELETE FROM forms');
+    await rawRun('DELETE FROM items');
+    await rawRun('DELETE FROM drafts');
+    await rawRun('DELETE FROM activity');
+  }
 });
 afterEach(() => { setLanguage('en'); });
 
@@ -96,25 +102,36 @@ describe('sections and rows', () => {
     expect(screen.getByTestId('unsent-last-sent')).toHaveTextContent('Nothing sent from this phone yet');
   });
 
-  it('lists Not finished, Not sent yet, Held and Sent today, in that order, each with its rows', async () => {
+  it('lists Not finished, Not sent yet, Drafts, Held and Activity, in that order, each with its rows; no Sent today (WH-693)', async () => {
+    await rawRun(
+      `INSERT INTO drafts (id, scope, facility, kind, body, form_row, what, customer, number, first_request_key, last_request_key,
+         first_refused_at, refused_at, recorded_at, drafted_at, opened)
+       VALUES ('draft-1', '${scopeOf('user-1')}', 'f', 'newGrn', '{}', NULL, 'New GRN A-7', NULL, 'A-7', 'key-first', 'key-first', 1, 1, 1, 1, 1)`
+    );
+    await recordActivity({ id: 'a1', scope: scopeOf('user-1'), event: 'sent', itemKind: 'newGrn', what: 'GRN 13 saved', number: 'RV15013' });
     await saveFormDraft({ kind: 'grn', state: { header: { customer_name: 'Asha Fictional Traders' }, items: [] }, customer: 'Asha Fictional Traders', at: 1_000 });
     await insert({ id: 'u1', seq: 1, state: 'saved', what: 'Dispatch for Bina Fictional Stores' });
     await insert({ id: 'h1', seq: 2, state: 'refused', what: 'GRN 12: Rack changed', lastError: 'x', result: { code: 'LOT_NOT_FOUND' } });
     await insert({ id: 's1', seq: 3, state: 'sent', what: 'GRN 13 saved', sentDay: businessDate(Date.now()), result: { number: 'RV15013' } });
     await open();
-    expect(screen.getAllByTestId(/^unsent-section-/).map(node => node.props.testID)).toEqual(['unsent-section-unfinished', 'unsent-section-unsent', 'unsent-section-held', 'unsent-section-sent']);
+    expect(screen.getAllByTestId(/^unsent-section-/).map(node => node.props.testID)).toEqual(['unsent-section-unfinished', 'unsent-section-unsent', 'unsent-section-drafts', 'unsent-section-held', 'unsent-section-activity']);
     expect(screen.getByTestId('unsent-section-unfinished')).toHaveTextContent(/Not finished/i);
     expect(screen.getByTestId('unsent-section-unsent')).toHaveTextContent(/Not sent yet/i);
     expect(screen.getByTestId('unsent-section-held')).toHaveTextContent(/Held/i);
-    expect(screen.getByTestId('unsent-section-sent')).toHaveTextContent(/Sent today/i);
+    expect(screen.getByTestId('unsent-section-drafts')).toHaveTextContent(/Drafts/i);
+    expect(screen.getByTestId('unsent-section-activity')).toHaveTextContent(/Activity/i);
+    expect(screen.queryByText(/Sent today/i)).toBeNull();
     expect(screen.getByText('GRN form')).toBeOnTheScreen();
     expect(screen.getByText('Dispatch for Bina Fictional Stores')).toBeOnTheScreen();
     expect(screen.getByText('GRN 12: Rack changed')).toBeOnTheScreen();
     expect(screen.queryByText('Saved on phone')).toBeNull();
     expect(screen.getByText('Saved on phone', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(screen.queryByText('Sent · RV15013')).toBeNull();
-    expect(screen.getByText('Sent · RV15013', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(screen.getByTestId('unsent-row-s1')).toHaveAccessibleName(/Sent · RV15013/);
+    // The sent item is no row of the queue any more: what was sent is its Activity entry, spoken with its tag.
+    expect(screen.queryByTestId('unsent-row-s1')).not.toBeOnTheScreen();
+    expect(screen.getByText('GRN 13 saved')).toBeOnTheScreen();
+    expect(screen.queryByTestId('activity-row-tag-a1')).toBeNull();
+    expect(screen.getByTestId('activity-row-tag-a1', { includeHiddenElements: true })).toHaveTextContent('Sent');
+    expect(screen.getByTestId('activity-row-a1').props.accessibilityLabel).toMatch(/^GRN 13 saved, Sent, /);
   });
 
   it('an item sent on an earlier day has left the list', async () => {
@@ -390,13 +407,15 @@ describe('the empty state', () => {
   });
 });
 
-describe('a sent photos row with a missing file', () => {
-  it('shows the line and speaks it in the row label', async () => {
-    await insert({ id: 'p1', seq: 1, state: 'sent', what: 'Photos', sentDay: businessDate(Date.now()), result: { number: 'RV15013' } });
-    await rawRun("UPDATE items SET kind = 'photos' WHERE id = 'p1'");
-    await rawRun("INSERT INTO item_photos (item_id, file, client_photo_id, role, done, missing) VALUES ('p1', 'a.jpg', 'c1', 'header', 1, 1)");
+describe('a sent photos entry with a missing file', () => {
+  it('shows the line and speaks it in the row label; an entry with no missing file says nothing of it', async () => {
+    const sent = { scope: scopeOf('user-1'), event: 'sent', itemKind: 'photos', what: 'Photos', number: 'RV15013' } as const;
+    await recordActivity({ ...sent, id: 'p1', details: { photoMissing: true } });
+    await recordActivity({ ...sent, id: 'p2' });
     await open();
-    expect(screen.getByTestId('unsent-row-photo-missing-p1')).toHaveTextContent('A photo file is missing on this phone; the GRN was sent without it.');
-    expect(screen.getByTestId('unsent-row-p1').props.accessibilityLabel).toMatch(/A photo file is missing on this phone; the GRN was sent without it\.$/);
+    expect(screen.getByTestId('activity-row-photo-missing-p1')).toHaveTextContent('A photo file is missing on this phone; the GRN was sent without it.');
+    expect(screen.getByTestId('activity-row-p1').props.accessibilityLabel).toMatch(/A photo file is missing on this phone; the GRN was sent without it\.$/);
+    expect(screen.queryByTestId('activity-row-photo-missing-p2')).toBeNull();
+    expect(screen.getByTestId('activity-row-p2').props.accessibilityLabel).not.toMatch(/photo file is missing/);
   });
 });

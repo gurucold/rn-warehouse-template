@@ -215,10 +215,15 @@ it('forgets the customer last opened in a report, for every account, and keeps t
 });
 
 // P2F-MEDIA-3: the photo files the app wrote for the forms and the camera in this session go with it.
-it('releases the photo files of the GRN form, the dispatch form and the camera, after the image cache', async () => {
+it('releases the photo files of the GRN form, the dispatch form, the camera and the register page scan, after the image cache', async () => {
   await clearSessionScopedState(makeStore().dispatch);
-  expect(releaseLocalPhotosOwnedBy).toHaveBeenCalledTimes(3);
-  expect(jest.mocked(releaseLocalPhotosOwnedBy).mock.calls.map(([owner]) => owner).sort()).toEqual(['camera', 'dispatch-form', 'grn-form']);
+  expect(releaseLocalPhotosOwnedBy).toHaveBeenCalledTimes(4);
+  expect(jest.mocked(releaseLocalPhotosOwnedBy).mock.calls.map(([owner]) => owner).sort()).toEqual([
+    'camera',
+    'dispatch-form',
+    'grn-form',
+    'register-page',
+  ]);
   const firstRelease = Math.min(...jest.mocked(releaseLocalPhotosOwnedBy).mock.invocationCallOrder);
   expect(jest.mocked(Image.clearMemoryCache).mock.invocationCallOrder[0]).toBeLessThan(firstRelease);
   expect(firstRelease).toBeLessThan(jest.mocked(sweepSharedDocuments).mock.invocationCallOrder[0]);

@@ -101,23 +101,44 @@ export interface ItemPickerRow {
 }
 
 /**
- * `search_items_autocomplete(p_search_query, p_active_only, p_limit)`: the server's `LIMIT` sits on the one row that
- * holds the whole list, so it cuts nothing; neither does this. The typed `%` and `_` are wildcards, as there.
+ * `search_items_autocomplete(p_search_query, p_active_only, p_limit, p_keep_limit)` as migration 321 answers it (WH-765): the
+ * same rows in the same order, and the number of all in `total_count`. A `limit` cuts `items` to the best hits, as `p_keep_limit`
+ * does there; null gives every hit.
+ *
+ * The order: the name begins with the typed text, the name contains it, the packing or description contains it; then the items
+ * that hold every typed word in the name or in the packing, first those whose name, a space and packing begin with the typed
+ * text. Within each group by name, then by id. The typed `%` and `_` are wildcards, as there.
  */
-export async function readItemSearch(q: CopyReader, search: string, activeOnly: boolean): Promise<{ items: ItemPickerRow[]; total_count: number }> {
+export async function readItemSearch(
+  q: CopyReader,
+  search: string,
+  activeOnly: boolean,
+  limit: number | null = null
+): Promise<{ items: ItemPickerRow[]; total_count: number }> {
   const contains = likeUnescaped(`%${search}%`);
   const prefix = likeUnescaped(`${search}%`);
+  // Split at spaces only, as there; none when nothing or only spaces were typed.
+  const words = search.split(' ').filter(word => word !== '').map(word => `%${word.toLowerCase()}%`);
   const found = await q.all<{ row: string; rank: number }>(
-    `SELECT row, CASE WHEN name_lc ${prefix.sql} THEN 1 WHEN name_lc ${contains.sql} THEN 2 ELSE 3 END AS rank
+    `SELECT row, CASE WHEN name_lc ${prefix.sql} THEN 1
+                      WHEN name_lc ${contains.sql} THEN 2
+                      WHEN packaging_lc ${contains.sql} OR description_lc ${contains.sql} THEN 3
+                      WHEN name_lc || ' ' || coalesce(packaging_lc, '') ${prefix.sql} THEN 4
+                      ELSE 5 END AS rank
        FROM items
       WHERE (? = 0 OR active = 1)
-        AND (? = '' OR name_lc ${contains.sql} OR packaging_lc ${contains.sql} OR description_lc ${contains.sql})`,
-    [prefix.param, contains.param, activeOnly ? 1 : 0, search, contains.param, contains.param, contains.param]
+        AND (? = '' OR name_lc ${contains.sql} OR packaging_lc ${contains.sql} OR description_lc ${contains.sql}
+             OR (? > 0 AND NOT EXISTS (SELECT 1 FROM json_each(?) w
+                                        WHERE NOT (coalesce(name_lc, '') LIKE w.value ESCAPE '\\' OR coalesce(packaging_lc, '') LIKE w.value ESCAPE '\\'))))`,
+    [
+      prefix.param, contains.param, contains.param, contains.param, prefix.param,
+      activeOnly ? 1 : 0, search, contains.param, contains.param, contains.param, words.length, JSON.stringify(words),
+    ]
   );
   const rows = found.map(record => ({ rank: record.rank, row: parseRow(record.row) }));
   rows.sort((a, b) => a.rank - b.rank || enCompare(textOf(a.row.name), textOf(b.row.name)) || compareIds(a.row.id, b.row.id));
   return {
-    items: rows.map(({ row }) => ({
+    items: (limit === null ? rows : rows.slice(0, limit)).map(({ row }) => ({
       id: row.id ?? null,
       name: row.name ?? null,
       packaging: row.packaging ?? null,

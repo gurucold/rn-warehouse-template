@@ -28,7 +28,7 @@ const payment = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 const open = async (payments: unknown[]) => {
   mockRpc.mockResolvedValue({ data: { success: true, invoice: { payments, paid_amount: 250, due_amount: 750, payment_status: 'part_paid' } }, error: null });
-  await render(<PaymentsTab invoiceId="i1" invoiceNumber="FXI0001" total={1000} cancelled={false} canManage />);
+  await render(<PaymentsTab invoiceId="i1" invoiceNumber="FXI0001" customerId={null} total={1000} cancelled={false} canManage />);
   // The rows are drawn once the invoice has been read: the checks below must not run before that.
   await screen.findAllByText(/250/);
 };

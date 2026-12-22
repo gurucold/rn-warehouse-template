@@ -32,6 +32,8 @@ export interface StatusBarInput {
   storageLow: boolean;
   unsent: UnsentSummary | null;
   running: boolean;
+  /** A send pass of the unsent work is running (WH-693: "Sending…" only then); absent is not running. */
+  sending?: boolean;
 }
 
 export type StatusBarRow = 1 | 2 | 3 | 4 | 5 | 7;
@@ -91,13 +93,16 @@ const timed = (key: OfflineStatusKey, asOf: number | null): { key: OfflineStatus
 /**
  * Line 2 of the bar: what is unsent, held, waiting for an administrator, unreadable, or the record-limit state. `featureOff`
  * is given with the feature off (WH-301, Product and Design 2026-11-28): the 2-hour limit stops nothing, so there is no
- * limit line, and while nothing is being sent the count is told with `unsentFeatureOff`, connected or not.
+ * limit line, and while nothing is being sent the count is told with `unsentFeatureOff`, connected or not. With the feature
+ * on, a connected phone says "Sending…" only while a send pass runs; otherwise it tells the count with `unsentFeatureOff`
+ * too (WH-693, Design).
  */
 export function deriveUnsentLine(
   unsent: UnsentSummary | null,
   offline: boolean,
   featureOff: { sending: boolean } | null,
-  row?: StatusBarRow
+  row?: StatusBarRow,
+  sending = false
 ): StatusBarView['line2'] {
   if (unsent === null) return null;
   if (unsent.unreadable === true) {
@@ -117,7 +122,8 @@ export function deriveUnsentLine(
   }
   if ((unsent.waitingForAdmin ?? 0) > 0) return { key: 'waitingForAdmin', count: unsent.waitingForAdmin ?? 0 };
   if (unsent.count > 0) {
-    return offline ? { key: 'unsent', count: unsent.count, time: unsent.sendBy } : { key: 'sending', count: unsent.count };
+    if (offline) return { key: 'unsent', count: unsent.count, time: unsent.sendBy };
+    return sending ? { key: 'sending', count: unsent.count } : { key: 'unsentFeatureOff', count: unsent.count };
   }
   if ((row === 3 || row === 4) && unsent.sendBy > 0) return { key: 'recordBy', count: 0, time: unsent.sendBy };
   if ((unsent.held ?? 0) > 0) return { key: 'heldLine', count: unsent.held ?? 0 };
@@ -166,7 +172,7 @@ export function deriveStatusBar(input: StatusBarInput): StatusBarView {
   const unsent = input.unsent;
   const unreadable = unsent?.unreadable === true;
   const limit = unsent !== null && (unreadable || unsent.limitReached);
-  const line2 = deriveUnsentLine(unsent, input.offline, null, row);
+  const line2 = deriveUnsentLine(unsent, input.offline, null, row, input.sending === true);
   if (limit) {
     icon = 'clock-alert-outline';
     if (row !== 4) action = null;

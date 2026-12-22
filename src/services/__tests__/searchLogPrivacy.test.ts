@@ -63,13 +63,16 @@ describe('search service', () => {
 
   test('an item search prints neither the query nor a result', async () => {
     rpcAnswers({ data: { items: [{ id: 'i1', name: 'Jeera Bold', packaging: 'jute bag' }] }, error: null });
-    expect(await searchService.searchGRNItems('Jeera Bold')).toEqual([{ label: 'Jeera Bold', value: 'i1', detail: 'jute bag', type: 'item' }]);
+    expect(await searchService.searchGRNItems('Jeera Bold')).toEqual({
+      results: [{ label: 'Jeera Bold', value: 'i1', detail: 'jute bag', type: 'item' }],
+      total: 1,
+    });
     expectNothingPrivateWritten();
   });
 
   test('an item answer of an unexpected shape is not printed', async () => {
     rpcAnswers({ data: { rows: [{ name: 'Jeera Bold' }] }, error: null });
-    expect(await searchService.searchGRNItems('Jeera Bold')).toEqual([]);
+    expect(await searchService.searchGRNItems('Jeera Bold')).toEqual({ results: [], total: 0 });
     expectNothingPrivateWritten();
   });
 

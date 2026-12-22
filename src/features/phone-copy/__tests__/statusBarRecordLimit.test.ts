@@ -136,7 +136,9 @@ describe('E14b: which line 2 wins (Design D2, first match)', () => {
   it('3: before the limit, `waitingForAdmin`, then `unsent` (offline) or `sending` (connected), as today', () => {
     expect(line2(3, { ...open, waitingForAdmin: 2 })).toEqual({ key: 'waitingForAdmin', count: 2 });
     expect(line2(3, { ...open, count: 2, held: 1 })).toEqual({ key: 'unsent', count: 2, time: RECORD_BY });
-    expect(line2(1, { ...open, count: 2, held: 1 })).toEqual({ key: 'sending', count: 2 });
+    expect(view(1, { ...open, count: 2, held: 1 }, { sending: true }).line2).toEqual({ key: 'sending', count: 2 });
+    // WH-693: connected with no send pass running, the count alone is told.
+    expect(line2(1, { ...open, count: 2, held: 1 })).toEqual({ key: 'unsentFeatureOff', count: 2 });
   });
 
   it.each<StatusBarRow>([3, 4])('4: row %s, nothing unsent, an item held: `recordBy` over `heldLine`', row => {

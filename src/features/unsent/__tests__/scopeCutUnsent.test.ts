@@ -201,10 +201,10 @@ afterEach(async () => {
 });
 
 describe('1. unsent-work.db schema upgrade 2 -> 3 in-place (never wipes GRN work)', () => {
-  it('UNSENT_SCHEMA_VERSION is 4 (3 removed the dispatch work, 4 added the photo reports)', async () => {
+  it("UNSENT_SCHEMA_VERSION is 8 (3 removed the dispatch work, 4 added the photo reports, 5 the drafts and activity, 6 a draft's kept lock, 7 its changes not applied, 8 its lock for a direct save)", async () => {
     await bootUnsent();
     const schema = require('@/features/unsent/unsentSchema') as { UNSENT_SCHEMA_VERSION: number };
-    expect(schema.UNSENT_SCHEMA_VERSION).toBe(4);
+    expect(schema.UNSENT_SCHEMA_VERSION).toBe(8);
   });
 
   it('WH-385: the 3 -> 4 step deletes no row and no file: dispatch work a version-3 file still holds stays, and the report column and table appear', async () => {
@@ -219,7 +219,7 @@ describe('1. unsent-work.db schema upgrade 2 -> 3 in-place (never wipes GRN work
 
     await restart();
 
-    expect((await rawRows<{ value: string; key: string }>('meta')).find(row => row.key === 'schema_version')?.value).toBe('4');
+    expect((await rawRows<{ value: string; key: string }>('meta')).find(row => row.key === 'schema_version')?.value).toBe('8');
     expect((await rawRows<{ id: string }>('items', 'ORDER BY seq')).map(row => row.id)).toEqual(['disp-v3', 'photos-v3']);
     expect(await rawRows('item_photos')).toEqual([expect.objectContaining({ client_photo_id: 'cp-v3-1', report_queued: 0 })]);
     expect(await rawRows('photo_reports' as never)).toEqual([]);
@@ -325,7 +325,7 @@ describe('1. unsent-work.db schema upgrade 2 -> 3 in-place (never wipes GRN work
     // Upgraded in-place: same single DB file, now at the newest schema version.
     expect(unsentFileNames()).toHaveLength(1);
     const meta = await rawRows<{ key: string; value: string }>('meta');
-    expect(meta.find(row => row.key === 'schema_version')?.value).toBe('4');
+    expect(meta.find(row => row.key === 'schema_version')?.value).toBe('8');
 
     // Legacy dispatch forms and items are deleted; every GRN form and item survives.
     const forms = await rawRows<{ id: string; kind: string }>('forms', 'ORDER BY id');

@@ -16,7 +16,8 @@ import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb, ErrorEvent } from '@sentry/react-native';
 import Constants from 'expo-constants';
 
-const SENTRY_DSN = process.env.EXPO_PUBLIC_SENTRY_DSN || '';
+const rawDsn: unknown = process.env.EXPO_PUBLIC_SENTRY_DSN;
+const SENTRY_DSN = typeof rawDsn === 'string' ? rawDsn : '';
 
 /**
  * Patterns to detect and redact sensitive strings in telemetry payloads
@@ -282,8 +283,8 @@ export function sanitizeData(
   }
 
   if (typeof data === 'object') {
-    if (seen.has(data as object)) return '[CIRCULAR]';
-    seen.add(data as object);
+    if (seen.has(data)) return '[CIRCULAR]';
+    seen.add(data);
 
     const result: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
@@ -317,7 +318,7 @@ export function sanitizeBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
     // fetch and xhr breadcrumbs carry `url`; navigation breadcrumbs `from` and `to`
     for (const key of ['url', 'from', 'to']) {
       if (typeof dataCopy[key] === 'string') {
-        dataCopy[key] = stripUrlQuery(dataCopy[key] as string);
+        dataCopy[key] = stripUrlQuery(dataCopy[key]);
       }
     }
     if (dataCopy.headers && typeof dataCopy.headers === 'object') {
@@ -400,9 +401,7 @@ export function sanitizeEvent(event: ErrorEvent): ErrorEvent {
       event.request.url = stripUrlQuery(event.request.url);
     }
     if (event.request.headers) {
-      event.request.headers = sanitizeHeaders(
-        event.request.headers as Record<string, unknown>
-      ) as Record<string, string>;
+      event.request.headers = sanitizeHeaders(event.request.headers) as Record<string, string>;
     }
     // The query string is never sent: it holds typed search text and record ids.
     delete event.request.query_string;
@@ -463,7 +462,19 @@ export function beforeSend(event: ErrorEvent): ErrorEvent | null {
 /**
  * Filter and sanitize breadcrumbs before recording
  */
+/**
+ * A private IPv4 address over plain http: the warehouse network (src/config/lanAddress.ts). The search for a moved
+ * server asks many of them (WH-700, src/config/lanSearch.ts): Sentry adds no trace headers to them, and their liveness
+ * and identity questions leave no breadcrumb, so no address of the phone's Wi-Fi is kept for a report.
+ */
+const WAREHOUSE_NETWORK_URL = /^http:\/\/(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/i;
+const UNSIGNED_PROBE_PATH = /^http:\/\/[^/]+\/functions\/v1\/(?:hello|get-public-config)(?:[?#]|$)/i;
+/** Sentry's own default on React Native is every address; every address but the warehouse network's stays. */
+export const TRACE_PROPAGATION_TARGETS = [/^(?!http:\/\/(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.))/i];
+
 export function beforeBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
+  const url: unknown = breadcrumb?.data?.url;
+  if (typeof url === 'string' && WAREHOUSE_NETWORK_URL.test(url) && UNSIGNED_PROBE_PATH.test(url)) return null;
   return sanitizeBreadcrumb(breadcrumb);
 }
 
@@ -471,12 +482,15 @@ export function beforeBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
  * Initialize Sentry/GlitchTip crash reporting
  * Call this at app startup before any React code runs
  */
+/** `value` unless it is missing or empty. */
+const nonEmpty = (value: string | undefined, fallback: string): string => (value !== undefined && value !== '' ? value : fallback);
+
 export function initializeSentry(): void {
   Sentry.init({
     dsn: SENTRY_DSN,
     environment: __DEV__ ? 'development' : 'production',
-    release: Constants.expoConfig?.version || '1.0.0',
-    dist: Constants.expoConfig?.android?.versionCode?.toString() || '1',
+    release: nonEmpty(Constants.expoConfig?.version, '1.0.0'),
+    dist: Constants.expoConfig?.android?.versionCode?.toString() ?? '1',
 
     // Switched on by the operator who builds the app with a DSN; there is no
     // per-person switch (docs/TELEMETRY_AND_PRIVACY.md section 1)
@@ -485,8 +499,11 @@ export function initializeSentry(): void {
     // Sample rate for performance monitoring (0 = disabled to reduce overhead)
     tracesSampleRate: 0,
 
-    // Don't send PII by default (GDPR compliance)
-    sendDefaultPii: false,
+    // No `sentry-trace` or `baggage` header to an address on the warehouse network (WH-700, criterion 15)
+    tracePropagationTargets: TRACE_PROPAGATION_TARGETS,
+
+    // No PII (GDPR compliance): `sendDefaultPii` is left at its default, off; the option is deprecated, and setting
+    // `dataCollection` instead would switch to Sentry's newer defaults
 
     // Attach stack traces to all messages for better debugging
     attachStacktrace: true,
@@ -555,7 +572,7 @@ export function captureMessage(
  */
 export function addBreadcrumb(
   message: string,
-  category: string = 'app',
+  category = 'app',
   level: Sentry.SeverityLevel = 'info'
 ): void {
   Sentry.addBreadcrumb({

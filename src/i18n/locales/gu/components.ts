@@ -301,6 +301,7 @@ export const components: Translation<typeof source> = {
       endPlaceholder: 'છેલ્લો આવક પાવતી નંબર',
       fromLabel: 'શરૂઆતનો આવક પાવતી નંબર',
       toLabel: 'છેલ્લો આવક પાવતી નંબર',
+      tooMany: 'કંઈ પ્રિન્ટ થયું નથી. એક વખતમાં વધુમાં વધુ {{max}} આવક પાવતી પ્રિન્ટ કરી શકાય છે. નાની રેન્જ પસંદ કરો.',
     },
     dispatch: {
       chooseRange: 'પ્રિન્ટ કરવા માટે જાવક નંબરની રેન્જ પસંદ કરો.',
@@ -309,6 +310,7 @@ export const components: Translation<typeof source> = {
       endPlaceholder: 'છેલ્લો જાવક નંબર',
       fromLabel: 'શરૂઆતનો જાવક નંબર',
       toLabel: 'છેલ્લો જાવક નંબર',
+      tooMany: 'કંઈ પ્રિન્ટ થયું નથી. એક વખતમાં વધુમાં વધુ {{max}} જાવક પ્રિન્ટ કરી શકાય છે. નાની રેન્જ પસંદ કરો.',
     },
     invoice: {
       chooseRange: 'પ્રિન્ટ કરવા માટે ઇન્વૉઇસ નંબરની રેન્જ પસંદ કરો.',
@@ -317,6 +319,7 @@ export const components: Translation<typeof source> = {
       endPlaceholder: 'છેલ્લો ઇન્વૉઇસ નંબર',
       fromLabel: 'શરૂઆતનો ઇન્વૉઇસ નંબર',
       toLabel: 'છેલ્લો ઇન્વૉઇસ નંબર',
+      tooMany: 'કંઈ પ્રિન્ટ થયું નથી. એક વખતમાં વધુમાં વધુ {{max}} ઇન્વૉઇસ પ્રિન્ટ કરી શકાય છે. નાની રેન્જ પસંદ કરો.',
     },
     viewJobs: 'પ્રિન્ટ જૉબ જુઓ',
     printingLabel: 'પ્રિન્ટ થઈ રહ્યું છે',
@@ -360,6 +363,7 @@ export const components: Translation<typeof source> = {
     placeholder: 'શોધવા માટે લખો...',
     noMatches: 'કોઈ પરિણામ મળ્યું નથી',
     hint: 'સૂચનો જોવા માટે લખો',
+    limited: '{{total}} માંથી પહેલી {{shown}} આઇટમ બતાવી છે. વધુ અક્ષર લખો.',
   },
   searchSheet: {
     emptyInitial: 'શોધવા માટે લખો',

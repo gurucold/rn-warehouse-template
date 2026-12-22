@@ -75,24 +75,25 @@ export function useQuickChange(): {
         return;
       }
       try {
-        const saved = await saveLotChange({
+        const change = {
           lotId: target.lotId,
           grnId: target.grnId,
           grnNumber: target.grnNumber,
           ...(target.customer ? { customer: target.customer } : {}),
           copy: await confirmedLotValues(target.lotId, target.confirmed ?? target.shown),
           ...values,
-        });
-        if (saved.dropped) {
-          close();
-          return;
-        }
-        if (isCopyOffline()) {
-          close();
-          showToast(tr('offline.quickChange.savedOnPhone'));
-          return;
-        }
+        };
+        const saved = await saveLotChange(change, true);
         try {
+          if (saved.dropped) {
+            close();
+            return;
+          }
+          if (isCopyOffline()) {
+            close();
+            showToast(tr('offline.quickChange.savedOnPhone'));
+            return;
+          }
           const outcome = await waitForOutcome(saved.id, QUICK_CHANGE_WAIT_MS);
           if (outcome.kind === 'refused') {
             // Told at once and the newer part is not kept: a new item leaves the queue, a merged one goes back to what it was

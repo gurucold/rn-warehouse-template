@@ -18,7 +18,7 @@
  */
 import React from 'react';
 import { render } from '@testing-library/react-native';
-import { env, resetEnv, setForeground, setReachable, controlAppState } from '@/tests/phoneCopy/phoneEnv';
+import { env, resetEnv, setForeground, setLanStatus, setReachable, setWifiReachable, controlAppState } from '@/tests/phoneCopy/phoneEnv';
 import { defaultV, grnRow, hex } from '@/tests/phoneCopy/fakeFeed';
 import { setFacilityCapabilities, resetFacilityCapabilities } from '@/config/facilityCapabilities';
 import * as engine from '@/features/phone-copy/syncEngine';
@@ -178,6 +178,107 @@ describe('T34: when the phone fetches changes', () => {
     expect(changeCalls()).toBe(before);
     expect(env.netListeners).toHaveLength(0);
     expect(env.appListeners).toHaveLength(0);
+    expect(env.lanListeners).toHaveLength(0);
+  });
+});
+
+describe('WH-700 rework 4: moving to the LAN path counts as reconnecting', () => {
+  it('syncs immediately when path moves public -> lan while NetInfo still reports internet unreachable', async () => {
+    await loadedPhone();
+    env.feed.failWhen = c => c.name === 'get_sync_changes';
+    await mountLifecycle();
+    expect(changeCalls()).toBe(1);
+
+    await setWifiReachable(false);
+    await settle(60_000);
+    const before = changeCalls();
+
+    // NetInfo does NOT fire a new event; only the warehouse network path moves to 'lan'.
+    env.feed.failWhen = null;
+    await setLanStatus({ path: 'lan', failure: null, lan: 'http://192.168.1.20:8080' });
+    await settle();
+
+    expect(changeCalls()).toBe(before + 1);
+    expect(syncStore.getSyncSnapshot().lastRunFailed).toBe(false);
+  });
+
+  it('does not trigger a stray sync when moving public -> lan while backgrounded, before NetInfo reports, or when lan.failure keeps it offline', async () => {
+    await loadedPhone();
+    const firstView = await mountLifecycle();
+    const afterOpen = changeCalls();
+
+    // 1. Backgrounded: moving public -> lan must not sync.
+    await setForeground('background');
+    await setWifiReachable(false);
+    await setLanStatus({ path: 'lan', failure: null, lan: 'http://192.168.1.20:8080' });
+    await settle();
+    expect(changeCalls()).toBe(afterOpen);
+
+    // 2. Back to foreground, then lan.failure keeps it offline despite path === 'lan'.
+    await setForeground('active');
+    await settle();
+    await setLanStatus({ path: 'public', failure: null, lan: 'http://192.168.1.20:8080' });
+    await settle();
+    const beforeFail = changeCalls();
+    await setLanStatus({ path: 'lan', failure: 'old-configuration', lan: 'http://192.168.1.20:8080' });
+    await settle();
+    expect(changeCalls()).toBe(beforeFail);
+
+    // 3. Before NetInfo's first event on a fresh mount: path change updates lastPath only and does not sync.
+    await firstView.unmount();
+    await engine.stopPhoneCopy();
+    const view = await render(<PhoneCopyLifecycle />);
+    // Only test the lanStatus notification before the async NetInfo.fetch resolves.
+    const beforeInit = changeCalls();
+    await setLanStatus({ path: 'lan', failure: null, lan: 'http://192.168.1.20:8080' });
+    expect(changeCalls()).toBe(beforeInit);
+    await view.unmount();
+  });
+
+  it('tracks trying: true accurately across public+trying -> lan and public+trying -> public offline -> public online', async () => {
+    await loadedPhone();
+    await mountLifecycle();
+    await setWifiReachable(false);
+    // Still waiting on LAN grace: offline is false, reached is false.
+    await setLanStatus({ path: 'public', failure: null, lan: 'http://192.168.1.20:8080', trying: true });
+    await settle();
+    const beforeToLan = changeCalls();
+
+    // Case A: public+trying -> lan triggers reconnect sync.
+    await setLanStatus({ path: 'lan', failure: null, lan: 'http://192.168.1.20:8080', trying: false });
+    await settle();
+    expect(changeCalls()).toBe(beforeToLan + 1);
+
+    // Case B: back to public+trying -> public offline (trying ends) -> public online triggers reconnect sync.
+    await setLanStatus({ path: 'public', failure: null, lan: 'http://192.168.1.20:8080', trying: true });
+    await settle();
+    const beforeOffline = changeCalls();
+    await setLanStatus({ path: 'public', failure: null, lan: 'http://192.168.1.20:8080', trying: false });
+    await settle();
+    expect(changeCalls()).toBe(beforeOffline);
+
+    await setWifiReachable(true);
+    await settle();
+    expect(changeCalls()).toBe(beforeOffline + 1);
+  });
+
+  it('triggers reconnect when path switches public -> lan even if NetInfo never reported internet unreachable (toLan guard)', async () => {
+    await loadedPhone();
+    env.feed.failWhen = c => c.name === 'get_sync_changes';
+    await mountLifecycle();
+    // NetInfo emitted an initial online state (so offline !== null and reached === true).
+    await setWifiReachable(true);
+    await settle();
+    expect(changeCalls()).toBe(1);
+
+    // NetInfo still thinks internet is reachable (request failed before NetInfo probed).
+    const before = changeCalls();
+    env.feed.failWhen = null;
+    await setLanStatus({ path: 'lan', failure: null, lan: 'http://192.168.1.20:8080' });
+    await settle();
+
+    expect(changeCalls()).toBe(before + 1);
+    expect(syncStore.getSyncSnapshot().lastRunFailed).toBe(false);
   });
 });
 

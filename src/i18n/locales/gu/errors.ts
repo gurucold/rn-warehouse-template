@@ -1,6 +1,6 @@
 /** Gujarati text: errors. Follows docs/GUJARATI_GLOSSARY.md. */
 import type { errors as source } from '../en/errors';
-import type { Translation } from '../../types';
+import type { Translation } from '@/i18n/types';
 
 export const errors: Translation<typeof source> = {
   general: {
@@ -522,6 +522,7 @@ export const errors: Translation<typeof source> = {
     refusalSeveral: 'આ નંબરવાળા ઘણા દસ્તાવેજો છે. એપ અપડેટ કરો.',
     refusalUnavailableTitle: 'PDF ઉપલબ્ધ નથી',
     refusalUnavailable: 'હમણાં PDF બનાવી શકાતી નથી. થોડી વાર પછી ફરી પ્રયાસ કરો.',
+    refusalTooMany: 'છેલ્લા એક કલાકમાં ઘણી બધી PDF બની છે. થોડી વાર પછી ફરી પ્રયાસ કરો.',
     tooLarge: 'આ દસ્તાવેજ ૨૫ MB થી મોટો છે, તેથી ઍપમાંથી શેર કરી શકાતો નથી.',
     sharingUnavailable: 'આ ફોનમાં શેર કરવાની સુવિધા નથી',
     shareDialogTitle: '{{name}} શેર કરો',

@@ -24,6 +24,7 @@ export const SEARCH_DEBOUNCE_MS = 300;
 export const SEARCH_MAX_LENGTH = 120;
 export { SEARCH_MIN_LENGTH, forgetRecentSearches, recentSearches, rememberSearch } from '../recentSearches';
 
+/** A button beside the search field. */
 export interface CreateAction {
   /** Accessible name, e.g. "Create GRN". */
   label: string;
@@ -47,6 +48,8 @@ export interface ListSearchFieldProps {
   testID?: string;
   /** The list's create button, right of the field in its row (WH-674). Leave out for who may not create. */
   createAction?: CreateAction;
+  /** A camera button between the field and the create button (WH-706): only the GRN list passes it. */
+  photoAction?: CreateAction;
   /** Fewest characters that are searched for. A list that answers from the first letter passes 1. */
   minLength?: number;
   /**
@@ -97,6 +100,18 @@ const makeStyles = (t: ThemeTokens) => ({
     justifyContent: 'center' as const,
   },
   createPressed: { backgroundColor: t.brand.fillPressed },
+  // The camera button: the create button's size and shape in the field's colours, so "+" stays the only filled one (WH-706).
+  photo: {
+    width: touchTarget,
+    minHeight: touchTarget,
+    borderRadius: radius.button,
+    borderWidth: 1,
+    borderColor: t.border.separator,
+    backgroundColor: t.background.base,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  photoPressed: { backgroundColor: t.brand.subtle },
   field: {
     flex: 1,
     flexDirection: 'row' as const,
@@ -104,6 +119,9 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget,
     paddingLeft: space.md,
     borderRadius: radius.button,
+    // A thin line round it: in dark mode the fill alone hardly stands out from the header (WH-679).
+    borderWidth: 1,
+    borderColor: t.border.separator,
     backgroundColor: t.background.base,
   },
   // The input is the node Android measures, so it is a touchTarget tall itself (WH-495).
@@ -183,7 +201,7 @@ export function RecentSearchChips({ entries, onPick, centred = false }: RecentSe
   );
 }
 
-export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onFocusChange, onBlankChange, suggestions, searchOnEnter = false, createAction }: ListSearchFieldProps) {
+export function ListSearchField({ listKey, value, onSearch, placeholder, accessibilityLabel = placeholder, loading = false, onRefresh, testID, minLength = SEARCH_MIN_LENGTH, onInUseChange, onFocusChange, onBlankChange, suggestions, searchOnEnter = false, createAction, photoAction }: ListSearchFieldProps) {
   const t = useTokens();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState(value);
@@ -345,6 +363,17 @@ export function ListSearchField({ listKey, value, onSearch, placeholder, accessi
             </Pressable>
           ) : null}
         </View>
+        {photoAction ? (
+          <Pressable
+            style={({ pressed }) => [styles.photo, pressed && styles.photoPressed]}
+            onPress={photoAction.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={photoAction.label}
+            testID={photoAction.testID}
+          >
+            <Icon name="camera-outline" size={iconSize.lg} color={t.brand.tint} allowFontScaling={false} />
+          </Pressable>
+        ) : null}
         {createAction ? (
           <Pressable
             style={({ pressed }) => [styles.create, pressed && styles.createPressed]}

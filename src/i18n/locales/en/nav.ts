@@ -5,7 +5,7 @@ export const nav = {
   tabs: {
     orders: 'Orders',
     grn: 'GRN',
-    dispatch: 'Dispatch',
+    dispatch: 'Dispatches',
     invoices: 'Invoices',
     reports: 'Reports',
   },

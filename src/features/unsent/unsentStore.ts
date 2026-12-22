@@ -15,6 +15,7 @@ import { createLogger, loggableError } from '@/utils/logger';
 import './lotChangeKind';
 import './photosKind';
 import { ownHeldCopyRows, subscribeHeldRows } from '@/features/holding/heldRows';
+import { keepDraftsInTime } from './clashDrafts';
 import { recordLimit, type RecordLimit } from './recordLimit';
 import { startSendEngine } from './sendEngine';
 import { getUnsentDb, unsentFileExists } from './unsentDb';
@@ -316,7 +317,11 @@ export async function initUnsent(): Promise<void> {
     state.started = true;
     startSendEngine();
     onUnsentChange(refreshUnsent);
-    subscribeHeldRows(() => listeners.fire());
+    subscribeHeldRows(() => {
+      listeners.fire();
+      // WH-693 (spec step 15a): a held resend of a clash draft that a supervisor decided changes the draft (accepted: it goes).
+      void keepDraftsInTime();
+    });
     subscribeSync(() => notify());
     onSessionChange(() => {
       state.scope = null;
@@ -347,6 +352,9 @@ export async function initUnsent(): Promise<void> {
   if (!state.swept) {
     state.swept = true;
     await sweepOrphanFormFiles();
+    // WH-693: drafts past their 14 days and activity past its 240, by the server's time as last seen (an app not opened for
+    // longer clears them now).
+    await keepDraftsInTime();
   }
   await refreshUnsent();
 }

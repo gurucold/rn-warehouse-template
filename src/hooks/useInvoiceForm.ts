@@ -154,6 +154,8 @@ export interface SubmitFailureInfo {
   grnHasStock?: boolean;
   /** The server refused the invoice date (INVOICE_DATE_FUTURE, INVOICE_BEFORE_DISPATCH): step 1, where the date field says why. */
   dateRefused?: boolean;
+  /** WH-726: the server refused the edit's new GRN (INVOICE_HAS_PAYMENTS, INVOICE_PAIR_OTHER_GRN): step 1, where the GRN field says why. */
+  grnRefused?: boolean;
   /** A looked-up rate changed since the form opened (RATES_CHANGED, D12): the lines now show the new figures; the Items step is shown. */
   ratesChanged?: boolean;
 }
@@ -1015,6 +1017,21 @@ export function useInvoiceForm({ mode, step }: UseInvoiceFormOptions): UseInvoic
         report(t(failedTitleKey), message, { dateRefused: true });
         return { success: false, error: message };
       }
+      if (refusal && !isCreateMode && (refusal.reason === REFUSAL.INVOICE_HAS_PAYMENTS || refusal.reason === REFUSAL.INVOICE_PAIR_OTHER_GRN)) {
+        // WH-726: the edit's new GRN is refused; nothing was saved and the form keeps everything. The GRN and the customer named are the
+        // ones the invoice was saved with, never the newly chosen ones.
+        const grn = formatIdentifier(savedGrn?.gr_no ?? refusalString(refusal, 'saved_gr_no') ?? '');
+        const message = refusal.reason === REFUSAL.INVOICE_PAIR_OTHER_GRN
+          ? t('invoice.refusal.pairOtherGrn', {
+              first: formatIdentifier(refusalString(refusal, 'first') ?? ''),
+              second: formatIdentifier(refusalString(refusal, 'second') ?? ''),
+              grn,
+            })
+          : t('invoice.refusal.paidOtherCustomer', { grn, customer: savedGrn?.customer_name ?? refusalString(refusal, 'saved_customer_name') ?? '' });
+        dispatch(setValidationError({ field: 'gr_id', message }));
+        report(t(failedTitleKey), message, { grnRefused: true });
+        return { success: false, error: message };
+      }
       if (refusal?.reason === REFUSAL.INVOICE_BEFORE_DISPATCH) {
         const dispatchNo = refusalString(refusal, 'dispatch_no');
         const dispatchDate = refusalString(refusal, 'dispatch_date');
@@ -1119,7 +1136,7 @@ export function useInvoiceForm({ mode, step }: UseInvoiceFormOptions): UseInvoic
       dispatch(setIsSaving(false));
       saveLock.current = false;
     }
-  }, [header, items, invoiceId, isCreateMode, store, dispatch, runSchema, handleNumberTaken]);
+  }, [header, items, invoiceId, isCreateMode, savedGrn, store, dispatch, runSchema, handleNumberTaken]);
 
   /**
    * "Open it again" after STALE_RECORD (D1): the invoice is read again and the form is replaced with what was read, with

@@ -66,7 +66,7 @@ export async function readCustomerCounts(q: CopyReader): Promise<{ active: numbe
   return { active: await count(1), inactive: await count(0) };
 }
 
-/** `select('*')` of one customer; null when the table has no such row. */
+/** One customer, the row as the copy holds it; null when the table has no such row. */
 export async function readCustomerById(q: CopyReader, customerId: string): Promise<Row | null> {
   const found = await q.get<{ row: string }>('SELECT row FROM customers WHERE id = ?', [customerId]);
   return found ? parseRow(found.row) : null;

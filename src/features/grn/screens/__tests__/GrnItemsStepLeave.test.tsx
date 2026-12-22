@@ -520,10 +520,10 @@ describe('GRN items step, Next with a new item that was not checkmarked', () => 
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it('a new form that only holds the rack of the first saved item is not asked about', async () => {
+  // WH-681: a new item no longer takes the rack of a saved line (it did under WH-56).
+  it('a new form, blank also in its rack beside saved items, is not asked about', async () => {
     const tree = await mountStep('create', lines(3));
-    // The rack comes from the most recent saved line, line 3 (WH-56): R3, since line n has rack R(n mod 4).
-    expect(inForm(tree)).toMatchObject({ rack: 'R3', item: '', qty: '' });
+    expect(inForm(tree)).toMatchObject({ rack: '', item: '', qty: '' });
 
     await pressNext(tree);
 

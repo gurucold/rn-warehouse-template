@@ -21,7 +21,7 @@ import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { workTickWhenStarted } from '@/features/unsent/workClock';
 import { applyChanges, finishReload, stageRows, writeRows } from './applyBatch';
-import { compareChecksums } from './checksums';
+import { compareChecksums, type ChecksumResult } from './checksums';
 import { forgetCopyChanges, noteCopyChange, publishCopyChanges } from './copyChanges';
 import { copyKindOf, signedInRole, storedCopyKind } from './copyKind';
 import { CopyKeyUnreadableError, eraseCopyFiles, openCopy, replaceWithEmptyCopy, setBeforeErase } from './copyDb';
@@ -426,14 +426,24 @@ async function dropFromStagedReloads(tx: CopyDriver, entities: readonly EntityNa
   }
 }
 
-async function beginReload(run: Run, entities: EntityName[], position: string): Promise<void> {
+/** What is written in the transaction that records a reload, so that an app closed at any moment has both or neither (WH-738). */
+interface WithReload {
+  /** What the answer that ordered the reload also brought. Staged as a page of its own, before the reload's rows. */
+  changes?: readonly Change[];
+  /** Notes that are only true once the reload is recorded. */
+  notes?: (tx: CopyDriver) => Promise<void>;
+}
+
+async function beginReload(run: Run, entities: EntityName[], position: string, { changes = [], notes }: WithReload = {}): Promise<void> {
   const pending: PendingReload = { whole: false, entities, position, cursor: entities.length ? { entity: entities[0], after: null } : null };
   await write(run, async tx => {
     if (entities.length) {
       await tx.run(`DELETE FROM stage_rows WHERE entity IN (${entities.map(() => '?').join(', ')})`, entities);
       await dropFromStagedReloads(tx, entities);
     }
+    if (changes.length) await tx.run('INSERT INTO stage_changes (kind, body) VALUES (?, ?)', ['page', JSON.stringify(changes)]);
     await setMeta(tx, 'pending_reload', JSON.stringify(pending));
+    await notes?.(tx);
   });
   await runReload(run, pending);
 }
@@ -556,7 +566,7 @@ async function catchUp(run: Run): Promise<void> {
       throw new ReloadAllError(answer.reloadAll);
     }
     if (answer.reload.length) {
-      await beginReload(run, answer.reload, answer.position);
+      await beginReload(run, answer.reload, answer.position, { changes: answer.changes });
       publish({ running: 'changes' });
       continue;
     }
@@ -576,47 +586,85 @@ async function catchUp(run: Run): Promise<void> {
 
 // ---------- daily comparison (contract 6.7) ----------
 
+/** Times per entity kept in meta. A plain number is what an app before WH-738 wrote: one time for all of `entities`. */
+function entityTimes(raw: string | null, entities: readonly EntityName[]): Map<EntityName, number> {
+  const kept = parseJson<unknown>(raw);
+  if (typeof kept === 'number') return new Map(entities.map(entity => [entity, kept]));
+  const times = new Map<EntityName, number>();
+  if (typeof kept !== 'object' || kept === null) return times;
+  for (const [entity, time] of Object.entries(kept)) if (isEntityName(entity) && typeof time === 'number') times.set(entity, time);
+  return times;
+}
+
+/**
+ * Asks for one entity at a time. In meta: `checksum_at`, when each entity was last compared; `checksum_tried`, when the ones still open
+ * were last asked for; `checksum_partial_at`, the last try that left something open (no answer, not settled, or cut off).
+ * After such a try nothing is asked for an hour (WH-738), also after a restart: it is written before the call leaves. What got no
+ * answer goes last the next time, so one entity that always fails does not keep the others from being compared.
+ */
 async function compareIfDue(run: Run): Promise<void> {
   if (run.reloadedAll) return;
   const now = Date.now();
-  const at = Number(await meta(run.db, 'checksum_at')) || null;
   const partial = Number(await meta(run.db, 'checksum_partial_at')) || null;
-  const due = partial !== null
-    ? now - partial >= HOUR_MS || partial > now
-    : at === null || now - at > DAY_MS || at > now;
-  if (!due) return;
+  if (partial !== null && partial <= now && now - partial < HOUR_MS) return;
+  const entities = entityList(await meta(run.db, 'entities'));
+  const comparedAt = entityTimes(await meta(run.db, 'checksum_at'), entities);
+  const triedAt = entityTimes(await meta(run.db, 'checksum_tried'), entities);
+  const due = entities
+    .filter(entity => {
+      const at = comparedAt.get(entity);
+      return at === undefined || now - at > DAY_MS || at > now;
+    })
+    .sort((a, b) => (triedAt.get(a) ?? 0) - (triedAt.get(b) ?? 0));
+  if (!due.length) return;
   const position = await meta(run.db, 'position');
   const copy = await meta(run.db, 'copy');
   if (!position || !copy) return;
   publish({ running: 'checksums' });
-  let answer;
-  try {
-    answer = await getSyncChecksums(position, copy, run.stop);
-  } catch (error) {
-    if (error instanceof SyncFailedError || error instanceof SyncRefusedError) {
-      logger.info('The daily comparison got no answer; it is tried after the next full sync');
-      return;
+  const noteTimes = async (tx: CopyDriver, openSince: number | null) => {
+    await setMeta(tx, 'checksum_at', JSON.stringify(Object.fromEntries(comparedAt)));
+    await setMeta(tx, 'checksum_tried', JSON.stringify(Object.fromEntries(triedAt)));
+    if (openSince === null) await deleteMeta(tx, 'checksum_partial_at');
+    else await setMeta(tx, 'checksum_partial_at', String(openSince));
+  };
+  const compared = (entity: EntityName) => {
+    comparedAt.set(entity, now);
+    triedAt.delete(entity);
+  };
+  const mismatched: ChecksumResult['mismatched'] = [];
+  let open = false;
+  for (const entity of due) {
+    triedAt.set(entity, Date.now());
+    await write(run, tx => noteTimes(tx, Date.now()));
+    let answer;
+    try {
+      answer = await getSyncChecksums(position, copy, entity, run.stop);
+    } catch (error) {
+      if (!(error instanceof SyncFailedError) && !(error instanceof SyncRefusedError)) throw error;
+      logger.info(`The daily comparison of ${entity} got no answer; what is left is tried in an hour`);
+      open = true;
+      break;
     }
-    throw error;
+    if (answer.reloadAll) throw new ReloadAllError(answer.reloadAll);
+    const result = await compareChecksums(run.db, answer.entities.filter(entry => entry.e === entity));
+    // A difference counts as compared only when its reload is recorded, below: a run cut off before that finds it again in an hour.
+    if (result.unsettled) open = true;
+    else if (result.mismatched.length) mismatched.push(...result.mismatched);
+    else compared(entity);
   }
-  if (answer.reloadAll) throw new ReloadAllError(answer.reloadAll);
-  const result = await compareChecksums(run.db, answer.entities);
-  for (const m of result.mismatched) {
+  for (const m of mismatched) {
     logger.warn(`Checksum mismatch on ${m.entity}: phone ${m.phoneCount}, server ${m.serverCount}; reloading it`);
     captureMessage(`sync_checksum_mismatch ${m.entity} phone=${m.phoneCount} server=${m.serverCount}`, 'warning');
+    compared(m.entity);
   }
-  await write(run, async tx => {
-    if (result.unsettled) await setMeta(tx, 'checksum_partial_at', String(now));
-    else {
-      await setMeta(tx, 'checksum_at', String(now));
-      await deleteMeta(tx, 'checksum_partial_at');
-    }
-  });
-  if (result.mismatched.length) {
-    // Staged like any reload, then the catch-up of this run brings what changed meanwhile and applies both together (WH-409).
-    await beginReload(run, result.mismatched.map(m => m.entity), position);
-    await catchUp(run);
+  const notes = (tx: CopyDriver) => noteTimes(tx, open ? Date.now() : null);
+  if (!mismatched.length) {
+    await write(run, notes);
+    return;
   }
+  // Staged like any reload, then the catch-up of this run brings what changed meanwhile and applies both together (WH-409).
+  await beginReload(run, mismatched.map(m => m.entity), position, { notes });
+  await catchUp(run);
 }
 
 // ---------- one run ----------

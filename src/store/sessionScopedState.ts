@@ -65,7 +65,7 @@ registerSessionScoped('image-caches', () => clearImageCaches());
 // kept by the registry until that upload ends. Never throws.
 registerSessionScoped('local-photo-files', async () => {
   await Promise.all(
-    [LOCAL_PHOTO_OWNERS.grnForm, LOCAL_PHOTO_OWNERS.dispatchForm, LOCAL_PHOTO_OWNERS.camera].map(owner =>
+    [LOCAL_PHOTO_OWNERS.grnForm, LOCAL_PHOTO_OWNERS.dispatchForm, LOCAL_PHOTO_OWNERS.camera, LOCAL_PHOTO_OWNERS.registerPage].map(owner =>
       releaseLocalPhotosOwnedBy(owner, { abandonRetries: true })
     )
   );

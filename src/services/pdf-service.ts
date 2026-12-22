@@ -66,14 +66,27 @@ export interface PDFResponse {
     items_count: number;
   };
   error?: string;
-  /** Set when the server refused with one of its three known answers (see `pdfRefusal`). */
+  /** Set when the server refused with one of its known answers (see `pdfRefusal`). */
   refusal?: PdfRefusal;
   /** The server's machine code of a refusal, where it sends one (the temperature report: PERIOD_TOO_LONG, NO_READINGS ...). */
   code?: string;
 }
 
-/** The server's three refusals to make a PDF: the document is too long, it changed while printing, the renderer is down. */
-export type PdfRefusal = 'tooLong' | 'changed' | 'unavailable' | 'severalDocuments';
+/** The JSON a document PDF function answers with; the values are checked where they are used. */
+interface PdfAnswer {
+  success?: boolean;
+  error?: unknown;
+  code?: unknown;
+  pdf_url: string;
+  expires_in?: number;
+  document?: PDFResponse['document'];
+}
+
+/**
+ * The server's refusals to make a PDF: the document is too long, it changed while printing, the renderer is down, the
+ * number belongs to several documents, or this login made too many PDFs in the last hour.
+ */
+export type PdfRefusal = 'tooLong' | 'changed' | 'unavailable' | 'severalDocuments' | 'tooMany';
 
 /**
  * Which refusal an answer is, by its status and a stable start of its text
@@ -83,6 +96,8 @@ export type PdfRefusal = 'tooLong' | 'changed' | 'unavailable' | 'severalDocumen
 export function pdfRefusal(status: number, text: unknown, code?: unknown): PdfRefusal | undefined {
   // Migration 191 (WH-180): a number held by two documents; the app asks by `id`, so this is a safety net.
   if (status === 409 && code === 'SEVERAL_DOCUMENTS') return 'severalDocuments';
+  // WH-752: the limit of PDFs for one login. The code tells it from the gateway's general "Too many requests" (429 too).
+  if (status === 429 && code === 'PDF_LIMIT_REACHED') return 'tooMany';
   if (typeof text !== 'string') return undefined;
   const lower = text.trim().toLowerCase();
   if (status === 400 && /^document (exceeds the limit|is too long to print)/.test(lower)) return 'tooLong';
@@ -96,6 +111,7 @@ const REFUSAL_KEYS = {
   changed: ['errors.pdf.refusalChangedTitle', 'errors.pdf.refusalChanged'],
   unavailable: ['errors.pdf.refusalUnavailableTitle', 'errors.pdf.refusalUnavailable'],
   severalDocuments: ['errors.pdf.refusalSeveralTitle', 'errors.pdf.refusalSeveral'],
+  tooMany: ['errors.pdf.refusalUnavailableTitle', 'errors.pdf.refusalTooMany'],
 } as const;
 
 /** The app's title and message for a refusal, in the app's language. */
@@ -153,7 +169,7 @@ export async function generateGRNPDF(grNo: string, id?: string): Promise<PDFResp
 
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
+    if (!contentType?.includes('application/json')) {
       discardBody(response);
       return {
         success: false,
@@ -161,7 +177,7 @@ export async function generateGRNPDF(grNo: string, id?: string): Promise<PDFResp
       };
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as PdfAnswer;
 
     if (!response.ok || !data.success) {
       return {
@@ -223,7 +239,7 @@ export async function generateDispatchPDF(
 
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
+    if (!contentType?.includes('application/json')) {
       discardBody(response);
       return {
         success: false,
@@ -231,7 +247,7 @@ export async function generateDispatchPDF(
       };
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as PdfAnswer;
 
     if (!response.ok || !data.success) {
       return {
@@ -295,7 +311,7 @@ export async function generateInvoicePDF(
 
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
+    if (!contentType?.includes('application/json')) {
       discardBody(response);
       return {
         success: false,
@@ -303,7 +319,7 @@ export async function generateInvoicePDF(
       };
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as PdfAnswer;
 
     if (!response.ok || !data.success) {
       return {
@@ -364,7 +380,7 @@ export async function generateCustomerStockPDF(
 
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
+    if (!contentType?.includes('application/json')) {
       discardBody(response);
       return {
         success: false,
@@ -372,7 +388,7 @@ export async function generateCustomerStockPDF(
       };
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as PdfAnswer;
 
     if (!response.ok || !data.success) {
       return {
@@ -432,7 +448,7 @@ export async function generateStatementPDF(
 
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
+    if (!contentType?.includes('application/json')) {
       discardBody(response);
       return {
         success: false,
@@ -440,7 +456,7 @@ export async function generateStatementPDF(
       };
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as PdfAnswer;
 
     if (!response.ok || !data.success) {
       return {
@@ -513,7 +529,7 @@ export async function generateTemperatureReportPDF(
     });
 
     const contentType = response.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
+    if (!contentType?.includes('application/json')) {
       discardBody(response);
       return {
         success: false,
@@ -521,7 +537,7 @@ export async function generateTemperatureReportPDF(
       };
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as PdfAnswer;
 
     if (!response.ok || !data.success) {
       return {
@@ -684,7 +700,7 @@ export interface ReportPdfResult {
   /** In the app's language, ready to show. */
   error?: string;
   reason?: ReportPdfFailure;
-  /** Set when the server gave one of the three PDF refusals (see `pdfRefusal`); `error` then holds its message. */
+  /** Set when the server gave one of the known PDF refusals (see `pdfRefusal`); `error` then holds its message. */
   refusal?: PdfRefusal;
 }
 
@@ -728,7 +744,7 @@ export function reportPdfRequestBody(request: ReportPdfRequest): Record<string, 
 }
 
 /** The function's own answer has `success: boolean`; a router or gateway answer does not. */
-const isFunctionEnvelope = (data: unknown): data is { success: boolean; error?: unknown } =>
+const isFunctionEnvelope = (data: unknown): data is { success: boolean; error?: unknown; code?: unknown } =>
   typeof data === 'object' &&
   data !== null &&
   !Array.isArray(data) &&
@@ -759,7 +775,7 @@ async function postReportPdf(authToken: string, body: Record<string, unknown>): 
 /** The answer's JSON; null when it is not JSON (a router's or gateway's page is not read). */
 async function readReportPdfAnswer(response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type');
-  if (!contentType || !contentType.includes('application/json')) {
+  if (!contentType?.includes('application/json')) {
     discardBody(response);
     return null;
   }
@@ -819,7 +835,7 @@ export async function generateReportPDF(request: ReportPdfRequest): Promise<Repo
   }
 
   if (!response.ok || data.success !== true) {
-    const refusal = pdfRefusal(response.status, data.error);
+    const refusal = pdfRefusal(response.status, data.error, data.code);
     if (refusal) {
       return { ...reportFailure(refusal === 'unavailable' ? 'server-unavailable' : 'not-accepted', pdfRefusalText(refusal).message), refusal };
     }

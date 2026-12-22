@@ -19,6 +19,7 @@ export const lists: Translation<typeof source> = {
     vehicle: 'વાહન {{number}}',
     grnRef: 'આવક પાવતી {{number}}',
     colKgEach: 'દરેકના kg',
+    colReceived: 'આવક',
     colQty: 'નંગ',
     colGrnReceived: 'આવક પાવતી/આવક',
   },
@@ -78,6 +79,7 @@ export const lists: Translation<typeof source> = {
   dispatch: {
     title: 'જાવક',
     cardTitle: 'જાવક {{number}}',
+    totalUnit: 'કુલ {{unit}}',
     statusComplete: 'પૂર્ણ',
     openHint: 'જાવક ખોલે છે',
     openHintActions: 'જાવક ખોલે છે. પ્રિન્ટ વિકલ્પોના મેનૂમાં છે.',

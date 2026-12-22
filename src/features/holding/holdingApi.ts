@@ -216,3 +216,56 @@ export async function decideHeldItem(input: DecideInput): Promise<DecideOutcome>
     return { kind: 'failed' };
   }
 }
+
+/**
+ * A number clash (WH-693, contract `get_grn_number_clashes`; Design 2.6): a new GRN recorded with no connection that the server
+ * refused because its number was used, kept as a draft on the recorder's phone. Read only: nothing here needs a decision.
+ */
+export interface NumberClash {
+  /** The first notice's id. */
+  id: string;
+  /** The refused number. */
+  number: string;
+  /** The GRN that has the number. */
+  holder: { grnId: string | null; grNo: string | null };
+  recordedByName: string | null;
+  customerName: string | null;
+  recordedAt: string | null;
+  /** The recorder's phone, by its name. */
+  phone: string | null;
+  /** The GRN the draft was saved as later, or null while it is still on their phone. */
+  saved: { grnId: string | null; grNo: string } | null;
+}
+
+export function clashRowOf(raw: unknown): NumberClash | null {
+  if (!isFields(raw) || typeof raw.id !== 'string') return null;
+  const number = textOf(raw.number);
+  if (number === null) return null;
+  const holder = isFields(raw.holder) ? raw.holder : {};
+  const recordedBy = isFields(raw.recorded_by) ? raw.recorded_by : {};
+  const saved = isFields(raw.saved) ? raw.saved : null;
+  const savedNo = saved === null ? null : textOf(saved.gr_no);
+  return {
+    id: raw.id,
+    number,
+    holder: { grnId: textOf(holder.grn_id), grNo: textOf(holder.gr_no) },
+    recordedByName: textOf(recordedBy.name),
+    customerName: textOf(raw.customer_name),
+    recordedAt: textOf(raw.recorded_at),
+    phone: phoneNameOf(raw),
+    saved: saved === null || savedNo === null ? null : { grnId: textOf(saved.grn_id), grNo: savedNo },
+  };
+}
+
+/** The number clashes of the last 14 days, newest first (administrators and supervisors). */
+export async function getGrnNumberClashes(): Promise<NumberClash[]> {
+  const rows: NumberClash[] = [];
+  for (;;) {
+    const answer = await call('get_grn_number_clashes', { p_limit: PAGE, p_offset: rows.length });
+    if (!answer.ok) throw new HoldingCallError(answer.code);
+    const page = Array.isArray(answer.data.rows) ? answer.data.rows.flatMap(raw => clashRowOf(raw) ?? []) : [];
+    rows.push(...page);
+    const total = typeof answer.data.total === 'number' ? answer.data.total : rows.length;
+    if (page.length === 0 || rows.length >= total || rows.length >= MOST_ROWS) return rows;
+  }
+}

@@ -71,6 +71,7 @@
     "expo-image": "~58.0.19",
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
+    "expo-keep-awake": "~58.0.4",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.17",
     "expo-navigation-bar": "~58.0.4",
@@ -138,7 +139,10 @@
       "minimatch": "9.0.9"
     },
     "semver@>=6.0.0 <6.3.2": "6.3.2",
-    "semver@>=7.0.0 <7.8.6": "7.8.6"
+    "semver@>=7.0.0 <7.8.6": "7.8.6",
+    "plist": "5.0.1",
+    "parse5@>=7.0.0 <8.1.1": "8.1.1",
+    "domutils@>=3.0.0 <4.1.0": "4.1.0"
   },
   "jest": {
     "preset": "jest-expo",

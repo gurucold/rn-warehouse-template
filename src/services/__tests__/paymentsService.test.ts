@@ -145,6 +145,12 @@ describe('the words of a refusal', () => {
     expect(paymentRefusalOf('SOMETHING_NEW', undefined)).toBeUndefined();
     expect(paymentRefusalOf(undefined, undefined)).toBeUndefined();
   });
+
+  it('WH-775: INVOICE_OTHER_CUSTOMER keeps the form open without reloading while open', () => {
+    const refusal = paymentRefusalOf(REFUSAL.INVOICE_OTHER_CUSTOMER, undefined);
+    expect(refusal).toMatchObject({ reason: REFUSAL.INVOICE_OTHER_CUSTOMER, keepForm: true, reload: false });
+    expect(refusal?.message).toBe('This invoice now belongs to another customer, so the payment was not recorded. Close this screen and check which invoice the payment is for.');
+  });
 });
 
 describe('runPaymentWrite', () => {

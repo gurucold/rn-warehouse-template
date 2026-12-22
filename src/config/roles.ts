@@ -87,7 +87,8 @@ export type RoleGatedScreen =
   | 'customerStatement'
   | 'customerStatementCard'
   | 'temperatureReport'
-  | 'holdingList';
+  | 'holdingList'
+  | 'syncActivity';
 
 /**
  * Whether the app offers `screen` to `role`. With `capabilities` (the facility's, from
@@ -120,6 +121,9 @@ export function canOpenScreen(
     case 'customerAdd':
       // Adding a customer: administrators and supervisors; staff too where the server lets them (WH-643).
       return isManager(role) || (normalizeRole(role) === 'staff' && backendHasFeature('staffAddCustomer'));
+    case 'syncActivity':
+      // Sync activity (the unsent work, clash drafts and activity of this phone; WH-693): every warehouse role, never a customer account.
+      return isWarehouseUser(role);
     case 'holdingList':
       // The Holding list of refused items (WH-304): administrators and supervisors, where the facility keeps a phone copy (`sync`).
       return isManager(role) && (capabilities === undefined || capabilities.sync);

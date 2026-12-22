@@ -445,22 +445,45 @@ const toGrnRate = (item_id: string, e: SheetEntry, price_type: PriceType): GrnRa
 });
 
 /**
+ * `seen_ids` of a change: the rows of its scope among the stored rates that are in force on the GRN's day, the item's rates of
+ * this customer ('customer') or of everyone ('everyone', no customer), of either price type. Only those: the server refuses
+ * when a row in force on that day is not listed (someone changed the scope since), and an ended or planned row listed with them
+ * would hide a row that really changed. Sorted, so the same sheet gives the same body, and with it the same idempotency key, on
+ * a retry.
+ */
+const seenIdsOf = (stored: ItemStoragePrice[], c: Pick<RateChange, 'item_id' | 'scope'>, ctx: RateContext): string[] =>
+  stored
+    .filter(
+      r =>
+        r.item_id === c.item_id &&
+        (c.scope === 'customer' ? r.customer_id === ctx.customerId : !r.customer_id) &&
+        r.effective_from <= ctx.day &&
+        (r.effective_to == null || r.effective_to >= ctx.day)
+    )
+    .map(r => r.id)
+    .sort();
+
+/**
  * Puts a sheet entry into the form's two lists. An older entry of the same item over any of the same
  * weights goes (the new one replaces what was set for those weights), and so does a pending change made
- * for another customer, day or price type.
+ * for another customer, day or price type. `stored`: the rates the sheet read, kept with the change (`seen_ids`).
  */
 export function withEntry(
   state: { grnRates: GrnRate[]; changes: RateChange[] },
   item_id: string,
   entry: SheetEntry,
-  ctx: RateContext
+  ctx: RateContext,
+  stored?: ItemStoragePrice[]
 ): { grnRates: GrnRate[]; changes: RateChange[] } {
   const key = contextKey(ctx);
   const keep = (e: GrnRate) => !(e.item_id === item_id && overlaps(e, entry));
   const grnRates = state.grnRates.filter(keep);
   const changes = state.changes.filter(c => c.ctx === key && keep(c));
   if (entry.scope === 'grn') grnRates.push(toGrnRate(item_id, entry, ctx.priceType));
-  else changes.push({ ...toGrnRate(item_id, entry, ctx.priceType), scope: entry.scope, to: entry.to, ctx: key });
+  else {
+    const seen = stored ? { seen_ids: seenIdsOf(stored, { item_id, scope: entry.scope }, ctx) } : {};
+    changes.push({ ...toGrnRate(item_id, entry, ctx.priceType), scope: entry.scope, to: entry.to, ctx: key, ...seen });
+  }
   return { grnRates, changes };
 }
 
@@ -532,6 +555,8 @@ export function buildRates(a: {
   invoiced?: boolean;
   /** The stored rates the sheet read (`useGrnRates`): each customer / everyone entry is sent with the ids of its scope (`seen_ids`). */
   stored?: ItemStoragePrice[];
+  /** The stored rates cannot be read now: a change goes with the ids it holds, or without when it was saved without (WH-711). */
+  storedNotRead?: boolean;
 }): RatesPayloadEntry[] {
   const weights = new Map<string, number[]>();
   for (const line of a.lines) {
@@ -553,28 +578,45 @@ export function buildRates(a: {
   // An invoiced GRN keeps its stored set: sent back unchanged (the server accepts an equal set and checks nothing else).
   if (a.invoiced) return a.grnRates.map(g => ({ scope: 'grn' as const, ...base(g) }));
   const key = contextKey(a.ctx);
-  // The rows of the entry's scope the sheet read that are in force on the GRN's day: the item's rates of this customer
-  // ('customer') or of everyone ('everyone', no customer), of either price type. Only those: the server refuses
-  // when a row in force on that day is not listed (someone changed the scope since), and an ended or planned row
-  // listed with them would hide a row that really changed. Sorted, so the same sheet gives the same body, and with
-  // it the same idempotency key, on a retry.
-  const seenIds = (c: RateChange): string[] =>
-    (a.stored ?? [])
-      .filter(
-        r =>
-          r.item_id === c.item_id &&
-          (c.scope === 'customer' ? r.customer_id === a.ctx.customerId : !r.customer_id) &&
-          r.effective_from <= a.ctx.day &&
-          (r.effective_to == null || r.effective_to >= a.ctx.day)
-      )
-      .map(r => r.id)
-      .sort();
+  // The server checks an entry without `seen_ids` against nothing, so only a change that was saved without them goes without
+  // them (null). One made in a form that holds no ids of its own is checked against what `stored` has, be it nothing.
+  const seenOf = (c: RateChange): string[] | null | undefined =>
+    a.stored && !(a.storedNotRead && c.seen_ids !== undefined) ? seenIdsOf(a.stored, c, a.ctx) : c.seen_ids;
   return [
     ...a.changes
       .filter(c => c.ctx === key && c.price_type === a.ctx.priceType && live(c))
-      .map(c => ({ scope: c.scope, ...base(c), to: c.to, ...(a.stored ? { seen_ids: seenIds(c) } : {}) })),
+      .map(c => {
+        const seen = seenOf(c);
+        return { scope: c.scope, ...base(c), to: c.to, ...(seen ? { seen_ids: seen } : {}) };
+      }),
     ...a.grnRates.filter(g => g.price_type === a.ctx.priceType && live(g)).map(g => ({ scope: 'grn' as const, ...base(g) })),
   ];
+}
+
+/**
+ * `p_rates` of a GRN not on the server yet, back in the form's two lists (what `buildRates` made of them). `ctx` is the GRN they
+ * were saved with: an entry names neither its price type nor the customer and day a change was made for.
+ */
+export function ratesOfPayload(entries: RatesPayloadEntry[] | null | undefined, ctx: RateContext): { grnRates: GrnRate[]; changes: RateChange[] } {
+  const grnRates: GrnRate[] = [];
+  const changes: RateChange[] = [];
+  for (const entry of entries ?? []) {
+    const rate: GrnRate = { item_id: entry.item_id, price_type: ctx.priceType, ...bandOf(entry), ...figuresOf(entry) };
+    if (entry.scope === 'grn') grnRates.push(rate);
+    else changes.push({ ...rate, scope: entry.scope, to: entry.to ?? null, ctx: contextKey(ctx), seen_ids: entry.seen_ids ?? null });
+  }
+  return { grnRates, changes };
+}
+
+/**
+ * The `p_rates` a GRN keeps through an edit whose form held no rates (WH-711: staff, or the rates were not on the phone): as
+ * saved, less what the Create form leaves out as well (`buildRates`): an item or weight no longer on the GRN, a change made for
+ * another customer or day, and a rate of the other price type. Undefined when none is left: an empty list is the person's own.
+ */
+export function ratesKeptInEdit(saved: RatesPayloadEntry[] | undefined, was: RateContext, now: { ctx: RateContext; lines: GrnLine[] }): RatesPayloadEntry[] | undefined {
+  if (!saved?.length) return saved;
+  const kept = buildRates({ ...ratesOfPayload(saved, was), ctx: now.ctx, lines: now.lines });
+  return kept.length > 0 ? kept : undefined;
 }
 
 /** Rates for this GRN only from get_grn_details (`grn.rates`) as the form keeps them (a row without a price type is dropped). */

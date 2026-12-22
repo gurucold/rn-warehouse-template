@@ -159,17 +159,29 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('GRN edit', () => {
   it('names the order lines on the step and in the save question, asking the preview again when Save is tapped', async () => {
-    jest.mocked(previewUpdateGrn).mockResolvedValue([effect({}), effect({ itemName: 'Garlic', change: 'removed', removed: true, newQuantity: 0, orderLinesLeft: 0 })]);
-    await show('edit');
-    expect(String(jest.mocked(previewUpdateGrn).mock.calls[0][0].p_grn_id)).toBe(GRN_ID);
-    expect(within(effectsBlock()!).getByText("Leading Space Traders' order: Onions (T31-G5) asks for 5 bags, but only 3 bags will be in stock.", { exact: false })).toBeOnTheScreen();
+    jest.useFakeTimers();
+    try {
+      jest.mocked(previewUpdateGrn).mockResolvedValue([effect({}), effect({ itemName: 'Garlic', change: 'removed', removed: true, newQuantity: 0, orderLinesLeft: 0 })]);
+      await show('edit');
+      expect(previewUpdateGrn).not.toHaveBeenCalled();
 
-    const calls = jest.mocked(previewUpdateGrn).mock.calls.length;
-    await pressNext();
-    expect(jest.mocked(previewUpdateGrn).mock.calls.length).toBe(calls + 1);
-    const dialog = within(screen.getByRole('alert'));
-    expect(dialog.getByText('This also changes orders:', { exact: false })).toBeOnTheScreen();
-    expect(dialog.getByText("Garlic (T31-G5) is removed from Leading Space Traders' order. No line is left, so the order is removed.", { exact: false })).toBeOnTheScreen();
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+      });
+
+      expect(String(jest.mocked(previewUpdateGrn).mock.calls[0][0].p_grn_id)).toBe(GRN_ID);
+      expect(within(effectsBlock()!).getByText("Leading Space Traders' order: Onions (T31-G5) asks for 5 bags, but only 3 bags will be in stock.", { exact: false })).toBeOnTheScreen();
+
+      const calls = jest.mocked(previewUpdateGrn).mock.calls.length;
+      await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(screen.getByRole('button', { name: 'Wizard next' }));
+      expect(jest.mocked(previewUpdateGrn).mock.calls.length).toBe(calls + 1);
+      const dialog = within(screen.getByRole('alert'));
+      expect(dialog.getByText('This also changes orders:', { exact: false })).toBeOnTheScreen();
+      expect(dialog.getByText("Garlic (T31-G5) is removed from Leading Space Traders' order. No line is left, so the order is removed.", { exact: false })).toBeOnTheScreen();
+    } finally {
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+    }
   });
 
   it('asks as before without a preview, and a create never asks the preview', async () => {

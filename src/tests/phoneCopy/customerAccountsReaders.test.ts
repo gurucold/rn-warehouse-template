@@ -308,10 +308,10 @@ describe('customer-copy parity & staff-key stripping on details, rates, stock, a
     expect(customers[0].label).toBe('asha Traders');
 
     const itemsFromSearch = await searchService().searchService.searchGRNItems('Beans');
-    expect(itemsFromSearch.map(i => i.label)).toContain('Beans');
+    expect(itemsFromSearch.results.map(i => i.label)).toContain('Beans');
 
     const itemsFromPicker = await itemSearchService().searchItems('Beans');
-    expect(itemsFromPicker.map(i => i.name)).toContain('Beans');
+    expect(itemsFromPicker.items.map(i => i.name)).toContain('Beans');
 
     const states = await customerService().customerService.getCustomerStates(['c1', 'c3']);
     expect(states?.get('c1')).toEqual({ active: true, deleted: false });

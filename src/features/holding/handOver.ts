@@ -13,11 +13,13 @@ import { backendHasFeature } from '@/config/backendFeatures';
 import { hasCapability } from '@/config/facilityCapabilities';
 import { normalizeRole } from '@/config/roles';
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
+import { editToSend, isGrnEditBody } from '@/features/grn/offline-edit/grnEditChanges';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { phoneDisplayName } from '@/features/users/phoneDisplayName';
 import { SAVE_WAIT_MS, saveWaitLeft } from '@/features/unsent/saveWait';
 import { answerFiguresOf, answerCodeOf } from '@/features/unsent/refusalAnswer';
-import { classify, DEPENDS_ON_REFUSED } from '@/features/unsent/sendEngine';
+import { classify, DEPENDS_ON_REFUSED, followsClashGrn, isClashRow, isUnmarkedNumberRow } from '@/features/unsent/sendEngine';
+import { recordActivity } from '@/features/unsent/syncActivity';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { emptyAnswerAsError, withHttpStatus } from '@/utils/serverText';
@@ -106,6 +108,12 @@ interface HoldItem {
   refusal?: { code?: string; reason?: string; data?: unknown };
 }
 
+/** The figures of a refused row's kept answer; {} when there are none. */
+function heldFiguresOf(row: ItemRow): Record<string, unknown> {
+  const result = parse(row.result);
+  return isFields(result) ? answerFiguresOf(result.answer) : {};
+}
+
 async function itemOf(row: ItemRow, followsKey: string | null): Promise<HoldItem> {
   const body = parse(row.body);
   const result = parse(row.result);
@@ -115,7 +123,7 @@ async function itemOf(row: ItemRow, followsKey: string | null): Promise<HoldItem
   return {
     request_key: row.request_key,
     kind: row.kind,
-    body,
+    body: row.kind === 'grnEdit' && isGrnEditBody(body) ? editToSend(body) : body,
     seq: row.seq,
     recorded_at: new Date(row.recorded_at).toISOString(),
     what: heldWhatOf(row, row.kind === 'photos' ? (await photosOf(row.id)).length : 0),
@@ -230,6 +238,19 @@ async function settle(
     // A photos item is held only when its files are on the server too (contract 3); until then it stays refused, counted as waiting photos.
     await updateItem(row.id, { held_id: entry.id, handover_failed: 0, ...(row.kind === 'photos' ? {} : { state: 'held' }) });
     heldOnServer.add(row.id);
+    // WH-693: the person's Sync activity shows "Held", with the reason the Held section gives it.
+    if (row.kind !== 'photos') {
+      await recordActivity({
+        scope: row.scope,
+        event: 'held',
+        itemKind: row.kind,
+        what: row.what,
+        customer: row.customer,
+        reason: row.last_error === DEPENDS_ON_REFUSED ? DEPENDS_ON_REFUSED : codeOfRow(row),
+        // The figures of the refusal, for the sentence the Held section gives it (Design 8 Q11a); phone only, never logged.
+        details: { data: heldFiguresOf(row) },
+      });
+    }
   }
 }
 
@@ -252,8 +273,17 @@ export async function handOverRefused(
     for (const row of rows) {
       if (row.state === 'refused' && (codeOfRow(row) === SERVER_TOO_OLD || (row.depends_on !== null && barred.has(row.depends_on)))) barred.add(row.id);
     }
+    // WH-693: a new GRN refused for its number becomes a clash draft with its photos (the engine does it before each hand-over);
+    // neither ever goes to the holding list, also while its form still waits or the draft could not be made yet.
+    // One refused while its form waited, without the marker, and not taken back by that form, is sent again with it (Product Q5).
+    // A quick change of such a GRN's lots goes with its draft (spec criterion 16).
+    const toDraft = (row: ItemRow): boolean => isClashRow(row) || isUnmarkedNumberRow(row) || followsClashGrn(row, rows);
+    const clash = (row: ItemRow): boolean => {
+      const before = row.depends_on === null ? undefined : byId.get(row.depends_on);
+      return toDraft(row) || (row.kind === 'photos' && before !== undefined && toDraft(before));
+    };
     const candidate = (row: ItemRow): boolean =>
-      row.state === 'refused' && (row.held_id ?? null) === null && !barred.has(row.id) && !refusedForGood.has(row.request_key);
+      row.state === 'refused' && (row.held_id ?? null) === null && !barred.has(row.id) && !refusedForGood.has(row.request_key) && !clash(row);
     let deferMs: number | null = null;
     let transient = false;
     for (const group of groupsOf(rows, candidate)) {

@@ -115,7 +115,7 @@ export async function bootUnsent({ sync = true }: { sync?: boolean } = {}): Prom
 }
 
 /** The rows of a table of the unsent file, read through the fake database (the contract's columns, section 1). */
-export async function rawRows<T = Record<string, any>>(table: 'items' | 'item_photos' | 'forms' | 'meta', order = ''): Promise<T[]> {
+export async function rawRows<T = Record<string, any>>(table: 'items' | 'item_photos' | 'forms' | 'meta' | 'drafts' | 'draft_photos' | 'activity', order = ''): Promise<T[]> {
   const name = fakeDatabaseNames().find(n => n.includes('unsent-work'));
   if (!name) return [];
   const sqlite = require('expo-sqlite') as { openDatabaseAsync(n: string): Promise<{ getAllAsync(sql: string): Promise<T[]> }> };

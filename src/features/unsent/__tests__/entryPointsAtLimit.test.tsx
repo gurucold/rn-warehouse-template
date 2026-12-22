@@ -235,7 +235,7 @@ describe('A1c: the quick rack or marking change (entry point 4)', () => {
     await noCopyOffline();
     await userEvent.press(screen.getByTestId('quick-change-save'));
     await settle();
-    expect(dialogs()).toEqual([{ title: TITLE, message: MESSAGE_ONE, buttons: ['Unsent items', 'Close'] }]);
+    expect(dialogs()).toEqual([{ title: TITLE, message: MESSAGE_ONE, buttons: ['Sync activity', 'Close'] }]);
     expect(await items()).toEqual(before);
   });
 });
@@ -316,7 +316,7 @@ describe('E12d: Save of a dispatch form (entry point 10)', () => {
       {
         title: TITLE,
         message: 'This phone has not been updated for over 2 hours, and 1 item is not sent. Connect and send it, then you can record more.',
-        buttons: ['Unsent items', 'Close'],
+        buttons: ['Sync activity', 'Close'],
       },
     ]);
     expect(flushFormDraft).not.toHaveBeenCalled();

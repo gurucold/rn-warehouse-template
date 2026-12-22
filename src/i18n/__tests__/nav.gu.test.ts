@@ -5,7 +5,7 @@ afterEach(() => setLanguage('en'));
 describe('navigation in Gujarati', () => {
   it('names the five bottom tabs as the owner chose', () => {
     const tabs = ['orders', 'grn', 'dispatch', 'invoices', 'reports'] as const;
-    expect(tabs.map(tab => t(`nav.tabs.${tab}`))).toEqual(['Orders', 'GRN', 'Dispatch', 'Invoices', 'Reports']);
+    expect(tabs.map(tab => t(`nav.tabs.${tab}`))).toEqual(['Orders', 'GRN', 'Dispatches', 'Invoices', 'Reports']);
     expect(tabs.map(tab => t(`nav.tabs.${tab}`, undefined, 'gu'))).toEqual(['ઑર્ડર', 'આવક', 'જાવક', 'બિલ', 'અહેવાલ']);
   });
 

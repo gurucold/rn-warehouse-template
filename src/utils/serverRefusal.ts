@@ -86,6 +86,13 @@ export const REFUSAL = {
   INVOICE_PAIR_OTHER_YEAR: 'INVOICE_PAIR_OTHER_YEAR',
   /** WH-178: the new invoice date is after a payment's day (`date` YYYY-MM-DD, `invoice_date`, `invoice_id`, `payment_invoice_id`). */
   INVOICE_AFTER_PAYMENT: 'INVOICE_AFTER_PAYMENT',
+  /**
+   * WH-775: the invoice has another customer than the payment form showed (`invoice_id`, `inv_no`, `inv_fin_year`, `invoice_label`).
+   * Nothing was recorded, and the answer names no customer.
+   */
+  INVOICE_OTHER_CUSTOMER: 'INVOICE_OTHER_CUSTOMER',
+  /** WH-726: one document of a live pair can't move to another GRN alone (`first`, `second`, `invoice_id`, `linked_invoice_id`, `saved_gr_no`). */
+  INVOICE_PAIR_OTHER_GRN: 'INVOICE_PAIR_OTHER_GRN',
   /** An invoice dated before the dispatch of one of its lines (`invoice_date`, `dispatch_no`, `dispatch_date`); the same day is allowed. */
   INVOICE_BEFORE_DISPATCH: 'INVOICE_BEFORE_DISPATCH',
   /** A discount that takes a charged invoice to exactly 0 (`discount`, `total_before_discount`). */
@@ -95,7 +102,10 @@ export const REFUSAL = {
   // Backend migration 134 (an invoice can be cancelled; delete_invoice came back in migration 146).
   /** The invoice is already cancelled (`invoice_id`, `cancelled_at`); a cancelled invoice also takes no edit. */
   INVOICE_CANCELLED: 'INVOICE_CANCELLED',
-  /** A payment refers to the invoice, so it can't be cancelled (`invoice_id`, `payments`). */
+  /**
+   * A payment refers to the invoice, so it can't be cancelled or deleted (`invoice_id`, `payments`). WH-726: an edit that moves it to
+   * another customer's GRN answers it too, with `saved_gr_no` and `saved_customer_name` and no count.
+   */
   INVOICE_HAS_PAYMENTS: 'INVOICE_HAS_PAYMENTS',
   /** The cancel reason is missing, blank, under 3 or over 500 characters (`min`, `max`). */
   CANCEL_REASON_INVALID: 'CANCEL_REASON_INVALID',

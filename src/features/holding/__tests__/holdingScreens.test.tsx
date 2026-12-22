@@ -229,7 +229,8 @@ beforeEach(async () => {
   mockServer.calls = [];
   mockStorage.sign = path => ({ data: { signedUrl: `https://files.example.test/${path}` }, error: null });
   mockGrn.answer = () => ({ success: false, message: 'none', error: 'none' });
-  mockServer.answers = {};
+  // The Holding list also reads the number clashes (WH-693): none unless a case says otherwise.
+  mockServer.answers = { get_grn_number_clashes: () => listAnswer([]) };
   mockParams = {};
   resetEnv();
   seedWarehouse();
@@ -1502,5 +1503,133 @@ describe('WH-521: held item other / no-customer noRate hints match the bar', () 
     await openItem(listRow('w5', { reason: 'other', customer_name: null, reason_data: {}, can_accept: false, follows: 'h1' }), { accept_possible: false });
     expect(await screen.findByTestId('held-item-follows')).toHaveTextContent('Decide the earlier item, then Accept or Reject this one.');
     expect(screen.queryByTestId('held-item-hint')).not.toBeOnTheScreen();
+  });
+});
+
+/** A row of `get_grn_number_clashes` (WH-693, contract of migration 287), fictional people and phone. */
+const clashRow = (id: string, number: string, overrides: Record<string, unknown> = {}) => ({
+  id,
+  number,
+  holder: { grn_id: 'g-other', gr_no: number },
+  recorded_by: { name: 'Ravi Fictional' },
+  customer_name: 'asha Traders',
+  recorded_at: '2026-11-27T09:00:00+05:30',
+  device_name: 'Fictional Android phone',
+  saved: null,
+  ...overrides,
+});
+
+describe('WH-693: the number clashes of the Holding list, read only', () => {
+  const clashCalls = () => mockServer.calls.filter(c => c.name === 'get_grn_number_clashes');
+  const two = [clashRow('n1', 'A-7'), clashRow('n2', 'A-8', { customer_name: 'Bina Fictional Stores', saved: { grn_id: 'g-new', gr_no: 'A-12' } })];
+  const DECIDING = /(Accept|Correct|Reject)/;
+
+  it('lists them under the held items as "Number clashes", each with who, which phone and where it is now', async () => {
+    mockServer.answers.get_held_items = () => listAnswer([listRow('a')]);
+    mockServer.answers.get_grn_number_clashes = () => listAnswer(two);
+    await show(HoldingListScreen());
+
+    expect(await screen.findByTestId('holding-clashes-section')).toHaveTextContent(/number clashes/i);
+    const first = screen.getByTestId('clash-row-n1');
+    expect(first).toHaveAccessibleName(/^GRN A-7 · number used, asha Traders, Ravi Fictional, Fictional Android phone, .*27.*, On their phone$/);
+    expect(screen.getByTestId('clash-row-n2')).toHaveAccessibleName(/^GRN A-8 · number used, Bina Fictional Stores, .*, Saved as A-12$/);
+    expect(screen.getByTestId('holding-row-a')).toBeOnTheScreen();
+    expect(screen.queryByTestId('holding-empty')).not.toBeOnTheScreen();
+    expect(clashCalls()).toEqual([{ name: 'get_grn_number_clashes', args: { p_limit: expect.any(Number), p_offset: 0 } }]);
+
+    await user.press(first);
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/number-clash/[id]', params: { id: 'n1' } });
+  });
+
+  it('keeps "Nothing held" above them when no item is held', async () => {
+    mockServer.answers.get_held_items = () => listAnswer([]);
+    mockServer.answers.get_grn_number_clashes = () => listAnswer(two);
+    await show(HoldingListScreen());
+
+    expect(await screen.findByTestId('clash-row-n1')).toBeOnTheScreen();
+    expect(screen.getByTestId('holding-empty')).toHaveTextContent(/Nothing held/);
+  });
+
+  it('shows no section when there is no clash', async () => {
+    mockServer.answers.get_held_items = () => listAnswer([listRow('a')]);
+    await show(HoldingListScreen());
+
+    expect(await screen.findByTestId('holding-row-a')).toBeOnTheScreen();
+    expect(clashCalls()).toHaveLength(1);
+    expect(screen.queryByTestId('holding-clashes-section')).not.toBeOnTheScreen();
+  });
+
+  it('when only the clashes cannot be loaded, the held items stay and "Try again" reads the clashes', async () => {
+    mockServer.answers.get_held_items = () => listAnswer([listRow('a')]);
+    mockServer.answers.get_grn_number_clashes = () => ({ data: null, error: { message: 'boom' } });
+    await show(HoldingListScreen());
+
+    expect(await screen.findByTestId('holding-clashes-failed')).toHaveTextContent(/Couldn't load the number clashes\./);
+    expect(screen.getByTestId('holding-row-a')).toBeOnTheScreen();
+
+    mockServer.answers.get_grn_number_clashes = () => listAnswer(two);
+    await user.press(screen.getByRole('button', { name: /Retry|Try again/ }));
+
+    expect(await screen.findByTestId('clash-row-n1')).toBeOnTheScreen();
+    expect(screen.queryByTestId('holding-clashes-failed')).not.toBeOnTheScreen();
+  });
+
+  async function openClash(overrides: Record<string, unknown> = {}) {
+    mockParams = { id: 'n1' };
+    mockServer.answers.get_grn_number_clashes = () => listAnswer([clashRow('n1', 'A-7', overrides)]);
+    await show(require('@/features/holding/NumberClashScreen').default);
+  }
+
+  it('a clash opens a page of its facts with "View GRN", and nothing to accept, correct or reject', async () => {
+    await openClash();
+
+    expect(await screen.findByText('GRN A-7 · number used')).toBeOnTheScreen();
+    expect(screen.getByTestId('clash-fact-customer')).toHaveAccessibleName('Customer: asha Traders');
+    expect(screen.getByTestId('clash-fact-recordedBy')).toHaveAccessibleName('Recorded by: Ravi Fictional');
+    expect(screen.getByTestId('clash-fact-phone')).toHaveAccessibleName('Phone: Fictional Android phone');
+    expect(screen.getByTestId('clash-page-text')).toHaveTextContent(
+      "This GRN was recorded with no connection and refused at send, because GRN A-7 already had the number. It is kept as a draft on Ravi Fictional's phone; nothing here needs a decision."
+    );
+    expect(screen.queryByRole('button', { name: DECIDING })).not.toBeOnTheScreen();
+    expect(decideCalls()).toEqual([]);
+
+    await user.press(screen.getByRole('button', { name: 'View GRN A-7' }));
+    expect(mockRouter.push).toHaveBeenCalledWith('/grn-details/g-other');
+  });
+
+  it('a page with no recorder known has no sentence with a blank in it', async () => {
+    await openClash({ recorded_by: null });
+
+    expect(await screen.findByRole('button', { name: 'View GRN A-7' })).toBeOnTheScreen();
+    // Design 13 point 2: the sentence is always shown, here in the words that name no recorder.
+    expect(screen.getByTestId('clash-page-text')).toHaveTextContent(
+      'This GRN was recorded with no connection and refused at send, because GRN A-7 already had the number. It is kept as a draft on the phone it was recorded on; nothing here needs a decision.'
+    );
+    expect(screen.queryByTestId('clash-fact-recordedBy')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('clash-view-saved-grn')).not.toBeOnTheScreen();
+  });
+
+  it('a clash saved later says as which number, with "View GRN" for it too, under the title "Number clash"', async () => {
+    mockHeader.options = undefined;
+    await openClash({ saved: { grn_id: 'g-new', gr_no: 'A-12' } });
+
+    expect(await screen.findByTestId('clash-page-text')).toHaveTextContent(
+      'This GRN was recorded with no connection and refused at send, because GRN A-7 already had the number. It was saved later as GRN A-12; nothing here needs a decision.'
+    );
+    expect(mockHeader.options).toMatchObject({ title: 'Number clash' });
+    expect(screen.getByRole('button', { name: 'View GRN A-7' })).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'View GRN A-12' }));
+    expect(mockRouter.push).toHaveBeenCalledWith('/grn-details/g-new');
+  });
+
+  it('offline: the needs-connection state, and the clashes are not asked for', async () => {
+    mockNet.offline = true;
+    await setReachable(false);
+    engine.setCopyOffline(true);
+    await openClash();
+
+    expect(await screen.findByTestId('clash-needs-connection')).toBeOnTheScreen();
+    expect(clashCalls()).toEqual([]);
   });
 });

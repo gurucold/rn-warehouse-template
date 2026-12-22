@@ -16,7 +16,7 @@ import {
   View,
   Text,
   Pressable,
-  ViewStyle,
+  type ViewStyle,
 } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import type { IconName } from '@/types/icon.types';
@@ -67,6 +67,8 @@ export interface SectionHeaderProps {
   inset?: boolean;
   /** Whether to use grouped style (gray background) */
   grouped?: boolean;
+  /** A list's day heading: the date in text.primary and the count in grey (status.neutral), as on Dispatches (§13.5, WH-696). */
+  dayHeading?: boolean;
   /** Test ID */
   testID?: string;
 }
@@ -83,6 +85,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
   action,
   style,
   grouped = false,
+  dayHeading = false,
   inset = true,
   testID,
 }) => {
@@ -110,10 +113,10 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
         accessibilityRole="header"
         accessibilityLabel={count !== undefined ? `${title}, ${countLabel ?? count}` : title}
       >
-        <Text style={styles.title}>{title.toUpperCase()}</Text>
+        <Text style={[styles.title, dayHeading && styles.titleDay]}>{title.toUpperCase()}</Text>
         {count !== undefined && (
-          <View style={styles.countBadge}>
-            <Text style={styles.countText} maxFontSizeMultiplier={1.6}>
+          <View style={[styles.countBadge, dayHeading && styles.countBadgeDay]}>
+            <Text style={[styles.countText, dayHeading && styles.countTextDay]} maxFontSizeMultiplier={1.6}>
               {countText ?? localizeDigits(String(count))}
             </Text>
           </View>
@@ -130,7 +133,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
               pressed && styles.buttonPressed,
             ]}
             accessibilityRole="button"
-            accessibilityLabel={action.accessibilityLabel || tr('components.sectionHeader.add', { title: title.toLowerCase() })}
+            accessibilityLabel={action.accessibilityLabel ?? tr('components.sectionHeader.add', { title: title.toLowerCase() })}
           >
             <Icon
               name={action.icon}
@@ -149,7 +152,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
             ]}
             accessibilityRole="button"
             accessibilityState={{ disabled: !!action.disabled }}
-            accessibilityLabel={action.accessibilityLabel || action.label}
+            accessibilityLabel={action.accessibilityLabel ?? action.label}
           >
             <Text style={styles.buttonText}>{action.label}</Text>
           </Pressable>
@@ -279,6 +282,9 @@ const makeStyles = (t: ThemeTokens) => ({
     textTransform: 'uppercase' as const,
     color: t.text.secondary,
   },
+  titleDay: {
+    color: t.text.primary,
+  },
 
   // Plain count badge: brand.fill with brand.onFill. "Needs action" counts use
   // destructive.fill with destructive.onFill instead (§13.5).
@@ -297,6 +303,13 @@ const makeStyles = (t: ThemeTokens) => ({
     fontWeight: fontWeight.semibold,
     color: t.brand.onFill,
     fontVariant: ['tabular-nums' as const],
+  },
+  // A day heading's count in grey, so orange is left for what can be tapped (§13.5)
+  countBadgeDay: {
+    backgroundColor: t.status.neutral.background,
+  },
+  countTextDay: {
+    color: t.status.neutral.text,
   },
 
   // Icon button

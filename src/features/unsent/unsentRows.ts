@@ -5,8 +5,9 @@
  */
 import { File } from 'expo-file-system';
 import { createLogger, loggableError } from '@/utils/logger';
-import { fileOfStored, formFiles, formTextFromStored, formTextToStored, ownFilesInText, toStored } from './storedPath';
-import { getUnsentDb, unsentPhotoDirectory, type SqlValue, type UnsentDb } from './unsentDb';
+import { editedFormRow, type EditFormState } from './keptForm';
+import { fileOfStored, formFiles, formTextFromStored, formTextToStored, ownFilesInText, toStored, toStoredOrNull } from './storedPath';
+import { draftPhotoDirectory, getUnsentDb, unsentPhotoDirectory, type SqlValue, type UnsentDb } from './unsentDb';
 
 /** A photo row as read: its `file` is the full current address, whatever way it was stored (see storedPath.ts). */
 const readPhoto = <T extends { file: string }>(row: T): T => ({ ...row, file: fileOfStored(row.file) });
@@ -108,14 +109,6 @@ export const announceUnsentChange = changes.emit;
 
 const SEQ_KEY = 'seq_counter';
 
-/**
- * Saves an item, its photo rows and its photo files as one step. A file is moved into the folder before the commit and moved
- * back when anything fails, so a failed save leaves no row and no moved file.
- */
-export async function insertItem(db: UnsentDb, item: NewItem): Promise<void> {
-  await insertItems(db, [item]);
-}
-
 /** Moves files back after a failed step; a file that cannot be moved back is logged, never thrown. */
 async function moveBack(moved: readonly { from: string; to: string }[]): Promise<void> {
   for (const entry of moved) {
@@ -128,12 +121,20 @@ async function moveBack(moved: readonly { from: string; to: string }[]): Promise
 }
 
 /**
- * Saves several items, their photo rows and photo files as one step (WH-161). `form` names the unfinished form the items came
+ * Saves items, their photo rows and photo files as one step (WH-161). A file is moved into the folder before the commit and moved
+ * back when anything fails, so a failed save leaves no row and no moved file. `form` names the unfinished form the items came
  * from: its row is removed in the same step and kept as JSON on the first item (`form_row`, phone only), so `returnToForm` can
- * give it back; the form's own photo files that were not taken over are removed after the commit. A failure writes nothing,
- * leaves the form row and puts every moved file back.
+ * give it back; the form's own photo files that were not taken over are removed after the commit. A form that is never kept as the
+ * unfinished one comes with its `state` (WH-717): that is kept on the item, and the unfinished form, another GRN, stays as it is.
+ * A failure writes nothing, leaves the form row and puts every moved file back.
  */
-export async function insertItems(db: UnsentDb, items: readonly NewItem[], form?: { scope: string; kind: string }): Promise<void> {
+export async function insertItems(
+  db: UnsentDb,
+  items: readonly NewItem[],
+  form?: { scope: string; kind: string; state?: unknown },
+  /** More work in the same transaction (WH-693: the clash draft a resend comes from goes with the save). */
+  alsoInTx?: (tx: UnsentDb) => Promise<void>
+): Promise<void> {
   const moved: { from: string; to: string }[] = [];
   const rowsOf = new Map<string, { uri: string; clientPhotoId: string; role: string; lineRef?: string | undefined }[]>();
   let leftovers: string[] = [];
@@ -187,7 +188,11 @@ export async function insertItems(db: UnsentDb, items: readonly NewItem[], form?
       await tx.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [SEQ_KEY, String(seq)]);
       const first = items[0];
       if (form && first) {
-        const [row] = await tx.all<Record<string, SqlValue>>('SELECT * FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [form.scope, form.kind, '']);
+        const { state } = form;
+        const [row] =
+          state === undefined
+            ? await tx.all<Record<string, SqlValue>>('SELECT * FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [form.scope, form.kind, ''])
+            : [];
         const taken = moved.map(entry => ({ from: entry.from, to: toStored(entry.to) }));
         const formFileList = row ? formFiles(row.photos) : [];
         // WH-301: a file the kept form_row's own text names stays unless an item now holds that photo (one file per photo): the
@@ -205,10 +210,12 @@ export async function insertItems(db: UnsentDb, items: readonly NewItem[], form?
             leftovers.push(file);
           }
         }
-        const keptRow = JSON.stringify({ ...(row ?? {}), hadForm: row !== undefined, taken });
+        const ownState = state === undefined ? {} : { state: formTextToStored(JSON.stringify(state)) };
+        const keptRow = JSON.stringify({ ...(row ?? ownState), hadForm: row !== undefined, taken });
         await tx.run('UPDATE items SET form_row = ? WHERE id = ?', [keptRow, first.id]);
         if (row) await tx.run('DELETE FROM forms WHERE id = ?', [String(row.id)]);
       }
+      if (alsoInTx) await alsoInTx(tx);
     });
   } catch (error) {
     await moveBack(moved);
@@ -240,11 +247,14 @@ export async function giveBackForm(db: UnsentDb, scope: string, recordId: string
     for (const photo of photos) {
       const name = photo.file.slice(photo.file.lastIndexOf('/') + 1).replace(/^[0-9a-f-]{36}-/, '');
       const origin = taken?.find(entry => entry.to === photo.file)?.from;
-      // No form was saved for it: the photo goes back where it came from.
       const inFolder = new File(unsentPhotoDirectory(), `form-${name}`);
       const source = new File(photo.file);
       if (!source.exists) continue;
-      let target = !form.hadForm && origin ? new File(origin) : inFolder;
+      // WH-693: the photo goes back to the address the open form names (the form on screen is not reloaded, and its "Save
+      // anyway" or next Save uses that address): where it came from when no form was saved, or a saved form's own file of the
+      // unsent folder (a form opened from a clash draft or resumed). A photo picked into the cache goes to the saved form's copy.
+      const ownOrigin = origin !== undefined && toStoredOrNull(origin) !== null;
+      let target = origin && (!form.hadForm || ownOrigin) ? new File(origin) : inFolder;
       try {
         await source.move(target);
       } catch (error) {
@@ -256,6 +266,14 @@ export async function giveBackForm(db: UnsentDb, scope: string, recordId: string
       }
       moved.push({ from: photo.file, to: target.uri });
       back.push(target.uri);
+      // The open form names the cache file it was picked to: a copy goes back there too (the saved form keeps its own copy).
+      if (form.hadForm && origin && !ownOrigin && target === inFolder) {
+        try {
+          if (!new File(origin).exists) await target.copy(new File(origin));
+        } catch {
+          logger.warn('A photo could not be put back where the open form names it');
+        }
+      }
       // The cache file the form first named is no longer there: the form names the moved file instead.
       const first = taken?.find(entry => entry.to === photo.file);
       if (first) state = state.split(first.from).join(target.uri);
@@ -300,13 +318,16 @@ export interface ReplaceItemInput {
   newPhotosRequestKey: string;
   /** Unfinished `grnEdit` form id to clear in the same step, when present. */
   formGrnId?: string;
+  /** The Create form as the edit leaves it, its photos named as in `photos`: kept with the item in the same step (WH-693). */
+  formState: EditFormState;
 }
 
 /**
  * Replaces the body and photo rows of an unsent record item that has not been attempted yet (`state = 'saved'`, `attempts = 0`),
  * keeping the same `id` and `request_key` (WH-161 §8). Photos already kept in the unsent folder stay where they are; new files
  * are moved in before the commit (and moved back if anything fails or the item started sending meanwhile); removed old files are
- * deleted after the commit. Returns false when the item is gone, sending, or already attempted.
+ * deleted after the commit. The form kept with the item (`form_row`) follows the edit in the same transaction, so a refusal gives
+ * back what the person last saved (WH-693, criterion 16a). Returns false when the item is gone, sending, or already attempted.
  */
 export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId: string, next: ReplaceItemInput): Promise<boolean> {
   const [current] = await db.all<ItemRow>('SELECT * FROM items WHERE id = ? AND scope = ?', [itemId, scope]);
@@ -321,7 +342,7 @@ export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId:
   const existingByFile = new Map(existingPhotos.map(photo => [photo.file, photo]));
 
   const moved: { from: string; to: string }[] = [];
-  const prepared: { uri: string; clientPhotoId: string; role: string; lineRef?: string | undefined }[] = [];
+  const prepared: { named: string; uri: string; clientPhotoId: string; role: string; lineRef?: string | undefined }[] = [];
   let replaced = false;
   let removedFormFiles: string[] = [];
 
@@ -332,7 +353,7 @@ export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId:
     for (const photo of next.photos) {
       const kept = existingByFile.get(photo.file);
       if (kept) {
-        prepared.push({ uri: kept.file, clientPhotoId: kept.client_photo_id, role: photo.role, lineRef: photo.lineRef });
+        prepared.push({ named: photo.file, uri: kept.file, clientPhotoId: kept.client_photo_id, role: photo.role, lineRef: photo.lineRef });
         continue;
       }
       const source = new File(photo.file);
@@ -341,19 +362,29 @@ export async function replaceItemWithPhotos(db: UnsentDb, scope: string, itemId:
       const target = new File(unsentPhotoDirectory(), `${photo.clientPhotoId}-${name}`);
       await source.move(target);
       moved.push({ from: photo.file, to: target.uri });
-      prepared.push({ uri: target.uri, clientPhotoId: photo.clientPhotoId, role: photo.role, lineRef: photo.lineRef });
+      prepared.push({ named: photo.file, uri: target.uri, clientPhotoId: photo.clientPhotoId, role: photo.role, lineRef: photo.lineRef });
     }
 
     await db.transaction(async tx => {
       const [row] = await tx.all<ItemRow>('SELECT * FROM items WHERE id = ? AND scope = ?', [itemId, scope]);
       if (row?.state !== 'saved' || row.attempts > 0) return;
+      const formRow = editedFormRow(row.form_row, {
+        itemId,
+        scope,
+        kind: next.photoDoc,
+        recordedAt: row.recorded_at,
+        customer: next.customer ?? null,
+        state: next.formState,
+        photos: prepared.map(photo => ({ named: photo.named, file: photo.uri, clientPhotoId: photo.clientPhotoId })),
+      });
       const done = await tx.run(
-        `UPDATE items SET body = ?, target_ref = ?, what = ?, customer = ? WHERE id = ? AND scope = ? AND state = 'saved' AND attempts = 0`,
+        `UPDATE items SET body = ?, target_ref = ?, what = ?, customer = ?, form_row = ? WHERE id = ? AND scope = ? AND state = 'saved' AND attempts = 0`,
         [
           JSON.stringify(next.body ?? {}),
           next.targetRef === undefined ? null : JSON.stringify(next.targetRef),
           next.what,
           next.customer ?? null,
+          formRow,
           itemId,
           scope,
         ]
@@ -470,6 +501,36 @@ export async function updateItem(id: string, fields: Record<string, SqlValue>): 
   await announceUnsentChange();
 }
 
+/**
+ * Marks an item as being sent, decided in the write itself (WH-725): only while it is as `row` was read. False, with nothing
+ * written, when a change was joined to it since, or it was undone or deleted: what was read is then not what is to be sent.
+ */
+export async function markSending(row: ItemRow, now: number): Promise<boolean> {
+  const db = await getUnsentDb();
+  const marked = await db.run(
+    `UPDATE items SET state = 'sending', attempts = ?, first_sent_at = ?, last_sent_at = ?
+       WHERE id = ? AND state = ? AND attempts = ? AND request_key = ? AND body = ?`,
+    [row.attempts + 1, row.first_sent_at ?? now, now, row.id, row.state, row.attempts, row.request_key, row.body]
+  );
+  if (marked.changes === 0) return false;
+  await announceUnsentChange();
+  return true;
+}
+
+/**
+ * Refuses an item because the one it waits for was refused, is held or is gone. Decided in the write itself: a refused save taken
+ * back meanwhile (WH-302, WH-714) waits again, and what waits for it must not be left refused.
+ */
+export async function refuseWithParent(id: string, reason: string): Promise<void> {
+  const db = await getUnsentDb();
+  await db.run(
+    `UPDATE items SET state = 'refused', last_error = ? WHERE id = ?
+       AND NOT EXISTS (SELECT 1 FROM items parent WHERE parent.id = items.depends_on AND parent.state NOT IN ('refused', 'held'))`,
+    [reason, id]
+  );
+  await announceUnsentChange();
+}
+
 export async function markPhoto(itemId: string, clientPhotoId: string, fields: { done?: 1; missing?: 1; report_queued?: 1 }): Promise<void> {
   const db = await getUnsentDb();
   const names = Object.keys(fields);
@@ -536,9 +597,10 @@ export async function deleteItems(scope: string, ids: string[], untriedOnly = fa
 }
 
 /**
- * At start-up (no form is open yet): removes the `form-*` files of the unsent folder that no photo row, no unfinished form and
- * no kept `form_row` names, such as a photo given back with no saved form when the app was then closed. Never touches any other
- * file or a file a row names. Never throws.
+ * At start-up (no form is open yet): removes the `form-*` files of the unsent folder that no photo row, no unfinished form,
+ * no kept `form_row` and no clash draft (WH-693) names, such as a photo given back with no saved form when the app was then closed, and
+ * the files of the drafts folder that no draft names (a draft's copy whose step never committed). Never touches any other file or a
+ * file a row names. Never throws.
  *
  * WH-390: it runs under `withFormFileGuard`, which a form save also holds from copying its files to committing its row, so the
  * sweep sees a save wholly before (files and row both there) or wholly after it. In addition a file changed since this run began is
@@ -560,33 +622,84 @@ export function withFormFileGuard<T>(work: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** The files a form's photo list names (none without a list). Throws for a list that cannot be read: `formFiles` answers that with none. */
+function listedFiles(photos: unknown): string[] {
+  if (photos === null || photos === undefined) return [];
+  const list: unknown = typeof photos === 'string' ? JSON.parse(photos) : null;
+  if (!Array.isArray(list) || !list.every(entry => typeof entry === 'string')) throw new TypeError('A form has an unreadable photo list');
+  return formFiles(photos);
+}
+
+/** The files a form kept with an item or a draft (`form_row`) names, in its text or its photo list. Throws when it cannot be read. */
+function keptRowFiles(formRow: unknown): string[] {
+  const kept: unknown = typeof formRow === 'string' ? JSON.parse(formRow) : null;
+  if (typeof formRow !== 'string' || typeof kept !== 'object' || kept === null || Array.isArray(kept)) throw new TypeError('A kept form row is not readable');
+  return [...ownFilesInText(formRow), ...listedFiles((kept as { photos?: unknown }).photos)];
+}
+
+/**
+ * Every photo file a row names: an item's or a clash draft's photo, an unfinished form, or a form kept with an item or a draft.
+ * Throws when a row cannot be read, so that no caller removes a file whose owner is not known.
+ */
+async function namedFiles(db: UnsentDb): Promise<Set<string>> {
+  const named = new Set<string>();
+  for (const row of await db.all<{ file: string }>('SELECT file FROM item_photos', [])) named.add(fileOfStored(row.file));
+  // WH-301: a file is also named by the text of a form (its state) or of a kept form_row, whatever the photos column says, and
+  // any row that cannot be read or parsed throws, so nothing is removed.
+  for (const row of await db.all<{ state: unknown; photos: unknown }>('SELECT state, photos FROM forms', [])) {
+    if (typeof row.state !== 'string') throw new TypeError('A form row has no readable text');
+    for (const file of [...ownFilesInText(row.state), ...listedFiles(row.photos)]) named.add(file);
+  }
+  for (const row of await db.all<{ form_row: unknown }>('SELECT form_row FROM items WHERE form_row IS NOT NULL', [])) {
+    for (const file of keptRowFiles(row.form_row)) named.add(file);
+  }
+  // WH-693: a clash draft names its photo files and the text of the form it was saved from; a draft's file is never an orphan
+  // (it lives in the drafts folder, unless it could not be moved there).
+  for (const row of await db.all<{ file: unknown }>('SELECT file FROM draft_photos', [])) {
+    if (typeof row.file !== 'string') throw new TypeError('A draft photo row is not readable');
+    named.add(fileOfStored(row.file));
+  }
+  for (const row of await db.all<{ form_row: unknown }>('SELECT form_row FROM drafts WHERE form_row IS NOT NULL', [])) {
+    for (const file of keptRowFiles(row.form_row)) named.add(file);
+  }
+  return named;
+}
+
+/**
+ * Those of `files` that no row names any more, for an unfinished form that ends or no longer uses them (WH-716): the form of a
+ * waiting GRN names the item's own photos, and these stay with the item. None when a row cannot be read: a file too many is
+ * harmless, a lost one is not. Asked in the transaction that changes the form.
+ */
+export async function filesOfNobody(tx: UnsentDb, files: readonly string[]): Promise<string[]> {
+  if (files.length === 0) return [];
+  try {
+    const named = await namedFiles(tx);
+    return files.filter(file => !named.has(file));
+  } catch (error) {
+    logger.warn('The photo files of an unfinished form are kept: a row could not be read', loggableError(error));
+    return [];
+  }
+}
+
 async function sweepOrphanFormFilesGuarded(): Promise<void> {
   try {
     const db = await getUnsentDb();
-    const named = new Set<string>();
-    for (const row of await db.all<{ file: string }>('SELECT file FROM item_photos', [])) named.add(fileOfStored(row.file));
-    // WH-301: a file is also named by the text of a form (its state) or of a kept form_row, whatever the photos column says, and
-    // any row that cannot be read or parsed stops the sweep (the throw lands in the catch below, which removes nothing).
-    for (const row of await db.all<{ state: unknown; photos: unknown }>('SELECT state, photos FROM forms', [])) {
-      if (typeof row.state !== 'string') throw new TypeError('A form row has no readable text');
-      for (const file of ownFilesInText(row.state)) named.add(file);
-      if (row.photos !== null) {
-        if (typeof row.photos !== 'string' || !Array.isArray(JSON.parse(row.photos))) throw new TypeError('A form row has an unreadable photo list');
-        for (const file of formFiles(row.photos)) named.add(file);
+    const named = await namedFiles(db);
+    const folder = unsentPhotoDirectory();
+    if (folder.exists) {
+      for (const entry of folder.list()) {
+        if (!(entry instanceof File) || !entry.name.startsWith('form-') || named.has(entry.uri)) continue;
+        if ((entry.lastModified ?? 0) >= RUN_STARTED_AT) continue;
+        removePhotoFile(entry.uri);
       }
     }
-    for (const row of await db.all<{ form_row: unknown }>('SELECT form_row FROM items WHERE form_row IS NOT NULL', [])) {
-      if (typeof row.form_row !== 'string') throw new TypeError('A kept form row is not readable');
-      const kept = JSON.parse(row.form_row) as { photos?: string };
-      for (const file of ownFilesInText(row.form_row)) named.add(file);
-      for (const file of formFiles(kept.photos)) named.add(file);
-    }
-    const folder = unsentPhotoDirectory();
-    if (!folder.exists) return;
-    for (const entry of folder.list()) {
-      if (!(entry instanceof File) || !entry.name.startsWith('form-') || named.has(entry.uri)) continue;
-      if ((entry.lastModified ?? 0) >= RUN_STARTED_AT) continue;
-      removePhotoFile(entry.uri);
+    // WH-693 (Test's review, Medium): a copy made for a draft whose step never committed (the app was killed) is named by no
+    // draft. A draft's step holds this guard from its first copy to its commit, so none is being made now.
+    const drafts = draftPhotoDirectory();
+    if (drafts.exists) {
+      for (const entry of drafts.list()) {
+        if (entry instanceof File && !named.has(entry.uri)) removePhotoFile(entry.uri);
+      }
     }
   } catch (error) {
     logger.warn('The unsent folder could not be swept', loggableError(error));
@@ -617,10 +730,32 @@ export async function sweepSentRows(today: string): Promise<void> {
   await announceUnsentChange();
 }
 
+/** The `held_lock` text kept with a clash draft when its held resend's item leaves the file (WH-693; read by draftLocks.ts). */
+export function keptLockText(heldId: string, number: string): string {
+  return JSON.stringify({ heldId, number });
+}
+
+/** The draft a held new GRN was resent from, with its held id and number, or null (WH-693: `p_replaces_request_key`). */
+function resendLockOf(row: Pick<ItemRow, 'kind' | 'body' | 'held_id'>): { key: string; text: string } | null {
+  if (row.kind !== 'newGrn' || !row.held_id) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(row.body) as unknown;
+  } catch {
+    return null;
+  }
+  const args = typeof body === 'object' && body !== null && 'args' in body ? body.args : null;
+  if (typeof args !== 'object' || args === null) return null;
+  const { p_replaces_request_key: key, p_gr_no: number } = args as Record<string, unknown>;
+  if (typeof key !== 'string' || key === '') return null;
+  return { key, text: keptLockText(row.held_id, typeof number === 'string' ? number : '') };
+}
+
 /**
  * Removes the rows the server holds and the copy has the row of (WH-304: "a held row leaves the phone at the first sync run that
  * ends after its hand-over and whose copy holds its `held_items` row"). A photos row that still has files to send is not a held
- * row (it stays `refused`), so it is never removed here.
+ * row (it stays `refused`), so it is never removed here. A held resend of a clash draft leaves its lock with the draft in the
+ * same step (WH-693, Test's check of `11ded96d3`), so the draft never reads free while the copy cannot be read.
  */
 export async function sweepHeldRows(heldIds: readonly string[]): Promise<void> {
   if (heldIds.length === 0) return;
@@ -629,8 +764,14 @@ export async function sweepHeldRows(heldIds: readonly string[]): Promise<void> {
   let removed = 0;
   await db.transaction(async tx => {
     const marks = heldIds.map(() => '?').join(', ');
-    const rows = await tx.all<{ id: string }>(`SELECT id FROM items WHERE state = 'held' AND held_id IN (${marks})`, [...heldIds]);
-    for (const { id } of rows) {
+    const rows = await tx.all<Pick<ItemRow, 'id' | 'scope' | 'kind' | 'body' | 'held_id'>>(
+      `SELECT id, scope, kind, body, held_id FROM items WHERE state = 'held' AND held_id IN (${marks})`,
+      [...heldIds]
+    );
+    for (const row of rows) {
+      const { id } = row;
+      const lock = resendLockOf(row);
+      if (lock !== null) await tx.run('UPDATE drafts SET held_lock = ? WHERE scope = ? AND first_request_key = ?', [lock.text, row.scope, lock.key]);
       const photos = await tx.all<{ file: string }>('SELECT file FROM item_photos WHERE item_id = ?', [id]);
       files.push(...photos.map(photo => fileOfStored(photo.file)));
       await tx.run('DELETE FROM item_photos WHERE item_id = ?', [id]);

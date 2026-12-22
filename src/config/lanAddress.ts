@@ -115,3 +115,30 @@ export function isHostPartChange(offered: unknown, typed: unknown): boolean {
   if (to[3] === 0 || to[3] === 255) return false;
   return from[0] === to[0] && from[1] === to[1] && from[2] === to[2];
 }
+
+/** The port of a valid LAN address, or null. */
+export function lanPortOf(origin: unknown): number | null {
+  const parsed = parseLanOrigin(origin);
+  const match = parsed ? LAN_ORIGIN.exec(parsed) : null;
+  return match ? Number(match[5]) : null;
+}
+
+/**
+ * The other hosts of the phone's own /24 that lie in its subnet, as LAN addresses on `port`, nearest to `near` first
+ * (the host number of the address that stopped answering; a DHCP change often moves a server only a little). The
+ * phone's own host and `near` itself are left out, and so are the network and broadcast numbers (WH-700, spec step 10:
+ * at most the 256 addresses of the phone's own block). Empty when the phone's address is not a private IPv4 address.
+ */
+export function searchAddresses(phoneAddress: unknown, subnetMask: unknown, port: number, near: number | null): string[] {
+  const phone = parseIPv4(phoneAddress);
+  if (!phone || !isPrivateIPv4(phone) || subnetPrefixLength(subnetMask) === null) return [];
+  const hosts: number[] = [];
+  for (let host = 1; host <= 254; host += 1) if (host !== phone[3] && host !== near) hosts.push(host);
+  if (near !== null) hosts.sort((a, b) => Math.abs(a - near) - Math.abs(b - near) || a - b);
+  const out: string[] = [];
+  for (const host of hosts) {
+    const address = parseLanOrigin(`http://${phone[0]}.${phone[1]}.${phone[2]}.${host}:${port}`);
+    if (address && lanAddressInSubnet(address, phoneAddress, subnetMask)) out.push(address);
+  }
+  return out;
+}

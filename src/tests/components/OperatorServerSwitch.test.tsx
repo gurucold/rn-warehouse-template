@@ -18,6 +18,7 @@ import { beginOperatorSwitch, clearPendingEnrollment, endOperatorSwitch, getPend
 import { commitStagedOperatorServer, discoverOperator, getActiveOperatorServer, stageOperatorServer } from '@/config/operatorServer';
 
 // The theme reads the build's brand pack from expo-constants (WH-141); this test replaces react-native wholesale, so give it a plain config.
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn(() => null) }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: {} } }));
 // The phone copy (WH-298) is now reached through the session teardown; its native database module is not needed here.
 // The phone copy's sync engine (loaded through the store's session state) listens to NetInfo; the native module is not here.

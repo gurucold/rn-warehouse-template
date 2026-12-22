@@ -4,6 +4,15 @@ import { createSlice, createSelector, current, original, type PayloadAction } fr
 import { toLocalISODate } from '@/utils/formatters';
 import { isTemporaryGRNImageId } from '@/features/grn/services/imageId';
 import type { GrnRate, RateChange } from '@/features/grn/rates/types';
+import {
+  changeHeadingItem,
+  changeScannedHeader,
+  changeScannedLine,
+  rackOf,
+  type GRNScan,
+  type RackParts,
+} from '@/features/grn/register-photo/scanState';
+import type { PageItem } from '@/features/grn/register-photo/types';
 
 const grnFormLogger = createLogger('GRNFormSlice');
 // Image data structure
@@ -118,6 +127,17 @@ interface GRNFormSnapshot {
 }
 
 // Form state
+/**
+ * A new GRN form opened from a clash draft (WH-693; product/design/grn-number-offline-clash-draft.md 2.5): which draft, the
+ * first refused request key its save names (`p_replaces_request_key`), the refused number and the GRN that holds it.
+ */
+export interface GRNClashDraftLink {
+  id: string;
+  firstRequestKey: string;
+  number: string;
+  holder: { grnId: string | null; grNo: string | null; date: string | null; customerName: string | null };
+}
+
 export interface GRNFormState {
   // IDs
   grnId: string | null;
@@ -139,7 +159,8 @@ export interface GRNFormState {
   dateChosen: boolean;
 
   // The edit form as it was loaded (a signature of what a save would change): Back on the first step asks before
-  // it throws away edits only when the form differs from this. Null for a new GRN.
+  // it throws away edits only when the form differs from this. Null for a new GRN, but for one filled from a photographed
+  // page (WH-706): the form as the page filled it.
   loadedSignature: string | null;
 
   // Edit only, from get_grn_edit_state (backend migration 121), read before the rows so that a change made in between
@@ -173,6 +194,8 @@ export interface GRNFormState {
   // Saved rates for this GRN only that Remove took out of grnRates, kept so Undo remove can put them back before
   // the save (owner, 2026-10-17).
   removedGrnRates: GrnRate[];
+  // Edit only: the rates the form was loaded with, to tell whether the person changed them (WH-711). Absent on a new GRN.
+  loadedRates?: { grnRates: GrnRate[]; rateChanges: RateChange[] };
   // The GRN being edited is invoiced: its rates are shown and sent back unchanged, nothing can be set.
   grnInvoiced: boolean;
   /** WH-180: the GRN being edited was imported from the previous system; only its rates can change. */
@@ -192,6 +215,12 @@ export interface GRNFormState {
 
   // Validation
   validationErrors: Record<string, string>;
+
+  /** Set only on a new GRN opened from a clash draft (WH-693); absent otherwise, so a reset form equals a fresh one. */
+  clashDraft?: GRNClashDraftLink | null;
+
+  /** Set only on a new GRN filled from a photo of the register page (WH-706); absent otherwise. */
+  scan?: GRNScan | null;
 
   // #18 Fix: Snapshot for optimistic update rollback
   snapshot: GRNFormSnapshot | null;
@@ -359,7 +388,34 @@ const grnFormSlice = createSlice({
 
     // Header management
     updateHeader: (state, action: PayloadAction<Partial<GRNHeaderData>>) => {
-      state.header = { ...state.header, ...action.payload };
+      state.header = state.scan
+        ? changeScannedHeader(state.scan, state.header, action.payload)
+        : { ...state.header, ...action.payload };
+    },
+
+    // A photographed register page (WH-706)
+    /** The form as the page fills it. A number read from the page counts as typed by the person: it is never replaced. */
+    fillFromScan: (state, action: PayloadAction<{ header: Partial<GRNHeaderData>; items: GRNItemData[]; scan: GRNScan }>) => {
+      state.header = { ...state.header, ...action.payload.header };
+      state.items = action.payload.items;
+      state.scan = action.payload.scan;
+      state.grNoTyped = state.header.gr_no !== '';
+      // What the person changes from here on is told by the same comparison as on an edit.
+      state.loadedSignature = formSignature(state);
+    },
+    /** A line of the page was changed, or a missed one added. Its rack is made of its three parts. */
+    saveScannedLine: (state, action: PayloadAction<{ line: GRNItemData; parts: RackParts }>) => {
+      if (!state.scan) return;
+      const { parts } = action.payload;
+      const line = { ...action.payload.line, rack: rackOf(parts) };
+      const index = state.items.findIndex(item => item.grn_trl_id === line.grn_trl_id);
+      changeScannedLine(state.scan, state.items[index], line, parts);
+      if (index === -1) state.items.push(line);
+      else state.items[index] = line;
+    },
+    /** The item written once at the top of the page was changed or chosen. */
+    setScannedHeadingItem: (state, action: PayloadAction<PageItem>) => {
+      if (state.scan) state.items = changeHeadingItem(state.scan, state.items, action.payload);
     },
 
     // Item management
@@ -385,6 +441,7 @@ const grnFormSlice = createSlice({
       const removed = state.items.find(item => item.grn_trl_id === action.payload);
       (removed?.trl_images ?? []).forEach(image => rememberRemovedImage(state, image));
       state.items = state.items.filter(item => item.grn_trl_id !== action.payload);
+      if (state.scan) delete state.scan.lines[action.payload];
     },
 
     // Rates saved with the GRN (Review step)
@@ -575,6 +632,8 @@ const grnFormSlice = createSlice({
         items: GRNItemData[];
         grnId: string;
         grnRates?: GrnRate[];
+        // A GRN that is not on the server yet: the changes of the item's rate that wait with it (WH-711).
+        rateChanges?: RateChange[];
         grnInvoiced?: boolean;
         grnImported?: boolean;
         // From get_grn_edit_state; absent on an older server.
@@ -596,8 +655,9 @@ const grnFormSlice = createSlice({
       state.firstDispatchDate = action.payload.firstDispatchDate ?? null;
       state.loadedDate = action.payload.header.date ?? null;
       state.grnRates = action.payload.grnRates ?? [];
-      state.rateChanges = [];
+      state.rateChanges = action.payload.rateChanges ?? [];
       state.removedGrnRates = [];
+      state.loadedRates = { grnRates: state.grnRates, rateChanges: state.rateChanges };
       state.grnInvoiced = action.payload.grnInvoiced === true;
       state.grnImported = action.payload.grnImported === true;
       state.loadedFrom = action.payload.source ?? 'server';
@@ -684,6 +744,9 @@ export const {
   updateItem,
   reconcileItems,
   removeItem,
+  fillFromScan,
+  saveScannedLine,
+  setScannedHeadingItem,
   addHeaderImage,
   updateHeaderImageProgress,
   completeHeaderImageUpload,
@@ -730,6 +793,9 @@ export const selectGRNFormId = (state: { grnForm: GRNFormState }) => state.grnFo
 export const selectGRNRates = (state: { grnForm: GRNFormState }) => state.grnForm.grnRates ?? EMPTY_RATES;
 export const selectGRNRateChanges = (state: { grnForm: GRNFormState }) => state.grnForm.rateChanges ?? EMPTY_CHANGES;
 export const selectGRNRemovedRates = (state: { grnForm: GRNFormState }) => state.grnForm.removedGrnRates ?? EMPTY_RATES;
+export const selectGRNScan = (state: { grnForm: GRNFormState }) => state.grnForm.scan ?? null;
+/** The whole form while it is one of a photographed page. */
+export const selectScannedForm = (state: { grnForm: GRNFormState }) => (state.grnForm.scan ? state.grnForm : null);
 export const selectGRNImported = (state: { grnForm: GRNFormState }) => state.grnForm.grnImported === true;
 export const selectGRNInvoiced = (state: { grnForm: GRNFormState }) => state.grnForm.grnInvoiced === true;
 export const selectGRNLoadedUpdatedAt = (state: { grnForm: GRNFormState }) => state.grnForm.loadedUpdatedAt ?? null;
@@ -758,9 +824,16 @@ const selectFormSignature = createSelector(
   (header, items, removedImages, grnRates, rateChanges, removedGrnRates) =>
     formSignature({ header, items, removedImages, grnRates, rateChanges, removedGrnRates })
 );
-/** The edit form differs from the GRN as it was loaded (always false for a new GRN). */
+/** The edit form differs from the GRN as it was loaded, or a scanned one from its page as it was read (always false for a typed new GRN). */
 export const selectGRNFormChanged = (state: { grnForm: GRNFormState }): boolean =>
   state.grnForm.loadedSignature != null && selectFormSignature(state) !== state.grnForm.loadedSignature;
+
+/** The person changed or removed a rate in this edit form (always false for a new GRN). */
+export const selectGRNRatesChanged = createSelector(
+  [selectGRNRates, selectGRNRateChanges, (state: { grnForm: GRNFormState }) => state.grnForm.loadedRates],
+  (grnRates, rateChanges, loaded): boolean =>
+    loaded != null && JSON.stringify([grnRates, rateChanges]) !== JSON.stringify([loaded.grnRates, loaded.rateChanges])
+);
 
 // Memoized selectors (2025 React Native best practice - prevents unnecessary re-renders)
 export const selectGRNFormTotals = createSelector(

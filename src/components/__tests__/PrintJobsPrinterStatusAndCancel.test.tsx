@@ -43,6 +43,8 @@ const printingJob = { ...queuedJob, id: JOB, cups_job_id: 7, status: 'printing',
 const unknownJob = { ...queuedJob, id: 'ju', cups_job_id: null, status: 'unknown', document_range_start: '301', document_range_end: '304' };
 
 let printingCupsId: number | null = 7;
+let unknownCupsId: number | null = null;
+let unknownUpdatedAt = '2026-10-09T10:00:00Z';
 let printerStatus: () => unknown;
 let cancelAnswer: () => unknown;
 const urls = () => mockFetch.mock.calls.map(c => String(c[0]));
@@ -59,13 +61,15 @@ beforeEach(() => {
     return { remove: () => undefined };
   }) as never);
   printingCupsId = 7;
+  unknownCupsId = null;
+  unknownUpdatedAt = '2026-10-09T10:00:00Z';
   mockFetch.mockReset();
   mockFetch.mockImplementation(async (url: string, init: { body: string }) => {
     if (url.endsWith('/functions/v1/get-printer-status')) return printerStatus();
     if (url.endsWith('/functions/v1/cancel-print-job')) return cancelAnswer();
     if (url.endsWith('/rest/v1/rpc/get_print_jobs')) {
       const { p_limit, p_status } = JSON.parse(init.body);
-      return reply(200, { success: true, message: 'ok', data: p_limit === 1 ? [completedJob] : p_status === 'queued' ? [queuedJob] : p_status === 'printing' ? [{ ...printingJob, cups_job_id: printingCupsId }] : p_status === 'unknown' ? [unknownJob] : [] });
+      return reply(200, { success: true, message: 'ok', data: p_limit === 1 ? [completedJob] : p_status === 'queued' ? [queuedJob] : p_status === 'printing' ? [{ ...printingJob, cups_job_id: printingCupsId }] : p_status === 'unknown' ? [{ ...unknownJob, cups_job_id: unknownCupsId, updated_at: unknownUpdatedAt }] : [] });
     }
     throw new Error(`unexpected request ${url}`);
   });
@@ -164,6 +168,58 @@ describe('what the sheet shows of a real answer (WH-109 review)', () => {
   it('a printing job that has no CUPS job id (a bridge job) is not offered Cancel', async () => {
     printingCupsId = null;
     await openSheet();
+    expect(cancelButtons()).toHaveLength(0);
+  });
+
+  it('WH-754: an unconfirmed (unknown) job with a CUPS job id offers Cancel in In progress and calls cancel-print-job', async () => {
+    jest.setSystemTime(new Date('2026-10-09T10:02:00Z'));
+    unknownCupsId = 9;
+    unknownUpdatedAt = '2026-10-09T10:00:00Z';
+    cancelAnswer = () => reply(200, { success: true, message: 'Print job cancelled', print_job_id: 'ju', cups_job_id: 9, timestamp: 't' });
+    await openSheet();
+    const btns = cancelButtons();
+    expect(btns.map(b => b.props.accessibilityLabel)).toEqual(
+      expect.arrayContaining(['Cancel print job 201 to 204', 'Cancel print job 301 to 304'])
+    );
+    const user = userEvent.setup({ delay: 0, advanceTimers: jest.advanceTimersByTime });
+    await user.press(screen.getByRole('button', { name: 'Cancel print job 301 to 304' }));
+    await advance(0);
+    const call = mockFetch.mock.calls.find(c => String(c[0]).endsWith('/functions/v1/cancel-print-job'))!;
+    expect(JSON.parse(call[1].body)).toEqual({ print_job_id: 'ju' });
+    expect(screen.getByText('Print job cancelled.')).toBeOnTheScreen();
+  });
+
+  it('WH-754: an unconfirmed (unknown) job older than 5 minutes still offers Cancel on the Finished tab when it has a CUPS job id', async () => {
+    jest.setSystemTime(new Date('2026-10-09T10:06:00Z'));
+    unknownCupsId = 9;
+    unknownUpdatedAt = '2026-10-09T10:00:00Z';
+    cancelAnswer = () => reply(200, { success: true, message: 'Print job cancelled', print_job_id: 'ju', cups_job_id: 9, timestamp: 't' });
+    await openSheet();
+    // On In progress, only the printing job is offered Cancel (unknown moved to Finished after 5 min).
+    expect(cancelButtons()).toHaveLength(1);
+    expect(cancelButtons()[0]).toHaveAccessibleName('Cancel print job 201 to 204');
+    const user = userEvent.setup({ delay: 0, advanceTimers: jest.advanceTimersByTime });
+    await user.press(screen.getByRole('tab', { selected: false }));
+    await advance(0);
+    expect(screen.getByRole('button', { name: 'Cancel print job 301 to 304' })).toBeOnTheScreen();
+  });
+
+  it('WH-754: completed, failed and cancelled jobs never offer Cancel even with a CUPS job id', async () => {
+    mockFetch.mockImplementation(async (url: string, init: { body: string }) => {
+      if (url.endsWith('/functions/v1/get-printer-status')) return printerStatus();
+      if (url.endsWith('/rest/v1/rpc/get_print_jobs')) {
+        const { p_status } = JSON.parse(init.body);
+        if (p_status === 'completed') return reply(200, { success: true, message: 'ok', data: [{ ...completedJob, cups_job_id: 5, document_range_start: '501', document_range_end: '501' }] });
+        if (p_status === 'failed') return reply(200, { success: true, message: 'ok', data: [{ ...completedJob, id: 'jf', status: 'failed', cups_job_id: 6, document_range_start: '502', document_range_end: '502' }] });
+        if (p_status === 'cancelled') return reply(200, { success: true, message: 'ok', data: [{ ...completedJob, id: 'jx', status: 'cancelled', cups_job_id: 8, document_range_start: '503', document_range_end: '503' }] });
+        return reply(200, { success: true, message: 'ok', data: [] });
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+    await openSheet();
+    const user = userEvent.setup({ delay: 0, advanceTimers: jest.advanceTimersByTime });
+    await user.press(screen.getByRole('tab', { selected: false }));
+    await advance(0);
     expect(cancelButtons()).toHaveLength(0);
   });
 

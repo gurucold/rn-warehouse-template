@@ -191,7 +191,9 @@ describe('S12: the status bar\'s line 2 for held items (Design 7.9 DQ6)', () => 
   });
 
   it('an unsent item present: the unsent text wins', () => {
-    expect(deriveStatusBar(input({ count: 1, held: 2 })).line2).toMatchObject({ key: 'sending', count: 1 });
+    expect(deriveStatusBar({ ...input({ count: 1, held: 2 }), sending: true }).line2).toMatchObject({ key: 'sending', count: 1 });
+    // WH-693: connected with no send pass running, the unsent count still wins over the held line.
+    expect(deriveStatusBar(input({ count: 1, held: 2 })).line2).toMatchObject({ key: 'unsentFeatureOff', count: 1 });
     expect(deriveStatusBar({ ...input({ count: 1, held: 2 }), offline: true }).line2).toMatchObject({ key: 'unsent', count: 1 });
   });
 

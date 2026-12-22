@@ -22,6 +22,11 @@ export interface FacilityCapabilities {
    * feed of the backend). Off unless the config says true.
    */
   sync: boolean;
+  /**
+   * The facility's server reads a photo of a page of the paper GRN register (`read-grn-page`, WH-706): the camera button of
+   * the GRN list. Off unless the config says true.
+   */
+  registerPhoto: boolean;
 }
 
 /**
@@ -37,4 +42,5 @@ export const DEMO_CAPABILITIES: FacilityCapabilities = {
   customerDocuments: false,
   payments: false,
   sync: false,
+  registerPhoto: false,
 };

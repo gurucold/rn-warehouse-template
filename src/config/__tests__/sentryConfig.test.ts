@@ -7,6 +7,7 @@ import {
   MAX_DEPTH,
   beforeSend,
   beforeBreadcrumb,
+  TRACE_PROPAGATION_TARGETS,
   redactErrorText,
   setSentryUser,
   clearSentryUser,
@@ -799,6 +800,68 @@ describe('sentryConfig - Telemetry and Redaction', () => {
       const options = jest.mocked(Sentry.init).mock.calls[0][0] as { integrations?: unknown };
       const choose = options.integrations as (defaults: { name: string }[]) => { name: string }[];
       expect(choose([{ name: sdkName as string }, { name: 'Breadcrumbs' }]).map(integration => integration.name)).toEqual(['Breadcrumbs']);
+    });
+
+    it('passes TRACE_PROPAGATION_TARGETS excluding private http IPv4 LAN addresses while keeping public https URLs', () => {
+      initializeSentry();
+      const options = jest.mocked(Sentry.init).mock.calls[0][0] as { tracePropagationTargets?: RegExp[] };
+      expect(options.tracePropagationTargets).toBe(TRACE_PROPAGATION_TARGETS);
+      const matchesAny = (url: string) => TRACE_PROPAGATION_TARGETS.some(target => target.test(url));
+
+      for (const lanUrl of [
+        'http://192.168.1.40:8080/functions/v1/hello',
+        'http://10.0.0.5:8080/rest/v1/items',
+        'http://172.16.0.9:8080/functions/v1/hello',
+        'http://172.31.255.1:8080/functions/v1/hello',
+      ]) {
+        expect(matchesAny(lanUrl)).toBe(false);
+      }
+
+      for (const publicUrl of [
+        'https://facility.example.test/rest/v1/items',
+        'https://api.example.com/functions/v1/hello',
+        'https://192.168.1.40:8080/rest/v1/items',
+        'http://172.15.0.1:8080/functions/v1/hello',
+        'http://172.32.0.1:8080/functions/v1/hello',
+      ]) {
+        expect(matchesAny(publicUrl)).toBe(true);
+      }
+    });
+
+    it('beforeBreadcrumb drops unsigned LAN probe breadcrumbs and keeps other breadcrumbs', () => {
+      expect(
+        beforeBreadcrumb({
+          category: 'fetch',
+          data: { url: 'http://192.168.1.40:8080/functions/v1/hello' },
+        })
+      ).toBeNull();
+      expect(
+        beforeBreadcrumb({
+          category: 'fetch',
+          data: { url: 'http://10.0.0.5:8080/functions/v1/get-public-config?a=1' },
+        })
+      ).toBeNull();
+      expect(
+        beforeBreadcrumb({
+          category: 'fetch',
+          data: { url: 'http://172.16.0.9:8080/functions/v1/hello#frag' },
+        })
+      ).toBeNull();
+
+      // Non-probe private request is kept (sanitized)
+      expect(
+        beforeBreadcrumb({
+          category: 'fetch',
+          data: { url: 'http://192.168.1.40:8080/rest/v1/items' },
+        })
+      ).not.toBeNull();
+      // Public hello probe is kept
+      expect(
+        beforeBreadcrumb({
+          category: 'fetch',
+          data: { url: 'https://facility.example.test/functions/v1/hello' },
+        })
+      ).not.toBeNull();
     });
   });
 });

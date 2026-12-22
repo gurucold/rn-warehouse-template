@@ -7,6 +7,9 @@
  *   the date where the list gives one), a divider after
  * - `ItemLineNumberLink`: the document's number, a link the height of the line
  * - `ItemLine`: one line, one stop for a screen reader; a tap opens or closes the item's details
+ * - `ItemLinesDivider`: the thin line between two items of one document
+ * - `ItemLinesMatchedVehicle`: why a search found the document, when the word is in its vehicle number
+ * - `ItemLinesTotal`: the grey strip of a document's total under its items
  * - `ItemLinesSkeleton`: first load, placeholder lines as tall as a line
  * - `useCutNames`: which names their one line cuts, as `ItemLine` measures them
  *
@@ -16,13 +19,13 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import { HighlightedText } from '@/features/filters/components/HighlightedText';
+import { HighlightedText, matchesAnyWord } from '@/features/filters/components/HighlightedText';
 import { BOXED_SIDE, makeTableStyles, TABLE_OUTLINE } from '@/components/common/DetailTable';
 import { SkeletonBox } from '@/components/skeletons/SkeletonBox';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
-import { t as translate } from '@/i18n';
+import { formatIdentifier, t as translate } from '@/i18n';
 import { fontWeight, iconSize, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import type { IconName } from '@/types/icon.types';
 
@@ -42,13 +45,17 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     flexDirection: 'row' as const,
     justifyContent: 'flex-end' as const,
   },
-  /** The lines of one document, the divider after them (none between its items). */
+  /** The lines of one document, the divider after them (thin lines between its items: `itemDivider`). */
   group: {
     backgroundColor: t.surface.card,
     borderBottomWidth: 1,
     borderBottomColor: t.border.separator,
   },
-  /** Several customers in view: the document's customer above its lines. */
+  /** Between two documents with bands: the screen's background shows above the second band (WH-679, WH-696). */
+  spaceAbove: {
+    height: space.sm,
+    backgroundColor: t.background.base,
+  },
   /** The customer's name on a band, edge to edge (WH-673, the Dispatches and GRN lists). */
   band: {
     backgroundColor: t.table.groupFill,
@@ -78,6 +85,27 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
     fontVariant: ['tabular-nums' as const],
     paddingHorizontal: space.md,
     paddingTop: space.sm,
+  },
+  /** No band: the status tag in a row above the lines, at the left; at large text the date above it. */
+  statusRow: {
+    alignItems: 'flex-start' as const,
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+  },
+  /** The date at the left, the tag at the right. */
+  statusRowBeside: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: space.sm,
+  },
+  /** The date beside the status tag, with no band: as the date alone. */
+  dateBeside: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    fontVariant: ['tabular-nums' as const],
+    flexShrink: 1,
   },
   line: {
     flexDirection: 'row' as const,
@@ -150,9 +178,36 @@ export const makeItemLineStyles = (t: ThemeTokens) => ({
   strongNumber: {
     fontWeight: fontWeight.semibold,
   },
+  /** A thin line between the items of one document, from the start of the item column to the screen's edge (WH-679, WH-696). */
+  itemDivider: {
+    height: 1,
+    backgroundColor: t.border.divider,
+  },
+  /** Why a search found the document, when the word is in its vehicle number (WH-679, WH-696): above its lines. */
+  matched: {
+    ...typography.footnote,
+    color: t.text.secondary,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+  },
   skeleton: {
     marginTop: space.sm,
     backgroundColor: t.surface.card,
+  },
+  /** The total under a document's items: a grey strip from edge to edge, label and figures on one baseline (WH-679, WH-695). */
+  total: {
+    flexDirection: 'row' as const,
+    alignItems: 'baseline' as const,
+    columnGap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    backgroundColor: t.table.insetFill,
+  },
+  /** A total's figure: a size above the lines' figures, tabular, on the strip. */
+  totalNumber: {
+    ...typography.headline,
+    color: t.text.primary,
+    fontVariant: ['tabular-nums' as const],
   },
 });
 
@@ -207,36 +262,74 @@ export interface ItemLinesDate {
 }
 
 /**
+ * The document's status tag above its lines (the Dispatches list, WH-679): `tag` as drawn, `spoken` its word, `under`:
+ * at large text it goes under the name.
+ */
+export interface ItemLinesStatus {
+  tag: React.ReactNode;
+  spoken: string;
+  under: boolean;
+}
+
+/**
  * The lines of one document: the customer's name above them when several customers are in view (null: none), on a
- * band, and the date where the list gives one. Name and date are one stop.
+ * band, the status where the list gives one, and the date where the list gives one. Name, status and date are one stop.
  */
 export const ItemLinesGroup: React.FC<{
   customerName: string | null;
   date?: ItemLinesDate | null;
+  status?: ItemLinesStatus | null;
+  /** A gap of the screen's background above the band (only with a band). */
+  spaceAbove?: boolean;
   words: string[];
   testID: string;
   customerTestID: string;
   children: React.ReactNode;
-}> = ({ customerName, date = null, words, testID, customerTestID, children }) => {
+}> = ({ customerName, date = null, status = null, spaceAbove = false, words, testID, customerTestID, children }) => {
   const styles = useThemedStyles(makeItemLineStyles);
+  // Part of the stop of the name and date: the tag itself is not a stop of its own then.
+  const groupedTag = status ? (
+    <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden testID={`${testID}-status`}>
+      {status.tag}
+    </View>
+  ) : null;
   let above: React.ReactNode = null;
   if (customerName !== null) {
+    const inRow = (date !== null && !date.under) || (status !== null && !status.under);
     const name = (
       <HighlightedText
-        style={[styles.bandName, date && !date.under && styles.grow]}
+        style={[styles.bandName, inRow && styles.grow]}
         text={customerName}
         words={words}
         testID={customerTestID}
       />
     );
+    const asOne = date !== null || status !== null;
     above = (
       <View
-        style={[styles.band, date && !date.under && styles.bandRow]}
-        accessible={date !== null}
-        accessibilityLabel={date ? [customerName, date.spoken].join(', ') : undefined}
+        style={[styles.band, inRow && styles.bandRow]}
+        accessible={asOne}
+        accessibilityLabel={asOne ? [customerName, status?.spoken, date?.spoken].filter(Boolean).join(', ') : undefined}
       >
         {name}
+        {groupedTag}
         {date ? <Text style={styles.bandDate} testID={`${testID}-date`}>{date.text}</Text> : null}
+      </View>
+    );
+  } else if (status) {
+    // No band: the tag in a row above the lines, at the left when alone, at the right of the date.
+    above = date ? (
+      <View
+        style={[styles.statusRow, !status.under && styles.statusRowBeside]}
+        accessible
+        accessibilityLabel={[date.spoken, status.spoken].join(', ')}
+      >
+        <Text style={styles.dateBeside} testID={`${testID}-date`}>{date.text}</Text>
+        {groupedTag}
+      </View>
+    ) : (
+      <View style={styles.statusRow} testID={`${testID}-status`}>
+        {status.tag}
       </View>
     );
   } else if (date) {
@@ -248,10 +341,28 @@ export const ItemLinesGroup: React.FC<{
   }
   return (
     <View style={styles.group} testID={testID}>
+      {spaceAbove && customerName !== null ? <View style={styles.spaceAbove} testID={`${testID}-space`} /> : null}
       {above}
       {children}
     </View>
   );
+};
+
+/** The thin line above every item of a document but its first, from `indent` (the item column's start) to the screen's edge. */
+export const ItemLinesDivider: React.FC<{ indent: number }> = ({ indent }) => {
+  const styles = useThemedStyles(makeItemLineStyles);
+  return <View style={[styles.itemDivider, { marginLeft: indent }]} />;
+};
+
+/**
+ * "Matched" with the vehicle number, when a searched word is in it: the lines do not show the vehicle, so this says
+ * why the document was found. Nothing otherwise.
+ */
+export const ItemLinesMatchedVehicle: React.FC<{ registration: string | null | undefined; words: string[]; testID: string }> = ({ registration, words, testID }) => {
+  const styles = useThemedStyles(makeItemLineStyles);
+  const vehicle = registration?.trim() ? formatIdentifier(registration) : null;
+  if (vehicle === null || !matchesAnyWord(vehicle, words)) return null;
+  return <HighlightedText style={styles.matched} text={translate('lists.card.matched', { matches: vehicle })} words={words} testID={testID} />;
 };
 
 /** The document's number on its first line: a link the height of the line. */
@@ -416,6 +527,25 @@ export const ItemLine: React.FC<ItemLineProps> = ({
         {columns}
       </Pressable>
       {open && renderDetails ? renderDetails() : null}
+    </View>
+  );
+};
+
+/**
+ * The total under a document's items (WH-679, WH-695): the grey strip, one stop for a screen reader that says
+ * `accessibilityLabel`. No control: a tap does nothing. The list lays out the label and figures inside it; `style` adds
+ * to the strip's row.
+ */
+export const ItemLinesTotal: React.FC<{ accessibilityLabel: string; style?: StyleProp<ViewStyle>; children: React.ReactNode; testID: string }> = ({
+  accessibilityLabel,
+  style,
+  children,
+  testID,
+}) => {
+  const styles = useThemedStyles(makeItemLineStyles);
+  return (
+    <View style={[styles.total, style]} accessible accessibilityLabel={accessibilityLabel} testID={testID}>
+      {children}
     </View>
   );
 };

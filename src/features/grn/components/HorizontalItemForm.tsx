@@ -587,6 +587,12 @@ export const HorizontalItemForm = forwardRef<HorizontalItemFormRef, HorizontalIt
                     {!itemStrip.loading && !itemStrip.failed && itemStrip.items.length === 0 && (
                         <Text style={styles.stripMessage} accessibilityLiveRegion="polite">{tr('components.autocomplete.noMatches')}</Text>
                     )}
+                    {/* Before "Add item": whoever does not find the item reads that there are more before adding it again (WH-765). */}
+                    {!itemStrip.loading && !itemStrip.failed && (itemStrip.total ?? 0) > itemStrip.items.length && (
+                        <Text style={styles.stripMessage}>
+                            {tr('components.autocomplete.limited', { shown: itemStrip.items.length, total: itemStrip.total ?? 0 })}
+                        </Text>
+                    )}
                     {canAddItem && !!itemStrip.addNew && !itemStrip.failed && (
                         <Pressable
                             style={({ pressed }) => [styles.chip, styles.stripChip, pressed && styles.chipPressed]}

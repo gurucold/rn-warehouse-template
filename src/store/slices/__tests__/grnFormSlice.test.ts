@@ -10,7 +10,12 @@ import reducer, {
   removeItemImage,
   resetForm,
   selectGRNFormChanged,
+  selectGRNRateChanges,
+  selectGRNRates,
+  selectGRNRatesChanged,
+  setGrnRates,
   setGrNoTyped,
+  setRateChanges,
   setSubmissionNonce,
   updateHeader,
   updateItem,
@@ -323,5 +328,69 @@ describe('grnForm changed since it was loaded, field by field', () => {
     expect(changed({ ...state, isSaving: !state.isSaving } as typeof state)).toBe(true);
     expect(changed(state)).toBe(true);
     expect(stringify.mock.calls.length).toBe(first);
+  });
+});
+
+describe('WH-711: loadedRates, selectGRNRatesChanged, and isolation across forms', () => {
+  const sampleGrnRate = { item_id: 'master-1', price_type: 'monthly' as const, weight_min: 0, weight_max: 100, unit_price: 4, labour_rate: 1.5, tax_percent: 5 };
+  const sampleChange = { ...sampleGrnRate, scope: 'customer' as const, to: '2026-12-31', ctx: 'cust-1|2026-11-27|monthly', seen_ids: ['r-1'] };
+  const header = () => ({ ...reducer(undefined, resetForm()).header, gr_no: 'A0020', customer_id: 'cust-1' });
+  const item = (): GRNItemData => ({
+    grn_trl_id: 'line-1', item_table_id: 'master-1', item_name: 'Example Peas', packaging: 'Bag', qty: 10, stock: 10, weight: 25, rack: 'A-1', package_mark: '', trl_images: [],
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('tracks grnRates and rateChanges loaded into edit mode; false initially, true on edit or removal, false on revert', () => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    const loaded = reducer(
+      undefined,
+      loadGRNData({ grnId: 'unsent-1', header: header(), items: [item()], grnRates: [sampleGrnRate], rateChanges: [sampleChange] })
+    );
+    expect(selectGRNRates({ grnForm: loaded })).toEqual([sampleGrnRate]);
+    expect(selectGRNRateChanges({ grnForm: loaded })).toEqual([sampleChange]);
+    expect(selectGRNRatesChanged({ grnForm: loaded })).toBe(false);
+
+    const edited = reducer(loaded, setGrnRates([{ ...sampleGrnRate, unit_price: 6 }]));
+    expect(selectGRNRatesChanged({ grnForm: edited })).toBe(true);
+
+    const removed = reducer(loaded, setGrnRates([]));
+    expect(selectGRNRatesChanged({ grnForm: removed })).toBe(true);
+
+    const changeEdited = reducer(loaded, setRateChanges([{ ...sampleChange, unit_price: 7 }]));
+    expect(selectGRNRatesChanged({ grnForm: changeEdited })).toBe(true);
+
+    const reverted = reducer(edited, setGrnRates([sampleGrnRate]));
+    expect(selectGRNRatesChanged({ grnForm: reverted })).toBe(false);
+  });
+
+  it('resetForm clears grnRates, rateChanges, removedGrnRates and loadedRates so nothing bleeds into a new form', () => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    const loaded = reducer(
+      undefined,
+      loadGRNData({ grnId: 'unsent-1', header: header(), items: [item()], grnRates: [sampleGrnRate], rateChanges: [sampleChange] })
+    );
+    const reset = reducer(loaded, resetForm());
+    expect(reset.grnRates).toEqual([]);
+    expect(reset.rateChanges).toEqual([]);
+    expect(reset.removedGrnRates).toEqual([]);
+    expect(reset.loadedRates).toBeUndefined();
+    expect(selectGRNRatesChanged({ grnForm: reset })).toBe(false);
+  });
+
+  it('loading a normal server GRN after an unsent edit clears prior rateChanges and resets loadedRates', () => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    const unsentLoaded = reducer(
+      undefined,
+      loadGRNData({ grnId: 'unsent-1', header: header(), items: [item()], grnRates: [sampleGrnRate], rateChanges: [sampleChange] })
+    );
+    const serverLoaded = reducer(
+      unsentLoaded,
+      loadGRNData({ grnId: 'server-99', header: { ...header(), gr_no: 'S0099' }, items: [item()] })
+    );
+    expect(selectGRNRates({ grnForm: serverLoaded })).toEqual([]);
+    expect(selectGRNRateChanges({ grnForm: serverLoaded })).toEqual([]);
+    expect(serverLoaded.loadedRates).toEqual({ grnRates: [], rateChanges: [] });
+    expect(selectGRNRatesChanged({ grnForm: serverLoaded })).toBe(false);
   });
 });

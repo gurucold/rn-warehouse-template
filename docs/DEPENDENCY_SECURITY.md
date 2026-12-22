@@ -1,5 +1,47 @@
 # Dependency security review — 2026-09-14
 
+## domutils 4.1.0 — 2026-12-23
+
+- **What failed.** `npm run audit:dependencies` reported `FAIL_UNREPAIRED_DEPENDENCIES` on five new advisories against `domutils`,
+  all fixed in 4.1.0: GHSA-42h4-gpjh-8xhf (high, `>=1.3.0 <=4.0.2`, `removeSubsets()` slow on many nodes), GHSA-qx47-vpjg-465w
+  (`>=3.1.0 <=4.0.2`, `find()` and `findAll()`), GHSA-pvqx-4ghw-x6gp (`>=1.5.0 <=4.0.2`, comparing positions), GHSA-5pwf-qwq7-cwxj
+  (`>=1.0.0 <=4.0.2`, `findOne()` and `existsOne()`) and GHSA-f3vc-4w2g-4762 (`>=1.1.0 <=4.0.2`, reading text). `css-select` and
+  `react-native-svg` failed only because they depend on it. The three `css-what` advisories in the same chain are the ones
+  accepted below with a verified backport; they did not change.
+- **Where it comes from.** `react-native-svg` 15.16.0 > `css-select` 5.2.2 > `domutils` 3.2.2. Only `react-native-svg/css` loads
+  `css-select`. Nothing in `src/` or `app/`, and no installed package, imports `react-native-svg/css`; the app imports shapes from
+  `react-native-svg`, whose entry file does not load it. The gate's `shippedPaths` looks only at `glob` and `minimatch` and says
+  nothing about this package.
+- **Fixed by an override, no accepted advisory.** `css-select` 5.2.2 asks for `domutils` ^3.0.1 and no 3.x release is fixed, so
+  `package.json` `overrides` pins `"domutils@>=3.0.0 <4.1.0": "4.1.0"`, the first fixed one. It brings `dom-serializer` 3.2.0,
+  `domhandler` 6.0.1, `domelementtype` 3.0.0 and the `entities` 9.0.0 already installed. `react-native-svg` and `css-select` stay.
+- **What differs in 4.x.** It is an ES module only, which `css-select` loads with `require`; every Node version in `engines.node`
+  can do that. It no longer exports `isTag`, which `css-select` 5 needs when it is called without an `adapter`.
+  `react-native-svg/css` always passes its own adapter, and a sample SVG with a `<style>` block gave the same result with 3.2.2
+  and 4.1.0, with no `domutils` function called. Do not call `css-select` 5 without an adapter while this override stands.
+- **Not tried.** Metro and Jest loading `react-native-svg/css`: nothing here imports it.
+- **When to remove it.** When `react-native-svg` asks for a `css-select` that takes a fixed `domutils` itself.
+
+## plist 5.0.1 and parse5 8.1.1 — 2026-12-22
+
+- **What failed.** `npm run audit:dependencies` reported `FAIL_UNREPAIRED_DEPENDENCIES` on two new high advisories:
+  GHSA-rwwr-mcmf-whxp (`plist` `<5.0.1`, a crafted binary property list exhausts the memory) and GHSA-wp8c-jm64-5g84 (`parse5`
+  `>=7.0.0 <8.1.1`, two low surrogates in a row throw). Every other failing entry was a package that depends on one of them.
+- **Where they come from.** `plist` 3.1.1 through `@expo/config-plugins` > `xcode` > `simple-plist` (iOS prebuild tooling);
+  `parse5` 7.3.0 through `jest-expo` > `jest-environment-jsdom` > `jsdom` (a Jest environment this project does not use).
+  Neither is in the shipped app.
+- **Fixed by overrides, no accepted advisory.** `simple-plist` asks for `plist` ^3 and `jsdom` 26 for `parse5` ^7, and neither line
+  has a fixed release, so `package.json` `overrides` pins `"plist": "5.0.1"` and `"parse5@>=7.0.0 <8.1.1": "8.1.1"`, the first
+  fixed ones. `parse5` brings `entities` 9.0.0 (was 6.0.1); no other version moved. `plist` is pinned without a range because npm
+  10 silently leaves a range-keyed entry (`"plist@<5.0.1"`) out for this path; `npm ls plist` must say `overridden`.
+- **Both are ES modules only.** `simple-plist` and `jsdom` load them with `require`, which every Node version in `engines.node`
+  can do. No Jest test here loads either: the plugin tests mock `@expo/config-plugins` and none uses the jsdom environment.
+  Whether Jest's own module loader takes them was not tried.
+- **What was compared, before and after.** `simple-plist` writes the same text and reads the same values, except that a `<data>`
+  value is a `Uint8Array` instead of a `Buffer`; `xcode` reads only a data model's version name with it. `jsdom` gives the same
+  documents for the same HTML. `npx expo config --type prebuild` prints the same configuration.
+- **When to remove them.** When `xcode`/`simple-plist` or `jest-expo`/`jsdom` ask for a fixed version themselves.
+
 ## Scheduled review of glob and minimatch — 2026-12-14
 
 - **What was reviewed.** Ahead of the `2026-12-15` UTC expiry on the 5 `glob`/`minimatch` `acceptedWithoutRepair`

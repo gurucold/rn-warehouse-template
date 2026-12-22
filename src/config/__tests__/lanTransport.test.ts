@@ -1,5 +1,6 @@
 import {
   LAN_STICK_MS,
+  LAN_TRY_GRACE_MS,
   NETWORK_KNOWN_WAIT_MS,
   PROBE_BACKOFF_MS,
   PROBE_TIMEOUT_MS,
@@ -10,7 +11,9 @@ import {
   getLanStatus,
   isTunnelFailure,
   lanUsableHere,
+  noteAppForeground,
   noteNetworkState,
+  notePublicReachable,
   notePublicUnreachable,
   probeLan,
   probePublic,
@@ -338,40 +341,88 @@ describe('a request that gets no response headers', () => {
     expect(await (result as Response).json()).toEqual({ from: 'public' });
     expect(calls.filter(call => call.includes('/rest/v1/items'))).toHaveLength(1);
     expect(getConnectionPath()).toBe('public');
-    // A slow request made the phone ask the public hello, and nothing at all of the LAN address.
-    expect(calls.some(call => call.startsWith(`GET ${LAN}`))).toBe(false);
+    // A slow read asked both addresses (WH-700, step 11d): the LAN one only for the two credential-free probes.
+    expect(calls.filter(call => call === `GET ${PUBLIC}/functions/v1/hello`)).toHaveLength(1);
+    expectOnlyProbesOnLan();
   });
 
-  it('a slow WRITE starts no path check at all: it waits for its own answer and the next request still goes public', async () => {
+  it('a slow WRITE checks the other path in the background, waits for its own answer and, with the internet up, stays public', async () => {
     net.public = 'slow-up';
     let result: Response | undefined;
     const pending = transportFetch(rest('rpc/save_grn'), { method: 'POST' }, WRITE).then(value => (result = value));
-    // The upload-sized answer takes 6 s; a read would have started a check after 4 s.
-    await jest.advanceTimersByTimeAsync(PUBLIC_HEADERS_TIMEOUT_MS + 1000);
+    await jest.advanceTimersByTimeAsync(PUBLIC_HEADERS_TIMEOUT_MS - 1);
     expect(probesOnly(calls)).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1001);
+    expect(calls.filter(call => call === `GET ${PUBLIC}/functions/v1/hello`)).toHaveLength(1);
+    expectOnlyProbesOnLan();
     expect(getConnectionPath()).toBe('public');
     expect(result).toBeUndefined();
     await jest.advanceTimersByTimeAsync(1500);
     await pending;
     expect(await (result as Response).json()).toEqual({ from: 'public' });
-    expect(probesOnly(calls)).toEqual([]);
     expect(calls.filter(call => call.includes('save_grn'))).toEqual([`POST ${rest('rpc/save_grn')}`]);
-    expect(calls.some(call => call.startsWith(`GET ${LAN}`))).toBe(false);
+    expect(getConnectionPath()).toBe('public');
   });
 
-  it('a slow WRITE on a path that never answers is not sent again and moves nobody', async () => {
+  it('a slow WRITE on a path that never answers is not sent again; only the next request goes over the LAN path', async () => {
     net.public = 'hang';
     const controller = new AbortController();
-    const pending = transportFetch(rest('rpc/save_grn'), { method: 'POST', signal: controller.signal }, WRITE);
+    let ended = false;
+    const pending = transportFetch(rest('rpc/save_grn'), { method: 'POST', signal: controller.signal }, WRITE).finally(() => {
+      ended = true;
+    });
     const settled = expect(pending).rejects.toThrow('Aborted');
-    await jest.advanceTimersByTimeAsync(PUBLIC_HEADERS_TIMEOUT_MS + PROBE_TIMEOUT_MS + 1000);
-    expect(probesOnly(calls)).toEqual([]);
+    // Once the LAN address has answered, the public hello is waited for only until 4.75 s after the save, so the phone
+    // is on the LAN path within 5 s (spec criterion 17).
+    await jest.advanceTimersByTimeAsync(4749);
     expect(getConnectionPath()).toBe('public');
+    await jest.advanceTimersByTimeAsync(1);
+    // The background check found the LAN address; the write itself is still waiting for its own answer.
+    expect(getConnectionPath()).toBe('lan');
+    expect(ended).toBe(false);
+    expect(signals[rest('rpc/save_grn')]?.aborted).toBe(false);
+    expectOnlyProbesOnLan();
     controller.abort();
     await settled;
     expect(calls.filter(call => call.includes('save_grn'))).toEqual([`POST ${rest('rpc/save_grn')}`]);
+    const next = await transportFetch(rest('rpc/next'), { method: 'POST', body: '{}' }, WRITE);
+    expect(answeredPath(next)).toBe('lan');
+  });
+
+  it('asks both addresses at the same time: the switch waits for the public hello only, not for one probe after the other', async () => {
+    net.public = 'hang';
+    global.fetch = jest.fn(
+      signingLan(async (input, init) => {
+        const answer = route(input, init);
+        // The LAN probes take 2.5 s to answer.
+        if (String(input).startsWith(LAN) && !String(input).includes('/rest/')) await new Promise(resolve => setTimeout(resolve, 2500));
+        return answer;
+      }, LAN)
+    ) as unknown as typeof fetch;
+    let result: Response | undefined;
+    const pending = transportFetch(rest(), undefined, READ).then(value => (result = value));
+    await jest.advanceTimersByTimeAsync(PUBLIC_HEADERS_TIMEOUT_MS);
+    // All three questions are out before any of them is answered.
+    expect(calls.filter(call => call.endsWith('/hello') || call.endsWith('/get-public-config')).sort()).toEqual(
+      [`GET ${LAN}/functions/v1/get-public-config`, `GET ${LAN}/functions/v1/hello`, `GET ${PUBLIC}/functions/v1/hello`].sort()
+    );
+    expectOnlyProbesOnLan();
+    await jest.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS + 10);
+    expect(getConnectionPath()).toBe('lan');
+    await pending;
+    expect(answeredPath(result as Response)).toBe('lan');
   });
 });
+
+/** The LAN address was asked its two probes and nothing else, with no token or key. */
+function expectOnlyProbesOnLan() {
+  expect(calls.filter(call => call.includes(LAN)).sort()).toEqual([`GET ${LAN}/functions/v1/get-public-config`, `GET ${LAN}/functions/v1/hello`]);
+  for (const [input, init] of jest.mocked(global.fetch).mock.calls) {
+    if (!String(input).startsWith(LAN)) continue;
+    const names = Object.keys((init?.headers ?? {}) as object).map(name => name.toLowerCase());
+    expect(names.sort()).toEqual(String(input).endsWith('/hello') ? [] : ['x-lan-challenge', 'x-lan-key-id']);
+  }
+}
 
 describe('sticking to the LAN path and returning', () => {
   beforeEach(async () => {
@@ -1066,5 +1117,344 @@ describe('uploads (review M1)', () => {
     await flush();
     await upload;
     expect(calls).toContain(`GET ${PUBLIC}/functions/v1/hello`);
+  });
+});
+
+// -----------------------------------------------------------------------------
+// WH-700 step 11e: the server's signed refusal for the request's time (`lan_time`)
+// -----------------------------------------------------------------------------
+
+describe('a clock that moved (lan_time)', () => {
+  let ahead: number;
+  /** True: the server refuses every request for its time, whatever time it carries. */
+  let refuseAll: boolean;
+  let signed: { url: string; time: number; requestId: string; accepted: boolean }[];
+
+  beforeEach(() => {
+    ahead = 0;
+    refuseAll = false;
+    signed = [];
+    global.fetch = jest.fn(
+      signingLan(
+        async (input, init) => {
+          const url = String(input);
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          if (!url.startsWith(LAN) || !headers['x-lan-time']) return route(input, init);
+          const time = Number(headers['x-lan-time']);
+          const accepted = !refuseAll && Math.abs(time - (Math.floor(Date.now() / 1000) + ahead)) <= 300;
+          signed.push({ url, time, requestId: headers['x-lan-request-id'], accepted });
+          if (accepted) return route(input, init);
+          calls.push(`${init?.method ?? 'GET'} ${url}`);
+          return reply(403, { message: 'Request time out of range', code: 'lan_time' }, { 'X-Warehouse-Path': 'lan' });
+        },
+        LAN,
+        { clockAheadSec: () => ahead, signRefusals: true }
+      )
+    ) as unknown as typeof fetch;
+  });
+
+  const serverNow = () => Math.floor(Date.now() / 1000) + ahead;
+
+  async function moveToLanSigned() {
+    net.public = 'down';
+    await transportFetch(rest(), undefined, READ);
+    expect(getConnectionPath()).toBe('lan');
+    signed = [];
+    calls = [];
+  }
+
+  it("a refused READ is signed anew with the server's time and sent once more; the phone stays on the LAN path", async () => {
+    await moveToLanSigned();
+    ahead = 3600;
+    const response = await transportFetch(rest('customers'), AUTH, READ);
+    expect(await response.json()).toEqual({ from: 'lan' });
+    expect(signed.map(request => request.accepted)).toEqual([false, true]);
+    expect(signed[1].time).toBe(serverNow());
+    expect(signed[1].requestId).not.toBe(signed[0].requestId);
+    expect(getConnectionPath()).toBe('lan');
+  });
+
+  it("a refused WRITE is never sent again: it ends as a lost answer, and the next one carries the server's time", async () => {
+    await moveToLanSigned();
+    ahead = 3600;
+    await expect(transportFetch(rest('rpc/save_grn'), { ...AUTH, method: 'POST', body: '{}' }, WRITE)).rejects.toThrow('Network request failed');
+    await flush();
+    expect(signed.map(request => request.url)).toEqual([lanRest('rpc/save_grn')]);
+    expect(calls.filter(call => call.includes('save_grn'))).toEqual([`POST ${lanRest('rpc/save_grn')}`]);
+    expect(getConnectionPath()).toBe('lan');
+    const next = await transportFetch(rest('rpc/other'), { ...AUTH, method: 'POST', body: '{}' }, WRITE);
+    expect(answeredPath(next)).toBe('lan');
+    expect(signed[1]).toMatchObject({ url: lanRest('rpc/other'), time: serverNow(), accepted: true });
+  });
+
+  it('a READ refused twice is not sent a third time, and the LAN address is left like any refusal', async () => {
+    await moveToLanSigned();
+    refuseAll = true;
+    await expect(transportFetch(rest('customers'), AUTH, READ)).rejects.toThrow('Network request failed');
+    expect(signed).toHaveLength(2);
+    expect(getConnectionPath()).toBe('public');
+  });
+
+  describe('for a facility on its local network only', () => {
+    beforeEach(async () => {
+      setLanContext({ canonical: PUBLIC, lan: LAN, instanceId: INSTANCE, localOnly: true });
+      await transportFetch(rest(), AUTH, READ);
+      signed = [];
+      ahead = 3600;
+    });
+
+    it('a refused READ is sent once more with the server\'s time', async () => {
+      const response = await transportFetch(rest('customers'), AUTH, READ);
+      expect(await response.json()).toEqual({ from: 'lan' });
+      expect(signed.map(request => request.accepted)).toEqual([false, true]);
+    });
+
+    it('a refused WRITE is not sent again', async () => {
+      await expect(transportFetch(rest('rpc/save_grn'), { ...AUTH, method: 'POST', body: '{}' }, WRITE)).rejects.toThrow('Network request failed');
+      await flush();
+      expect(signed.map(request => request.url)).toEqual([lanRest('rpc/save_grn')]);
+    });
+  });
+});
+
+// -----------------------------------------------------------------------------
+// WH-700 design 8: the offline bar waits while the LAN address is tried
+// -----------------------------------------------------------------------------
+
+describe('the wait of the offline bar (`trying`)', () => {
+  const trying = () => getLanStatus().trying === true;
+
+  it('holds while the LAN address is tried, for LAN_TRY_GRACE_MS (5 s) at most', async () => {
+    expect(LAN_TRY_GRACE_MS).toBe(5000);
+    net.public = 'hang';
+    net.lan = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+    await jest.advanceTimersByTimeAsync(LAN_TRY_GRACE_MS - 1);
+    expect(trying()).toBe(true);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(trying()).toBe(false);
+    expect(getConnectionPath()).toBe('public');
+  });
+
+  it('when the LAN address is reached there is no moment that is neither waiting nor on the LAN path', async () => {
+    net.public = 'down';
+    const seen: string[] = [];
+    subscribeLanStatus(() => seen.push(`${getLanStatus().path}:${trying()}`));
+    notePublicUnreachable();
+    await jest.advanceTimersByTimeAsync(LAN_TRY_GRACE_MS * 2);
+    expect(getConnectionPath()).toBe('lan');
+    expect(trying()).toBe(false);
+    expect(seen[0]).toBe('public:true');
+    expect(seen).not.toContain('public:false');
+  });
+
+  it('ends as soon as the LAN address turns out not to answer, without waiting the 5 s', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+    await flush();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(trying()).toBe(false);
+  });
+
+  it('is given once per stretch without the public address, and again after it has answered', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    await jest.advanceTimersByTimeAsync(PROBE_BACKOFF_MS + 1);
+    notePublicUnreachable();
+    expect(trying()).toBe(false);
+    await jest.advanceTimersByTimeAsync(PROBE_BACKOFF_MS + 1);
+    notePublicReachable();
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+  });
+
+  it('ends at once when the public address answers again', () => {
+    net.public = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+    notePublicReachable();
+    expect(trying()).toBe(false);
+  });
+
+  it('ends with a change of network, and the new network may wait again', () => {
+    net.public = 'hang';
+    notePublicUnreachable();
+    noteNetworkState(MOBILE_DATA);
+    expect(trying()).toBe(false);
+    noteNetworkState(WAREHOUSE_WIFI);
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+  });
+
+  it('is never given where the LAN address cannot be used or there is none', () => {
+    net.public = 'down';
+    noteNetworkState(MOBILE_DATA);
+    notePublicUnreachable();
+    expect(trying()).toBe(false);
+    noteNetworkState(WAREHOUSE_WIFI);
+    setLanContext({ canonical: PUBLIC, lan: null, instanceId: INSTANCE });
+    notePublicUnreachable();
+    expect(trying()).toBe(false);
+  });
+});
+
+describe('noteAppForeground (WH-700 criterion 17)', () => {
+  const trying = () => getLanStatus().trying === true;
+
+  it('clears prior LAN probe backoff and graceSpent, sets trying, and switches to lan without a tap or new NetInfo event', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+
+    // LAN comes back while still well within PROBE_BACKOFF_MS of the failed background probe.
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+
+    expect(trying()).toBe(true);
+    await jest.advanceTimersByTimeAsync(LAN_TRY_GRACE_MS);
+    expect(getConnectionPath()).toBe('lan');
+    expect(trying()).toBe(false);
+    expect(calls.some(entry => entry.includes(LAN))).toBe(true);
+  });
+
+  it('is a no-op when publicDownSeen is false (never went down or cleared by notePublicReachable)', async () => {
+    net.public = 'down';
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+
+    // Now go down then recover with notePublicReachable(); foreground must again be a no-op.
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    notePublicReachable();
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('is a no-op when already on the lan path', async () => {
+    net.public = 'down';
+    net.lan = 'up';
+    await transportFetch(`${PUBLIC}/rest/v1/items`, undefined, { read: true });
+    expect(getConnectionPath()).toBe('lan');
+
+    calls = [];
+    notePublicUnreachable();
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('lan');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('is a no-op when context.lan is null', async () => {
+    setLanContext({ canonical: PUBLIC, lan: null, instanceId: INSTANCE });
+    notePublicUnreachable();
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('is a no-op when context.localOnly is true', async () => {
+    setLanContext({ canonical: PUBLIC, lan: LAN, instanceId: INSTANCE, localOnly: true });
+    notePublicUnreachable();
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('clears the previous tryTimer when resuming inside an active grace window so grace does not end early', async () => {
+    net.public = 'hang';
+    net.lan = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+
+    // Resume at t=4000 ms (1000 ms before the original grace timer would fire at t=5000 ms).
+    // Note: the hanging probe itself runs sequentially (probePublic 3 s + probeLan 3 s = 6 s total).
+    await jest.advanceTimersByTimeAsync(4000);
+    expect(trying()).toBe(true);
+    noteAppForeground();
+
+    // Past the original t=5000 ms tryTimer expiry (now t=5500 ms, while the 6 s probe is still running),
+    // trying must still be true (the old timer was cleared).
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(trying()).toBe(true);
+
+    // At t=6000 ms the hanging probe settles and ends trying.
+    await jest.advanceTimersByTimeAsync(500);
+    expect(trying()).toBe(false);
+  });
+
+  it('is a no-op after a facility switch (setLanContext clears publicDownSeen) until a new outage is reported', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(trying()).toBe(false);
+
+    // Switch to another facility via setLanContext: resetPath() must clear publicDownSeen.
+    setLanContext({ canonical: 'https://other-facility.example.test', lan: 'http://192.168.1.25:8080', instanceId: 'instance-0002' });
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+
+    // Once the new facility sees an outage, grace/probe runs again.
+    net.public = 'hang';
+    net.lan = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
+  });
+
+  it('is a no-op after a network change (noteNetworkState clears publicDownSeen) until a new outage is reported', async () => {
+    net.public = 'down';
+    net.lan = 'down';
+    notePublicUnreachable();
+    await flush();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(trying()).toBe(false);
+
+    // Move to another Wi-Fi/IP: resetPath() must clear publicDownSeen.
+    noteNetworkState({ ...WAREHOUSE_WIFI, ipAddress: '192.168.1.88' });
+    net.lan = 'up';
+    calls = [];
+    noteAppForeground();
+    await flush();
+    expect(getConnectionPath()).toBe('public');
+    expect(trying()).toBe(false);
+    expect(calls).toEqual([]);
+
+    // Once the new network sees an outage, grace/probe runs again.
+    net.public = 'hang';
+    net.lan = 'hang';
+    notePublicUnreachable();
+    expect(trying()).toBe(true);
   });
 });

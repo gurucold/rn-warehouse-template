@@ -31,6 +31,8 @@ interface InlineValidationProps {
   content?: React.ReactNode;
   /** Said once, politely, when the strip changes. */
   announce?: boolean;
+  /** The strip's words are part of the label of the row it stands under: a screen reader reads only its `children`. */
+  readByRow?: boolean;
   testID?: string;
 }
 
@@ -55,6 +57,7 @@ export const InlineValidation: React.FC<InlineValidationProps> = ({
   large = false,
   content,
   announce = false,
+  readByRow = false,
   testID,
 }) => {
   const t = useTokens();
@@ -73,7 +76,9 @@ export const InlineValidation: React.FC<InlineValidationProps> = ({
         status && { backgroundColor: status.background, borderColor: status.border },
       ]}
       testID={testID}
-      accessible={!children}
+      accessible={!children && !readByRow}
+      importantForAccessibility={readByRow && !children ? 'no-hide-descendants' : undefined}
+      accessibilityElementsHidden={readByRow && !children ? true : undefined}
       accessibilityRole={variant === 'error' ? 'alert' : undefined}
       accessibilityLiveRegion={variant === 'error' || announce ? 'polite' : 'none'}
       accessibilityLabel={config.labelKey && !plainLabel ? tr(config.labelKey, { message }) : message}
@@ -88,7 +93,13 @@ export const InlineValidation: React.FC<InlineValidationProps> = ({
       )}
       {children ? (
         <View style={styles.body}>
-          <Text style={[styles.text, styles.titleText, large && styles.large, { color: status ? status.text : t.text.secondary }]} accessibilityRole="header">
+          <Text
+            style={[styles.text, styles.titleText, large && styles.large, { color: status ? status.text : t.text.secondary }]}
+            accessibilityRole="header"
+            accessible={readByRow ? false : undefined}
+            importantForAccessibility={readByRow ? 'no' : undefined}
+            accessibilityElementsHidden={readByRow ? true : undefined}
+          >
             {content ?? message}
           </Text>
           {children}

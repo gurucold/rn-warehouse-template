@@ -16,7 +16,9 @@
  * Where the LAN path may be used (review H1, owner decision 2026-10-26): ONLY while the phone is on Wi-Fi or
  * Ethernet AND the LAN address lies inside the phone's own subnet (NetInfo's `ipAddress` and `subnet` mask,
  * fed by `noteNetworkState` from src/config/netReachability.ts). When the subnet cannot be determined the
- * LAN path is not used: nothing is probed and nothing is sent to it. Every change of network (type, address
+ * LAN path is not used: nothing is probed and nothing is sent to it. On Android the Wi-Fi the phone is still joined to
+ * counts when mobile data has become its default network, and requests to the LAN address go over that Wi-Fi only
+ * (WH-700, spec step 11a, src/config/wifiNetwork.ts). Every change of network (type, address
  * or subnet) puts the phone back on the public path and forgets what was found, so the identity check below
  * runs again before a credential goes to the LAN address on the new network.
  *
@@ -29,13 +31,18 @@
  *    the facility's own answer and is no failure. On the LAN path it also fails when the answer is not the
  *    fallback listener's own (no `X-Warehouse-Path: lan`), is a 403 of the listener (this phone's address
  *    is outside the allowed range), or is the gateway's key rejection 401.
- *  - A slow WRITE never starts a path check: it waits for its own answer. Only a read that is slow, or a
- *    request that was rejected, asks. While a photo upload is going out over the public path, a failed
- *    probe of NetInfo or a slow read starts no check either (the upload may be what makes the probe slow).
+ *  - A slow WRITE is never sent again: it waits for its own answer. On the public path it starts a check of the
+ *    other path in the background (WH-700, spec step 11d), so the next request goes the right way. A read that is
+ *    slow, or a request that was rejected, asks before it goes on. While a photo upload is going out over the
+ *    public path, a failed probe of NetInfo or a slow request starts no check (the upload may be what makes the
+ *    probe slow).
  *  - When the failure did not prove the path down (a slow or rejected request), the app first asks the
  *    current path's own `hello`; if that answers, the request was at fault, not the path, and the app
  *    stays, having sent nothing to the other address. Otherwise it asks `GET /functions/v1/hello` of the
- *    other path (`PROBE_TIMEOUT_MS`, 3 s). Before it sends any credential to the LAN address it also
+ *    other path (`PROBE_TIMEOUT_MS`, 3 s). For a SLOW request on the public path both are asked at the same
+ *    time (WH-700, spec step 11d: the switch must not take the two probe times one after the other); the app
+ *    still switches only when the public `hello` fails, and the LAN address is asked only with the challenge
+ *    below, never with a credential. Before it sends any credential to the LAN address it also
  *    checks, without credentials, that the address belongs to this warehouse (`get-public-config`:
  *    header `X-Warehouse-Path: lan` and the saved `instanceId`). If the other path answers, the app
  *    switches and sticks to it for `LAN_STICK_MS` (10 min).
@@ -47,6 +54,9 @@
  *  - The failed READ is sent once more on the new path. A WRITE is never sent again, here or anywhere
  *    below this module: it ends as a lost answer and the screen re-asks through the lost-answer rule
  *    (src/utils/lostAnswer.ts).
+ *  - A signed 403 `lan_time` (the phone's or the server's clock moved; WH-700, spec step 11e) is the server's own
+ *    answer, so the phone stays on the LAN path: the answer's signed `X-Lan-Server-Time` has set the clock again, a
+ *    READ is signed anew and sent once more, and a WRITE ends as a lost answer, never sent again.
  *  - On the LAN path the app returns to the public path only after the stick has expired, by asking the
  *    public `hello`, at most once per `PUBLIC_PROBE_INTERVAL_MS` (10 min).
  *  - A 401 with the gateway's key-rejection body that arrives over the LAN path never ends the session: a
@@ -68,9 +78,10 @@
  * use it.
  */
 import { isGatewayKeyRejection } from './gatewayRejection';
-import { lanAddressInSubnet, parseIPv4, subnetPrefixLength } from './lanAddress';
+import { lanAddressInSubnet, parseIPv4, parseLanOrigin, subnetPrefixLength } from './lanAddress';
 import { lanKeyFor, loadLanKey, type LanKey } from './lanKey';
 import { HEX64, SECONDS, randomHex, sha256Hex, signRequest, verifyAnswerSignature, verifyProof, EMPTY_BODY_HASH, SIGNED_REQUEST_HEADERS } from './lanSigner';
+import { localFetch } from './wifiNetwork';
 
 export type ConnectionPath = 'public' | 'lan';
 /** `old-configuration`: the LAN listener answered a REST call with the gateway's key-rejection 401. */
@@ -90,10 +101,23 @@ export const PUBLIC_PROBE_INTERVAL_MS = 10 * 60 * 1000;
  */
 export const PROBE_BACKOFF_MS = 15 * 1000;
 /**
+ * When NetInfo finds the public address down and the LAN address is usable here, the offline bar waits this long at
+ * most while the LAN address is tried (WH-700, design §8), so it does not flash before the switch.
+ */
+export const LAN_TRY_GRACE_MS = 5000;
+/**
+ * After a slow request (`PUBLIC_HEADERS_TIMEOUT_MS`) asked both addresses and the LAN one answered as this warehouse, the
+ * public `hello` is given this long; the rest of `LAN_TRY_GRACE_MS` is left for sending the read again over the LAN
+ * address (spec step 11d, criterion 17: working over the local address within 5 s).
+ */
+export const SLOW_PUBLIC_WAIT_MS = LAN_TRY_GRACE_MS - PUBLIC_HEADERS_TIMEOUT_MS - 250;
+/**
  * A cold start asks the server before NetInfo has said where the phone is (its first reading takes a moment). A
  * failure of that first request waits this long for the reading before it decides there is no LAN path to try.
  */
 export const NETWORK_KNOWN_WAIT_MS = 1500;
+/** The search's bare `hello` to one address of the phone's own block is given this long (WH-700, spec step 10). */
+export const SEARCH_HELLO_TIMEOUT_MS = 1500;
 
 export const WAREHOUSE_PATH_HEADER = 'x-warehouse-path';
 const HELLO_PATH = '/functions/v1/hello';
@@ -105,7 +129,7 @@ const STORAGE_REQUEST = /^\/storage\/v1(?:[/?#]|$)/;
 /** The gateway checks the key on REST only. */
 const REST_PATH = /^\/rest\/v1(?:[/?#]|$)/;
 
-export type LanContext = {
+export interface LanContext {
   /** The facility's public origin: identity, token store key and caches use it. */
   canonical: string;
   /** The LAN address to fall back to (`http://192.168.1.20:8080`), or null when the server offers none. */
@@ -117,9 +141,9 @@ export type LanContext = {
    * network is the only path: every request goes there, signed, with no public probe and no switching.
    */
   localOnly?: boolean;
-};
+}
 
-export type LanStatus = {
+export interface LanStatus {
   /** The path requests go over now. */
   path: ConnectionPath;
   failure: LanFailure;
@@ -127,7 +151,12 @@ export type LanStatus = {
   lan: string | null;
   /** An answer on the warehouse network was unsigned or changed on the way and was discarded; kept until a check succeeds. */
   answerChanged: boolean;
-};
+  /**
+   * The public address stopped answering and the LAN address is being tried: the offline bar waits (design §8). Absent
+   * when not, so a status without it reads as before.
+   */
+  trying?: true;
+}
 
 /**
  * `other-network`: the phone is not on Wi-Fi or Ethernet, or the address is outside its subnet. `network-unknown`:
@@ -139,12 +168,12 @@ export type LanProbeResult =
   | { ok: false; reason: 'not-set' | 'other-network' | 'network-unknown' | 'no-key' | 'unreachable' | 'refused' | 'wrong-server' };
 
 /** What the app knows of the phone's network (NetInfo, src/config/netReachability.ts). */
-export type NetworkSnapshot = {
+export interface NetworkSnapshot {
   connected: boolean | null;
   type: string | null;
   ipAddress: string | null;
   subnet: string | null;
-};
+}
 
 /** `tunnel`: Cloudflare or the tunnel answered (a 530, or a 5xx without the gateway's header), not the facility. */
 type FailureReason =
@@ -153,6 +182,8 @@ type FailureReason =
   | 'tunnel'
   | 'lan-key'
   | 'lan-refused'
+  /** The server's own signed refusal for the request's time (`lan_time`): the clock is read again, not the path left. */
+  | 'lan-time'
   | 'lan-other-device'
   | 'lan-changed'
   | 'unsignable'
@@ -169,7 +200,7 @@ let context: LanContext | null = null;
 /** The phone's network as last reported; null until NetInfo has said (then the LAN path is not used). */
 let network: NetworkSnapshot | null = null;
 let networkKey: string | null = null;
-let networkWaiters: Array<() => void> = [];
+let networkWaiters: (() => void)[] = [];
 /** Bumped by every change of facility, address or network: a question asked before it is about something else. */
 let generation = 0;
 /** Photo uploads going out over the public path now. */
@@ -190,17 +221,31 @@ const lastFoundWorkingAt: Record<ConnectionPath, number> = { public: 0, lan: 0 }
 let clockOffsetSec: number | null = null;
 let clockOffsetAt = 0;
 let answerChanged = false;
+/** The LAN address is being tried after NetInfo found the public one down; at most `LAN_TRY_GRACE_MS`. */
+let trying = false;
+let tryTimer: ReturnType<typeof setTimeout> | undefined;
+/** The wait was given for this stretch without the public address: one per stretch, so the bar does follow. */
+let graceSpent = false;
+/** NetInfo's last word was that the public address does not answer (it tells only a change, never the same word again). */
+let publicDownSeen = false;
+/**
+ * Bumped whenever what a search on the warehouse Wi-Fi was started for stops holding (src/config/lanSearch.ts): a new
+ * network or facility, the public address answering again, or the phone working over the LAN path.
+ */
+let searchEpoch = 0;
+const searchListeners = new Set<() => void>();
 
 let status: LanStatus = { path: 'public', failure: null, lan: null, answerChanged: false };
 const listeners = new Set<() => void>();
 
 function publish(): void {
-  const next: LanStatus = { path, failure, lan: context?.lan ?? null, answerChanged };
+  const next: LanStatus = { path, failure, lan: context?.lan ?? null, answerChanged, ...(trying ? { trying: true } : {}) };
   if (
     next.path === status.path &&
     next.failure === status.failure &&
     next.lan === status.lan &&
-    next.answerChanged === status.answerChanged
+    next.answerChanged === status.answerChanged &&
+    next.trying === status.trying
   )
     return;
   status = next;
@@ -211,6 +256,26 @@ function publish(): void {
 export const getLanStatus = (): LanStatus => status;
 export const getConnectionPath = (): ConnectionPath => path;
 export const getLanContext = (): LanContext | null => context;
+/** The phone's network as NetInfo last told it, or null before it has. */
+export const getNetworkSnapshot = (): NetworkSnapshot | null => network;
+/** Changes whenever a search started now would no longer be wanted (see `searchEpoch`). */
+export const getSearchEpoch = (): number => searchEpoch;
+
+/**
+ * Called when the saved LAN address did not answer as this warehouse's server while the phone needed it (WH-700, spec
+ * step 9): the public address had failed, or the LAN path in use stopped answering. src/config/lanSearch.ts decides
+ * whether to look for the server on the phone's Wi-Fi.
+ */
+export function subscribeLanSearchWanted(listener: () => void): () => void {
+  searchListeners.add(listener);
+  return () => {
+    searchListeners.delete(listener);
+  };
+}
+
+function wantSearch(): void {
+  for (const listener of [...searchListeners]) listener();
+}
 
 export function subscribeLanStatus(listener: () => void): () => void {
   listeners.add(listener);
@@ -227,6 +292,7 @@ function stopReturnTimer(): void {
 /** Back on the public path with nothing remembered about either path; a question still out is made void. */
 function resetPath(): void {
   generation += 1;
+  searchEpoch += 1;
   path = 'public';
   failure = null;
   stickUntil = 0;
@@ -235,6 +301,24 @@ function resetPath(): void {
   lastFoundWorkingAt.public = lastFoundWorkingAt.lan = 0;
   decision = null;
   stopReturnTimer();
+  // A new network or facility is a new stretch: its first failure may wait for the LAN address again.
+  stopTrying();
+  graceSpent = false;
+  // What NetInfo said was about the previous facility or network; it says it again when it still holds.
+  publicDownSeen = false;
+}
+
+function stopTrying(): void {
+  if (tryTimer) clearTimeout(tryTimer);
+  tryTimer = undefined;
+  trying = false;
+}
+
+function setTrying(next: boolean): void {
+  const was = trying;
+  if (next) trying = true;
+  else stopTrying();
+  if (was !== next) publish();
 }
 
 /**
@@ -311,7 +395,7 @@ export function lanUsableHere(): boolean {
 export function lanUnusableReason(): 'other-network' | 'network-unknown' | null {
   const lan = context?.lan;
   if (!lan) return 'other-network'; // no address to use: nothing to say about the network
-  if (!network || network.connected === null) return 'network-unknown';
+  if (network?.connected == null) return 'network-unknown'; // not told yet, or not classified
   if (network.connected !== true || (network.type !== 'wifi' && network.type !== 'ethernet')) return 'other-network';
   // On Wi-Fi or Ethernet but the platform did not tell the address or the mask (a mask of /32 or 0.0.0.0 is "unknown" too).
   if (parseIPv4(network.ipAddress) === null || subnetPrefixLength(network.subnet) === null) return 'network-unknown';
@@ -332,6 +416,7 @@ export function resetLanTransport(): void {
   clockOffsetSec = null;
   clockOffsetAt = 0;
   listeners.clear();
+  searchListeners.clear();
   status = { path: 'public', failure: null, lan: null, answerChanged: false };
 }
 
@@ -344,6 +429,7 @@ function setFailure(next: LanFailure): void {
 function switchTo(next: ConnectionPath): void {
   const now = Date.now();
   if (next === 'lan') {
+    searchEpoch += 1;
     stickUntil = now + LAN_STICK_MS;
     lastPublicProbeAt = now;
     if (path !== 'lan') {
@@ -385,13 +471,15 @@ function swapOrigin(url: string, from: string, to: string): string | null {
 function urlOf(input: RequestInfo | URL): string {
   if (typeof input === 'string') return input;
   if (typeof input === 'object' && input !== null && 'url' in input && typeof input.url === 'string') return input.url;
-  return String(input);
+  // A URL object; anything else names no facility address.
+  if (typeof input === 'object' && 'href' in input && typeof input.href === 'string') return input.href;
+  return '';
 }
 
 function retarget(input: RequestInfo | URL, target: string): RequestInfo | URL {
   if (typeof input === 'string' || typeof input !== 'object' || input === null || !('url' in input)) return target;
   try {
-    return new Request(target, input as Request);
+    return new Request(target, input);
   } catch {
     return target;
   }
@@ -449,7 +537,7 @@ export const publicAnswered = (response: StatusAndHeaders): boolean =>
 
 function dropBody(response: Response): void {
   try {
-    void Promise.resolve(response.body?.cancel?.()).catch(() => {});
+    void Promise.resolve(response.body?.cancel?.()).catch(() => undefined);
   } catch {
     // Nothing to release.
   }
@@ -465,7 +553,7 @@ async function timedFetch(url: string, ms: number, headers?: Record<string, stri
   try {
     // The race ends the wait even when the platform's fetch does not settle on abort.
     return await Promise.race([
-      fetch(url, { method: 'GET', signal: controller.signal, ...(headers ? { headers } : {}) }),
+      localFetch(url, { method: 'GET', signal: controller.signal, ...(headers ? { headers } : {}) }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort();
@@ -476,6 +564,43 @@ async function timedFetch(url: string, ms: number, headers?: Record<string, stri
     ]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * The search's first question to an address (WH-700, spec step 10, criterion 15): a bare `GET hello` that carries
+ * nothing of ours. No cookie (`credentials: 'omit'`), an empty User-Agent in place of the one the platform would add
+ * (on iOS it names the app), no other header and no redirect followed; Sentry adds no trace headers to a private
+ * address (src/config/sentryConfig.ts). True when the fallback listener answered (200 with `X-Warehouse-Path: lan`);
+ * nothing else of the answer is read. `signal` ends the question early.
+ */
+export async function askBareHello(address: string, signal: AbortSignal): Promise<boolean> {
+  const lan = parseLanOrigin(address);
+  if (!lan || signal.aborted) return false;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stop: () => void = () => undefined;
+  const ended = new Promise<never>((_, reject) => {
+    stop = () => {
+      controller.abort();
+      reject(new Error('search question ended'));
+    };
+    timer = setTimeout(stop, SEARCH_HELLO_TIMEOUT_MS);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const response = await Promise.race([
+      localFetch(`${lan}${HELLO_PATH}`, { method: 'GET', credentials: 'omit', redirect: 'manual', headers: { 'User-Agent': '' }, signal: controller.signal }),
+      ended,
+    ]);
+    dropBody(response);
+    return response.status === 200 && pathOf(response) === 'lan';
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
   }
 }
 
@@ -524,11 +649,28 @@ export async function probeLan(options?: { keyless?: boolean }): Promise<LanProb
   // Mobile data, another Wi-Fi, no subnet known: nothing is sent to a private address there.
   const unusable = lanUnusableReason();
   if (unusable) return { ok: false, reason: unusable };
+  return proveAt(ctx, ctx.lan, options?.keyless === true);
+}
+
+/**
+ * The key proof of `probeLan` at an address the search found answering as a warehouse network listener (WH-700, spec
+ * step 10): only now do the challenge and the key id go to it. Only on Wi-Fi, inside the phone's subnet, and only with
+ * the session's key: the address is used and saved only when the proof checks out.
+ */
+export async function proveFoundLan(address: string): Promise<LanProbeResult> {
+  const ctx = context;
+  const lan = parseLanOrigin(address);
+  if (!ctx?.lan || !lan) return { ok: false, reason: 'not-set' };
+  if (network?.connected !== true || network.type !== 'wifi' || !lanAddressInSubnet(lan, network.ipAddress, network.subnet))
+    return { ok: false, reason: 'other-network' };
+  return proveAt(ctx, lan, false);
+}
+
+async function proveAt(ctx: LanContext, lan: string, keyless: boolean): Promise<LanProbeResult> {
   await loadLanKey();
   if (context !== ctx) return { ok: false, reason: 'not-set' };
   const key = currentKey();
-  if (!key && !options?.keyless) return { ok: false, reason: 'no-key' };
-  const lan = ctx.lan;
+  if (!key && !keyless) return { ok: false, reason: 'no-key' };
   const challenge = key ? await randomHex(32) : null;
   const started = Date.now();
   const hello = timedFetch(`${lan}${HELLO_PATH}`, PROBE_TIMEOUT_MS).then(
@@ -603,18 +745,34 @@ function failOver(from: ConnectionPath, why: FailureReason, keylessOk: boolean):
   // request, or NetInfo's probe having failed once, may be the request's or the moment's fault.
   const definitive = why !== 'rejected' && why !== 'slow' && why !== 'netinfo';
   const started = generation;
-  let run: Promise<boolean> | undefined;
-  run = (async () => {
-    try {
-      return from === 'public'
-        ? await decideFromPublic(why, definitive, started, keylessOk)
-        : await decideFromLan(why, started);
-    } finally {
-      if (decision === run) decision = null;
-    }
-  })();
+  const run =
+    from === 'public' ? decideFromPublic(why, definitive, started, keylessOk) : decideFromLan(why, started);
   decision = run;
+  // Registered first, so the decision is forgotten before anyone who waits on it goes on.
+  const forget = () => {
+    if (decision === run) decision = null;
+  };
+  void run.then(forget, forget);
   return run;
+}
+
+/**
+ * The public `hello`'s verdict when both addresses were asked for a slow request. While the LAN address has not answered
+ * as this warehouse, the public answer is waited for in full. Once it has, the public `hello` gets only
+ * `SLOW_PUBLIC_WAIT_MS` from the start of the probes and counts as not answering after that, so the phone works over the
+ * LAN address within `LAN_TRY_GRACE_MS` of the request (spec step 11d, criterion 17).
+ */
+async function publicWithinBudget(publicAsk: Promise<boolean>, lanAsk: Promise<LanProbeResult>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<false>(resolve => {
+    timer = setTimeout(() => resolve(false), SLOW_PUBLIC_WAIT_MS);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  try {
+    return await Promise.race([publicAsk, lanAsk.then(lan => (lan.ok ? budget : publicAsk))]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The public path failed: move to the LAN path when it is usable here, answers and is this warehouse. */
@@ -644,10 +802,15 @@ async function decideFromPublic(
   const now = Date.now();
   if (now - lastProbeFailureAt.lan < PROBE_BACKOFF_MS) return false;
   if (!definitive && now - lastFoundWorkingAt.public < PROBE_BACKOFF_MS) return false;
-  // The path in use is asked first, unless the failure already proved it down. While it works nothing is sent
-  // to the LAN address: a slow request must not make the phone probe the warehouse network.
+  // The path in use is asked first, unless the failure already proved it down; while it works the phone stays. A
+  // slow request asks both at the same time (spec step 11d), the LAN address with the challenge only, no credential.
+  const askedTogether =
+    why === 'slow'
+      ? probeLan({ keyless: !currentKey() }).catch((): LanProbeResult => ({ ok: false, reason: 'unreachable' }))
+      : null;
   if (!definitive) {
-    const publicWorks = await probePublic();
+    const publicAsk = probePublic();
+    const publicWorks = askedTogether ? await publicWithinBudget(publicAsk, askedTogether) : await publicAsk;
     // The network or the selected facility changed while the probe was out: its answer is about something else.
     if (generation !== started) return false;
     if (publicWorks) {
@@ -655,10 +818,12 @@ async function decideFromPublic(
       return false;
     }
   }
-  const lan = await probeLan({ keyless: !currentKey() });
+  const lan = await (askedTogether ?? probeLan({ keyless: !currentKey() }));
   if (generation !== started) return false;
   if (!lan.ok) {
     lastProbeFailureAt.lan = Date.now();
+    // Nothing answers as this warehouse at the saved address: the server may have moved (spec step 9).
+    if (lan.reason === 'unreachable' || lan.reason === 'wrong-server') wantSearch();
     return false;
   }
   switchTo('lan');
@@ -681,6 +846,8 @@ async function decideFromLan(why: FailureReason, started: number): Promise<boole
   }
   if (why === 'lan-other-device' || why === 'lan-refused') {
     leaveLan();
+    // Another device has the address now: the server may have moved (spec step 9).
+    if (why === 'lan-other-device') wantSearch();
     return true;
   }
   if (why === 'lan-key') {
@@ -701,6 +868,7 @@ async function decideFromLan(why: FailureReason, started: number): Promise<boole
     return false;
   }
   leaveLan();
+  if (lan.reason === 'unreachable' || lan.reason === 'wrong-server') wantSearch();
   return true;
 }
 
@@ -724,7 +892,10 @@ async function returnToPublicIfDue(): Promise<void> {
   try {
     const works = await probePublic();
     if (generation !== started || path !== 'lan') return;
-    if (works) switchTo('public');
+    if (works) {
+      searchEpoch += 1;
+      switchTo('public');
+    }
     else scheduleReturn();
   } finally {
     returning = false;
@@ -737,7 +908,45 @@ async function returnToPublicIfDue(): Promise<void> {
  * (a single lost probe must not move the phone), then the LAN address, and uses it when it answers.
  */
 export function notePublicUnreachable(): void {
-  if (context?.lan && path === 'public') void failOver('public', 'netinfo', false);
+  publicDownSeen = true;
+  if (!context?.lan || path !== 'public') return;
+  const run = failOver('public', 'netinfo', false);
+  // Design §8: with a LAN address usable here, the offline bar waits until it was tried, `LAN_TRY_GRACE_MS` at most.
+  // Once per stretch without the public address, so a NetInfo that keeps reporting "unreachable" does not hold it off.
+  if (graceSpent || !lanUsableHere()) return;
+  graceSpent = true;
+  const started = generation;
+  setTrying(true);
+  // A resume may start the wait again while the last one still runs: its timer must not end this one early.
+  if (tryTimer) clearTimeout(tryTimer);
+  tryTimer = setTimeout(() => setTrying(false), LAN_TRY_GRACE_MS);
+  (tryTimer as { unref?: () => void }).unref?.();
+  const done = () => {
+    if (generation === started) setTrying(false);
+  };
+  void run.then(done, done);
+}
+
+/** NetInfo found the public address answering again: the next stretch without it may wait for the LAN address again. */
+export function notePublicReachable(): void {
+  publicDownSeen = false;
+  searchEpoch += 1;
+  graceSpent = false;
+  setTrying(false);
+}
+
+/**
+ * The app came back to the front (src/config/lanCheck.ts). NetInfo tells only a change, so when its last word was that the
+ * public address does not answer, nothing asks again by itself: a LAN probe that failed while the app was away (Android may
+ * freeze a background app with the question out) left the phone on the public path behind the offline bar until a tap
+ * (WH-700, criterion 17). It is asked again now, as at the start of an outage: the failure from the background does not
+ * hold it back, and the offline bar waits for it (`LAN_TRY_GRACE_MS`).
+ */
+export function noteAppForeground(): void {
+  if (!publicDownSeen || path !== 'public' || !context?.lan || context.localOnly) return;
+  lastProbeFailureAt.lan = 0;
+  graceSpent = false;
+  notePublicUnreachable();
 }
 
 function endUpload(): void {
@@ -760,6 +969,16 @@ const networkFailure = (why: FailureReason): Error => {
   return error;
 };
 
+/** The `code` of a refusal's JSON body (`{"message", "code"}`), or null. */
+async function refusalCode(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.clone().json()) as { code?: unknown } | null;
+    return typeof body?.code === 'string' ? body.code : null;
+  } catch {
+    return null;
+  }
+}
+
 async function refusesKey(response: Response): Promise<boolean> {
   try {
     return isGatewayKeyRejection(await response.clone().json());
@@ -772,7 +991,11 @@ async function refusesKey(response: Response): Promise<boolean> {
 // Signing (WH-133)
 // -----------------------------------------------------------------------------
 
-type SignedRequest = { keyId: string; key: string; requestId: string };
+interface SignedRequest {
+  keyId: string;
+  key: string;
+  requestId: string;
+}
 
 /** Requests the listener takes without a signature: method and target exactly, no query (backend contract item 7). */
 const UNSIGNED_REQUESTS = new Set([
@@ -788,7 +1011,8 @@ const CANONICAL_TARGET = /^\/[A-Za-z0-9\-._~!$&()*+,;=:@/?]*(?:%[0-9A-Fa-f]{2}[A
 
 function methodOf(input: RequestInfo | URL, init: RequestInit | undefined): string {
   const own = init?.method ?? (typeof input === 'object' && input !== null && 'method' in input ? input.method : undefined);
-  return (own || 'GET').toUpperCase();
+  const method = own ?? '';
+  return (method === '' ? 'GET' : method).toUpperCase();
 }
 
 /** The part of a URL after the origin, without a fragment. */
@@ -837,7 +1061,8 @@ async function prepareLanRequest(
   url: string,
   ctx: LanContext
 ): Promise<Prepared> {
-  const lan = ctx.lan as string;
+  const lan = ctx.lan;
+  if (!lan) return { ok: false, why: 'unsignable' };
   const target = targetOf(url, ctx.canonical);
   if (isUnsignedRequest(input, init, url, ctx.canonical)) {
     return { ok: true, input: retarget(input, `${lan}${target}`), init, signed: null };
@@ -870,7 +1095,7 @@ async function prepareLanRequest(
   const headers: Record<string, string> = {};
   for (const name of SIGNED_REQUEST_HEADERS) if (given[name] !== undefined) headers[name] = given[name];
   // Set what a platform would add itself, so the signature covers what is sent.
-  if (headers.accept === undefined) headers.accept = '*/*';
+  headers.accept ??= '*/*';
   if (bytes.length > 0 && headers['content-type'] === undefined)
     headers['content-type'] = typeof init?.body === 'string' ? 'text/plain;charset=UTF-8' : 'application/octet-stream';
   const requestId = await randomHex(16);
@@ -950,8 +1175,10 @@ async function classify(
     return { ok: false, why: response.status === 403 ? 'lan-refused' : 'lan-changed' };
   }
   if (response.status === 403) {
+    // A signed `lan_time` refusal is the server's own and has told the phone its time (`answerIsServers`).
+    const why: FailureReason = signed && (await refusalCode(response)) === 'lan_time' ? 'lan-time' : 'lan-refused';
     dropBody(response);
-    return { ok: false, why: 'lan-refused' };
+    return { ok: false, why };
   }
   if (response.status === 401 && (await refusesKey(response))) {
     // H1: the listener still holds the old keys. This is NOT a reason to end the session.
@@ -988,7 +1215,9 @@ async function send(
   const forward = () => own.abort();
   if (outer?.aborted) own.abort();
   else outer?.addEventListener('abort', forward, { once: true });
-  const request = fetch(sending.input, { ...sending.init, signal: own.signal });
+  // On Android a request to the warehouse network address goes over the Wi-Fi network, also when mobile data is the
+  // phone's default network (WH-700, spec step 11a; src/config/wifiNetwork.ts). Any other address is a plain `fetch`.
+  const request = localFetch(sending.input, { ...sending.init, signal: own.signal });
   const outcome = request.then(
     response => ({ response }),
     (error: unknown) => ({ error })
@@ -1004,8 +1233,13 @@ async function send(
     if (result === 'slow') {
       // A slow WRITE is no evidence that the path is down (a photo on a slow tunnel takes longer than 4 s): it
       // waits for its own answer, and only a rejected write or a tunnel failure judges the path.
-      if (!mayFailOver || !read) result = await outcome;
-      else {
+      if (!mayFailOver) result = await outcome;
+      else if (!read) {
+        // Never sent again (spec step 11d): on the public path the other one is checked in the background, so the
+        // next request goes the right way, and this one ends by its own answer or as a lost answer.
+        if (on === 'public') void failOver(on, 'slow', exemptRequest);
+        result = await outcome;
+      } else {
         // No headers yet. The path is judged in the background; this read is not given up until the verdict is in.
         const winner = await Promise.race([
           outcome.then(value => ({ value }) as const),
@@ -1032,7 +1266,7 @@ async function send(
 
 function giveUp(attempt: Extract<Attempt, { ok: false }>): Response {
   if (attempt.response) return attempt.response; // Cloudflare's 530 reaches the callers as it always did
-  if (attempt.error !== undefined) throw attempt.error;
+  if ('error' in attempt) throw attempt.error;
   throw networkFailure(attempt.why);
 }
 
@@ -1061,7 +1295,16 @@ async function localOnlyFetch(
   await loadLanKey();
   if (!isUnsignedRequest(input, init, url, ctx.canonical) && !currentKey()) throw networkFailure('lan-key');
   const attempt = await send('lan', input, url, init, ctx, read, false);
-  return attempt.ok ? attempt.response : giveUp(attempt);
+  if (attempt.ok) return attempt.response;
+  // No answer, or another device at the address: a local facility's server may have moved (WH-700, spec edge cases).
+  if (attempt.why === 'rejected' || attempt.why === 'lan-other-device') wantSearch();
+  // The server's clock refusal has told the phone its time: a read is signed anew and sent once more (spec step 11e).
+  if (attempt.why === 'lan-time' && read && context === ctx) {
+    const again = await send('lan', input, url, init, ctx, read, false);
+    if (again.ok) return again.response;
+    return giveUp(again);
+  }
+  return giveUp(attempt);
 }
 
 /**
@@ -1094,6 +1337,17 @@ export async function transportFetch(
   try {
     const first = await send(started, input, url, init, ctx, options.read, true);
     if (first.ok) return first.response;
+    if (first.why === 'lan-time') {
+      // The server's own refusal for the time (spec step 11e): the phone stays on the LAN path. Its signed time is
+      // known now, so a READ is signed anew and sent once more; a WRITE is never sent again.
+      if (!options.read || context !== ctx || path !== 'lan') return giveUp(first);
+      const again = await send('lan', input, url, init, ctx, true, false);
+      if (again.ok) return again.response;
+      // Refused for its time once more: the clock cannot be agreed, so the LAN path is left like any refusal.
+      if (again.why === 'lan-time') leaveLan();
+      else await failOver('lan', again.why, exempt);
+      return giveUp(again);
+    }
     const switched = first.switched ?? (await failOver(started, first.why, exempt));
     if (switched && options.read && context === ctx) {
       const second = await send(path, input, url, init, ctx, options.read, false);

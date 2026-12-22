@@ -61,6 +61,10 @@ export const ROLE_GATED_ROUTES: Readonly<Record<string, RoleGatedScreen>> = {
   // (`held-item`) is left open on purpose: staff open their own item there, read-only.
   'holding-list': 'holdingList',
   'reports/holding-list': 'holdingList',
+  // A number clash of the Holding list (WH-693): read only, for the same roles.
+  'number-clash': 'holdingList',
+  // Sync activity (WH-693): the person's own unsent work, clash drafts and activity; not for customer accounts.
+  'unsent-items': 'syncActivity',
 };
 
 /**

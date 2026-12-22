@@ -2,10 +2,12 @@ import { act, renderHook } from '@testing-library/react-native';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { ensureNetworkConnection, useIsOffline } from '../useNetworkStatus';
 import { bumpNetInfoGeneration } from '@/config/netInfoGeneration';
+import { isOfflineState } from '@/config/netOffline';
 
 let mockPath: 'public' | 'lan' = 'public';
 let mockFailure: 'old-configuration' | null = null;
-jest.mock('@/hooks/useLanStatus', () => ({ useLanStatus: () => ({ path: mockPath, failure: mockFailure, lan: null }) }));
+let mockTrying: true | undefined;
+jest.mock('@/hooks/useLanStatus', () => ({ useLanStatus: () => ({ path: mockPath, failure: mockFailure, lan: null, trying: mockTrying }) }));
 jest.mock('@/config/lanTransport', () => ({ getLanStatus: () => ({ path: mockPath, failure: mockFailure, lan: null }) }));
 jest.mock('@react-native-community/netinfo', () => ({
   __esModule: true,
@@ -21,6 +23,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPath = 'public';
   mockFailure = null;
+  mockTrying = undefined;
   jest.mocked(NetInfo.fetch).mockResolvedValue(state(true, true));
   jest.mocked(NetInfo.addEventListener).mockImplementation(callback => {
     listener = callback;
@@ -66,6 +69,26 @@ describe('useIsOffline', () => {
     const offline = await mount();
     await act(async () => { listener(state(false, false)); });
     expect(offline.current).toBe(true);
+  });
+
+  it('is false while the warehouse network address is still being tried (WH-700), and true once that ends', async () => {
+    mockTrying = true;
+    const offline = await mount();
+    await act(async () => { listener(state(true, false)); });
+    expect(offline.current).toBe(false);
+    expect(isOfflineState(state(true, false), { path: 'public', failure: null, trying: true })).toBe(false);
+    mockTrying = undefined;
+    await act(async () => { listener(state(true, false)); });
+    expect(offline.current).toBe(true);
+    expect(isOfflineState(state(true, false), { path: 'public', failure: null })).toBe(true);
+  });
+
+  it('is true with no connection at all even while an address is being tried', async () => {
+    mockTrying = true;
+    const offline = await mount();
+    await act(async () => { listener(state(false, false)); });
+    expect(offline.current).toBe(true);
+    expect(isOfflineState(state(false, false), { path: 'public', failure: null, trying: true })).toBe(true);
   });
 
   it('is false while the first answer is awaited', async () => {

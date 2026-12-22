@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { usePhoneCopyStatus } from '@/hooks/usePhoneCopyStatus';
 import { useIsOffline } from '@/hooks/useNetworkStatus';
 import { useUnsentSummary } from '@/features/unsent/unsentStore';
+import { useSendingUnsent } from '@/features/unsent/useUnsentOnlyBar';
 import { getBarGate, subscribeBarGate } from './copyBarGate';
 import { deriveStatusBar } from './statusBarState';
 
@@ -15,6 +16,7 @@ export function useCopyBarView() {
   const snapshot = usePhoneCopyStatus();
   const offline = useIsOffline();
   const unsent = useUnsentSummary();
+  const sending = useSendingUnsent();
   const gate = useSyncExternalStore(subscribeBarGate, getBarGate, getBarGate);
   const asOf = snapshot.asOf ? Date.parse(snapshot.asOf) : NaN;
   const view = deriveStatusBar({
@@ -27,6 +29,7 @@ export function useCopyBarView() {
     storageLow: snapshot.storageLow,
     unsent,
     running: snapshot.running !== null,
+    sending,
   });
   const pending = snapshot.pending === true;
   const awaitingOpen = pending && snapshot.copyOpen !== true;

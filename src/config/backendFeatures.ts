@@ -99,16 +99,20 @@ export const INTRODUCED_BY_MIGRATION = {
   smartSearch: 283,
   /** `p_kind` on `search_grn_names`: customer names only, for the Invoices search (WH-671; topic "search_names_by_kind"). */
   searchNamesByKind: 285,
+  /** `p_expected_customer_id` on `record_payment` (WH-775; topic "payment_for_the_customer_shown"). */
+  paymentCustomer: 297,
 } as const;
 export type BackendFeature = keyof typeof INTRODUCED_BY_MIGRATION;
 
 /**
- * The oldest backend this app works with: its newest applied migration (`schemaHead`). An app 0.7.0 calls functions that
- * migration 127 and earlier releases still have, and drops the fallbacks for older ones. A backend below it gets the
- * "server needs an update" screen. A backend that does not say (no `schemaHead`) is never blocked: the check is only for
- * a backend that says it is older, unlike the feature table above, which counts a silent backend as older.
+ * The oldest backend this app works with: its newest applied migration (`schemaHead`). 287 (WH-693, topic
+ * "grn_number_clash_notice": `p_keeps_draft`, the clash notice, the GRN numbering rule on a staff phone): a new GRN saved on
+ * the phone keeps the number shown at Save, with no fallback for an older server. A backend below it gets the "server needs
+ * an update" screen. A backend that does not say (no `schemaHead`) is never blocked: the check is only for a backend that
+ * says it is older, unlike the feature table above, which counts a silent backend as older (it then has no offline new
+ * records at all).
  */
-export const MIN_BACKEND_MIGRATION = 127;
+export const MIN_BACKEND_MIGRATION = 287;
 
 /** The migration number of a backend that says it is below the floor; null when it is at or above it, or does not say. */
 export function backendBelowFloor(schemaHead: string | null | undefined): number | null {

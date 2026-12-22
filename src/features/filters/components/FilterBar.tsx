@@ -17,7 +17,7 @@ import { useThemedStyles, useTokens } from '@/hooks/useTheme';
 import { t as translate } from '@/i18n';
 import { iconSize, layout, space, typography, type ThemeTokens } from '@/theme/tokens';
 import type { CountableFilterList } from '../configs';
-import { describeDateRange, describeSort, describeValue, financialYearLabel, isFieldActive, isRequiredField, readSearch } from '../filterModel';
+import { describeDateRange, describeSort, describeValue, financialYearLabel, isDefaultSort, isFieldActive, isRequiredField, readSearch } from '../filterModel';
 import type { FilterFieldDef, PickedOption } from '../types';
 import type { useListFilters } from '../useListFilters';
 import { CHIP_HEIGHT, CHIP_INSET, FilterBarChip } from './FilterBarChip';
@@ -31,7 +31,7 @@ export interface FilterBarProps {
   onOpenAll?: () => void;
   /** Kept Customer activity offline (WH-305): the period chip shows these dates and is disabled. */
   periodChip?: { label: string; accessibilityLabel: string };
-  /** Only the filters that are on, each with its ×: no "Filters", sort, idle pills, "Clear all" or notes (WH-653). */
+  /** Only the filters that are on, each with its ×: no "Filters", idle pills, "Clear all" or notes (WH-653); the sort only when it is not the list's default (WH-679). */
   onlyOn?: boolean;
   /** A name just added in the search: the row is scrolled so that its pill is in view (`pillPerName` only). */
   reveal?: RevealPill | null;
@@ -123,9 +123,12 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
   // Said once under the row for a filter that is off; a filter already set is explained by the list in its place.
   const notes = fields.filter(field => !isFieldActive(field, values[field.key])).flatMap(field => unavailable(field) ?? []);
   const sortText = describeSort(config, sort);
+  // With only the filters that are on, a sort that is not the list's default shows among them, as a filter that is on does (WH-679).
+  const sortChanged = Boolean(config.sort && sort) && !isDefaultSort(config, sort);
+  const showsSort = Boolean(config.sort && sort) && (!onlyOn || sortChanged);
   // With only the filters that are on, and none, there is no row; the sheet below stays mounted, so it closes as usual.
   const noRow =
-    onlyOn && required.length === 0 && active.length === 0 && !recognised.date && !recognised.range && recognised.financialYear === undefined;
+    onlyOn && !sortChanged && required.length === 0 && active.length === 0 && !recognised.date && !recognised.range && recognised.financialYear === undefined;
 
   // When filters come or go the chips reorder: show the row from its start, where Filters and Sort are.
   const rowRef = useRef<ScrollViewRef>(null);
@@ -186,7 +189,7 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
     scrollOffset.current = e.nativeEvent.contentOffset.x;
     updateEdges();
   };
-  const activeKeys = active.map(field => field.key).join(',') + (recognised.date ? ',date' : '') + (recognised.range ? ',range' : '') + (recognised.financialYear !== undefined ? ',year' : '') + (filters.hasAny ? ',any' : '') + (onlyOn ? ',on' : '');
+  const activeKeys = active.map(field => field.key).join(',') + (recognised.date ? ',date' : '') + (recognised.range ? ',range' : '') + (recognised.financialYear !== undefined ? ',year' : '') + (filters.hasAny ? ',any' : '') + (onlyOn ? ',on' : '') + (onlyOn && sortChanged ? ',sort' : '');
   useEffect(() => {
     // After a name's × the row stays where it is.
     if (keepPlace.current) return;
@@ -239,7 +242,7 @@ export function FilterBar({ config, filters, onOpenAll, periodChip, onlyOn = fal
                 accessibilityLabel={activeCount > 0 ? translate('filters.bar.openAllApplied', { count: activeCount }) : translate('filters.bar.openAll')}
               />
             ) : null}
-            {config.sort && sort && !onlyOn ? (
+            {showsSort && sort ? (
               <FilterBarChip
                 variant="action"
                 icon={sort.order === 'desc' ? 'arrow-down' : 'arrow-up'}

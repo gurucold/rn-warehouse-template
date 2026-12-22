@@ -10,6 +10,7 @@ import {
   loadOperatorServer,
   onOperatorServerChange,
   parseOperatorOrigin,
+  recordFoundLanAddress,
   recordServerLanAddress,
   saveOperatorServer,
   setTypedLanAddress,
@@ -348,5 +349,355 @@ describe('discovery answered with an HTTP error', () => {
     answerWith(429, { message: 'Too many requests' });
     await expect(discoverOperator(origin)).rejects.toThrow("The facility's server is busy. Try again in a moment.");
     expect(await loadOperatorServer()).toMatchObject({ origin, instanceId: 'instance-0001' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// STORAGE_KEY serialization (WH-700)
+// ---------------------------------------------------------------------------
+describe('STORAGE_KEY serialization (WH-700)', () => {
+  const KEY = 'operator_server_v1';
+  const LAN = 'http://192.168.1.20:8080';
+  const FOUND = 'http://192.168.1.25:8080';
+  const SERVER_LAN = 'http://192.168.1.30:8080';
+  const TYPED = 'http://192.168.1.99:8080';
+  const server = { origin, instanceId: 'instance-0001', displayName: 'Warehouse One', companyName: 'Example Operator', lan: LAN };
+  const otherServer = {
+    origin: 'https://other.example.test',
+    instanceId: 'instance-0002',
+    displayName: 'Warehouse Two',
+    companyName: 'Other Operator',
+  };
+
+  function deferred<T = void>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function flushMicrotasks(turns = 6): Promise<void> {
+    for (let i = 0; i < turns; i += 1) await Promise.resolve();
+  }
+
+  async function readDisk(): Promise<unknown> {
+    const raw = await AsyncStorage.getItem(KEY);
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  /** Delays the first write to STORAGE_KEY until `release()` is called, while all other calls run normally. */
+  function pauseFirstSetItem() {
+    const started = deferred();
+    const gate = deferred();
+    const mocked = jest.mocked(AsyncStorage.setItem);
+    const original = mocked.getMockImplementation()!;
+    let paused = false;
+    mocked.mockImplementation(async (key, value) => {
+      if (key === KEY && !paused) {
+        paused = true;
+        started.resolve();
+        await gate.promise;
+      }
+      return original(key, value);
+    });
+    return { started: started.promise, release: () => gate.resolve(), restore: () => mocked.mockImplementation(original) };
+  }
+
+  /** Delays the first multiRemove containing STORAGE_KEY until `release()` is called. */
+  function pauseFirstMultiRemove() {
+    const started = deferred();
+    const gate = deferred();
+    const mocked = jest.mocked(AsyncStorage.multiRemove);
+    const original = mocked.getMockImplementation()!;
+    let paused = false;
+    mocked.mockImplementation(async keys => {
+      if (!paused && keys.includes(KEY)) {
+        paused = true;
+        started.resolve();
+        await gate.promise;
+      }
+      return original(keys);
+    });
+    return { started: started.promise, release: () => gate.resolve(), restore: () => mocked.mockImplementation(original) };
+  }
+
+  beforeEach(async () => {
+    resetLanTransport();
+    await clearOperatorServer();
+    await saveOperatorServer(server, false);
+  });
+
+  afterEach(() => {
+    resetLanTransport();
+  });
+
+  describe('overlapping writes always leave disk equal to memory', () => {
+    it('recordFoundLanAddress started first + clearOperatorServer overlapping never resurrects the cleared server', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const found = recordFoundLanAddress(origin, server.instanceId, FOUND);
+        await pause.started;
+        const cleared = clearOperatorServer();
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([found, cleared]);
+        expect(getActiveOperatorServer()).toBeNull();
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('clearOperatorServer started first + recordFoundLanAddress overlapping returns false and leaves disk null', async () => {
+      const pause = pauseFirstMultiRemove();
+      try {
+        const cleared = clearOperatorServer();
+        await pause.started;
+        const found = recordFoundLanAddress(origin, server.instanceId, FOUND);
+        await flushMicrotasks();
+        pause.release();
+        const [, savedFound] = await Promise.all([cleared, found]);
+        expect(savedFound).toBe(false);
+        expect(getActiveOperatorServer()).toBeNull();
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('recordServerLanAddress started first + clearOperatorServer overlapping never resurrects the cleared server', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const recorded = recordServerLanAddress(origin, SERVER_LAN);
+        await pause.started;
+        const cleared = clearOperatorServer();
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([recorded, cleared]);
+        expect(getActiveOperatorServer()).toBeNull();
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('clearOperatorServer started first + recordServerLanAddress overlapping leaves disk null', async () => {
+      const pause = pauseFirstMultiRemove();
+      try {
+        const cleared = clearOperatorServer();
+        await pause.started;
+        const recorded = recordServerLanAddress(origin, SERVER_LAN);
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([cleared, recorded]);
+        expect(getActiveOperatorServer()).toBeNull();
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('recordServerLanAddress started first + saveOperatorServer(otherServer) overlapping keeps otherServer on disk', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const recorded = recordServerLanAddress(origin, SERVER_LAN);
+        await pause.started;
+        const saved = saveOperatorServer(otherServer, false);
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([recorded, saved]);
+        expect(getActiveOperatorServer()).toEqual(otherServer);
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('saveOperatorServer(otherServer) started first + recordServerLanAddress overlapping keeps otherServer on disk', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const saved = saveOperatorServer(otherServer, false);
+        await pause.started;
+        const recorded = recordServerLanAddress(origin, SERVER_LAN);
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([saved, recorded]);
+        expect(getActiveOperatorServer()).toEqual(otherServer);
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('setTypedLanAddress started first + clearOperatorServer overlapping never resurrects the cleared server', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const typed = setTypedLanAddress(TYPED);
+        await pause.started;
+        const cleared = clearOperatorServer();
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([typed, cleared]);
+        expect(getActiveOperatorServer()).toBeNull();
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('clearOperatorServer started first + setTypedLanAddress overlapping returns false and leaves disk null', async () => {
+      const pause = pauseFirstMultiRemove();
+      try {
+        const cleared = clearOperatorServer();
+        await pause.started;
+        const typed = setTypedLanAddress(TYPED);
+        await flushMicrotasks();
+        pause.release();
+        const [, savedTyped] = await Promise.all([cleared, typed]);
+        expect(savedTyped).toBe(false);
+        expect(getActiveOperatorServer()).toBeNull();
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('setTypedLanAddress started first + saveOperatorServer(otherServer) overlapping keeps otherServer on disk', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const typed = setTypedLanAddress(TYPED);
+        await pause.started;
+        const saved = saveOperatorServer(otherServer, false);
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([typed, saved]);
+        expect(getActiveOperatorServer()).toEqual(otherServer);
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('saveOperatorServer(otherServer) started first + setTypedLanAddress overlapping returns false and keeps otherServer', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const saved = saveOperatorServer(otherServer, false);
+        await pause.started;
+        const typed = setTypedLanAddress(TYPED);
+        await flushMicrotasks();
+        pause.release();
+        const [, savedTyped] = await Promise.all([saved, typed]);
+        expect(savedTyped).toBe(false);
+        expect(getActiveOperatorServer()).toEqual(otherServer);
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('recordFoundLanAddress started first + saveOperatorServer(otherServer) overlapping keeps otherServer on disk', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const found = recordFoundLanAddress(origin, server.instanceId, FOUND);
+        await pause.started;
+        const saved = saveOperatorServer(otherServer, false);
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([found, saved]);
+        expect(getActiveOperatorServer()).toEqual(otherServer);
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('saveOperatorServer(otherServer) started first + recordFoundLanAddress overlapping returns false and keeps otherServer', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const saved = saveOperatorServer(otherServer, false);
+        await pause.started;
+        const found = recordFoundLanAddress(origin, server.instanceId, FOUND);
+        await flushMicrotasks();
+        pause.release();
+        const [, savedFound] = await Promise.all([saved, found]);
+        expect(savedFound).toBe(false);
+        expect(getActiveOperatorServer()).toEqual(otherServer);
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('recordFoundLanAddress started first + recordServerLanAddress overlapping keeps server address on disk', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const found = recordFoundLanAddress(origin, server.instanceId, FOUND);
+        await pause.started;
+        const recorded = recordServerLanAddress(origin, SERVER_LAN);
+        await flushMicrotasks();
+        pause.release();
+        await Promise.all([found, recorded]);
+        expect(getActiveOperatorServer()).toEqual({ ...server, lan: SERVER_LAN });
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+
+    it('recordServerLanAddress started first + recordFoundLanAddress overlapping returns false and keeps server address on disk', async () => {
+      const pause = pauseFirstSetItem();
+      try {
+        const recorded = recordServerLanAddress(origin, SERVER_LAN);
+        await pause.started;
+        const found = recordFoundLanAddress(origin, server.instanceId, FOUND);
+        await flushMicrotasks();
+        pause.release();
+        const [, savedFound] = await Promise.all([recorded, found]);
+        expect(savedFound).toBe(false);
+        expect(getActiveOperatorServer()).toEqual({ ...server, lan: SERVER_LAN });
+        expect(await readDisk()).toEqual(getActiveOperatorServer());
+      } finally {
+        pause.restore();
+      }
+    });
+  });
+
+  describe('recordFoundLanAddress direct refusals', () => {
+    it('returns false when origin mismatches, instanceId mismatches, address is invalid/public, or activeServer is null', async () => {
+      expect(await recordFoundLanAddress('https://other.example.test', server.instanceId, FOUND)).toBe(false);
+      expect(await recordFoundLanAddress(origin, 'instance-other', FOUND)).toBe(false);
+      for (const bad of ['http://8.8.8.8:8080', 'https://192.168.1.25:8080', 'not-a-url', '']) {
+        expect(await recordFoundLanAddress(origin, server.instanceId, bad)).toBe(false);
+      }
+      expect(getActiveOperatorServer()?.lan).toBe(LAN);
+
+      await clearOperatorServer();
+      expect(await recordFoundLanAddress(origin, server.instanceId, FOUND)).toBe(false);
+      expect(getActiveOperatorServer()).toBeNull();
+      expect(await readDisk()).toBeNull();
+    });
+  });
+
+  describe('error isolation in inStorageTurn', () => {
+    it('rejects only the failing caller and does not wedge subsequent save, recordFound, or clear calls', async () => {
+      jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('disk full'));
+      await expect(saveOperatorServer({ ...server, lan: SERVER_LAN }, false)).rejects.toThrow('disk full');
+      expect(getActiveOperatorServer()).toEqual(server);
+
+      await saveOperatorServer(otherServer, false);
+      expect(getActiveOperatorServer()).toEqual(otherServer);
+      expect(await readDisk()).toEqual(otherServer);
+
+      expect(await recordFoundLanAddress(otherServer.origin, otherServer.instanceId, FOUND)).toBe(true);
+      expect(getActiveOperatorServer()).toEqual({ ...otherServer, lan: FOUND, lanFound: true });
+      expect(await readDisk()).toEqual(getActiveOperatorServer());
+
+      await clearOperatorServer();
+      expect(getActiveOperatorServer()).toBeNull();
+      expect(await readDisk()).toBeNull();
+    });
   });
 });

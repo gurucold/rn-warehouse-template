@@ -12,6 +12,7 @@ import { ownHeldCopyRows, type HeldCopyRow } from '@/features/holding/heldRows';
 import { listOwnForms, type FormKind } from './formDrafts';
 import { refusalCodeOf, refusalFamilyOf } from './refusalTags';
 import { answerFiguresOf } from './refusalAnswer';
+import { photosWhat } from './photosWhat';
 import { DEPENDS_ON_REFUSED } from './sendEngine';
 import { listItems, otherPeople, photosOfItem, type UnsentRowView } from './unsentQueue';
 import { getLastSentAt, type ItemState } from './unsentRows';
@@ -80,7 +81,7 @@ const sentTargetOf =(target: UnsentRowView['target'], result: unknown): UnsentRo
   return target;
 };
 
-/** The words for what an item is. A photos item is described from its files; any other kind keeps the words it was saved with. */
+/** The words for what an item is: a photos item from its files and the photos it takes off, any other kind the words it was saved with. */
 async function titleOf(row: UnsentRowView, parent: UnsentRowView | undefined): Promise<{ title: string; photoMissing: boolean }> {
   if (row.kind !== 'photos') return { title: row.what, photoMissing: false };
   const photos = await photosOfItem(row.id);
@@ -88,9 +89,8 @@ async function titleOf(row: UnsentRowView, parent: UnsentRowView | undefined): P
   // Once its record is sent, the number the server gave it (the parent's `gr_no`) names the document.
   const number = row.targetNumber ?? (parent?.section === 'sent' ? serverNumberOf(parent.result) : null);
   // A document with no number yet (a new one not sent) is "the new GRN" (Design 4.10).
-  const key = number ? 'offline.unsent.whatPhotos' : 'offline.unsent.whatPhotosNewGrn';
   return {
-    title: tr(key, { count, number: formatIdentifier(number) }),
+    title: number ? photosWhat(count, row.photosRemoved, formatIdentifier(number)) : tr('offline.unsent.whatPhotosNewGrn', { count }),
     photoMissing: photos.some(photo => photo.missing === 1),
   };
 }

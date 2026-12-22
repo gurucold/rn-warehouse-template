@@ -317,6 +317,9 @@ export const invoice: Translation<typeof source> = {
     ratesChanged: 'આ ઇન્વૉઇસ ખોલ્યા પછી દર બદલાયા છે. નવી રકમો તપાસો.',
     // WH-511 (Design): {{dispatch}} is the dispatch number (an identifier, 0-9).
     dispatchLineChanged: 'જાવક {{dispatch}} આ ઇન્વૉઇસ શરૂ કર્યા પછી બદલાઈ છે. ઇન્વૉઇસ બંધ કરી ફરી શરૂ કરો.',
+    // WH-726 (Design): {{grn}}, {{first}} and {{second}} are identifiers (0-9).
+    paidOtherCustomer: 'આ ઇન્વૉઇસ પર ચુકવણી નોંધાયેલી છે, એટલે તેને બીજા વેપારીની આવક પાવતી પર ખસેડી શકાતું નથી. ફરી આવક પાવતી {{grn}} પસંદ કરો, અથવા {{customer}} ની બીજી આવક પાવતી.',
+    pairOtherGrn: 'આ ઇન્વૉઇસમાં બે દસ્તાવેજ છે, {{first}} અને {{second}}, એટલે તેની આવક પાવતી બદલી શકાતી નથી. ફરી આવક પાવતી {{grn}} પસંદ કરો.',
   },
   // The dialog after an invoice is saved
   success: {

@@ -363,19 +363,14 @@ export const makeGRNListStyles = (t: ThemeTokens) => ({
   itemLineStock: {
     alignItems: 'flex-end' as const,
   },
-  /** The stock pill of this view: the GRN card's, a little smaller (WH-651). */
-  itemLinePill: {
-    alignSelf: 'flex-end' as const,
-    alignItems: 'stretch' as const,
-    paddingHorizontal: space.s6,
-    paddingVertical: space.xxs,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  itemLinePillText: {
+  itemLineStockText: {
     ...typography.subhead,
     fontWeight: fontWeight.semibold,
     fontVariant: ['tabular-nums' as const],
+    textAlign: 'right' as const,
+  },
+  /** A figure of the total under the lines, under its column, its right edge in line with the figures above (WH-695). */
+  lineTotalNumber: {
     textAlign: 'right' as const,
   },
   itemLineStockUnder: {

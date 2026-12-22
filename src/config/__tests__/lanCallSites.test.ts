@@ -134,12 +134,11 @@ describe('the places the host is rewritten', () => {
       [
         // the association service, not a facility
         'src/config/centralSession.ts: const response = await fetch(`${config.origin}${path}`, {',
-        // the transport itself
-        "src/config/lanTransport.ts: fetch(url, { method: 'GET', signal: controller.signal, ...(headers ? { headers } : {}) }),",
-        'src/config/lanTransport.ts: const request = fetch(sending.input, { ...sending.init, signal: own.signal });',
+        // the transport itself (non-LAN requests pass through; LAN requests use localFetch in wifiNetwork.ts)
         'src/config/lanTransport.ts: return fetch(input, init);',
-        // the pairing code of a local-only facility is redeemed at the address in the scanned code (WH-146)
-        'src/config/localPairing.ts: const response = await fetch(`${payload.addr}/functions/v1/pairing-redeem`, {',
+        // Android Wi-Fi module wrapper: temp cache file read for blob() and fallback fetch for non-LAN or module-absent requests (WH-700)
+        'src/config/wifiNetwork.ts: const read = await fetch(file.uri);',
+        "src/config/wifiNetwork.ts: if (!module || parseLanOrigin(url.replace(/^(http:\\/\\/[^/?#]+).*$/s, '$1')) === null) return fetch(input, init);",
         // `fetch(uri)` of a photo file on the phone
         'src/features/dispatch/services/dispatchImageService.ts: const response = await fetch(uri);',
         'src/features/grn/services/imageUploadService.ts: const response = await fetch(uri);',

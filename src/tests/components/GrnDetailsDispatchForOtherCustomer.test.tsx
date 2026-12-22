@@ -29,10 +29,15 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('react-native-paper', () => ({ Portal: ({ children }: { children?: React.ReactNode }) => children, Snackbar: () => null }));
 jest.mock('@/store/hooks', () => {
-  const stateOf = () => ({
-    auth: { user: { id: 'u' }, session: {}, userProfile: { role: mockCustomerAccount ? 'customer' : 'admin' } },
+  const STAFF_STATE = {
+    auth: { user: { id: 'u' }, session: {}, userProfile: { role: 'admin' } },
     theme: { preference: 'light', brand: 'orange' },
-  });
+  };
+  const CUSTOMER_STATE = {
+    auth: { user: { id: 'u' }, session: {}, userProfile: { role: 'customer' } },
+    theme: { preference: 'light', brand: 'orange' },
+  };
+  const stateOf = () => (mockCustomerAccount ? CUSTOMER_STATE : STAFF_STATE);
   return {
     useAppDispatch: () => jest.fn(),
     useAppSelector: (selector: (s: unknown) => unknown) => selector(stateOf()),
@@ -83,7 +88,18 @@ const dispatch = (id: string, extra: Record<string, unknown>) => ({
   ...extra,
 });
 const dispatchesAnswer = (dispatches: unknown[]) => ({
-  data: { success: true, data: { dispatches, summary: { total_dispatches: dispatches.length, total_dispatched_qty: 5 * dispatches.length, remaining_stock: 80 } } },
+  data: {
+    success: true,
+    data: {
+      items: [
+        {
+          grn_item_id: ITEM.id,
+          dispatches,
+          summary: { total_dispatches: dispatches.length, total_dispatched_qty: 5 * dispatches.length, remaining_stock: 80 },
+        },
+      ],
+    },
+  },
   error: null,
 });
 
@@ -91,7 +107,7 @@ const dispatchesAnswer = (dispatches: unknown[]) => ({
 const open = async (dispatches: unknown[] | 'fail') => {
   mockRpc.mockImplementation(async (name: string) => {
     if (name === 'get_grn_details') return grnAnswer;
-    if (name === 'get_grn_item_dispatches') {
+    if (name === 'get_grn_dispatches') {
       return dispatches === 'fail' ? { data: null, error: { message: 'Network request failed' } } : dispatchesAnswer(dispatches);
     }
     return { data: null, error: null };

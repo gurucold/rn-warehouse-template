@@ -221,8 +221,9 @@ export async function getSyncChanges(
   };
 }
 
-export async function getSyncChecksums(at: string, copy: string, stop: Promise<never>): Promise<SyncChecksums> {
-  const data = await call('get_sync_checksums', { p_position: at, p_copy: copy }, stop);
+/** The server's count and sum of one entity (WH-738: one at a time, so a slow one does not cut off the others). */
+export async function getSyncChecksums(at: string, copy: string, name: EntityName, stop: Promise<never>): Promise<SyncChecksums> {
+  const data = await call('get_sync_checksums', { p_position: at, p_copy: copy, p_entities: [name] }, stop);
   const reloadAll = reloadAllReason(data.reload_all);
   const raw = data.entities ?? [];
   if (!Array.isArray(raw)) return bad('entities');

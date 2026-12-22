@@ -15,7 +15,7 @@ import { askAlert } from '@/utils/alert';
 import { formatLoadedAt } from '@/utils/formatters';
 import { createLogger } from '@/utils/logger';
 import { endFormDraft, formDraftEpoch, isSessionEnding, loadFormDraft, saveFormDraft, type FormKind } from './formDrafts';
-import { clearRestoredFormNumberMode, getFormNumberMode, isNumberMode, restoreFormNumberMode } from './formNumberMode';
+import { clearRestoredFormNumberMode, getFormNumberMode, resumeFormNumberMode } from './formNumberMode';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
 
 const logger = createLogger('[form-draft]');
@@ -121,11 +121,14 @@ export function useFormDraft(kind: FormKind, grnId: string | null, enabled: bool
       }
       if (!live) return;
       if (answer === 'continue') {
-        const savedMode = isRecord(draft.state) && isNumberMode(draft.state.numberMode) ? draft.state.numberMode : null;
-        if (kind === 'grn' && savedMode !== null) {
-          restoreFormNumberMode(kind, savedMode);
-        }
         if (isGrnState(draft.state)) store.dispatch(hydrateGrn(draft.state));
+        // The mode is decided again now, once the form holds what was kept (WH-693): never the saved one. Started in the same
+        // turn as the state is put back, so no number asked for before can land in between.
+        if (kind === 'grn') {
+          setReady(true);
+          await resumeFormNumberMode(kind);
+          return;
+        }
       }
       setReady(true);
     };
@@ -153,7 +156,7 @@ export function useFormDraft(kind: FormKind, grnId: string | null, enabled: bool
       if (kept?.epoch !== formDraftEpoch()) return;
       const name = kept.state.header.customer_name;
       const customer = name === '' ? null : name;
-      // N5 (WH-161): keep the form's number mode with the unfinished form so continuing online still stays pending/typed.
+      // The form's number mode is kept with it (WH-161 N5); "Continue" decides the mode again and does not read it (WH-693).
       const stateToSave = kind === 'grn' ? { ...kept.state, numberMode: getFormNumberMode(kind) } : kept.state;
       await saveFormDraft({ kind, grnId, state: stateToSave, customer });
     };

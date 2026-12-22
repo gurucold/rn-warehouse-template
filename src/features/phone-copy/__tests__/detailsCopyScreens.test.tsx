@@ -230,7 +230,7 @@ describe('DS1: sections that need the server on GRN details (WH-299 + WH-381 Par
     expect(screen.queryByTestId('grn-item-rates-loading')).not.toBeOnTheScreen();
     // Online the Items and Dispatches tabs read a lot's dispatches from the server (WH-381) and the page asks once for the
     // invoices and dispatches summaries (WH-477); offline nothing is asked of it.
-    expect(offline ? serverCalls : serverCalls.filter(name => name !== 'get_grn_item_dispatches')).toEqual(offline ? [] : ['get_grn_details']);
+    expect(offline ? serverCalls : serverCalls.filter(name => name !== 'get_grn_dispatches')).toEqual(offline ? [] : ['get_grn_details']);
   });
 
   it('GRNTabNavigator offline: omits dispatch and invoice count badges while keeping both tabs selectable', async () => {
@@ -349,7 +349,7 @@ describe('PR9: GRN details after a sync', () => {
     expect(await screen.findByText('Changed fictional note')).toBeOnTheScreen();
     // Online, a lot's dispatches are read from the server (WH-381), and each of the two reads of the page asks for its
     // summaries (WH-477). The page itself came from the copy: the server answers nothing here and the new note shows.
-    await waitFor(() => expect(serverCalls.filter(name => name !== 'get_grn_item_dispatches')).toEqual(['get_grn_details', 'get_grn_details']));
+    await waitFor(() => expect(serverCalls.filter(name => name !== 'get_grn_dispatches')).toEqual(['get_grn_details', 'get_grn_details']));
   });
 
   // WH-299 §10.5: online, a "not found" from the copy reads the server (the GRN may have been saved a moment ago); offline it
@@ -430,13 +430,15 @@ describe('S4: photos offline', () => {
 
 // WH-381 gate (app/grn-details/[id].tsx: fetchAllDispatches and the invoice-rows effect wait for a connection, then run once).
 describe('WH-381: GRN details asks the server for lot dispatches only with a connection', () => {
-  const lotCalls = () => serverCalls.filter(name => name === 'get_grn_item_dispatches');
+  const lotCalls = () => serverCalls.filter(name => name === 'get_grn_dispatches');
+  const lotDispatches = (grn_item_id: string) => ({
+    grn_item_id,
+    dispatches: [{ id: 'srv-d1', disp_id: 'srv-d1', disp_no: 'D-9001', disp_date: '2026-11-26', quantity: 3, customer_name: 'asha Traders' }],
+    summary: { total_dispatched: 3, dispatch_count: 1 },
+  });
   const dispatchAnswer = {
     success: true,
-    data: {
-      dispatches: [{ id: 'srv-d1', disp_id: 'srv-d1', disp_no: 'D-9001', disp_date: '2026-11-26', quantity: 3, customer_name: 'asha Traders' }],
-      summary: { total_dispatched: 3, dispatch_count: 1 },
-    },
+    data: { items: [lotDispatches('l02'), lotDispatches('l03')] },
   };
 
   it.each([['Items'], ['Dispatches'], ['Invoices']])('offline, the %s tab: no read of lot dispatches or invoice rows, and no error state', async name => {
@@ -449,8 +451,8 @@ describe('WH-381: GRN details asks the server for lot dispatches only with a con
     expect(screen.queryByText(/couldn.t load|failed/i)).not.toBeOnTheScreen();
   });
 
-  it('opened offline on the Dispatches tab, then the connection returns: each lot is read once and the tab fills', async () => {
-    serverAnswers.get_grn_item_dispatches = dispatchAnswer;
+  it('opened offline on the Dispatches tab, then the connection returns: all lots are read once and the tab fills', async () => {
+    serverAnswers.get_grn_dispatches = dispatchAnswer;
     await connection(true);
     await openGrn();
     await tab(/^Dispatches/);
@@ -460,8 +462,8 @@ describe('WH-381: GRN details asks the server for lot dispatches only with a con
     // Every lot shows its dispatches (WH-619: no lot is folded away), and both lots answer with this dispatch.
     expect(await screen.findAllByText('D-9001')).toHaveLength(2);
     expect(screen.queryByTestId('grn-details-section-needs-connection-dispatches')).not.toBeOnTheScreen();
-    // GRN A2 has two lots (the Items tab count): one read each, no repeat.
-    expect(lotCalls()).toHaveLength(2);
+    // GRN A2 has two lots (l02, l03): one read for the whole GRN (WH-766), no repeat.
+    expect(lotCalls()).toHaveLength(1);
   });
 });
 
