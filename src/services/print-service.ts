@@ -319,12 +319,13 @@ async function sendPrintJob(
       const unconfirmed = data.unconfirmed === true || (response.status === 502 && !!data.print_job_id);
       const upgrading = upgradingBody(data) !== undefined;
       if (!upgrading && code === 'TOO_MANY_DOCUMENTS') {
+        const { max } = data as { max?: unknown };
         return {
           success: false,
           status: response.status,
-          code,
+          code: 'TOO_MANY_DOCUMENTS',
           kind: 'tooMany',
-          max: typeof data.max === 'number' ? data.max : MAX_PRINT_DOCUMENTS,
+          max: typeof max === 'number' ? max : MAX_PRINT_DOCUMENTS,
           document: documentOf(path),
         };
       }
