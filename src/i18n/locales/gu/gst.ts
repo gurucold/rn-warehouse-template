@@ -204,6 +204,7 @@ export const gst: Translation<typeof source> = {
       cgst: 'CGST',
       sgst: 'SGST',
       taxTotal: 'ટેક્સનો સરવાળો',
+      discount: 'છૂટ',
       other: 'એક વિગત',
     },
   },
