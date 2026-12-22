@@ -61,6 +61,13 @@ const toListItem = (c: RpcCustomerRow): CustomerListItem => ({
 });
 /** The reads WH-348 moves to the copy need a copy of format 3 (contract section 2). */
 const V3 = { stage: 'all', format: COPY_FORMAT_V3 } as const;
+/**
+ * What `getCustomerById` reads of the customers table: by name, because a customer account reads its own row this way and `*`
+ * also gives it the internal numbers of the staff who made or changed it (WH-764). A name the table does not have refuses the
+ * whole read, so every one of these is in the oldest schema (the backend's baseline).
+ */
+const CUSTOMER_COLUMNS =
+  'id, name, mobile, email, city, state, pincode, address, gst, pan, contact_person, contact_mobile, contact_email, document_urls, image_urls, active, created_at, updated_at';
 
 class CustomerService {
   // ===========================================================================
@@ -339,7 +346,7 @@ class CustomerService {
       }
 
       const client = await getAuthenticatedClient();
-      const server = copy?.value ? null : await client.from('customers').select('*').eq('id', customerId).single();
+      const server = copy?.value ? null : await client.from('customers').select(CUSTOMER_COLUMNS).eq('id', customerId).single();
       const data = copy?.value ?? server?.data;
       const error = server?.error;
 
@@ -373,7 +380,7 @@ class CustomerService {
         address: data.address,
         gst: data.gst,
         pan: data.pan,
-        contact_name: data.contact_person ?? data.contact_name,
+        contact_name: data.contact_person,
         contact_mobile: data.contact_mobile,
         contact_email: data.contact_email,
         document_urls: data.document_urls || [],
