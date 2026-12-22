@@ -704,3 +704,57 @@ describe('WH-715: delete payment offline resilience', () => {
     expect(showToast).toHaveBeenCalledWith(t('payments.deleted'));
   });
 });
+
+describe('WH-722 #4: unconfirmed delete dialog stays closed after offline/online toggle', () => {
+  it('closes the unconfirmed delete dialog when going offline and does not reopen it on reconnect', async () => {
+    const server = makeFakeServer([existingPayment()]);
+    server.install();
+    await renderTab();
+
+    await user().press(screen.getByTestId('payment-delete-pay-existing-1'));
+    await advance(300);
+    expect(screen.getByLabelText(t('common.delete'))).toBeOnTheScreen();
+
+    await act(async () => {
+      mockConn.set(true);
+    });
+    await flush();
+    expect(screen.queryByLabelText(t('common.delete'))).not.toBeOnTheScreen();
+
+    await act(async () => {
+      mockConn.set(false);
+    });
+    await flush();
+    expect(screen.queryByLabelText(t('common.delete'))).not.toBeOnTheScreen();
+    expect(server.deleteCalls).toHaveLength(0);
+    expect(server.payments).toHaveLength(1);
+  });
+
+  it('still completes an already-confirmed delete when going offline and coming back online', async () => {
+    const server = makeFakeServer([existingPayment()]);
+    server.install();
+    server.setNextWriteBehavior('store-and-drop', () => {
+      mockConn.set(true);
+    });
+    await renderTab();
+
+    await user().press(screen.getByTestId('payment-delete-pay-existing-1'));
+    await advance(300);
+    await confirmDialogDelete();
+    await flush();
+
+    // Still busy offline following the confirmed delete to its end.
+    await advance(5_000);
+    expect(server.payments).toHaveLength(0);
+
+    await act(async () => {
+      mockConn.set(false);
+    });
+    await advance(LOST_ANSWER_MIN_WAIT_MS + 100);
+
+    expect(server.deleteCalls).toHaveLength(1);
+    expect(server.payments).toHaveLength(0);
+    expect(showToast).toHaveBeenCalledWith(t('payments.deleted'));
+    expect(screen.queryByLabelText(t('common.delete'))).not.toBeOnTheScreen();
+  });
+});

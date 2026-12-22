@@ -190,6 +190,94 @@ describe('WH-716: unfinished forms preserve photo files referenced by unsent ite
     expect(exists(addedCopy)).toBe(true);
   });
 
+  it('unreadable/malformed form_row.photos in items keeps every photo file (fail-safe)', async () => {
+    const { phone, formDrafts } = await start();
+    const { itemId, grnId, headerUri, lineUri } = await seedUnsentWithPhotos(phone, 'saved', 'bad-item-photos');
+    const addedPick = addPhoto('bad-item-photos-added.jpg');
+
+    await formDrafts.saveFormDraft({
+      kind: 'grnEdit',
+      grnId,
+      state: {
+        header: { gr_images: [{ imageUrl: headerUri }] },
+        items: [{ trl_images: [{ imageUrl: lineUri }, { imageUrl: addedPick }] }],
+      },
+    });
+    const addedCopy = keptPhotoFiles().find(uri => uri.includes('form-bad-item-photos-added.jpg'))!;
+
+    const itemsDb = await (require('@/features/unsent/unsentDb') as UnsentDb).getUnsentDb();
+    await itemsDb.run(
+      `UPDATE items SET form_row = ? WHERE id = ?`,
+      [JSON.stringify({ photos: '{not-valid-json' }), itemId]
+    );
+
+    await formDrafts.saveFormDraft({
+      kind: 'grnEdit',
+      grnId,
+      state: { header: { gr_images: [] }, items: [{ trl_images: [] }] },
+    });
+    expect(exists(headerUri)).toBe(true);
+    expect(exists(lineUri)).toBe(true);
+    expect(exists(addedCopy)).toBe(true);
+
+    await formDrafts.endFormDraft('grnEdit', grnId);
+    expect(exists(headerUri)).toBe(true);
+    expect(exists(lineUri)).toBe(true);
+    expect(exists(addedCopy)).toBe(true);
+
+    // Non-string array entry in form_row.photos also fails safe.
+    await itemsDb.run(
+      `UPDATE items SET form_row = ? WHERE id = ?`,
+      [JSON.stringify({ photos: [123] }), itemId]
+    );
+    await formDrafts.deleteOwnForms();
+    expect(exists(headerUri)).toBe(true);
+    expect(exists(lineUri)).toBe(true);
+    expect(exists(addedCopy)).toBe(true);
+  });
+
+  it('unreadable/malformed form_row.photos in drafts keeps every photo file (fail-safe)', async () => {
+    const { phone, formDrafts } = await start();
+    const { grnId, headerUri, lineUri } = await seedUnsentWithPhotos(phone, 'saved', 'bad-draft-photos');
+    const addedPick = addPhoto('bad-draft-photos-added.jpg');
+
+    await formDrafts.saveFormDraft({
+      kind: 'grnEdit',
+      grnId,
+      state: {
+        header: { gr_images: [{ imageUrl: headerUri }] },
+        items: [{ trl_images: [{ imageUrl: lineUri }, { imageUrl: addedPick }] }],
+      },
+    });
+    const addedCopy = keptPhotoFiles().find(uri => uri.includes('form-bad-draft-photos-added.jpg'))!;
+
+    const db = await (require('@/features/unsent/unsentDb') as UnsentDb).getUnsentDb();
+    const now = Date.now();
+    await db.run(
+      `INSERT INTO drafts (id, scope, facility, kind, body, form_row, what, number, first_request_key, last_request_key, first_refused_at, refused_at, recorded_at, drafted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ['draft-bad-photos', 'user-1', 'fac-1', 'grnEdit', '{}', JSON.stringify({ photos: '{not-valid-json' }), 'Draft with bad photos', 'B716', 'req-bad-1', 'req-bad-1', now, now, now, now]
+    );
+
+    await formDrafts.saveFormDraft({
+      kind: 'grnEdit',
+      grnId,
+      state: { header: { gr_images: [] }, items: [{ trl_images: [] }] },
+    });
+    expect(exists(headerUri)).toBe(true);
+    expect(exists(lineUri)).toBe(true);
+    expect(exists(addedCopy)).toBe(true);
+
+    // Non-string array entry in drafts.form_row.photos also fails safe.
+    await db.run(
+      `UPDATE drafts SET form_row = ? WHERE id = ?`,
+      [JSON.stringify({ photos: [42] }), 'draft-bad-photos']
+    );
+    await formDrafts.endFormDraft('grnEdit', grnId);
+    expect(exists(headerUri)).toBe(true);
+    expect(exists(lineUri)).toBe(true);
+    expect(exists(addedCopy)).toBe(true);
+  });
+
   it('start-up sweep still removes real leftover form-* files while keeping referenced item photos', async () => {
     const { phone } = await start();
     const { headerUri, lineUri } = await seedUnsentWithPhotos(phone, 'saved', 'sweep');
