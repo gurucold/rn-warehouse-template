@@ -99,6 +99,9 @@ export async function undoRefusedSave(saved: Pick<SaveLotChangeResult, 'id' | 'm
   await deleteItem(saved.id);
 }
 
+// Changes are stored one at a time: two at the same moment would both read what waits and the second would drop the first (WH-783).
+let chain: Promise<unknown> = Promise.resolve();
+
 /**
  * Saves or merges the change. `from` of a field is the `to` of the person's latest earlier unsent item of either kind for
  * that lot and field, else the confirmed value (C303 section 4 rule 2). Throws when the file cannot be written.
@@ -109,10 +112,14 @@ export async function undoRefusedSave(saved: Pick<SaveLotChangeResult, 'id' | 'm
 export async function saveLotChange(input: SaveLotChangeInput, sheetWaits = false): Promise<SaveLotChangeResult> {
   let endWait = (): void => undefined;
   try {
-    const saved = await storeLotChange(input, id => {
-      endWait();
-      if (sheetWaits) endWait = openSaveWait(id, QUICK_CHANGE_WAIT_MS + SAVE_WAIT_SAFETY_MS);
-    });
+    const run = chain.then(() =>
+      storeLotChange(input, id => {
+        endWait();
+        if (sheetWaits) endWait = openSaveWait(id, QUICK_CHANGE_WAIT_MS + SAVE_WAIT_SAFETY_MS);
+      })
+    );
+    chain = run.catch(() => undefined);
+    const saved = await run;
     if (saved.dropped) endWait();
     return saved;
   } catch (error) {
