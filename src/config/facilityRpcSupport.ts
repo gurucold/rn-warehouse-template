@@ -18,7 +18,9 @@ export type SupportedRpc =
   // dispatches of a whole GRN in one answer.
   | 'ownDispatchList'
   | 'invoicesWithoutLines'
-  | 'grnDispatches';
+  | 'grnDispatches'
+  // Backend migration 321 (WH-765): an item search that keeps its limit and says how many there are.
+  | 'itemSearchLimit';
 
 const byServer = new Map<string, Map<SupportedRpc, boolean>>();
 const listeners = new Set<() => void>();

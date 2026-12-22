@@ -7,7 +7,8 @@ import { customerDetail } from '@/utils/customerDetail';
 import { invoiceStateLabel, parseInvoiceState } from '@/features/charging/invoiceState';
 import { forCustomerAccounts, readVia } from '@/features/phone-copy/readRoute';
 import { readGrnNames } from '@/features/phone-copy/reads/grnNames';
-import { readCustomerSearch, readItemSearch } from '@/features/phone-copy/reads/pickers';
+import { readCustomerSearch } from '@/features/phone-copy/reads/pickers';
+import { askItemSearch } from '@/services/item-search-service';
 import { executeRPC } from '@/utils/serviceErrorHandler';
 
 import { formatDate, toLocalISODate } from '@/utils/formatters';
@@ -26,6 +27,12 @@ export interface SearchResult {
   type: 'customer' | 'item' | 'dispatch' | 'grn';
   /** A customer the facility has deactivated (only when the search asked for them: `includeInactive`). */
   inactive?: boolean;
+}
+
+/** What a search found: the best hits, and the number of all; larger than `results` when the rest was not sent. */
+export interface FoundResults {
+  results: SearchResult[];
+  total: number;
 }
 
 /** `includeInactive` also lists deactivated customers (the dispatch and order customer pickers; never the GRN pickers). */
@@ -323,42 +330,25 @@ class SearchService {
     }
   }
 
-  // Search items catalog by name or packaging
-  async searchGRNItems(query: string): Promise<SearchResult[]> {
-    interface RpcItemResult {
-      id: string;
-      name: string;
-      packaging?: string;
-    }
+  // Search items catalog by name or packaging: the best hits, and how many there are in all
+  async searchGRNItems(query: string): Promise<FoundResults> {
+    const nothing: FoundResults = { results: [], total: 0 };
     try {
       if (!query || query.length < 1) {
-        return [];
+        return nothing;
       }
 
-      const copy = await readVia('stage1', forCustomerAccounts(q => readItemSearch(q, query, true)));
-      let data: { items?: RpcItemResult[] } | null;
-      if (copy) {
-        data = copy.value as unknown as { items?: RpcItemResult[] };
-      } else {
-        // Get authenticated client with JWT tokens
-        const authenticatedClient = await getAuthenticatedClient();
-        const answer = await authenticatedClient.rpc('search_items_autocomplete', {
-          p_search_query: query,
-          p_active_only: true,
-          p_limit: 20
-        });
-        if (answer.error) {
-          log.error('searchGRNItems error', loggableError(answer.error));
-          return [];
-        }
-        data = answer.data as { items?: RpcItemResult[] } | null;
+      const { data, error } = await askItemSearch(query);
+      if (error) {
+        log.error('searchGRNItems error', loggableError(error));
+        return nothing;
       }
 
       if (!data?.items) {
-        return [];
+        return nothing;
       }
 
-      const results = data.items.map((item: RpcItemResult) => ({
+      const results = data.items.map(item => ({
         label: item.name,
         value: item.id,
         detail: item.packaging,
@@ -367,10 +357,10 @@ class SearchService {
 
       log.debug('searchGRNItems', { results: results.length });
 
-      return results;
+      return { results, total: data.total_count ?? results.length };
     } catch (error) {
       log.error('Exception in searchGRNItems', loggableError(error));
-      return [];
+      return nothing;
     }
   }
 
@@ -507,7 +497,7 @@ class SearchService {
 
       return {
         customers,
-        items,
+        items: items.results,
         dispatches,
         grnNumbers
       };

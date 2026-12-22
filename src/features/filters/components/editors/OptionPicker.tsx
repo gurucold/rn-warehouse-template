@@ -63,6 +63,8 @@ type Row =
 interface Answer {
   key: string;
   options: PickedOption[];
+  /** How many there are in all; larger than `options` when the search brought only the best hits (WH-765). */
+  total: number;
   /** Options with similar names, only when a search found none (WH-647). */
   similar: PickedOption[];
   failed: boolean;
@@ -98,6 +100,7 @@ const makeStyles = (t: ThemeTokens) => ({
   name: { ...typography.body, color: t.text.primary },
   detail: { ...typography.footnote, color: t.text.secondary },
   message: { ...typography.subhead, color: t.text.secondary, textAlign: 'center' as const, paddingVertical: space.xl },
+  limited: { ...typography.footnote, color: t.text.secondary, textAlign: 'center' as const, paddingVertical: space.md },
 });
 
 export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps) {
@@ -120,6 +123,7 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
   const loading = answer?.key !== key;
   const options = answer?.options ?? NO_OPTIONS;
   const failed = !loading && answer.failed;
+  const limited = searching && !loading && !failed && answer.total > options.length;
 
   useEffect(() => {
     const request = ++latest.current;
@@ -130,9 +134,10 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
           try {
             const found = await (searching ? search(trimmed, ctx) : initial(ctx));
             if (request !== latest.current) return;
-            const alike = searching && found.length === 0 && similar ? await similar(trimmed, ctx) : NO_OPTIONS;
+            const { options: listed, total } = Array.isArray(found) ? { options: found, total: found.length } : found;
+            const alike = searching && listed.length === 0 && similar ? await similar(trimmed, ctx) : NO_OPTIONS;
             if (request !== latest.current) return;
-            setAnswer({ key, options: found, similar: alike, failed: false });
+            setAnswer({ key, options: listed, total, similar: alike, failed: false });
             const shown = alike.filter(option => !chosen.current.some(entry => entry.id === option.id)).length;
             if (shown > 0) {
               AccessibilityInfo.announceForAccessibilityWithOptions(
@@ -142,7 +147,7 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
             }
           } catch {
             if (request !== latest.current) return;
-            setAnswer({ key, options: NO_OPTIONS, similar: NO_OPTIONS, failed: true });
+            setAnswer({ key, options: NO_OPTIONS, total: 0, similar: NO_OPTIONS, failed: true });
           }
         })();
       },
@@ -243,6 +248,11 @@ export function OptionPicker({ field, value, onChange, ctx }: OptionPickerProps)
                   : pickerText(field.noun, 'typeToSearch')}
             </Text>
           )
+        }
+        ListFooterComponent={
+          limited ? (
+            <Text style={styles.limited}>{translate('components.autocomplete.limited', { shown: options.length, total: answer.total })}</Text>
+          ) : undefined
         }
       />
     </View>

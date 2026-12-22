@@ -363,6 +363,7 @@ export const components: Translation<typeof source> = {
     placeholder: 'શોધવા માટે લખો...',
     noMatches: 'કોઈ પરિણામ મળ્યું નથી',
     hint: 'સૂચનો જોવા માટે લખો',
+    limited: '{{total}} માંથી પહેલી {{shown}} આઇટમ બતાવી છે. વધુ અક્ષર લખો.',
   },
   searchSheet: {
     emptyInitial: 'શોધવા માટે લખો',

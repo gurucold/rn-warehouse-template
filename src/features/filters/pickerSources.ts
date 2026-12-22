@@ -66,7 +66,7 @@ export const itemSource: PickerSource = {
     return rows.map(row => ({ id: row.id, label: itemWithPackaging(row.name, row.packaging) }));
   },
   async search(query) {
-    const results = await searchService.searchGRNItems(query);
-    return results.map(result => ({ id: result.value, label: itemWithPackaging(result.label, result.detail) }));
+    const { results, total } = await searchService.searchGRNItems(query);
+    return { options: results.map(result => ({ id: result.value, label: itemWithPackaging(result.label, result.detail) })), total };
   },
 };

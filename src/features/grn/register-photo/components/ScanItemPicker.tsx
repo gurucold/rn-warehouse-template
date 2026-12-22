@@ -45,6 +45,9 @@ export function ScanItemPicker({ visible, onClose, onPick }: ScanItemPickerProps
     then();
   };
   const asked = search.query.trim() !== '' && !search.loading;
+  const answered = asked && !search.failed;
+  const shown = search.items.length;
+  const total = search.total ?? shown;
 
   return (
     <Modal
@@ -105,10 +108,18 @@ export function ScanItemPicker({ visible, onClose, onPick }: ScanItemPickerProps
             ) : undefined
           }
           ListFooterComponent={
-            canAddItem && asked && !search.failed ? (
-              <Button type="tertiary" leftIcon="plus" onPress={() => setNewName(search.query.trim())} style={styles.add}>
-                {tr('items.list.addItem')}
-              </Button>
+            answered ? (
+              <>
+                {/* Before "Add item": whoever does not find the item reads that there are more before adding it again (WH-765). */}
+                {total > shown && (
+                  <Text style={[styles.none, styles.limited]}>{tr('components.autocomplete.limited', { shown, total })}</Text>
+                )}
+                {canAddItem && (
+                  <Button type="tertiary" leftIcon="plus" onPress={() => setNewName(search.query.trim())} style={styles.add}>
+                    {tr('items.list.addItem')}
+                  </Button>
+                )}
+              </>
             ) : undefined
           }
         />
@@ -139,5 +150,6 @@ const makeStyles = (t: ThemeTokens) => ({
   name: { ...typography.body, color: t.text.primary },
   empty: { paddingHorizontal: layout.marginCompact, gap: space.md },
   none: { ...typography.subhead, color: t.text.secondary, textAlign: 'center' as const, paddingVertical: space.md },
+  limited: { paddingHorizontal: layout.marginCompact },
   add: { alignSelf: 'flex-start' as const, margin: space.xs },
 });

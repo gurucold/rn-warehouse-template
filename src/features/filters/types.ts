@@ -169,11 +169,16 @@ export interface TextField extends FieldBase {
   kind: 'text';
   placeholder?: string;
 }
+/** What a search found: the best hits, and the number of all; larger than `options` when the rest was not sent. */
+export interface FoundOptions {
+  options: PickedOption[];
+  total: number;
+}
 export interface PickerSource {
   /** Options before the user types. */
   initial: (ctx: FilterContext) => Promise<PickedOption[]>;
-  /** Options for a search text of at least two characters. */
-  search: (query: string, ctx: FilterContext) => Promise<PickedOption[]>;
+  /** Options for a search text of at least two characters. A source that may leave some out says how many there are. */
+  search: (query: string, ctx: FilterContext) => Promise<PickedOption[] | FoundOptions>;
   /** Options with names like the search, asked only when `search` found none (customers, WH-647). Never throws; [] for none. */
   similar?: (query: string, ctx: FilterContext) => Promise<PickedOption[]>;
 }

@@ -363,6 +363,7 @@ export const components = {
     placeholder: 'Type to search...',
     noMatches: 'No matches',
     hint: 'Type to see suggestions',
+    limited: 'Showing the first {{shown}} of {{total}} items. Type more letters.',
   },
   searchSheet: {
     emptyInitial: 'Search to find items',
