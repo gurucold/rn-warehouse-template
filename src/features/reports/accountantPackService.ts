@@ -59,6 +59,8 @@ function refusalText(code: string | undefined, body: unknown): string {
     case PACK_CODE.PACK_TOO_SLOW:
       return t('reports.accountantPack.packTooSlow');
     case PACK_CODE.PACK_FORBIDDEN:
+      // The role was refused: trying again later does not help.
+      return t('errors.parsed.noPermission');
     case PACK_CODE.PACK_UNAVAILABLE:
       return t('reports.accountantPack.packUnavailable');
     case undefined:
