@@ -145,6 +145,22 @@ export function ReviewSection({
   );
 }
 
+/** The heading of a card that is always open (the check screen of a photographed page, WH-706): a section's, with nothing to press. */
+export function ReviewHeading({ title, count }: { title: string; count?: number }) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={[styles.sectionHeader, styles.sectionOpen]}>
+      <Text
+        style={styles.sectionHeaderText}
+        accessibilityRole="header"
+        accessibilityLabel={count === undefined ? title : `${title}, ${formatNumber(count)}`}
+      >
+        {`${title.toUpperCase()}${count !== undefined ? ` (${formatNumber(count)})` : ''}`}
+      </Text>
+    </View>
+  );
+}
+
 /**
  * Which section is open: one at a time, or none. `toggle` opens or closes one; `show` opens one. Both animate the
  * change as an expanding section (200 ms) unless Reduce Motion is on.
@@ -176,7 +192,7 @@ export function ReviewKeyValues({ children }: { children: ReactNode }) {
 }
 
 /** A label and its value: side by side, or label over value from font scale 1.5 (§11.4). */
-export function ReviewKeyValue({ label, value, spokenValue, emphasized = false, first = false }: { label: string; value: ReactNode; /** What a screen reader says in place of a text value (a date as "9 Oct 2026"). */ spokenValue?: string; emphasized?: boolean; first?: boolean }) {
+export function ReviewKeyValue({ label, value, spokenValue, emphasized = false, muted = false, first = false }: { label: string; value: ReactNode; /** What a screen reader says in place of a text value (a date as "9 Oct 2026"). */ spokenValue?: string; emphasized?: boolean; /** A value that is not there ("Not set"): in `text.secondary`. */ muted?: boolean; first?: boolean }) {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   const { stacked } = useTableLayout();
@@ -188,7 +204,7 @@ export function ReviewKeyValue({ label, value, spokenValue, emphasized = false, 
     >
       <Text style={styles.keyValueLabel}>{label}</Text>
       {typeof value === 'string' ? (
-        <Text style={[styles.keyValueValue, stacked && styles.keyValueValueStacked, emphasized && styles.keyValueValueEmphasized]}>{value}</Text>
+        <Text style={[styles.keyValueValue, stacked && styles.keyValueValueStacked, emphasized && styles.keyValueValueEmphasized, muted && styles.valueMuted]}>{value}</Text>
       ) : (
         value
       )}
@@ -197,13 +213,13 @@ export function ReviewKeyValue({ label, value, spokenValue, emphasized = false, 
 }
 
 /** A long text (notes, an address): label above, value below, left-aligned, at any font scale (as GRN Review's notes). */
-export function ReviewKeyBlock({ label, value, first = false }: { label: string; value: string; first?: boolean }) {
+export function ReviewKeyBlock({ label, value, muted = false, first = false }: { label: string; value: string; muted?: boolean; first?: boolean }) {
   const styles = useThemedStyles(makeStyles);
   const table = useThemedStyles(makeTableStyles);
   return (
     <View style={[styles.keyBlock, !first && table.nestedDivider]} accessible accessibilityLabel={`${label}, ${value}`}>
       <Text style={styles.keyValueLabel}>{label}</Text>
-      <Text style={styles.keyBlockValue}>{value}</Text>
+      <Text style={[styles.keyBlockValue, muted && styles.valueMuted]}>{value}</Text>
     </View>
   );
 }
@@ -267,4 +283,5 @@ const makeStyles = (t: ThemeTokens) => ({
   keyBlock: { paddingVertical: space.sm, paddingHorizontal: space.sm, gap: space.xs },
   keyBlockValue: { ...typography.body, color: t.text.primary, textAlign: 'left' as const },
   keyValueValueEmphasized: { fontWeight: fontWeight.semibold },
+  valueMuted: { color: t.text.secondary },
 });
