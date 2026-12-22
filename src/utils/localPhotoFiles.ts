@@ -13,7 +13,9 @@
  * - a prepared copy once its upload is confirmed by the server;
  * - the photos of a form when the form is discarded or reset;
  * - at app start, any registered file older than seven days that nothing
- *   holds, and the record of any file that is already gone.
+ *   holds, and the record of any file that is already gone;
+ * - at app start, every file of a register page that was being read: a scan
+ *   does not survive a restart and leaves nothing (WH-706).
  *
  * A file whose upload is running or waiting, or whose upload failed and can be
  * retried, is held: a request to delete it waits until the upload is confirmed
@@ -301,9 +303,9 @@ export function abandonLocalPhotoUpload(uri: string): void {
 }
 
 /**
- * At app start: delete each registered file older than `maxAgeMs` that no
- * upload holds and `isReferenced` does not claim, and forget each file that is
- * already gone. Never throws.
+ * At app start: delete each registered file older than `maxAgeMs` (a register
+ * page's at any age) that no upload holds and `isReferenced` does not claim,
+ * and forget each file that is already gone. Never throws.
  */
 export async function sweepLocalPhotoFiles({
   now = Date.now(),
@@ -324,7 +326,8 @@ export async function sweepLocalPhotoFiles({
           continue;
         }
         const age = now - (Number.isFinite(entry.createdAt) ? entry.createdAt : 0);
-        if (age <= maxAgeMs || isBusy(entry.uri) || isReferenced?.(entry.uri)) continue;
+        const limit = entry.owner === LOCAL_PHOTO_OWNERS.registerPage ? 0 : maxAgeMs;
+        if (age <= limit || isBusy(entry.uri) || isReferenced?.(entry.uri)) continue;
         if (deleteFile(entry.uri)) {
           await AsyncStorage.removeItem(key);
           deleted += 1;
