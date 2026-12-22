@@ -77,6 +77,15 @@ export function useRegisterScan() {
     router.replace('/grn');
   };
 
+  /** The page in work is done with: its reading stops and its own files go. */
+  const dropPage = () => {
+    const current = work.current;
+    if (!current) return;
+    work.current = null;
+    current.stop.abort();
+    void releaseLocalPhotos([current.shot.uri, ...current.files]);
+  };
+
   const openCamera = async () => {
     await whenAlertsClosed();
     setCameraOpen(true);
@@ -155,10 +164,8 @@ export function useRegisterScan() {
   };
 
   const takePage = (uri: string, size?: CapturedPhotoSize) => {
-    const earlier = work.current;
-    if (earlier) {
-      earlier.stop.abort();
-      void releaseLocalPhotos([earlier.shot.uri, ...earlier.files]);
+    if (work.current) {
+      dropPage();
       emptyForm();
     }
     pages.current += 1;
@@ -194,6 +201,12 @@ export function useRegisterScan() {
       work.current?.stop.abort();
       setPage(current => current && { ...current, phase: 'stopped' });
       void openCamera();
+    },
+    /** The GRN was saved, which emptied the form: nothing of its page is left to come back to when the camera is closed. */
+    scanNext: () => {
+      dropPage();
+      setPage(null);
+      setCameraOpen(true);
     },
   };
 }

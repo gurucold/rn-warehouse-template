@@ -53,6 +53,13 @@ interface DocumentSuccessDialogProps {
   /** Why the last share failed; shown in the dialog above the buttons until the next try. GRN does not pass it. */
   shareError?: string | null;
   isEditMode?: boolean;
+  /**
+   * A GRN made from a photographed register page (WH-706): the next page's camera is the first button, the list the second, and
+   * "Create another" is left out.
+   */
+  onScanNext?: () => void;
+  /** The dialog has finished closing (iOS `onDismiss`): the next Modal may open from here. */
+  onDismissed?: () => void;
 }
 
 const DOCUMENT_ENTITIES: Record<DocumentType, DocumentEntity> = { GRN: 'grn', Dispatch: 'dispatch', Invoice: 'invoice' };
@@ -139,6 +146,8 @@ export const DocumentSuccessDialog: React.FC<DocumentSuccessDialogProps> = ({
   isShareLoading = false,
   shareError = null,
   isEditMode = false,
+  onScanNext,
+  onDismissed,
 }) => {
   // Hooks must be called before any early returns
   const styles = useThemedStyles(makeStyles);
@@ -154,6 +163,7 @@ export const DocumentSuccessDialog: React.FC<DocumentSuccessDialogProps> = ({
       transparent
       animationType="fade"
       onRequestClose={onViewList}
+      onDismiss={onDismissed}
     >
       <DialogOverlay>
         <DialogCard
@@ -244,7 +254,8 @@ export const DocumentSuccessDialog: React.FC<DocumentSuccessDialogProps> = ({
 
           {/* Actions: stacked, the action first */}
           <DialogActions stacked>
-            <DialogButton stacked role="primary" label={config.listLabel} onPress={onViewList} />
+            {onScanNext ? <DialogButton stacked role="primary" icon="camera-outline" label={tr('grn.pagePhoto.scanNext')} onPress={onScanNext} testID="document-success-scan-next" /> : null}
+            <DialogButton stacked role={onScanNext ? 'secondary' : 'primary'} label={config.listLabel} onPress={onViewList} />
             {onPrint && (
               <DialogButton stacked icon="printer-outline" label={tr('common.print')} accessibilityLabel={config.printLabel} onPress={onPrint} />
             )}
@@ -256,7 +267,7 @@ export const DocumentSuccessDialog: React.FC<DocumentSuccessDialogProps> = ({
               busyLabel={tr('components.preparingPdf')}
               onPress={onSharePDF}
             />
-            <DialogButton stacked icon="plus" label={config.createText} onPress={onCreateAnother} />
+            {onScanNext ? null : <DialogButton stacked icon="plus" label={config.createText} onPress={onCreateAnother} />}
           </DialogActions>
         </DialogCard>
       </DialogOverlay>

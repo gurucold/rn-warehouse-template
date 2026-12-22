@@ -12,6 +12,7 @@ import { isGrnNumberPending } from '@/features/grn/utils/grnSaveTexts';
 import { photosNotUploadedMessage } from '@/features/grn/utils/photoSaveReport';
 import { waitForSyncAfterWrite } from '@/features/phone-copy/syncEngine';
 import { OfflineSavedDialog } from '@/features/unsent/OfflineSavedDialog';
+import { useAfterClosed } from '@/hooks/useAfterClosed';
 import type { UseGRNFormReturn } from '@/hooks/useGRNForm';
 import { formatIdentifier, t as tr } from '@/i18n';
 import { generateGRNPDF, pdfRefusalSentence } from '@/services/pdf-service';
@@ -32,13 +33,16 @@ export interface GrnSaveDialogsProps {
   /** The question's sentence for an edit (with the orders it changes); a new GRN has its own. */
   editMessage?: string;
   onConfirm: () => void;
+  /** Opens the camera for the next register page: a GRN from a photographed page only. */
+  onScanNext?: () => void;
 }
 
-export function GrnSaveDialogs({ save, form, confirmText, editMessage, onConfirm }: GrnSaveDialogsProps) {
+export function GrnSaveDialogs({ save, form, confirmText, editMessage, onConfirm, onScanNext }: GrnSaveDialogsProps) {
   const { header, items, isCreateMode, resetFormState } = form;
   const { documentNumber, offlineSaved, photosNotUploaded, setOfflineSaved, setShowConfirmDialog, setShowSuccessDialog } = save;
   const [isShareLoading, setIsShareLoading] = useState(false);
   const [showPrintDialog, setShowPrintDialog] = useState(false);
+  const successClosed = useAfterClosed(save.showSuccessDialog);
 
   const handleSharePDF = async () => {
     if (!documentNumber) return;
@@ -146,6 +150,16 @@ export function GrnSaveDialogs({ save, form, confirmText, editMessage, onConfirm
         onSharePDF={() => void handleSharePDF()}
         isShareLoading={isShareLoading}
         isEditMode={!isCreateMode}
+        onScanNext={
+          onScanNext
+            ? () => {
+                // The camera is a Modal too: it opens once this one is gone.
+                successClosed.later(onScanNext);
+                setShowSuccessDialog(false);
+              }
+            : undefined
+        }
+        onDismissed={successClosed.onDismissed}
       />
 
       <PrintRangeDialog

@@ -14,7 +14,6 @@ import { selectGRNScan } from '@/store/slices/grnFormSlice';
 import type { ThemeTokens } from '@/theme/tokens';
 import { CheckGrnScreen } from './CheckGrnScreen';
 import { PageReadingView } from './components/PageReadingView';
-import { NO_SCAN } from './scanState';
 import { useRegisterScan } from './useRegisterScan';
 
 export function RegisterPhotoScreen() {
@@ -29,7 +28,7 @@ export function RegisterPhotoScreen() {
 function Scan() {
   const styles = useThemedStyles(makeStyles);
   const scan = useAppSelector(selectGRNScan);
-  const { cameraOpen, page, takePage, leave, closeCamera, cameraDismissed, retakeFromCheck, retakeWhileReading } = useRegisterScan();
+  const { cameraOpen, page, takePage, leave, closeCamera, cameraDismissed, retakeFromCheck, retakeWhileReading, scanNext } = useRegisterScan();
   // Not by the scan itself: a save empties the form, and its dialogs belong to the check screen.
   const checking = page?.phase === 'check';
   // The check screen has its own Back, which asks first.
@@ -43,7 +42,7 @@ function Scan() {
   return (
     <View style={styles.backdrop}>
       {page === null ? null : checking ? (
-        <CheckGrnScreen key={page.id} scan={scan ?? NO_SCAN} photoUri={page.photoUri} onRetake={retakeFromCheck} onLeave={leave} />
+        <CheckGrnScreen key={page.id} scan={scan} photoUri={page.photoUri} onRetake={retakeFromCheck} onLeave={leave} onScanNext={scanNext} />
       ) : (
         <PageReadingView photoUri={page.photoUri} reading={page.phase === 'reading'} onRetake={retakeWhileReading} onCancel={leave} />
       )}

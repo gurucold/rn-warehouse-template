@@ -55,9 +55,6 @@ export interface GRNScan {
   pageTotal: number | null;
 }
 
-/** What is left once the GRN was saved: the save empties the form while its dialogs still stand over the check screen. */
-export const NO_SCAN: GRNScan = { notes: {}, senderFollows: false, lines: {}, heading: null, pageTotal: null };
-
 export const rackOf = (parts: RackParts): string => buildRackValue(parts.rack, parts.floor, parts.chamber);
 
 /** The fields of a line that come with its item. An item that is not weighed has no weight. */

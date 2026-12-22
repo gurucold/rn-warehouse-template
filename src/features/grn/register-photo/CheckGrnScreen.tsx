@@ -53,13 +53,16 @@ import { emptyScannedLine, partsOf } from './lineDraft';
 import { itemFields, type GRNScan, type ScanChoice, type ScanHeaderKey } from './scanState';
 
 export interface CheckGrnScreenProps {
-  scan: GRNScan;
+  /** Null once the GRN was saved: the save empties the form while its dialogs still stand over this screen. */
+  scan: GRNScan | null;
   /** The page as it was photographed: it stays beside the values until the screen is left. */
   photoUri: string;
   /** Opens the camera for a new photo of this page. */
   onRetake: () => void;
   /** The GRN is given up: the form and the photo go. */
   onLeave: () => void;
+  /** The GRN was saved: the camera for the next page. */
+  onScanNext: () => void;
 }
 
 const HEADER_KEYS: readonly ScanHeaderKey[] = ['number', 'date', 'customer', 'sender', 'registration', 'supervisor', 'note'];
@@ -67,7 +70,7 @@ const REFUSED_VALUE: Record<RefusedGrnField, keyof GRNHeaderData> = { number: 'g
 const TEXT_MAX = { registration: 20, note: 280 } as const;
 type TextKey = keyof typeof TEXT_MAX;
 
-export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave }: CheckGrnScreenProps) {
+export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave, onScanNext }: CheckGrnScreenProps) {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
@@ -187,6 +190,11 @@ export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave }: CheckGrnSc
       false
     );
   const leave = async () => {
+    // Saved already: there is nothing to discard.
+    if (scan === null && !locked) {
+      onLeave();
+      return;
+    }
     // During a save nothing leaves; while its lost answer is being looked for the person may, after a warning.
     if (locked && !save.lostChecking) return;
     if (!(await (save.lostChecking ? askLeaveUnanswered() : askDiscard()))) return;
@@ -321,59 +329,61 @@ export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave }: CheckGrnSc
     >
       <ScanFormHeader title={tr('grn.pagePhoto.checkTitle')} onClose={() => void leave()} closeDisabled={locked && !save.lostChecking} topInset={insets.top} testID="check-grn-close" />
       {save.lostChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checking')} /> : null}
-      <CheckedPage photoUri={photoUri} onRetake={() => void retake()} locked={locked} />
+      <CheckedPage photoUri={photoUri} onRetake={() => void retake()} locked={locked || scan === null} />
 
-      <ScrollView ref={scrollRef} style={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View ref={contentRef} style={styles.content} collapsable={false}>
-          <Text style={styles.compare}>{tr('grn.pagePhoto.compare')}</Text>
-          <ScanDetails
-            header={header}
-            notes={scan.notes}
-            errors={headerErrors}
-            locked={locked}
-            onOpen={openDetail}
-            onChoose={chooseName}
-            onPricingMode={mode => updateHeaderField('pricing_mode', mode)}
-            onLien={on => updateHeaderField('leon', on)}
-            setRow={setRow}
-          />
-          <ScanItems
-            items={items}
-            scan={scan}
-            errors={lineErrors}
-            emptyError={checked ? noItems : undefined}
-            locked={locked}
-            onOpen={openLine}
-            onAdd={() => setEditing({ line: emptyScannedLine(), position: items.length + 1, added: true })}
-            onChooseItem={(line, choice) => {
-              if (choice.item) dispatch(saveScannedLine({ line: { ...line, ...itemFields(choice.item) }, parts: partsOf(scan.lines[line.grn_trl_id]) }));
-              focusRow(line.grn_trl_id);
-            }}
-            onOpenHeading={() => setChoosingHeading(true)}
-            onChooseHeading={choice => changeHeading(choice.item)}
-            setRow={setRow}
-          />
-          <ReviewCard testID="scan-more">
-            <ScanPhotos photos={header.gr_images} tempGrnId={tempGrnId} open={openSection === 'photos'} onToggle={() => toggle('photos')} locked={locked} />
-            {canSetRates ? (
-              <View
-                ref={node => setRow('rates', node)}
-                collapsable={false}
-                onLayout={() => {
-                  if (!ratesPending.current) return;
-                  ratesPending.current = false;
-                  scrollToRow('rates');
-                }}
-              >
-                <ScanRates rates={rates} open={openSection === 'rates'} onToggle={() => toggle('rates')} locked={locked} />
-              </View>
+      {scan === null ? <View style={styles.scroll} /> : (
+        <ScrollView ref={scrollRef} style={styles.scroll} showsVerticalScrollIndicator={false}>
+          <View ref={contentRef} style={styles.content} collapsable={false}>
+            <Text style={styles.compare}>{tr('grn.pagePhoto.compare')}</Text>
+            <ScanDetails
+              header={header}
+              notes={scan.notes}
+              errors={headerErrors}
+              locked={locked}
+              onOpen={openDetail}
+              onChoose={chooseName}
+              onPricingMode={mode => updateHeaderField('pricing_mode', mode)}
+              onLien={on => updateHeaderField('leon', on)}
+              setRow={setRow}
+            />
+            <ScanItems
+              items={items}
+              scan={scan}
+              errors={lineErrors}
+              emptyError={checked ? noItems : undefined}
+              locked={locked}
+              onOpen={openLine}
+              onAdd={() => setEditing({ line: emptyScannedLine(), position: items.length + 1, added: true })}
+              onChooseItem={(line, choice) => {
+                if (choice.item) dispatch(saveScannedLine({ line: { ...line, ...itemFields(choice.item) }, parts: partsOf(scan.lines[line.grn_trl_id]) }));
+                focusRow(line.grn_trl_id);
+              }}
+              onOpenHeading={() => setChoosingHeading(true)}
+              onChooseHeading={choice => changeHeading(choice.item)}
+              setRow={setRow}
+            />
+            <ReviewCard testID="scan-more">
+              <ScanPhotos photos={header.gr_images} tempGrnId={tempGrnId} open={openSection === 'photos'} onToggle={() => toggle('photos')} locked={locked} />
+              {canSetRates ? (
+                <View
+                  ref={node => setRow('rates', node)}
+                  collapsable={false}
+                  onLayout={() => {
+                    if (!ratesPending.current) return;
+                    ratesPending.current = false;
+                    scrollToRow('rates');
+                  }}
+                >
+                  <ScanRates rates={rates} open={openSection === 'rates'} onToggle={() => toggle('rates')} locked={locked} />
+                </View>
+              ) : null}
+            </ReviewCard>
+            {!canSetRates && noRateNames && noRateNames.length > 0 ? (
+              <InlineValidation variant="warning" message={tr('grn.review.noRateYet', { items: noRateNames.join(', ') })} testID="scan-no-rate" />
             ) : null}
-          </ReviewCard>
-          {!canSetRates && noRateNames && noRateNames.length > 0 ? (
-            <InlineValidation variant="warning" message={tr('grn.review.noRateYet', { items: noRateNames.join(', ') })} testID="scan-no-rate" />
-          ) : null}
-        </View>
-      </ScrollView>
+          </View>
+        </ScrollView>
+      )}
 
       <FormSaveBar
         label={tr('grn.review.createGrn')}
@@ -409,7 +419,7 @@ export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave }: CheckGrnSc
         <ScanItemForm
           key={editing.line.grn_trl_id}
           line={editing.line}
-          scan={editing.added ? undefined : scan.lines[editing.line.grn_trl_id]}
+          scan={editing.added ? undefined : scan?.lines[editing.line.grn_trl_id]}
           position={editing.position}
           photoUri={photoUri}
           tempGrnId={tempGrnId}
@@ -444,7 +454,7 @@ export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave }: CheckGrnSc
           }}
         />
       ) : null}
-      <GrnSaveDialogs save={save} form={form} confirmText={tr('grn.review.createGrn')} onConfirm={() => void save.confirmCreate()} />
+      <GrnSaveDialogs save={save} form={form} confirmText={tr('grn.review.createGrn')} onConfirm={() => void save.confirmCreate()} onScanNext={onScanNext} />
     </SheetScreen>
   );
 }
