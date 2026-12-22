@@ -159,6 +159,22 @@ async function saveFormDraftGuarded(input: SaveFormDraftInput): Promise<boolean>
   }
 }
 
+/**
+ * Whether `scope` has an unfinished form of this kind that can be opened. Throws when the phone's store cannot be read, which
+ * `loadFormDraft` answers with null: whoever deletes or changes something for want of a form must tell the two apart (WH-714).
+ */
+export async function hasFormDraft(scope: string, kind: FormKind, grnId: string): Promise<boolean> {
+  const db = await getUnsentDb();
+  const [row] = await db.all<{ state: string }>('SELECT state FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [scope, kind, grnId]);
+  if (!row) return false;
+  try {
+    const state: unknown = JSON.parse(row.state);
+    return typeof state === 'object' && state !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** The person's unfinished form of this kind (of this GRN for an edit), or null. */
 export async function loadFormDraft(kind: FormKind, grnId?: string | null): Promise<FormDraft | null> {
   try {

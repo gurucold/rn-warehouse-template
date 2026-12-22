@@ -31,6 +31,13 @@ export interface EnqueueInput {
   photos?: { file: string; role: string; lineRef?: string }[];
 }
 
+export interface EnqueueOptions {
+  /** The item's id, for a caller whose form must wait for it before it is stored (`openSaveWait`, WH-714). */
+  id?: string;
+  /** False: the caller asks the engine to send (`sendNow`), once everything of its save is stored. */
+  send?: boolean;
+}
+
 export interface UnsentRowView {
   id: string;
   kind: string;
@@ -72,10 +79,10 @@ async function ownScope(): Promise<string> {
  * Saves an item for the signed-in person: the item, its photo rows and its photo files in one step. Its request ID is made
  * here once and never again. Throws without a session, and when the file cannot be written (nothing is kept then).
  */
-export async function enqueue(input: EnqueueInput): Promise<{ id: string; requestKey: string }> {
+export async function enqueue(input: EnqueueInput, options: EnqueueOptions = {}): Promise<{ id: string; requestKey: string }> {
   const scope = await ownScope();
   const db = await getUnsentDb();
-  const id = Crypto.randomUUID();
+  const id = options.id ?? Crypto.randomUUID();
   const requestKey = `warehouse-${input.kind}-${Crypto.randomUUID()}`;
   await insertItem(db, {
     id,
@@ -95,7 +102,7 @@ export async function enqueue(input: EnqueueInput): Promise<{ id: string; reques
   // The clock is written with every save: a kill right after must not lose the time before it.
   await persistWorkClock(db).catch(() => undefined);
   // Sent at once while reachable (contract section 4); a pass that finds nothing to do ends at once.
-  void sendNow('saved');
+  if (options.send !== false) void sendNow('saved');
   return { id, requestKey };
 }
 

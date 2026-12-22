@@ -295,6 +295,13 @@ const isBody = (value: unknown): value is GrnEditBody =>
   typeof value === 'object' && value !== null && (value as { v?: unknown }).v === 1 && typeof (value as { grnId?: unknown }).grnId === 'string';
 export const isGrnEditBody = isBody;
 
+/** Whether the earlier edit kept beside a joined one can be put back from what the phone holds of it. */
+export function isEarlierEdit(value: unknown): value is EarlierEdit {
+  if (typeof value !== 'object' || value === null) return false;
+  const { body, what, photoItems } = value as { body?: unknown; what?: unknown; photoItems?: unknown };
+  return isBody(body) && typeof what === 'string' && Array.isArray(photoItems) && photoItems.every(id => typeof id === 'string');
+}
+
 /** What an unsent body changes on screen (C301 section 2.1b): the values, the added and removed lines, and the markers. */
 export function overlayOf(body: GrnEditBody): OverlayPart {
   if (!isBody(body)) return {};
