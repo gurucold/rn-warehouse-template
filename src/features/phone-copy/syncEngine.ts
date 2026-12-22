@@ -426,13 +426,15 @@ async function dropFromStagedReloads(tx: CopyDriver, entities: readonly EntityNa
   }
 }
 
-async function beginReload(run: Run, entities: EntityName[], position: string): Promise<void> {
+/** `changes`: what the answer that ordered the reload also brought. They are staged as a page of their own, before the reload's rows (WH-738). */
+async function beginReload(run: Run, entities: EntityName[], position: string, changes: readonly Change[] = []): Promise<void> {
   const pending: PendingReload = { whole: false, entities, position, cursor: entities.length ? { entity: entities[0], after: null } : null };
   await write(run, async tx => {
     if (entities.length) {
       await tx.run(`DELETE FROM stage_rows WHERE entity IN (${entities.map(() => '?').join(', ')})`, entities);
       await dropFromStagedReloads(tx, entities);
     }
+    if (changes.length) await tx.run('INSERT INTO stage_changes (kind, body) VALUES (?, ?)', ['page', JSON.stringify(changes)]);
     await setMeta(tx, 'pending_reload', JSON.stringify(pending));
   });
   await runReload(run, pending);
@@ -556,7 +558,7 @@ async function catchUp(run: Run): Promise<void> {
       throw new ReloadAllError(answer.reloadAll);
     }
     if (answer.reload.length) {
-      await beginReload(run, answer.reload, answer.position);
+      await beginReload(run, answer.reload, answer.position, answer.changes);
       publish({ running: 'changes' });
       continue;
     }
