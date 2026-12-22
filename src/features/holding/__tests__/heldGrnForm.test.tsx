@@ -11,8 +11,9 @@
 import React from 'react';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { configureStore } from '@reduxjs/toolkit';
-import grnFormReducer, { loadGRNData as loadIntoForm, updateItem } from '@/store/slices/grnFormSlice';
+import grnFormReducer, { loadGRNData as loadIntoForm, setGrnRates, updateItem } from '@/store/slices/grnFormSlice';
 import { GrnReviewStep } from '@/features/grn/screens/GrnReviewStep';
+import { correctedGrnBody } from '@/features/holding/heldGrn';
 import { grnFormOfBody } from '@/features/unsent/editUnsentGrn';
 import type { NewGrnBody } from '@/features/unsent/newGrnKind';
 import { formOfPath } from '@/features/unsent/FormDraftHost';
@@ -52,8 +53,8 @@ const heldBody = (): NewGrnBody => ({
   show: { customerName: 'asha Traders', lines: [{ itemName: 'Example Potatoes', packaging: 'Bag' }] },
 });
 
-const makeStore = () => configureStore({
-  reducer: { grnForm: grnFormReducer, auth: () => ({ userProfile: { role: 'supervisor' } }), theme: () => ({ preference: 'light', brand: 'orange' }) },
+const makeStore = (role = 'supervisor') => configureStore({
+  reducer: { grnForm: grnFormReducer, auth: () => ({ userProfile: { role } }), theme: () => ({ preference: 'light', brand: 'orange' }) },
   middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
 });
 let mockStore: ReturnType<typeof makeStore>;
@@ -251,5 +252,118 @@ describe('A-4: a held new GRN in the GRN form', () => {
     expect(heldIdOfRoute(heldRouteId(HELD))).toBe(HELD);
     expect(formOfPath(`/grn-edit/${heldRouteId(HELD)}/step2`)).toBeNull();
     expect(formOfPath('/grn-edit/11111111-2222-4333-8444-555555555555/step2')).toEqual({ kind: 'grnEdit', grnId: '11111111-2222-4333-8444-555555555555' });
+  });
+});
+
+describe('WH-711: rates on Accept with changes for a held new GRN', () => {
+  const savedRate = {
+    scope: 'grn' as const,
+    item_id: ITEM,
+    weight_min: 0,
+    weight_max: 100,
+    unit_price: 4.5,
+    labour_rate: 1.5,
+    tax_percent: 5,
+  };
+  const heldBodyWithRate = (): NewGrnBody => {
+    const base = heldBody();
+    return { ...base, args: { ...base.args, p_rates: [savedRate] } };
+  };
+
+  async function openWithRate(role = 'supervisor') {
+    const body = heldBodyWithRate();
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_held_item') {
+        const answer = heldAnswer();
+        return { ...answer, data: { ...answer.data, body } };
+      }
+      if (name === 'decide_held_item') {
+        return { data: { success: true, id: HELD, state: 'accepted', result: { grn_id: 'g-new', gr_no: 'A0045' }, now_acceptable: [] }, error: null };
+      }
+      return { data: { success: true, data: { grn: { rates: [] } } }, error: null };
+    });
+    mockStore = makeStore(role);
+    await act(async () => {
+      mockStore.dispatch(loadIntoForm({ ...grnFormOfBody(body, []), grnId: heldRouteId(HELD) } as never));
+    });
+    await render(<GrnReviewStep mode="edit" />);
+    return body;
+  }
+
+  it('preserves the saved rate when rack is changed without touching rates', async () => {
+    await openWithRate('supervisor');
+    await act(async () => { mockStore.dispatch(updateItem({ grn_trl_id: LOT, item: { rack: 'R-9' } })); });
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+
+    expect(decideCalls()).toHaveLength(1);
+    const [, args] = decideCalls()[0];
+    expect(args.p_body.args.p_items[0].rack).toBe('R-9');
+    expect(args.p_body.args.p_rates).toEqual([savedRate]);
+  });
+
+  it('sends the updated rate when changed during Accept with changes', async () => {
+    await openWithRate('supervisor');
+    await act(async () => {
+      mockStore.dispatch(setGrnRates([{
+        item_id: ITEM, price_type: 'monthly', weight_min: 0, weight_max: 100, unit_price: 7.25, labour_rate: 2, tax_percent: 12,
+      }]));
+    });
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+
+    expect(decideCalls()).toHaveLength(1);
+    const [, args] = decideCalls()[0];
+    expect(args.p_body.args.p_rates).toEqual([
+      { scope: 'grn', item_id: ITEM, weight_min: 0, weight_max: 100, unit_price: 7.25, labour_rate: 2, tax_percent: 12 },
+    ]);
+  });
+
+  it('sends an empty p_rates list when supervisor explicitly removes the rate', async () => {
+    await openWithRate('supervisor');
+    await act(async () => { mockStore.dispatch(setGrnRates([])); });
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+
+    expect(decideCalls()).toHaveLength(1);
+    const [, args] = decideCalls()[0];
+    expect(args.p_body.args.p_rates).toEqual([]);
+  });
+
+  it('preserves the saved rate unchanged when staff cannot set rates', async () => {
+    await openWithRate('staff');
+    await act(async () => { mockStore.dispatch(updateItem({ grn_trl_id: LOT, item: { rack: 'S-2' } })); });
+    await user.press(screen.getByRole('button', { name: 'Accept with changes' }));
+
+    expect(decideCalls()).toHaveLength(1);
+    const [, args] = decideCalls()[0];
+    expect(args.p_body.args.p_items[0].rack).toBe('S-2');
+    expect(args.p_body.args.p_rates).toEqual([savedRate]);
+  });
+
+  it('correctedGrnBody preserves saved rates when rates are omitted (ratesNotOnPhone) and drops a removed item rate', () => {
+    const otherItem = '66666666-2222-4333-8444-999999999999';
+    const otherRate = { scope: 'grn' as const, item_id: otherItem, weight_min: 0, weight_max: 100, unit_price: 3, labour_rate: 1, tax_percent: 5 };
+    const held: NewGrnBody = {
+      ...heldBody(),
+      lotLocalIds: [LOT, '55555555-2222-4333-8444-000000000099'],
+      args: {
+        ...heldBody().args,
+        p_items: [
+          heldBody().args.p_items[0],
+          { item_id: otherItem, item_name: 'Example Beans', packaging: 'Bag', qty: 5, weight: 20, rack: null, package_mark: null, pricing_mode: 'MONTHLY' },
+        ],
+        p_rates: [savedRate, otherRate],
+      },
+    };
+    const request = {
+      header: {
+        gr_no: '', registration: '', date: '2026-11-27', sender_id: '', sender_name: 'Typed Sender',
+        customer_id: CUST, customer_name: 'asha Traders', supervisor_id: '99999999-2222-4333-8444-555555555555', supervisor_name: 'Ravi Example',
+        note: '', leon: false, pricing_mode: 'MONTHLY' as const, gr_images: [],
+      },
+      items: [{
+        item_table_id: ITEM, item_name: 'Example Potatoes', packaging: 'Bag', qty: 10, weight: 50, rack: 'K-1', package_mark: '', trl_images: [],
+      }],
+    };
+    const out = correctedGrnBody(held, request as never, [LOT]);
+    expect(out.args.p_rates).toEqual([savedRate]);
   });
 });

@@ -1,7 +1,7 @@
 import type { ItemStoragePrice, PriceType } from '@/types/item-pricing.types';
 import {
   buildRates, changeFacts, changeFor, contextKey, defaultTo, dropOtherPriceType, entryProblems, groupRows, grnRatesFromDetails,
-  missingCount, preloadAdd, preloadChange, priceRows, withEntry, withoutEntryFor, type PreloadInput,
+  missingCount, preloadAdd, preloadChange, priceRows, ratesKeptInEdit, ratesOfPayload, withEntry, withoutEntryFor, type PreloadInput,
 } from '../grnRateModel';
 import type { GrnRate, RateChange } from '../types';
 
@@ -412,5 +412,75 @@ describe('a GRN dated before the item\'s first rate', () => {
   it('an item with a customer rate only still has no rate', () => {
     const priced = priceRows([ROW('gur', 12)], { rates: [row('gur', 0, 100, 3, '2026-10-20', null, CUST)], ctx, grnRates: [], changes: [] });
     expect(missingCount(priced)).toBe(1);
+  });
+});
+
+describe('WH-711: rates through an edit of an unsent or held GRN', () => {
+  const lines = [
+    { item_table_id: 'gur', item_name: 'Gur', weight: 12 },
+    { item_table_id: 'rice', item_name: 'Rice', weight: 25 },
+  ];
+  const savedGrnRate = { scope: 'grn' as const, item_id: 'gur', weight_min: 0, weight_max: 20, unit_price: 4.5, labour_rate: 1.5, tax_percent: 5 };
+  const savedRiceRate = { scope: 'grn' as const, item_id: 'rice', weight_min: 20, weight_max: 30, unit_price: 3, labour_rate: 1, tax_percent: 5 };
+  const savedChange = { scope: 'customer' as const, item_id: 'gur', weight_min: 0, weight_max: 20, unit_price: 5, labour_rate: 1.5, tax_percent: 5, to: '2026-10-31', seen_ids: ['old-1', 'old-2'] };
+
+  it('ratesOfPayload puts grn entries and changes (with ctx, price_type and seen_ids) back in the form lists', () => {
+    const { grnRates, changes } = ratesOfPayload([savedGrnRate, savedChange], ctx);
+    expect(grnRates).toEqual([
+      { item_id: 'gur', price_type: 'monthly', weight_min: 0, weight_max: 20, unit_price: 4.5, labour_rate: 1.5, tax_percent: 5 },
+    ]);
+    expect(changes).toEqual([
+      { item_id: 'gur', price_type: 'monthly', weight_min: 0, weight_max: 20, unit_price: 5, labour_rate: 1.5, tax_percent: 5, scope: 'customer', to: '2026-10-31', ctx: contextKey(ctx), seen_ids: ['old-1', 'old-2'] },
+    ]);
+  });
+
+  it('buildRates keeps saved seen_ids when storedNotRead is true, and recomputes from stored otherwise', () => {
+    const change: RateChange = {
+      item_id: 'gur', price_type: 'monthly', weight_min: 0, weight_max: 20, unit_price: 5, labour_rate: 1.5, tax_percent: 5,
+      scope: 'customer', to: null, ctx: contextKey(ctx), seen_ids: ['saved-a', 'saved-b'],
+    };
+    const stored = [row('gur', 0, 20, 4, '2026-01-01', null, CUST)];
+
+    expect(buildRates({ grnRates: [], changes: [change], ctx, lines, stored, storedNotRead: true })[0]).toMatchObject({ seen_ids: ['saved-a', 'saved-b'] });
+    expect(buildRates({ grnRates: [], changes: [change], ctx, lines, stored, storedNotRead: false })[0]).toMatchObject({ seen_ids: [stored[0].id] });
+  });
+
+  it('ratesKeptInEdit drops a removed item rate and keeps valid rates for remaining items', () => {
+    const kept = ratesKeptInEdit([savedGrnRate, savedRiceRate], ctx, { ctx, lines: [lines[1]] });
+    expect(kept).toEqual([savedRiceRate]);
+  });
+
+  it('ratesKeptInEdit drops a rate whose weight band no longer matches', () => {
+    const kept = ratesKeptInEdit([savedGrnRate, savedRiceRate], ctx, {
+      ctx,
+      lines: [{ item_table_id: 'gur', item_name: 'Gur', weight: 50 }, lines[1]],
+    });
+    expect(kept).toEqual([savedRiceRate]);
+  });
+
+  it('ratesKeptInEdit drops customer/everyone changes when customer or date changes, while keeping grn-only rates', () => {
+    const byCustomer = ratesKeptInEdit([savedGrnRate, savedChange], ctx, {
+      ctx: { ...ctx, customerId: 'cust-b' },
+      lines,
+    });
+    expect(byCustomer).toEqual([savedGrnRate]);
+
+    const byDate = ratesKeptInEdit([savedGrnRate, savedChange], ctx, {
+      ctx: { ...ctx, day: '2026-10-15' },
+      lines,
+    });
+    expect(byDate).toEqual([savedGrnRate]);
+  });
+
+  it('ratesKeptInEdit drops all rates when price type changes, returning undefined rather than an empty list', () => {
+    expect(ratesKeptInEdit([savedGrnRate, savedChange], ctx, {
+      ctx: { ...ctx, priceType: 'one_time' },
+      lines,
+    })).toBeUndefined();
+  });
+
+  it('ratesKeptInEdit returns saved as-is when undefined or empty', () => {
+    expect(ratesKeptInEdit(undefined, ctx, { ctx, lines })).toBeUndefined();
+    expect(ratesKeptInEdit([], ctx, { ctx, lines })).toEqual([]);
   });
 });
