@@ -92,6 +92,8 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
   const [editing, setEditing] = useState<PaymentRecord | null>(null);
   const [deleting, setDeleting] = useState<PaymentRecord | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  // A delete that was only asked about goes with the list it was asked from, for good: it does not come back with the connection.
+  if (needsConnection && deleting !== null && !deleteBusy) setDeleting(null);
   useKeepServerOnlyScreen(formOpen || deleteBusy);
   const request = useRef(0);
   const abort = useRef<AbortController | null>(null);
@@ -254,8 +256,7 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
         onRefused={onRefused}
       />
       <ConfirmDialog
-        // Not yet confirmed, the question goes with the list it was asked from.
-        visible={deleting !== null && (deleteBusy || !needsConnection)}
+        visible={deleting !== null}
         title={deleting ? t('payments.deleteTitle', { amount: formatMoney(deleting.amount), date: formatDate(deleting.paidOn) }) : ''}
         message=""
         confirmText={t('common.delete')}
