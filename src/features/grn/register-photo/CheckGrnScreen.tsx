@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmInputDialog } from '@/components/ConfirmInputDialog';
 import { CustomerSearchBottomSheet, type CustomerSearchBottomSheetRef } from '@/components/CustomerSearchBottomSheet';
 import { SheetScreen } from '@/components/common/sheetBehind';
@@ -68,6 +69,7 @@ type TextKey = keyof typeof TEXT_MAX;
 
 export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave }: CheckGrnScreenProps) {
   const styles = useThemedStyles(makeStyles);
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const form = useGRNForm({ mode: 'create' });
   const { header, items, tempGrnId, updateHeaderField, updateHeaderFields } = form;
@@ -317,7 +319,7 @@ export function CheckGrnScreen({ scan, photoUri, onRetake, onLeave }: CheckGrnSc
         </>
       }
     >
-      <ScanFormHeader title={tr('grn.pagePhoto.checkTitle')} onClose={() => void leave()} closeDisabled={locked && !save.lostChecking} testID="check-grn-close" />
+      <ScanFormHeader title={tr('grn.pagePhoto.checkTitle')} onClose={() => void leave()} closeDisabled={locked && !save.lostChecking} topInset={insets.top} testID="check-grn-close" />
       {save.lostChecking ? <LostAnswerNotice message={tr('errors.lostAnswer.checking')} /> : null}
       <CheckedPage photoUri={photoUri} onRetake={() => void retake()} locked={locked} />
 

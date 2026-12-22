@@ -26,20 +26,21 @@ const sourceOf = (shot: PageShot) => ({ uri: shot.uri, ...shot.size });
 export const prepareReadingCopy = (shot: PageShot): Promise<CompressedPhoto> =>
   compressPhoto(sourceOf(shot), READING_COPY, LOCAL_PHOTO_OWNERS.registerPage);
 
-/** The page as a photo of the form, prepared on the phone and uploaded when the GRN is saved. */
-export async function prepareGrnPhoto(shot: PageShot): Promise<GRNImageData> {
-  const copy = await compressPhoto(sourceOf(shot), GRN_COPY, LOCAL_PHOTO_OWNERS.registerPage);
-  return {
-    id: `temp_${Date.now()}_page`,
-    fileName: `register-page${copy.extension}`,
-    imageUrl: copy.uri,
-    uploadStatus: 'completed',
-    uploadProgress: 100,
-    fileSize: copy.fileSize,
-    mimeType: copy.mimeType,
-    uploadTimestamp: new Date().toISOString(),
-  };
-}
+/** A prepared copy as a photo of the form, uploaded when the GRN is saved. */
+export const grnPhotoOf = (copy: CompressedPhoto): GRNImageData => ({
+  id: `temp_${Date.now()}_page`,
+  fileName: `register-page${copy.extension}`,
+  imageUrl: copy.uri,
+  uploadStatus: 'completed',
+  uploadProgress: 100,
+  fileSize: copy.fileSize,
+  mimeType: copy.mimeType,
+  uploadTimestamp: new Date().toISOString(),
+});
+
+/** The page as the GRN's own photo. Rejects when the photo cannot be processed. */
+export const prepareGrnPhoto = async (shot: PageShot): Promise<GRNImageData> =>
+  grnPhotoOf(await compressPhoto(sourceOf(shot), GRN_COPY, LOCAL_PHOTO_OWNERS.registerPage));
 
 /** "Type by hand": the page is now a photo of the typed form, and is removed with that form. */
 export async function keepAsFormPhoto(photo: GRNImageData): Promise<void> {

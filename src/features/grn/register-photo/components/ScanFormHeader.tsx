@@ -12,14 +12,16 @@ export interface ScanFormHeaderProps {
   closeLabel?: string;
   /** A save is running: nothing leaves. */
   closeDisabled?: boolean;
+  /** The status bar's height, on a screen that is not a Modal and has nothing above it. */
+  topInset?: number;
   testID?: string;
 }
 
-export function ScanFormHeader({ title, onClose, closeLabel, closeDisabled = false, testID }: ScanFormHeaderProps) {
+export function ScanFormHeader({ title, onClose, closeLabel, closeDisabled = false, topInset = 0, testID }: ScanFormHeaderProps) {
   const styles = useThemedStyles(makeStyles);
   const t = useTokens();
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { paddingTop: topInset + space.xs }]}>
       <Pressable
         style={[styles.close, closeDisabled && styles.disabled]}
         onPress={onClose}
@@ -45,7 +47,7 @@ const makeStyles = (t: ThemeTokens) => ({
     minHeight: touchTarget + space.md,
     paddingLeft: space.xs,
     paddingRight: layout.marginCompact,
-    paddingVertical: space.xs,
+    paddingBottom: space.xs,
     gap: space.sm,
     backgroundColor: t.surface.header,
     borderBottomWidth: StyleSheet.hairlineWidth,

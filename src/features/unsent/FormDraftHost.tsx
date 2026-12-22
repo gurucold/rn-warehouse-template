@@ -17,6 +17,8 @@ interface OpenForm {
 
 /** Which form the route is, or null. */
 export function formOfPath(path: string): OpenForm | null {
+  // A photographed register page (WH-706) is never kept: leaving the scan discards it, photo and values.
+  if (path === '/grn-form/scan') return null;
   if (path === '/grn-form' || path.startsWith('/grn-form/')) return { kind: 'grn', grnId: null };
   const edit = /^\/grn-edit\/([^/]+)/.exec(path);
   // A held GRN being corrected (WH-304) is never kept as an unfinished form: its Save is the supervisor's decision.
