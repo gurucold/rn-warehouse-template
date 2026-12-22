@@ -426,8 +426,15 @@ async function dropFromStagedReloads(tx: CopyDriver, entities: readonly EntityNa
   }
 }
 
-/** `changes`: what the answer that ordered the reload also brought. They are staged as a page of their own, before the reload's rows (WH-738). */
-async function beginReload(run: Run, entities: EntityName[], position: string, changes: readonly Change[] = []): Promise<void> {
+/** What is written in the transaction that records a reload, so that an app closed at any moment has both or neither (WH-738). */
+interface WithReload {
+  /** What the answer that ordered the reload also brought. Staged as a page of its own, before the reload's rows. */
+  changes?: readonly Change[];
+  /** Notes that are only true once the reload is recorded. */
+  notes?: (tx: CopyDriver) => Promise<void>;
+}
+
+async function beginReload(run: Run, entities: EntityName[], position: string, { changes = [], notes }: WithReload = {}): Promise<void> {
   const pending: PendingReload = { whole: false, entities, position, cursor: entities.length ? { entity: entities[0], after: null } : null };
   await write(run, async tx => {
     if (entities.length) {
@@ -436,6 +443,7 @@ async function beginReload(run: Run, entities: EntityName[], position: string, c
     }
     if (changes.length) await tx.run('INSERT INTO stage_changes (kind, body) VALUES (?, ?)', ['page', JSON.stringify(changes)]);
     await setMeta(tx, 'pending_reload', JSON.stringify(pending));
+    await notes?.(tx);
   });
   await runReload(run, pending);
 }
@@ -558,7 +566,7 @@ async function catchUp(run: Run): Promise<void> {
       throw new ReloadAllError(answer.reloadAll);
     }
     if (answer.reload.length) {
-      await beginReload(run, answer.reload, answer.position, answer.changes);
+      await beginReload(run, answer.reload, answer.position, { changes: answer.changes });
       publish({ running: 'changes' });
       continue;
     }
@@ -613,13 +621,12 @@ async function compareIfDue(run: Run): Promise<void> {
   const copy = await meta(run.db, 'copy');
   if (!position || !copy) return;
   publish({ running: 'checksums' });
-  const save = (openSince: number | null) =>
-    write(run, async tx => {
-      await setMeta(tx, 'checksum_at', JSON.stringify(Object.fromEntries(comparedAt)));
-      await setMeta(tx, 'checksum_tried', JSON.stringify(Object.fromEntries(triedAt)));
-      if (openSince === null) await deleteMeta(tx, 'checksum_partial_at');
-      else await setMeta(tx, 'checksum_partial_at', String(openSince));
-    });
+  const noteTimes = async (tx: CopyDriver, openSince: number | null) => {
+    await setMeta(tx, 'checksum_at', JSON.stringify(Object.fromEntries(comparedAt)));
+    await setMeta(tx, 'checksum_tried', JSON.stringify(Object.fromEntries(triedAt)));
+    if (openSince === null) await deleteMeta(tx, 'checksum_partial_at');
+    else await setMeta(tx, 'checksum_partial_at', String(openSince));
+  };
   const compared = (entity: EntityName) => {
     comparedAt.set(entity, now);
     triedAt.delete(entity);
@@ -628,7 +635,7 @@ async function compareIfDue(run: Run): Promise<void> {
   let open = false;
   for (const entity of due) {
     triedAt.set(entity, Date.now());
-    await save(Date.now());
+    await write(run, tx => noteTimes(tx, Date.now()));
     let answer;
     try {
       answer = await getSyncChecksums(position, copy, entity, run.stop);
@@ -640,7 +647,7 @@ async function compareIfDue(run: Run): Promise<void> {
     }
     if (answer.reloadAll) throw new ReloadAllError(answer.reloadAll);
     const result = await compareChecksums(run.db, answer.entities.filter(entry => entry.e === entity));
-    // A difference counts as compared only when its reload is ordered, below: a run cut off before that finds it again.
+    // A difference counts as compared only when its reload is recorded, below: a run cut off before that finds it again in an hour.
     if (result.unsettled) open = true;
     else if (result.mismatched.length) mismatched.push(...result.mismatched);
     else compared(entity);
@@ -650,12 +657,14 @@ async function compareIfDue(run: Run): Promise<void> {
     captureMessage(`sync_checksum_mismatch ${m.entity} phone=${m.phoneCount} server=${m.serverCount}`, 'warning');
     compared(m.entity);
   }
-  await save(open ? Date.now() : null);
-  if (mismatched.length) {
-    // Staged like any reload, then the catch-up of this run brings what changed meanwhile and applies both together (WH-409).
-    await beginReload(run, mismatched.map(m => m.entity), position);
-    await catchUp(run);
+  const notes = (tx: CopyDriver) => noteTimes(tx, open ? Date.now() : null);
+  if (!mismatched.length) {
+    await write(run, notes);
+    return;
   }
+  // Staged like any reload, then the catch-up of this run brings what changed meanwhile and applies both together (WH-409).
+  await beginReload(run, mismatched.map(m => m.entity), position, { notes });
+  await catchUp(run);
 }
 
 // ---------- one run ----------
