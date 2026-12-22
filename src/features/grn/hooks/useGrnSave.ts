@@ -9,6 +9,7 @@ import type { DocumentData } from '@/components/DocumentSuccessDialog';
 import { noteSavePressed } from '@/config/connectionHistory';
 import type { GrnFormRates } from '@/features/grn/hooks/useGrnFormRates';
 import { missingCount } from '@/features/grn/rates/grnRateModel';
+import { asTypedForm } from '@/features/grn/register-photo/scanState';
 import { createGRN, getNextGRNNumber, type GRNLostAnswer, type GRNPhotoSaveReport } from '@/features/grn/services/grnFormService';
 import { unpreparedGRNPhotos, uploadGRNPhotos, type FailedGRNPhoto } from '@/features/grn/services/imageUploadService';
 import { currentGrnFormSession, newSubmissionNonce } from '@/features/grn/utils/grnFormSession';
@@ -32,6 +33,7 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   selectGRNGrNoTyped,
   selectGRNSubmissionNonce,
+  selectScannedForm,
   setGrNoTyped,
   setIsSaving,
   setSubmissionNonce,
@@ -78,6 +80,8 @@ export function useGrnSave({ form, rates, validate, showFieldRefusal }: GrnSaveO
   const submissionNonce = useAppSelector(selectGRNSubmissionNonce);
   // The number was typed by the person, not offered by the form (see handleNumberTakenAtCreate).
   const grNoTyped = useAppSelector(selectGRNGrNoTyped);
+  // The form of a photographed page, which the phone does not keep as the unfinished one: its Save hands it over (WH-717).
+  const scannedForm = useAppSelector(selectScannedForm);
   // Set once this form has created its GRN. A further press of Create never creates again:
   // save_grn would answer the repeat with the same GRN and every photo would go up twice.
   const createdRef = useRef(false);
@@ -545,7 +549,7 @@ export function useGrnSave({ form, rates, validate, showFieldRefusal }: GrnSaveO
       // On the queue (offline, an older entry unsent, or no rates on the phone): the same Save, kept on the phone (WH-161).
       // The clash draft this form was opened from (WH-693), read before the Save can reset the form.
       const openDraft = getOpenDraftLink();
-      const queued = await runQueuedGrnSave(request, { ratesNotOnPhone: rates.ratesOffline }, createGRN);
+      const queued = await runQueuedGrnSave(request, { ratesNotOnPhone: rates.ratesOffline, ...(scannedForm ? { scannedForm: asTypedForm(scannedForm) } : {}) }, createGRN);
       if (formLeft()) return;
       if (queued.kind === 'alert') {
         void triggerError();

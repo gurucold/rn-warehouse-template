@@ -131,13 +131,14 @@ async function moveBack(moved: readonly { from: string; to: string }[]): Promise
 /**
  * Saves several items, their photo rows and photo files as one step (WH-161). `form` names the unfinished form the items came
  * from: its row is removed in the same step and kept as JSON on the first item (`form_row`, phone only), so `returnToForm` can
- * give it back; the form's own photo files that were not taken over are removed after the commit. A failure writes nothing,
- * leaves the form row and puts every moved file back.
+ * give it back; the form's own photo files that were not taken over are removed after the commit. A form that is never kept as the
+ * unfinished one comes with its `state` (WH-717): that is kept on the item, and the unfinished form, another GRN, stays as it is.
+ * A failure writes nothing, leaves the form row and puts every moved file back.
  */
 export async function insertItems(
   db: UnsentDb,
   items: readonly NewItem[],
-  form?: { scope: string; kind: string },
+  form?: { scope: string; kind: string; state?: unknown },
   /** More work in the same transaction (WH-693: the clash draft a resend comes from goes with the save). */
   alsoInTx?: (tx: UnsentDb) => Promise<void>
 ): Promise<void> {
@@ -194,7 +195,11 @@ export async function insertItems(
       await tx.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [SEQ_KEY, String(seq)]);
       const first = items[0];
       if (form && first) {
-        const [row] = await tx.all<Record<string, SqlValue>>('SELECT * FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [form.scope, form.kind, '']);
+        const { state } = form;
+        const [row] =
+          state === undefined
+            ? await tx.all<Record<string, SqlValue>>('SELECT * FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [form.scope, form.kind, ''])
+            : [];
         const taken = moved.map(entry => ({ from: entry.from, to: toStored(entry.to) }));
         const formFileList = row ? formFiles(row.photos) : [];
         // WH-301: a file the kept form_row's own text names stays unless an item now holds that photo (one file per photo): the
@@ -212,7 +217,8 @@ export async function insertItems(
             leftovers.push(file);
           }
         }
-        const keptRow = JSON.stringify({ ...(row ?? {}), hadForm: row !== undefined, taken });
+        const ownState = state === undefined ? {} : { state: formTextToStored(JSON.stringify(state)) };
+        const keptRow = JSON.stringify({ ...(row ?? ownState), hadForm: row !== undefined, taken });
         await tx.run('UPDATE items SET form_row = ? WHERE id = ?', [keptRow, first.id]);
         if (row) await tx.run('DELETE FROM forms WHERE id = ?', [String(row.id)]);
       }

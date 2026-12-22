@@ -794,6 +794,8 @@ export const selectGRNRates = (state: { grnForm: GRNFormState }) => state.grnFor
 export const selectGRNRateChanges = (state: { grnForm: GRNFormState }) => state.grnForm.rateChanges ?? EMPTY_CHANGES;
 export const selectGRNRemovedRates = (state: { grnForm: GRNFormState }) => state.grnForm.removedGrnRates ?? EMPTY_RATES;
 export const selectGRNScan = (state: { grnForm: GRNFormState }) => state.grnForm.scan ?? null;
+/** The whole form while it is one of a photographed page. */
+export const selectScannedForm = (state: { grnForm: GRNFormState }) => (state.grnForm.scan ? state.grnForm : null);
 export const selectGRNImported = (state: { grnForm: GRNFormState }) => state.grnForm.grnImported === true;
 export const selectGRNInvoiced = (state: { grnForm: GRNFormState }) => state.grnForm.grnInvoiced === true;
 export const selectGRNLoadedUpdatedAt = (state: { grnForm: GRNFormState }) => state.grnForm.loadedUpdatedAt ?? null;

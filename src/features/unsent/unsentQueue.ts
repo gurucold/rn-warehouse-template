@@ -104,11 +104,12 @@ export type EnqueueAllInput = Omit<EnqueueInput, 'dependsOn'> & { dependsOn?: nu
 
 /**
  * Saves a record and the items that follow it (its photos) in one step, in input order, and removes the person's unfinished
- * form of `form.kind` in the same step, taking over its photo files (WH-161). A failure writes nothing and leaves the form.
+ * form of `form.kind` in the same step, taking over its photo files (WH-161). `form.state` is the form itself when it is not the
+ * unfinished one (WH-717): it is kept with the record, and the unfinished form stays. A failure writes nothing and leaves the form.
  */
 export async function enqueueAll(
   inputs: readonly EnqueueAllInput[],
-  form?: { kind: 'grn' },
+  form?: { kind: 'grn'; state?: unknown },
   /** More work in the same transaction, with the person's scope (WH-693: the clash draft a resend comes from goes with it). */
   alsoInTx?: (tx: UnsentDb, scope: string) => Promise<void>
 ): Promise<{ id: string; requestKey: string }[]> {
@@ -138,7 +139,7 @@ export async function enqueueAll(
         photos: (input.photos ?? []).map(photo => ({ ...photo, clientPhotoId: Crypto.randomUUID() })),
       };
     }),
-    form ? { scope, kind: form.kind } : undefined,
+    form ? { scope, ...form } : undefined,
     alsoInTx ? tx => alsoInTx(tx, scope) : undefined
   );
   await persistWorkClock(db).catch(() => undefined);

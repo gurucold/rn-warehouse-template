@@ -8,6 +8,7 @@ import type { createGRN } from '@/features/grn/services/grnFormService';
 import type { CreateGRNPayload } from '@/features/grn/services/saveGrnArgs';
 import { isCopyOffline } from '@/features/phone-copy/syncEngine';
 import { t, formatIdentifier } from '@/i18n';
+import type { GRNFormState } from '@/store/slices/grnFormSlice';
 import { getFormNumberMode } from './formNumberMode';
 import { refusalCodeOf } from './newRecordAnswer';
 import { offlineNewOn, saveNewGrn, savesByQueue, type SavePhoto } from './offlineNew';
@@ -40,7 +41,7 @@ export function grnPhotosOf(request: CreateGRNPayload): SavePhoto[] {
 
 export async function runQueuedGrnSave(
   request: CreateGRNPayload,
-  context: { ratesNotOnPhone: boolean },
+  context: { ratesNotOnPhone: boolean; scannedForm?: GRNFormState },
   replay: (payload: CreateGRNPayload) => ReturnType<typeof createGRN>
 ): Promise<QueuedGrnOutcome> {
   const numberMode = getFormNumberMode('grn');
@@ -53,6 +54,7 @@ export async function runQueuedGrnSave(
     photos: grnPhotosOf(request),
     ratesNotOnPhone: context.ratesNotOnPhone,
     ...(clashDraft === undefined ? {} : { clashDraft }),
+    ...(context.scannedForm === undefined ? {} : { scannedForm: context.scannedForm }),
     ...(request.warnDuplicate === undefined ? {} : { warnDuplicate: request.warnDuplicate }),
   });
   switch (answer.path) {

@@ -5,7 +5,7 @@
  * A mark only points. It goes when its value really changes, whoever changes it, and never by looking at it. The functions here
  * change the state they are given (the form slice's draft).
  */
-import type { GRNHeaderData, GRNItemData } from '@/store/slices/grnFormSlice';
+import type { GRNFormState, GRNHeaderData, GRNItemData } from '@/store/slices/grnFormSlice';
 import { buildRackValue } from '../rackPresets';
 import type { PageItem, ReadChoice, ScanMark } from './types';
 
@@ -54,6 +54,12 @@ export interface GRNScan {
   /** The total written on the page. */
   pageTotal: number | null;
 }
+
+/**
+ * The form of a page as the typed form would hold the same GRN (WH-717): a GRN that comes back because its number was taken opens
+ * there, where the page's marks and its "as it was read" have no place.
+ */
+export const asTypedForm = (form: GRNFormState): GRNFormState => ({ ...form, scan: null, loadedSignature: null, submissionNonce: null });
 
 export const rackOf = (parts: RackParts): string => buildRackValue(parts.rack, parts.floor, parts.chamber);
 

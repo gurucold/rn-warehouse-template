@@ -26,6 +26,7 @@ import { closeSaveWait, openSaveWait, SAVE_WAIT_MS, SAVE_WAIT_SAFETY_MS } from '
 import { itemById, onUnsentChange, type ItemRow } from './unsentRows';
 import { ownUnsentRows } from './unsentStore';
 import { registerSessionScoped } from '@/config/sessionScopedRegistry';
+import type { GRNFormState } from '@/store/slices/grnFormSlice';
 
 export { SAVE_WAIT_MS };
 
@@ -56,6 +57,8 @@ export interface NewRecordForm {
    * the GRN (the send engine removes it then, spec step 15): a refusal, also one inside the Save wait, never loses it.
    */
   clashDraft?: { id: string; firstRequestKey: string };
+  /** The form of a photographed register page (WH-717), which is never kept as the unfinished form: kept with the GRN instead. */
+  scannedForm?: GRNFormState;
 }
 
 export type SaveAnswer =
@@ -153,9 +156,9 @@ async function outcomeOf(row: ItemRow): Promise<SaveAnswer> {
  * Saves the inputs, then (the phone being reachable) waits for the record's outcome; offline it is saved at once. A clash
  * draft's resend leaves the draft as it is (WH-693, spec step 15): the send engine removes it once the server accepts the GRN.
  */
-async function saveAndWait(inputs: EnqueueAllInput[], formKind: DocType, localId: string): Promise<SaveAnswer> {
+async function saveAndWait(inputs: EnqueueAllInput[], form: { kind: DocType; state?: GRNFormState }, localId: string): Promise<SaveAnswer> {
   const wasOffline = isCopyOffline();
-  const [record] = await enqueueAll(inputs, { kind: formKind });
+  const [record] = await enqueueAll(inputs, form);
   if (!record) throw new Error('Nothing was saved');
   if (wasOffline) return { path: 'saved', itemId: record.id, localId };
   // The answer within 8 s, or the end of the send pass without one (lost, not sent yet, behind an older item): saved on the phone.
@@ -225,7 +228,7 @@ export function saveNewGrn(payload: CreateGRNPayload, form: NewRecordForm): Prom
         },
         ...photoInput('grn', form.photos, t('offline.unsent.whatPhotosNewGrn', { count }), customer),
       ],
-      'grn',
+      { kind: 'grn', ...(form.scannedForm ? { state: form.scannedForm } : {}) },
       localId
     );
     // Kept on the phone or sent: the number counts for the next one made here at once (WH-693).
