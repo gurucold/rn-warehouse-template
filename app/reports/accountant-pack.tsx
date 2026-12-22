@@ -68,11 +68,10 @@ export default function AccountantPackScreen() {
           case PACK_CODE.PERIOD_ACROSS_YEARS:
             setServerProblem(made.message);
             break;
-          case PACK_CODE.PACK_TOO_LONG:
-            showAlert(tr('reports.titles.accountantPack'), tr('reports.accountantPack.packTooLarge'));
-            break;
+          case undefined:
           default:
-            showAlert(tr('reports.export.failedTitle'), made.message);
+            // Too large, too slow, or not made for another reason: the service words each one; the pack is not a PDF.
+            showAlert(tr('reports.titles.accountantPack'), made.message);
         }
         return;
       }

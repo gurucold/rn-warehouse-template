@@ -450,6 +450,8 @@ export const reports = {
     packEmpty: 'No invoices or receipts in this period.',
     packOneYear: 'Choose dates inside one financial year.',
     packTooLarge: 'This pack is too large. Choose a shorter period.',
+    packTooSlow: 'The server took too long to make the pack. Try again later.',
+    packUnavailable: "The pack couldn't be made. Try again later.",
   },
   dues: {
     duesEmpty: 'No customer owes anything.',

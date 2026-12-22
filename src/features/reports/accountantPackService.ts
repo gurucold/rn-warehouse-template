@@ -24,6 +24,8 @@ export const PACK_CODE = {
   NOTHING_IN_PERIOD: 'NOTHING_IN_PERIOD',
   PERIOD_ACROSS_YEARS: 'PERIOD_ACROSS_YEARS',
   PACK_TOO_LONG: 'PACK_TOO_LONG',
+  /** The database's time limit (WH-745). An older server answers PACK_TOO_LONG for it. */
+  PACK_TOO_SLOW: 'PACK_TOO_SLOW',
   PACK_FORBIDDEN: 'PACK_FORBIDDEN',
   INVALID_PERIOD: 'INVALID_PERIOD',
   PACK_UNAVAILABLE: 'PACK_UNAVAILABLE',
@@ -45,7 +47,7 @@ function fileNameOf(disposition: string | null | undefined): string {
   return DEFAULT_FILE_NAME;
 }
 
-/** The app's words for a refusal code; the codes the screen words itself give their own text, the others the server's sentence or the failure text. */
+/** The app's words for a refusal code; a code without words of its own gives the server's sentence or "the pack couldn't be made". */
 function refusalText(code: string | undefined, body: unknown): string {
   switch (code) {
     case PACK_CODE.NOTHING_IN_PERIOD:
@@ -54,13 +56,15 @@ function refusalText(code: string | undefined, body: unknown): string {
       return t('reports.accountantPack.packOneYear');
     case PACK_CODE.PACK_TOO_LONG:
       return t('reports.accountantPack.packTooLarge');
+    case PACK_CODE.PACK_TOO_SLOW:
+      return t('reports.accountantPack.packTooSlow');
     case PACK_CODE.PACK_FORBIDDEN:
-      return t('reports.export.notAvailable');
     case PACK_CODE.PACK_UNAVAILABLE:
-      return t('errors.pdf.generateFailed');
+      return t('reports.accountantPack.packUnavailable');
+    case undefined:
     default: {
       const text = (body as { error?: unknown } | null)?.error;
-      return serverText(upgradingBody(body) ?? text, t('errors.pdf.generateFailed'));
+      return serverText(upgradingBody(body) ?? text, t('reports.accountantPack.packUnavailable'));
     }
   }
 }
@@ -89,7 +93,7 @@ export async function makeAccountantPack(fromDate: string, toDate: string): Prom
     if (!contentType.includes('application/json')) {
       discardBody(response);
       log.warn('Accountant pack: answer is not a zip or JSON', { status: response.status });
-      return { success: false, message: t('errors.pdf.serviceUnavailable', { status: String(response.status) }) };
+      return { success: false, message: t('reports.accountantPack.packUnavailable') };
     }
 
     const body: unknown = await response.json();
@@ -99,6 +103,6 @@ export async function makeAccountantPack(fromDate: string, toDate: string): Prom
   } catch (error) {
     // A timeout or a network failure is worded by the app; the error itself (it may name the host) is never shown or logged.
     log.warn('Accountant pack request failed');
-    return { success: false, message: transportText(error) ?? t('errors.pdf.generateFailed') };
+    return { success: false, message: transportText(error) ?? t('reports.accountantPack.packUnavailable') };
   }
 }
