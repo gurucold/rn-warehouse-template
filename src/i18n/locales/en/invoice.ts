@@ -308,6 +308,9 @@ export const invoice = {
     ratesChanged: 'The rates changed since you opened this invoice. Check the new figures.',
     // WH-511 (Design): the save names one dispatch line it refused. {{dispatch}} is the dispatch number (an identifier).
     dispatchLineChanged: 'Dispatch {{dispatch}} changed after this invoice was started. Close the invoice and start it again.',
+    // WH-726 (Design): an edit's new GRN is refused. {{grn}} and {{customer}} are the ones the invoice was saved with.
+    paidOtherCustomer: "This invoice has payments recorded, so it can't be moved to another customer. Choose GRN {{grn}} again, or another GRN of {{customer}}.",
+    pairOtherGrn: "This invoice has two documents, {{first}} and {{second}}, so its GRN can't be changed. Choose GRN {{grn}} again.",
   },
   // The dialog after an invoice is saved
   success: {

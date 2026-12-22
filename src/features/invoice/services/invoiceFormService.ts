@@ -215,6 +215,9 @@ const ACTED_ON_REASONS: ReadonlySet<string> = new Set([
   // WH-174, WH-178: the date refusals of an edit.
   REFUSAL.INVOICE_PAIR_OTHER_YEAR,
   REFUSAL.INVOICE_AFTER_PAYMENT,
+  // WH-726: an edit that moves a paid invoice to another customer, or one document of a pair to another GRN.
+  REFUSAL.INVOICE_HAS_PAYMENTS,
+  REFUSAL.INVOICE_PAIR_OTHER_GRN,
   REFUSAL.DISCOUNT_TOTAL_ZERO,
   REFUSAL.RATES_CHANGED,
   // Migration 164: the facility's charging rule changed since the form opened.
