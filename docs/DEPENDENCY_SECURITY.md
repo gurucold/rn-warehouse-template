@@ -1,5 +1,25 @@
 # Dependency security review — 2026-09-14
 
+## plist 5.0.1 and parse5 8.1.1 — 2026-12-22
+
+- **What failed.** `npm run audit:dependencies` reported `FAIL_UNREPAIRED_DEPENDENCIES` on two new high advisories:
+  GHSA-rwwr-mcmf-whxp (`plist` `<5.0.1`, a crafted binary property list exhausts the memory) and GHSA-wp8c-jm64-5g84 (`parse5`
+  `>=7.0.0 <8.1.1`, two low surrogates in a row throw). Every other failing entry was a package that depends on one of them.
+- **Where they come from.** `plist` 3.1.1 through `@expo/config-plugins` > `xcode` > `simple-plist` (iOS prebuild tooling);
+  `parse5` 7.3.0 through `jest-expo` > `jest-environment-jsdom` > `jsdom` (a Jest environment this project does not use).
+  Neither is in the shipped app.
+- **Fixed by overrides, no accepted advisory.** `simple-plist` asks for `plist` ^3 and `jsdom` 26 for `parse5` ^7, and neither line
+  has a fixed release, so `package.json` `overrides` pins `"plist": "5.0.1"` and `"parse5@>=7.0.0 <8.1.1": "8.1.1"`, the first
+  fixed ones. `parse5` brings `entities` 9.0.0 (was 6.0.1); no other version moved. `plist` is pinned without a range because npm
+  10 silently leaves a range-keyed entry (`"plist@<5.0.1"`) out for this path; `npm ls plist` must say `overridden`.
+- **Both are ES modules only.** `simple-plist` and `jsdom` load them with `require`, which every Node version in `engines.node`
+  can do. No Jest test here loads either: the plugin tests mock `@expo/config-plugins` and none uses the jsdom environment.
+  Whether Jest's own module loader takes them was not tried.
+- **What was compared, before and after.** `simple-plist` writes the same text and reads the same values, except that a `<data>`
+  value is a `Uint8Array` instead of a `Buffer`; `xcode` reads only a data model's version name with it. `jsdom` gives the same
+  documents for the same HTML. `npx expo config --type prebuild` prints the same configuration.
+- **When to remove them.** When `xcode`/`simple-plist` or `jest-expo`/`jsdom` ask for a fixed version themselves.
+
 ## Scheduled review of glob and minimatch — 2026-12-14
 
 - **What was reviewed.** Ahead of the `2026-12-15` UTC expiry on the 5 `glob`/`minimatch` `acceptedWithoutRepair`
