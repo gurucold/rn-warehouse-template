@@ -93,7 +93,11 @@ export function PaymentsTab({ invoiceId, invoiceNumber, total, cancelled, canMan
   const [deleting, setDeleting] = useState<PaymentRecord | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   // A delete that was only asked about goes with the list it was asked from, for good: it does not come back with the connection.
-  if (needsConnection && deleting !== null && !deleteBusy) setDeleting(null);
+  const [neededConnection, setNeededConnection] = useState(needsConnection);
+  if (neededConnection !== needsConnection) {
+    setNeededConnection(needsConnection);
+    if (needsConnection && !deleteBusy) setDeleting(null);
+  }
   useKeepServerOnlyScreen(formOpen || deleteBusy);
   const request = useRef(0);
   const abort = useRef<AbortController | null>(null);

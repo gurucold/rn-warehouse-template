@@ -633,7 +633,7 @@ function listedFiles(photos: unknown): string[] {
 /** The files a form kept with an item or a draft (`form_row`) names, in its text or its photo list. Throws when it cannot be read. */
 function keptRowFiles(formRow: unknown): string[] {
   const kept: unknown = typeof formRow === 'string' ? JSON.parse(formRow) : null;
-  if (typeof formRow !== 'string' || typeof kept !== 'object' || kept === null) throw new TypeError('A kept form row is not readable');
+  if (typeof formRow !== 'string' || typeof kept !== 'object' || kept === null || Array.isArray(kept)) throw new TypeError('A kept form row is not readable');
   return [...ownFilesInText(formRow), ...listedFiles((kept as { photos?: unknown }).photos)];
 }
 

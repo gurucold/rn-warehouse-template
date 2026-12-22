@@ -226,7 +226,11 @@ async function save(grnId: string, body: GrnEditBody | null, photos: GrnEditPhot
     if (hasPhotos && photoItem === null) photoItem = await storePhotos(result?.id ?? own?.row.id, result === null);
   } catch (error) {
     // The form says that nothing was saved and holds all of it: the part that was stored goes, unless it is being sent already.
-    await takeOut?.().catch(failed => logger.warn('A part of an edit that could not be saved stays on the phone', loggableError(failed)));
+    try {
+      if (takeOut && !(await takeOut())) logger.warn('A part of an edit that could not be saved is being sent already');
+    } catch (failed) {
+      logger.warn('A part of an edit that could not be saved stays on the phone', loggableError(failed));
+    }
     endWait();
     throw error;
   }
