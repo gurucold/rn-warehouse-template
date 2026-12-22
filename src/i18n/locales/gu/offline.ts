@@ -235,6 +235,7 @@ export const offline: Translation<typeof source> = {
     heroNumberPending: 'મોકલતી વખતે નંબર',
     heroNumberPendingSpoken: 'મોકલતી વખતે નંબર',
     docNotSent: 'હજુ મોકલાયું નથી. મોકલાશે ત્યારે નંબર મળશે.',
+    docNotSentNumbered: 'હજુ મોકલાઈ નથી. મોકલાય ત્યાં સુધીમાં કોઈએ આ નંબર વાપર્યો હશે તો આ આવક પાવતી તમારા માટે ડ્રાફ્ટ તરીકે રહેશે.',
     grnUnsentInPicker: 'હજુ મોકલાઈ નથી. મોકલાયા પછી તેમાંથી જાવક કરો.',
     onceSent: 'મોકલાયા પછી થઈ શકશે',
     beingSent: 'મોકલાઈ રહ્યું છે. થોડી વારમાં ફરી પ્રયાસ કરો.',

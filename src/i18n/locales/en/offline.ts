@@ -233,6 +233,7 @@ export const offline = {
     heroNumberPending: 'Number when sent',
     heroNumberPendingSpoken: 'number when sent',
     docNotSent: 'Not sent yet. It gets its number when sent.',
+    docNotSentNumbered: 'Not sent yet. If someone has used this number meanwhile, this GRN is kept as a draft for you.',
     grnUnsentInPicker: 'Not sent yet. Dispatch from it after it is sent.',
     onceSent: 'Available once this is sent',
     beingSent: 'Being sent. Try again in a moment.',

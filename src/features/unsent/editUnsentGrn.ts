@@ -161,7 +161,8 @@ export async function loadUnsentGrnForEdit(localId: string): Promise<LoadUnsentG
 export type SaveEditedUnsentGrnOutcome = 'not-found' | 'being-sent' | 'replaced';
 
 /**
- * Replaces the waiting `newGrn` item and its photos in place, keeping the same `localId`, `request_key` and `p_recorded_at`.
+ * Replaces the waiting `newGrn` item and its photos in place, keeping the same `localId`, `request_key`, `p_recorded_at` and, for
+ * a clash draft sent again, the draft it came from.
  * No server call is made. Returns `'being-sent'` if the item started sending before the replacement committed.
  */
 export async function saveEditedUnsentGrn(
@@ -189,10 +190,13 @@ export async function saveEditedUnsentGrn(
     const existing = context.lineIds?.[index];
     return existing && existingLotIds.has(existing) ? existing : Crypto.randomUUID();
   });
+  const replacesKey = parsed.args.p_replaces_request_key;
   const args: SaveGrnArgs = {
     ...buildSaveGrnArgs(payload, typedNumber),
     p_issue_number: issueNumber,
     p_recorded_at: parsed.args.p_recorded_at,
+    // Without it the draft reads free while this GRN still waits, and could be saved a second time (WH-693, criterion 18).
+    ...(replacesKey ? { p_replaces_request_key: replacesKey } : {}),
   };
   const body: NewGrnBody = {
     v: 1,

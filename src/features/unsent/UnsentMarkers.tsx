@@ -110,15 +110,16 @@ export function UnsentFootnote({ marker, testID, inline = false, text, saidByRow
 /**
  * Design 2.3: the strip under a details page's header. `fields` are the locale keys of the labels of what was changed,
  * joined by ", ". Not a live region as a whole, but its change from "not sent" to "sending" to gone is announced.
+ * `numbered`: the new GRN has its number since Save, so it does not "get" one when sent (WH-693).
  */
-export function UnsentStrip({ marker, fields, testID, wholeDocument = false }: { marker: Marker | null; fields: string[]; testID: string; wholeDocument?: boolean }) {
+export function UnsentStrip({ marker, fields, testID, wholeDocument = false, numbered = false }: { marker: Marker | null; fields: string[]; testID: string; wholeDocument?: boolean; numbered?: boolean }) {
   if (marker === null) return null;
   // A document that exists only on this phone is new as a whole (WH-161, Design 10.3): its own words, not the changed fields'.
   const text =
     marker === 'sending'
       ? tr('components.offlineRead.changesSending')
       : wholeDocument
-        ? tr('offline.offlineNew.docNotSent')
+        ? tr(numbered ? 'offline.offlineNew.docNotSentNumbered' : 'offline.offlineNew.docNotSent')
         : tr('components.offlineRead.changesNotSent', { fields: fields.map(field => tr(field as TranslationKey)).join(', ') });
   return <InfoStrip text={text} testID={testID} />;
 }
@@ -137,13 +138,14 @@ export function InfoStrip({ text, testID }: { text: string; testID: string }) {
 
 /**
  * The strip of a GRN's or dispatch's details page (Design 2.3), read from the overlay by the record's id. For a GRN the
- * lots count too: a changed lot is a change the receipt carries.
+ * lots count too: a changed lot is a change the receipt carries. `grNo` is the number the page's header was given, so that the
+ * strip and the header never disagree on whether the GRN has one.
  */
-export function UnsentDetailsStrip({ kind, id, lotIds = [], testID }: { kind: 'grn' | 'dispatch'; id: string; lotIds?: string[]; testID: string }) {
+export function UnsentDetailsStrip({ kind, id, grNo, lotIds = [], testID }: { kind: 'grn' | 'dispatch'; id: string; grNo?: string | null; lotIds?: string[]; testID: string }) {
   const overlay = useUnsentOverlay();
   const marker = overlay.marker(kind, id) ?? lotIds.map(lotId => overlay.marker('lot', lotId)).find(found => found !== null) ?? null;
   const wholeDocument = overlay.newDocuments(kind).some(doc => doc.localId === id);
-  return <UnsentStrip marker={marker} fields={overlay.changedFields(kind, id)} testID={testID} wholeDocument={wholeDocument} />;
+  return <UnsentStrip marker={marker} fields={overlay.changedFields(kind, id)} testID={testID} wholeDocument={wholeDocument} numbered={!!grNo?.trim()} />;
 }
 
 /** A lot row's unsent footnote (Design 2.2), under the lot's item name. No deduction lines since WH-381. */
