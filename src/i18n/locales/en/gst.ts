@@ -200,7 +200,7 @@ export const gst = {
       cgst: 'CGST',
       sgst: 'SGST',
       taxTotal: 'tax total',
-      discount: 'discount',
+      discount: 'discount or surcharge',
       other: 'a value',
     },
   },
