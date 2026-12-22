@@ -16,7 +16,9 @@ import {
   getNextInvoiceNumber,
   updateInvoice,
 } from '@/features/invoice/services/invoiceFormService';
+import { setLanguage, t } from '@/i18n';
 import { showAlert } from '@/utils/alert';
+import { REFUSAL } from '@/utils/serverRefusal';
 import {
   invoiceHeader,
   invoiceLine,
@@ -341,5 +343,90 @@ describe('the duration check follows the invoice\'s charging rule (WH-169)', () 
     await act(async () => { form().resetFormState(); });
     expect(await durationAccepted(0.33)).toBe(false);
     expect(await durationAccepted(0.5)).toBe(true);
+  });
+});
+
+describe('WH-726: edit GRN refusals (INVOICE_HAS_PAYMENTS, INVOICE_PAIR_OTHER_GRN)', () => {
+  afterEach(() => {
+    setLanguage('en');
+  });
+
+  const SAVED_GRN_ID = '11111111-1111-4111-8111-111111111111';
+  const NEW_GRN_ID = '22222222-2222-4222-8222-222222222222';
+
+  const setupMovedGrn = (store: InvoiceStore) => {
+    openForEdit(store, [invoiceLine()], {
+      gr_id: SAVED_GRN_ID,
+      gr_no: 'A0010',
+      customer_name: 'Fictional Saved Traders',
+    });
+    store.dispatch(updateHeader({
+      gr_id: NEW_GRN_ID,
+      gr_no: 'X9999',
+      customer_name: 'Newly Selected Customer',
+      discount_reason: 'Keep this reason',
+    }));
+  };
+
+  it('INVOICE_HAS_PAYMENTS: names the saved GRN and customer (not the newly selected one), sets gr_id error, reports grnRefused, and preserves typed inputs', async () => {
+    const refusal = {
+      reason: REFUSAL.INVOICE_HAS_PAYMENTS,
+      fields: { saved_gr_no: 'A9999', saved_customer_name: 'Wrong Fallback Customer' },
+    };
+    jest.mocked(updateInvoice).mockResolvedValue({ success: false, error: 'raw', refusal } as never);
+    const onFailure = jest.fn();
+    const { form, header } = await mount('edit', 3, setupMovedGrn);
+
+    let result: Awaited<ReturnType<UseInvoiceFormReturn['submitForm']>> = 'busy';
+    await act(async () => { result = await form().submitForm(onFailure); });
+
+    const expected = t('invoice.refusal.paidOtherCustomer', { grn: 'A0010', customer: 'Fictional Saved Traders' });
+    expect(result).toMatchObject({ success: false, error: expected });
+    expect(form().validationErrors.gr_id).toBe(expected);
+    expect(onFailure).toHaveBeenCalledWith(t('invoice.review.updateFailedTitle'), expected, { grnRefused: true });
+    expect(header().gr_id).toBe(NEW_GRN_ID);
+    expect(header().discount_reason).toBe('Keep this reason');
+  });
+
+  it('INVOICE_PAIR_OTHER_GRN: names both documents and the saved GRN, sets gr_id error, reports grnRefused, and preserves typed inputs', async () => {
+    const refusal = {
+      reason: REFUSAL.INVOICE_PAIR_OTHER_GRN,
+      fields: { first: 'INV/101', second: 'INV/102', saved_gr_no: 'A9999' },
+    };
+    jest.mocked(updateInvoice).mockResolvedValue({ success: false, error: 'raw', refusal } as never);
+    const onFailure = jest.fn();
+    const { form, header } = await mount('edit', 3, setupMovedGrn);
+
+    let result: Awaited<ReturnType<UseInvoiceFormReturn['submitForm']>> = 'busy';
+    await act(async () => { result = await form().submitForm(onFailure); });
+
+    const expected = t('invoice.refusal.pairOtherGrn', { first: 'INV/101', second: 'INV/102', grn: 'A0010' });
+    expect(result).toMatchObject({ success: false, error: expected });
+    expect(form().validationErrors.gr_id).toBe(expected);
+    expect(onFailure).toHaveBeenCalledWith(t('invoice.review.updateFailedTitle'), expected, { grnRefused: true });
+    expect(header().gr_id).toBe(NEW_GRN_ID);
+    expect(header().discount_reason).toBe('Keep this reason');
+  });
+
+  it('uses Gujarati refusal wording for both reasons', async () => {
+    setLanguage('gu');
+    jest.mocked(updateInvoice).mockResolvedValueOnce({
+      success: false,
+      error: 'raw',
+      refusal: { reason: REFUSAL.INVOICE_HAS_PAYMENTS, fields: {} },
+    } as never);
+    const { form } = await mount('edit', 3, setupMovedGrn);
+    await act(async () => { await form().submitForm(); });
+    expect(form().validationErrors.gr_id).toContain('A0010');
+    expect(form().validationErrors.gr_id).toContain('Fictional Saved Traders');
+    expect(form().validationErrors.gr_id).toBe(t('invoice.refusal.paidOtherCustomer', { grn: 'A0010', customer: 'Fictional Saved Traders' }));
+
+    jest.mocked(updateInvoice).mockResolvedValueOnce({
+      success: false,
+      error: 'raw',
+      refusal: { reason: REFUSAL.INVOICE_PAIR_OTHER_GRN, fields: { first: 'INV/101', second: 'INV/102' } },
+    } as never);
+    await act(async () => { await form().submitForm(); });
+    expect(form().validationErrors.gr_id).toBe(t('invoice.refusal.pairOtherGrn', { first: 'INV/101', second: 'INV/102', grn: 'A0010' }));
   });
 });

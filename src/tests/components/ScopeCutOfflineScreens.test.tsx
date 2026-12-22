@@ -1125,7 +1125,7 @@ describe('WH-381 Section 4.2: GRN details tabs, expanded lot and already-mounted
 
   it('PaymentsTab already mounted when connection drops: DS1 invoice-details-section-needs-connection-payments, no rows, no Record payment', async () => {
     startOnlineWithCopy('admin');
-    await render(<PaymentsTab invoiceId="inv-1" invoiceNumber="INV-8001" total={4200} cancelled={false} canManage />);
+    await render(<PaymentsTab invoiceId="inv-1" invoiceNumber="INV-8001" customerId={null} total={4200} cancelled={false} canManage />);
     expect(await screen.findByTestId('payments-summary')).toBeOnTheScreen();
 
     await setOffline(true);
@@ -1137,7 +1137,7 @@ describe('WH-381 Section 4.2: GRN details tabs, expanded lot and already-mounted
 
   it('PaymentsTab opened offline: loads nothing (no server call, no raw error), shows the DS1 line in English and Gujarati, and loads on reconnect', async () => {
     coldStartOffline('admin');
-    await render(<PaymentsTab invoiceId="inv-1" invoiceNumber="INV-8001" total={4200} cancelled={false} canManage />);
+    await render(<PaymentsTab invoiceId="inv-1" invoiceNumber="INV-8001" customerId={null} total={4200} cancelled={false} canManage />);
     expect(await screen.findByTestId('invoice-details-section-needs-connection-payments')).toHaveTextContent(NEEDS_EN);
     expect(mockRpcCalls).toEqual([]);
     expect(screen.queryByTestId('payments-summary')).not.toBeOnTheScreen();
@@ -1155,7 +1155,7 @@ describe('WH-381 Section 4.2: GRN details tabs, expanded lot and already-mounted
   it('PaymentsTab opened offline, Gujarati: the DS1 line says the Part 13.3 words', async () => {
     await setLanguage('gu');
     coldStartOffline('admin');
-    await render(<PaymentsTab invoiceId="inv-1" invoiceNumber="INV-8001" total={4200} cancelled={false} canManage />);
+    await render(<PaymentsTab invoiceId="inv-1" invoiceNumber="INV-8001" customerId={null} total={4200} cancelled={false} canManage />);
     expect(await screen.findByTestId('invoice-details-section-needs-connection-payments')).toHaveTextContent(NEEDS_GU);
     expect(mockRpcCalls).toEqual([]);
   });

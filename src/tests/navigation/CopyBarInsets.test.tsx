@@ -553,7 +553,7 @@ describe('Modals cover the status bar: they keep the real top inset', () => {
   const modals: [string, () => React.ReactElement, () => Promise<void>, () => unknown, number[]][] = [
     [
       'the payment form',
-      () => <PaymentFormModal visible invoiceId="invoice-fictional" invoiceNumber="FXI0001" editing={null} onClose={jest.fn()} onDone={jest.fn()} onRefused={jest.fn()} />,
+      () => <PaymentFormModal visible invoiceId="invoice-fictional" invoiceNumber="FXI0001" customerId={null} editing={null} onClose={jest.fn()} onDone={jest.fn()} onRefused={jest.fn()} />,
       nothing,
       () => screen.getByTestId('payment-form-close'),
       [TOP],
@@ -697,7 +697,7 @@ describe('Modals under the offline strip or the upgrading banner (feature off) k
   const covers: [string, () => React.ReactElement, () => unknown, number[]][] = [
     [
       'the payment form',
-      () => <PaymentFormModal visible invoiceId="invoice-fictional" invoiceNumber="FXI0001" editing={null} onClose={jest.fn()} onDone={jest.fn()} onRefused={jest.fn()} />,
+      () => <PaymentFormModal visible invoiceId="invoice-fictional" invoiceNumber="FXI0001" customerId={null} editing={null} onClose={jest.fn()} onDone={jest.fn()} onRefused={jest.fn()} />,
       () => screen.getByTestId('payment-form-close'),
       [TOP],
     ],

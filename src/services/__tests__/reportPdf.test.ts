@@ -7,7 +7,15 @@ import { getAuthTokenString } from '@/utils/authTokenUtils';
 import { setLanguage } from '@/i18n';
 import {
   REPORT_PDF_FILTER_FIELDS,
+  generateCustomerStockPDF,
+  generateDispatchPDF,
+  generateGRNPDF,
+  generateInvoicePDF,
   generateReportPDF,
+  generateStatementPDF,
+  generateTemperatureReportPDF,
+  pdfRefusal,
+  pdfRefusalText,
   reportPdfRequestBody,
   reportPdfSearch,
   withoutReportFilters,
@@ -549,5 +557,40 @@ describe('privacy', () => {
     const result = await generateReportPDF(periodRequest);
     expect(result.error).not.toContain('fictional-private-link');
     nothingLogged();
+  });
+});
+
+describe('WH-752: PDF_LIMIT_REACHED (HTTP 429)', () => {
+  it('distinguishes PDF_LIMIT_REACHED from a gateway 429 without the code', () => {
+    expect(pdfRefusal(429, 'Too many requests', 'PDF_LIMIT_REACHED')).toBe('tooMany');
+    expect(pdfRefusal(429, 'Too many requests')).toBeUndefined();
+    expect(pdfRefusal(429, 'Too many requests', 'OTHER_CODE')).toBeUndefined();
+  });
+
+  it('gives the dedicated hour-limit wording in English and Gujarati', () => {
+    expect(pdfRefusalText('tooMany')).toEqual({
+      title: 'PDF not available',
+      message: 'Too many PDFs were made in the last hour. Try again later.',
+    });
+    setLanguage('gu');
+    expect(pdfRefusalText('tooMany')).toEqual({
+      title: 'PDF ઉપલબ્ધ નથી',
+      message: 'છેલ્લા એક કલાકમાં ઘણી બધી PDF બની છે. થોડી વાર પછી ફરી પ્રયાસ કરો.',
+    });
+  });
+
+  it.each([
+    ['generateGRNPDF', () => generateGRNPDF('A0001', 'grn-1')],
+    ['generateDispatchPDF', () => generateDispatchPDF('D0001', 'disp-1')],
+    ['generateInvoicePDF', () => generateInvoicePDF(1, 2026, 'inv-1')],
+    ['generateCustomerStockPDF', () => generateCustomerStockPDF(CUSTOMER_ID)],
+    ['generateStatementPDF', () => generateStatementPDF(CUSTOMER_ID)],
+    ['generateTemperatureReportPDF', () => generateTemperatureReportPDF('dev-1', '2026-09-01', '2026-09-30')],
+    ['generateReportPDF', () => generateReportPDF(periodRequest)],
+  ] as const)('%s returns refusal: tooMany on 429 PDF_LIMIT_REACHED', async (_name, run) => {
+    jest.mocked(fetch).mockResolvedValue(answer(429, { success: false, code: 'PDF_LIMIT_REACHED', error: 'Rate limit exceeded' }));
+    const res = await run();
+    expect(res.success).toBe(false);
+    expect(res.refusal).toBe('tooMany');
   });
 });

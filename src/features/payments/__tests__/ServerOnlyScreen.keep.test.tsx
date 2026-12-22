@@ -128,6 +128,7 @@ function renderHostedTab(initialRows: FakePaymentRow[] = [], canManage = true) {
       <PaymentsTab
         invoiceId={INVOICE_ID}
         invoiceNumber={INVOICE_NUMBER}
+        customerId={null}
         total={INVOICE_TOTAL}
         cancelled={false}
         canManage={canManage}

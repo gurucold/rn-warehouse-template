@@ -192,16 +192,28 @@ it('[crit 15] in Gujarati the alert and the inline texts are the spec\'s Gujarat
   expect(screen.getByText('આ ફાઇલોમાં વેપારીઓના નામ, જીએસટીઆઈએન અને રકમ છે. ફક્ત તમારા હિસાબનીશને જ મોકલો.')).toBeOnTheScreen();
 });
 
-it('an account the server refuses (PACK_FORBIDDEN) is told the report is not available as a PDF; dates kept', async () => {
+it('an account the server refuses (PACK_FORBIDDEN) is told it has no permission under Accountant pack; dates kept', async () => {
   jest.mocked(fetch).mockResolvedValue(refusal(403, 'PACK_FORBIDDEN'));
   await render(<AccountantPackScreen />);
   await press();
   expect(showAlert).toHaveBeenCalledTimes(1);
-  expect(jest.mocked(showAlert).mock.calls[0][1]).toBe(t('reports.export.notAvailable'));
+  expect(showAlert).toHaveBeenCalledWith(t('reports.titles.accountantPack'), t('errors.parsed.noPermission'));
+  expect(jest.mocked(showAlert).mock.calls[0][1]).not.toMatch(/PDF/i);
+  expect(jest.mocked(showAlert).mock.calls[0][1]).not.toMatch(/try again later/i);
   expectDays(OCT_1, OCT_31);
 });
 
-it('no answer from the server: the app\'s network text; any other failure: the existing failure texts; dates kept', async () => {
+it('WH-745: a pack that took too long (PACK_TOO_SLOW) shows packTooSlow under Accountant pack and never mentions PDF', async () => {
+  jest.mocked(fetch).mockResolvedValue(refusal(504, 'PACK_TOO_SLOW'));
+  await render(<AccountantPackScreen />);
+  await press();
+  expect(showAlert).toHaveBeenCalledTimes(1);
+  expect(showAlert).toHaveBeenCalledWith(t('reports.titles.accountantPack'), t('reports.accountantPack.packTooSlow'));
+  expect(jest.mocked(showAlert).mock.calls[0][1]).not.toMatch(/PDF/i);
+  expectDays(OCT_1, OCT_31);
+});
+
+it('no answer from the server: the app\'s network text; any other failure: the pack unavailable text under Accountant pack; dates kept', async () => {
   jest.mocked(fetch).mockRejectedValue(new TypeError('Network request failed'));
   await render(<AccountantPackScreen />);
   await press();
@@ -210,7 +222,8 @@ it('no answer from the server: the app\'s network text; any other failure: the e
   jest.mocked(showAlert).mockClear();
   jest.mocked(fetch).mockResolvedValue(refusal(503, 'PACK_UNAVAILABLE'));
   await press();
-  expect(jest.mocked(showAlert).mock.calls[0][0]).toBe(t('reports.export.failedTitle'));
+  expect(showAlert).toHaveBeenCalledWith(t('reports.titles.accountantPack'), t('reports.accountantPack.packUnavailable'));
+  expect(jest.mocked(showAlert).mock.calls[0][1]).not.toMatch(/PDF/i);
   expectDays(OCT_1, OCT_31);
 });
 
