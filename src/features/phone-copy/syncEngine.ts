@@ -21,7 +21,7 @@ import { getSessionCacheScope } from '@/utils/cacheManager';
 import { createLogger, loggableError } from '@/utils/logger';
 import { workTickWhenStarted } from '@/features/unsent/workClock';
 import { applyChanges, finishReload, stageRows, writeRows } from './applyBatch';
-import { compareChecksums } from './checksums';
+import { compareChecksums, type ChecksumResult } from './checksums';
 import { forgetCopyChanges, noteCopyChange, publishCopyChanges } from './copyChanges';
 import { copyKindOf, signedInRole, storedCopyKind } from './copyKind';
 import { CopyKeyUnreadableError, eraseCopyFiles, openCopy, replaceWithEmptyCopy, setBeforeErase } from './copyDb';
@@ -576,45 +576,82 @@ async function catchUp(run: Run): Promise<void> {
 
 // ---------- daily comparison (contract 6.7) ----------
 
+/** Times per entity kept in meta. A plain number is what an app before WH-738 wrote: one time for all of `entities`. */
+function entityTimes(raw: string | null, entities: readonly EntityName[]): Map<EntityName, number> {
+  const kept = parseJson<unknown>(raw);
+  if (typeof kept === 'number') return new Map(entities.map(entity => [entity, kept]));
+  const times = new Map<EntityName, number>();
+  if (typeof kept !== 'object' || kept === null) return times;
+  for (const [entity, time] of Object.entries(kept)) if (isEntityName(entity) && typeof time === 'number') times.set(entity, time);
+  return times;
+}
+
+/**
+ * Asks for one entity at a time. In meta: `checksum_at`, when each entity was last compared; `checksum_tried`, when the ones still open
+ * were last asked for; `checksum_partial_at`, the last try that left something open (no answer, not settled, or cut off).
+ * After such a try nothing is asked for an hour (WH-738), also after a restart: it is written before the call leaves. What got no
+ * answer goes last the next time, so one entity that always fails does not keep the others from being compared.
+ */
 async function compareIfDue(run: Run): Promise<void> {
   if (run.reloadedAll) return;
   const now = Date.now();
-  const at = Number(await meta(run.db, 'checksum_at')) || null;
   const partial = Number(await meta(run.db, 'checksum_partial_at')) || null;
-  const due = partial !== null
-    ? now - partial >= HOUR_MS || partial > now
-    : at === null || now - at > DAY_MS || at > now;
-  if (!due) return;
+  if (partial !== null && partial <= now && now - partial < HOUR_MS) return;
+  const entities = entityList(await meta(run.db, 'entities'));
+  const comparedAt = entityTimes(await meta(run.db, 'checksum_at'), entities);
+  const triedAt = entityTimes(await meta(run.db, 'checksum_tried'), entities);
+  const due = entities
+    .filter(entity => {
+      const at = comparedAt.get(entity);
+      return at === undefined || now - at > DAY_MS || at > now;
+    })
+    .sort((a, b) => (triedAt.get(a) ?? 0) - (triedAt.get(b) ?? 0));
+  if (!due.length) return;
   const position = await meta(run.db, 'position');
   const copy = await meta(run.db, 'copy');
   if (!position || !copy) return;
   publish({ running: 'checksums' });
-  let answer;
-  try {
-    answer = await getSyncChecksums(position, copy, run.stop);
-  } catch (error) {
-    if (error instanceof SyncFailedError || error instanceof SyncRefusedError) {
-      logger.info('The daily comparison got no answer; it is tried after the next full sync');
-      return;
+  const save = (openSince: number | null) =>
+    write(run, async tx => {
+      await setMeta(tx, 'checksum_at', JSON.stringify(Object.fromEntries(comparedAt)));
+      await setMeta(tx, 'checksum_tried', JSON.stringify(Object.fromEntries(triedAt)));
+      if (openSince === null) await deleteMeta(tx, 'checksum_partial_at');
+      else await setMeta(tx, 'checksum_partial_at', String(openSince));
+    });
+  const compared = (entity: EntityName) => {
+    comparedAt.set(entity, now);
+    triedAt.delete(entity);
+  };
+  const mismatched: ChecksumResult['mismatched'] = [];
+  let open = false;
+  for (const entity of due) {
+    triedAt.set(entity, Date.now());
+    await save(Date.now());
+    let answer;
+    try {
+      answer = await getSyncChecksums(position, copy, entity, run.stop);
+    } catch (error) {
+      if (!(error instanceof SyncFailedError) && !(error instanceof SyncRefusedError)) throw error;
+      logger.info(`The daily comparison of ${entity} got no answer; what is left is tried in an hour`);
+      open = true;
+      break;
     }
-    throw error;
+    if (answer.reloadAll) throw new ReloadAllError(answer.reloadAll);
+    const result = await compareChecksums(run.db, answer.entities.filter(entry => entry.e === entity));
+    // A difference counts as compared only when its reload is ordered, below: a run cut off before that finds it again.
+    if (result.unsettled) open = true;
+    else if (result.mismatched.length) mismatched.push(...result.mismatched);
+    else compared(entity);
   }
-  if (answer.reloadAll) throw new ReloadAllError(answer.reloadAll);
-  const result = await compareChecksums(run.db, answer.entities);
-  for (const m of result.mismatched) {
+  for (const m of mismatched) {
     logger.warn(`Checksum mismatch on ${m.entity}: phone ${m.phoneCount}, server ${m.serverCount}; reloading it`);
     captureMessage(`sync_checksum_mismatch ${m.entity} phone=${m.phoneCount} server=${m.serverCount}`, 'warning');
+    compared(m.entity);
   }
-  await write(run, async tx => {
-    if (result.unsettled) await setMeta(tx, 'checksum_partial_at', String(now));
-    else {
-      await setMeta(tx, 'checksum_at', String(now));
-      await deleteMeta(tx, 'checksum_partial_at');
-    }
-  });
-  if (result.mismatched.length) {
+  await save(open ? Date.now() : null);
+  if (mismatched.length) {
     // Staged like any reload, then the catch-up of this run brings what changed meanwhile and applies both together (WH-409).
-    await beginReload(run, result.mismatched.map(m => m.entity), position);
+    await beginReload(run, mismatched.map(m => m.entity), position);
     await catchUp(run);
   }
 }

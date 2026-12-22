@@ -8,6 +8,8 @@
 
 - **A refused edit no longer takes an earlier unsent edit with it (WH-714).** A GRN edited with no connection and edited again before the first change was sent: when the server refused the second Save, both changes and their photos were gone. Now only the refused change is taken back. The first one waits as before and is sent, and the form stays open with the refused change and its photos.
 
+- **The phone's daily comparison with the server no longer repeats without end (WH-738).** A comparison that got no answer was tried again after every sync, about once a minute, and kept the server busy. Now the phone asks for one kind of data at a time and writes the try down before it asks; after a try that failed it waits an hour, also when the app was closed in between, and asks only for what is still open. A comparison that works keeps its rhythm of once a day.
+
 - **A change saved while an earlier one starts to be sent is not lost (WH-725).** The app joined the newer change to the waiting one, sent the text it had read before that, and said "Saved". Now the joined text is sent, or the newer change waits as its own item. The same for undoing and deleting a waiting change at that moment. A quick change of rack or mark that is refused at once is always told in its sheet.
 
 - **Photos added to a GRN with no connection reach the server (WH-719).** "Edit" on a GRN with only a photo added or taken off was sent as an edit with nothing in it, which the server refuses, and a second such edit deleted the first one's photo and never kept its own. Now only the photos are kept and sent, in the order they were saved, before a later edit of the same GRN. Undoing a waiting edit keeps its photos, and what an earlier version left waiting is sent too.
