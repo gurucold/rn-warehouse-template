@@ -7,7 +7,6 @@ import { SCAN_REASONS } from '../types';
 const emptyValue = () => ({ value: null, read: null, marks: [] });
 const emptyName = () => ({ value: null, name: null, read: null, marks: [], choices: [] });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const validReading = (): Record<string, any> => ({
   grnNumber: { value: 'Z0101', read: null, marks: [] },
   date: { value: '2026-12-22', read: null, marks: [] },
