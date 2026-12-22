@@ -19,7 +19,8 @@ export interface OfflineEditInput {
 }
 
 export interface OfflineEdit {
-  body: GrnEditBody;
+  /** The field changes; null when only photos were added or removed, for which the server takes no edit (WH-719). */
+  body: GrnEditBody | null;
   photos: GrnEditPhoto[];
   meta: Pick<GrnEditMeta, 'grnNumber' | 'customer' | 'removePhotoIds'>;
 }
@@ -43,9 +44,8 @@ export function offlineEditOf(input: OfflineEditInput): OfflineEdit | null {
   }
   const removePhotoIds = input.removedImages.filter(image => !isTemporaryGRNImageId(image.id)).map(image => image.id);
   if (body === null && photos.length === 0 && removePhotoIds.length === 0) return null;
-  // Photos only: a body with nothing in it is not sent, so the edit is the smallest one the server takes.
   return {
-    body: body ?? { v: 1, grnId: input.grnId, loadedAt: input.loadedAt, recordedAt: input.recordedAt },
+    body,
     photos,
     meta: { grnNumber: header.gr_no, ...(header.customer_name ? { customer: header.customer_name } : {}), ...(removePhotoIds.length > 0 ? { removePhotoIds } : {}) },
   };

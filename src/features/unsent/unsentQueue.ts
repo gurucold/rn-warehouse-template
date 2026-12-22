@@ -8,7 +8,7 @@ import { businessDate } from '@/features/phone-copy/pgCompat';
 import { getSessionCacheScope } from '@/utils/cacheManager';
 import { holdingOn } from '@/features/holding/handOver';
 import { getUnsentDb, type UnsentDb } from './unsentDb';
-import { allItems, announceUnsentChange, deleteItems, giveBackForm, insertItem, insertItems, itemById, itemsOfScope, photosOf, removePhotoFile, replaceItemWithPhotos, UNSENT_STATES, type ItemRow, type ItemState } from './unsentRows';
+import { allItems, announceUnsentChange, deleteItems, giveBackForm, insertItems, itemById, itemsOfScope, photosOf, removePhotoFile, replaceItemWithPhotos, UNSENT_STATES, type ItemRow, type ItemState } from './unsentRows';
 import { currentPersonName } from './unsentRole';
 import type { EditFormState } from './keptForm';
 import { fileOfStored } from './storedPath';
@@ -19,6 +19,8 @@ export interface TargetRef {
   grnId?: string;
   lotIds?: string[];
   number?: string;
+  /** A photos item that is a Save of its own, with no edit it belongs to: a later edit of the GRN is sent after it (WH-719). */
+  photosOnly?: true;
 }
 
 export interface EnqueueInput {
@@ -36,6 +38,8 @@ export interface EnqueueOptions {
   id?: string;
   /** False: the caller asks the engine to send (`sendNow`), once everything of its save is stored. */
   send?: boolean;
+  /** More work in the same transaction; when it throws nothing is stored and the photo files are where they were. */
+  alsoInTx?: (tx: UnsentDb) => Promise<void>;
 }
 
 export interface UnsentRowView {
@@ -84,7 +88,7 @@ export async function enqueue(input: EnqueueInput, options: EnqueueOptions = {})
   const db = await getUnsentDb();
   const id = options.id ?? Crypto.randomUUID();
   const requestKey = `warehouse-${input.kind}-${Crypto.randomUUID()}`;
-  await insertItem(db, {
+  const item = {
     id,
     scope,
     recorderName: currentPersonName(),
@@ -98,7 +102,8 @@ export async function enqueue(input: EnqueueInput, options: EnqueueOptions = {})
     recordedAt: Date.now(),
     recordedTick: workNow(),
     photos: (input.photos ?? []).map(photo => ({ ...photo, clientPhotoId: Crypto.randomUUID() })),
-  });
+  };
+  await insertItems(db, [item], undefined, options.alsoInTx);
   // The clock is written with every save: a kill right after must not lose the time before it.
   await persistWorkClock(db).catch(() => undefined);
   // Sent at once while reachable (contract section 4); a pass that finds nothing to do ends at once.
@@ -212,24 +217,57 @@ export async function reviveItem(id: string, body: unknown, what: string, photoI
       'UPDATE items SET body = ?, what = ?, request_key = ?, state = ?, attempts = 0, first_sent_at = NULL, last_sent_at = NULL, last_error = NULL, result = NULL WHERE id = ?',
       [JSON.stringify(body), what, requestKey, 'saved', id]
     );
-    // The items that waited for it were refused only for that: they wait again (any depth, as the engine marked them).
-    let next = [id];
-    while (next.length > 0) {
-      const found: string[] = [];
-      for (const parent of next) {
-        const rows = await tx.all<{ id: string }>('SELECT id FROM items WHERE scope = ? AND depends_on = ? AND state = ? AND last_error = ?', [scope, parent, 'refused', DEPENDS_ON_REFUSED]);
-        for (const dependant of rows) {
-          await tx.run('UPDATE items SET state = ?, last_error = NULL WHERE id = ?', ['saved', dependant.id]);
-          found.push(dependant.id);
-        }
-      }
-      next = found;
-    }
+    await wakeFollowers(tx, scope, id);
     revived = true;
   });
   for (const uri of files) removePhotoFile(uri);
   if (revived) await announceUnsentChange();
   return revived;
+}
+
+/** The items that waited for `id` and were refused only for that wait again, to any depth, as the engine marked them. */
+async function wakeFollowers(tx: UnsentDb, scope: string, id: string): Promise<void> {
+  let next = [id];
+  while (next.length > 0) {
+    const found: string[] = [];
+    for (const parent of next) {
+      const rows = await tx.all<{ id: string }>('SELECT id FROM items WHERE scope = ? AND depends_on = ? AND state = ? AND last_error = ?', [scope, parent, 'refused', DEPENDS_ON_REFUSED]);
+      for (const dependant of rows) {
+        await tx.run('UPDATE items SET state = ?, last_error = NULL WHERE id = ?', ['saved', dependant.id]);
+        found.push(dependant.id);
+      }
+    }
+    next = found;
+  }
+}
+
+/**
+ * Takes out an edit that has nothing left to send and leaves everything that waits for it, above all its photos (WH-719): those
+ * items wait from now on for what the edit itself waited for. Only while the edit is as `row` was read; false, with nothing done,
+ * when it is not (its sending has begun, another change was joined to it, it is gone or the server holds it).
+ */
+export async function takeOutEdit(row: ItemRow): Promise<boolean> {
+  const db = await getUnsentDb();
+  let out = false;
+  await db.transaction(async tx => {
+    out = await takeOutEditIn(tx, row);
+  });
+  if (out) await announceUnsentChange();
+  return out;
+}
+
+/** `takeOutEdit` as a step of the caller's transaction. */
+export async function takeOutEditIn(tx: UnsentDb, row: ItemRow): Promise<boolean> {
+  const gone = await tx.run('DELETE FROM items WHERE id = ? AND scope = ? AND state = ? AND attempts = ? AND body = ? AND held_id IS NULL', [row.id, row.scope, row.state, row.attempts, row.body]);
+  if (gone.changes === 0) return false;
+  await wakeFollowers(tx, row.scope, row.id);
+  const photos = await tx.all<{ id: string; target_ref: string | null }>("SELECT id, target_ref FROM items WHERE scope = ? AND depends_on = ? AND kind = 'photos'", [row.scope, row.id]);
+  for (const item of photos) {
+    const target: TargetRef = { ...(JSON.parse(item.target_ref ?? '{}') as TargetRef), photosOnly: true };
+    await tx.run('UPDATE items SET target_ref = ? WHERE id = ?', [JSON.stringify(target), item.id]);
+  }
+  await tx.run('UPDATE items SET depends_on = ? WHERE scope = ? AND depends_on = ?', [row.depends_on, row.scope, row.id]);
+  return true;
 }
 
 function targetNumberOf(raw: string | null): string | null {

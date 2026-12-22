@@ -54,6 +54,11 @@ export interface SendKind {
    * have done with the refusal, had the app not been closed meanwhile (WH-714). True when the item waits to be sent again.
    */
   settleRefused?(row: ItemRow): Promise<boolean>;
+  /**
+   * Takes out an item that has nothing to send, so that it is neither sent nor handed over and what waits for it goes on (WH-719:
+   * an edit with photos only, saved by an earlier version of the app). True when it was taken out.
+   */
+  dropEmpty?(row: ItemRow): Promise<boolean>;
   /** `record` kinds go strictly in order, one at a time; `photo` kinds go after their record and never hold it. */
   lane: 'record' | 'photo';
 }

@@ -4,9 +4,10 @@
  * Own items only (the scope of the signed-in person), oldest first. The record lane sends one record at a time, strictly in
  * the order saved, and stops at one whose answer is in doubt; an item that waits for another is skipped and does not hold
  * the ones after it. The photo lane sends the waiting photos of records that are sent, up to four at a time, and never holds
- * the record lane. Each item keeps one request ID and one body for ever (`attempts > 0` freezes it), so every resend is the
- * same request. An answer that never came is asked about with `checkSubmission`; nothing else of that lane is sent
- * meanwhile. Offline, a customer account and another person's session send nothing.
+ * the record lane; only a later edit of the same GRN waits for photos that were saved on their own before it (WH-719). Each item
+ * keeps one request ID and one body for ever (`attempts > 0` freezes it), so every resend is the same request. An answer that never
+ * came is asked about with `checkSubmission`; nothing else of that lane is sent meanwhile. Offline, a customer account and another
+ * person's session send nothing.
  */
 import { File } from 'expo-file-system';
 import { isCopyOffline, subscribeCopyOffline, subscribeSyncRunEnd, syncNow } from '@/features/phone-copy/syncEngine';
@@ -122,6 +123,8 @@ interface Pass {
   transient: boolean;
   stop: boolean;
   tasks: Set<Promise<void>>;
+  /** A photo item ended since the record lane last looked: an edit that waited for it may go now (WH-719). */
+  photosEnded: boolean;
   /** Look again after this many ms: a form is still waiting for the answer of a record (WH-304). */
   deferMs: number | null;
 }
@@ -172,19 +175,23 @@ async function settleClashDrafts(pass: Pass): Promise<void> {
 }
 
 /**
- * Lets the kind of each refused item settle what the item's form left undone (WH-714), before the item can be handed over. An
- * item a form still waits for is left to that form; a failure of the phone's store holds the item, so it is not handed over.
+ * Lets the kind of each item settle what was left undone, before the item can be sent or handed over: takes out one with nothing
+ * to send (WH-719), and settles a refused one whose form was never told (WH-714). An item a form still waits for is left to that
+ * form; a failure of the phone's store holds the item, so it is neither sent nor handed over.
  */
-async function settleLeftRefusals(pass: Pass): Promise<void> {
+async function settleLeftItems(pass: Pass): Promise<void> {
   for (const row of await itemsOfScope(pass.scope)) {
     if (pass.signal.aborted) return;
-    const kind = row.state === 'refused' && (row.held_id ?? null) === null ? getSendKind(row.kind) : undefined;
+    const refused = row.state === 'refused';
+    const kind = (refused || row.state === 'saved') && (row.held_id ?? null) === null ? getSendKind(row.kind) : undefined;
+    const settles = kind?.dropEmpty !== undefined || (refused && kind?.settleRefused !== undefined);
     // The hand-over defers the pass for a form that still waits.
-    if (!kind?.settleRefused || saveWaitLeft(row.id) > 0 || waits(pass, row.id)) continue;
+    if (!settles || saveWaitLeft(row.id) > 0 || waits(pass, row.id)) continue;
     try {
-      if (await kind.settleRefused(row)) deferPass(pass, 0);
+      const again = (await kind?.dropEmpty?.(row)) === true || (refused && (await kind?.settleRefused?.(row)) === true);
+      if (again) deferPass(pass, 0);
     } catch (error) {
-      logger.warn('A refused item could not be settled', loggableError(error));
+      logger.warn('An item could not be settled', loggableError(error));
       holdItem(row.id, pass.signal);
     }
   }
@@ -193,7 +200,7 @@ async function settleLeftRefusals(pass: Pass): Promise<void> {
 /** Hands the refused items to the server's holding list (WH-304); a feature that is off hands over nothing. */
 async function handOver(pass: Pass): Promise<void> {
   if (pass.stop) return;
-  await settleLeftRefusals(pass);
+  await settleLeftItems(pass);
   const handed = await handOverRefused(pass.scope, pass.signal, {
     quietWrite: true,
     onWrite: writeNoteFor(pass.signal),
@@ -332,6 +339,21 @@ export function followsClashGrn(row: ItemRow, rows: readonly ItemRow[]): boolean
   });
 }
 
+/**
+ * Whether an item not tried yet goes after photos that were saved on their own before it for the same GRN (WH-719): a later edit,
+ * and photos taken off later (the server keeps a GRN's last photo). Photos of an edit hold nothing back, and neither do photos that
+ * were refused or whose kind is not loaded.
+ */
+function waitsForPhotos(row: ItemRow, rows: readonly ItemRow[]): boolean {
+  if (row.state !== 'saved') return false;
+  if (row.kind !== 'grnEdit' && !(row.kind === 'photos' && takesPhotosOff(row))) return false;
+  const grnId = targetGrnOf(row);
+  if (grnId === null || !getSendKind('photos')) return false;
+  return rows.some(
+    other => other.seq < row.seq && other.kind === 'photos' && (other.state === 'saved' || other.state === 'sending') && isPhotosOnly(other) && targetGrnOf(other) === grnId
+  );
+}
+
 /** A new GRN refused for its number with the server's `draft: true` (WH-693): it becomes a clash draft, never a held item. */
 export function isClashRow(row: ItemRow): boolean {
   return row.kind === 'newGrn' && row.state === 'refused' && (row.held_id ?? null) === null && isClashDraftAnswer(keptAnswerOf(row));
@@ -345,6 +367,26 @@ function targetGrnOf(row: ItemRow): string | null {
     return isFields(target) && typeof target.grnId === 'string' && target.grnId !== '' ? target.grnId : null;
   } catch {
     return null;
+  }
+}
+
+/** Whether a photos item is a Save of its own, with no edit it belongs to (its target says so). */
+function isPhotosOnly(row: ItemRow): boolean {
+  try {
+    const target = parse(row.target_ref);
+    return isFields(target) && target.photosOnly === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a photos item takes photos off its GRN. */
+function takesPhotosOff(row: ItemRow): boolean {
+  try {
+    const body = parse(row.body);
+    return isFields(body) && Array.isArray(body.remove) && body.remove.length > 0;
+  } catch {
+    return false;
   }
 }
 
@@ -631,7 +673,7 @@ async function pumpPhotos(pass: Pass): Promise<void> {
       await refuseWithParent(row.id, DEPENDS_ON_REFUSED);
       continue;
     }
-    if (verdict === 'wait') continue;
+    if (verdict === 'wait' || waitsForPhotos(row, rows)) continue;
     // A held item gets no task: a task that ends at once would start the next look at once (WH-420).
     if (waits(pass, row.id)) continue;
     const task = handle(row, pass, byId)
@@ -643,6 +685,7 @@ async function pumpPhotos(pass: Pass): Promise<void> {
       })
       .finally(() => {
         pass.tasks.delete(task);
+        pass.photosEnded = true;
         // A transient answer waits for the next trigger; trying again here would loop.
         if (!pass.transient) void pumpPhotos(pass);
       });
@@ -654,6 +697,8 @@ async function pumpPhotos(pass: Pass): Promise<void> {
 async function nextRecord(pass: Pass): Promise<{ row: ItemRow; byId: Map<string, ItemRow> } | null | 'again'> {
   const rows = await itemsOfScope(pass.scope);
   const byId = new Map(rows.map(row => [row.id, row]));
+  // The GRNs with an edit that waits for photos: what was saved for the GRN after that edit stays behind it.
+  const behindPhotos = new Set<string>();
   for (const row of rows) {
     if (row.state !== 'saved' && row.state !== 'sending') continue;
     const kind = getSendKind(row.kind);
@@ -671,6 +716,11 @@ async function nextRecord(pass: Pass): Promise<{ row: ItemRow; byId: Map<string,
       // A dependant goes with what it depended on (contract section 3).
       await refuseWithParent(row.id, DEPENDS_ON_REFUSED);
       return 'again';
+    }
+    const grnId = targetGrnOf(row);
+    if (grnId !== null && (behindPhotos.has(grnId) || (verdict === 'ready' && waitsForPhotos(row, rows)))) {
+      behindPhotos.add(grnId);
+      continue;
     }
     if (verdict === 'ready') return { row, byId };
   }
@@ -743,13 +793,16 @@ async function onePass(): Promise<boolean | 'session-changed'> {
     return false;
   }
   await sweepSentRows(businessDate(Date.now()));
-  const pass: Pass = { scope, signal: sessionAbort.signal, transient: false, stop: false, tasks: new Set(), deferMs: null };
+  const pass: Pass = { scope, signal: sessionAbort.signal, transient: false, stop: false, tasks: new Set(), photosEnded: false, deferMs: null };
   // Refused items go to the server's holding list at the start of a pass (a hand-over that failed is tried again) and at its end.
   await handOver(pass);
   await pumpPhotos(pass);
-  await recordLane(pass);
-  await pumpPhotos(pass);
-  while (pass.tasks.size > 0) await Promise.all([...pass.tasks]);
+  do {
+    pass.photosEnded = false;
+    await recordLane(pass);
+    await pumpPhotos(pass);
+    while (pass.tasks.size > 0) await Promise.all([...pass.tasks]);
+  } while (pass.photosEnded && !pass.transient && !pass.stop);
   await settleClashDrafts(pass);
   if (!pass.transient && !pass.stop) await handOver(pass);
   const sameSession = engine.abort === sessionAbort && !sessionAbort.signal.aborted;

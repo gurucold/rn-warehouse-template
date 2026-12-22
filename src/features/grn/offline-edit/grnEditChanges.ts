@@ -185,10 +185,11 @@ export function diffGrnEdit(baseline: GrnEditForm, form: GrnEditForm, meta: GrnE
     .filter(line => !seen.has(line.grn_trl_id))
     .map((line): LineRemoved => ({ lotId: line.grn_trl_id, item_name: line.item_name, qty: Number(line.qty) }));
   if (linesRemoved.length > 0) body.linesRemoved = linesRemoved;
-  return isEmpty(body) ? null : body;
+  return isEmptyGrnEdit(body) ? null : body;
 }
 
-const isEmpty = (body: GrnEditBody): boolean =>
+/** Whether a body changes nothing: the server refuses such an edit ("There is nothing to change"). */
+export const isEmptyGrnEdit = (body: GrnEditBody): boolean =>
   !body.header && !body.lots && !(body.linesAdded?.length) && !(body.linesRemoved?.length);
 
 /** Per field the earlier `from` and the later `to`. */
@@ -257,7 +258,7 @@ export function mergeGrnEdit(earlier: GrnEditBody, later: GrnEditBody): GrnEditB
   added.push(...(later.linesAdded ?? []));
   if (added.length > 0) out.linesAdded = added;
   if (removed.length > 0) out.linesRemoved = removed;
-  return isEmpty(out) ? null : out;
+  return isEmptyGrnEdit(out) ? null : out;
 }
 
 /** The locale keys of what the body changes, in the form's order, then the lines added, then the lines removed. */

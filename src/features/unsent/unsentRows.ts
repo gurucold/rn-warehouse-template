@@ -109,14 +109,6 @@ export const announceUnsentChange = changes.emit;
 
 const SEQ_KEY = 'seq_counter';
 
-/**
- * Saves an item, its photo rows and its photo files as one step. A file is moved into the folder before the commit and moved
- * back when anything fails, so a failed save leaves no row and no moved file.
- */
-export async function insertItem(db: UnsentDb, item: NewItem): Promise<void> {
-  await insertItems(db, [item]);
-}
-
 /** Moves files back after a failed step; a file that cannot be moved back is logged, never thrown. */
 async function moveBack(moved: readonly { from: string; to: string }[]): Promise<void> {
   for (const entry of moved) {
@@ -129,7 +121,8 @@ async function moveBack(moved: readonly { from: string; to: string }[]): Promise
 }
 
 /**
- * Saves several items, their photo rows and photo files as one step (WH-161). `form` names the unfinished form the items came
+ * Saves items, their photo rows and photo files as one step (WH-161). A file is moved into the folder before the commit and moved
+ * back when anything fails, so a failed save leaves no row and no moved file. `form` names the unfinished form the items came
  * from: its row is removed in the same step and kept as JSON on the first item (`form_row`, phone only), so `returnToForm` can
  * give it back; the form's own photo files that were not taken over are removed after the commit. A form that is never kept as the
  * unfinished one comes with its `state` (WH-717): that is kept on the item, and the unfinished form, another GRN, stays as it is.

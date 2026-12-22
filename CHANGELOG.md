@@ -8,6 +8,8 @@
 
 - **A refused edit no longer takes an earlier unsent edit with it (WH-714).** A GRN edited with no connection and edited again before the first change was sent: when the server refused the second Save, both changes and their photos were gone. Now only the refused change is taken back. The first one waits as before and is sent, and the form stays open with the refused change and its photos.
 
+- **Photos added to a GRN with no connection reach the server (WH-719).** "Edit" on a GRN with only a photo added or taken off was sent as an edit with nothing in it, which the server refuses, and a second such edit deleted the first one's photo and never kept its own. Now only the photos are kept and sent, in the order they were saved, before a later edit of the same GRN. Undoing a waiting edit keeps its photos, and what an earlier version left waiting is sent too.
+
 - **Leaving an edit of an unsent GRN keeps its photos (WH-716).** "Edit" on a GRN that is not sent yet, then "Discard", deleted the photo files of the GRN itself, and a photo taken off in the form was gone before the edit was saved. A photo that belongs to unsent work is now never deleted by an unfinished form.
 
 - **Rates set on a GRN that waits on the phone stay with it (WH-711).** "Edit" on a GRN that is not sent yet, and "Accept with changes" on a held one, open with the rates set at the first save and send them, unless they are changed or removed there. Before, saving the edit dropped them and the GRN was charged at the usual rate. No new text.
