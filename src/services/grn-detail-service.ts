@@ -498,6 +498,10 @@ interface GRNLotDispatches {
   summary: ItemDispatchDetailSummary;
 }
 
+/** False for an entry of `items` that is null or holds no dispatches: its lot failed on the server. */
+const isGRNLotDispatches = (entry: GRNLotDispatches | null | undefined): entry is GRNLotDispatches =>
+  typeof entry?.grn_item_id === 'string' && Array.isArray(entry.dispatches);
+
 /**
  * The dispatches of the lots `lotIds` of a GRN: one result for each lot, in their order, as getGRNItemDispatches gives it.
  * All of them come with one question (get_grn_dispatches, backend migration 320, WH-766); an older server is asked for each lot.
@@ -507,7 +511,7 @@ export const getGRNDispatches = async (grnId: string, lotIds: readonly string[])
   if (!grnId || lotIds.length === 0 || rpcSupport('grnDispatches') === false) return lotByLot();
 
   const generation = getSessionGeneration();
-  const result = await executeRPC<{ items?: GRNLotDispatches[] | null }>(
+  const result = await executeRPC<{ items?: (GRNLotDispatches | null)[] | null }>(
     getAuthenticatedClient,
     'get_grn_dispatches',
     { p_grn_id: grnId },
@@ -538,10 +542,10 @@ export const getGRNDispatches = async (grnId: string, lotIds: readonly string[])
     });
   }
 
-  const byLot = new Map(items.map(item => [item.grn_item_id, item]));
+  const byLot = new Map(items.filter(isGRNLotDispatches).map(item => [item.grn_item_id, item]));
   return lotIds.map((lotId): GRNItemDispatchesResponse => {
     const lot = byLot.get(lotId);
-    // A lot the server no longer has: what get_grn_item_dispatches answers for it.
+    // A lot the server no longer has, or could not read: what get_grn_item_dispatches answers for it. The others keep theirs.
     if (!lot) {
       return {
         success: false,
