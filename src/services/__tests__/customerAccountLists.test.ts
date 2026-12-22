@@ -7,6 +7,7 @@ import { CUSTOMER_DISPATCH_MAX, CUSTOMER_DISPATCH_PARALLEL } from '../dispatch-s
 import { advanceSessionGeneration } from '@/config/sessionLifecycle';
 import { resetRpcSupport } from '@/config/facilityRpcSupport';
 import { saveOperatorServer } from '@/config/operatorServer';
+import { setLanguage, t } from '@/i18n';
 
 jest.mock('@/config/supabaseConfig', () => ({
   getAuthenticatedClient: jest.fn(),
@@ -45,6 +46,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   clearCustomerHistoryCache();
   resetRpcSupport();
+});
+
+afterEach(() => {
+  setLanguage('en');
 });
 
 describe('dispatch list for a customer account (older server fallback)', () => {
@@ -712,7 +717,13 @@ describe('WH-766: customer lists and GRN dispatches', () => {
     const results = await getGRNDispatches('grn-1', ['lot-1', 'lot-missing']);
     expect(results).toHaveLength(2);
     expect(results[0]).toMatchObject({ success: true, data: { dispatches: [{ id: 'disp-1', disp_no: 'DD0001' }] } });
-    expect(results[1]).toMatchObject({ success: false, error: 'GRN item not found or access denied' });
+    expect(results[1]).toMatchObject({ success: false, error: 'NOT_FOUND', message: t('errors.parsed.itemNotFound') });
+    expect(results[1].message).toBe('The requested item was not found.');
+
+    setLanguage('gu');
+    const guResults = await getGRNDispatches('grn-1', ['lot-1', 'lot-missing']);
+    expect(guResults[1]).toMatchObject({ success: false, error: 'NOT_FOUND', message: t('errors.parsed.itemNotFound') });
+    expect(guResults[1].message).toBe('તમે માગેલી માહિતી મળી નથી.');
   });
 
   it('WH-766 r1: keeps valid lots when get_grn_dispatches returns a null or malformed entry', async () => {
@@ -747,8 +758,8 @@ describe('WH-766: customer lists and GRN dispatches', () => {
     const results = await getGRNDispatches('grn-1', ['lot-1', 'lot-null', 'lot-malformed', 'lot-3']);
     expect(results).toHaveLength(4);
     expect(results[0]).toMatchObject({ success: true, data: { dispatches: [{ id: 'disp-1', disp_no: 'DD0001' }] } });
-    expect(results[1]).toMatchObject({ success: false, error: 'GRN item not found or access denied' });
-    expect(results[2]).toMatchObject({ success: false, error: 'GRN item not found or access denied' });
+    expect(results[1]).toMatchObject({ success: false, error: 'NOT_FOUND', message: t('errors.parsed.itemNotFound') });
+    expect(results[2]).toMatchObject({ success: false, error: 'NOT_FOUND', message: t('errors.parsed.itemNotFound') });
     expect(results[3]).toMatchObject({ success: true, data: { dispatches: [{ id: 'disp-3', disp_no: 'DD0003' }] } });
   });
 });

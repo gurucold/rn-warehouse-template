@@ -29,10 +29,15 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('react-native-paper', () => ({ Portal: ({ children }: { children?: React.ReactNode }) => children, Snackbar: () => null }));
 jest.mock('@/store/hooks', () => {
-  const stateOf = () => ({
-    auth: { user: { id: 'u' }, session: {}, userProfile: { role: mockCustomerAccount ? 'customer' : 'admin' } },
+  const STAFF_STATE = {
+    auth: { user: { id: 'u' }, session: {}, userProfile: { role: 'admin' } },
     theme: { preference: 'light', brand: 'orange' },
-  });
+  };
+  const CUSTOMER_STATE = {
+    auth: { user: { id: 'u' }, session: {}, userProfile: { role: 'customer' } },
+    theme: { preference: 'light', brand: 'orange' },
+  };
+  const stateOf = () => (mockCustomerAccount ? CUSTOMER_STATE : STAFF_STATE);
   return {
     useAppDispatch: () => jest.fn(),
     useAppSelector: (selector: (s: unknown) => unknown) => selector(stateOf()),
