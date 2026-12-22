@@ -6,6 +6,8 @@
 
 - **A refused edit no longer takes an earlier unsent edit with it (WH-714).** A GRN edited with no connection and edited again before the first change was sent: when the server refused the second Save, both changes and their photos were gone. Now only the refused change is taken back. The first one waits as before and is sent, and the form stays open with the refused change and its photos.
 
+- **Leaving an edit of an unsent GRN keeps its photos (WH-716).** "Edit" on a GRN that is not sent yet, then "Discard", deleted the photo files of the GRN itself, and a photo taken off in the form was gone before the edit was saved. A photo that belongs to unsent work is now never deleted by an unfinished form.
+
 - **Rates set on a GRN that waits on the phone stay with it (WH-711).** "Edit" on a GRN that is not sent yet, and "Accept with changes" on a held one, open with the rates set at the first save and send them, unless they are changed or removed there. Before, saving the edit dropped them and the GRN was charged at the usual rate. No new text.
 
 - **GRN list smart search (WH-652, needs backend migration 283 `smart_search`).** The GRN search reads "GRN no., customer or item"; a typed date is ordinary text (dates only through the Date filter). When the exact search finds nothing, the server looks for close customer and item names: one clear match shows its GRNs under "No match for \"...\". Showing ...", several are offered under "Similar names" to tap into the Customer or Item filter. While typing, up to five customers and items show in a dropdown under the field; a tap puts one in its filter. Online only; an older server shows today's search without dates. The search text is no longer written to the log. Gujarati is a draft.

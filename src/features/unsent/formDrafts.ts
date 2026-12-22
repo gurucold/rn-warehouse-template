@@ -10,7 +10,7 @@ import { isAppOwnedFileUri } from '@/utils/localPhotoFiles';
 import { createLogger, loggableError } from '@/utils/logger';
 import { getUnsentDb, unsentPhotoDirectory, type UnsentDb } from './unsentDb';
 import { formTextFromStored, formTextToStored, fromStored, ownFilesInText, toStoredOrNull } from './storedPath';
-import { announceUnsentChange, removePhotoFile, withFormFileGuard } from './unsentRows';
+import { announceUnsentChange, filesOfNobody, removePhotoFile, withFormFileGuard } from './unsentRows';
 
 const logger = createLogger('[unsent-forms]');
 
@@ -102,7 +102,7 @@ async function keepPhotoFiles(text: string): Promise<{ text: string; files: stri
 
 /**
  * Saves the form (one per kind, and per GRN for an edit). Never throws; false when nothing could be saved. Photo files the
- * form no longer names are removed.
+ * form no longer names are removed, unless something else names them (WH-716).
  */
 export function saveFormDraft(input: SaveFormDraftInput): Promise<boolean> {
   // The copies and the row are written under the guard the start-up sweep takes, so the sweep never sees the files without the row (WH-390).
@@ -134,8 +134,8 @@ async function saveFormDraftGuarded(input: SaveFormDraftInput): Promise<boolean>
     await db.transaction(async tx => {
       const [old] = await tx.all<{ id: string; photos: string | null }>('SELECT id, photos FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [scope, input.kind, grnId]);
       if (old) {
-        dropped = filesOfColumn(old.photos).filter(file => !kept.files.includes(file));
         await tx.run('UPDATE forms SET state = ?, photos = ?, customer = ?, updated_at = ? WHERE id = ?', [kept.text, kept.stored, input.customer ?? null, now, old.id]);
+        dropped = await filesOfNobody(tx, filesOfColumn(old.photos).filter(file => !kept.files.includes(file)));
       } else {
         await tx.run('INSERT INTO forms (id, scope, kind, grn_id, state, photos, customer, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
           Crypto.randomUUID(),
@@ -196,19 +196,24 @@ async function listFilesTheStateNames(db: UnsentDb, row: { id: string; state: st
 
 /**
  * Ends one unfinished form: the person's Discard, "Start new" after its confirm, the row's Delete, or a saved form. Never
- * throws; false when it failed (logged here), for a caller that tells the person.
+ * throws; false when it failed (logged here), for a caller that tells the person. Its photo files go with it, but never one that
+ * belongs to an item (WH-716).
  */
-export async function endFormDraft(kind: FormKind, grnId?: string | null): Promise<boolean> {
+export function endFormDraft(kind: FormKind, grnId?: string | null): Promise<boolean> {
   epoch += 1;
+  return withFormFileGuard(() => endFormDraftGuarded(kind, grnId));
+}
+
+async function endFormDraftGuarded(kind: FormKind, grnId?: string | null): Promise<boolean> {
   try {
     const scope = await ownScope();
     if (!scope) return true;
     const db = await getUnsentDb();
-    const files: string[] = [];
+    let files: string[] = [];
     await db.transaction(async tx => {
       const rows = await tx.all<{ photos: string | null }>('SELECT photos FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [scope, kind, grnId ?? '']);
-      for (const row of rows) files.push(...filesOfColumn(row.photos));
       await tx.run('DELETE FROM forms WHERE scope = ? AND kind = ? AND grn_id = ?', [scope, kind, grnId ?? '']);
+      files = await filesOfNobody(tx, rows.flatMap(row => filesOfColumn(row.photos)));
     });
     for (const uri of files) removePhotoFile(uri);
     await announceUnsentChange();
@@ -265,19 +270,24 @@ export async function countOwnForms(): Promise<number> {
 }
 
 /**
- * Removes the signed-in person's unfinished forms and their photo files, in one step. Never throws. `scope` is the person's
- * scope read before an action that ends the session (Delete my account), when it can no longer be asked for.
+ * Removes the signed-in person's unfinished forms and their photo files, in one step; a file that belongs to an item stays
+ * (WH-716). Never throws. `scope` is the person's scope read before an action that ends the session (Delete my account), when it
+ * can no longer be asked for.
  */
-export async function deleteOwnForms(given?: string | null): Promise<void> {
+export function deleteOwnForms(given?: string | null): Promise<void> {
+  return withFormFileGuard(() => deleteOwnFormsGuarded(given));
+}
+
+async function deleteOwnFormsGuarded(given?: string | null): Promise<void> {
   try {
     const scope = given ?? (await getSessionCacheScope());
     if (!scope) return;
     const db = await getUnsentDb();
-    const files: string[] = [];
+    let files: string[] = [];
     await db.transaction(async tx => {
       const forms = await tx.all<{ photos: string | null }>('SELECT photos FROM forms WHERE scope = ?', [scope]);
-      for (const form of forms) files.push(...photoFilesOf(form.photos));
       await tx.run('DELETE FROM forms WHERE scope = ?', [scope]);
+      files = await filesOfNobody(tx, forms.flatMap(form => photoFilesOf(form.photos)));
     });
     for (const uri of files) removePhotoFile(uri);
     await announceUnsentChange();
