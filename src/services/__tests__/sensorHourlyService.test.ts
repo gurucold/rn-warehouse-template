@@ -84,6 +84,47 @@ describe('getSensorHourlyRows', () => {
     expect(rpc).not.toHaveBeenCalled();
     expect(result).toMatchObject({ success: false, code: 'INVALID_RANGE' });
   });
+
+  it('omits p_bucket when reading raw hourly rows (export path) and passes it when requested', async () => {
+    rpc.mockResolvedValueOnce(answer(hours('2025-06-01T00:00:00Z'))).mockResolvedValueOnce(answer(hours('2026-06-01T00:00:00Z')));
+    await getSensorHourlyRows('s1', { fromMs: NOW - 730 * DAY, toMs: NOW });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect('p_bucket' in rpc.mock.calls[0][1]).toBe(false);
+    expect('p_bucket' in rpc.mock.calls[1][1]).toBe(false);
+
+    rpc.mockClear();
+    rpc.mockResolvedValueOnce(answer(hours('2025-06-01T00:00:00Z')));
+    await getSensorHourlyRows('s1', { fromMs: NOW - 730 * DAY, toMs: NOW }, 'week');
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0][1].p_bucket).toBe('week');
+  });
+
+  it('falls back cleanly to 3-arg hourly calls when the 4-arg p_bucket RPC returns PGRST202', async () => {
+    rpc
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_sensor_hourly(p_device_id, p_from, p_to, p_bucket)' } })
+      .mockResolvedValueOnce(answer(hours('2025-06-01T00:00:00Z')))
+      .mockResolvedValueOnce(answer(hours('2026-06-01T00:00:00Z')));
+
+    const result = await getSensorHourlyRows('s1', { fromMs: NOW - 730 * DAY, toMs: NOW }, 'week');
+
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(rpc.mock.calls[0][1].p_bucket).toBe('week');
+    expect('p_bucket' in rpc.mock.calls[1][1]).toBe(false);
+    expect('p_bucket' in rpc.mock.calls[2][1]).toBe(false);
+    expect(rpcSupport('sensorHourly')).toBe(true);
+    expect(result.success).toBe(true);
+    expect(result.success && result.rows.map(r => r.hour)).toEqual(['2025-06-01T00:00:00Z', '2026-06-01T00:00:00Z']);
+  });
+
+  it('records sensorHourly as unsupported only when the 3-arg fallback also returns PGRST202', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+    const result = await getSensorHourlyRows('s1', { fromMs: NOW - 183 * DAY, toMs: NOW }, 'day');
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[0][1].p_bucket).toBe('day');
+    expect('p_bucket' in rpc.mock.calls[1][1]).toBe(false);
+    expect(result).toMatchObject({ success: false, unsupported: true });
+    expect(rpcSupport('sensorHourly')).toBe(false);
+  });
 });
 
 describe('getSensorHistoryLong', () => {
@@ -91,8 +132,57 @@ describe('getSensorHistoryLong', () => {
     rpc.mockResolvedValue(answer(hours('2026-10-01T01:00:00Z', '2026-10-01T02:00:00Z')));
     const result = await getSensorHistoryLong('s1', 183, NOW);
     expect(result.success).toBe(true);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0][1].p_bucket).toBe('day');
     expect(result.data).toMatchObject({ period_days: 183, aggregation_interval: '1 day', device_name: 'Chamber 1' });
     expect(result.data?.readings).toHaveLength(1);
+  });
+
+  it.each([
+    [183, 'day', '1 day'],
+    [365, 'week', '1 week'],
+    [730, 'week', '1 week'],
+  ] as const)('passes p_bucket for %i days as %s in a single call', async (days, bucket, interval) => {
+    rpc.mockResolvedValue(answer(hours('2026-10-01T00:00:00Z')));
+    const result = await getSensorHistoryLong('s1', days, NOW);
+    expect(result.success).toBe(true);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_device_id: 's1', p_bucket: bucket });
+    expect(result.data?.aggregation_interval).toBe(interval);
+  });
+
+  it('passes temperature_count and humidity_count from the server into weighted averages', async () => {
+    rpc.mockResolvedValue(
+      answer([
+        {
+          hour: '2026-10-01T00:00:00Z',
+          sample_count: 100,
+          temperature_count: 2,
+          temperature_min: 9,
+          temperature_max: 11,
+          temperature_avg: 10,
+          humidity_count: 8,
+          humidity_min: 55,
+          humidity_max: 65,
+          humidity_avg: 60,
+        },
+        {
+          hour: '2026-10-02T00:00:00Z',
+          sample_count: 10,
+          temperature_count: 8,
+          temperature_min: 18,
+          temperature_max: 22,
+          temperature_avg: 20,
+          humidity_count: 2,
+          humidity_min: 88,
+          humidity_max: 92,
+          humidity_avg: 90,
+        },
+      ])
+    );
+    const result = await getSensorHistoryLong('s1', 365, NOW);
+    expect(result.success).toBe(true);
+    expect(result.data?.summary).toMatchObject({ avg_temperature: 18, avg_humidity: 66, total_readings: 110 });
   });
 
   it('reads the year the older way on a backend without the hourly summary, but refuses 6 months and 2 years', async () => {

@@ -1,4 +1,5 @@
 import {
+  BUCKET_CHUNK_DAYS,
   HOURLY_CHUNK_DAYS,
   SENSOR_CSV_HEADER,
   bucketDaysFor,
@@ -10,6 +11,7 @@ import {
   mergeHourlyRows,
   rangeOfLastDays,
   selectablePeriods,
+  serverBucketFor,
   summariseHourlyRows,
   type HourlyRow,
 } from '../sensorHourly';
@@ -50,6 +52,12 @@ describe('chunkRange', () => {
   it('never asks for more than the server allows (400 days)', () => {
     expect(HOURLY_CHUNK_DAYS).toBeLessThanOrEqual(400);
   });
+
+  it('keeps two years in one call when bucketing server-side (at most 800 days)', () => {
+    const range = rangeOfLastDays(730, Date.UTC(2026, 10, 1));
+    expect(BUCKET_CHUNK_DAYS).toBeLessThanOrEqual(800);
+    expect(chunkRange(range, BUCKET_CHUNK_DAYS)).toHaveLength(1);
+  });
 });
 
 describe('mergeHourlyRows', () => {
@@ -83,8 +91,86 @@ describe('bucketing for the chart', () => {
     expect(bucketDaysFor(183)).toBe(1);
     expect(bucketDaysFor(365)).toBe(7);
     expect(bucketDaysFor(730)).toBe(7);
+    expect(serverBucketFor(7)).toBe('day');
+    expect(serverBucketFor(183)).toBe('day');
+    expect(serverBucketFor(184)).toBe('week');
+    expect(serverBucketFor(365)).toBe('week');
+    expect(serverBucketFor(730)).toBe('week');
     const weekly = bucketHourlyRows([row('2026-10-01T00:00:00Z'), row('2026-10-05T00:00:00Z'), row('2026-10-12T00:00:00Z')], 7);
     expect(weekly).toHaveLength(2);
+  });
+
+  it('weights averages by temperature_count and humidity_count when the server provides them', () => {
+    const points = bucketHourlyRows(
+      [
+        row('2026-10-01T01:00:00Z', {
+          sample_count: 100,
+          temperature_count: 2,
+          temperature_avg: 10,
+          temperature_min: 9,
+          temperature_max: 11,
+          humidity_count: 8,
+          humidity_avg: 60,
+          humidity_min: 55,
+          humidity_max: 65,
+        }),
+        row('2026-10-01T02:00:00Z', {
+          sample_count: 10,
+          temperature_count: 8,
+          temperature_avg: 20,
+          temperature_min: 18,
+          temperature_max: 22,
+          humidity_count: 2,
+          humidity_avg: 90,
+          humidity_min: 88,
+          humidity_max: 92,
+        }),
+      ],
+      1
+    );
+    expect(points).toEqual([
+      {
+        timestamp: '2026-10-01T00:00:00.000Z',
+        temperature: 18,
+        humidity: 66,
+        temperature_min: 9,
+        temperature_max: 22,
+        humidity_min: 55,
+        humidity_max: 92,
+      },
+    ]);
+  });
+
+  it('handles zero, null, and mixed temperature_count/humidity_count without NaN', () => {
+    const points = bucketHourlyRows(
+      [
+        row('2026-10-01T01:00:00Z', {
+          sample_count: 50,
+          temperature_count: 0,
+          temperature_avg: 99,
+          temperature_min: null,
+          temperature_max: null,
+          humidity_count: null,
+          humidity_avg: 80,
+        }),
+        row('2026-10-01T02:00:00Z', {
+          sample_count: 0,
+          temperature_count: 0,
+          temperature_avg: null,
+          temperature_min: null,
+          temperature_max: null,
+          humidity_count: 0,
+          humidity_avg: null,
+          humidity_min: null,
+          humidity_max: null,
+        }),
+      ],
+      1
+    );
+    expect(points[0].temperature).toBeNull();
+    expect(points[0].humidity).toBe(80);
+    expect(Number.isNaN(points[0].temperature)).toBe(false);
+    expect(Number.isNaN(points[0].humidity)).toBe(false);
   });
 
   it('skips a row whose hour cannot be read', () => {
@@ -99,6 +185,41 @@ describe('summary and history data', () => {
       row('2026-10-01T02:00:00Z', { sample_count: 30, temperature_avg: 4, temperature_min: 3, temperature_max: 8 }),
     ]);
     expect(summary).toMatchObject({ avg_temperature: 3.5, min_temperature: -1, max_temperature: 8, total_readings: 40, raw_reading_count: 40 });
+  });
+
+  it('weights summary averages by temperature_count and humidity_count while keeping total_readings from sample_count', () => {
+    const summary = summariseHourlyRows([
+      row('2026-10-01T01:00:00Z', {
+        sample_count: 100,
+        temperature_count: 2,
+        temperature_avg: 10,
+        humidity_count: 8,
+        humidity_avg: 60,
+      }),
+      row('2026-10-01T02:00:00Z', {
+        sample_count: 10,
+        temperature_count: 8,
+        temperature_avg: 20,
+        humidity_count: 2,
+        humidity_avg: 90,
+      }),
+    ]);
+    expect(summary).toMatchObject({ avg_temperature: 18, avg_humidity: 66, total_readings: 110, raw_reading_count: 110 });
+  });
+
+  it('returns null summary averages instead of NaN when temperature_count and humidity_count are zero', () => {
+    const summary = summariseHourlyRows([
+      row('2026-10-01T01:00:00Z', {
+        sample_count: 20,
+        temperature_count: 0,
+        temperature_avg: 5,
+        humidity_count: 0,
+        humidity_avg: 70,
+      }),
+    ]);
+    expect(summary.avg_temperature).toBeNull();
+    expect(summary.avg_humidity).toBeNull();
+    expect(summary.total_readings).toBe(20);
   });
 
   it('answers the history screen in its own shape', () => {
