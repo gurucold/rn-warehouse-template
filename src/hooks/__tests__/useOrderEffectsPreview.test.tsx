@@ -203,4 +203,117 @@ describe('useOrderEffectsPreview', () => {
     });
     expect(screen.getByTestId('effects-summary')).toHaveTextContent('Fresh');
   });
+
+  it('ignores an earlier in-flight response arriving during the 500 ms debounce window after key changes and applies the new key result', async () => {
+    let resolveK1!: (value: OrderEffect[] | null) => void;
+    let resolveK2!: (value: OrderEffect[] | null) => void;
+    const fetcher = jest
+      .fn<Promise<OrderEffect[] | null>, []>()
+      .mockImplementationOnce(() => new Promise((r) => { resolveK1 = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveK2 = r; }));
+
+    await render(<Harness enabled formKey="k1" fetcher={fetcher} />);
+
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await screen.rerender(<Harness enabled formKey="k2" fetcher={fetcher} />);
+
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+      resolveK1([effect('StaleK1')]);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('effects-summary')).toHaveTextContent('none');
+
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveK2([effect('FreshK2')]);
+    });
+    expect(screen.getByTestId('effects-summary')).toHaveTextContent('FreshK2');
+  });
+
+  it('ignores an in-flight preview response that arrives after unmount without warnings', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let resolvePending!: (value: OrderEffect[] | null) => void;
+      const fetcher = jest
+        .fn<Promise<OrderEffect[] | null>, []>()
+        .mockImplementationOnce(() => new Promise((r) => { resolvePending = r; }));
+
+      await render(<Harness enabled formKey="k1" fetcher={fetcher} />);
+
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      await screen.unmount();
+
+      await act(async () => {
+        resolvePending([effect('AfterUnmount')]);
+      });
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('keeps a pending Save refresh response when key changes while Save is in flight', async () => {
+    let resolveK1!: (value: OrderEffect[] | null) => void;
+    let resolveSave!: (value: OrderEffect[] | null) => void;
+    let resolveK2!: (value: OrderEffect[] | null) => void;
+    const fetcher = jest
+      .fn<Promise<OrderEffect[] | null>, []>()
+      .mockImplementationOnce(() => new Promise((r) => { resolveK1 = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSave = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveK2 = r; }));
+    const onRefreshResult = jest.fn();
+
+    await render(<Harness enabled formKey="k1" fetcher={fetcher} onRefreshResult={onRefreshResult} />);
+
+    // Start the debounced k1 preview so effect cleanup sees `started !== undefined`.
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // Save starts a newer read (`latest.current` advances past `started`).
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    await user.press(screen.getByRole('button', { name: 'Save' }));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    // Form key changes while Save's refresh() is still pending.
+    await screen.rerender(<Harness enabled formKey="k2" fetcher={fetcher} onRefreshResult={onRefreshResult} />);
+
+    // Save's response arrives during the k2 debounce window and must NOT be discarded.
+    await act(async () => {
+      resolveSave([effect('Saved')]);
+    });
+    expect(onRefreshResult).toHaveBeenCalledWith([effect('Saved')]);
+    expect(screen.getByTestId('effects-summary')).toHaveTextContent('Saved');
+
+    // The older k1 preview arriving afterwards is still dropped.
+    await act(async () => {
+      resolveK1([effect('StaleK1')]);
+    });
+    expect(screen.getByTestId('effects-summary')).toHaveTextContent('Saved');
+
+    // After k2's debounce elapses, k2's fresh preview takes over normally.
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      resolveK2([effect('FreshK2')]);
+    });
+    expect(screen.getByTestId('effects-summary')).toHaveTextContent('FreshK2');
+  });
 });
