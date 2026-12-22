@@ -1,4 +1,6 @@
 import { getAuthenticatedClient } from '@/config/supabaseConfig';
+import { getSessionGeneration } from '@/config/sessionLifecycle';
+import { noteRpcSupport, rpcSupport } from '@/config/facilityRpcSupport';
 import { viaCurrentPath } from '@/config/lanTransport';
 import { executeRPC } from '@/utils/serviceErrorHandler';
 import { isUnsettledFailure } from '@/utils/serverText';
@@ -487,6 +489,72 @@ export const getGRNItemDispatches = async (grnItemId: string): Promise<GRNItemDi
     data: result.data,
     message: t('errors.grn.itemDispatchesRetrieved')
   };
+};
+
+/** One lot in the answer of get_grn_dispatches: its id with what get_grn_item_dispatches answers for it. */
+interface GRNLotDispatches {
+  grn_item_id: string;
+  dispatches: DispatchRecord[];
+  summary: ItemDispatchDetailSummary;
+}
+
+/**
+ * The dispatches of the lots `lotIds` of a GRN: one result for each lot, in their order, as getGRNItemDispatches gives it.
+ * All of them come with one question (get_grn_dispatches, backend migration 320, WH-766); an older server is asked for each lot.
+ */
+export const getGRNDispatches = async (grnId: string, lotIds: readonly string[]): Promise<GRNItemDispatchesResponse[]> => {
+  const lotByLot = () => Promise.all(lotIds.map(lotId => getGRNItemDispatches(lotId)));
+  if (!grnId || lotIds.length === 0 || rpcSupport('grnDispatches') === false) return lotByLot();
+
+  const generation = getSessionGeneration();
+  const result = await executeRPC<{ items?: GRNLotDispatches[] | null }>(
+    getAuthenticatedClient,
+    'get_grn_dispatches',
+    { p_grn_id: grnId },
+    {
+      context: 'GRNDetailService.getGRNDispatches',
+      errorMessage: t('errors.grn.fetchItemDispatchesFailed'),
+      unwrapNested: true,
+      validateSuccess: true
+    }
+  );
+  const forEveryLot = (failure: GRNItemDispatchesResponse) => lotIds.map(() => failure);
+
+  if (!result.success) {
+    if (result.errorCode === 'PGRST202') {
+      // An answer that came after a change of facility says nothing about the new one.
+      if (generation === getSessionGeneration()) noteRpcSupport('grnDispatches', false);
+      return lotByLot();
+    }
+    return forEveryLot({ success: false, message: result.message, error: result.error });
+  }
+
+  const items = result.data?.items;
+  if (!Array.isArray(items)) {
+    return forEveryLot({
+      success: false,
+      message: t('errors.grn.noDispatchData'),
+      error: t('errors.grn.dispatchDataNotFound')
+    });
+  }
+
+  const byLot = new Map(items.map(item => [item.grn_item_id, item]));
+  return lotIds.map((lotId): GRNItemDispatchesResponse => {
+    const lot = byLot.get(lotId);
+    // A lot the server no longer has: what get_grn_item_dispatches answers for it.
+    if (!lot) {
+      return {
+        success: false,
+        message: t('errors.grn.fetchItemDispatchesFailed'),
+        error: 'GRN item not found or access denied'
+      };
+    }
+    return {
+      success: true,
+      data: { dispatches: lot.dispatches, summary: lot.summary },
+      message: t('errors.grn.itemDispatchesRetrieved')
+    };
+  });
 };
 
 export interface DeleteGRNResponse {

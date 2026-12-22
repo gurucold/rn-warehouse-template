@@ -3,6 +3,7 @@ import { compareDocumentNumbers } from '@/utils/documentNumber';
 import { offsetToPage, hasMoreItems } from '@/utils/paginationUtils';
 import { createBoundedCache, generateScopedCacheKey, getSessionCacheScope } from '@/utils/cacheManager';
 import { getSessionGeneration } from '@/config/sessionLifecycle';
+import { isMissingFunction, noteRpcSupport, rpcSupport } from '@/config/facilityRpcSupport';
 import { unwrapNestedData } from '@/utils/responseUtils';
 import { createErrorResponse, executeRPC, handleGlobalAuthError, isOfflineFailure, type RPCResult } from '@/utils/serviceErrorHandler';
 import { deduplicatedRequest, generateRequestKey } from '@/utils/requestDedup';
@@ -641,115 +642,122 @@ export const getDispatchListWithItems = async (
   }
 };
 
+/** The list of a customer account with nothing in it: the frame of every answer, and what a failure carries. */
+const noCustomerDispatches = (limit: number, offset: number): DispatchListResponseNew['data'] => ({
+  dispatches: [],
+  pagination: { total_count: 0, limit, offset, has_more: false },
+  aggregations: {
+    total_dispatches: 0,
+    total_dispatched_qty: 0,
+    unique_customers: 0,
+    unique_grns: 0,
+  },
+  filters: {
+    date_from: null,
+    date_to: null,
+    applied_filters: {},
+    sort_by: 'disp_date',
+    sort_order: 'desc',
+  },
+  user_access: {
+    user_id: '',
+    role: 'customer',
+    is_admin: false,
+    is_supervisor: false,
+    accessible_customers: 1,
+  },
+});
+
+/** The answer of get_customer_dispatch_list and of get_own_dispatch_list: the same rows and the same pagination. */
+interface CustomerDispatchAnswer {
+  success?: boolean;
+  message?: string;
+  data?: { dispatches?: BackendDispatchData[] | null; pagination?: Partial<RpcPagination> | null } | null;
+}
+
+const customerDispatchFailure = (error: unknown, limit: number, offset: number, context: string): DispatchListResponseNew => ({
+  ...createErrorResponse(error, t('errors.dispatch.fetchCustomerFailed'), context),
+  data: noCustomerDispatches(limit, offset),
+});
+
+/** One page of a customer account's dispatches from the server's answer. */
+function customerDispatchPage(
+  { data, error }: { data: CustomerDispatchAnswer | null; error: unknown },
+  limit: number,
+  offset: number,
+  context: string
+): DispatchListResponseNew {
+  if (error) return customerDispatchFailure(error, limit, offset, context);
+
+  const emptyData = noCustomerDispatches(limit, offset);
+  if (!data?.success || !data.data) {
+    return {
+      success: false,
+      message: serverText(data?.message, t('errors.dispatch.fetchCustomerFailed')),
+      data: emptyData,
+    };
+  }
+
+  const dispatches: Dispatch[] = (data.data.dispatches || []).map(mapBackendDispatch);
+  const pagination = data.data.pagination || {};
+  const totalCount = Number(pagination.total_count) || dispatches.length;
+
+  return {
+    success: true,
+    message: serverText(data.message, t('errors.dispatch.customerRetrieved')),
+    data: {
+      ...emptyData,
+      dispatches,
+      pagination: {
+        total_count: totalCount,
+        limit: Number(pagination.limit) || limit,
+        offset: Number(pagination.offset) || offset,
+        has_more:
+          typeof pagination.has_more === 'boolean'
+            ? pagination.has_more
+            : hasMoreItems(offset, limit, totalCount),
+      },
+      aggregations: {
+        ...emptyData.aggregations,
+        total_dispatches: totalCount,
+        total_dispatched_qty: dispatches.reduce(
+          (total, dispatch) => total + (dispatch.total_qty || 0),
+          0
+        ),
+        unique_customers: new Set(dispatches.map(dispatch => dispatch.customer_id)).size,
+        unique_grns: new Set(
+          dispatches.flatMap(dispatch => dispatch.items?.map(item => item.gr_no) || [])
+        ).size,
+      },
+    },
+  };
+}
+
 export const getCustomerDispatchList = async (
   params: GetCustomerDispatchListParams
 ): Promise<DispatchListResponseNew> => {
   const limit = Math.min(Math.max(params.p_limit || 10, 1), 100);
   const offset = Math.max(params.p_offset || 0, 0);
-  const emptyData: DispatchListResponseNew['data'] = {
-    dispatches: [],
-    pagination: { total_count: 0, limit, offset, has_more: false },
-    aggregations: {
-      total_dispatches: 0,
-      total_dispatched_qty: 0,
-      unique_customers: 0,
-      unique_grns: 0,
-    },
-    filters: {
-      date_from: null,
-      date_to: null,
-      applied_filters: {},
-      sort_by: 'disp_date',
-      sort_order: 'desc',
-    },
-    user_access: {
-      user_id: '',
-      role: 'customer',
-      is_admin: false,
-      is_supervisor: false,
-      accessible_customers: 1,
-    },
-  };
+  const context = 'DispatchService.getCustomerDispatchList';
 
   if (!params.p_customer_id) {
     return {
       success: false,
       message: t('errors.customer.idRequired'),
-      data: emptyData,
+      data: noCustomerDispatches(limit, offset),
     };
   }
 
   try {
-    const { data, error } = await (await getAuthenticatedClient()).rpc('get_customer_dispatch_list', {
+    const answer = await (await getAuthenticatedClient()).rpc('get_customer_dispatch_list', {
       p_customer_id: params.p_customer_id,
       p_limit: limit,
       p_offset: offset,
       p_include_items: params.p_include_items ?? true,
     });
-
-    if (error) {
-      return {
-        ...createErrorResponse(
-          error,
-          t('errors.dispatch.fetchCustomerFailed'),
-          'DispatchService.getCustomerDispatchList'
-        ),
-        data: emptyData,
-      };
-    }
-
-    if (!data?.success || !data.data) {
-      return {
-        success: false,
-        message: serverText(data?.message, t('errors.dispatch.fetchCustomerFailed')),
-        data: emptyData,
-      };
-    }
-
-    const dispatches: Dispatch[] = (data.data.dispatches || []).map(
-      (dispatch: BackendDispatchData) => mapBackendDispatch(dispatch)
-    );
-    const pagination = data.data.pagination || {};
-    const totalCount = Number(pagination.total_count) || dispatches.length;
-
-    return {
-      success: true,
-      message: serverText(data.message, t('errors.dispatch.customerRetrieved')),
-      data: {
-        ...emptyData,
-        dispatches,
-        pagination: {
-          total_count: totalCount,
-          limit: Number(pagination.limit) || limit,
-          offset: Number(pagination.offset) || offset,
-          has_more:
-            typeof pagination.has_more === 'boolean'
-              ? pagination.has_more
-              : hasMoreItems(offset, limit, totalCount),
-        },
-        aggregations: {
-          ...emptyData.aggregations,
-          total_dispatches: totalCount,
-          total_dispatched_qty: dispatches.reduce(
-            (total, dispatch) => total + (dispatch.total_qty || 0),
-            0
-          ),
-          unique_customers: dispatches.length > 0 ? 1 : 0,
-          unique_grns: new Set(
-            dispatches.flatMap(dispatch => dispatch.items?.map(item => item.gr_no) || [])
-          ).size,
-        },
-      },
-    };
+    return customerDispatchPage(answer, limit, offset, context);
   } catch (error) {
-    return {
-      ...createErrorResponse(
-        error,
-        t('errors.dispatch.fetchCustomerFailed'),
-        'DispatchService.getCustomerDispatchList'
-      ),
-      data: emptyData,
-    };
+    return customerDispatchFailure(error, limit, offset, context);
   }
 };
 
@@ -884,9 +892,54 @@ export function selectCustomerDispatches(
 }
 
 /**
+ * The staff list's filters on the quantity RECEIVED. get_own_dispatch_list does not know them: they would tell a
+ * customer account what another customer received.
+ */
+const RECEIVED_QUANTITY_FILTERS = ['qty_min', 'qty_max'];
+
+/**
+ * One page of the dispatches of the account's own customers `customerIds`, searched, filtered and sorted by the server
+ * (get_own_dispatch_list, backend migration 320, WH-766). Null when the server cannot answer the question: it is older,
+ * or a filter is on the quantity received.
+ */
+async function getOwnDispatchList(
+  customerIds: string[],
+  filters: Record<string, unknown>,
+  sortBy: 'disp_no' | 'dispatch_date',
+  sortOrder: 'asc' | 'desc',
+  limit: number,
+  offset: number
+): Promise<DispatchListResponseNew | null> {
+  if (rpcSupport('ownDispatchList') === false) return null;
+  if (RECEIVED_QUANTITY_FILTERS.some(key => !isBlankFilter(filters[key]))) return null;
+  const context = 'DispatchService.getOwnDispatchList';
+  const generation = getSessionGeneration();
+  try {
+    const answer = await (await getAuthenticatedClient()).rpc('get_own_dispatch_list', {
+      p_filters: { ...filters, customer_ids: customerIds },
+      p_sort_by: sortBy,
+      p_sort_order: sortOrder,
+      p_limit: limit,
+      p_offset: offset,
+      p_include_items: true,
+    });
+    if (isMissingFunction(answer.error)) {
+      // An answer that came after a change of facility says nothing about the new one.
+      if (generation === getSessionGeneration()) noteRpcSupport('ownDispatchList', false);
+      return null;
+    }
+    return customerDispatchPage(answer, limit, offset, context);
+  } catch (error) {
+    return customerDispatchFailure(error, limit, offset, context);
+  }
+}
+
+/**
  * Dispatch list for a customer account. The all-customers list RPC is for
- * warehouse roles only, so this collects get_customer_dispatch_list for each
- * assigned customer and sorts, filters and pages the result here.
+ * warehouse roles only: the server gives the account its own page
+ * (get_own_dispatch_list). On a server older than migration 320 this collects
+ * get_customer_dispatch_list for each assigned customer and sorts, filters and
+ * pages the result here.
  */
 export const getAssignedCustomerDispatchList = async (
   assignedCustomerIds: string[],
@@ -897,17 +950,18 @@ export const getAssignedCustomerDispatchList = async (
   const sortBy = params.p_sort_by || 'dispatch_date';
   const sortOrder = params.p_sort_order || 'desc';
   const filters = params.p_filters || {};
-  const empty = (message: string, success: boolean): DispatchListResponseNew => ({
-    success,
-    message,
-    data: {
-      dispatches: [],
-      pagination: { total_count: 0, limit, offset, has_more: false },
-      aggregations: { total_dispatches: 0, total_dispatched_qty: 0, unique_customers: 0, unique_grns: 0 },
-      filters: { date_from: null, date_to: null, applied_filters: {}, sort_by: 'disp_date', sort_order: sortOrder },
-      user_access: { user_id: '', role: 'customer', is_admin: false, is_supervisor: false, accessible_customers: 0 },
-    },
-  });
+  const empty = (message: string, success: boolean): DispatchListResponseNew => {
+    const data = noCustomerDispatches(limit, offset);
+    return {
+      success,
+      message,
+      data: {
+        ...data,
+        filters: { ...data.filters, sort_order: sortOrder },
+        user_access: { ...data.user_access, accessible_customers: 0 },
+      },
+    };
+  };
 
   const assigned = [...new Set(assignedCustomerIds.filter(Boolean))];
   const requested = Array.isArray(filters.customer_ids) ? (filters.customer_ids as string[]) : [];
@@ -936,9 +990,18 @@ export const getAssignedCustomerDispatchList = async (
     return page;
   }
 
-  // Anything else needs the customer's whole history, because the customer RPC
-  // has no search, filter or sort. It is collected once and kept for a short
-  // time (customerHistoryCache), not downloaded again for every page.
+  // Anything else is searched, filtered, sorted and paged by the server.
+  const own = await getOwnDispatchList(targetIds, filters, sortBy, sortOrder, limit, offset);
+  if (own) {
+    own.data.filters.sort_order = sortOrder;
+    own.data.user_access.accessible_customers = assigned.length;
+    return own;
+  }
+
+  // On an older server, and with a filter on the quantity received, the customer's whole
+  // history is needed here: the RPC for one customer has no search, filter or sort. It is
+  // collected once and kept for a short time (customerHistoryCache), not downloaded again
+  // for every page.
   const perCustomer = await Promise.all(
     targetIds.map(customerId =>
       customerHistory<CollectedDispatches>(

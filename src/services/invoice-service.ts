@@ -1,4 +1,6 @@
 import { getSupabaseClient, getAuthenticatedClient } from '@/config/supabaseConfig';
+import { getSessionGeneration } from '@/config/sessionLifecycle';
+import { isMissingFunction, noteRpcSupport, rpcSupport } from '@/config/facilityRpcSupport';
 import { invalidateReportQueries } from '@/lib/queryClient';
 import { createErrorResponse, executeRPC } from '@/utils/serviceErrorHandler';
 import { PAGINATION } from '@/config/cacheConfig';
@@ -370,6 +372,28 @@ const CUSTOMER_INVOICE_LATEST = '2999-12-31';
 type CustomerInvoiceHistory = { success: boolean; message?: string; rows: CustomerInvoiceRow[] };
 
 /**
+ * A customer's whole invoice history, without the lines of the invoices: the list does not show them (WH-766). A server
+ * older than migration 320 does not know `p_with_lines` and is asked as before, with the lines.
+ */
+async function readCustomerInvoices(customerId: string) {
+  const client = await getAuthenticatedClient();
+  const wholeHistory = {
+    p_customer_uuid: customerId,
+    // The date filter is applied in the app, to the moment.
+    p_from_date: CUSTOMER_INVOICE_EARLIEST,
+    p_to_date: CUSTOMER_INVOICE_LATEST,
+  };
+  if (rpcSupport('invoicesWithoutLines') !== false) {
+    const generation = getSessionGeneration();
+    const answer = await client.rpc('get_customer_invoice_summary', { ...wholeHistory, p_with_lines: false });
+    if (!isMissingFunction(answer.error)) return answer;
+    // An answer that came after a change of facility says nothing about the new one.
+    if (generation === getSessionGeneration()) noteRpcSupport('invoicesWithoutLines', false);
+  }
+  return client.rpc('get_customer_invoice_summary', wholeHistory);
+}
+
+/**
  * Invoice list for a customer account. The all-customers list RPC is for
  * warehouse roles only, so this reads get_customer_invoice_summary for each
  * assigned customer, newest first, and pages the result here.
@@ -410,12 +434,7 @@ export const getAssignedCustomerInvoices = async (
         customerHistory<CustomerInvoiceHistory>(
           `invoices:${customerId}`,
           async () => {
-            const { data, error } = await (await getAuthenticatedClient()).rpc('get_customer_invoice_summary', {
-              p_customer_uuid: customerId,
-              // The whole history; the date filter is applied here, to the moment.
-              p_from_date: CUSTOMER_INVOICE_EARLIEST,
-              p_to_date: CUSTOMER_INVOICE_LATEST,
-            });
+            const { data, error } = await readCustomerInvoices(customerId);
             if (error) {
               const failed = createErrorResponse(error, t('errors.invoice.fetchListFailed'), 'InvoiceService.getAssignedCustomerInvoices');
               return { success: false, message: failed.message, rows: [] };
