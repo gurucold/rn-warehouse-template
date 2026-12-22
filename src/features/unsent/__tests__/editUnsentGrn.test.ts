@@ -473,6 +473,13 @@ describe('WH-693 criterion 16a: clash draft opens with the last edit of a waitin
 });
 
 describe('WH-711: rates on waiting GRN edit', () => {
+  const takenAnswer = (number: string) =>
+    refusal('NUMBER_TAKEN', {
+      draft: true,
+      number,
+      refused_at: '2026-11-27T04:00:00+00:00',
+      holder: { grn_id: 'g-other', gr_no: number, customer_name: 'Bina Fictional Stores' },
+    });
   const grnRate = {
     scope: 'grn' as const,
     item_id: 'i1',
@@ -584,5 +591,83 @@ describe('WH-711: rates on waiting GRN edit', () => {
     };
     expect(await edit().saveEditedUnsentGrn(localId, edited as never, { ratesNotOnPhone: false, lineIds: [lineIds[1]] })).toBe('replaced');
     expect(JSON.parse((await items()).find(r => r.id === record.id)!.body).args.p_rates).toEqual([secondItemRate]);
+  });
+
+  it.each([
+    [
+      'item removal',
+      (base: ReturnType<typeof grnPayload>, lineIds: string[]) => ({
+        payload: {
+          ...base,
+          items: [{ item_table_id: 'i2', item_name: 'Rice', packaging: 'Bag', qty: 10, weight: 20, rack: 'A-2', package_mark: '', trl_images: [] }],
+        },
+        lineIds: [lineIds[0]],
+      }),
+    ],
+    [
+      'weight outside band',
+      (base: ReturnType<typeof grnPayload>, lineIds: string[]) => ({
+        payload: {
+          ...base,
+          items: [{ ...base.items[0], weight: 999 }],
+        },
+        lineIds,
+      }),
+    ],
+    [
+      'price type switch',
+      (base: ReturnType<typeof grnPayload>, lineIds: string[]) => ({
+        payload: {
+          ...base,
+          header: { ...base.header, pricing_mode: 'ONE_TIME' as const },
+        },
+        lineIds,
+      }),
+    ],
+  ])('Medium 1: dropping ALL saved rates via %s clears kept form_row rates so clash draft has no stale rates', async (_reason, buildEdit) => {
+    const phone = await bootNewRecords();
+    const { saveFormDraft } = require('@/features/unsent/formDrafts') as typeof import('@/features/unsent/formDrafts');
+    const base = grnPayload({ number: 'A-20' });
+    await saveFormDraft({
+      kind: 'grn',
+      state: {
+        header: base.header,
+        items: base.items,
+        grnRates: [{ item_id: 'i1', price_type: 'monthly', weight_min: 0, weight_max: 50, unit_price: 4.5, labour_rate: 1.5, tax_percent: 5 }],
+        rateChanges: [{ item_id: 'i1', price_type: 'monthly', weight_min: 0, weight_max: 50, unit_price: 5.5, labour_rate: 2, tax_percent: 12, scope: 'customer', to: '2026-12-31', ctx: 'c1|2026-11-27|monthly', seen_ids: ['seen-1'] }],
+        removedGrnRates: [{ item_id: 'i1', price_type: 'monthly', weight_min: 0, weight_max: 50, unit_price: 1, labour_rate: 0, tax_percent: 0 }],
+        removedImages: [],
+        snapshot: null,
+      },
+      customer: base.header.customer_name,
+    });
+    const { localId, record } = await saveWithRates(phone, [grnRate, changeRate]);
+    const lineIds = JSON.parse(record.body).lotLocalIds as string[];
+
+    // Sanity check: the kept form_row initially holds the saved rates.
+    const beforeState = readFormState((await items()).find(r => r.id === record.id)!.form_row);
+    expect(beforeState.grnRates).toHaveLength(1);
+    expect(beforeState.rateChanges).toHaveLength(1);
+
+    const { payload, lineIds: editedLineIds } = buildEdit(grnPayload({ number: 'A-20' }), lineIds);
+    expect(await edit().saveEditedUnsentGrn(localId, payload as never, { ratesNotOnPhone: false, lineIds: editedLineIds })).toBe('replaced');
+
+    const afterItem = (await items()).find(r => r.id === record.id)!;
+    expect(JSON.parse(afterItem.body).args.p_rates).toBeUndefined();
+    const afterState = readFormState(afterItem.form_row);
+    expect(afterState.grnRates).toEqual([]);
+    expect(afterState.rateChanges).toEqual([]);
+    expect(afterState.removedGrnRates).toEqual([]);
+
+    // Trigger a number clash: the draft must NOT resurrect the dropped rates.
+    server.answers.save_grn = () => takenAnswer('A-20');
+    await phone.online();
+    await phone.pass();
+
+    const [draft] = await drafts();
+    const draftState = readFormState(draft.form_row);
+    expect(draftState.grnRates).toEqual([]);
+    expect(draftState.rateChanges).toEqual([]);
+    expect(draftState.removedGrnRates).toEqual([]);
   });
 });

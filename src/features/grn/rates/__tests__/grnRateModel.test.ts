@@ -479,6 +479,61 @@ describe('WH-711: rates through an edit of an unsent or held GRN', () => {
     })).toBeUndefined();
   });
 
+  it('ratesOfPayload marks a saved change without seen_ids as null so it is not checked against a new list', () => {
+    const noSeen = { scope: 'customer' as const, item_id: 'gur', weight_min: 0, weight_max: 20, unit_price: 5, labour_rate: 1.5, tax_percent: 5, to: '2026-10-31' };
+    const { changes } = ratesOfPayload([noSeen], ctx);
+    expect(changes).toEqual([
+      { item_id: 'gur', price_type: 'monthly', weight_min: 0, weight_max: 20, unit_price: 5, labour_rate: 1.5, tax_percent: 5, scope: 'customer', to: '2026-10-31', ctx: contextKey(ctx), seen_ids: null },
+    ]);
+  });
+
+  it('WH-711 M2: a change loaded without seen_ids goes out without seen_ids when storedNotRead is true', () => {
+    const noSeen = { scope: 'customer' as const, item_id: 'gur', weight_min: 0, weight_max: 20, unit_price: 5, labour_rate: 1.5, tax_percent: 5, to: null };
+    const { changes } = ratesOfPayload([noSeen], ctx);
+    const stored = [row('gur', 0, 20, 4, '2026-01-01', null, CUST)];
+    const [entry] = buildRates({ grnRates: [], changes, ctx, lines, stored, storedNotRead: true });
+    expect('seen_ids' in entry ? entry.seen_ids : undefined).toBeUndefined();
+    expect('seen_ids' in entry).toBe(false);
+    // When stored rates ARE read normally, it recomputes from stored.
+    const [normalEntry] = buildRates({ grnRates: [], changes, ctx, lines, stored, storedNotRead: false });
+    expect('seen_ids' in normalEntry ? normalEntry.seen_ids : undefined).toEqual([stored[0].id]);
+  });
+
+  it('WH-711 M2: a change made fresh in the edit form keeps its seen_ids check even when connection drops before save', () => {
+    const stored = [
+      row('gur', 0, 20, 4, '2026-01-01', null, CUST),
+      row('gur', 20, 40, 6, '2026-01-01', null, CUST),
+      // Ended before GRN day and future row must NOT be included
+      row('gur', 0, 20, 2, '2025-01-01', '2025-12-31', CUST),
+      row('gur', 0, 20, 9, '2027-01-01', null, CUST),
+      // Everyone row must NOT be included for customer scope
+      row('gur', 0, 20, 3, '2026-01-01', null, null),
+    ];
+    const inForceIds = [stored[0].id, stored[1].id].sort();
+    const { grnRates, changes } = withEntry(
+      { grnRates: [], changes: [] },
+      'gur',
+      { scope: 'customer', weight_min: 0, weight_max: 20, unit_price: 5.5, labour_rate: 1.5, tax_percent: 5, to: null },
+      ctx,
+      stored
+    );
+    expect(changes[0].seen_ids).toEqual(inForceIds);
+
+    // Connection drops before save: storedNotRead is true and stored may be stale/empty.
+    const [sent] = buildRates({ grnRates, changes, ctx, lines, stored: [], storedNotRead: true });
+    expect('seen_ids' in sent ? sent.seen_ids : undefined).toEqual(inForceIds);
+  });
+
+  it('WH-711 M2: a form change made without stored (seen_ids undefined) still checks against stored when available', () => {
+    const change: RateChange = {
+      item_id: 'gur', price_type: 'monthly', weight_min: 0, weight_max: 20, unit_price: 5, labour_rate: 1.5, tax_percent: 5,
+      scope: 'customer', to: null, ctx: contextKey(ctx),
+    };
+    const stored = [row('gur', 0, 20, 4, '2026-01-01', null, CUST)];
+    const [sent] = buildRates({ grnRates: [], changes: [change], ctx, lines, stored, storedNotRead: true });
+    expect('seen_ids' in sent ? sent.seen_ids : undefined).toEqual([stored[0].id]);
+  });
+
   it('ratesKeptInEdit returns saved as-is when undefined or empty', () => {
     expect(ratesKeptInEdit(undefined, ctx, { ctx, lines })).toBeUndefined();
     expect(ratesKeptInEdit([], ctx, { ctx, lines })).toEqual([]);
