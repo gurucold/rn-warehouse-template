@@ -87,8 +87,22 @@ const OTHER = { dispatch_customer_name: 'Sample Merchants', registration: 'GJ01A
 const open = async (dispatches: unknown[]) => {
   mockRpc.mockImplementation(async (name: string) => {
     if (name === 'get_grn_details') return grnAnswer;
-    if (name === 'get_grn_item_dispatches') {
-      return { data: { success: true, data: { dispatches, summary: { total_dispatches: dispatches.length, total_dispatched_qty: 5, remaining_stock: 80 } } }, error: null };
+    if (name === 'get_grn_dispatches') {
+      return {
+        data: {
+          success: true,
+          data: {
+            items: [
+              {
+                grn_item_id: ITEM.id,
+                dispatches,
+                summary: { total_dispatches: dispatches.length, total_dispatched_qty: 5, remaining_stock: 80 },
+              },
+            ],
+          },
+        },
+        error: null,
+      };
     }
     return { data: null, error: null };
   });

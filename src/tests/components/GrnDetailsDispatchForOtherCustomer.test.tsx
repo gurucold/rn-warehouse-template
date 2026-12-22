@@ -83,7 +83,18 @@ const dispatch = (id: string, extra: Record<string, unknown>) => ({
   ...extra,
 });
 const dispatchesAnswer = (dispatches: unknown[]) => ({
-  data: { success: true, data: { dispatches, summary: { total_dispatches: dispatches.length, total_dispatched_qty: 5 * dispatches.length, remaining_stock: 80 } } },
+  data: {
+    success: true,
+    data: {
+      items: [
+        {
+          grn_item_id: ITEM.id,
+          dispatches,
+          summary: { total_dispatches: dispatches.length, total_dispatched_qty: 5 * dispatches.length, remaining_stock: 80 },
+        },
+      ],
+    },
+  },
   error: null,
 });
 
@@ -91,7 +102,7 @@ const dispatchesAnswer = (dispatches: unknown[]) => ({
 const open = async (dispatches: unknown[] | 'fail') => {
   mockRpc.mockImplementation(async (name: string) => {
     if (name === 'get_grn_details') return grnAnswer;
-    if (name === 'get_grn_item_dispatches') {
+    if (name === 'get_grn_dispatches') {
       return dispatches === 'fail' ? { data: null, error: { message: 'Network request failed' } } : dispatchesAnswer(dispatches);
     }
     return { data: null, error: null };

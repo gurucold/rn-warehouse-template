@@ -165,6 +165,41 @@ async function server(fn: string, args: unknown): Promise<{ data: unknown; error
     const rows = mockRows.filter(row => row.customer_id === (args as ListArgs).p_customer_id);
     return { data: { success: true, message: '', data: { dispatches: rows, pagination: { total_count: rows.length, has_more: false } } }, error: null };
   }
+  if (fn === 'get_own_dispatch_list') {
+    const {
+      p_filters,
+      p_sort_by = 'dispatch_date',
+      p_sort_order = 'desc',
+      p_limit = 20,
+      p_offset = 0,
+    } = args as {
+      p_filters?: { customer_ids?: string[]; item_ids?: string[] };
+      p_sort_by?: 'disp_no' | 'dispatch_date';
+      p_sort_order?: 'asc' | 'desc';
+      p_limit?: number;
+      p_offset?: number;
+    };
+    const filtered = mockRows
+      .filter(row => !p_filters?.customer_ids || p_filters.customer_ids.includes(row.customer_id))
+      .filter(row => !p_filters?.item_ids?.length || row.items.some(it => p_filters.item_ids!.includes(it.item_id)));
+    const direction = p_sort_order === 'asc' ? 1 : -1;
+    const rows = [...filtered].sort((left, right) => {
+      if (p_sort_by === 'disp_no') return direction * left.disp_no.localeCompare(right.disp_no);
+      return direction * (left.disp_date.localeCompare(right.disp_date) || left.disp_no.localeCompare(right.disp_no));
+    });
+    const page = rows.slice(p_offset, p_offset + p_limit);
+    return {
+      data: {
+        success: true,
+        message: '',
+        data: {
+          dispatches: page,
+          pagination: { total_count: rows.length, limit: p_limit, offset: p_offset, has_more: p_offset + page.length < rows.length },
+        },
+      },
+      error: null,
+    };
+  }
   const { p_mode } = args as { p_mode: string };
   return { data: p_mode === 'suggest' ? { names: [] } : { outcome: 'none' }, error: null };
 }

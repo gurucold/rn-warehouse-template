@@ -20,7 +20,7 @@ describe('printSkippedNote', () => {
       skipped: [{ inv_no: 42, invoice_label: 'INV-42', reason: 'does_not_fit', field: 'discount' }],
     });
     expect(partial).toBe(
-      'Sent, but not all invoices were printed\nInvoice INV-42: the discount does not fit the form. Print it on plain paper.'
+      'Sent, but not all invoices were printed\nInvoice INV-42: the discount or surcharge does not fit the form. Print it on plain paper.'
     );
     expect(partial).not.toContain('a value');
 
@@ -29,7 +29,7 @@ describe('printSkippedNote', () => {
       'gst.print.allSkippedTitle'
     );
     expect(allSkipped).toBe(
-      'No invoice in the range was printed\nInvoice INV-42: the discount does not fit the form. Print it on plain paper.'
+      'No invoice in the range was printed\nInvoice INV-42: the discount or surcharge does not fit the form. Print it on plain paper.'
     );
   });
 
@@ -40,7 +40,7 @@ describe('printSkippedNote', () => {
       skipped: [{ inv_no: 42, invoice_label: 'INV-42', reason: 'does_not_fit', field: 'discount' }],
     });
     expect(partial).toBe(
-      'મોકલ્યું, પણ બધાં ઇન્વૉઇસ છપાયાં નથી\nઇન્વૉઇસ INV-42: છૂટ ફોર્મમાં સમાતું નથી. તેને સાદા કાગળ પર છાપો.'
+      'મોકલ્યું, પણ બધાં ઇન્વૉઇસ છપાયાં નથી\nઇન્વૉઇસ INV-42: છૂટ અથવા વધારાનો ચાર્જ ફોર્મમાં સમાતું નથી. તેને સાદા કાગળ પર છાપો.'
     );
     expect(partial).not.toContain('એક વિગત');
 
@@ -49,7 +49,7 @@ describe('printSkippedNote', () => {
       'gst.print.allSkippedTitle'
     );
     expect(allSkipped).toBe(
-      'શ્રેણીનું કોઈ ઇન્વૉઇસ છપાયું નથી\nઇન્વૉઇસ INV-42: છૂટ ફોર્મમાં સમાતું નથી. તેને સાદા કાગળ પર છાપો.'
+      'શ્રેણીનું કોઈ ઇન્વૉઇસ છપાયું નથી\nઇન્વૉઇસ INV-42: છૂટ અથવા વધારાનો ચાર્જ ફોર્મમાં સમાતું નથી. તેને સાદા કાગળ પર છાપો.'
     );
   });
 
