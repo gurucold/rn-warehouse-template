@@ -2,7 +2,7 @@
  * Record payment / Edit payment (WH-143): Date, Amount, Mode, Note. A full-screen form. The server alone checks the
  * amount against what is due, the dates and the version of an edit; the form shows its refusals in the app's words next to
  * the field they are about and keeps what was typed. A save whose answer is lost locks the form until the server has said
- * what became of it (rule W22).
+ * what became of it (rule W22). With no connection the form stays as typed and Save waits (WH-381, WH-715).
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -13,6 +13,8 @@ import { DatePickerInput } from '@/components/ui/DatePickerInput';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useThemedStyles, useTokens } from '@/hooks/useTheme';
+import { NeedsConnectionLine } from '@/features/phone-copy/components/NeedsConnectionLine';
+import { needsConnectionLabel, useNeedsConnection } from '@/features/phone-copy/useNeedsConnection';
 import { formatIdentifier, t } from '@/i18n';
 import { iconSize, layout, radius, space, touchTarget, typography, type ThemeTokens } from '@/theme/tokens';
 import { REFUSAL } from '@/utils/serverRefusal';
@@ -102,6 +104,7 @@ export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, e
   const styles = useThemedStyles(makeStyles);
   const th = useTokens();
   const insets = useWindowInsets();
+  const needsConnection = useNeedsConnection();
   const [date, setDate] = useState<Date>(today());
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<PaymentMode>('cash');
@@ -259,7 +262,15 @@ export function PaymentFormModal({ visible, invoiceId, invoiceNumber, dueText, e
             />
           </ScrollView>
           <View style={[styles.footer, { paddingBottom: insets.bottom + space.sm }]}>
-            <Button onPress={() => void save()} loading={saving} disabled={saving} testID="payment-save">
+            {/* Not while an answer is awaited: the notice at the top says what the form waits for. */}
+            {needsConnection && !saving ? <NeedsConnectionLine testID="payment-form-needs-connection" text={t('components.offlineRead.needsConnection')} /> : null}
+            <Button
+              onPress={() => void save()}
+              loading={saving}
+              disabled={saving || needsConnection}
+              accessibilityLabel={needsConnection && !saving ? needsConnectionLabel(t('payments.form.save')) : undefined}
+              testID="payment-save"
+            >
               {t('payments.form.save')}
             </Button>
           </View>
